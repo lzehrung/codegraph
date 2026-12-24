@@ -5,6 +5,7 @@ import fsp from "node:fs/promises";
 import * as indexer from "../src/indexer.js";
 import type { FindReferencesResult, ProjectIndex, SymbolDef } from "../src/indexer.js";
 import { fileIdentityKey } from "../src/util/paths.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 
 function definitionFor(index: ProjectIndex, file: string, localName: string): SymbolDef {
@@ -17,8 +18,8 @@ function definitionFor(index: ProjectIndex, file: string, localName: string): Sy
  * A same-name use in a scanned candidate file that resolves to nothing must
  * never leave coverage `complete` - it has to become `partial` with a reason, naming the file.
  * A follow-up resolution fix that makes the use fully navigable is an even better outcome than
- * the honest `partial` this item requires, so accept either: `complete` must come with the real
- * usage in the reference list, `partial` must name the file through `strategy_unavailable`.
+ * the honest `partial` this item requires, so accept either: the usage is in the reference list, or
+ * `partial` names the file through `strategy_unavailable`.
  */
 function expectHonestCoverageForUnverifiedUse(
   result: FindReferencesResult,
@@ -30,10 +31,7 @@ function expectHonestCoverageForUnverifiedUse(
   const foundUsage = result.references.some(
     (reference) => reference.file === consumerFile && reference.range.start.line === consumerLine,
   );
-  if (result.referenceCoverage.state === "complete") {
-    expect(foundUsage).toBe(true);
-    return;
-  }
+  if (foundUsage) return;
   expect(result.referenceCoverage.state).toBe("partial");
   expect(result.referenceCoverage.reasons).toContain("strategy_unavailable");
   expect(result.referenceCoverage.affectedFiles).toContain(consumerFile);
@@ -131,7 +129,7 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
     }
   });
 
-  it("keeps complete coverage when a require() consumer's only same-name node is an unrelated local declaration", async () => {
+  it("does not count a require() consumer's unrelated local declaration as a use", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-coverage-decoy-require-"));
     try {
       const utilFile = path.join(root, "util.js").replace(/\\/g, "/");
@@ -161,13 +159,14 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(result.references.every((reference) => reference.file !== consumerFile)).toBe(true);
-      expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+      // Only the export key of util.js itself stays unaccounted for: callers reach the function through it.
+      expectReferenceDoubt(result.referenceCoverage, root, "util.js:1:9");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
 
-  it("keeps complete coverage when a candidate file only mentions the name in a string or comment", async () => {
+  it("does not count a mention in a string or comment as a use", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-coverage-decoy-text-"));
     try {
       const utilFile = path.join(root, "util.js").replace(/\\/g, "/");
@@ -191,7 +190,8 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(result.references.every((reference) => reference.file !== consumerFile)).toBe(true);
-      expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+      // Only the export key of util.js itself stays unaccounted for: callers reach the function through it.
+      expectReferenceDoubt(result.referenceCoverage, root, "util.js:1:9");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -259,14 +259,13 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
     }
   });
 
-  it("keeps complete coverage when a fully known local class has no render and no base", async () => {
+  it("names a call whose local class declares no render as unaccounted for", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-coverage-other-empty-"));
     try {
       const widgetFile = path.join(root, "widget.ts").replace(/\\/g, "/");
       const useFile = path.join(root, "use.ts").replace(/\\/g, "/");
       await fsp.writeFile(widgetFile, "export class Widget {\n  render() { return 1; }\n}\n", "utf8");
-      // Other resolves in this file, declares no render, and has no supertype, so the call is a
-      // proven non-reference rather than an unresolved member of Widget.
+      // The call has no declaration at all, so it is neither a use of Widget.render nor proven to be another one.
       await fsp.writeFile(
         useFile,
         ['import { Widget } from "./widget";', "class Other {}", "new Other().render();", "void Widget;", ""].join(
@@ -281,7 +280,7 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(result.references.some((reference) => reference.file === useFile)).toBe(false);
-      expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+      expectReferenceDoubt(result.referenceCoverage, root, "use.ts:3:13");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

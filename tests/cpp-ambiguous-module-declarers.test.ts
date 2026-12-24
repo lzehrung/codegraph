@@ -13,6 +13,7 @@ import {
   coldSnapshot,
   probeAnswers,
   requestAt,
+  siteOf,
   snapshotOf,
   warmMatchingCold,
   writeFiles,
@@ -70,10 +71,14 @@ const AMBIGUOUS: ProbedAnswers = {
   references: [
     { coverage: "partial", sites: ["alpha.cpp:2:12"] },
     { coverage: "partial", sites: ["beta.cpp:2:12"] },
-    DECOY_UNTOUCHED.references,
+    { ...DECOY_UNTOUCHED.references, coverage: "partial", unaccountedOccurrence: "main.cpp:2:20" },
   ],
   calls: [],
-  renames: [unprovenRename("alpha.cpp"), unprovenRename("beta.cpp"), DECOY_UNTOUCHED.rename],
+  renames: [
+    unprovenRename("alpha.cpp"),
+    unprovenRename("beta.cpp"),
+    { ...DECOY_UNTOUCHED.rename, safe: false, warnings: ["unaccounted_occurrence:main.cpp:2:20"] },
+  ],
   uses: [],
 };
 
@@ -182,12 +187,19 @@ const STEPS: readonly Step[] = [
 async function coverageAt(root: string, snapshot: AgentProjectSnapshot, site: Site) {
   const result = await findReferences(snapshot.index, await requestAt(root, site));
   if (result.status !== "ok") throw new Error(`${site.file}: ${result.reason}`);
-  const { state, reasons = [], affectedFiles = [] } = result.referenceCoverage;
-  return { state, reasons, affected: affectedFiles.map((file) => normalizePath(path.relative(root, file))) };
+  const { state, reasons = [], affectedFiles = [], unaccountedOccurrence } = result.referenceCoverage;
+  return {
+    state,
+    reasons,
+    affected: affectedFiles.map((file) => normalizePath(path.relative(root, file))),
+    ...(unaccountedOccurrence
+      ? { witness: siteOf(root, unaccountedOccurrence.file, unaccountedOccurrence.range) }
+      : {}),
+  };
 }
 
 describe("a C++ module that two files declare", () => {
-  it("leaves the call unproven for both declarations and the decoy alone, in a cold build", async () => {
+  it("leaves the ambiguous call out of all three lists and points the decoy's doubt to that call", async () => {
     const root = await roots.create("cg-cpp-ambiguous-module-");
     await writeFiles(root, FILES);
     const snapshot = await coldSnapshot(root);
@@ -200,7 +212,12 @@ describe("a C++ module that two files declare", () => {
         affected: ["main.cpp"],
       });
     }
-    expect(await coverageAt(root, snapshot, DECOY)).toEqual({ state: "complete", reasons: [], affected: [] });
+    expect(await coverageAt(root, snapshot, DECOY)).toEqual({
+      state: "partial",
+      reasons: ["unaccounted_occurrence"],
+      affected: [],
+      witness: "main.cpp:2:20",
+    });
   });
 
   it("keeps the answers of a module with one declarer, and of a module nothing imports", async () => {
@@ -294,13 +311,15 @@ describe("what an importer of a module that two files declare can name", () => {
         affected: [],
       });
     }
-    for (const token of ["greet", "Widget", "run"]) {
+    const decoyDoubts = { greet: "main.cpp:2:40", Widget: "main.cpp:2:13", run: undefined };
+    for (const token of ["greet", "Widget", "run"] as const) {
       const decoy = { file: "decoy.cpp", line: token === "greet" ? 2 : 3, token };
-      expect(await coverageAt(root, snapshot, decoy), `decoy ${token}`).toEqual({
-        state: "complete",
-        reasons: [],
-        affected: [],
-      });
+      const witness = decoyDoubts[token];
+      expect(await coverageAt(root, snapshot, decoy), `decoy ${token}`).toEqual(
+        witness
+          ? { state: "partial", reasons: ["unaccounted_occurrence"], affected: [], witness }
+          : { state: "complete", reasons: [], affected: [] },
+      );
     }
   });
 

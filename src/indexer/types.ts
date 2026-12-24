@@ -627,6 +627,7 @@ export type ReferenceCoverageReason =
   | "strategy_unavailable"
   | "name_equivalence_unavailable"
   | "unindexed_trait"
+  | "unaccounted_occurrence"
   | "parse_error"
   | "truncated";
 
@@ -635,6 +636,8 @@ export type ReferenceCoverage = {
   state: "complete" | "partial";
   reasons?: ReferenceCoverageReason[];
   affectedFiles?: FileId[];
+  /** A read identifier token not accounted for by the reference list. */
+  unaccountedOccurrence?: { file: FileId; range: Range };
 };
 
 export type Reference = {

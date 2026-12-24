@@ -21,6 +21,7 @@ import { findRenameReferences } from "../../src/indexer/navigation.js";
 import * as navigationResolve from "../../src/indexer/navigation-resolve.js";
 import { buildScopeIndexFromSource } from "../../src/indexer/scope.js";
 import { exportedNameOf } from "../helpers/narrow.js";
+import { expectReferenceDoubt, referenceDoubtSite } from "../helpers/coverage-witness.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
 import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js";
 import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases } from "../helpers/qualified-base-fixture.js";
@@ -338,7 +339,7 @@ describe("Ruby receiver navigation and calls", () => {
         ]);
         expect(sites).toContainEqual([fileIdentityKey(shapes), 2]);
         expect(sites).not.toContainEqual([fileIdentityKey(shapes), 5]);
-        expect(references.referenceCoverage.state).toBe("complete");
+        expectReferenceDoubt(references.referenceCoverage, root, "bare.rb:3:3");
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -892,6 +893,7 @@ describe("Ruby generated methods across cache states", () => {
             goto.status === "ok"
               ? `${relative(goto.definition.file)}:${goto.definition.range.start.line}:${goto.definition.localName}`
               : "not_found";
+          const doubt = refs.status === "ok" && referenceDoubtSite(refs.referenceCoverage, root);
           const sites =
             refs.status === "ok"
               ? `${refs.references
@@ -899,7 +901,9 @@ describe("Ruby generated methods across cache states", () => {
                   .sort()
                   .join(" ")} ${refs.referenceCoverage.state}`
               : refs.status;
-          out.push(`${name}:${offset + 1}:${match.index + 1} ${match[0]} goto=${target} refs=${sites}`);
+          out.push(
+            `${name}:${offset + 1}:${match.index + 1} ${match[0]} goto=${target} refs=${sites}${doubt ? ` doubt=${doubt}` : ""}`,
+          );
         }
       }
     }
@@ -1016,7 +1020,9 @@ describe("Ruby generated methods across cache states", () => {
   it("keeps cold, memory, disk, and reopened builds equal while an attr line names another attribute or becomes a def", async () => {
     await replayAcrossCacheStates(sourcesOf("attrLines"), async ({ edit, answersAt, restoredAt }) => {
       const baseline = await answersAt("cold");
-      expect(baseline).toContain("scope.rb:3:13 v goto=scope.rb:2:v refs=scope.rb:2:15 scope.rb:3:13 complete");
+      expect(baseline).toContain(
+        "scope.rb:3:13 v goto=scope.rb:2:v refs=scope.rb:2:15 scope.rb:3:13 partial doubt=scope.rb:10:13",
+      );
 
       // An attr line that names another attribute removes the reader and its sites.
       await edit(
@@ -1114,7 +1120,9 @@ describe("Ruby generated methods across cache states", () => {
   it("keeps cold, memory, disk, and reopened builds equal while a visibility call and a scope gate change", async () => {
     await replayAcrossCacheStates(sourcesOf("gates"), async ({ edit, answersAt, restoredAt }) => {
       const baseline = await answersAt("cold");
-      expect(baseline).toContain("gates.rb:10:5 cx goto=gates.rb:9:cx refs=gates.rb:10:5 gates.rb:9:3 complete");
+      expect(baseline).toContain(
+        "gates.rb:10:5 cx goto=gates.rb:9:cx refs=gates.rb:10:5 gates.rb:9:3 partial doubt=gates.rb:13:5",
+      );
 
       // A visibility call around an attr macro goes away and comes back.
       await edit("wrapped.rb", "private attr_reader :reserve", "attr_reader :reserve");

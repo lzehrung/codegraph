@@ -45,6 +45,7 @@ export const kotlinCells: MatrixCell[] = [
     use: { file: "Main.kt", line: 26, token: "marker" },
     expected: { file: "Main.kt", line: 25, token: "marker" },
     decoy: { file: "defs/Defs.kt", line: 4, token: "marker" },
+    decoyOccurrence: "Main.kt:26:7",
     decoyKind: "callable",
   },
   {
@@ -55,6 +56,7 @@ export const kotlinCells: MatrixCell[] = [
     use: { file: "Main.kt", line: 18, token: "tick" },
     expected: { file: "Main.kt", line: 17, token: "tick" },
     decoy: { file: "defs/Defs.kt", line: 4, token: "tick" },
+    decoyOccurrence: "Main.kt:18:26",
     decoyKind: "callable",
   },
   {
@@ -65,6 +67,8 @@ export const kotlinCells: MatrixCell[] = [
     use: { file: "Main.kt", line: 22, token: "amount" },
     expected: { file: "Main.kt", line: 21, token: "amount" },
     decoy: { file: "defs/Defs.kt", line: 4, token: "amount" },
+    targetOccurrence: "Constructors.kt:11:38",
+    decoyOccurrence: "Constructors.kt:11:38",
     decoyKind: "callable",
   },
   {
@@ -519,6 +523,8 @@ export const kotlinCells: MatrixCell[] = [
   },
   {
     id: "kotlin/overload-arity",
+    targetOccurrence: "use7.kt:3:14",
+    decoyOccurrence: "use7.kt:3:14",
     language: "kotlin",
     callForm: "overload-arity",
     files: {

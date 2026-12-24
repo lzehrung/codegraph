@@ -1,7 +1,7 @@
 #include "api.h"
 
 int before_file_declaration(void) { return file_value; } // @not-ref fileValue
-int file_value; // @def fileValue=file_value @coverage fileValue complete
+int file_value; // @def fileValue=file_value @coverage fileValue partial doubt=consumer.c:3:44
 
 static int local_tool(int input) { // @def local_consumer=local_tool
     return input - 10;

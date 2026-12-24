@@ -182,17 +182,26 @@ function valueProbe(consumer: string, declarations: readonly string[]): ProbeSit
 /**
  * What consumers answer about `valueProbe(consumer, declarations)` once `consumer` binds `bound`, one of the
  * `declarations`, or nothing: its import, call, and rename reach only the bound declaration, and every other
- * declaration, the decoys among them, keeps only its own site.
+ * declaration, the decoys among them, keeps only its own site. An unbound import is a doubt, not an edit.
  */
 function valueAnswers(consumer: string, declarations: readonly string[], bound: string | null): ProbedAnswers {
   const declaration = (file: string) => `${file}:1:17`;
   const sitesOf = (file: string): string[] =>
     file === bound ? [`${consumer}:1:10`, `${consumer}:2:32`, declaration(file)] : [declaration(file)];
+  const unaccountedOccurrence = bound === null ? `${consumer}:1:10` : undefined;
   return {
     gotos: [bound === null ? "not_found" : declaration(bound)],
-    references: declarations.map((file) => ({ coverage: "complete", sites: sitesOf(file) })),
+    references: declarations.map((file) => ({
+      coverage: unaccountedOccurrence ? "partial" : "complete",
+      sites: sitesOf(file),
+      ...(unaccountedOccurrence ? { unaccountedOccurrence } : {}),
+    })),
     calls: bound === null ? [] : [`${consumer}:use -> ${bound}:value @${consumer}:2:32`],
-    renames: declarations.map((file) => ({ safe: true, sites: sitesOf(file), warnings: [] })),
+    renames: declarations.map((file) => ({
+      safe: !unaccountedOccurrence,
+      sites: sitesOf(file),
+      warnings: unaccountedOccurrence ? [`unaccounted_occurrence:${unaccountedOccurrence}`] : [],
+    })),
     uses: bound === null ? [] : [`${consumer}:use -> ${bound}:value @`],
   };
 }

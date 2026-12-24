@@ -10,6 +10,7 @@ import {
   goToDefinition,
   type ProjectIndex,
 } from "../src/index.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 
 function columnOf(source: string, line: number, needle: string, occurrence = 0): number {
   const text = source.split("\n")[line - 1] ?? "";
@@ -47,11 +48,22 @@ async function withProject(
   }
 }
 
-async function referenceSites(index: ProjectIndex, file: string, line: number, column: number): Promise<string[]> {
+async function referenceSites(
+  index: ProjectIndex,
+  file: string,
+  line: number,
+  column: number,
+  doubt?: string,
+): Promise<string[]> {
   const result = await findReferences(index, { file, line, column });
   expect(result.status).toBe("ok");
   if (result.status !== "ok") throw new Error(result.reason ?? "references not found");
-  expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+  if (doubt) {
+    if (!index.projectRoot) throw new Error("Expected the indexed fixture root");
+    expectReferenceDoubt(result.referenceCoverage, index.projectRoot, doubt);
+  } else {
+    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+  }
   return result.references
     .map((reference) => site(reference.file, reference.range.start.line, reference.range.start.column))
     .sort();
@@ -308,7 +320,7 @@ describe("C++ using-directives", () => {
           throw new Error(nestedTarget.reason ?? "file-scope using did not apply inside a namespace");
         expect(nestedTarget.definition.range.start.line).toBe(addDef.line);
 
-        const sites = await referenceSites(index, header, addDef.line, addDef.column);
+        const sites = await referenceSites(index, header, addDef.line, addDef.column, "main.cpp:6:24");
         expect(sites).toContain(site(main, inside.line, inside.column));
         expect(sites).toContain(site(main, deeper.line, deeper.column));
         expect(sites).toContain(site(openedFile, nested.line, nested.column));
@@ -416,8 +428,8 @@ describe("C++ using-directives", () => {
         expect(oneTarget.definition.range.start.line).toBe(5);
         expect(path.basename(twoTarget.definition.file)).toBe("split.hpp");
         expect(path.basename(oneTarget.definition.file)).toBe("split.hpp");
-        const twoSites = await referenceSites(index, splitHeader, 2, columnOf(splitH, 2, "add"));
-        const oneSites = await referenceSites(index, splitHeader, 5, columnOf(splitH, 5, "add"));
+        const twoSites = await referenceSites(index, splitHeader, 2, columnOf(splitH, 2, "add"), "ambiguous.cpp:5:10");
+        const oneSites = await referenceSites(index, splitHeader, 5, columnOf(splitH, 5, "add"), "ambiguous.cpp:5:10");
         expect(twoSites).toContain(site(split, two.line, two.column));
         expect(twoSites).not.toContain(site(split, one.line, one.column));
         expect(oneSites).toContain(site(split, one.line, one.column));
@@ -518,7 +530,13 @@ describe("C++ using-directives", () => {
         expect(late.status).toBe("ok");
         if (late.status !== "ok") throw new Error(late.reason ?? "late add did not resolve");
         expect(path.basename(late.definition.file)).toBe("tools.hpp");
-        const sites = await referenceSites(index, paths["tools.hpp"]!, 2, columnOf(toolsHpp, 2, "add"));
+        const sites = await referenceSites(
+          index,
+          paths["tools.hpp"]!,
+          2,
+          columnOf(toolsHpp, 2, "add"),
+          "main.cpp:2:22",
+        );
         expect(sites).toContain(site(main, 4, columnOf(mainCpp, 4, "add")));
         expect(sites).not.toContain(site(main, 2, columnOf(mainCpp, 2, "add")));
       },

@@ -10,6 +10,7 @@ import { findImplementations, findTypeHierarchy } from "../../src/indexer/type-h
 import type { FindReferencesResult, ProjectIndex } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { exportedNameOf } from "../helpers/narrow.js";
+import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import {
   expectSwiftAccuracyGoto,
@@ -1477,13 +1478,17 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
         expect(header.status).toBe("not_found");
         const refs = await findReferences(index, { file: paths["Factory.swift"]!, line: 2, column: 6 });
         expect(sites(refs)).toEqual(["Factory.swift:2"]);
-        expect(okRefs(refs).referenceCoverage).toEqual(complete);
+        expectReferenceDoubt(
+          okRefs(refs).referenceCoverage,
+          path.dirname(paths["Factory.swift"]!),
+          "Extension.swift:2:11",
+        );
         expect(edgeKeys(await buildSymbolGraphDetailed(index), "uses")).toEqual([]);
       },
     );
   });
 
-  it("keeps same-file function references clean and resolves the type beside a function decoy elsewhere", async () => {
+  it("keeps an unproven same-file extension out of function references and resolves the type beside a function decoy elsewhere", async () => {
     await withProject(
       {
         "One.swift": lines(
@@ -1497,7 +1502,7 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
         expect(header.status).toBe("not_found");
         const refs = await findReferences(index, { file: paths["One.swift"]!, line: 2, column: 6 });
         expect(sites(refs)).toEqual(["One.swift:2"]);
-        expect(okRefs(refs).referenceCoverage).toEqual(complete);
+        expectReferenceDoubt(okRefs(refs).referenceCoverage, path.dirname(paths["One.swift"]!), "One.swift:3:11");
       },
     );
     await withProject(

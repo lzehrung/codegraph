@@ -344,12 +344,12 @@ export const cppCells: MatrixCell[] = [
   },
   ...(
     [
-      ["explicit-new-constructor", "new Widget(1)", ""],
-      ["explicit-temporary-constructor", "Widget(1)", ""],
-      ["explicit-constructor-in-template", "Widget(1)", "template<class T> "],
+      ["explicit-new-constructor", "new Widget(1)", "", 26],
+      ["explicit-temporary-constructor", "Widget(1)", "", 22],
+      ["explicit-constructor-in-template", "Widget(1)", "template<class T> ", 40],
     ] as const
   ).map(
-    ([form, expression, prefix]): MatrixCell => ({
+    ([form, expression, prefix, column]): MatrixCell => ({
       id: `cpp/${form}`,
       language: "cpp",
       callForm: "construction",
@@ -361,6 +361,7 @@ export const cppCells: MatrixCell[] = [
       use: { file: "use.cpp", line: 3, token: "Widget" },
       expected: "not_found",
       decoy: { file: "decoy.hpp", line: 1, token: "Widget" },
+      decoyOccurrence: `use.cpp:3:${column}`,
       decoyKind: "callable",
     }),
   ),

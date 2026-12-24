@@ -6,6 +6,7 @@ import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefini
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import * as sharedOwnerIdentity from "../src/indexer/shared-owner-identity.js";
 import { __setQuerySyntaxCacheLimitsForTests } from "../src/indexer/parsed-cache.js";
 
@@ -448,7 +449,7 @@ describe("Swift cross-file hidden methods", () => {
           if (refs.status !== "ok") continue;
           expect(refs.references.map((ref) => ref.range.start.line).sort((a, b) => a - b)).toEqual(expectedLines);
           expect(refs.references.every((ref) => ref.file === paths["Privacy.swift"])).toBe(true);
-          expect(refs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+          expectReferenceDoubt(refs.referenceCoverage, root, `CrossFilePrivate.swift:${line}:${use.column}`);
         }
       }
     } finally {

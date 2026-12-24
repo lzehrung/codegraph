@@ -1,6 +1,6 @@
 package widget
 
-// @def hidden @coverage hidden complete
+// @def hidden @coverage hidden partial doubt=app/alias.go:12:10
 func hidden() int {
 	return 2
 }

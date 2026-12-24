@@ -11,6 +11,7 @@ import type {
   SymbolDef,
   SymbolListItem,
 } from "./indexer/types.js";
+import { mapReferenceCoverageFiles } from "./indexer/reference-context.js";
 import { analyzeImpactFromDiff } from "./impact/index.js";
 import type { CompactImpactReport, ImpactOptions, ImpactReport } from "./impact/types.js";
 import type { Edge, Range } from "./types.js";
@@ -969,8 +970,7 @@ function normalizeToolReference(root: string, reference: Reference): Reference {
 }
 
 function normalizeToolReferenceCoverage(root: string, coverage: ReferenceCoverage): ReferenceCoverage {
-  if (!coverage.affectedFiles) return coverage;
-  return { ...coverage, affectedFiles: coverage.affectedFiles.map((file) => normalizeToolFileOutput(root, file)) };
+  return mapReferenceCoverageFiles(coverage, (file) => normalizeToolFileOutput(root, file));
 }
 
 function normalizeToolEdge(root: string, edge: Edge): Edge {

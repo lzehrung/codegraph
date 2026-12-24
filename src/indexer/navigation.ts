@@ -136,6 +136,7 @@ import {
   definitionIdentityKey,
   extractEnclosingBlock,
   extractLineContext,
+  listedReferenceTokens,
   rangeContains,
   sameDef,
 } from "./reference-context.js";
@@ -180,6 +181,7 @@ import {
   type ModuleIndex,
   type ProjectIndex,
   type Reference,
+  type ReferenceCoverage,
   type ResolutionProvenance,
   type SymbolDef,
   SymbolKind,
@@ -832,6 +834,8 @@ function parameterLabelLookup(
   index: ProjectIndex,
   mod: ModuleIndex,
   parsed: ParsedFileContext,
+  resolveSite: (params: GoToRequest, parsed: ParsedFileContext) => Promise<GoToResult> = (params, parsed) =>
+    goToDefinitionInternal(index, params, parsed),
 ): SameFileParameterLabelLookup {
   const { file } = mod;
   const { source, tree, sup } = parsed;
@@ -839,7 +843,7 @@ function parameterLabelLookup(
   return {
     async owner(name) {
       const { line, column } = toRange(name).start;
-      const result = await goToDefinitionInternal(index, { file, line, column }, parsed);
+      const result = await resolveSite({ file, line, column }, parsed);
       if (result.status !== "ok") return null;
       const { definition } = result;
       if (definition.kind === SymbolKind.Function && !memberAcceptsCallAt(index, definition, name, source, sup.id)) {
@@ -934,11 +938,20 @@ type FindReferencesOptions = {
   maxReferences?: number;
 };
 
+export type NamedOccurrenceProof = (
+  hasEdit?: (file: FileId, range: Range) => boolean,
+  editsDeclaration?: (definition: SymbolDef) => boolean,
+) => Promise<ReferenceCoverage | undefined>;
+
 type FindRenameReferencesOptions = FindReferencesOptions & {
   /** Exact declarations that the same preview already plans to edit. */
   includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
   /** A reference group adds this declaration to the same preview without rescanning its uses. */
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
+  /** An internal family-discovery probe must not change which edits the preview collects. */
+  skipNamedOccurrenceProof?: true;
+  /** A preview runs the proof after its declaration family and all edit ranges are known. */
+  deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
 };
 
 export async function findReferences(
@@ -1206,6 +1219,7 @@ async function findReferencesInternal(
 
   const maxReferences =
     typeof opts?.maxReferences === "number" && opts.maxReferences > 0 ? opts.maxReferences : undefined;
+  // SQL, Terraform and SCSS keep coverage from their language-specific reference finders.
   const sqlReferences = await findSqlReferences(index, def, {
     // A SQL definition spans its whole statement, so rename finds the declaration's name through here.
     includeDefinition: collectionMode !== "usages",
@@ -1293,6 +1307,7 @@ async function findReferencesInternal(
 
   const refs: Reference[] = [];
   const seenRefs = new Map<string, number>();
+  let collectedWithoutEditing: Reference[] | undefined;
   const collectionLimit = maxReferences !== undefined ? maxReferences + 1 : undefined;
   const hasReachedCollectionLimit = (): boolean => collectionLimit !== undefined && refs.length >= collectionLimit;
   const remainingCollectionSlots = (): number | undefined =>
@@ -1302,7 +1317,12 @@ async function findReferencesInternal(
     return ref.via?.namespaceMember ? 1 : 0;
   };
   const pushRef = (ref: Reference): void => {
-    if (!includeReference(ref)) return;
+    if (!includeReference(ref)) {
+      if (verifiesProjectOccurrences) {
+        (collectedWithoutEditing ??= []).push(ref);
+      }
+      return;
+    }
     const key = referenceSiteKey(ref.file, ref.range);
     const existingIndex = seenRefs.get(key);
     if (existingIndex !== undefined) {
@@ -1321,6 +1341,13 @@ async function findReferencesInternal(
   const definition = family.definition;
   const referenceDef = family.referenceDef;
   const localBinding = family.localBinding;
+  // Function-scoped names, locals, parameters and type parameters confined to one file keep their existing lexical path.
+  const verifiesProjectOccurrences =
+    !opts?.skipNamedOccurrenceProof &&
+    !referenceRules.scopedStylesheetNames &&
+    !definition.functionScoped &&
+    !definition.typeParameter &&
+    (localBinding?.kind !== "param" || !!definition.isMember);
   const projectConstant = referenceRules.projectConstant?.(definition, parsedContext);
   const referenceDefinitionName =
     projectConstant ?? family.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
@@ -1479,15 +1506,26 @@ async function findReferencesInternal(
   // Qualified C++ type names can reach an export without sharing its lexical scope.
   const scopedMemberType = accessRules?.scopedMemberType;
   let cppIncludeOffsets: CppIncludeOffsetMemo | undefined;
+  let resolvedSites: Map<string, Promise<GoToResult>> | undefined;
+  const positionKey = ({ file, line, column }: GoToRequest) => `${fileIdentityKey(file)}:${line}:${column}`;
+  const rememberSite = (params: GoToRequest, result: Promise<GoToResult>): Promise<GoToResult> => {
+    if (verifiesProjectOccurrences) (resolvedSites ??= new Map()).set(positionKey(params), result);
+    return result;
+  };
+  const resolveUnrestrictedSite = (params: GoToRequest, parsed: ParsedFileContext) =>
+    rememberSite(params, goToDefinition(index, params, parsed));
   const resolveCandidateDefinition = (params: GoToRequest, parsed: ParsedFileContext) =>
-    goToDefinitionInternal(
-      index,
+    rememberSite(
       params,
-      parsed,
-      false,
-      scopedMemberType ? (cppIncludeOffsets ??= new WeakMap()) : undefined,
-      // A call-result receiver can name a member, not an unrelated free function's declaration.
-      receiverMemberDefinition || definition.isMember,
+      goToDefinitionInternal(
+        index,
+        params,
+        parsed,
+        false,
+        scopedMemberType ? (cppIncludeOffsets ??= new WeakMap()) : undefined,
+        // A call-result receiver can name a member, not an unrelated free function's declaration.
+        receiverMemberDefinition || definition.isMember,
+      ),
     );
   const scansScopedTypeReferences =
     !!scopedMemberType &&
@@ -1544,8 +1582,8 @@ async function findReferencesInternal(
       scansNamedArgumentReferences ||
       !!additionalReceiverSites ||
       shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules));
-  const occurrenceProof = referenceRules.verifyMissingOccurrences?.(referenceDefinitionName);
-  const requiresReceiverOccurrenceProof = occurrenceProof === "rename" && collectionMode === "rename";
+  const requiresReceiverOccurrenceProof =
+    collectionMode === "rename" && !!referenceRules.requiresRenameReceiverOccurrenceProof?.(referenceDefinitionName);
   const scansNamespaceReferences =
     !!accessRules?.namespaceScopes &&
     !definition.isMember &&
@@ -2036,11 +2074,7 @@ async function findReferencesInternal(
             );
             for (const range of ranges) {
               if (hasReachedCollectionLimit()) return;
-              const proof = await goToDefinition(
-                index,
-                { file: fileId, line: range.start.line, column: range.start.column },
-                parsed,
-              );
+              const proof = await resolveUnrestrictedSite({ file: fileId, ...range.start }, parsed);
               if (proof.status !== "ok" || !matchesReferenceDefinition(proof.definition)) continue;
               pushRef({
                 file: fileId,
@@ -2152,15 +2186,7 @@ async function findReferencesInternal(
         const parsed = await ensureCandidateParsed();
         if (!parsed) return verifiedBindingMatches;
         for (const verificationSite of importBindingIdentityVerificationSites(imp)) {
-          const resolved = await goToDefinition(
-            index,
-            {
-              file: fileId,
-              line: verificationSite.range.start.line,
-              column: verificationSite.range.start.column,
-            },
-            parsed,
-          );
+          const resolved = await resolveUnrestrictedSite({ file: fileId, ...verificationSite.range.start }, parsed);
           if (resolved.status === "ok" && matchesReferenceDefinition(resolved.definition)) {
             verifiedBindingMatches = true;
             break;
@@ -2275,11 +2301,7 @@ async function findReferencesInternal(
               if (loadedImports.some((binding) => pythonImportPrecedesUse(binding, use, parsed.tree))) continue;
             }
             if (memberUsesNeedProof) {
-              const proof = await goToDefinition(
-                index,
-                { file: fileId, line: range.start.line, column: range.start.column },
-                parsed,
-              );
+              const proof = await resolveUnrestrictedSite({ file: fileId, ...range.start }, parsed);
               if (proof.status !== "ok") {
                 // A loop or directed write can bind a module name without publishing an unambiguous export.
                 if (unprovenNamespaceVariable && !hit) receiverProofUnavailableFiles.set(fileKey, fileId);
@@ -2378,11 +2400,7 @@ async function findReferencesInternal(
             for (const range of ranges) {
               if (hasReachedCollectionLimit()) break;
               if (memberUsesNeedProof) {
-                const proof = await goToDefinition(
-                  index,
-                  { file: fileId, line: range.start.line, column: range.start.column },
-                  parsed,
-                );
+                const proof = await resolveUnrestrictedSite({ file: fileId, ...range.start }, parsed);
                 if (proof.status !== "ok" || !matchesReferenceDefinition(proof.definition)) continue;
               }
               pushRef({ file: fileId, range, via: { import: imp, namespaceMember: exportedName } });
@@ -2449,11 +2467,7 @@ async function findReferencesInternal(
               );
               for (const range of ranges) {
                 if (hasReachedCollectionLimit()) break;
-                const proof = await goToDefinition(
-                  index,
-                  { file: fileId, line: range.start.line, column: range.start.column },
-                  parsed,
-                );
+                const proof = await resolveUnrestrictedSite({ file: fileId, ...range.start }, parsed);
                 if (proof.status !== "ok" || !matchesReferenceDefinition(proof.definition)) continue;
                 pushRef({ file: fileId, range, via: { import: imp, namespaceMember: exportedName } });
               }
@@ -2646,11 +2660,7 @@ async function findReferencesInternal(
         );
         for (const range of ranges) {
           if (hasReachedCollectionLimit()) break;
-          const hit = await goToDefinition(
-            index,
-            { file: fileId, line: range.start.line, column: range.start.column },
-            parsed,
-          );
+          const hit = await resolveUnrestrictedSite({ file: fileId, ...range.start }, parsed);
           if (hit.status === "ok") {
             if (matchesReferenceDefinition(hit.definition)) pushRef({ file: fileId, range });
           } else {
@@ -2798,13 +2808,13 @@ async function findReferencesInternal(
             const exported = specifier.childForFieldName("alias");
             const source = specifier.childForFieldName("name");
             if (specifier.type !== "export_specifier" || !exported || !source) continue;
-            const { start } = toRange(source);
-            const target = await goToDefinition(
-              index,
-              { file: fileId, line: start.line, column: start.column },
-              parsed,
-            );
+            const range = toRange(source);
+            const { start } = range;
+            const target = await resolveUnrestrictedSite({ file: fileId, ...start }, parsed);
             if (target.status === "ok" && matchesReferenceDefinition(target.definition)) {
+              if (collectionMode === "usages" && verifiesProjectOccurrences) {
+                (collectedWithoutEditing ??= []).push({ file: fileId, range });
+              }
               pushRef({ file: fileId, range: toRange(exported), via: { reexport: true } });
             }
           }
@@ -2825,7 +2835,7 @@ async function findReferencesInternal(
       referenceDefinitionName,
       localBinding,
       parameterLabels,
-      parameterLabelLookup(index, mod, parsedContext),
+      parameterLabelLookup(index, mod, parsedContext, resolveUnrestrictedSite),
       (range) => pushRef({ file: definitionFile, range }),
       hasReachedCollectionLimit,
     ));
@@ -3019,22 +3029,11 @@ async function findReferencesInternal(
   // Only probe for an extra gap when it would change completeness.
   const findUnprovenFile = memberPolicy.findUnprovenReferenceFile;
   const findReceiverGap = receiverCandidates?.findUnprovenFile;
-  const verifiesMissingOccurrences = occurrenceProof === "all";
-  if (referenceCoverage.state === "complete" && (findReceiverGap || findUnprovenFile || verifiesMissingOccurrences)) {
+  if (referenceCoverage.state === "complete") {
     const hasReference = (candidate: FileId, range: Range) => seenRefs.has(referenceSiteKey(candidate, range));
     let file = findReceiverGap ? await findReceiverGap() : undefined;
     if (!file && findUnprovenFile) {
       file = await findUnprovenFile(index, referenceDef, referenceDefinitionName, parsedContext, hasReference);
-    }
-    if (!file && verifiesMissingOccurrences && !definition.functionScoped && !definition.typeParameter) {
-      file = await findUnprovenNamedOccurrenceFile(
-        index,
-        referenceDef,
-        scannedFiles,
-        parsedContext.sup,
-        hasReference,
-        resolveCandidateDefinition,
-      );
     }
     if (file) {
       referenceCoverage = {
@@ -3043,6 +3042,35 @@ async function findReferencesInternal(
         reasons: ["strategy_unavailable"],
         affectedFiles: [file],
       };
+    } else if (verifiesProjectOccurrences) {
+      const prove: NamedOccurrenceProof = async (hasEdit, editsDeclaration) => {
+        const listed = listedReferenceTokens(refs);
+        const excluded = collectedWithoutEditing && listedReferenceTokens(collectedWithoutEditing);
+        const known = (file: FileId, range: Range) =>
+          listed(file, range) || !!excluded?.(file, range) || !!hasEdit?.(file, range);
+        const resolveProofSite = (params: GoToRequest, parsed: ParsedFileContext) =>
+          resolvedSites?.get(positionKey(params)) ?? resolveUnrestrictedSite(params, parsed);
+        const proofDefinition =
+          referenceName === referenceDef.localName ? referenceDef : { ...referenceDef, localName: referenceName };
+        for (const candidate of [proofDefinition, ...(collectionMode === "rename" ? equivalentDefinitions : [])]) {
+          const origin =
+            candidate.file === definitionFile
+              ? parsedContext
+              : await ensureParsedContextForIndex(index, candidate.file);
+          const doubt = await findUnprovenNamedOccurrenceFile(
+            index,
+            candidate,
+            origin,
+            candidate === proofDefinition ? referenceDefinitionName : syntaxNodeForDefinition(origin, candidate),
+            known,
+            (def) => matchesReferenceDefinition(def) || !!editsDeclaration?.(def),
+            resolveProofSite,
+          );
+          if (doubt) return doubt;
+        }
+      };
+      if (opts?.deferNamedOccurrenceProof) opts.deferNamedOccurrenceProof(prove);
+      else referenceCoverage = (await prove()) ?? referenceCoverage;
     }
   }
 

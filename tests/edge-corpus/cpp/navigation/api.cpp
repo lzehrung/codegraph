@@ -8,7 +8,7 @@ int choose(void) { return 0; }
 int choose(int amount) { return amount; }
 int untouched() { return 0; } // @def untouched @coverage untouched complete
 int beforeDeclaration() { return laterValue; } // @not-ref laterValue
-int laterValue; // @def laterValue @coverage laterValue complete
+int laterValue; // @def laterValue @coverage laterValue partial doubt=api.cpp:10:34
 int arrayPick(int* values) { return values[0]; } // @ref arrayPick
 }
 namespace orbit::model {

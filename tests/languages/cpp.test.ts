@@ -2374,7 +2374,7 @@ describe("C++20 modules", () => {
     }
   });
 
-  it("reports the rename of a declaration of a module declared in two files unsafe, and a decoy's safe", async () => {
+  it("reports the ambiguous call without adding it to the decoy module's rename", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-modules-split-rename-"));
     try {
       const sources: Record<string, string> = {
@@ -2398,7 +2398,11 @@ describe("C++20 modules", () => {
         return {
           safe: preview.safe,
           edits: preview.edits.map((edit) => edit.file),
-          unsafe: preview.unsafeSites.map((site) => `${site.reason}: ${site.provenance.reason}`),
+          unsafe: preview.unsafeSites.map(({ reason, provenance, location }) =>
+            reason === "unaccounted_occurrence"
+              ? `${reason}:${location.file}:${location.range.start.line}:${location.range.start.column}`
+              : `${reason}: ${provenance.reason}`,
+          ),
         };
       };
 
@@ -2410,7 +2414,11 @@ describe("C++20 modules", () => {
           unsafe: ["unresolved_reference: Reference coverage is partial (unresolved_import)."],
         });
       }
-      expect(await rename("decoy.cpp")).toEqual({ safe: true, edits: ["decoy.cpp"], unsafe: [] });
+      expect(await rename("decoy.cpp")).toEqual({
+        safe: false,
+        edits: ["decoy.cpp"],
+        unsafe: ["unaccounted_occurrence:main.cpp:2:20"],
+      });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -4127,11 +4135,11 @@ it("resolves C++ data members through the implicit this, as names and as receive
     ];
     for (const [use, target] of expectations) await expectGoto(fixture, index, use, target);
     const libUses = [header(7, "doc_"), cpp(4, "doc_"), cpp(5, "doc_"), cpp(6, "doc_"), cpp(10, "doc_")];
-    await expectReferences(fixture, index, field, [field, ...libUses], "complete");
+    await expectReferences(fixture, index, field, [field, ...libUses], cpp(11, "doc_"));
     const items = header(12, "items_");
     await expectReferences(fixture, index, items, [items, cpp(7, "items_")], "complete");
     const otherField = header(16, "doc_");
-    await expectReferences(fixture, index, otherField, [otherField, cpp(16, "doc_")], "complete");
+    await expectReferences(fixture, index, otherField, [otherField, cpp(16, "doc_")], cpp(11, "doc_"));
   });
 });
 
@@ -4321,7 +4329,11 @@ it("keeps C++ nested owners, static definitions and friend parameters separate f
     const outer = { file: "node.hpp", line: 4, token: "field" };
     const outerUse = { file: "node.cpp", line: 3, token: "field" };
     const inner = { file: "node.hpp", line: 5, token: "field" };
-    await expectReferences(fixture, snapshot.index, outer, [outer, outerUse], "complete");
+    await expectReferences(fixture, snapshot.index, outer, [outer, outerUse], {
+      file: "node.cpp",
+      line: 2,
+      token: "field",
+    });
     await expectReferences(fixture, snapshot.index, inner, [inner], "partial");
     const parameter = { file: "node.hpp", line: 9, token: "field" };
     await expectGoto(fixture, snapshot.index, { ...parameter, nth: 2 }, parameter);

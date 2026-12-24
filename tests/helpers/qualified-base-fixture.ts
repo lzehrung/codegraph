@@ -5,6 +5,7 @@ import { findReferences, goToDefinition } from "../../src/indexer/navigation.js"
 import { findTypeHierarchy } from "../../src/indexer/type-hierarchy.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
+import { expectReferenceDoubt } from "./coverage-witness.js";
 
 /** A spelling in a fixture file: the `occurrence`th `marker`, moved `offset` characters right. */
 export type Site = { file: string; marker: string; occurrence?: number; offset?: number };
@@ -14,7 +15,7 @@ type GotoCase = Site & { expect: string | null };
 type ReferencesCase = Site & {
   includes: readonly string[];
   excludes: readonly string[];
-  coverage: "complete" | "partial";
+  coverage: "complete" | "partial" | `${string}:${number}:${number}`;
 };
 
 /**
@@ -271,7 +272,7 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "pkg_only",
         includes: ["use_pkg.py:7", "use_pkg.py:12", "pkg/use_rel.py:6"],
         excludes: ["use_pkg_attr.py:7", "use_pkg_both.py:8"],
-        coverage: "complete",
+        coverage: "use_pkg_attr.py:7:21",
       },
       {
         file: "pkg/__init__.py",
@@ -626,14 +627,14 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "Base",
         includes: ["reopen_use.rb:5", "reopen_lexical_use.rb:12"],
         excludes: ["reopen_lexical_use.rb:5"],
-        coverage: "complete",
+        coverage: "use.rb:18:25",
       },
       {
         file: "reopen_decoy.rb",
         marker: "Base",
         includes: [],
         excludes: ["reopen_use.rb:5"],
-        coverage: "complete",
+        coverage: "use.rb:18:25",
       },
       {
         file: "reopen_real.rb",
@@ -654,7 +655,7 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "Base",
         includes: ["reopen_lexical_use.rb:5"],
         excludes: ["reopen_lexical_use.rb:12"],
-        coverage: "complete",
+        coverage: "use.rb:18:25",
       },
       {
         file: "reopen_lexical_defs.rb",
@@ -1009,7 +1010,7 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "Base {",
         includes: [],
         excludes: ["use.js:3", "ext.js:6", "ext.js:4"],
-        coverage: "complete",
+        coverage: "ext.js:4:28",
       },
     ],
   },
@@ -1083,6 +1084,10 @@ export async function expectQualifiedBases(
     const where = `${label} references of ${site.file} ${site.marker}`;
     for (const included of site.includes) expect(uses, where).toContain(included);
     for (const excluded of site.excludes) expect(uses, where).not.toContain(excluded);
-    expect(result.referenceCoverage.state, `${where} coverage`).toBe(site.coverage);
+    if (site.coverage === "complete" || site.coverage === "partial") {
+      expect(result.referenceCoverage.state, `${where} coverage`).toBe(site.coverage);
+    } else {
+      expectReferenceDoubt(result.referenceCoverage, root, site.coverage, where);
+    }
   }
 }

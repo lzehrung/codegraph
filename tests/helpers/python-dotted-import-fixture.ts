@@ -4,6 +4,7 @@ import type { SymbolGraph } from "../../src/graphs/symbol-graph.js";
 import { findReferences, goToDefinition } from "../../src/indexer/navigation.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
+import { expectReferenceDoubt } from "./coverage-witness.js";
 import { lines, positionOf, type Site } from "./qualified-base-fixture.js";
 
 /**
@@ -191,7 +192,7 @@ type GotoCase = Site & { expect: string | null };
 type ReferencesCase = Site & {
   includes: readonly string[];
   excludes: readonly string[];
-  coverage: "complete" | "partial";
+  coverage: string;
 };
 
 /** Where go-to-definition lands as `name@file`, or `null` for `not_found`. */
@@ -249,7 +250,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "helper",
     includes: ["use_one.py:5", "use_deep.py:7", "use_plain.py:5", "use_both.py:6", "use_both2.py:6"],
     excludes: ["use_one.py:6", "use_alias.py:5", "use_both.py:7", "use_both2.py:7"],
-    coverage: "complete",
+    coverage: "use_function_rebind.py:6:21",
   },
   {
     file: "pkg/mod.py",
@@ -263,7 +264,7 @@ const REFERENCES: readonly ReferencesCase[] = [
       "use_both2.py:6",
       "use_function_rebind.py:6",
     ],
-    coverage: "complete",
+    coverage: "use_function_rebind.py:6:21",
   },
   {
     file: "other/__init__.py",
@@ -284,7 +285,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "helper",
     includes: ["use_rebound.py:9", "use_function_rebind.py:4"],
     excludes: ["use_rebound.py:12"],
-    coverage: "complete",
+    coverage: "use_function_rebind.py:6:21",
   },
   {
     file: "pkg/__init__.py",
@@ -292,7 +293,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     offset: 4,
     includes: ["lazy.py:5", "order.py:2", "conditional.py:5"],
     excludes: ["lazy.py:8", "order.py:5", "use_deep.py:5", "use_rebound.py:9"],
-    coverage: "complete",
+    coverage: "conditional.py:3:16",
   },
   { file: "pkg/__init__.py", marker: "Thing", includes: ["use_one.py:9"], excludes: [], coverage: "complete" },
   { file: "pkg/mod.py", marker: "Thing", includes: [], excludes: ["use_one.py:9"], coverage: "complete" },
@@ -322,7 +323,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "init_func",
     includes: ["use_one.py:8"],
     excludes: ["use_alias.py:6"],
-    coverage: "complete",
+    coverage: "use_alias.py:6:7",
   },
   // `import pkg.mod` makes `pkg.mod` the submodule, so these uses are not references to the package's function `mod`.
   {
@@ -331,9 +332,9 @@ const REFERENCES: readonly ReferencesCase[] = [
     offset: 4,
     includes: [],
     excludes: ["use_one.py:6", "use_both.py:7", "use_both2.py:7"],
-    coverage: "complete",
+    coverage: "conditional.py:3:20",
   },
-  { file: "pkg/mod.py", marker: "mod_only", includes: [], excludes: ["use_one.py:7"], coverage: "complete" },
+  { file: "pkg/mod.py", marker: "mod_only", includes: [], excludes: ["use_one.py:7"], coverage: "use_one.py:7:9" },
   { file: "pkg/__init__.py", marker: "init_only", includes: ["use_one.py:14"], excludes: [], coverage: "complete" },
   { file: "pkg/mod.py", marker: "pkg_only", includes: ["use_one.py:19"], excludes: [], coverage: "complete" },
   {
@@ -349,7 +350,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "ns_helper",
     includes: ["use_ns.py:5"],
     excludes: ["use_ns.py:6"],
-    coverage: "complete",
+    coverage: "use_ns.py:6:11",
   },
   {
     file: "use_self/selfimp.py",
@@ -448,7 +449,11 @@ export async function expectPythonDottedImports(
     const where = `${phase} references of ${site.file} ${site.marker}`;
     for (const included of site.includes) expect(uses, where).toContain(included);
     for (const excluded of site.excludes) expect(uses, where).not.toContain(excluded);
-    expect(result.referenceCoverage.state, `${where} coverage`).toBe(site.coverage);
+    if (site.coverage === "complete" || site.coverage === "partial") {
+      expect(result.referenceCoverage.state, `${where} coverage`).toBe(site.coverage);
+    } else {
+      expectReferenceDoubt(result.referenceCoverage, root, site.coverage, where);
+    }
   }
 
   const consumerEdges = graph.edges.flatMap((edge) => {

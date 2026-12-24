@@ -180,6 +180,7 @@ export const tsCells: MatrixCell[] = [
     use: { file: "use.ts", line: 3, token: "run" },
     expected: "not_found",
     decoy: { file: "api.ts", line: 1, token: "run" },
+    decoyOccurrence: "use.ts:3:44",
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.ts", fromName: "shadowed" },
   },

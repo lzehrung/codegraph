@@ -8,6 +8,7 @@ import { buildSymbolGraphDetailed, findReferences, goToDefinition } from "../../
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { columnOf } from "../languages/callable-consumer-fixtures.js";
+import { referenceDoubtSite } from "./coverage-witness.js";
 
 /**
  * Consumer answers for a PHP project under Composer manifests, written as project-relative `file:line` strings so a test
@@ -46,7 +47,13 @@ export async function phpGotoAnswer(
   return relativeLine(project.root, result.definition.file, result.definition.range.start.line);
 }
 
-export type PhpReferencesAnswer = { state: string; reasons: readonly string[]; affected: string[]; sites: string[] };
+export type PhpReferencesAnswer = {
+  state: string;
+  reasons: readonly string[];
+  affected: string[];
+  sites: string[];
+  unaccountedOccurrence?: string;
+};
 
 /** The references of the declaration at `site`: their sorted `file:line` sites and the coverage they claim. */
 export async function phpReferencesAnswer(
@@ -57,6 +64,7 @@ export async function phpReferencesAnswer(
   const result = await findReferences(index, siteLocation(project, site));
   if (result.status !== "ok") throw new Error(`Expected references of ${site.file}:${site.line}`);
   const coverage = result.referenceCoverage;
+  const doubt = referenceDoubtSite(coverage, project.root);
   return {
     state: coverage.state,
     reasons: coverage.state === "partial" ? (coverage.reasons ?? []) : [],
@@ -66,6 +74,7 @@ export async function phpReferencesAnswer(
     sites: result.references
       .map((reference) => relativeLine(project.root, reference.file, reference.range.start.line))
       .sort(),
+    ...(doubt && { unaccountedOccurrence: doubt }),
   };
 }
 
@@ -114,7 +123,13 @@ export async function phpRenameAnswer(
     return {
       safe: preview.safe,
       edits: preview.edits.map((edit) => `${edit.file}:${edit.range.start.line}`).sort(),
-      unsafe: preview.unsafeSites.map((site) => `${site.reason}: ${site.provenance.reason ?? ""}`).sort(),
+      unsafe: preview.unsafeSites
+        .map(({ reason, provenance, location }) =>
+          reason === "unaccounted_occurrence"
+            ? `${reason}:${location.file}:${location.range.start.line}:${location.range.start.column}`
+            : `${reason}: ${provenance.reason ?? ""}`,
+        )
+        .sort(),
     };
   } finally {
     session.invalidate();

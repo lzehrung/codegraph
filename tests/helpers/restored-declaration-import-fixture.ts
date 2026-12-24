@@ -19,6 +19,8 @@ type RestoredDeclarationFixture = {
   missingSource: string;
   consumerLines: string[];
   unrelatedLines: string[];
+  /** Unresolved unrelated occurrence at line:column, if no earlier coverage guard applies. */
+  doubt?: string;
   decoyLines: string[];
   useLine: number;
   declarationLine: number;
@@ -34,6 +36,7 @@ export const RESTORED_DECLARATION_FIXTURES = [
     missingSource: "package lib;\nclass Different {}\n",
     consumerLines: ["package app;", "import lib.Gadget;", "class Use { Gadget value; }", ""],
     unrelatedLines: ["package extra;", "import missing.Gadget;", "class Unrelated { Gadget value; }", ""],
+    doubt: "2:16",
     decoyLines: ["package other;", "public class Gadget {}", ""],
     useLine: 3,
     declarationLine: 2,
@@ -47,6 +50,7 @@ export const RESTORED_DECLARATION_FIXTURES = [
     missingSource: "package lib\nclass Different\n",
     consumerLines: ["package app", "import lib.Gadget", "fun use(value: Gadget): Gadget = value", ""],
     unrelatedLines: ["package extra", "import missing.Gadget", "fun unrelated(value: Gadget): Gadget = value", ""],
+    doubt: "2:16",
     decoyLines: ["package other", "class Gadget", ""],
     useLine: 3,
     declarationLine: 2,
@@ -85,6 +89,7 @@ export const RESTORED_DECLARATION_FIXTURES = [
       "function unrelated(Gadget $value): Gadget { return $value; }",
       "",
     ],
+    doubt: "3:13",
     decoyLines: ["<?php", "namespace Other;", "class Gadget {}", ""],
     useLine: 4,
     declarationLine: 3,
@@ -98,6 +103,7 @@ export const RESTORED_DECLARATION_FIXTURES = [
     missingSource: "export module different;\nexport class Gadget {};\n",
     consumerLines: ["import lib;", "Gadget value;", ""],
     unrelatedLines: ["import missing;", "Gadget extra;", ""],
+    doubt: "2:1",
     decoyLines: ["export module other;", "export class Gadget {};", ""],
     useLine: 2,
     declarationLine: 2,

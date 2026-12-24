@@ -986,10 +986,17 @@ describe("Go import qualifier cache transitions", () => {
         const resolves = step.imported === project && apiPresent;
         const target = resolves ? `${api}:2:6` : "not_found";
         expect(cold.gotos, step.name).toEqual([target, target]);
-        const local = { coverage: step.imported ? "complete" : "partial", sites: [`${app}:3:6`, `${app}:5:23`] };
+        const occurrence = resolves ? undefined : `${app}:4:18`;
+        const local = {
+          coverage: resolves ? "complete" : "partial",
+          sites: [`${app}:3:6`, `${app}:5:23`],
+          // Without an import, the existing Go guard already makes the local list partial.
+          ...(step.imported && occurrence ? { unaccountedOccurrence: occurrence } : {}),
+        };
         const indexed = {
-          coverage: "complete",
+          coverage: occurrence ? "partial" : "complete",
           sites: resolves ? [`${api}:2:6`, `${app}:4:18`, `${app}:4:40`] : [`${api}:2:6`],
+          ...(occurrence ? { unaccountedOccurrence: occurrence } : {}),
         };
         expect(cold.references, step.name).toEqual(apiPresent ? [local, indexed] : [local]);
         const use = `${app}:Use -> `;
@@ -1609,14 +1616,22 @@ describe("warm module-cache builds never reuse import bindings resolved against 
           const [alphaReferences, decoyReferences] = answers.references;
           expect(alphaReferences).toEqual({ coverage: "partial", sites: ["alpha.cpp:2:12"] });
           // The decoy keeps only its own declaration, and no rename of either declaration edits the other.
-          expect(decoyReferences).toEqual({ coverage: "complete", sites: ["decoy.cpp:2:12"] });
+          expect(decoyReferences).toEqual({
+            coverage: "partial",
+            sites: ["decoy.cpp:2:12"],
+            unaccountedOccurrence: "main.cpp:2:20",
+          });
           const [alphaRename, decoyRename] = answers.renames;
           expect(alphaRename).toEqual({
             safe: false,
             sites: ["alpha.cpp:2:12"],
             warnings: ["unresolved_reference:alpha.cpp:2:12"],
           });
-          expect(decoyRename).toEqual({ safe: true, sites: ["decoy.cpp:2:12"], warnings: [] });
+          expect(decoyRename).toEqual({
+            safe: false,
+            sites: ["decoy.cpp:2:12"],
+            warnings: ["unaccounted_occurrence:main.cpp:2:20"],
+          });
         } finally {
           closeDiskCacheDatabase(root, options);
           await fsp.rm(root, { recursive: true, force: true });

@@ -1727,7 +1727,7 @@ describe("C field reference boundaries", () => {
       });
       const check = async (
         source: string,
-        coverage: "complete" | "partial",
+        coverage: "partial" | { doubt: string },
         sites = ["repo.h:1:19"],
         line = 0,
         targets: string[] = [],
@@ -1742,16 +1742,23 @@ describe("C field reference boundaries", () => {
         const answer = await probeAnswers(root, await snapshotOf(root, index), at);
         expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), at));
         expect(answer.gotos).toEqual(targets);
-        expect(answer.references).toEqual([{ coverage, sites }]);
-        expect(answer.renames).toMatchObject([{ safe: coverage === "complete", sites }]);
+        // Existing field guards keep their own reason. Otherwise the first unplaced spelling is explicit.
+        const doubt = typeof coverage === "object" ? coverage.doubt : undefined;
+        expect(answer.references).toEqual([
+          { coverage: "partial", sites, ...(doubt && { unaccountedOccurrence: doubt }) },
+        ]);
+        expect(answer.renames).toMatchObject([
+          { safe: false, sites, ...(doubt && { warnings: [`unaccounted_occurrence:${doubt}`] }) },
+        ]);
         expect(answer.uses?.filter((edge) => edge.includes(" -> repo.h:count @"))).toEqual(
           sites
             .filter((site) => site.startsWith("main.c:"))
             .map((site) => `main.c:read_count -> repo.h:count @${site}`),
         );
       };
-      await check(unused, "complete");
-      await check(used, "complete", ["main.c:2:44", "repo.h:1:19"]);
+      const otherField = { doubt: "unrelated.c:2:49" };
+      await check(unused, otherField);
+      await check(used, otherField, ["main.c:2:44", "repo.h:1:19"]);
       await check(designated, "partial");
       await check(macro, "partial");
       for (const source of [macroArgument, localMacro]) {
@@ -1760,7 +1767,7 @@ describe("C field reference boundaries", () => {
       await check(macroArgument.replace(" + r->count", ""), "partial", ["repo.h:1:19"], 4, ["not_found"]);
       await check(
         offset + returnCount("offsetof(struct Repo, count) + offsetof(Alias, count)"),
-        "complete",
+        otherField,
         ["main.c:5:32", "main.c:5:57", "main.c:5:69", "repo.h:1:19"],
         5,
         ["repo.h:1:19", "repo.h:1:19", "repo.h:1:19", "main.c:4:7"],
@@ -1770,21 +1777,21 @@ describe("C field reference boundaries", () => {
         "repo.h:1:19",
         "main.c:4:7",
       ]);
-      await check(ordinary + returnCount("take(count)"), "complete", ["main.c:5:27", "repo.h:1:19"], 5, [
+      await check(ordinary + returnCount("take(count)"), otherField, ["main.c:5:27", "repo.h:1:19"], 5, [
         "main.c:4:7",
         "repo.h:1:19",
         "main.c:4:7",
       ]);
       await check(
         ordinary + "int read_count(struct Repo *r) {\n  return take(count) + r->count;\n}\n",
-        "complete",
+        { doubt: "main.c:4:15" },
         ["main.c:4:27", "repo.h:1:19"],
         4,
         ["not_found", "repo.h:1:19"],
       );
       closeDiskCacheDatabase(root);
       await check(designated, "partial");
-      await check(unused, "complete");
+      await check(unused, otherField);
     } finally {
       closeDiskCacheDatabase(root);
       await rm(root, { recursive: true, force: true });

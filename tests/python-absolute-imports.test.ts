@@ -43,6 +43,8 @@ type ImportCase = {
   stdlib?: true;
   /** The rename preview stays unsafe: it does not edit the name inside a from-import. */
   unsafeRename?: true;
+  /** A same-name import token comes before the call when the module is absent. */
+  unboundNameLine?: number;
 };
 
 const cases: ImportCase[] = [
@@ -87,6 +89,7 @@ const cases: ImportCase[] = [
     name: "absolute named import in an initialized stub package",
     importer: "pkg/run.pyi",
     source: "from palette import render\n\ndef draw():\n    return render()\n",
+    unboundNameLine: 1,
     files: { "pkg/__init__.pyi": "" },
     specifier: "palette",
     target: "palette.pyi",
@@ -108,6 +111,7 @@ const cases: ImportCase[] = [
     importer: "pkg/run.py",
     source:
       "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from palette import render\ndef draw(): render()\n",
+    unboundNameLine: 3,
     files: { "pkg/__init__.py": "" },
     specifier: "palette",
     target: "palette.py",
@@ -164,6 +168,7 @@ const cases: ImportCase[] = [
     name: "relative import beside a root-level namesake",
     importer: "pkg/run.py",
     source: "from .palette import render\n\ndef draw():\n    return render()\n",
+    unboundNameLine: 1,
     files: { "pkg/__init__.py": "" },
     specifier: ".palette",
     target: "pkg/palette.py",
@@ -215,12 +220,18 @@ describe("Python import roots", () => {
       });
       const targetLine = row.target === row.importer ? 5 : 1;
       expect(answers.gotos).toEqual([target ? `${target}:${targetLine}:5` : "not_found"]);
+      const decoySite = `${row.decoy}:${declarations[0]!.line}:5`;
+      const witnessLine = row.unboundNameLine ?? site.line;
+      const witnessColumn = row.source.split("\n")[witnessLine - 1]!.indexOf(site.token) + 1;
+      const unaccountedOccurrence = target ? undefined : `${row.importer}:${witnessLine}:${witnessColumn}`;
       expect(answers.references).toEqual([
-        expect.objectContaining({ sites: [`${row.decoy}:${declarations[0]!.line}:5`] }),
+        {
+          coverage: unaccountedOccurrence ? "partial" : "complete",
+          sites: [decoySite],
+          ...(unaccountedOccurrence ? { unaccountedOccurrence } : {}),
+        },
       ]);
-      expect(answers.renames).toEqual([
-        expect.objectContaining({ safe: true, sites: [`${row.decoy}:${declarations[0]!.line}:5`] }),
-      ]);
+      expect(answers.renames).toEqual([{ safe: !!target, sites: [decoySite] }]);
       expect(answers.calls.some((call) => call.startsWith(`${row.importer}:draw -> ${row.decoy}:render`))).toBe(false);
       const filesOnDisk = [...Object.keys(files), ...(target ? [target] : [])];
       const standalone = await collectGraph(
@@ -379,16 +390,27 @@ describe("Python import roots", () => {
       for (const file of [sibling, rootPalette]) {
         if (await exists(file)) declarations.push({ file, line: 1, token: "render" });
       }
-      const probe = { uses: importers.map((file) => ({ file, ...site })), declarations, rename: true };
+      const probe = { uses: importers.map((file) => ({ file, ...site })), declarations, rename: true, detail: true };
       const answers = await probeAnswers(root, await snapshotOf(root, result.index), probe);
       expect(answers).toEqual(await probeAnswers(root, await snapshotOf(root, result.cold), probe));
       const useSites = importers.map((file) => `${file}:4:19`);
       const sitesOf = (file: string): string[] =>
         file === expected ? [`${file}:1:5`, ...useSites].sort() : [`${file}:1:5`];
+      const unaccountedOccurrence = expected ? undefined : "pkg/namespace/run.py:4:19";
       expect(answers.references).toEqual(
-        declarations.map(({ file }) => ({ coverage: "complete", sites: sitesOf(file) })),
+        declarations.map(({ file }) => ({
+          coverage: unaccountedOccurrence ? "partial" : "complete",
+          sites: sitesOf(file),
+          ...(unaccountedOccurrence ? { unaccountedOccurrence } : {}),
+        })),
       );
-      expect(answers.renames).toEqual(declarations.map(({ file }) => ({ safe: true, sites: sitesOf(file) })));
+      expect(answers.renames).toEqual(
+        declarations.map(({ file }) => ({
+          safe: !unaccountedOccurrence,
+          sites: sitesOf(file),
+          warnings: unaccountedOccurrence ? [`unaccounted_occurrence:${unaccountedOccurrence}`] : [],
+        })),
+      );
       expect(answers.calls).toEqual(
         expected ? importers.map((file) => `${file}:draw -> ${expected}:render @${file}:4:12`).sort() : [],
       );

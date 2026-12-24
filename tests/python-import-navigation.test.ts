@@ -7,6 +7,7 @@ import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { buildSymbolGraphDetailed, findReferences, goToDefinition, type Reference } from "../src/index.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { fileIdentityKey } from "../src/util/paths.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 
 /**
  * Python import navigation regressions:
@@ -1052,7 +1053,7 @@ describe("Python submodule bindings are case-exact and target package initialize
         const refs = await findReferences(index, { file: f("pkg/widget.py"), line: 1, column: 7 });
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
-          expect(refs.referenceCoverage.state).toBe("complete");
+          expectReferenceDoubt(refs.referenceCoverage, root, "main.py:3:9");
           expect(refs.references.map((ref) => `${fileIdentityKey(ref.file)}:${ref.range.start.line}`)).toEqual([
             `${fileIdentityKey(f("pkg/widget.py"))}:1`,
           ]);
@@ -1662,7 +1663,7 @@ describe("Python module-level use before a later same-named local declaration", 
         });
         expect(local.status).toBe("ok");
         if (local.status !== "ok") return;
-        expect(local.referenceCoverage.state).toBe("complete");
+        expectReferenceDoubt(local.referenceCoverage, root, "main.py:2:7");
         expect(sitesOf(local.references, fileIdentityKey(f("main.py")))).toEqual([
           [3, columnOf(starSource, 3, "helper")],
         ]);

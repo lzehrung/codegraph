@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
@@ -6,6 +7,7 @@ import { buildSymbolGraphDetailed, findReferences, goToDefinition, type ProjectI
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { eachIndexMode, withBatch3Fixture, type Batch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
+import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import {
   CSHARP_DISCARD_FIELD_SITES,
   CSHARP_DISCARD_NONREFERENCES,
@@ -30,12 +32,13 @@ async function expectReferenceSites(
   file: string,
   definition: Position,
   sites: readonly Position[],
-  coverage: "complete" | "partial",
+  coverage: "complete" | "partial" | Position,
 ): Promise<void> {
   const result = await findReferences(index, { file, line: definition[0], column: definition[1] });
   expect(result.status).toBe("ok");
   if (result.status !== "ok") return;
-  expect(result.referenceCoverage.state).toBe(coverage);
+  if (typeof coverage === "string") expect(result.referenceCoverage.state).toBe(coverage);
+  else expectReferenceDoubt(result.referenceCoverage, path.dirname(file), `${path.basename(file)}:${key(coverage)}`);
   expect(result.references.map((ref) => `${ref.range.start.line}:${ref.range.start.column}`).sort()).toEqual(
     sites.map(key).sort(),
   );
@@ -47,7 +50,7 @@ async function expectRename(
   name: string,
   definition: Position,
   sites: readonly Position[],
-  safe: boolean,
+  safe: boolean | Position,
 ): Promise<void> {
   const session = createAgentSession({
     root: fixture.root,
@@ -57,7 +60,8 @@ async function expectRename(
   try {
     const handle = formatAgentSymbolHandle({ file: filename, name, line: definition[0], column: definition[1] });
     const preview = await previewRenameWithSession(session, { root: fixture.root, handle, newName: "Renamed" });
-    expect(preview.safe).toBe(safe);
+    if (typeof safe === "boolean") expect(preview.safe).toBe(safe);
+    else expectRenameDoubt(preview, `${filename}:${key(safe)}`);
     expect(preview.edits.map((edit) => `${edit.range.start.line}:${edit.range.start.column}`).sort()).toEqual(
       sites.map(key).sort(),
     );
@@ -73,6 +77,7 @@ describe("C# discards and recovered names", () => {
       filename: "DiscardShapes.cs",
       source: CSHARP_DISCARD_REVIEW_SOURCE,
       sites: CSHARP_DISCARD_FIELD_SITES,
+      doubt: [5, 21] as const,
       // A single `_ =>` declares a parameter, unlike repeated `_` parameters.
       binders: [
         [10, 41],
@@ -85,6 +90,7 @@ describe("C# discards and recovered names", () => {
       filename: "Discards.cs",
       source: CSHARP_NESTED_DISCARD_SOURCE,
       sites: CSHARP_NESTED_DISCARD_FIELD_SITES,
+      doubt: [7, 28] as const,
       binders: [[11, 36]] as const,
       nonreferences: [
         [7, 28],
@@ -93,57 +99,62 @@ describe("C# discards and recovered names", () => {
         [9, 49],
       ] as const,
     },
-  ])("excludes Roslyn discard designations: $name", async ({ filename, source, sites, binders, nonreferences }) => {
-    await withBatch3Fixture("cg-csharp-discard-review-", { [filename]: source }, async (fixture) => {
-      const file = fixture.files[filename]!;
-      const definition = sites[0]!;
-      await eachIndexMode(fixture, async (index) => {
-        expect(index.byFile.get(fileIdentityKey(file))?.parseErrorRanges).toEqual([]);
-        for (const use of sites.slice(1)) await expectDefinition(index, file, use, definition);
-        await expectReferenceSites(index, file, definition, sites, "complete");
-        const captured = index.byFile.get(fileIdentityKey(file))!.locals;
-        for (const [line, column] of nonreferences) {
-          expect(captured.some((local) => local.range.start.line === line && local.range.start.column === column)).toBe(
-            false,
-          );
-        }
-        const underscoreDefs = captured.filter((local) => local.localName === "_");
-        expect(underscoreDefs.map(({ range }) => key([range.start.line, range.start.column])).sort()).toEqual(
-          [definition, ...binders].map(key).sort(),
-        );
-        const graph = await buildSymbolGraphDetailed(index);
-        expect(
-          [...graph.nodes.values()]
-            .filter((node) => node.name === "_")
-            .map((node) => node.id)
-            .sort(),
-        ).toEqual(underscoreDefs.map(defNodeId).sort());
-        for (const [line, column] of nonreferences) {
-          expect(
-            graph.edges.some((edge) => edge.site?.range.start.line === line && edge.site.range.start.column === column),
-          ).toBe(false);
-        }
-        if (filename === "DiscardShapes.cs") {
-          await expectDefinition(index, file, [10, 46], [10, 41]);
-          await expectDefinition(index, file, [13, 34], [13, 20]);
-          await expectDefinition(index, file, [14, 51], [14, 23]);
-          for (const use of [
-            [5, 21],
-            [6, 33],
-            [11, 44],
-            [11, 47],
-            [12, 49],
-            [12, 56],
-          ] as const) {
-            expect((await goToDefinition(index, { file, line: use[0], column: use[1] })).status, key(use)).toBe(
-              "not_found",
-            );
+  ])(
+    "excludes Roslyn discard designations: $name",
+    async ({ filename, source, sites, binders, nonreferences, doubt }) => {
+      await withBatch3Fixture("cg-csharp-discard-review-", { [filename]: source }, async (fixture) => {
+        const file = fixture.files[filename]!;
+        const definition = sites[0]!;
+        await eachIndexMode(fixture, async (index) => {
+          expect(index.byFile.get(fileIdentityKey(file))?.parseErrorRanges).toEqual([]);
+          for (const use of sites.slice(1)) await expectDefinition(index, file, use, definition);
+          await expectReferenceSites(index, file, definition, sites, doubt);
+          const captured = index.byFile.get(fileIdentityKey(file))!.locals;
+          for (const [line, column] of nonreferences) {
+            expect(
+              captured.some((local) => local.range.start.line === line && local.range.start.column === column),
+            ).toBe(false);
           }
-        }
+          const underscoreDefs = captured.filter((local) => local.localName === "_");
+          expect(underscoreDefs.map(({ range }) => key([range.start.line, range.start.column])).sort()).toEqual(
+            [definition, ...binders].map(key).sort(),
+          );
+          const graph = await buildSymbolGraphDetailed(index);
+          expect(
+            [...graph.nodes.values()]
+              .filter((node) => node.name === "_")
+              .map((node) => node.id)
+              .sort(),
+          ).toEqual(underscoreDefs.map(defNodeId).sort());
+          for (const [line, column] of nonreferences) {
+            expect(
+              graph.edges.some(
+                (edge) => edge.site?.range.start.line === line && edge.site.range.start.column === column,
+              ),
+            ).toBe(false);
+          }
+          if (filename === "DiscardShapes.cs") {
+            await expectDefinition(index, file, [10, 46], [10, 41]);
+            await expectDefinition(index, file, [13, 34], [13, 20]);
+            await expectDefinition(index, file, [14, 51], [14, 23]);
+            for (const use of [
+              [5, 21],
+              [6, 33],
+              [11, 44],
+              [11, 47],
+              [12, 49],
+              [12, 56],
+            ] as const) {
+              expect((await goToDefinition(index, { file, line: use[0], column: use[1] })).status, key(use)).toBe(
+                "not_found",
+              );
+            }
+          }
+        });
+        await expectRename(fixture, filename, "_", definition, sites, doubt);
       });
-      await expectRename(fixture, filename, "_", definition, sites, true);
-    });
-  });
+    },
+  );
 
   it("keeps recursive-pattern discards separate from an escaped designation", async () => {
     const filename = "Probe.cs";
@@ -199,11 +210,11 @@ public class Probe {
       await eachIndexMode(fixture, async (index) => {
         expect((await goToDefinition(index, { file, line: 4, column: 43 })).status).toBe("not_found");
         await expectDefinition(index, file, [4, 59], [4, 50]);
-        await expectReferenceSites(index, file, sites[0]!, sites, "complete");
+        await expectReferenceSites(index, file, sites[0]!, sites, [4, 43]);
         const graph = await buildSymbolGraphDetailed(index);
         expect([...graph.nodes.values()].filter((node) => node.name === "_")).toHaveLength(1);
       });
-      await expectRename(fixture, filename, "_", sites[0]!, sites, true);
+      await expectRename(fixture, filename, "_", sites[0]!, sites, [4, 43]);
     });
   });
 
@@ -220,9 +231,9 @@ public class Consumer { public bool F() => int.TryParse("1", out _); }
       const file = fixture.files[filename]!;
       await eachIndexMode(fixture, async (index) => {
         expect((await goToDefinition(index, { file, line: 2, column: 66 })).status).toBe("not_found");
-        await expectReferenceSites(index, file, sites[0]!, sites, "complete");
+        await expectReferenceSites(index, file, sites[0]!, sites, [2, 66]);
       });
-      await expectRename(fixture, filename, "_", sites[0]!, sites, true);
+      await expectRename(fixture, filename, "_", sites[0]!, sites, [2, 66]);
     });
   });
 

@@ -8,6 +8,7 @@ import { buildSymbolGraphDetailed, findReferences, goToDefinition } from "../../
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { columnOf } from "../languages/callable-consumer-fixtures.js";
+import { expectReferenceDoubt } from "./coverage-witness.js";
 
 const use = [
   "<?php",
@@ -195,7 +196,11 @@ export async function expectPhpUnindexedRootedExceptionReferences(index: Project
   const result = await findReferences(index, site(files, "ImportedException.php", 3, exceptionName));
   expect(result.status).toBe("ok");
   if (result.status !== "ok") throw new Error("Expected references to the imported exception");
-  expect(result.referenceCoverage.state).toBe("complete");
+  expectReferenceDoubt(
+    result.referenceCoverage,
+    path.dirname(files["ImportedException.php"]!),
+    "ExceptionUses.php:4:37",
+  );
   const expected = (
     [
       ["ImportedException.php", 3],

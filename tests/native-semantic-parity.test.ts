@@ -204,6 +204,7 @@ import {
   SWIFT_REQUIREMENT_SOURCES,
 } from "./helpers/swift-accuracy-fixture.js";
 import { JVM_PACKAGE_IMPORT_CASES, JVM_PACKAGE_IMPORT_SOURCES } from "./helpers/jvm-package-import-fixture.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { KOTLIN_DEFAULT_PACKAGE_SOURCES } from "./helpers/kotlin-default-package-fixture.js";
 import { KOTLIN_UNREAD_TAIL_LINE } from "./helpers/kotlin-unread-tail-fixture.js";
 import {
@@ -4113,7 +4114,9 @@ nativeDescribe("native semantic coverage", () => {
         });
         expect(references.status, label).toBe("ok");
         if (references.status !== "ok") continue;
-        expect(references.referenceCoverage.state, label).toBe("complete");
+        if (row.name === "Hidden")
+          expectReferenceDoubt(references.referenceCoverage, root, "app/JavaEmpty.java:2:20", label);
+        else expect(references.referenceCoverage.state, label).toBe("complete");
         expect(
           references.references.some((reference) => reference.file === file && reference.range.start.line === 3),
           label,

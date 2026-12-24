@@ -74,6 +74,7 @@ const localReferences = [
   [here(18, "Build"), here(23, "Build")],
   [here(19, "Value"), here(23, "Value")],
 ];
+const localDoubts = [here(13, "token", 2), here(12, "Buffer"), here(14, "Kind"), here(13, "NoPos")];
 
 export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const site of external) await expectGoto(fixture, index, site, "not_found");
@@ -90,8 +91,16 @@ export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index
 }
 
 export async function expectGoPackageQualifierReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  for (const sites of localReferences) await expectReferences(fixture, index, sites[0]!, sites, "complete");
-  await expectReferences(fixture, index, imported, [imported, here(15, "Buffer"), here(15, "Buffer", 2)], "complete");
+  for (const [i, sites] of localReferences.entries()) {
+    await expectReferences(fixture, index, sites[0]!, sites, localDoubts[i] ?? "complete");
+  }
+  await expectReferences(
+    fixture,
+    index,
+    imported,
+    [imported, here(15, "Buffer"), here(15, "Buffer", 2)],
+    here(12, "Buffer"),
+  );
   await expectReferences(
     fixture,
     index,
@@ -100,10 +109,10 @@ export async function expectGoPackageQualifierReferences(fixture: Batch3Fixture,
     "complete",
   );
   await expectReferences(fixture, index, importedVariable, [importedVariable, here(22, "Value")], "complete");
-  await expectReferences(fixture, index, decoy, [decoy], "complete");
+  await expectReferences(fixture, index, decoy, [decoy], here(12, "Buffer"));
   const field = { file: "fields/fields.go", line: 3, token: "Object" };
   const access = { file: field.file, line: 5, token: "Object", nth: 2 };
-  await expectReferences(fixture, index, field, [field, access], "complete");
+  await expectReferences(fixture, index, field, [field, access], { ...field, nth: 2 });
 }
 
 export async function expectGoPackageQualifierRenameAndGraph(
@@ -116,10 +125,14 @@ export async function expectGoPackageQualifierRenameAndGraph(
     declarations: localReferences.map(([declaration]) => declaration!),
     rename: true,
     newName: "renamedSymbol",
+    detail: true,
   });
   expect(renames).toEqual(
-    localReferences.map((sites) => ({
-      safe: true,
+    localReferences.map((sites, i) => ({
+      safe: !localDoubts[i],
+      warnings: localDoubts[i]
+        ? [`unaccounted_occurrence:${FILE}:${localDoubts[i].line}:${placeOf(fixture.sources, localDoubts[i]).column}`]
+        : [],
       sites: sites
         .map((site) => {
           const { line, column } = placeOf(fixture.sources, site);

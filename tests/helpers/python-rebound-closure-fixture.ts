@@ -25,6 +25,7 @@ export type ReboundClosureFixture = {
   rhsIsCall: boolean;
   expectedUse: Site | undefined;
   use: Site;
+  nonlocal?: Site;
   local: Site;
   localUse: Site;
   parameter: Site;
@@ -114,6 +115,7 @@ export function pythonReboundClosure(
     rhsIsCall: eager,
     expectedUse,
     use: source.site("helper", "# use"),
+    ...(reader === "nonlocal" ? { nonlocal: source.site("helper", "nonlocal helper") } : {}),
     local: source.site("helper", "# local def"),
     localUse: source.site("helper", "# local use"),
     parameter: source.site("helper", "# parameter def"),
@@ -154,19 +156,27 @@ export async function expectPythonReboundClosure(
     key(decoy),
   ]);
   const coverage = assignment ? "partial" : "complete";
+  const doubt = expectedUse ? undefined : key(fixture.nonlocal ?? use);
   const sites = [
     places(...declarationSites),
     ...(assignment ? [places(assignment, ...(expectedUse === assignment ? [use] : []))] : []),
     places(decoy, importSite, controlUse),
   ];
   expect(answers.references).toEqual(
-    sites.map((locations, index) => ({
-      coverage: index === sites.length - 1 ? "complete" : coverage,
-      sites: locations,
-    })),
+    sites.map((locations, index) => {
+      if (index !== sites.length - 1) return { coverage, sites: locations };
+      return doubt
+        ? { coverage: "partial", sites: locations, unaccountedOccurrence: doubt }
+        : { coverage: "complete", sites: locations };
+    }),
   );
   expect(answers.renames).toMatchObject(
-    sites.map((locations, index) => ({ safe: !assignment || index === sites.length - 1, sites: locations })),
+    sites.map((locations, index) => {
+      if (index !== sites.length - 1) return { safe: !assignment, sites: locations };
+      return doubt
+        ? { safe: false, sites: locations, warnings: [`unaccounted_occurrence:${doubt}`] }
+        : { safe: true, sites: locations };
+    }),
   );
   if (assignment) {
     for (const rename of answers.renames.slice(0, 2)) {

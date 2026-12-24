@@ -3,7 +3,7 @@ import { fileIdentityKey } from "../util/paths.js";
 import { sliceText } from "../util/ast.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
-import type { SymbolDef } from "./types.js";
+import type { ReferenceCoverage, SymbolDef } from "./types.js";
 
 /** Stable identity of one declaration site: file identity plus start offset (or line and column). */
 export function definitionIdentityKey(def: SymbolDef): string {
@@ -20,6 +20,43 @@ export function sameDef(left: SymbolDef, right: SymbolDef, languageExtensions?: 
     normalizeIdentifier(left.localName) === normalizeIdentifier(right.localName) &&
     leftIndex === rightIndex
   );
+}
+
+export function mapReferenceCoverageFiles(
+  coverage: ReferenceCoverage,
+  mapFile: (file: string) => string,
+): ReferenceCoverage {
+  const { affectedFiles, unaccountedOccurrence } = coverage;
+  if (!affectedFiles && !unaccountedOccurrence) return coverage;
+  return {
+    ...coverage,
+    ...(affectedFiles && { affectedFiles: affectedFiles.map(mapFile) }),
+    ...(unaccountedOccurrence && {
+      unaccountedOccurrence: { ...unaccountedOccurrence, file: mapFile(unaccountedOccurrence.file) },
+    }),
+  };
+}
+
+/** A qualified reference can cover the terminal token without starting on it. */
+export function listedReferenceTokens(
+  references: readonly { file: string; range: Range }[],
+  absoluteFile?: (file: string) => string,
+): (file: string, range: Range) => boolean {
+  const starts = new Map<string, Range["start"]>();
+  for (const {
+    file,
+    range: { start, end },
+  } of references) {
+    const key = `${fileIdentityKey(absoluteFile?.(file) ?? file)}:${end.line}:${end.column}`;
+    const current = starts.get(key);
+    if (!current || current.line > start.line || (current.line === start.line && current.column > start.column)) {
+      starts.set(key, start);
+    }
+  }
+  return (file, { start, end }) => {
+    const known = starts.get(`${fileIdentityKey(file)}:${end.line}:${end.column}`);
+    return !!known && (known.line < start.line || (known.line === start.line && known.column <= start.column));
+  };
 }
 
 export function rangeContains(range: Range, pos: { row: number; column: number }): boolean {

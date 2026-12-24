@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir, normalizeTestPath } from "./helpers/filesystem.js";
 
 /**
@@ -92,10 +93,8 @@ describe("Kotlin receiver scope and constructor-property members", () => {
         for (const ref of refs.references) {
           expect(ref.range.start.line).not.toBe(locate(text, "instanceHelper", 1).line);
         }
-        // `Box` resolves to a class whose static (companion) scope has no `instanceHelper`, and it
-        // has no unresolved supertype, so the invalid call is a proven non-reference, not an
-        // unverified candidate: coverage stays complete (the classified-receiver coverage rule).
-        expect(refs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        // The receiver lookup leaves this invalid call unresolved; the coverage proof reports the token as a doubt.
+        expectReferenceDoubt(refs.referenceCoverage, p.root, `Box.kt:${callSite.line}:${callSite.column}`);
       }
     });
 

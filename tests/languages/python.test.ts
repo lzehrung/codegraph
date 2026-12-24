@@ -250,8 +250,16 @@ it("keeps both the outer Python import and an except import unsafe to rename", a
       source.at("helper", "# unrelated import"),
       source.at("helper", "# unrelated use"),
     ]);
-    expect(answers.references[3]).toEqual({ coverage: "complete", sites: unrelatedSites });
-    expect(answers.renames[3]).toMatchObject({ safe: true, sites: unrelatedSites });
+    expect(answers.references[3]).toEqual({
+      coverage: "partial",
+      sites: unrelatedSites,
+      unaccountedOccurrence: "closures.py:4:16",
+    });
+    expect(answers.renames[3]).toEqual({
+      safe: false,
+      sites: unrelatedSites,
+      warnings: ["unaccounted_occurrence:closures.py:4:16"],
+    });
     const blocked = placeKeys(sources, [use])[0]!;
     expect(answers.uses?.filter((edge) => edge.endsWith(` @${blocked}`))).toEqual([]);
   });
@@ -764,7 +772,13 @@ describe("Python packaged source root policy", () => {
         expect(answers.calls).toContain(`tests/neighbor.py:other -> ${neighbor}:invoke @tests/neighbor.py:3:12`);
       } else {
         expect(answers.gotos).toEqual(["not_found"]);
-        expect(answers.references).toEqual([{ coverage: "complete", sites: [`${neighbor}:1:5`] }]);
+        expect(answers.references).toEqual([
+          {
+            coverage: "partial",
+            sites: [`${neighbor}:1:5`],
+            unaccountedOccurrence: "examples/tutorial/run.py:1:20",
+          },
+        ]);
         expect(answers.calls.some((edge) => edge.includes(`${neighbor}:invoke`))).toBe(false);
       }
     } finally {

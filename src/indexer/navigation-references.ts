@@ -58,6 +58,7 @@ import {
   rethrowStaleQuerySource,
   identifierSpellingsForIndex,
   retainIdentifierSpellingsForIndex,
+  isQuerySourceUnavailable,
 } from "./parsed-cache.js";
 import { definitionIdentityKey, sameDef } from "./reference-context.js";
 import { toTreeSitterPosition } from "./shared.js";
@@ -137,6 +138,7 @@ import type {
   SameFileParameterLabels,
 } from "./name-resolution-types.js";
 import { scopeNodesFor } from "./scope-nodes.js";
+import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
 
 const EXPORT_FROM_PATTERN = new RegExp(String.raw`\bexport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*(["'])([^"']+)\2`, "gu");
 const NAMESPACE_EXPORT_PATTERN = new RegExp(
@@ -601,11 +603,17 @@ function visitNamedNodeSpellings(
   alternateNames: ReadonlySet<string> | undefined,
   visit: (node: SyntaxNodeLike) => void,
   includeStructuralLiterals = false,
+  proofTokens?: "member" | "nonmember",
 ): void {
   const { sup, tree, source } = parsed;
-  const { additionalName, literalPropertyNameTypes, unprovenPropertyKey } = referenceRulesFor(sup.id);
+  const { additionalName, literalPropertyNameTypes, occurrenceNameNode, occurrenceTokenTypes, unprovenPropertyKey } =
+    referenceRulesFor(sup.id);
   const structuralLiterals = includeStructuralLiterals && !!literalPropertyNameTypes;
-  const cached = identifierSpellingsForIndex(index, file, parsed, structuralLiterals);
+  // A reference table can omit unrelated member declarations, but a member proof must still see them.
+  const needsMemberDeclarations = proofTokens === "member" && !!sup.isDeclarationSpelling;
+  const rewritesIdentifiers = !!sup.referenceSpelling && !sup.supportsExportFromReferences && !occurrenceNameNode;
+  const raw = proofTokens && (needsMemberDeclarations || rewritesIdentifiers || !!occurrenceTokenTypes);
+  const cached = raw ? false : identifierSpellingsForIndex(index, file, parsed, structuralLiterals);
   if (cached && cached !== "estimate") {
     let candidates = cached.get(probeName) ?? NO_IDENTIFIER_NODES;
     if (alternateNames) {
@@ -620,17 +628,31 @@ function visitNamedNodeSpellings(
       // Multiple use-site spellings still follow the source walk's order.
       if (combined) candidates = combined.sort((left, right) => left.startIndex - right.startIndex);
     }
-    for (const node of candidates) visit(node);
+    for (const node of candidates) {
+      if (!proofTokens || !literalPropertyNameTypes?.[node.type]) visit(node);
+    }
     return;
   }
   const identifierTypes = new Set<string>([
     ...sup.nodeTypes.identifier,
     ...(sup.nodeTypes.propertyIdentifier ?? []),
     ...(sup.nodeTypes.shorthandPropertyIdentifier ?? []),
+    ...(proofTokens ? (occurrenceTokenTypes ?? []) : []),
     "constant",
     "type_identifier",
     "field_identifier",
   ]);
+  if (raw) {
+    const walk = (node: SyntaxNodeLike): void => {
+      if (identifierTypes.has(node.type) && sup.normalizeIdentifier(node.text) === probeName) {
+        visit(node);
+        return;
+      }
+      for (const child of node.namedChildren) walk(child);
+    };
+    walk(tree.rootNode);
+    return;
+  }
   const names = cached === undefined ? new Map<string, SyntaxNodeLike[]>() : undefined;
   const estimateTable = cached === "estimate";
   // Table/LRU metadata, occurrence-array growth slack, and each name's Map/string/array headers.
@@ -648,7 +670,8 @@ function visitNamedNodeSpellings(
       // An allocation-free upper bound: every occurrence could introduce a distinct spelling.
       bytes += 144 + name.length * 2;
     }
-    if (name === probeName || alternateNames?.has(name)) visit(node);
+    if ((name === probeName || alternateNames?.has(name)) && (!proofTokens || identifierTypes.has(node.type)))
+      visit(node);
   };
   const walk = (node: SyntaxNodeLike): void => {
     const type = node.type;
@@ -763,45 +786,92 @@ type ReferenceDefinitionResolver = (
   parsed: ParsedFileContext,
 ) => Promise<{ status: string; definition?: SymbolDef; provenance?: ResolutionProvenance; reason?: string }>;
 
-/** Check only candidate files and never add sites or repair an unplaced spelling. */
+/** Check indexed spellings, not just the files reached by the reference finder. This never collects references. */
 export async function findUnprovenNamedOccurrenceFile(
   index: ProjectIndex,
   definition: SymbolDef,
-  files: Iterable<FileId>,
-  support: LanguageSupport,
+  origin: ParsedFileContext,
+  definitionName: SyntaxNodeLike,
   hasReference: (file: FileId, range: Range) => boolean,
+  inFamily: (definition: SymbolDef) => boolean,
   resolveDefinition: ReferenceDefinitionResolver,
-): Promise<FileId | undefined> {
-  const names = [support.normalizeIdentifier(definition.localName)];
-  for (const file of files) {
-    if (!bloomFilterMayContainName(index.bloomFilters?.get(fileIdentityKey(file)), support, names)) continue;
-    const collection = await collectNamedNodeReferences(
-      index,
-      file,
-      definition.localName,
-      definition.kind,
-      undefined,
-      undefined,
-      undefined,
-      false,
-      false,
-      true,
-    );
-    if (!collection) return file;
-    const { matched, parsed } = collection;
-    if (parsed.sup.id !== support.id) continue;
-    for (const { range, node } of matched) {
-      if (hasReference(file, range) || parsed.sup.isDeclarationName?.(node)) continue;
-      const { line, column } = range.start;
-      const result = await resolveDefinition({ file, line, column }, parsed);
-      if (
-        result.status !== "ok" ||
-        !result.definition ||
-        result.provenance?.confidence === "low" ||
-        sameDef(result.definition, definition, index.languageExtensions)
-      ) {
-        return file;
+): Promise<ReferenceCoverage | undefined> {
+  const family = dependencyFamilyOfLanguage(origin.sup.id);
+  const names = [definition.localName];
+  const originKey = fileIdentityKey(definition.file);
+  const originModule = index.byFile.get(originKey);
+  const fileLocal =
+    !definition.isMember &&
+    originModule &&
+    referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
+  for (const { file, key, support } of referenceModuleTable(index).entries) {
+    if (!support || dependencyFamilyOfLanguage(support.id) !== family) continue;
+    if (fileLocal && key !== originKey) continue;
+    if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, names)) continue;
+    try {
+      const parsed = key === originKey ? origin : await ensureParsedContextForIndex(index, file);
+      const { sup } = parsed;
+      const policy = referenceRulesFor(sup.id);
+      const name = sup.normalizeIdentifier(definition.localName);
+      let pending: SyntaxNodeLike[] | undefined;
+      const probe = policy.occurrenceNameNode ? (sup.referenceSpelling?.(name) ?? name) : name;
+      visitNamedNodeSpellings(
+        index,
+        file,
+        parsed,
+        probe,
+        undefined,
+        (candidate) => {
+          const node = policy.occurrenceNameNode ? policy.occurrenceNameNode(candidate) : candidate;
+          if (!node || sup.normalizeIdentifier(node.text) !== name) return;
+          const range = sup.referenceRange?.(node) ?? toRange(node);
+          if (!hasReference(file, range)) (pending ??= []).push(node);
+        },
+        false,
+        definition.isMember ? "member" : "nonmember",
+      );
+      for (const node of pending ?? []) {
+        const role = policy.occurrenceRole?.(node, definition, definitionName, key === originKey);
+        if (role === "other") continue;
+        const range = toRange(node);
+        const { shorthandPropertyIdentifier, shorthandPropertyParent } = sup.nodeTypes;
+        const otherRole =
+          role === "multiple" ||
+          (!!definition.isMember &&
+            (shorthandPropertyIdentifier?.includes(node.type) ||
+              (!!shorthandPropertyParent && node.parent?.type === shorthandPropertyParent))) ||
+          sup.siteCallsMemberPair?.(node);
+        const parent = node.parent;
+        if (!otherRole && policy.occurrenceLocalSelector && parent && isMemberAccessNode(sup, parent)) {
+          const { object, property } = getMemberAccessParts(sup, parent);
+          if (
+            object &&
+            property?.id === node.id &&
+            freeFunctionMemberSiteIsProvenNonReference(index, file, parsed, object, definition)
+          )
+            continue;
+        }
+        const { line, column } = range.start;
+        const result = await resolveDefinition({ file, line, column }, parsed);
+        // A receiver type that is only inferred does not prove that the token names the other declaration.
+        const otherDeclaration =
+          result.status === "ok" &&
+          !!result.definition &&
+          result.provenance?.confidence !== "low" &&
+          !inFamily(result.definition);
+        if (!otherRole && otherDeclaration) continue;
+        if (!otherRole && result.reason === CSHARP_NAMESPACE_NAME_REASON) continue;
+        return {
+          scope: "indexed_candidates",
+          state: "partial",
+          reasons: ["unaccounted_occurrence"],
+          unaccountedOccurrence: { file, range },
+        };
       }
+    } catch (error) {
+      // The reference finder did not need this file, so a file that is gone or changed only leaves the list unproven.
+      if (!isQuerySourceUnavailable(error)) throw error;
+      return { scope: "indexed_candidates", state: "partial", reasons: ["parser_degraded"], affectedFiles: [file] };
     }
   }
 }
@@ -2360,6 +2430,7 @@ export const REFERENCE_COVERAGE_REASON_ORDER: readonly ReferenceCoverageReason[]
   "strategy_unavailable",
   "name_equivalence_unavailable",
   "unindexed_trait",
+  "unaccounted_occurrence",
   "truncated",
 ];
 

@@ -16,6 +16,7 @@ import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession, type AgentSession } from "../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
+import { referenceDoubtSite } from "./helpers/coverage-witness.js";
 
 type Fixture = { paths: Record<string, string>; rows: Record<string, readonly string[]> };
 type Site = { file: string; line: number; column: number };
@@ -71,7 +72,11 @@ async function expectUnresolved(index: ProjectIndex, use: Site): Promise<void> {
   expect(result.status, `${use.file}:${use.line}:${use.column}`).toBe("not_found");
 }
 
-type ReferenceAnswer = { sites: string[]; state: string; reasons: readonly string[] };
+type ReferenceAnswer = { sites: string[]; state: string; reasons: readonly string[]; doubt?: string };
+
+function partialAt(doubt: string, ...sites: string[]): ReferenceAnswer {
+  return { sites, state: "partial", reasons: ["unaccounted_occurrence"], doubt };
+}
 
 /** Every reference of the declaration at `declaration` as `file:line` strings, with the coverage the answer claims. */
 async function referenceAnswer(index: ProjectIndex, declaration: Site): Promise<ReferenceAnswer> {
@@ -82,7 +87,13 @@ async function referenceAnswer(index: ProjectIndex, declaration: Site): Promise<
     .map((ref) => ({ name: path.basename(ref.file), line: ref.range.start.line }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.line - b.line)
     .map((ref) => `${ref.name}:${ref.line}`);
-  return { sites, state: refs.referenceCoverage.state, reasons: refs.referenceCoverage.reasons ?? [] };
+  const doubt = referenceDoubtSite(refs.referenceCoverage, index.projectRoot ?? path.dirname(declaration.file));
+  return {
+    sites,
+    state: refs.referenceCoverage.state,
+    reasons: refs.referenceCoverage.reasons ?? [],
+    ...(doubt && { doubt }),
+  };
 }
 
 /** Every reference of the declaration at `declaration`, as `file:line` strings in file and line order. */
@@ -133,7 +144,7 @@ async function expectCalls(
   await expectEdges(index, graph, file, caller, "calls", declarations);
 }
 
-type RenameAnswer = { safe: boolean; edits: string[]; spots: string[]; unsafe: string[]; why: string };
+type RenameAnswer = { safe: boolean; edits: string[]; spots: string[]; unsafe: string[]; why: string; doubt?: string };
 
 /** Preview renaming the `name` declared on `line` of `file`: its edits as `file:line` and `file:line:column`. */
 async function renamePreview(
@@ -155,12 +166,15 @@ async function renamePreview(
       a.range.start.line - b.range.start.line ||
       a.range.start.column - b.range.start.column,
   );
+  const site = preview.unsafeSites.find(({ reason }) => reason === "unaccounted_occurrence")?.location;
+  const doubt = site && `${site.file}:${site.range.start.line}:${site.range.start.column}`;
   return {
     safe: preview.safe,
     edits: ordered.map((edit) => `${path.basename(edit.file)}:${edit.range.start.line}`),
     spots: ordered.map((edit) => `${path.basename(edit.file)}:${edit.range.start.line}:${edit.range.start.column}`),
     unsafe: preview.unsafeSites.map((site) => site.reason),
     why: preview.unsafeSites.map((site) => site.provenance.reason ?? "").join("|"),
+    ...(doubt && { doubt }),
   };
 }
 
@@ -1609,36 +1623,20 @@ describe("Swift private and fileprivate types with extensions", () => {
           await expectUnresolved(index, there(8, "Cache"));
           await expectGoto(index, there(5, "Open"), open);
           await expectGoto(index, there(6, "Open"), open);
-          expect(await referenceAnswer(index, hidden)).toEqual({
-            sites: sitesAt(1, 2, 15, 18, 19),
-            state: "complete",
-            reasons: [],
-          });
-          expect(await referenceAnswer(index, shown)).toEqual({
-            sites: sitesAt(3, 4, 15, 18, 22),
-            state: "complete",
-            reasons: [],
-          });
-          expect(await referenceAnswer(index, base)).toEqual({
-            sites: sitesAt(5, 6, 16),
-            state: "complete",
-            reasons: [],
-          });
-          expect(await referenceAnswer(index, core)).toEqual({
-            sites: sitesAt(7, 8, 17),
-            state: "complete",
-            reasons: [],
-          });
-          expect(await referenceAnswer(index, item)).toEqual({
-            sites: sitesAt(9, 10, 19, 19, 21, 24),
-            state: "complete",
-            reasons: [],
-          });
-          expect(await referenceAnswer(index, cache)).toEqual({
-            sites: sitesAt(11, 12, 18, 20, 20, 21, 23),
-            state: "complete",
-            reasons: [],
-          });
+          expect(await referenceAnswer(index, hidden)).toEqual(
+            partialAt("Other.swift:1:21", ...sitesAt(1, 2, 15, 18, 19)),
+          );
+          expect(await referenceAnswer(index, shown)).toEqual(
+            partialAt("Other.swift:2:21", ...sitesAt(3, 4, 15, 18, 22)),
+          );
+          expect(await referenceAnswer(index, base)).toEqual(partialAt("Other.swift:3:22", ...sitesAt(5, 6, 16)));
+          expect(await referenceAnswer(index, core)).toEqual(partialAt("Other.swift:7:22", ...sitesAt(7, 8, 17)));
+          expect(await referenceAnswer(index, item)).toEqual(
+            partialAt("Other.swift:4:27", ...sitesAt(9, 10, 19, 19, 21, 24)),
+          );
+          expect(await referenceAnswer(index, cache)).toEqual(
+            partialAt("Other.swift:8:29", ...sitesAt(11, 12, 18, 20, 20, 21, 23)),
+          );
           expect(await referenceAnswer(index, open)).toEqual({
             sites: ["Other.swift:5", "Other.swift:6", ...sitesAt(13, 14, 15)],
             state: "complete",
@@ -2325,7 +2323,7 @@ describe("Swift protocol property requirements", () => {
     });
   });
 
-  it("keeps a requirement rename safe when a conformer's initializer takes a parameter spelled like the property", async () => {
+  it("keeps an initializer parameter and label out of a requirement rename", async () => {
     const rows = [
       "protocol Named { var title: String { get } }",
       "struct Item: Named {",
@@ -2347,7 +2345,11 @@ describe("Swift protocol property requirements", () => {
           `Init.swift:${line}:${columnOf(rows, line, `${receiver}.title`) + receiver.length + 1}`;
         // The requirement, both witnesses, their `self.title` stores, and the three reads. The initializers keep
         // their parameter and label, and `Item(title:)` keeps its call.
-        expect(answer).toMatchObject({ safe: true, unsafe: [] });
+        expect({ safe: answer.safe, unsafe: answer.unsafe, doubt: answer.doubt }).toEqual({
+          safe: false,
+          unsafe: ["unaccounted_occurrence"],
+          doubt: "Init.swift:11:25",
+        });
         expect(answer.spots).toEqual([
           declaration(1),
           declaration(3),
@@ -2538,8 +2540,10 @@ describe("Swift extensions share the bases and conformances of their type", () =
         );
         expect(await referenceAnswer(index, at("Base.swift", 2, "hello"))).toEqual(complete("Base.swift:2"));
         expect(await referenceAnswer(index, at("Base.swift", 2, "prop"))).toEqual(complete("Base.swift:2"));
-        expect(await referenceAnswer(index, at("P.swift", 2, "dflt"))).toEqual(complete("P.swift:2", "P.swift:3"));
-        expect(await referenceAnswer(index, at("P.swift", 6, "dflt"))).toEqual(complete("P.swift:6"));
+        expect(await referenceAnswer(index, at("P.swift", 2, "dflt"))).toEqual(
+          partialAt("P.swift:5:33", "P.swift:2", "P.swift:3"),
+        );
+        expect(await referenceAnswer(index, at("P.swift", 6, "dflt"))).toEqual(partialAt("P.swift:5:33", "P.swift:6"));
         const graph = await buildSymbolGraphDetailed(index);
         await expectCalls(index, graph, fixture.paths["Ext.swift"]!, "go", [at("Base.swift", 1, "hello")]);
         await expectCalls(index, graph, fixture.paths["P.swift"]!, "runS", [at("P.swift", 2, "dflt")]);
@@ -2758,7 +2762,7 @@ describe("Swift synthesized initializer labels", () => {
       "x",
       false,
     ],
-  ] as const)("%s", async (kind, model, call, name, partial) => {
+  ] as const)("%s", async (kind, model, call, name, synthesized) => {
     const read = kind === "static" ? "Point" : "point";
     const type = kind === "qualified type" ? "Outer.Point" : "Point";
     const construction =
@@ -2772,24 +2776,29 @@ describe("Swift synthesized initializer labels", () => {
     await withFixture("cg-swift-memberwise-", { "Model.swift": model, "Use.swift": use }, async (fixture, root) => {
       const at = siteOf(fixture, "Model.swift", 2, name);
       const label = siteOf(fixture, "Use.swift", 1, `${name}:`);
+      const doubt = synthesized ? undefined : `Use.swift:1:${label.column}`;
       const access = siteOf(fixture, "Use.swift", 2, `.${name}`);
       const readSite = { ...access, column: access.column + 1 };
       const edits = [`Model.swift:2:${at.column}`, `Use.swift:2:${readSite.column}`];
       await eachIndexPass(root, async (index) => {
         await expectUnresolved(index, label);
         await expectGoto(index, readSite, at);
-        expect(await referenceAnswer(index, at)).toMatchObject({
-          state: partial ? "partial" : "complete",
-          reasons: partial ? ["strategy_unavailable"] : [],
+        expect(await referenceAnswer(index, at)).toEqual({
+          sites: ["Model.swift:2", "Use.swift:2"],
+          state: "partial",
+          reasons: [synthesized ? "strategy_unavailable" : "unaccounted_occurrence"],
+          ...(doubt && { doubt }),
         });
         expect(await referenceSpots(index, at)).toEqual(edits);
       });
       await eachRenameSession(root, async (session) => {
-        expect(await renamePreview(session, root, name, "Model.swift", 2)).toMatchObject({
-          safe: !partial,
+        const answer = await renamePreview(session, root, name, "Model.swift", 2);
+        expect(answer).toMatchObject({
+          safe: false,
           spots: edits,
-          unsafe: partial ? ["unresolved_reference"] : [],
+          unsafe: [synthesized ? "unresolved_reference" : "unaccounted_occurrence"],
         });
+        expect(answer.doubt).toBe(doubt);
       });
     });
   });

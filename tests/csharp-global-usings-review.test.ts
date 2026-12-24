@@ -331,7 +331,15 @@ describe("C# global using review acceptance", () => {
     expect(await target(index, root, "Use.cs", "Target missing")).toBe("not_found");
     expect(await target(index, root, "Use.cs", "Control control")).toBe("Known.cs:1");
     const refs = await references(index, root, "Lib.cs", "Target");
-    expect(refs.referenceCoverage.state).toBe("complete");
+    const witness = await position(root, "Use.cs", "Target missing");
+    expect(refs.referenceCoverage).toMatchObject({
+      state: "partial",
+      reasons: ["unaccounted_occurrence"],
+      unaccountedOccurrence: {
+        file: witness.file,
+        range: { start: { line: witness.line, column: witness.column } },
+      },
+    });
     expect(relativeFiles(root, refs.references)).not.toContain("Use.cs");
   });
 

@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
-import { UNDOUBTED, coverageAt, doubtedBy, renameAt } from "./helpers/cpp-ambiguous-module.js";
+import {
+  UNDOUBTED,
+  coverageAt,
+  doubtedBy,
+  renameAt,
+  renameDoubtAt,
+  unaccountedAt,
+} from "./helpers/cpp-ambiguous-module.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { coldSnapshot, probeAnswers, writeFiles, type Site } from "./helpers/warm-builds.js";
 
@@ -52,6 +59,7 @@ const FILES = {
   "second.hpp": "#pragma once\nimport shared;\ninline int second() { return greet(); }\n",
 };
 const at = (line: number, token: string): Site => ({ file: "alpha.cppm", line, token });
+const AMBIGUOUS_CALL = "main.cpp:2:20";
 
 /** What an importer of `shared` can name: the module, and each declaration the unit exports. */
 const EXPORTED = {
@@ -104,10 +112,15 @@ describe("which declarations of a twice-declared C++ module an import can name",
   );
 
   it.each(Object.entries({ ...SPELLED_LIKE_AN_EXPORT, ...PRIVATE }))(
-    "keeps the references of the %s complete and its rename safe",
+    "reports coverage and rename safety for the %s",
     async (_name, site) => {
-      expect(await coverageAt(project.root, project.snapshot, site)).toEqual(UNDOUBTED);
-      expect(await renameAt(project.root, project.snapshot, site)).toEqual({ safe: true, reasons: [] });
+      const hasDoubt = site.line === 5 || site.line === 6;
+      expect(await coverageAt(project.root, project.snapshot, site)).toEqual(
+        hasDoubt ? unaccountedAt(AMBIGUOUS_CALL) : UNDOUBTED,
+      );
+      expect(await renameAt(project.root, project.snapshot, site)).toEqual(
+        hasDoubt ? renameDoubtAt(AMBIGUOUS_CALL) : { safe: true, reasons: [] },
+      );
     },
   );
 });
@@ -233,10 +246,15 @@ describe("the members a twice-declared C++ module defines in an export block", (
   };
 
   it.each(Object.entries(PRIVATE_MEMBERS))(
-    "keeps the %s of a class the module does not export complete and safe to rename",
+    "reports coverage and rename safety for the %s of a private class",
     async (_name, site) => {
-      expect(await coverageAt(project.root, project.snapshot, site)).toEqual(UNDOUBTED);
-      expect(await renameAt(project.root, project.snapshot, site)).toEqual({ safe: true, reasons: [] });
+      const hasDoubt = site.token === "greet";
+      expect(await coverageAt(project.root, project.snapshot, site)).toEqual(
+        hasDoubt ? unaccountedAt(AMBIGUOUS_CALL) : UNDOUBTED,
+      );
+      expect(await renameAt(project.root, project.snapshot, site)).toEqual(
+        hasDoubt ? renameDoubtAt(AMBIGUOUS_CALL) : { safe: true, reasons: [] },
+      );
     },
   );
 
@@ -247,11 +265,15 @@ describe("the members a twice-declared C++ module defines in an export block", (
       rename: true,
     });
     expect(answers.references).toEqual([
-      { coverage: "complete", sites: ["alpha.cppm:3:48", "alpha.cppm:5:16", "alpha.cppm:7:37"] },
+      {
+        coverage: "partial",
+        sites: ["alpha.cppm:3:48", "alpha.cppm:5:16", "alpha.cppm:7:37"],
+        unaccountedOccurrence: AMBIGUOUS_CALL,
+      },
       { coverage: "complete", sites: ["alpha.cppm:3:76", "alpha.cppm:6:23"] },
     ]);
     expect(answers.renames).toEqual([
-      { safe: true, sites: ["alpha.cppm:3:48", "alpha.cppm:5:16", "alpha.cppm:7:37"] },
+      { safe: false, sites: ["alpha.cppm:3:48", "alpha.cppm:5:16", "alpha.cppm:7:37"] },
       { safe: true, sites: ["alpha.cppm:3:76", "alpha.cppm:6:23"] },
     ]);
   });
@@ -541,11 +563,11 @@ describe("a definition in the implementation unit of a twice-declared C++ module
     });
   });
 
-  it("stays apart from the prototype its interface exports, a limit: the prototype is doubtful and the definition is not", async () => {
+  it("keeps the implementation's references apart from its interface's even with an unresolved same-name call", async () => {
     const prototype = { file: "alpha.cppm", line: 2, token: "greet" };
     const definition = { file: "impl.cpp", line: 2, token: "greet" };
     expect(await coverageAt(project.root, project.snapshot, prototype)).toEqual(doubtedBy("main.cpp"));
-    expect(await coverageAt(project.root, project.snapshot, definition)).toEqual(UNDOUBTED);
+    expect(await coverageAt(project.root, project.snapshot, definition)).toEqual(unaccountedAt(AMBIGUOUS_CALL));
     const answers = await probeAnswers(project.root, project.snapshot, {
       uses: [],
       declarations: [prototype, definition],
@@ -554,11 +576,11 @@ describe("a definition in the implementation unit of a twice-declared C++ module
     // Each renames alone: the definition's edits stay in its own file, and the prototype's in the interface.
     expect(answers.references).toEqual([
       { coverage: "partial", sites: ["alpha.cppm:2:12"] },
-      { coverage: "complete", sites: ["impl.cpp:2:5", "impl.cpp:3:23"] },
+      { coverage: "partial", sites: ["impl.cpp:2:5", "impl.cpp:3:23"], unaccountedOccurrence: AMBIGUOUS_CALL },
     ]);
     expect(answers.renames).toEqual([
       { safe: false, sites: ["alpha.cppm:2:12"] },
-      { safe: true, sites: ["impl.cpp:2:5", "impl.cpp:3:23"] },
+      { safe: false, sites: ["impl.cpp:2:5", "impl.cpp:3:23"] },
     ]);
   });
 });

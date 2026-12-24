@@ -67,14 +67,24 @@ function greetProbe(declarations: readonly string[]): ProbeSites {
  * What consumers answer about `greetProbe(declarations)` once the use binds `bound`, one of the `declarations`, or
  * nothing: its use and call are references of `bound` alone, its call is the one `calls` edge, and renaming `bound`
  * edits them with its declaration. Every other declaration, the decoys among them, keeps only its own site.
+ * If the caller is left unbound, its import token makes all remaining same-spelled declarations doubtful.
  */
 function greetAnswers(declarations: readonly string[], bound: string | null): ProbedAnswers {
   const sitesOf = (file: string): string[] => (file === bound ? [`${file}:1:8`, ...GREET_USES] : [`${file}:1:8`]);
+  const doubt = bound === null ? GREET_USES[0] : undefined;
   return {
     gotos: [bound === null ? "not_found" : `${bound}:1:8`],
-    references: declarations.map((file) => ({ coverage: "complete", sites: sitesOf(file) })),
+    references: declarations.map((file) => ({
+      coverage: doubt ? "partial" : "complete",
+      ...(doubt && { unaccountedOccurrence: doubt }),
+      sites: sitesOf(file),
+    })),
     calls: bound === null ? [] : [`b/src/main.rs:main -> ${bound}:greet @b/src/main.rs:2:13`],
-    renames: declarations.map((file) => ({ safe: true, sites: sitesOf(file), warnings: [] })),
+    renames: declarations.map((file) => ({
+      safe: !doubt,
+      sites: sitesOf(file),
+      warnings: doubt ? [`unaccounted_occurrence:${doubt}`] : [],
+    })),
     uses: bound === null ? [] : [`b/src/main.rs:main -> ${bound}:greet @`],
   };
 }

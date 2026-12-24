@@ -555,12 +555,13 @@ describe("Graph delta consumer oracle", () => {
     const cold = await buildProjectIndexIncremental(root, { ...options, cache: "off" });
     const expected = await probeAnswers(root, await snapshotOf(root, cold), moduleSites);
     expect(expected.gotos).toEqual([hide ? "not_found" : "dynamic/shapes.cppm:2:12", "other.cppm:2:12"]);
+    const coverage = hide ? { coverage: "partial", unaccountedOccurrence: "main.cpp:2:22" } : { coverage: "complete" };
     expect(expected.references).toEqual([
       {
-        coverage: "complete",
+        ...coverage,
         sites: hide ? ["dynamic/shapes.cppm:2:12"] : ["dynamic/shapes.cppm:2:12", "main.cpp:2:22", "main.cpp:2:31"],
       },
-      { coverage: "complete", sites: ["neighbor.cpp:2:25", "other.cppm:2:12"] },
+      { ...coverage, sites: ["neighbor.cpp:2:25", "other.cppm:2:12"] },
     ]);
 
     for (const reopen of [false, true]) {
@@ -600,7 +601,11 @@ describe("Graph delta consumer oracle", () => {
       expect(hidden.gotos).toEqual(["not_found", "other.cppm:2:12"]);
       expect(hidden.references).toEqual([
         "not_found",
-        { coverage: "complete", sites: ["neighbor.cpp:2:25", "other.cppm:2:12"] },
+        {
+          coverage: "partial",
+          sites: ["neighbor.cpp:2:25", "other.cppm:2:12"],
+          unaccountedOccurrence: "main.cpp:2:22",
+        },
       ]);
       await writeFiles(root, { [ignore]: "!shapes.cppm\n" });
       const revealed = await expectSessionMembership(root, settings, moduleSites, policy);
@@ -1727,8 +1732,10 @@ describe("Graph delta consumer oracle", () => {
           );
           if (!found) continue;
           const callers = listing.filter((file) => CALLERS.has(file.toLowerCase()));
+          // Where names are case-sensitive, `Other.ts` leaves the import of `./other` and its `area` unproven.
+          const neighborResolves = !listing.includes("neighbor.ts") || existsSync(path.join(project.root, "other.ts"));
           expect(await referenceSummary(checked, alias, target), label).toEqual({
-            coverage: "complete",
+            coverage: neighborResolves ? "complete" : "partial",
             files: [target.file, ...callers].sort(),
           });
         }
@@ -2313,7 +2320,8 @@ describe("Graph delta consumer oracle", () => {
         references: [
           "not_found",
           {
-            coverage: "complete",
+            coverage: "partial",
+            unaccountedOccurrence: "main.ts:1:10",
             sites: [
               "api.ts:1:17",
               "dynamic/stable.custom:1:10",
@@ -2321,7 +2329,11 @@ describe("Graph delta consumer oracle", () => {
               "dynamic/stable.custom:2:35",
             ],
           },
-          { coverage: "complete", sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"] },
+          {
+            coverage: "partial",
+            sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"],
+            unaccountedOccurrence: "main.ts:1:10",
+          },
         ],
         calls: [
           "dynamic/stable.custom:stable -> api.ts:area @dynamic/stable.custom:2:35",
@@ -2329,8 +2341,8 @@ describe("Graph delta consumer oracle", () => {
         ],
         renames: [
           "not_found",
-          { safe: true, sites: ["api.ts:1:17", "dynamic/stable.custom:1:10"] },
-          { safe: true, sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"] },
+          { safe: false, sites: ["api.ts:1:17", "dynamic/stable.custom:1:10"] },
+          { safe: false, sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"] },
         ],
       };
 
@@ -2418,18 +2430,19 @@ describe("Graph delta consumer oracle", () => {
         ],
         rename: true,
       } satisfies ProbeSites;
+      const droppedImportDoubt = { coverage: "partial", unaccountedOccurrence: "dropped.ts:1:10" };
       /** The answers while the project keeps the retained file only: the importer of the dropped one resolves to nothing. */
       const ONE_KEPT: ProbedAnswers = {
         gotos: ["hidden/retained.custom:1:17", "not_found", "decoy.ts:1:17", "decoy.ts:1:17"],
         references: [
           {
-            coverage: "complete",
+            ...droppedImportDoubt,
             sites: ["hidden/retained.custom:1:17", "retained.ts:1:10", "retained.ts:1:18", "retained.ts:2:37"],
           },
           "not_found",
-          { coverage: "complete", sites: ["api.ts:1:17"] },
+          { ...droppedImportDoubt, sites: ["api.ts:1:17"] },
           {
-            coverage: "complete",
+            ...droppedImportDoubt,
             sites: [
               "decoy.ts:1:17",
               "dynamic/caller.custom:1:10",
@@ -2446,10 +2459,10 @@ describe("Graph delta consumer oracle", () => {
           "retained.ts:retained -> hidden/retained.custom:area @retained.ts:2:37",
         ],
         renames: [
-          { safe: true, sites: ["hidden/retained.custom:1:17", "retained.ts:1:10"] },
+          { safe: false, sites: ["hidden/retained.custom:1:17", "retained.ts:1:10"] },
           "not_found",
-          { safe: true, sites: ["api.ts:1:17"] },
-          { safe: true, sites: ["decoy.ts:1:17", "dynamic/caller.custom:1:10", "near.ts:1:10", "near.ts:2:33"] },
+          { safe: false, sites: ["api.ts:1:17"] },
+          { safe: false, sites: ["decoy.ts:1:17", "dynamic/caller.custom:1:10", "near.ts:1:10", "near.ts:2:33"] },
         ],
       };
       /** The files of the project while it keeps the retained file only. */
@@ -2481,7 +2494,8 @@ describe("Graph delta consumer oracle", () => {
             sites: ["hidden/retained.custom:1:17", "retained.ts:1:10", "retained.ts:1:18", "retained.ts:2:37"],
           },
           {
-            coverage: "complete",
+            coverage: "partial",
+            unaccountedOccurrence: "hidden/dropped.custom:1:10",
             sites: ["dropped.ts:1:10", "dropped.ts:1:18", "dropped.ts:2:36", "hidden/dropped.custom:2:17"],
           },
           {
@@ -2514,7 +2528,7 @@ describe("Graph delta consumer oracle", () => {
         ],
         renames: [
           { safe: true, sites: ["hidden/retained.custom:1:17", "retained.ts:1:10"] },
-          { safe: true, sites: ["dropped.ts:1:10", "hidden/dropped.custom:2:17"] },
+          { safe: false, sites: ["dropped.ts:1:10", "hidden/dropped.custom:2:17"] },
           { safe: true, sites: ["api.ts:1:17", "hidden/dropped.custom:1:10"] },
           { safe: true, sites: ["decoy.ts:1:17", "dynamic/caller.custom:1:10", "near.ts:1:10", "near.ts:2:33"] },
         ],

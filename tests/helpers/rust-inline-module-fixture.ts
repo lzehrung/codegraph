@@ -149,8 +149,13 @@ export async function expectRustBlockParentGlobTransitions(cache: "off" | "memor
           [targets[0], ...sites.slice(0, count)],
           [targets[1], sites[3]],
         ].map((list) => list.sort());
-        expect(cold.references).toEqual(refs.map((sites) => ({ coverage: "complete", sites })));
-        expect(cold.renames).toEqual(refs.map((sites) => ({ safe: true, sites })));
+        const doubt = count < 3 ? sites[count] : undefined;
+        expect(cold.references).toEqual(
+          refs.map((sites) =>
+            doubt ? { coverage: "partial", sites, unaccountedOccurrence: doubt } : { coverage: "complete", sites },
+          ),
+        );
+        expect(cold.renames).toEqual(refs.map((sites) => ({ safe: !doubt, sites })));
         expect(cold.calls).toEqual(
           [
             ...["run", "run", "sibling"]
@@ -285,8 +290,14 @@ export async function expectRustInlineSelfTransitions(cache: "memory" | "disk"):
         );
         expect(cold.gotos).toEqual([inner, opensParent ? outer : "not_found"]);
         const refs = [opensParent ? [outer, sibling] : [outer], [inner, call]];
-        expect(cold.references).toEqual(refs.map((sites) => ({ coverage: "complete", sites })));
-        expect(cold.renames).toEqual(refs.map((sites) => ({ safe: true, sites })));
+        expect(cold.references).toEqual(
+          refs.map((sites) =>
+            opensParent
+              ? { coverage: "complete", sites }
+              : { coverage: "partial", sites, unaccountedOccurrence: sibling },
+          ),
+        );
+        expect(cold.renames).toEqual(refs.map((sites) => ({ safe: opensParent, sites })));
         const calls = [`${lib}:run -> ${lib}:helper @${call}`];
         if (opensParent) calls.unshift(`${lib}:later -> ${lib}:helper @${sibling}`);
         expect(cold.calls).toEqual(calls);

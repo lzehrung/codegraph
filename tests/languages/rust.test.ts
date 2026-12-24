@@ -26,6 +26,7 @@ import {
   placeOf,
   withBatch3Fixture,
 } from "../helpers/csharp-java-batch3-fixture.js";
+import { expectReferenceDoubt, expectRenameDoubt } from "../helpers/coverage-witness.js";
 import { execFileSync } from "node:child_process";
 import fsp, { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
@@ -2971,15 +2972,19 @@ async function expectRustReviewRenameCompiles(args: {
   session: AgentSession;
   declaration: { line: number; column: number };
   expected: readonly { line: number; column: number }[];
+  doubt?: string;
 }): Promise<void> {
-  const { root, file, session, declaration, expected } = args;
+  const { root, file, session, declaration, expected, doubt } = args;
   const preview = await previewRenameWithSession(session, {
     root,
     handle: `lib.rs:${declaration.line}:${declaration.column}`,
     newName: "Renamed",
   });
-  expect(preview.safe).toBe(true);
-  expect(preview.unsafeSites).toEqual([]);
+  if (doubt) expectRenameDoubt(preview, doubt);
+  else {
+    expect(preview.safe).toBe(true);
+    expect(preview.unsafeSites).toEqual([]);
+  }
   const positions = preview.edits
     .map((edit) => [edit.range.start.line, edit.range.start.column] as const)
     .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
@@ -3024,7 +3029,15 @@ describe("Rust function-local items and re-export aliases", () => {
       for (const target of RUST_RETURN_RECORD_FIXTURE.targets) {
         const declaration = selectorSite(RUST_RETURN_RECORD_FIXTURE, file, target.declaration);
         const reads = target.reads.map((token) => selectorSite(RUST_RETURN_RECORD_FIXTURE, file, token));
-        await expectRustReviewRenameCompiles({ root, file, session, declaration, expected: [declaration, ...reads] });
+        const witness = target.doubt && selectorSite(RUST_RETURN_RECORD_FIXTURE, file, target.doubt);
+        await expectRustReviewRenameCompiles({
+          root,
+          file,
+          session,
+          declaration,
+          expected: [declaration, ...reads],
+          ...(witness && { doubt: `lib.rs:${witness.line}:${witness.column}` }),
+        });
       }
     });
   });
@@ -3108,9 +3121,10 @@ describe("Rust function-local items and re-export aliases", () => {
       "fn generic<T>(value: T) -> T { value }",
     ];
     await withRustReviewFixture(lines, async ({ root, file, index, session, site }) => {
-      for (const [declaration, uses] of [
+      for (const [declaration, witness, uses] of [
         [
           [3, "Result"],
+          "lib.rs:3:46",
           [
             [3, "Result", 1],
             [4, "Result"],
@@ -3120,6 +3134,7 @@ describe("Rust function-local items and re-export aliases", () => {
         ],
         [
           [7, "Output"],
+          "lib.rs:10:78",
           [
             [8, "Output"],
             [8, "Output", 1],
@@ -3131,6 +3146,7 @@ describe("Rust function-local items and re-export aliases", () => {
         ],
         [
           [13, "T"],
+          "lib.rs:3:13",
           [
             [14, "T"],
             [14, "T", 1],
@@ -3151,9 +3167,16 @@ describe("Rust function-local items and re-export aliases", () => {
         const refs = await findReferences(index, origin);
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") continue;
-        expect(refs.referenceCoverage.state).toBe("complete");
+        expectReferenceDoubt(refs.referenceCoverage, root, witness);
         expect(refs.references.map((ref) => ref.range.start.line)).toEqual([origin.line]);
-        await expectRustReviewRenameCompiles({ root, file, session, declaration: origin, expected: [origin] });
+        await expectRustReviewRenameCompiles({
+          root,
+          file,
+          session,
+          declaration: origin,
+          expected: [origin],
+          doubt: witness,
+        });
       }
     });
   });

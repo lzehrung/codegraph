@@ -33,6 +33,7 @@ import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
 import type { ReferenceCoverage, ReferenceCoverageReason } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
+import { expectReferenceDoubt } from "./coverage-witness.js";
 import { mkTmpDir } from "./filesystem.js";
 
 export type ConsumerAgreementFixture = {
@@ -161,6 +162,8 @@ export type ConsumerAgreementSite = {
   occurrence?: number;
   /** A known coverage limit of the declaration, independent of whether it binds this site. */
   partialCoverageReason?: ReferenceCoverageReason | undefined;
+  /** First unaccounted token, as a project-relative file:line:column. */
+  unaccountedOccurrence?: string | undefined;
 } & (
   | {
       /** The declaration this site must resolve to. */
@@ -296,25 +299,33 @@ function expectPartialCoverage(coverage: ReferenceCoverage, reason: ReferenceCov
 function expectDeclarationExcludesSite(
   refs: Awaited<ReturnType<typeof findReferences>>,
   declaration: DeclarationAddress,
+  root: string,
   siteFile: string,
-  siteLine: number,
   siteLabel: string,
-  provablyNotAReference: boolean | undefined,
-  partialCoverageReason: ReferenceCoverageReason | undefined,
+  site: Extract<ConsumerAgreementSite, { mustNotMatch: DeclarationAddress } | { expected: "not_found" }>,
 ): void {
   const declLabel = `${declaration.file}:${declaration.line}`;
   expect(refs.status, `findReferences(${declLabel})`).toBe("ok");
   if (refs.status !== "ok") return;
   expect(
-    referenceListsSite(refs.references, siteFile, siteLine),
+    referenceListsSite(refs.references, siteFile, site.line),
     `findReferences(${declLabel}) must not include ${siteLabel}`,
   ).toBe(false);
-  if (partialCoverageReason) {
-    expectPartialCoverage(refs.referenceCoverage, partialCoverageReason, `findReferences(${declLabel}) coverage`);
+  if (site.unaccountedOccurrence) {
+    expectReferenceDoubt(
+      refs.referenceCoverage,
+      root,
+      site.unaccountedOccurrence,
+      `findReferences(${declLabel}) coverage`,
+    );
+    return;
+  }
+  if (site.partialCoverageReason) {
+    expectPartialCoverage(refs.referenceCoverage, site.partialCoverageReason, `findReferences(${declLabel}) coverage`);
     return;
   }
   const complete = refs.referenceCoverage.state === "complete";
-  if (provablyNotAReference) {
+  if (site.provablyNotAReference) {
     expect(
       complete,
       `findReferences(${declLabel}) must report coverage "complete": ${siteLabel} is provably not a reference`,
@@ -352,15 +363,7 @@ export async function assertConsumerAgreement(
       );
     }
     const refs = await referencesFromDeclaration(fixture, declaration);
-    expectDeclarationExcludesSite(
-      refs,
-      declaration,
-      file,
-      site.line,
-      label,
-      site.provablyNotAReference,
-      site.partialCoverageReason,
-    );
+    expectDeclarationExcludesSite(refs, declaration, fixture.root, file, label, site);
     if (site.absentEdge && refs.status === "ok") {
       const toNode = nodeForDefinition(fixture, refs.definition);
       assertEdges(fixture, label, position, [{ ...site.absentEdge, absent: true }], {
@@ -376,15 +379,7 @@ export async function assertConsumerAgreement(
     expect(goto.status, `goToDefinition(${label})`).toBe("not_found");
     if (site.sameNameDeclaration) {
       const refs = await referencesFromDeclaration(fixture, site.sameNameDeclaration);
-      expectDeclarationExcludesSite(
-        refs,
-        site.sameNameDeclaration,
-        file,
-        site.line,
-        label,
-        site.provablyNotAReference,
-        site.partialCoverageReason,
-      );
+      expectDeclarationExcludesSite(refs, site.sameNameDeclaration, fixture.root, file, label, site);
       if (site.edges && refs.status === "ok") {
         const toNode = nodeForDefinition(fixture, refs.definition);
         assertEdges(fixture, label, position, site.edges, {
@@ -424,7 +419,14 @@ export async function assertConsumerAgreement(
       } else {
         expect(listed, `findReferences(${site.expected.file}:${site.expected.line}) must include ${label}`).toBe(true);
       }
-      if (site.partialCoverageReason) {
+      if (site.unaccountedOccurrence) {
+        expectReferenceDoubt(
+          refs.referenceCoverage,
+          fixture.root,
+          site.unaccountedOccurrence,
+          `findReferences(${site.expected.file}:${site.expected.line}) coverage`,
+        );
+      } else if (site.partialCoverageReason) {
         expectPartialCoverage(
           refs.referenceCoverage,
           site.partialCoverageReason,

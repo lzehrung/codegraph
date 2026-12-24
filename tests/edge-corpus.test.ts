@@ -30,6 +30,7 @@ type Marker = {
   commentEnd: number;
   state?: CoverageState;
   safety?: RenameSafety;
+  doubt?: string;
   observed?: string;
 };
 type ParsedSource = Awaited<ReturnType<typeof parseFile>>;
@@ -169,6 +170,7 @@ function extractMarkers(parsed: ParsedSource, file: string, prefixes: readonly s
       const stateMatch = kind === "coverage" ? /^(complete|partial)\b/.exec(followingText) : null;
       const safetyMatch = kind === "rename" ? /^(safe|unsafe)\b/.exec(followingText) : null;
       const observedMatch = kind === "known-gap" ? /(?:^|\s)observed=([\w./:-]+)/.exec(followingText) : null;
+      const doubt = /^(?:partial|unsafe)\s+doubt=([\w./-]+:\d+:\d+)\b/.exec(followingText)?.[1];
       const markerPrefixLength = node.text.length - comment.length + commentPrefix.length + (match.index ?? 0);
       markers.push({
         kind,
@@ -180,6 +182,7 @@ function extractMarkers(parsed: ParsedSource, file: string, prefixes: readonly s
         commentEnd: node.endIndex,
         ...(stateMatch ? { state: stateMatch[1] as CoverageState } : {}),
         ...(safetyMatch ? { safety: safetyMatch[1] as RenameSafety } : {}),
+        ...(doubt ? { doubt } : {}),
         ...(observedMatch ? { observed: observedMatch[1] } : {}),
       });
     }
@@ -310,12 +313,17 @@ async function observeRename(
     newName: "edgeRenamed",
     buildOptions,
   });
-  if (!preview.safe) return "unsafe";
-  if (requiredEdit.safety !== "safe") return "safe";
   const file = path.relative(root, requiredEdit.file).replaceAll("\\", "/");
-  return preview.edits.some((edit) => edit.file === file && edit.range.start.line === requiredEdit.line)
-    ? "safe"
-    : "missing_edit";
+  const hasEdit = preview.edits.some((edit) => edit.file === file && edit.range.start.line === requiredEdit.line);
+  if (requiredEdit.doubt) {
+    if (preview.safe) return "safe";
+    if (!hasEdit) return "missing_edit";
+    const site = preview.unsafeSites.find(({ reason }) => reason === "unaccounted_occurrence")?.location;
+    const actual = site && `${site.file}:${site.range.start.line}:${site.range.start.column}`;
+    return actual === requiredEdit.doubt ? "unsafe" : `doubt=${actual}`;
+  }
+  if (!preview.safe) return "unsafe";
+  return requiredEdit.safety !== "safe" || hasEdit ? "safe" : "missing_edit";
 }
 
 function renameFailure(marker: Marker, observed: string, knownGap?: Marker): string | undefined {
@@ -610,6 +618,16 @@ describe("Tree-sitter edge corpus", () => {
             failures.push(
               `${location} @coverage ${marker.id}: expected ${marker.state}, observed ${references.referenceCoverage?.state ?? "unknown"}`,
             );
+          } else if (marker.doubt) {
+            const site = references.referenceCoverage.unaccountedOccurrence;
+            const file = site && path.relative(scenario.root, site.file).replaceAll("\\", "/");
+            const actual = site && `${file}:${site.range.start.line}:${site.range.start.column}`;
+            const reason = references.referenceCoverage.reasons?.join(",");
+            if (actual !== marker.doubt || reason !== "unaccounted_occurrence") {
+              failures.push(
+                `${location} @coverage ${marker.id}: expected unaccounted occurrence at ${marker.doubt}, observed ${reason} at ${actual}`,
+              );
+            }
           }
         } else if (marker.kind === "ref") {
           if (gapReason) {

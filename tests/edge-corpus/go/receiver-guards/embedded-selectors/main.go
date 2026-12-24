@@ -30,10 +30,10 @@ func fromAlias(w aliased) {
 
 type qualified struct{ *store.Repo } // @ref repo_type
 
-var keyed = qualified{Repo: nil} // @goto repo_type @rename repo_type safe
+var keyed = qualified{Repo: nil} // @goto repo_type @rename repo_type unsafe doubt=pkg-name-shadowed-before-var/main.go:8:15
 
 func fromQualified(w qualified) {
-	w.Repo.Save() // @goto repo_type @ref repo_type @rename repo_type safe @not-ref repo_decoy @goto repo_save @ref repo_save @not-ref direct_save
+	w.Repo.Save() // @goto repo_type @ref repo_type @rename repo_type unsafe doubt=pkg-name-shadowed-before-var/main.go:8:15 @not-ref repo_decoy @goto repo_save @ref repo_save @not-ref direct_save
 	w.Save() // @goto repo_save
 }
 

@@ -206,7 +206,11 @@ describe("a directory import after its target is deleted and restored", () => {
 
   function expectTargetMissing(answers: ProbedAnswers, label: string): void {
     expect(answers.gotos, label).toEqual(["not_found"]);
-    expect(answers.references[0], label).toEqual({ coverage: "complete", sites: ["decoy/index.ts:1:17"] });
+    expect(answers.references[0], label).toEqual({
+      coverage: "partial",
+      sites: ["decoy/index.ts:1:17"],
+      unaccountedOccurrence: "src/main.ts:1:10",
+    });
     expect(answers.calls, label).toEqual([]);
   }
 
@@ -1297,12 +1301,15 @@ describe("declaration languages", () => {
       const restored = await buildProjectIndexIncremental(root, options);
       const ambiguous = await checkAnswers(root, "two declarers again", restored, cold, present);
       expect(ambiguous.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
-      // Neither declarer proves the header's `area()` call, so both keep partial references and an unsafe rename; the
-      // decoy module is imported by `neighbor.cpp` alone.
+      // The header's `area()` is unbound, including as a same-name doubt for the decoy. Only `neighbor.cpp` uses it.
       expect(ambiguous.references).toEqual([
         { coverage: "partial", sites: ["alpha.cpp:2:12"] },
         { coverage: "partial", sites: ["beta.cpp:2:12"] },
-        { coverage: "complete", sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"] },
+        {
+          coverage: "partial",
+          sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"],
+          unaccountedOccurrence: "main.h:2:20",
+        },
       ]);
       expect(ambiguous.calls).toEqual([decoyCall]);
       expect(ambiguous.renames.slice(0, 2)).toEqual([
@@ -1349,7 +1356,7 @@ describe("declaration languages", () => {
       const decoyCall = "neighbor.cpp:control -> decoy.cpp:area @neighbor.cpp:2:24";
       expect(await checkAnswers(root, "no declarer", before, coldBefore, absent)).toEqual({
         gotos: ["not_found", "decoy.cpp:2:12"],
-        references: [{ coverage: "complete", sites: decoySites }],
+        references: [{ coverage: "partial", sites: decoySites, unaccountedOccurrence: "main.h:2:20" }],
         calls: [decoyCall],
         renames: [{ safe: false, sites: decoySites }],
       });

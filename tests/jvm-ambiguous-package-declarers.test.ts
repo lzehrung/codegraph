@@ -9,6 +9,7 @@ import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   answersAt,
   doubtedBy,
+  unaccountedAt,
   type Answers,
   type DeclarationAnswer,
   type Probe,
@@ -159,7 +160,8 @@ const KOTLIN_AMBIGUOUS: Answers = {
     },
     aGadget: { coverage: doubtedBy("app/Use.kt"), sites: ["lib/A.kt:3:7"], safe: false },
     bGadget: { coverage: doubtedBy("app/Use.kt"), sites: ["lib/B.kt:3:7"], safe: false },
-    ...KOTLIN_DECOY,
+    dGreet: { ...KOTLIN_DECOY.dGreet, ...unaccountedAt("app/Alias.kt:2:12") },
+    dGadget: { ...KOTLIN_DECOY.dGadget, ...unaccountedAt("app/Use.kt:3:12") },
   },
 };
 
@@ -286,7 +288,7 @@ describe("a Kotlin function and class that two files of one package declare", ()
     const root = await roots.create("cg-kotlin-ambiguous-package-");
     await writeFiles(root, KOTLIN_FILES);
     const answers = await answersAt(root, await coldSnapshot(root), KOTLIN_PROBE);
-    // The decoy declares the same names in another package, which only its own importer imports: it stays complete and safe.
+    // Only Control imports the decoys, but the unbound imports elsewhere still leave a doubt for each name.
     expect(answers).toEqual(KOTLIN_AMBIGUOUS);
   });
 
@@ -354,7 +356,7 @@ describe("a Java class that two files of one package declare", () => {
     declarations: {
       aGadget: { coverage: doubtedBy("app/Second.java", "app/Use.java"), sites: ["lib/A.java:2:14"], safe: false },
       bGadget: { coverage: doubtedBy("app/Second.java", "app/Use.java"), sites: ["lib/B.java:2:14"], safe: false },
-      ...DECOY,
+      dGadget: { ...DECOY.dGadget, ...unaccountedAt("app/Second.java:2:12") },
     },
   };
   const BOUND: Answers = {
@@ -434,7 +436,7 @@ describe("a Java class that two files of one package declare", () => {
     },
   ];
 
-  it("makes the references of each declaration partial and its rename unsafe, and leaves the decoy's alone", async () => {
+  it("keeps the exact sites while marking both unbound declarations and the decoy unsafe", async () => {
     const root = await roots.create("cg-java-ambiguous-package-");
     await writeFiles(root, FILES);
     expect(await answersAt(root, await coldSnapshot(root), PROBE)).toEqual(AMBIGUOUS);
@@ -458,7 +460,7 @@ describe("a Java class that two files of one package declare", () => {
       );
       expect(answers.declarations[label]?.safe, label).toBe(false);
     }
-    expect(answers.declarations.dGadget).toMatchObject({ coverage: "complete", safe: true });
+    expect(answers.declarations.dGadget).toMatchObject(unaccountedAt("app/Static.java:2:19"));
   });
 
   declareWarmSteps({ files: FILES, probe: PROBE, steps: STEPS });
@@ -532,7 +534,7 @@ describe("what a Java and a Kotlin importer can name", () => {
         safe: false,
       },
       decoy: {
-        coverage: "complete",
+        ...unaccountedAt("app/KUse.kt:2:12"),
         sites: [
           "app/Control.kt:2:14",
           "app/Control.kt:3:16",
@@ -540,7 +542,6 @@ describe("what a Java and a Kotlin importer can name", () => {
           "app/Control.kt:3:34",
           "other/Widget.kt:2:7",
         ],
-        safe: true,
       },
     },
     edges: [
@@ -629,7 +630,8 @@ const PEER_KOTLIN_AMBIGUOUS: Answers = {
     bGreet: { coverage: doubtedBy("lib/Peer.kt"), sites: ["lib/B.kt:2:5"], safe: false },
     aGadget: { coverage: doubtedBy("lib/Peer.kt"), sites: ["lib/A.kt:3:7"], safe: false },
     bGadget: { coverage: doubtedBy("lib/Peer.kt"), sites: ["lib/B.kt:3:7"], safe: false },
-    ...KOTLIN_DECOY,
+    dGreet: { ...KOTLIN_DECOY.dGreet, ...unaccountedAt("lib/Peer.kt:2:27") },
+    dGadget: { ...KOTLIN_DECOY.dGadget, ...unaccountedAt("lib/Peer.kt:2:17") },
   },
 };
 
@@ -735,7 +737,7 @@ describe("a Java class that two files of one package declare, used from the pack
     declarations: {
       aGadget: { coverage: doubtedBy("lib/Peer.java"), sites: ["lib/A.java:2:14"], safe: false },
       bGadget: { coverage: doubtedBy("lib/Peer.java"), sites: ["lib/B.java:2:14"], safe: false },
-      dGadget: DECOY,
+      dGadget: { ...DECOY, ...unaccountedAt("lib/Peer.java:2:14") },
     },
   };
   const STEPS: readonly Step[] = [
@@ -843,7 +845,8 @@ const STAR_KOTLIN_AMBIGUOUS: Answers = {
     bGreet: { coverage: doubtedBy("star/Star.kt"), sites: ["lib/B.kt:2:5"], safe: false },
     aGadget: { coverage: doubtedBy("star/Star.kt"), sites: ["lib/A.kt:3:7"], safe: false },
     bGadget: { coverage: doubtedBy("star/Star.kt"), sites: ["lib/B.kt:3:7"], safe: false },
-    ...STAR_KOTLIN_DECOY,
+    dGreet: { ...STAR_KOTLIN_DECOY.dGreet, ...unaccountedAt("star/Star.kt:3:24") },
+    dGadget: { ...STAR_KOTLIN_DECOY.dGadget, ...unaccountedAt("star/Star.kt:3:14") },
   },
 };
 
@@ -962,7 +965,7 @@ describe("a Java class that two files of one package declare, used through a sta
     declarations: {
       aGadget: { coverage: doubtedBy("star/Star.java"), sites: ["lib/A.java:2:14"], safe: false },
       bGadget: { coverage: doubtedBy("star/Star.java"), sites: ["lib/B.java:2:14"], safe: false },
-      dGadget: DECOY,
+      dGadget: { ...DECOY, ...unaccountedAt("star/Star.java:3:14") },
     },
   };
   const STEPS: readonly Step[] = [
@@ -1129,7 +1132,7 @@ describe("a Kotlin name that two files of one package declare as extensions of t
         sites: ["lib/ScopeExt.kt:2:11", "lib/ScopeWorkerOf.kt:2:25"],
         safe: false,
       },
-      decoy: DECOY,
+      decoy: { ...DECOY, ...unaccountedAt("lib/WorkerOf.kt:3:19") },
     },
     edges: [
       "calls app/Control.kt:control -> other/Decoy.kt:worker @app/Control.kt:4:30",
@@ -1180,7 +1183,7 @@ describe("a Kotlin name that two files of one package declare as extensions of t
         safe: false,
       });
     }
-    expect(answers.declarations.decoy).toEqual(DECOY);
+    expect(answers.declarations.decoy).toEqual({ ...DECOY, ...unaccountedAt("app/AppModule.kt:3:12") });
   });
 
   declareWarmSteps({ files: FILES, probe: PROBE, steps: STEPS });
@@ -1241,7 +1244,7 @@ describe("a Kotlin expect and actual declaration of one package, imported and us
         sites: ["src/jvmMain/kotlin/platform/Jvm.kt:2:12"],
         safe: false,
       },
-      decoy: DECOY,
+      decoy: { ...DECOY, ...unaccountedAt(`${COMMON}/app/Use.kt:2:17`) },
     },
     edges: [
       `calls ${COMMON}/app/Control.kt:control -> ${COMMON}/other/Decoy.kt:isBrowser @${COMMON}/app/Control.kt:3:26`,
@@ -1335,7 +1338,7 @@ describe("a Kotlin star import of functions that two files of one package declar
     declarations: {
       two: { coverage: doubtedBy("app/Use.kt"), sites: ["calc/A.kt:2:5"], safe: false },
       three: { coverage: doubtedBy("app/Use.kt"), sites: ["app/Use.kt:4:21", "calc/B.kt:2:5"], safe: false },
-      decoy: DECOY,
+      decoy: { ...DECOY, ...unaccountedAt("app/Use.kt:3:19") },
     },
     edges: [CONTROL_EDGE, "calls app/Use.kt:triple -> calc/B.kt:add @app/Use.kt:4:21"],
   };
@@ -1407,9 +1410,8 @@ describe("a Kotlin name that two files of one package declare as extensions of t
       first: { coverage: doubtedBy("app/Use.kt"), sites: ["app/Use.kt:5:42", "lib/A.kt:3:17"], safe: false },
       second: { coverage: doubtedBy("app/Use.kt"), sites: ["app/Use.kt:6:30", "lib/B.kt:3:11"], safe: false },
       decoy: {
-        coverage: "complete",
+        ...unaccountedAt("app/Use.kt:4:12"),
         sites: ["app/Control.kt:3:14", "app/Control.kt:4:36", "other/Decoy.kt:3:15"],
-        safe: true,
       },
     },
     edges: [
@@ -1457,18 +1459,17 @@ describe("a Kotlin function that a public and a file-private declaration share a
   };
   /**
    * The import lookup counts the private declaration beside the public one, so `import lib.greet` binds nothing and the
-   * public declaration gains the importer's doubt. The private declaration cannot be imported: its only use is the call
-   * beside it, which keeps its exact site, call edge and safe rename.
+   * public declaration gains the importer's doubt. The private declaration keeps only its local call; the unbound import
+   * makes its coverage partial without changing that exact site or edge.
    */
   const PAIR: Answers = {
     gotos: { importer: "not_found", local: "lib/Private.kt:2:13", control: "other/Decoy.kt:2:5" },
     declarations: {
       public: { coverage: doubtedBy("app/Use.kt"), sites: ["lib/Public.kt:2:5"], safe: false },
-      private: { coverage: "complete", sites: ["lib/Private.kt:2:13", "lib/Private.kt:3:20"], safe: true },
+      private: { ...unaccountedAt("app/Use.kt:2:12"), sites: ["lib/Private.kt:2:13", "lib/Private.kt:3:20"] },
       decoy: {
-        coverage: "complete",
+        ...unaccountedAt("app/Use.kt:2:12"),
         sites: ["app/Control.kt:2:14", "app/Control.kt:3:22", "other/Decoy.kt:2:5"],
-        safe: true,
       },
     },
     edges: [
@@ -1525,22 +1526,22 @@ describe("a Kotlin name that two files of one package declare, used in a peer th
   };
   const CLASS_SITES = ["lib/Factory.kt:2:28", "lib/IOException.kt:2:7"];
   const FACTORY_SITES = ["lib/Factory.kt:2:42", "lib/Factory.kt:2:5"];
-  /** An explicit import of another qualified name binds every use of the name in the file, so none is the package's. */
-  const BOUND: Answers = {
+  /** The external import hides the package's declarations but has no indexed target to account for the name. */
+  const bound = (witness: string): Answers => ({
     gotos: { importLine: "not_found", typeUse: "not_found", callUse: "not_found", control: "other/IOException.kt:2:7" },
     declarations: {
-      cls: { coverage: "complete", sites: CLASS_SITES, safe: true },
-      factory: { coverage: "complete", sites: FACTORY_SITES, safe: true },
-      decoy: DECOY,
+      cls: { ...unaccountedAt(witness), sites: CLASS_SITES },
+      factory: { ...unaccountedAt(witness), sites: FACTORY_SITES },
+      decoy: { ...DECOY, ...unaccountedAt(witness) },
     },
-  };
+  });
   /** The import names the declarations themselves, so it binds neither and the peer may use either. */
   const OWN_NAME: Answers = {
-    gotos: BOUND.gotos,
+    gotos: bound("lib/Use.kt:2:16").gotos,
     declarations: {
       cls: { coverage: doubtedBy("lib/Use.kt"), sites: CLASS_SITES, safe: false },
       factory: { coverage: doubtedBy("lib/Use.kt"), sites: FACTORY_SITES, safe: false },
-      decoy: DECOY,
+      decoy: { ...DECOY, ...unaccountedAt("lib/Use.kt:2:12") },
     },
   };
   /** An import of another name binds nothing here: the type uses find the class, and the call is unresolved. */
@@ -1553,7 +1554,7 @@ describe("a Kotlin name that two files of one package declare, used in a peer th
         safe: false,
       },
       factory: { coverage: doubtedBy("lib/Use.kt"), sites: FACTORY_SITES, safe: false },
-      decoy: DECOY,
+      decoy: { ...DECOY, ...unaccountedAt("lib/Use.kt:4:27") },
     },
   };
   const declarations = ["cls", "factory", "decoy"];
@@ -1568,7 +1569,7 @@ describe("a Kotlin name that two files of one package declare, used in a peer th
         name: "an explicit import of a type of another package",
         change: async () => undefined,
         declarations,
-        expected: BOUND,
+        expected: bound("lib/Use.kt:2:16"),
       },
       {
         name: "an import of the declarations' own qualified name",
@@ -1580,7 +1581,7 @@ describe("a Kotlin name that two files of one package declare, used in a peer th
         name: "an alias spelled as the name",
         change: rewrite("import java.io.UncheckedIOException as IOException"),
         declarations,
-        expected: BOUND,
+        expected: bound("lib/Use.kt:2:40"),
       },
       {
         name: "an explicit import of another name",
@@ -1593,7 +1594,7 @@ describe("a Kotlin name that two files of one package declare, used in a peer th
         name: "the explicit import returns",
         change: rewrite("import java.io.IOException"),
         declarations,
-        expected: BOUND,
+        expected: bound("lib/Use.kt:2:16"),
       },
     ],
   });
@@ -1627,21 +1628,21 @@ describe("a Java class that two files of one package declare, used in a peer tha
     sites: ["app/Control.java:2:14", "app/Control.java:3:17", "other/D.java:2:14"],
     safe: true,
   };
-  /** A single-type import of another qualified name shadows the package's classes, so the peer can never use them. */
+  /** The single-type import shadows the package's classes but is unresolved, so it is not a proof of absence. */
   const BOUND: Answers = {
     gotos: { importLine: "not_found", fieldType: "not_found", construction: "not_found", control: "other/D.java:2:14" },
     declarations: {
-      first: { coverage: "complete", sites: ["lib/A.java:2:14"], safe: true },
-      second: { coverage: "complete", sites: ["lib/B.java:2:14"], safe: true },
-      decoy: DECOY,
+      first: { ...unaccountedAt("lib/Use.java:2:16"), sites: ["lib/A.java:2:14"] },
+      second: { ...unaccountedAt("lib/Use.java:2:16"), sites: ["lib/B.java:2:14"] },
+      decoy: { ...DECOY, ...unaccountedAt("lib/Use.java:2:16") },
     },
   };
-  const doubted = (gotos: Record<string, string>): Answers => ({
+  const doubted = (gotos: Record<string, string>, witness: string): Answers => ({
     gotos,
     declarations: {
       first: { coverage: doubtedBy("lib/Use.java"), sites: ["lib/A.java:2:14"], safe: false },
       second: { coverage: doubtedBy("lib/Use.java"), sites: ["lib/B.java:2:14"], safe: false },
-      decoy: DECOY,
+      decoy: { ...DECOY, ...unaccountedAt(witness) },
     },
   });
   const declarations = ["first", "second", "decoy"];
@@ -1662,14 +1663,17 @@ describe("a Java class that two files of one package declare, used in a peer tha
         name: "an import of the classes' own qualified name",
         change: rewrite("import lib.IOException;"),
         declarations,
-        expected: doubted(BOUND.gotos),
+        expected: doubted(BOUND.gotos, "lib/Use.java:2:12"),
       },
       {
         name: "an explicit import of another name",
         change: rewrite("import java.io.File;"),
         declarations,
         uses: ["fieldType", "construction", "control"],
-        expected: doubted({ fieldType: "not_found", construction: "not_found", control: "other/D.java:2:14" }),
+        expected: doubted(
+          { fieldType: "not_found", construction: "not_found", control: "other/D.java:2:14" },
+          "lib/Use.java:3:13",
+        ),
       },
       {
         name: "the explicit import returns",
@@ -1741,7 +1745,7 @@ describe("a bounded find-references of a name that two files of one package decl
         sites: ["samples/WriteJavaIoFile.kt:3:5"],
         safe: false,
       },
-      decoy: DECOY,
+      decoy: { ...DECOY, safe: false, renameOccurrence: "samples/Maybe.kt:2:20" },
     },
     edges: EDGES,
   };
@@ -1830,12 +1834,12 @@ describe("a Kotlin star import of overlapping functions, called with the count t
     edges: EDGES,
   };
   /** One use stays unresolved, which may reach either declaration, so both gain the file's doubt. */
-  const uncertain = (gotos: Record<string, string>): Answers => ({
+  const uncertain = (gotos: Record<string, string>, witness: string): Answers => ({
     gotos,
     declarations: {
       two: { coverage: doubtedBy("app/Use.kt"), sites: ["calc/A.kt:2:5"], safe: false },
       three: { coverage: doubtedBy("app/Use.kt"), sites: ["app/Use.kt:3:21", "calc/B.kt:2:5"], safe: false },
-      decoy: DECOY,
+      decoy: { ...DECOY, ...unaccountedAt(witness) },
     },
     edges: EDGES,
   });
@@ -1857,7 +1861,10 @@ describe("a Kotlin star import of overlapping functions, called with the count t
         change: async (root) => await writeFiles(root, { "app/Use.kt": user(TRIPLE, PAIR) }),
         declarations,
         uses: ["triple", "pair", "control"],
-        expected: uncertain({ triple: "calc/B.kt:2:5", pair: "not_found", control: "other/Decoy.kt:2:5" }),
+        expected: uncertain(
+          { triple: "calc/B.kt:2:5", pair: "not_found", control: "other/Decoy.kt:2:5" },
+          "app/Use.kt:4:19",
+        ),
       },
       {
         name: "the default is removed and the function is taken as a reference",
@@ -1868,7 +1875,10 @@ describe("a Kotlin star import of overlapping functions, called with the count t
           }),
         declarations,
         uses: ["triple", "callback", "control"],
-        expected: uncertain({ triple: "calc/B.kt:2:5", callback: "not_found", control: "other/Decoy.kt:2:5" }),
+        expected: uncertain(
+          { triple: "calc/B.kt:2:5", callback: "not_found", control: "other/Decoy.kt:2:5" },
+          "app/Use.kt:4:39",
+        ),
       },
       {
         name: "the reference is removed",
@@ -1929,7 +1939,7 @@ describe("a Java class that two files of one package declare, built beside a sta
     declarations: {
       first: { coverage: doubtedBy("app/Use.java"), sites: ["lib/A.java:2:14"], safe: false },
       second: { coverage: doubtedBy("app/Use.java"), sites: ["lib/B.java:2:14"], safe: false },
-      decoy: { coverage: "complete", sites: ["other/D.java:2:14"], safe: true },
+      decoy: { ...unaccountedAt("app/Use.java:4:41"), sites: ["other/D.java:2:14"] },
     },
     edges: [],
   };

@@ -59,7 +59,7 @@ export async function expectGoCrossPackagePromotionReferences(
   fixture: Batch3Fixture,
   index: ProjectIndex,
 ): Promise<void> {
-  await expectReferences(fixture, index, decoyField, [decoyField, decoyUse], "complete");
+  await expectReferences(fixture, index, decoyField, [decoyField, decoyUse], key);
   await expectBasePromotionCoverage(fixture, index, CLIENT);
 }
 
@@ -206,7 +206,7 @@ export async function expectGoCrossPackagePromotionRename(fixture: Batch3Fixture
   const answers = await promotionAnswers(fixture.root, index);
   expect(answers.renames).toEqual([
     { safe: false, sites: [`${BASE}:2:20`], warnings: [`unresolved_reference:${BASE}:2:20`] },
-    { safe: true, sites: [`${DECOY}:2:20`, `${DECOY}:3:37`], warnings: [] },
+    { safe: false, sites: [`${DECOY}:2:20`, `${DECOY}:3:37`], warnings: [`unaccounted_occurrence:${CLIENT}:4:27`] },
   ]);
   expect(answers.embeds).toEqual([`${WRAPPER}:Outer -> ${BASE}:Inner @${WRAPPER}:3:20`]);
 }
@@ -217,7 +217,12 @@ export async function expectGoCrossPackagePromotionCacheTransitions(cache: "memo
     const options = { cache, threads: 1, logLevel: "silent" } as const;
     const wrapper = files[WRAPPER]!;
     const original = GO_CROSS_PACKAGE_PROMOTION_SOURCES[WRAPPER];
-    const check = async (base: "complete" | "partial", decoy: "complete" | "partial", embeds: string[]) => {
+    const check = async (
+      base: "complete" | "partial",
+      decoy: "complete" | "partial",
+      embeds: string[],
+      doubt?: string,
+    ) => {
       const warm = await promotionAnswers(root, await buildProjectIndexIncremental(root, options));
       const cold = await promotionAnswers(root, await buildProjectIndex(root, { ...options, cache: "off" }));
       expect(warm).toEqual(cold);
@@ -225,30 +230,46 @@ export async function expectGoCrossPackagePromotionCacheTransitions(cache: "memo
         closeDiskCacheDatabase(root, options);
         expect(await promotionAnswers(root, await buildProjectIndex(root, options))).toEqual(cold);
       }
-      expect(warm.references).toEqual([
-        { coverage: base, sites: [`${BASE}:2:20`] },
-        { coverage: decoy, sites: [`${DECOY}:2:20`, `${DECOY}:3:37`] },
-      ]);
-      expect(warm.renames).toMatchObject([{ safe: base === "complete" }, { safe: decoy === "complete" }]);
+      const expected = ([base, decoy] as const).map((coverage, i) => {
+        const sites = i ? [`${DECOY}:2:20`, `${DECOY}:3:37`] : [`${BASE}:2:20`];
+        return doubt && coverage === "complete"
+          ? { coverage: "partial", sites, unaccountedOccurrence: doubt }
+          : { coverage, sites };
+      });
+      expect(warm.references).toEqual(expected);
+      expect(warm.renames).toEqual(
+        expected.map(({ coverage, sites, unaccountedOccurrence }) => ({
+          safe: coverage === "complete",
+          sites,
+          warnings:
+            coverage === "complete"
+              ? []
+              : [
+                  unaccountedOccurrence
+                    ? `unaccounted_occurrence:${unaccountedOccurrence}`
+                    : `unresolved_reference:${sites[0]}`,
+                ],
+        })),
+      );
       expect(warm.embeds).toEqual(embeds);
     };
     const baseEmbed = [`${WRAPPER}:Outer -> ${BASE}:Inner @${WRAPPER}:3:20`];
     const decoyEmbed = [`${WRAPPER}:Outer -> ${DECOY}:Inner @${WRAPPER}:3:20`];
     try {
-      await check("partial", "complete", baseEmbed);
+      await check("partial", "complete", baseEmbed, `${CLIENT}:4:27`);
       await writeFile(wrapper, original.replace("{ b.Inner }", "{ Named b.Inner; X int }"));
       await check("complete", "complete", []);
       await writeFile(wrapper, original.replace("promotion/base", "promotion/decoy"));
-      await check("complete", "partial", decoyEmbed);
+      await check("complete", "partial", decoyEmbed, `${CLIENT}:4:27`);
       const moved = `${wrapper}.moved`;
       await rename(wrapper, moved);
-      await check("complete", "complete", []);
+      await check("complete", "complete", [], `${CLIENT}:3:43`);
       await rename(moved, wrapper);
-      await check("complete", "partial", decoyEmbed);
+      await check("complete", "partial", decoyEmbed, `${CLIENT}:4:27`);
       await rm(wrapper);
-      await check("complete", "complete", []);
+      await check("complete", "complete", [], `${CLIENT}:3:43`);
       await writeFile(wrapper, original);
-      await check("partial", "complete", baseEmbed);
+      await check("partial", "complete", baseEmbed, `${CLIENT}:4:27`);
     } finally {
       closeDiskCacheDatabase(root, options);
       clearMemoryCache();

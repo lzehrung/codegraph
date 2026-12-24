@@ -6,6 +6,7 @@ import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDefinition } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
+import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 
@@ -218,6 +219,7 @@ function fixture(row: Row, decoy: Decoy) {
 }
 
 const PARTIAL_FUNCTIONS = new Set(["java", "csharp", "c", "ruby", "swift"]);
+const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "python", "rust", "ts", "tsx"]);
 const POSITION_RENAME_LIMITS: Readonly<Record<string, readonly Decoy[]>> = {
   php: ["local", "parameter"],
   python: ["parameter"],
@@ -276,7 +278,13 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
     language === "kotlin" || language === "php" || (decoy === "function" && PARTIAL_FUNCTIONS.has(language));
   const locations = references.references.map((reference) => readPosition(reference.range.start));
   expect.soft(locations, `${language}/${decoy} references`).toEqual(expectedSites);
-  expect(references.referenceCoverage.state).toBe(expectedPartial ? "partial" : "complete");
+  const read = sites.selectors[0]!;
+  const doubt =
+    decoy === "function" &&
+    FUNCTION_SELECTOR_DOUBTS.has(language) &&
+    `${path.basename(file)}:${read.line}:${read.column}`;
+  if (doubt) expectReferenceDoubt(references.referenceCoverage, root, doubt);
+  else expect(references.referenceCoverage.state).toBe(expectedPartial ? "partial" : "complete");
   const bare = await goToDefinition(index, { file, ...sites.bare });
   if (!isUnindexedZigParameterUse) {
     expect(bare.status === "ok" && readPosition(bare.definition.range.start)).toEqual(sites.declaration);
@@ -298,7 +306,8 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   const rename = await preview;
   const edits = rename.edits.map(({ range }) => readPosition(range.start));
   expect.soft(edits, `${language}/${decoy} rename edits`).toEqual(expectedSites);
-  expect(rename.safe).toBe(!expectedPartial);
+  if (doubt) expectRenameDoubt(rename, doubt);
+  else expect(rename.safe).toBe(!expectedPartial);
   return { outcomes, locations, coverage: references.referenceCoverage, bare: bare.status, edits, safe: rename.safe };
 }
 
@@ -598,6 +607,8 @@ it.each([
     declaration: 3,
     selector: 5,
     uses: [4],
+    // The anonymous literal's label is not a lexical use, but the proof cannot account for its role.
+    doubt: "use.zig:1:17",
   },
   {
     name: "block-local type decoy",
@@ -630,7 +641,7 @@ it.each([
     selector: 6,
     uses: [5],
   },
-])("Zig selector scope boundary: $name", async ({ lines, token, declaration, selector, uses }) => {
+])("Zig selector scope boundary: $name", async ({ lines, token, declaration, selector, uses, doubt }) => {
   const root = await mkTmpDir("cg-zig-selector-scope-");
   const file = "use.zig";
   try {
@@ -655,14 +666,16 @@ it.each([
 
     const refs = await findReferences(index, target);
     if (refs.status !== "ok") throw new Error(`Missing references for ${token}`);
-    expect.soft(refs.referenceCoverage.state).toBe("complete");
+    if (doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
+    else expect.soft(refs.referenceCoverage.state).toBe("complete");
     expect.soft(refs.references.map(({ range }) => readPosition(range.start))).toEqual(expected);
     const preview = await previewRenameInSnapshot(await snapshotOf(root, index), {
       root,
       handle: `${file}:${target.line}:${target.column}`,
       newName: "renamed",
     });
-    expect.soft(preview.safe).toBe(true);
+    if (doubt) expectRenameDoubt(preview, doubt);
+    else expect.soft(preview.safe).toBe(true);
     expect.soft(preview.edits.map(({ range }) => readPosition(range.start))).toEqual(expected);
   } finally {
     await rm(root, { recursive: true, force: true });

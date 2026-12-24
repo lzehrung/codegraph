@@ -6,6 +6,7 @@ import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefini
 import type { ProjectIndex } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { expectReferenceDoubt, expectRenameDoubt, referenceDoubtSite } from "./helpers/coverage-witness.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 const MAIN = "fixture.rb";
@@ -22,9 +23,13 @@ type Fixture = {
   /** The `file:line` `goToDefinition` answers at a token, or `not_found`. */
   gotoSite(line: number, token: string, occurrence?: number): Promise<string>;
   /** Reference lines and coverage of the declaration at a token of the file `name`. */
-  references(line: number, token: string, name?: string): Promise<{ lines: number[]; coverage: string }>;
+  references(
+    line: number,
+    token: string,
+    name?: string,
+  ): Promise<{ lines: number[]; coverage: string; doubt?: string }>;
   /** Whether the rename preview at a token of the file `name` is safe, and the lines it edits. */
-  rename(line: number, token: string, name?: string): Promise<{ safe: boolean; lines: number[] }>;
+  rename(line: number, token: string, name?: string): Promise<{ safe: boolean; lines: number[]; doubt?: string }>;
 };
 
 // Every fixture below is a complete Ruby program run from `fixture.rb`; the comment beside each records its Ruby 3.3
@@ -67,9 +72,11 @@ async function withFixture(
       async references(line, token, name) {
         const refs = await findReferences(index, at(line, token, 1, name));
         if (refs.status !== "ok") throw new Error(`No references at ${name ?? MAIN}:${line}:${token}`);
+        const doubt = referenceDoubtSite(refs.referenceCoverage, root);
         return {
           lines: refs.references.map((ref) => ref.range.start.line),
           coverage: refs.referenceCoverage.state,
+          ...(doubt && { doubt }),
         };
       },
       async rename(line, token, name = MAIN) {
@@ -77,7 +84,14 @@ async function withFixture(
           createAgentSession({ root, useConfig: false, buildOptions: options }),
           { root, handle: `${name}:${line}:${at(line, token, 1, name).column}`, newName: "renamed" },
         );
-        return { safe: preview.safe, lines: preview.edits.map((edit) => edit.range.start.line) };
+        const site = preview.unsafeSites.find(({ reason }) => reason === "unaccounted_occurrence");
+        const doubt =
+          site && `${site.location.file}:${site.location.range.start.line}:${site.location.range.start.column}`;
+        return {
+          safe: preview.safe,
+          lines: preview.edits.map((edit) => edit.range.start.line),
+          ...(doubt && { doubt }),
+        };
       },
     });
   } finally {
@@ -105,10 +119,9 @@ it("keeps a constructor call on another constant away from the enclosing class's
     for (const occurrence of [2, 3, 4]) expect(await fixture.gotoLine(4, "new", occurrence)).toBe(2);
     const constructorCall = fixture.at(4, "new", 1).column;
     const refs = await findReferences(fixture.index, fixture.at(2, "new"));
-    expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("complete");
-    expect(
-      refs.status === "ok" && refs.references.map((ref) => `${ref.range.start.line}:${ref.range.start.column}`),
-    ).toEqual([
+    if (refs.status !== "ok") throw new Error(refs.reason);
+    expectReferenceDoubt(refs.referenceCoverage, fixture.root, `fixture.rb:4:${constructorCall}`);
+    expect(refs.references.map((ref) => `${ref.range.start.line}:${ref.range.start.column}`)).toEqual([
       `2:${fixture.at(2, "new").column}`,
       `4:${fixture.at(4, "new", 2).column}`,
       `4:${fixture.at(4, "new", 3).column}`,
@@ -118,7 +131,7 @@ it("keeps a constructor call on another constant away from the enclosing class's
       createAgentSession({ root: fixture.root, useConfig: false, buildOptions: options }),
       { root: fixture.root, handle: `fixture.rb:2:${fixture.at(2, "new").column}`, newName: "make" },
     );
-    expect(preview.safe).toBe(true);
+    expectRenameDoubt(preview, `fixture.rb:4:${constructorCall}`);
     expect(preview.edits.some((edit) => edit.range.start.column === constructorCall)).toBe(false);
     const graph = await buildSymbolGraphDetailed(fixture.index);
     const constructorCallEdges = graph.edges.filter(
@@ -191,8 +204,12 @@ it("keeps calls in a class << self body off the class's own singleton methods", 
     expect(await fixture.gotoLine(5, "calc")).toBe("not_found");
     expect(await fixture.gotoLine(7, "meta")).toBe(6);
     expect(await fixture.gotoLine(8, "calc")).toBe(2);
-    expect(await fixture.references(2, "calc")).toEqual({ lines: [2, 8], coverage: "complete" });
-    expect(await fixture.rename(2, "calc")).toEqual({ safe: true, lines: [2, 8] });
+    expect(await fixture.references(2, "calc")).toEqual({
+      lines: [2, 8],
+      coverage: "partial",
+      doubt: "fixture.rb:4:8",
+    });
+    expect(await fixture.rename(2, "calc")).toEqual({ safe: false, lines: [2, 8], doubt: "fixture.rb:4:8" });
     expect(await fixture.references(6, "meta")).toEqual({ lines: [6, 7], coverage: "complete" });
     const graph = await buildSymbolGraphDetailed(fixture.index);
     const calls = graph.edges.filter((edge) => edge.label === "calls");
@@ -215,8 +232,8 @@ it("keeps a top-level method unproven where a class << self body call may reach 
     expect(await fixture.gotoLine(5, "calc")).toBe("not_found");
     expect(await fixture.references(1, "calc")).toEqual({ lines: [1], coverage: "partial" });
     expect((await fixture.rename(1, "calc")).safe).toBe(false);
-    expect(await fixture.references(3, "calc")).toEqual({ lines: [3], coverage: "complete" });
-    expect(await fixture.rename(3, "calc")).toEqual({ safe: true, lines: [3] });
+    expect(await fixture.references(3, "calc")).toEqual({ lines: [3], coverage: "partial", doubt: "fixture.rb:5:7" });
+    expect(await fixture.rename(3, "calc")).toEqual({ safe: false, lines: [3], doubt: "fixture.rb:5:7" });
   });
 });
 
@@ -294,7 +311,7 @@ it("binds a call in a method body to a method of the same self level", async () 
     expect(await fixture.gotoLine(7, "only")).toBe("not_found");
     expect(await fixture.references(2, "calc")).toEqual({ lines: [2, 4], coverage: "complete" });
     expect(await fixture.rename(2, "calc")).toEqual({ safe: true, lines: [2, 4] });
-    expect(await fixture.references(6, "only")).toEqual({ lines: [6], coverage: "complete" });
+    expect(await fixture.references(6, "only")).toEqual({ lines: [6], coverage: "partial", doubt: "fixture.rb:7:17" });
     const graph = await buildSymbolGraphDetailed(fixture.index);
     const instanceCall = graph.edges.find((edge) => edge.label === "calls" && edge.site?.range.start.line === 4);
     expect(instanceCall?.to.split("::").at(-1)).toBe(String(fixture.source.indexOf("calc(a)")));
@@ -448,8 +465,12 @@ it("keeps both levels open in a class the file shows answering any call", async 
     expect(await fixture.rename(10, "hello")).toEqual({ safe: true, lines: [10, 11] });
     expect(await fixture.references(21, "chained")).toEqual({ lines: [21, 22], coverage: "complete" });
     expect(await fixture.references(26, "sent")).toEqual({ lines: [26, 27], coverage: "complete" });
-    expect(await fixture.references(31, "plain_helper")).toEqual({ lines: [31], coverage: "complete" });
-    expect(await fixture.rename(31, "plain_helper")).toEqual({ safe: true, lines: [31] });
+    expect(await fixture.references(31, "plain_helper")).toEqual({
+      lines: [31],
+      coverage: "partial",
+      doubt: "fixture.rb:32:18",
+    });
+    expect(await fixture.rename(31, "plain_helper")).toEqual({ safe: false, lines: [31], doubt: "fixture.rb:32:18" });
   });
 });
 
@@ -513,7 +534,11 @@ it("keeps the closest method where another file may share a module's or class's 
       expect(await fixture.rename(3, "helper")).toEqual({ safe: true, lines: [3, 4] });
       expect(await fixture.references(7, "hello")).toEqual({ lines: [7, 8], coverage: "complete" });
       expect(await fixture.references(11, "greet")).toEqual({ lines: [11, 12], coverage: "complete" });
-      expect(await fixture.references(15, "shut")).toEqual({ lines: [15], coverage: "complete" });
+      expect(await fixture.references(15, "shut")).toEqual({
+        lines: [15],
+        coverage: "partial",
+        doubt: "fixture.rb:16:18",
+      });
     },
     {
       "base.rb": ["class Base", ...delegate, "end"].join("\n"),
@@ -700,7 +725,11 @@ it("reaches a type-name call through the file's superclasses and registered modu
     expect(await fixture.gotoLine(17, "mixed")).toBe(2);
     expect(await fixture.gotoLine(18, "assist")).toBe(5);
     expect(await fixture.gotoLine(19, "mixed")).toBe("not_found");
-    expect(await fixture.references(2, "mixed")).toEqual({ lines: [2, 17], coverage: "complete" });
+    expect(await fixture.references(2, "mixed")).toEqual({
+      lines: [2, 17],
+      coverage: "partial",
+      doubt: "fixture.rb:19:17",
+    });
     expect(await fixture.references(5, "assist")).toEqual({ lines: [5, 18], coverage: "complete" });
   });
 });
@@ -744,8 +773,16 @@ it("keeps another file's base or extended module method partial where a class-bo
       expect((await fixture.rename(2, "setting", "base.rb")).safe).toBe(false);
       expect((await fixture.references(5, "macro", "base.rb")).coverage).toBe("partial");
       expect((await fixture.rename(5, "macro", "base.rb")).safe).toBe(false);
-      expect(await fixture.references(8, "choice", "base.rb")).toEqual({ lines: [8], coverage: "complete" });
-      expect(await fixture.references(4, "setting")).toEqual({ lines: [4], coverage: "complete" });
+      expect(await fixture.references(8, "choice", "base.rb")).toEqual({
+        lines: [8],
+        coverage: "partial",
+        doubt: "fixture.rb:9:6",
+      });
+      expect(await fixture.references(4, "setting")).toEqual({
+        lines: [4],
+        coverage: "partial",
+        doubt: "fixture.rb:7:5",
+      });
     },
     { "base.rb": baseFile.join("\n") },
   );

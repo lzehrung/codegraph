@@ -80,11 +80,14 @@ export function aliasAnswers(target: AliasTarget, client: string | null = ALIAS_
   const calls = ["other/client.ts:unrelated -> other/decoy.ts:work @other/client.ts:4:10"];
   if (client && target !== "none") calls.push(`${client}:dispatch -> ${target}/worker.ts:work @${client}:4:10`);
   const sitesOf = [declarationSites("one"), declarationSites("two"), decoySites];
+  const doubt = client && target === "none" ? `${client}:1:10` : undefined;
   return {
     gotos: client ? [reached, reached] : [],
-    references: sitesOf.map((sites) => ({ coverage: "complete", sites })),
+    references: sitesOf.map((sites) =>
+      doubt ? { coverage: "partial", sites, unaccountedOccurrence: doubt } : { coverage: "complete", sites },
+    ),
     calls: calls.sort(),
-    renames: sitesOf.map((sites) => ({ safe: true, sites })),
+    renames: sitesOf.map((sites) => ({ safe: !doubt, sites })),
   };
 }
 

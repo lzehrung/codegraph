@@ -196,7 +196,8 @@ describe("bounded query syntax retention", () => {
         for (let lookup = 0; lookup < 3; lookup += 1) {
           walk.mockClear();
           expect(await findReferences(index, { file: libFile, line: 1, column: 17 })).toEqual(result);
-          expect(walk).toHaveBeenCalledTimes(1);
+          // Without an affordable table, the reference finder and the same-name token check each walk the tree once.
+          expect(walk).toHaveBeenCalledTimes(2);
         }
         const builtSpellingBucket = mapWrites.mock.calls.some(([, value]) => {
           if (!Array.isArray(value)) return false;

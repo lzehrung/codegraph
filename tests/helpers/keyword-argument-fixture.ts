@@ -13,6 +13,7 @@ import {
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import type { BuildReport, ProjectIndex } from "../../src/indexer/types.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
+import { expectReferenceDoubt, expectRenameDoubt } from "./coverage-witness.js";
 import { mkTmpDir } from "./filesystem.js";
 import { requestAt, siteOf, snapshotOf, type Site, writeFiles } from "./warm-builds.js";
 
@@ -23,6 +24,7 @@ type Target = {
   renameFrom?: Site;
   renameSafe?: boolean;
   partial?: true;
+  doubt?: string;
 };
 
 type Fixture = {
@@ -356,7 +358,8 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
           { file: "Main.kt", line: 22, token: "amount" },
           { file: "Main.kt", line: 22, token: "amount", occurrence: 2 },
         ],
-        renameSafe: true,
+        renameSafe: false,
+        doubt: "Constructors.kt:11:38",
       },
       {
         declaration: { file: "Main.kt", line: 21, token: "step" },
@@ -571,6 +574,8 @@ export async function expectKeywordArgumentReferences(
     if (target.partial) {
       expect(answer.referenceCoverage.state, await positionOf(root, target.declaration)).toBe("partial");
       expect(answer.referenceCoverage.reasons).toContain("strategy_unavailable");
+    } else if (target.doubt) {
+      expectReferenceDoubt(answer.referenceCoverage, root, target.doubt);
     } else {
       expect(answer.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
     }
@@ -593,7 +598,8 @@ async function expectKeywordArgumentRename(snapshot: AgentProjectSnapshot, fixtu
       handle: symbolId(answer.definition),
       newName: "relocated",
     });
-    expect(preview.safe).toBe(target.renameSafe);
+    if (target.doubt) expectRenameDoubt(preview, target.doubt);
+    else expect(preview.safe).toBe(target.renameSafe);
     expect(preview.edits.map((edit) => siteOf(root, path.resolve(root, edit.file), edit.range)).sort()).toEqual(
       await referencePositions(root, target),
     );
@@ -725,7 +731,11 @@ export async function expectKeywordArgumentCacheTransitions(fixture: Fixture): P
             ...fixture,
             files: { ...fixture.files, [fixture.file]: withoutImport },
             labels: [...fixture.labels, ...importedReads],
-            imported: { ...imported, reads: [] },
+            imported: {
+              ...imported,
+              reads: [],
+              doubt: await positionOf(root, importedReads[0]!),
+            },
           },
           true,
         );

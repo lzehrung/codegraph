@@ -11,6 +11,7 @@ import {
 } from "../src/index.js";
 
 import { bindingCoversUse, scopeNodesFor } from "../src/indexer/scope-nodes.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 
 function columnOf(source: string, line: number, token: string, occurrence = 0): number {
   const text = source.split("\n")[line - 1] ?? "";
@@ -419,7 +420,9 @@ describe("declaration-order visibility", () => {
 
       const refs = await findReferences(index, { file, line: 2, column: columnOf(source, 2, "value") });
       expect(referenceLines(refs)).toEqual([2, 3]);
-      if (refs.status === "ok") expect(refs.referenceCoverage?.state).toBe("complete");
+      // The use before the declaration has no declaration of its own.
+      if (refs.status === "ok")
+        expectReferenceDoubt(refs.referenceCoverage, path.dirname(file), `forward.${extension}:1:27`);
     });
   });
 
@@ -545,7 +548,9 @@ describe("declaration-order visibility", () => {
       ] as const) {
         const refs = await findReferences(index, { file, line, column: columnOf(source, line, name) });
         expect(referenceLines(refs)).toEqual(expected);
-        if (refs.status === "ok") expect(refs.referenceCoverage?.state).toBe("complete");
+        if (refs.status !== "ok") continue;
+        if (name === "xs") expectReferenceDoubt(refs.referenceCoverage, path.dirname(file), "class-scope.py:19:11");
+        else expect(refs.referenceCoverage.state).toBe("complete");
       }
     });
   });
@@ -623,7 +628,9 @@ describe("declaration-order visibility", () => {
       ] as const) {
         const refs = await findReferences(index, { file, line, column: columnOf(source, line, "outer") });
         expect(referenceLines(refs)).toEqual(expected);
-        if (refs.status === "ok") expect(refs.referenceCoverage?.state).toBe("complete");
+        if (refs.status !== "ok") continue;
+        if (line === 2) expectReferenceDoubt(refs.referenceCoverage, path.dirname(file), "shadowed.cs:4:21");
+        else expect(refs.referenceCoverage.state).toBe("complete");
       }
     });
   });

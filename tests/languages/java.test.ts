@@ -44,7 +44,7 @@ import {
   withDuplicateDeclarations,
 } from "../helpers/duplicate-declaration-import-fixture.js";
 import { createAgentSession } from "../../src/agent/session.js";
-import { answersAt, doubtedBy } from "../helpers/jvm-ambiguous-package.js";
+import { answersAt, doubtedBy, unaccountedAt } from "../helpers/jvm-ambiguous-package.js";
 import { lookupJvmImport } from "../../src/util/resolution/jvm.js";
 import {
   JAVA_QUALIFIED_TYPE_SOURCES,
@@ -2426,7 +2426,7 @@ describe("Java removed duplicate declarations", () => {
 });
 
 describe("Java classes that two files of a package declare", () => {
-  it("reports each declaration as partial and unsafe to rename, and a decoy's as complete and safe", async () => {
+  it("reports the unbound import as partial coverage without adding a decoy reference", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-duplicate-class-"));
     try {
       await writeFixtureFiles(root, {
@@ -2452,7 +2452,7 @@ describe("Java classes that two files of a package declare", () => {
       expect(answers.gotos).toEqual({ use: "not_found", control: "other/D.java:2:14" });
       expect(answers.declarations.first).toMatchObject({ coverage: doubtedBy("app/Use.java"), safe: false });
       expect(answers.declarations.second).toMatchObject({ coverage: doubtedBy("app/Use.java"), safe: false });
-      expect(answers.declarations.decoy).toMatchObject({ coverage: "complete", safe: true });
+      expect(answers.declarations.decoy).toMatchObject(unaccountedAt("app/Use.java:2:12"));
     } finally {
       await rm(root, { recursive: true, force: true });
     }

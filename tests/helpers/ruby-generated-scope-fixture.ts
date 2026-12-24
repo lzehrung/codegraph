@@ -1,7 +1,9 @@
+import path from "node:path";
 import { expect } from "vitest";
 import { buildSymbolGraphDetailed } from "../../src/graphs/symbol-graph-detailed.js";
 import { findReferences, goToDefinition, type ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
+import { expectReferenceDoubt } from "./coverage-witness.js";
 
 /**
  * Where a generated method (`attr_reader :v`) is and is not reachable by a bare name, by `self`, or by a constant. Every
@@ -1224,9 +1226,9 @@ export const RUBY_SCOPE_GOTO: ReadonlyArray<readonly [use: RubyScopeSite, target
   [["untyped_use.rb", 4, "checkable_layout?"], null],
 ];
 
-type Coverage = "complete" | "partial";
+type Coverage = "complete" | "partial" | `${string}:${number}:${number}`;
 
-/** Declaration, then every site `findReferences` lists for it and its coverage state. */
+/** Declaration, exact reference sites, and coverage (the first unaccounted token, when present). */
 export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
   readonly [declaration: RubyScopeSite, sites: readonly RubyScopeSite[], coverage: Coverage]
 > = [
@@ -1236,7 +1238,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["scope.rb", 2, ":v"],
       ["scope.rb", 3, "v"],
     ],
-    "complete",
+    "scope.rb:10:13",
   ],
   [
     ["scope.rb", 6, ":v"],
@@ -1244,7 +1246,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["scope.rb", 6, ":v"],
       ["scope.rb", 7, "v"],
     ],
-    "complete",
+    "scope.rb:10:13",
   ],
   [
     ["scope.rb", 13, ":w"],
@@ -1252,7 +1254,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["scope.rb", 13, ":w"],
       ["scope.rb", 14, "w", 1],
     ],
-    "complete",
+    "scope.rb:15:19",
   ],
   [
     ["scope.rb", 28, ":later"],
@@ -1270,11 +1272,11 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["locals.rb", 4, "name", 0],
       ["locals.rb", 27, "name"],
     ],
-    "complete",
+    "locals.rb:8:5",
   ],
-  [["locals.rb", 2, ":count"], [["locals.rb", 2, ":count"]], "complete"],
-  [["locals.rb", 2, ":err"], [["locals.rb", 2, ":err"]], "complete"],
-  [["locals.rb", 2, ":item"], [["locals.rb", 2, ":item"]], "complete"],
+  [["locals.rb", 2, ":count"], [["locals.rb", 2, ":count"]], "locals.rb:12:5"],
+  [["locals.rb", 2, ":err"], [["locals.rb", 2, ":err"]], "locals.rb:16:33"],
+  [["locals.rb", 2, ":item"], [["locals.rb", 2, ":item"]], "blocks.rb:13:8"],
   [
     ["order.rb", 3, "ay"],
     [
@@ -1447,7 +1449,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["blocks.rb", 34, "name"],
       ["blocks.rb", 35, "name"],
     ],
-    "complete",
+    "locals.rb:8:5",
   ],
   [
     ["blocks.rb", 3, ":total"],
@@ -1457,7 +1459,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
     ],
     "complete",
   ],
-  [["blocks.rb", 3, ":item"], [["blocks.rb", 3, ":item"]], "complete"],
+  [["blocks.rb", 3, ":item"], [["blocks.rb", 3, ":item"]], "blocks.rb:13:8"],
   [
     ["statics.rb", 7, "level"],
     [
@@ -1477,11 +1479,11 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["statics.rb", 35, "name"],
       ["use_statics.rb", 7, "name"],
     ],
-    "complete",
+    "locals.rb:8:5",
   ],
   [["statics.rb", 5, ":level"], [["statics.rb", 5, ":level"]], "complete"],
-  [["statics.rb", 6, ":name"], [["statics.rb", 6, ":name"]], "complete"],
-  [["statics.rb", 2, ":ax"], [["statics.rb", 2, ":ax"]], "complete"],
+  [["statics.rb", 6, ":name"], [["statics.rb", 6, ":name"]], "locals.rb:8:5"],
+  [["statics.rb", 2, ":ax"], [["statics.rb", 2, ":ax"]], "statics.rb:32:9"],
   [
     ["statics.rb", 20, ":kind"],
     [
@@ -1489,7 +1491,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["statics.rb", 27, "kind"],
     ],
     // `Tool.kind` calls the class, which has no reader `kind`, so it is no site of the instance accessor.
-    "complete",
+    "statics.rb:25:10",
   ],
   [
     ["wrapped.rb", 2, ":reserve"],
@@ -1517,7 +1519,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
   ],
   [["wrapped.rb", 11, "reserve"], [["wrapped.rb", 11, "reserve"]], "complete"],
   [["wrapped.rb", 12, "cap"], [["wrapped.rb", 12, "cap"]], "complete"],
-  [["wrapped.rb", 13, "slot"], [["wrapped.rb", 13, "slot"]], "complete"],
+  [["wrapped.rb", 13, "slot"], [["wrapped.rb", 13, "slot"]], "wrapped.rb:7:31"],
   [
     ["nested.rb", 2, "reading"],
     [
@@ -1526,7 +1528,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["nested.rb", 7, "reading"],
       ["nested.rb", 11, "reading"],
     ],
-    "complete",
+    "nested.rb:15:5",
   ],
   [
     ["nested.rb", 3, "pulse"],
@@ -1538,7 +1540,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
     ],
     "complete",
   ],
-  [["nested.rb", 19, "reading"], [["nested.rb", 19, "reading"]], "complete"],
+  [["nested.rb", 19, "reading"], [["nested.rb", 19, "reading"]], "nested.rb:15:5"],
   [["nested.rb", 20, "pulse"], [["nested.rb", 20, "pulse"]], "complete"],
   [
     ["gates.rb", 9, "cx"],
@@ -1546,7 +1548,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["gates.rb", 9, "cx"],
       ["gates.rb", 10, "cx"],
     ],
-    "complete",
+    "gates.rb:13:5",
   ],
   [
     ["families.rb", 3, "area"],
@@ -1578,7 +1580,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["heritage.rb", 2, "sap"],
       ["heritage.rb", 7, "sap"],
     ],
-    "complete",
+    "heritage.rb:22:16",
   ],
   [
     ["heritage.rb", 6, "leaf"],
@@ -1602,7 +1604,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
       ["heritage.rb", 17, "sap"],
       ["heritage.rb", 19, "sap"],
     ],
-    "complete",
+    "heritage.rb:22:16",
   ],
   [["heritage.rb", 18, "drink"], [["heritage.rb", 18, "drink"]], "complete"],
   [["families.rb", 19, "fill"], [["families.rb", 19, "fill"]], "complete"],
@@ -1776,10 +1778,12 @@ export async function expectRubyScopeReferences(
 ): Promise<void> {
   for (const [declaration, sites, coverage] of RUBY_SCOPE_REFERENCES) {
     const label = `${phase}: ${declaration.join(" ")}`;
-    const result = await findReferences(index, rubyScopeSite(paths, declaration));
+    const at = rubyScopeSite(paths, declaration);
+    const result = await findReferences(index, at);
     expect(result.status, label).toBe("ok");
     if (result.status !== "ok") continue;
-    expect(result.referenceCoverage.state, label).toBe(coverage);
+    if (coverage === "complete" || coverage === "partial") expect(result.referenceCoverage.state, label).toBe(coverage);
+    else expectReferenceDoubt(result.referenceCoverage, path.dirname(at.file), coverage, label);
     expect(
       result.references.map((reference) => locate({ file: reference.file, ...reference.range.start })).sort(),
       label,

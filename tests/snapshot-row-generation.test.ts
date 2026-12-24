@@ -532,7 +532,11 @@ describe("recovery of published answers", () => {
     });
     expect(answers.gotos).toEqual(["not_found", expect.stringMatching(/^pkg\/other\.py:1:/)]);
     expect(answers.references[0]).toMatchObject({ sites: expect.arrayContaining(["user.py:4:7"]) });
-    expect(answers.references[1]).toEqual({ coverage: "complete", sites: ["decoy.py:1:5"] });
+    expect(answers.references[1]).toEqual({
+      coverage: "partial",
+      sites: ["decoy.py:1:5"],
+      unaccountedOccurrence: "user.py:3:8",
+    });
   });
 
   it("recovers a Go module import after a stopped update and go.mod revert", async () => {
