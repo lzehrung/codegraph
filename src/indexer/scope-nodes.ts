@@ -16,6 +16,7 @@
 
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { cFieldSelector } from "../languages/definitions/c.js";
+import { zigNonLexicalParameterName } from "../languages/definitions/zig.js";
 import {
   CPP_RANGE_BINDING_PARENTS,
   cppMemberInitializerName,
@@ -1298,6 +1299,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     memberSelectorReceiverFields: { call: "receiver" },
   },
   zig: {
+    acceptLocalCapture: (name) => name.parent?.type !== "parameter" || name.text !== "_",
     parameterParents: new Set(["parameter"]),
     functionNameTypes: new Set(["function_declaration"]),
     typeNameTypes: new Set(["enum_declaration"]),
@@ -1312,6 +1314,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     memberContainerTypes: ZIG_MEMBER_CONTAINERS,
     memberSelectorFields: { field_expression: "member" },
     memberSelectorReceiverFields: { field_expression: "object" },
+    namespaceHidesBinding: (_row, binding, use) => binding.kind === "param" && zigNonLexicalParameterName(use),
     // A file is a container too. Only declarations in a lexical block are definitely not members.
     memberSelectorRejectsBinding({ node }) {
       for (let parent = node?.parent; parent; parent = parent.parent) {
@@ -1320,8 +1323,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       }
       return false;
     },
-
-    childSkipNameTypes: new Set(["identifier", "parameters"]),
     wholeScopeKinds: WHOLE_FILE_SCOPE,
   },
   sql: {

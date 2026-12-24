@@ -1,4 +1,4 @@
-// @def Box @coverage Box partial doubt=api.zig:5:30
+// @def Box @coverage Box complete @rename Box safe
 pub const Box = struct {
     value: i32, // @def value
 

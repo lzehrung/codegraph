@@ -1,0 +1,1 @@
+Use the Zig grammar's named parameters and keep function type labels out of lexical lookup.

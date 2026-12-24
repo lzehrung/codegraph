@@ -6,6 +6,7 @@ context anonymous:block containers/consumer.zig@14:1-20:2 -[calls]-> containers/
 context anonymous:block containers/consumer.zig@14:1-20:2 -[calls]-> containers/api.zig::read@5:12 site=19:13
 file containers/consumer.zig -> containers/api.zig raw=./api.zig
 file cross-file-receivers/main.zig -> cross-file-receivers/repo.zig raw=repo.zig
+file parameters/main.zig -> parameters/api.zig raw=api.zig
 symbol containers/api.zig::answer@23:16 -[member_of]-> containers/api.zig::Nested@22:15
 symbol containers/api.zig::bump@9:12 -[member_of]-> containers/api.zig::Box@2:11
 symbol containers/api.zig::internalUser@37:8 -[calls]-> containers/api.zig::internal@33:4 site=38:12
@@ -42,3 +43,11 @@ symbol cross-file-receivers/other.zig::make@4:12 -[member_of]-> cross-file-recei
 symbol cross-file-receivers/other.zig::save@3:12 -[member_of]-> cross-file-receivers/other.zig::Other@1:11
 symbol cross-file-receivers/repo.zig::make@4:12 -[member_of]-> cross-file-receivers/repo.zig::Repo@1:11
 symbol cross-file-receivers/repo.zig::save@3:12 -[member_of]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol parameters/api.zig::run@3:12 -[member_of]-> parameters/api.zig::Ops@1:11
+symbol parameters/api.zig::run@9:12 -[member_of]-> parameters/api.zig::Decoy@8:11
+symbol parameters/main.zig::api@import -[Decoy]-> parameters/api.zig::Decoy@8:11
+symbol parameters/main.zig::api@import -[Ops]-> parameters/api.zig::Ops@1:11
+symbol parameters/main.zig::call@30:4 -[calls]-> parameters/api.zig::run@3:12 site=31:29
+symbol parameters/main.zig::call@30:4 -[uses]-> parameters/api.zig::Ops@1:11
+symbol parameters/main.zig::picks@35:4 -[instantiates]-> parameters/api.zig::Ops@1:11 site=36:19
+symbol parameters/main.zig::picks@35:4 -[uses]-> parameters/api.zig::Ops@1:11
