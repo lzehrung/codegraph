@@ -99,9 +99,11 @@ describe("Python answer scorer", () => {
   it("accepts another write of a variable, but not a definition that no call can reach", async () => {
     const { data, sites, at } = open("rebinding");
     const [call] = sites("codec.py", "decode(encode(value))", "decode");
+    const [early] = sites("codec.py", "for text in texts", "decode");
     const [printed] = sites("main.py", "print(size)  #", "size");
     const answers = new Map([
       [positionKey(call.at), at("old-decode")],
+      [positionKey(early.at), at("old-decode")],
       [positionKey(printed.at), at("size")],
     ]);
     const probe = {
@@ -110,8 +112,8 @@ describe("Python answer scorer", () => {
       rename: () => null,
     };
     const score = await scoreView(data, probe, () => ({ verdict: "equivalent" }));
-    expect(score.counts).toMatchObject({ right: 1, wrong: 1 });
-    expect(score.wrong).toMatchObject([{ name: "decode", expected: [["codec.py", at("decode")[1], 5]] }]);
+    expect(score.counts).toMatchObject({ right: 2, wrong: 1 });
+    expect(score.wrong).toMatchObject([{ at: ["codec.py", call.at[1], call.at[2]], name: "decode" }]);
   });
 
   it("misses keyword labels in a list that claims to be complete, and has every safe rename checked", async () => {

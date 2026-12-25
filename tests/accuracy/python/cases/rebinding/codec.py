@@ -18,6 +18,10 @@ def decode(text):  # @def old-decode=decode
     return text
 
 
+def decode_all(texts):
+    return [decode(text) for text in texts]  # @goto decode @ref old-decode
+
+
 def decode(text):  # @def decode
     return engine.loads(text)
 

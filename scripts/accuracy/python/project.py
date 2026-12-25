@@ -340,17 +340,21 @@ class Project:
                 return unknown("unresolved")
         elif found.unbound and owner.kind == "module" and self.is_builtin(site.name):
             found.outside = "builtin"
-        for binding in bindings:
-            place = binding.place
-            if binding.kind not in PLAIN | {"import"} and place not in found.targets and owner is not site.scope:
-                if self.certainly_dead(analysis, owner, site.name, binding):
-                    found.possible[place] = None
+        found.possible.update((place, None) for place in self.replaced(site, bindings) if place not in found.targets)
         return found
 
     @staticmethod
-    def certainly_dead(analysis, owner, name, binding):
-        state = owner.exit or {}
-        return binding not in state.get(name, ())
+    def replaced(site, bindings):
+        """The definitions that a function can only see if it is called before a later one replaces them."""
+        owner, function = site.owner, site.scope
+        if function is owner:
+            return []
+        while function.parent is not owner:
+            function = function.parent
+        live = (owner.exit or {}).get(site.name, ())
+        dead = [binding for binding in bindings if binding not in live and binding.kind not in PLAIN | {"import"}]
+        is_early = any(binding.site.line > function.node.lineno for binding in bindings)
+        return [binding.place for binding in dead] if is_early else []
 
     @staticmethod
     def is_builtin(name):
