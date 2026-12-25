@@ -1,0 +1,336 @@
+{
+  "version": 1,
+  "engine": "cd744f467d98548254b89f9ebcf858d36b3438a3",
+  "manifest": "e6092f851158b85700f64c319f5b87c475bb1cf53d8761fc0f5b2387ba22d55b",
+  "total": {
+    "cases": 9960,
+    "questions": 261513,
+    "projects": 10275,
+    "sites": 416247,
+    "excluded": {
+      "worker execution": 7,
+      "disk cache changed outside engine": 18,
+      "copied or moved disk cache": 4,
+      "spy or mock": 228,
+      "CLI or MCP transport": 4,
+      "injected fault or binding": 73,
+      "nonportable function argument": 5,
+      "clock-dependent test": 7,
+      "outside fixture": 5,
+      "mock or injected environment": 15,
+      "machine path in fixture": 1,
+      "uncontrolled or aliased fixture root": 9,
+      "modified index": 8,
+      "injected analysis": 1,
+      "memory cache changed outside engine": 8
+    }
+  },
+  "families": {
+    "adoc": {
+      "cases": 9,
+      "questions": 146,
+      "projects": 13,
+      "sites": 6,
+      "excluded": {
+        "nonportable function argument": 5,
+        "clock-dependent test": 1,
+        "outside fixture": 1,
+        "injected fault or binding": 1
+      }
+    },
+    "astro": {
+      "cases": 13,
+      "questions": 329,
+      "projects": 17,
+      "sites": 27,
+      "excluded": {}
+    },
+    "cpp": {
+      "cases": 834,
+      "questions": 17545,
+      "projects": 894,
+      "sites": 26936,
+      "excluded": {
+        "spy or mock": 28,
+        "injected fault or binding": 6,
+        "copied or moved disk cache": 1,
+        "outside fixture": 2,
+        "worker execution": 1,
+        "modified index": 8,
+        "injected analysis": 1
+      }
+    },
+    "csharp": {
+      "cases": 2285,
+      "questions": 44248,
+      "projects": 2162,
+      "sites": 95761,
+      "excluded": {
+        "spy or mock": 47,
+        "injected fault or binding": 50,
+        "CLI or MCP transport": 1,
+        "worker execution": 1,
+        "modified index": 8,
+        "outside fixture": 1,
+        "injected analysis": 1,
+        "mock or injected environment": 2
+      }
+    },
+    "css": {
+      "cases": 9,
+      "questions": 40,
+      "projects": 11,
+      "sites": 266,
+      "excluded": {
+        "injected fault or binding": 2,
+        "worker execution": 1
+      }
+    },
+    "go": {
+      "cases": 378,
+      "questions": 18192,
+      "projects": 424,
+      "sites": 28327,
+      "excluded": {
+        "spy or mock": 108,
+        "injected fault or binding": 6,
+        "worker execution": 1,
+        "modified index": 8,
+        "outside fixture": 1,
+        "injected analysis": 1,
+        "mock or injected environment": 11
+      }
+    },
+    "hbs": {
+      "cases": 1,
+      "questions": 5,
+      "projects": 2,
+      "sites": 0,
+      "excluded": {}
+    },
+    "html": {
+      "cases": 25,
+      "questions": 436,
+      "projects": 67,
+      "sites": 2154,
+      "excluded": {
+        "worker execution": 6,
+        "injected fault or binding": 6,
+        "spy or mock": 10,
+        "modified index": 7
+      }
+    },
+    "jvm": {
+      "cases": 1364,
+      "questions": 45071,
+      "projects": 1276,
+      "sites": 95100,
+      "excluded": {
+        "spy or mock": 124,
+        "CLI or MCP transport": 1,
+        "injected fault or binding": 17,
+        "clock-dependent test": 1,
+        "worker execution": 1,
+        "modified index": 8,
+        "outside fixture": 1,
+        "injected analysis": 1,
+        "mock or injected environment": 13
+      }
+    },
+    "less": {
+      "cases": 11,
+      "questions": 382,
+      "projects": 12,
+      "sites": 126,
+      "excluded": {
+        "worker execution": 1
+      }
+    },
+    "markdown": {
+      "cases": 37,
+      "questions": 808,
+      "projects": 45,
+      "sites": 89,
+      "excluded": {
+        "nonportable function argument": 5,
+        "clock-dependent test": 1,
+        "outside fixture": 1,
+        "injected fault or binding": 1
+      }
+    },
+    "mdx": {
+      "cases": 13,
+      "questions": 239,
+      "projects": 15,
+      "sites": 66,
+      "excluded": {
+        "nonportable function argument": 5,
+        "clock-dependent test": 1,
+        "outside fixture": 1,
+        "injected fault or binding": 1
+      }
+    },
+    "php": {
+      "cases": 626,
+      "questions": 17382,
+      "projects": 734,
+      "sites": 22608,
+      "excluded": {
+        "spy or mock": 127,
+        "CLI or MCP transport": 1,
+        "injected fault or binding": 7,
+        "worker execution": 2,
+        "modified index": 8,
+        "outside fixture": 1,
+        "injected analysis": 1,
+        "mock or injected environment": 11
+      }
+    },
+    "python": {
+      "cases": 891,
+      "questions": 27587,
+      "projects": 875,
+      "sites": 33694,
+      "excluded": {
+        "spy or mock": 29,
+        "injected fault or binding": 8,
+        "nonportable function argument": 5,
+        "clock-dependent test": 3,
+        "outside fixture": 2,
+        "worker execution": 1,
+        "modified index": 8,
+        "injected analysis": 1,
+        "mock or injected environment": 3,
+        "disk cache changed outside engine": 8
+      }
+    },
+    "rst": {
+      "cases": 8,
+      "questions": 141,
+      "projects": 11,
+      "sites": 12,
+      "excluded": {
+        "nonportable function argument": 5,
+        "clock-dependent test": 1,
+        "outside fixture": 1,
+        "injected fault or binding": 1
+      }
+    },
+    "ruby": {
+      "cases": 480,
+      "questions": 22950,
+      "projects": 530,
+      "sites": 20952,
+      "excluded": {
+        "spy or mock": 30,
+        "CLI or MCP transport": 1,
+        "injected fault or binding": 6,
+        "worker execution": 1,
+        "modified index": 8,
+        "outside fixture": 1,
+        "injected analysis": 1
+      }
+    },
+    "rust": {
+      "cases": 533,
+      "questions": 19294,
+      "projects": 635,
+      "sites": 17979,
+      "excluded": {
+        "spy or mock": 42,
+        "CLI or MCP transport": 1,
+        "injected fault or binding": 6,
+        "outside fixture": 3,
+        "worker execution": 1,
+        "modified index": 8,
+        "injected analysis": 1,
+        "uncontrolled or aliased fixture root": 1
+      }
+    },
+    "scss": {
+      "cases": 331,
+      "questions": 4505,
+      "projects": 328,
+      "sites": 5034,
+      "excluded": {
+        "spy or mock": 14,
+        "injected fault or binding": 9,
+        "clock-dependent test": 3,
+        "worker execution": 1,
+        "modified index": 8,
+        "outside fixture": 1,
+        "injected analysis": 1
+      }
+    },
+    "sql": {
+      "cases": 114,
+      "questions": 618,
+      "projects": 110,
+      "sites": 1509,
+      "excluded": {
+        "spy or mock": 12,
+        "injected fault or binding": 6,
+        "mock or injected environment": 1,
+        "copied or moved disk cache": 2,
+        "worker execution": 1,
+        "modified index": 7
+      }
+    },
+    "swift": {
+      "cases": 520,
+      "questions": 13276,
+      "projects": 520,
+      "sites": 24865,
+      "excluded": {
+        "spy or mock": 15,
+        "injected fault or binding": 6,
+        "worker execution": 1,
+        "modified index": 8,
+        "outside fixture": 1,
+        "injected analysis": 1
+      }
+    },
+    "terraform": {
+      "cases": 30,
+      "questions": 197,
+      "projects": 31,
+      "sites": 1984,
+      "excluded": {
+        "machine path in fixture": 1,
+        "worker execution": 1
+      }
+    },
+    "typescript": {
+      "cases": 1566,
+      "questions": 30663,
+      "projects": 1736,
+      "sites": 52889,
+      "excluded": {
+        "worker execution": 7,
+        "spy or mock": 105,
+        "CLI or MCP transport": 3,
+        "injected fault or binding": 13,
+        "disk cache changed outside engine": 1,
+        "nonportable function argument": 5,
+        "clock-dependent test": 4,
+        "outside fixture": 3,
+        "copied or moved disk cache": 3,
+        "mock or injected environment": 1,
+        "modified index": 8,
+        "injected analysis": 1
+      }
+    },
+    "zig": {
+      "cases": 108,
+      "questions": 1650,
+      "projects": 107,
+      "sites": 3559,
+      "excluded": {
+        "spy or mock": 12,
+        "injected fault or binding": 5,
+        "worker execution": 1,
+        "modified index": 7
+      }
+    }
+  }
+}
