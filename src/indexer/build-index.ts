@@ -167,12 +167,14 @@ import {
 } from "./build-cache/json-candidates.js";
 import {
   FILE_LIST_MODULE_KEY_PREFIX,
+  loadAllCachedModules,
   memoryCachedBloomFilter,
   moduleRowOwner,
   newModulePublicationId,
   publishedModuleRowKey,
   rememberMemoryBloomFilter,
   unownedModuleRowKey,
+  type ModuleCacheLookup,
 } from "./build-cache/module-cache.js";
 import { unlistedPythonBindingCheck } from "./build-cache/project-snapshot.js";
 import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
@@ -1845,6 +1847,7 @@ async function collectStaleCachedModules(args: {
     args.concurrency,
     args.recoverJsonFiles,
     args.fileListRecheck,
+    args.edgeTargetExistence,
   );
   // A build over an explicit file list proves a file missing with the probes it runs anyway: a cached target that no
   // longer exists, a declaration row it omits, and a manifest file it omits. Its caller retires those rows.
@@ -2675,17 +2678,19 @@ async function cachedModulesWithMissingTargets(
   concurrency: number,
   recoverJsonFiles: ReadonlySet<string>,
   fileListRecheck?: FileListRecheck,
+  knownExistence?: ReadonlyMap<string, boolean>,
 ): Promise<{ importers: Set<string>; missingTargets: Set<string> }> {
   const targetsByFile = new Map<string, string[]>();
   for (const [file, { mod }] of cachedModules) {
     const targets = cachedModuleTargets(mod, recoverJsonFiles.has(file), fileListRecheck);
     if (targets.length) targetsByFile.set(file, targets);
   }
-  const targetExistence = await probePathExistence([...new Set([...targetsByFile.values()].flat())], concurrency);
+  const allTargets = [...new Set([...targetsByFile.values()].flat())];
+  const goneTargets = await findMissingFiles(allTargets, concurrency, knownExistence);
   const importers = new Set<string>();
   const missingTargets = new Set<string>();
   for (const [file, targets] of targetsByFile) {
-    const missing = targets.filter((target) => !targetExistence.get(target));
+    const missing = targets.filter((target) => goneTargets.has(target));
     if (!missing.length) continue;
     // path-identity: spelling -- The importers keep the spelling of the cached module map that they come from.
     importers.add(file);
@@ -3036,6 +3041,25 @@ async function buildIndexFromFileListInProbeCache(
     cacheEnabled &&
     !rebuildResolvedModules &&
     (!graphOptions.resolveNodeModules || resolverEnvironmentFingerprint !== null);
+  // An update needs nearly every row. Reading them one by one takes several times as long as all at once.
+  const storedModules = reconciled && canReuseModuleCache ? loadAllCachedModules(projectRoot, opts) : null;
+  const findModule = (file: string, cacheSig: string, rowOwner: string | undefined): ModuleCacheLookup => {
+    const stored = storedModules?.get(fileIdentityKey(file));
+    if (stored && rowOwner && stored.sig === publishedModuleRowKey(rowOwner, cacheSig)) {
+      return { mod: stored.mod, previouslyCached: true, staleMod: null, rowSig: stored.sig };
+    }
+    if (!canReuseModuleCache) return { mod: null, previouslyCached: false, staleMod: null, rowSig: null };
+    return loadModuleFromCache(
+      projectRoot,
+      file,
+      cacheSig,
+      opts,
+      report,
+      moduleCacheAvailable,
+      rowOwner ?? null,
+      acceptsListRows,
+    );
+  };
   // Cache lookup determines the work a full build will actually parse. Complete that cheap phase
   // before starting Piscina, so a warm build does not bootstrap workers and partial hits bound
   // the pool to real parse misses rather than the input file list.
@@ -3070,18 +3094,7 @@ async function buildIndexFromFileListInProbeCache(
           : sigInfo.cacheSig;
         // path-identity: spelling -- The SQLite slot and the manifest entry use the file's listed spelling.
         const rowOwner = publishedFiles?.[file]?.rowOwner;
-        const { rowSig, ...loaded } = canReuseModuleCache
-          ? loadModuleFromCache(
-              projectRoot,
-              file,
-              cacheSig,
-              opts,
-              report,
-              moduleCacheAvailable,
-              rowOwner ?? null,
-              acceptsListRows,
-            )
-          : { mod: null, previouslyCached: false, staleMod: null, rowSig: null };
+        const { rowSig, ...loaded } = findModule(file, cacheSig, rowOwner);
         const hasListRow = acceptsListRows && rowSig !== null && rowSig.startsWith(FILE_LIST_MODULE_KEY_PREFIX);
         // path-identity: spelling -- Cached edges use the spelling that selected the row.
         if (hasListRow && loaded.mod) cachedGraphEntries?.delete(file);
