@@ -1,0 +1,558 @@
+{
+  "version": 1,
+  "python": "3.13",
+  "mypy": "1.19.1",
+  "sets": [
+    {
+      "id": "accuracy-python-cases-attributes",
+      "source": "tests/accuracy/python/cases/attributes",
+      "commit": "7039989cf41dbb8cb7e95d363dedc047643a2d83",
+      "inputSha256": "f35605c4ee7ac94c4a0f041e766acd63970df82ee7b2c386eb1b864f9a87a118",
+      "answerSha256": "f90e02ea72f191877eeeb6bc90af1c71345ee3580b129f4ebb5cfd1de7261260",
+      "sourceFiles": 2,
+      "identifiers": 108,
+      "declarations": 38,
+      "diagnostics": {
+        "assignment": 1
+      }
+    },
+    {
+      "id": "accuracy-python-cases-closures",
+      "source": "tests/accuracy/python/cases/closures",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "b86052250ccdf48cddbaf25876c4601291ca6ab610b94e3b82209580b4a2c34e",
+      "answerSha256": "6385264bdb5dceb738dfad7ed0f2616181ebb4ef4fdf435590f5ed4d65048b69",
+      "sourceFiles": 1,
+      "identifiers": 69,
+      "declarations": 26,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-coroutines",
+      "source": "tests/accuracy/python/cases/coroutines",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "04f4b9ea98c653de451f9dde129d5a046a5d6d0f34e10b93fc3875259b0e83ac",
+      "answerSha256": "d1b1d90920d57294cde004b4e00af1685de5503c7a1991600b5b1eb5108e4900",
+      "sourceFiles": 1,
+      "identifiers": 64,
+      "declarations": 24,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-dataclasses",
+      "source": "tests/accuracy/python/cases/dataclasses",
+      "commit": "4ff50cd98592266877d0627ae8c306bf93de8c15",
+      "inputSha256": "88ab5f27dc7185afbfa25005b1fefd9d538e63d49fe1f69031fc176cdb9c42e9",
+      "answerSha256": "8d1b33d9ff00eceee582e0f460089213c0b73a3cea3134399f739c291c4d6247",
+      "sourceFiles": 2,
+      "identifiers": 71,
+      "declarations": 16,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-decorators",
+      "source": "tests/accuracy/python/cases/decorators",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "358802aa709d49233b20c3b7ccc650634b7156e750a4ab610af39de44ae79779",
+      "answerSha256": "1e4ca950b8d8a4ce6affd6aa22d3bd22738e415d89aebc8144c5a22bd29f7e9d",
+      "sourceFiles": 2,
+      "identifiers": 122,
+      "declarations": 37,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-generics",
+      "source": "tests/accuracy/python/cases/generics",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "bc89efa5b0c77705ddff1d746b78742069e65e7573ac0484eb7b342a3719a9ab",
+      "answerSha256": "4f4f5a4bb0007b93d9f65905dc5d7e5a30d0642a3dac6465b39bb98c930fd0f9",
+      "sourceFiles": 2,
+      "identifiers": 87,
+      "declarations": 29,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-keyword-arguments",
+      "source": "tests/accuracy/python/cases/keyword-arguments",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "840b93d8bbcdc594f07dbdc7291a11a3a3586e7593e91a08dc2d630a6593e83d",
+      "answerSha256": "0b89b0b3b51db1a94cad99a95d87a6eb207827c2cb04e1aad4073ba16132d162",
+      "sourceFiles": 1,
+      "identifiers": 53,
+      "declarations": 18,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-mangling",
+      "source": "tests/accuracy/python/cases/mangling",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "a32b2048b79227634864b9472616dc91965767ffc15f3eee3e2a42faca6b59aa",
+      "answerSha256": "e739ee1e8f6ab7f343e2b68e29b9629a0d972bd3761d592fd20e0b2e2d64923f",
+      "sourceFiles": 1,
+      "identifiers": 33,
+      "declarations": 14,
+      "diagnostics": {
+        "attr-defined": 1
+      }
+    },
+    {
+      "id": "accuracy-python-cases-matching",
+      "source": "tests/accuracy/python/cases/matching",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "7805c69d3f1e8c5ec5ea1c91638fb535d617c67b259b30247f03b6eeb270bfef",
+      "answerSha256": "a8e727d96cc950c60f4094012f0cb97f3bc446b6570d64bca6094d4c8c691c8d",
+      "sourceFiles": 1,
+      "identifiers": 56,
+      "declarations": 22,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-namespace-package",
+      "source": "tests/accuracy/python/cases/namespace-package",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "687e48f293f00edac4d94733ae90043648f87b4a678f3df6c131ab91c859bfb0",
+      "answerSha256": "f32b362cbc05add7c0ffcf90c51054912f3e2c1df17a0e760a1107c57ac1fb07",
+      "sourceFiles": 3,
+      "identifiers": 18,
+      "declarations": 4,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-partials",
+      "source": "tests/accuracy/python/cases/partials",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "266a2bac08a9fe5124a34b302a802403a64da713de911da07ee37a7f42a9d997",
+      "answerSha256": "0a8b1abea01d85367a1afd2d9ef33812634126dcc82b6b56c8083f3eda9bf27b",
+      "sourceFiles": 1,
+      "identifiers": 54,
+      "declarations": 15,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-protocols",
+      "source": "tests/accuracy/python/cases/protocols",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "d8436a4be7d0b6a9e10246cee892a6d03f1e6229f5e636642087e62ab3c23b11",
+      "answerSha256": "8f5cf00dc496edbd0bdb7d963ab29c1b01e3104fe1e089fd51276cfaeb9c5a33",
+      "sourceFiles": 2,
+      "identifiers": 51,
+      "declarations": 18,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-rebinding",
+      "source": "tests/accuracy/python/cases/rebinding",
+      "commit": "79bc64682f08a9b5b452e1f5b0bfe8cb04473e02",
+      "inputSha256": "a7aa7a433f7d9360b59ecbed17fac734a2661f934705364094a880c0ce30a019",
+      "answerSha256": "b721ba669b52b07cfb0657161d0e3ec20fb457325bfa68b8a810fbf13667e9c3",
+      "sourceFiles": 2,
+      "identifiers": 73,
+      "declarations": 27,
+      "diagnostics": {
+        "assignment": 2,
+        "misc": 1,
+        "no-redef": 1
+      }
+    },
+    {
+      "id": "accuracy-python-cases-reexports",
+      "source": "tests/accuracy/python/cases/reexports",
+      "commit": "1fcf6ca42f45c5ca4085b9bbfbd10ddb4b279f54",
+      "inputSha256": "61cc917e4bd05581cecf999bf58e14294af4973a41bbd93c989a091c2c9ae32a",
+      "answerSha256": "f28684173bdd940231edde6aee86c8bfc4628a3df81c6e18d454bb071decd392",
+      "sourceFiles": 5,
+      "identifiers": 67,
+      "declarations": 24,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-relative-imports",
+      "source": "tests/accuracy/python/cases/relative-imports",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "ead3fd99aff45b7980a656ce5cf04503cd4fec04546dc97165e552a04d67736a",
+      "answerSha256": "0fe03750023c023932a0059b30e8ab8e992658a099087e2771250f0b226a5691",
+      "sourceFiles": 6,
+      "identifiers": 46,
+      "declarations": 9,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-slots",
+      "source": "tests/accuracy/python/cases/slots",
+      "commit": "c38e86d768f3b4af8d98873ffa93d4e1e18ba475",
+      "inputSha256": "168e4dc8778343bbbf5ae9d60304aa31baf5e015ed773c5af8516c15bb50121f",
+      "answerSha256": "df5243de66536ba4d06e250c171e4579be17ee17d659ed880944cb06b7d71179",
+      "sourceFiles": 1,
+      "identifiers": 45,
+      "declarations": 15,
+      "diagnostics": {}
+    },
+    {
+      "id": "accuracy-python-cases-super-chain",
+      "source": "tests/accuracy/python/cases/super-chain",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "741a06caf1f9e7030dbd3612c8f109bfe4f9973a73557fdf00263b6c83144165",
+      "answerSha256": "01ccc8bb829c61e571cf1393372aac78a887b5d6d9e64c99086b6e729f8f9a87",
+      "sourceFiles": 2,
+      "identifiers": 64,
+      "declarations": 26,
+      "diagnostics": {
+        "attr-defined": 1
+      }
+    },
+    {
+      "id": "accuracy-python-cases-type-checking",
+      "source": "tests/accuracy/python/cases/type-checking",
+      "commit": "5a1ac9cc9dea70446a17d74d6c15259ba0df1de5",
+      "inputSha256": "2b74971d254956a86cef9504e35f0003b841c7b3ce7382fa7391bb0e62c85dd9",
+      "answerSha256": "109e828b11ef9924df4e01f7ac5881afeb8e3ecabd0ba8658f2207b63f4efe42",
+      "sourceFiles": 4,
+      "identifiers": 75,
+      "declarations": 21,
+      "diagnostics": {}
+    },
+    {
+      "id": "cpython",
+      "source": "cpython",
+      "commit": "627894459a84be3488a1789919679c997056a03c",
+      "inputSha256": "d8c674c7c93849e0f7ec21691256da44a1c851f6fab5cf2a36e9e1df377e64ce",
+      "answerSha256": "7d4309c257c024b5188ca2783b063bb518af3588c532e88d5baa28adb19af84b",
+      "sourceFiles": 121,
+      "identifiers": 80513,
+      "declarations": 21879,
+      "diagnostics": {
+        "abstract": 2,
+        "arg-type": 14,
+        "assignment": 187,
+        "attr-defined": 296,
+        "call-arg": 5,
+        "call-overload": 1,
+        "empty-body": 1,
+        "has-type": 14,
+        "index": 5,
+        "list-item": 1,
+        "method-assign": 5,
+        "misc": 50,
+        "name-defined": 51,
+        "name-match": 1,
+        "no-redef": 14,
+        "operator": 2,
+        "override": 17,
+        "return-value": 1,
+        "str-format": 1,
+        "truthy-function": 5,
+        "type-arg": 3,
+        "type-var": 6,
+        "union-attr": 134,
+        "valid-type": 13,
+        "var-annotated": 84
+      }
+    },
+    {
+      "id": "edge-corpus-python-absolute-import-roots",
+      "source": "tests/edge-corpus/python/absolute-import-roots",
+      "commit": "3cb75e18467ed71589bd96d875f1cfd218e6d7f1",
+      "inputSha256": "ac7a55bcfde30811366ab675e1ee094101a8694bd44dffc90ac8ab8f65a2ab68",
+      "answerSha256": "274dd47d87239fb47d5a6c54d47a81e9fad9cb37ecadd38e097505314f6f921a",
+      "sourceFiles": 9,
+      "identifiers": 40,
+      "declarations": 13,
+      "diagnostics": {
+        "no-redef": 1
+      }
+    },
+    {
+      "id": "edge-corpus-python-attribute-defaults",
+      "source": "tests/edge-corpus/python/attribute-defaults",
+      "commit": "80e45faa626b5094b9ff5ca3b66e09c54ae05113",
+      "inputSha256": "f5649aff6f8dd561736d461f909c30be9b9bca4031fecaccf626d8c04489dffe",
+      "answerSha256": "bbfede55ad38f0ed07bbf16d1a43c4e8bcfc1d1f3ccd254f7c60fb62b240f22c",
+      "sourceFiles": 2,
+      "identifiers": 48,
+      "declarations": 24,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-python-attribute-receivers",
+      "source": "tests/edge-corpus/python/attribute-receivers",
+      "commit": "5c5743392a1299a4fa5679ea638e79a14347099d",
+      "inputSha256": "be063da420458c6a86bce1dd7432991d90af9cdbcdb0153f80285fe3dbf3f639",
+      "answerSha256": "c8c1005be558522b4dbaceb67cd9b5cc98b5d1d498dc0201f87f9c254f09b46c",
+      "sourceFiles": 2,
+      "identifiers": 239,
+      "declarations": 81,
+      "diagnostics": {
+        "assignment": 4,
+        "attr-defined": 3,
+        "call-arg": 1,
+        "misc": 6,
+        "valid-type": 1
+      }
+    },
+    {
+      "id": "edge-corpus-python-cross-file-receivers",
+      "source": "tests/edge-corpus/python/cross-file-receivers",
+      "commit": "5c5743392a1299a4fa5679ea638e79a14347099d",
+      "inputSha256": "dba029939dd291619296ff27ad4bff9d477d7c77368f6ac77b49baa850cd99ad",
+      "answerSha256": "f486a9111f740201ed9c6e2effeb3159d80e1c4fd16ff4744cee4d01f88619fc",
+      "sourceFiles": 3,
+      "identifiers": 87,
+      "declarations": 43,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-python-imports",
+      "source": "tests/edge-corpus/python/imports",
+      "commit": "80e45faa626b5094b9ff5ca3b66e09c54ae05113",
+      "inputSha256": "1f515fa72a5d4faeb5e72f49a8b2f6ba36c34b8450a07f477a82222833f120ed",
+      "answerSha256": "dc3855129ab91fa8a26c0d185fa9147dada88a39c2a55605f05fa921e95d1eb5",
+      "sourceFiles": 9,
+      "identifiers": 79,
+      "declarations": 30,
+      "diagnostics": {
+        "attr-defined": 1,
+        "name-defined": 1
+      }
+    },
+    {
+      "id": "edge-corpus-python-outside-supertype",
+      "source": "tests/edge-corpus/python/outside-supertype",
+      "commit": "f0823625d614e59299b3dcb8356dbf2340d4fb17",
+      "inputSha256": "8aa0820db6f0ce57cee5e9583426da2b484fd82e95bd6524a08775886d6f01b8",
+      "answerSha256": "1b1f7cef234bcae0d0e7826ef9d1f521edb382ac0cf78ac69ff43213454a584f",
+      "sourceFiles": 1,
+      "identifiers": 6,
+      "declarations": 4,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-python-package-star-child",
+      "source": "tests/edge-corpus/python/package-star-child",
+      "commit": "3eb21d28690d90371a918191de39d8e1813b493b",
+      "inputSha256": "016bf97e6d314aab374b022e1ebe942e0b7f9860d395c404776ed71eb2d41408",
+      "answerSha256": "2a959af0768a713e1e5ea97738f9d843cf805c0383ba7f3d24d779682d3bce99",
+      "sourceFiles": 4,
+      "identifiers": 15,
+      "declarations": 7,
+      "diagnostics": {
+        "name-defined": 2
+      }
+    },
+    {
+      "id": "edge-corpus-python-parameter-annotations",
+      "source": "tests/edge-corpus/python/parameter-annotations",
+      "commit": "80e45faa626b5094b9ff5ca3b66e09c54ae05113",
+      "inputSha256": "52740f173aac515a15f6cda892d1ad7d87c94c3855469e7adc01f4f1238cb357",
+      "answerSha256": "7ec10447248587137419672b73e1ad687874ff49216d4cd5ebeff32c73bd26bb",
+      "sourceFiles": 3,
+      "identifiers": 84,
+      "declarations": 45,
+      "diagnostics": {
+        "assignment": 2,
+        "valid-type": 1
+      }
+    },
+    {
+      "id": "edge-corpus-python-receiver-guards-annotation-binds-as-param",
+      "source": "tests/edge-corpus/python/receiver-guards/annotation-binds-as-param",
+      "commit": "80e45faa626b5094b9ff5ca3b66e09c54ae05113",
+      "inputSha256": "ccf39a70407918d858e5c6e745ec336ea82c3492ec8d6f8c833806a58a8d984d",
+      "answerSha256": "2c2b9dce21cc1d4c200d0d8bdabaecb58ee9eb349dc756b6e274f61a28ac8ee4",
+      "sourceFiles": 3,
+      "identifiers": 15,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-python-receiver-guards-init-attr-reassigned-in-method",
+      "source": "tests/edge-corpus/python/receiver-guards/init-attr-reassigned-in-method",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "c1d6feed76f440f0e920e16148176b0869658ce998c39b3d462f9d34fd726b6a",
+      "answerSha256": "18d6af15f767ac8429ad6cecc1feb37e0a7a116624fec78a0d5c11b71e512f47",
+      "sourceFiles": 2,
+      "identifiers": 23,
+      "declarations": 13,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-python-receiver-guards-param-reassigned-to-other",
+      "source": "tests/edge-corpus/python/receiver-guards/param-reassigned-to-other",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "a56ce7ef0dc4f4a0425ac9bd167ea91bd1bbdda623e505be21f1e6e5e63c7bcd",
+      "answerSha256": "253f568cb3efe9389ef583ea643c2e2435c9e454126fa0ae333aa494ed59f3ae",
+      "sourceFiles": 2,
+      "identifiers": 16,
+      "declarations": 9,
+      "diagnostics": {
+        "assignment": 1
+      }
+    },
+    {
+      "id": "edge-corpus-python-receiver-guards-param-reassigned-unknown",
+      "source": "tests/edge-corpus/python/receiver-guards/param-reassigned-unknown",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "62680ab07f147a31db99faff273f4c4c42f9d817b1428897fb224d20ca852854",
+      "answerSha256": "5a043f0619df0063ec539cbf22dc1471ba48e200a9b013cce458f65124bbeec7",
+      "sourceFiles": 2,
+      "identifiers": 13,
+      "declarations": 7,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-python-receiver-guards-property-descriptor-beats-init",
+      "source": "tests/edge-corpus/python/receiver-guards/property-descriptor-beats-init",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "cd3eea9b99c6a8c386762c101ec8a69bf180aaf22a513a8585251125741b49e2",
+      "answerSha256": "9f5a8a715b29f5b29fd68a8a5f72b50d1bd34349881df520e18fb9a6f9d13fbd",
+      "sourceFiles": 2,
+      "identifiers": 35,
+      "declarations": 19,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-python-receiver-guards-subclass-overrides-init-attr",
+      "source": "tests/edge-corpus/python/receiver-guards/subclass-overrides-init-attr",
+      "commit": "5c5743392a1299a4fa5679ea638e79a14347099d",
+      "inputSha256": "fc2356cb20adddf91e64350ffe82130450dea5ecd8c5df90f3a4edc17c293b53",
+      "answerSha256": "b213d5de80b285787a0d54dcfcd1a2d5dea8a06139007b1ccaec90ebf8992392",
+      "sourceFiles": 2,
+      "identifiers": 28,
+      "declarations": 16,
+      "diagnostics": {
+        "assignment": 1
+      }
+    },
+    {
+      "id": "edge-corpus-python-scopes",
+      "source": "tests/edge-corpus/python/scopes",
+      "commit": "9ed81ef08472dbcdd840b964aec9eac1e9059bd2",
+      "inputSha256": "52c7dcd9ca8c1af9480af8ba13bed924c751d21a182b08b7f1fbe47e8379e4fa",
+      "answerSha256": "e78236037add153eee8a674bb41f332120987feceea0211ac8b796a7c437af85",
+      "sourceFiles": 6,
+      "identifiers": 128,
+      "declarations": 67,
+      "diagnostics": {
+        "assignment": 1
+      }
+    },
+    {
+      "id": "edge-corpus-python-signatures",
+      "source": "tests/edge-corpus/python/signatures",
+      "commit": "80e45faa626b5094b9ff5ca3b66e09c54ae05113",
+      "inputSha256": "d249a27d2adfc188fc57783e9e84d75e7c51fe1eb8b2fead8cc69f1a9a8002e9",
+      "answerSha256": "d44a9197e38b6246f580c12ade20d61de03b6c9428d61f24eb4d7bb2a5b30e8d",
+      "sourceFiles": 2,
+      "identifiers": 29,
+      "declarations": 13,
+      "diagnostics": {}
+    },
+    {
+      "id": "flask",
+      "source": "flask",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "inputSha256": "3aed77dd457555cb62e9ffd0f5bc8383ddf6826baf31054b96eb5011ef9298b2",
+      "answerSha256": "90d476cefc66aaf23e2001d4b4066120c66b2db7312d36f5676a57b17607b92e",
+      "sourceFiles": 24,
+      "identifiers": 10821,
+      "declarations": 2299,
+      "diagnostics": {
+        "attr-defined": 2,
+        "misc": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-py-module-binding-call",
+      "source": "tests/samples/graph-navigation-parity/py-module-binding-call",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "cedb6d40ae2a8e5379a21a6189623d9a112ec90a68c69c6bd19a347471765892",
+      "answerSha256": "a8111aa2247224930f0683c69d3d76504ba682e8b94556061672a391c1f43818",
+      "sourceFiles": 3,
+      "identifiers": 9,
+      "declarations": 4,
+      "diagnostics": {
+        "operator": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-py-shadowed-scope",
+      "source": "tests/samples/graph-navigation-parity/py-shadowed-scope",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "546864641d73e7953b3d3dc50326ee6e8aa4504540aa83b64c2e5e0b6d1fe5c9",
+      "answerSha256": "e43ae3b96e0c78c532e2828903061ffc2a75ffe55d85fe6cfc32d534d6e3a13b",
+      "sourceFiles": 2,
+      "identifiers": 8,
+      "declarations": 6,
+      "diagnostics": {
+        "name-defined": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-py-star-import-blocked",
+      "source": "tests/samples/graph-navigation-parity/py-star-import-blocked",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "7c068864bfe68f443162abf9ba5ae2b3fd3415f9fe5d3ce9a27314ae3ef38b32",
+      "answerSha256": "6b246954203f35bc610df48ea3a28cd005ef992d5e309eb8c253f2db0b347d40",
+      "sourceFiles": 2,
+      "identifiers": 9,
+      "declarations": 4,
+      "diagnostics": {
+        "no-redef": 1
+      }
+    },
+    {
+      "id": "samples-language-regressions-python",
+      "source": "tests/samples/language-regressions/python",
+      "commit": "bce06bcc49949d83675748a030642f8591de2f91",
+      "inputSha256": "d242274c844adc3a9e56e41104407a3d937e1dc8f0dfb722c74e632b61a66ef7",
+      "answerSha256": "bb6c843d671476ecc47e615b8c0c10c70ab93055ac7dc34f671ead5af3012af8",
+      "sourceFiles": 3,
+      "identifiers": 22,
+      "declarations": 12,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-monorepo-packages-py-app",
+      "source": "tests/samples/monorepo/packages/py-app",
+      "commit": "953423b9a3d4e660c7a128bbc0ca7c8c8b943761",
+      "inputSha256": "056551c3c4008655386d645575326f85940c887384d9df30b115dd8cb21d848f",
+      "answerSha256": "f006e78c237fa89288b6c05414f5c2105cb3b916231394f1e26ea716e1534556",
+      "sourceFiles": 3,
+      "identifiers": 28,
+      "declarations": 11,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-python",
+      "source": "tests/samples/python",
+      "commit": "155362c42f91d9202c4e80e9e74439baa9318a63",
+      "inputSha256": "42632b750ded8c52a6ce1639b879d7a80360fb3c0ebdf9c3d1f8cf88ea2ed7d5",
+      "answerSha256": "7bb2a411baab932762d617068a105b6ab21a43ead43a84ab4950839e1f0489ca",
+      "sourceFiles": 9,
+      "identifiers": 135,
+      "declarations": 59,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-python-.regressions",
+      "source": "tests/samples/python/.regressions",
+      "commit": "e2923c6d5ff9a39796e85cfc19ef4ac0becb6aa7",
+      "inputSha256": "a89e45218c72b48e430f1d9745c89bda95c5c0452abd1cf6c58fb3812e4a3908",
+      "answerSha256": "79e0e014639cdbe1a16037f3e68b74543354cfe9c719cc706932d0af1f60d26c",
+      "sourceFiles": 6,
+      "identifiers": 13,
+      "declarations": 4,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-python_ns",
+      "source": "tests/samples/python_ns",
+      "commit": "74c6206727c26720c07838dd685aee1341e5054d",
+      "inputSha256": "80e566c6e53a2b9285195658d6a0ad8efb96c6a455bae3a6e32d48a9c3a6e31f",
+      "answerSha256": "8ee538ebac6529026c1a0eaf5b8d5b8a76119a2aca4b1fa3f302ad3093bc3b90",
+      "sourceFiles": 4,
+      "identifiers": 21,
+      "declarations": 6,
+      "diagnostics": {}
+    }
+  ]
+}

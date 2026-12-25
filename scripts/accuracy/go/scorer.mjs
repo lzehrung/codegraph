@@ -82,7 +82,7 @@ export async function scoreView(data, view, probe) {
         if (!name) return null;
         return /^\p{Lu}/u.test(name) ? exported : unexported;
       },
-      checkRename(_decl, key, next, preview) {
+      async checkRename(_decl, key, next, preview) {
         const { edits, linked, external } = renameFamily(model, key, next);
         const extra = [];
         for (const { start, end, before, after } of preview.edits) {
