@@ -263,7 +263,7 @@ class Analysis(ast.NodeVisitor):
         self.children = {}
         self.stars = set()
         self.strings = []
-        self.lookups = []  # getattr(receiver, name) and its relatives
+        self.lookups = []  # calls of getattr(receiver, name) and its relatives
         self.annotating = False
         future = [node for node in self.tree.body if isinstance(node, ast.ImportFrom) and node.module == "__future__"]
         # Annotations that never run see every name of their scope.
@@ -794,7 +794,7 @@ class Analysis(ast.NodeVisitor):
             (self.annotate if typed else self.visit)(arg)
         self.keywords(node, typed={"bound"} if callee == "TypeVar" else ())
         if callee in STRING_LOOKUPS and isinstance(node.func, ast.Name) and len(node.args) > 1:
-            self.lookups.append((node.args[0], node.args[1]))
+            self.lookups.append(node)
         self.annotating = annotating
 
     def keywords(self, node, typed=()):

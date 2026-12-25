@@ -17,10 +17,10 @@ function group(entries) {
 }
 
 // The uses that a complete reference list of a declaration has.
-function requiredUses(uses, record) {
+function requiredUses(uses, key, record) {
   const dropped = new Set((record?.dropped ?? []).map(positionKey));
-  const found = record ? (uses.get(positionKey(record.at)) ?? []) : [];
-  return [...found.filter((p) => !dropped.has(positionKey(p))), ...(record?.strings ?? [])];
+  const found = (uses.get(key) ?? []).filter((p) => !dropped.has(positionKey(p)));
+  return [...found, ...(record?.strings ?? [])];
 }
 
 /**
@@ -28,7 +28,7 @@ function requiredUses(uses, record) {
  * names, less what it leaves alone, plus its `x as y` and `x: y` forms.
  */
 export function expectedEdits(uses, record, name, next) {
-  const derived = requiredUses(uses, record);
+  const derived = requiredUses(uses, positionKey(record.at), record);
   const edits = new Map([[positionKey(record.at), [record.at, "", ""]]]);
   for (const p of [...derived, ...(record.optional ?? [])]) edits.set(positionKey(p), [p, "", ""]);
   for (const p of record.renameDropped ?? []) edits.delete(positionKey(p));
@@ -113,7 +113,7 @@ export async function scoreView(data, probe, check, { checkAll = false, renamed 
       const followed = targetKey !== key && accepted(site, targetKey);
       const base = followed ? records.get(targetKey) : record;
       const baseKey = followed ? targetKey : key;
-      const want = new Map(requiredUses(uses, base).map((p) => [positionKey(p), p]));
+      const want = new Map(requiredUses(uses, baseKey, base).map((p) => [positionKey(p), p]));
       const optional = new Set([
         key,
         targetKey,

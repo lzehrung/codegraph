@@ -13,12 +13,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import symtable
 import sys
 
 from mypy.dmypy_server import Server, process_start_options
 
 from collect import Families, analyze, module_names, named_strings
-from project import MODULE, Project
+from project import MODULE, UNCHECKED, Project
 from receivers import checked_tree, flags_for, parse_errors, sources_for, with_roots
 from scopes import Analysis
 
@@ -183,14 +184,14 @@ class RenameCheck:
         return {"verdict": verdict, "broken": broken[:SHOWN], "count": len(broken), "doubts": doubts[:SHOWN]}
 
     def renamed_project(self, changes, texts):
-        """The project with the edits, which keeps the types that mypy found before them."""
+        """The project with the edits, which keeps the types that mypy found before them, but not its view of names."""
         files, evidence = dict(self.project.files), copy.copy(self.project.evidence)
-        for table in ("members", "callees", "names"):
-            setattr(evidence, table, dict(getattr(evidence, table)))
+        evidence.members, evidence.callees, evidence.names = dict(evidence.members), dict(evidence.callees), {}
         self.places = {}
         for file, change in changes.items():
+            symtable.symtable(texts[file], file, "exec")  # finds errors that the parser leaves to the compiler
             files[file] = Analysis(file, texts[file])
-            for table in (evidence.members, evidence.callees, evidence.names):
+            for table in (evidence.members, evidence.callees):
                 table[file] = {(line, change.moved_bytes(line, end)): known for (line, end), known in table[file].items()}
             index = {(site.line, site.column): site.index for site in files[file].sites}
             moved = {
@@ -266,13 +267,16 @@ class RenameCheck:
             return
         classes = {id(info) for place in edited for info, _, _ in self.relations.get(place, ())}
         for file, analysis in self.project.files.items():
-            for receiver, key in analysis.lookups:
+            for call in analysis.lookups:
+                receiver, key = call.args[:2]
                 constant = isinstance(key, ast.Constant)
                 if constant and key.value != name:
                     continue
                 where = f"{file}:{receiver.lineno}"
                 if constant:
-                    found = self.project.member_of(analysis, receiver, name)
+                    types = self.project.evidence.members[file]
+                    owners = types.get((call.end_lineno, call.end_col_offset), (UNCHECKED,))
+                    found = self.project.member_of(analysis, receiver, name, owners)
                     if set(found.targets) & edited:
                         broken.append(["string", f"{where} looks up {name} by its text"])
                     elif found.unknown:

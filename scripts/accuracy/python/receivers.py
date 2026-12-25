@@ -35,6 +35,8 @@ from mypy.types import (
 )
 from mypy.version import __version__ as MYPY
 
+from scopes import STRING_LOOKUPS
+
 PLATFORMS = ("linux", "win32")
 FLAGS = [
     "--config-file=",
@@ -51,6 +53,7 @@ FLAGS = [
 ]
 ERROR = re.compile(r"(?P<file>.+?):(?P<line>\d+):(?:\d+:)? error: (?P<message>.*?)(?:  \[(?P<code>[\w-]+)\])?$")
 OUTSIDE = ("outside", None)
+ABOUT_AN_ARGUMENT = {*STRING_LOOKUPS, "replace"}  # Calls that name members of their first argument.
 ASIDE = "source_of_"  # A project module whose name mypy needs for itself gets this prefix.
 
 
@@ -176,8 +179,10 @@ class View:
             file = homes.get(id(self.first_name(node)))
             if file and isinstance(node, SuperExpr):
                 self.evidence.members[file][self.place(node)] = self.parents(node)
-            elif file and isinstance(node, CallExpr) and any(node.arg_names):
+            if file and isinstance(node, CallExpr) and any(node.arg_names):
                 self.evidence.callees[file][self.place(node)] = self.callable(self.types.get(node.callee))
+            if file and isinstance(node, CallExpr) and getattr(node.callee, "name", "") in ABOUT_AN_ARGUMENT:
+                self.evidence.members[file][self.place(node)] = self.owners(self.types.get(node.args[0]))
 
     def add_classes(self, module, names):
         """Every class of a module, also those that no expression uses. mypy lists local ones beside the others."""

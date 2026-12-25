@@ -1,0 +1,150 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { gunzipSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { contradictions, markedDeclarations, markersOf } from "../../../scripts/accuracy/python/markers.mjs";
+import { ANSWERS, projects, renamed } from "../../../scripts/accuracy/python/projects.mjs";
+import { decodeAnswers, usesByDeclaration } from "../../../scripts/accuracy/shared/answers.mjs";
+import { inputDigest } from "../../../scripts/accuracy/shared/projects.mjs";
+import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
+import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
+
+type Position = number[];
+type Site = { at: Position; name: string; role: string; targets: Position[]; alternates: Position[]; reason?: string };
+type Edit = { start: Position; end: Position; before: string; after: string };
+
+const manifest = JSON.parse(readFileSync(path.join(ANSWERS, "manifest.json"), "utf8"));
+const cases = new Map(
+  projects()
+    .filter((project) => project.dir.startsWith("tests/accuracy/python/cases/"))
+    .map((project) => [path.basename(project.dir), project]),
+);
+
+function load(name: string) {
+  const { id, root, files } = cases.get(name)!;
+  const data = decodeAnswers(gunzipSync(readFileSync(path.join(ANSWERS, `${id}.json.gz`))).toString("utf8"));
+  const texts = new Map<string, string>(
+    files.map((file) => [file, readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n")]),
+  );
+  return { id, root, files, data, texts };
+}
+
+/** The answers of one case, with its marked declarations and the names on a line that has a snippet. */
+function open(name: string) {
+  const { data, texts } = load(name);
+  const declared: Map<string, Position> = markedDeclarations(data, markersOf(data.files, texts));
+  const sites = (file: string, snippet: string, token: string): Site[] => {
+    const line = texts
+      .get(file)!
+      .split("\n")
+      .findIndex((text) => text.includes(snippet));
+    if (line < 0) throw new Error(`No line with ${snippet} in ${file}.`);
+    const index = data.files.indexOf(file);
+    return data.sites.filter((s: Site) => s.at[0] === index && s.at[1] === line + 1 && s.name === token);
+  };
+  return { data, sites, at: (id: string) => declared.get(id)! };
+}
+
+const edit = (start: Position, before: string, after: string): Edit => ({
+  start,
+  end: [start[0], start[1], start[2] + before.length],
+  before,
+  after,
+});
+
+describe("Python answers", () => {
+  it.each([...cases.keys()])("say what the comments in %s say", (name) => {
+    const { id, root, files, data, texts } = load(name);
+    const set = manifest.sets.find((entry: { id: string }) => entry.id === id);
+    expect(inputDigest(root, files), "regenerate the answers").toBe(set.inputSha256);
+    const { failures, checked } = contradictions(data, texts);
+    expect(failures).toEqual([]);
+    expect(checked).toBeGreaterThan(4);
+  });
+
+  it("keeps a module apart from the name that its file declares first", () => {
+    const { data, sites, at } = open("relative-imports");
+    const [config] = sites("main.py", "from tool import config", "config");
+    expect(config.targets).toEqual([at("config-version")]);
+    const uses = usesByDeclaration(data.sites).get(positionKey(at("config-version")));
+    expect(uses).toContainEqual(sites("tool/config.py", "return VERSION", "VERSION")[0].at);
+    expect(uses).not.toContainEqual(config.at);
+  });
+
+  it("gives a reason for each name without a declaration, and marks what nobody can know", () => {
+    const keywords = open("keyword-arguments");
+    const reason = (snippet: string, token: string) => keywords.sites("main.py", snippet, token)[0].reason;
+    expect(reason("thickness=width", "thickness")).toBe("kwargs");
+    expect(reason("textwrap.shorten", "width")).toBe("outside-keyword");
+    expect(reason("textwrap.shorten", "print")).toBe("builtin");
+    const [loose] = open("super-chain").sites("bases.py", "self.greet().upper()", "greet");
+    expect(loose).toMatchObject({ targets: [], reason: "no-member", unknown: true });
+  });
+
+  it("links the names that one rename has to change, and those that none may change", () => {
+    const { data, at } = open("super-chain");
+    const record = (id: string) =>
+      data.declarations.find((d: { at: Position }) => positionKey(d.at) === positionKey(at(id)));
+    expect(record("leaf-greet").optional).toEqual(expect.arrayContaining([at("middle-greet"), at("base-greet")]));
+    expect(record("base-init").rename).toBe("external");
+    const slots = open("slots");
+    const width = slots.data.declarations.find(
+      (d: { at: Position }) => positionKey(d.at) === positionKey(slots.at("width")),
+    );
+    expect(width.renameAdded).toEqual([[[0, 2, 19], "", ""]]);
+  });
+});
+
+describe("Python answer scorer", () => {
+  it("accepts another write of a variable, but not a definition that no call can reach", async () => {
+    const { data, sites, at } = open("rebinding");
+    const [call] = sites("codec.py", "decode(encode(value))", "decode");
+    const [printed] = sites("main.py", "print(size)  #", "size");
+    const answers = new Map([
+      [positionKey(call.at), at("old-decode")],
+      [positionKey(printed.at), at("size")],
+    ]);
+    const probe = {
+      definition: (p: Position) => answers.get(positionKey(p)) ?? null,
+      references: () => null,
+      rename: () => null,
+    };
+    const score = await scoreView(data, probe, () => ({ verdict: "equivalent" }));
+    expect(score.counts).toMatchObject({ right: 1, wrong: 1 });
+    expect(score.wrong).toMatchObject([{ name: "decode", expected: [["codec.py", at("decode")[1], 5]] }]);
+  });
+
+  it("misses keyword labels in a list that claims to be complete, and has every safe rename checked", async () => {
+    const { data, sites, at } = open("keyword-arguments");
+    const shape = at("shape");
+    const [label] = sites("main.py", 'draw(shape="box"', "shape");
+    const [read] = sites("main.py", "{color} {shape}", "shape");
+    const checked: string[] = [];
+    const probe = {
+      definition: () => null,
+      references: (p: Position) =>
+        positionKey(p) === positionKey(shape) ? { target: p, complete: true, sites: [read.at] } : null,
+      rename: (p: Position, next: string) =>
+        positionKey(p) === positionKey(shape)
+          ? { safe: true, edits: [shape, read.at, label.at].map((place) => edit(place, "shape", next)) }
+          : null,
+    };
+    const check = (_at: Position, name: string, next: string, edits: Edit[]) => {
+      checked.push(`${name} ${next} ${edits.length}`);
+      return Promise.resolve({ verdict: "equivalent" });
+    };
+    const score = await scoreView(data, probe, check, { checkAll: true, renamed });
+    expect(score.falseComplete).toMatchObject([{ name: "shape", missing: [["main.py", label.at[1], label.at[2]]] }]);
+    expect(score.renameCounts).toMatchObject({ exact: 1, equivalent: 0 });
+    expect(checked).toEqual(["shape codegraphTruthName 3"]);
+  });
+
+  it.each([
+    ["Box", "Fresh"],
+    ["_box", "_fresh"],
+    ["__box", "__fresh"],
+    ["__box__", "__fresh__"],
+  ])("renames %s to a name of the same kind", (name, expected) => {
+    expect(renamed(name, (bare: string) => (/^\p{Lu}/u.test(bare) ? "Fresh" : "fresh"))).toBe(expected);
+  });
+});

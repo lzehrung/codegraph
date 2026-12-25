@@ -579,9 +579,11 @@ class Project:
             return outside("builtin") if site.name == "metaclass" else unknown("class-keyword")
         if last_name(call.func) == "partial" and call.args:
             return self.partial(analysis, site)
-        if last_name(call.func) == "replace" and call.args and self.is_outside(analysis, call.func):
-            return unknown("replace")
         found = Found()
+        if last_name(call.func) == "replace" and call.args and self.is_outside(analysis, call.func):
+            for kind, info in self.evidence.members.get(analysis.file, {}).get(self.key(site), [UNCHECKED]):
+                found.add(self.field(info, site.name) if kind == "instance" else unknown("no-dataclass"))
+            return found
         callee = isinstance(call.func, (ast.Name, ast.Attribute))
         known = self.expression(analysis, call.func) if callee else Found()
         if known.outside == "outside" and not known.targets:
@@ -664,12 +666,12 @@ class Project:
                 return outside("outside-keyword")
             if owner.is_open:
                 return unknown("unknown-base")
-        if generated:
-            for owner in info.mro:
-                level = self.class_level(owner, name)
-                if level:
-                    return level
-        return unknown("no-such-parameter")
+        return self.field(info, name) if generated else unknown("no-such-parameter")
+
+    def field(self, info, name):
+        """A field of a data class or a named tuple."""
+        found = (self.class_level(owner, name) for owner in info.mro)
+        return next(filter(None, found), None) or unknown("no-such-field")
 
     # Verdicts.
 
