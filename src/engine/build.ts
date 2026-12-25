@@ -10,10 +10,10 @@ import type { LanguageDefinition } from "../languages/types.js";
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
 import { isMissingPathError } from "../util/errors.js";
-import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
+import { confineResolvedPath, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
-import { loadWorkspaceConfig } from "../util/workspace.js";
+import { fileExists, loadWorkspaceConfig } from "../util/workspace.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
 import type { EngineSelection } from "./selection.js";
@@ -86,8 +86,12 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   // Only a later update asks what the signatures vouch for, so a build without an owner saves the work.
   const signed = texts.map((text, at) => !!history && text !== null && isSigned(stale[at]!, text));
   const utf8 = sources.map((source) => source.isUtf8);
-  const generation = update.finish(texts, signed, utf8, manifests.flat(), opts?.threads ?? 0);
+  const finished = update.finish(texts, signed, utf8, manifests.flat(), opts?.threads ?? 0);
   clock("engine-commit");
+  // Discovery leaves out data files and what the project ignores, and an import can lead to one all the same.
+  const unlisted = await existingFiles(projectRoot, finished.sought());
+  const generation = unlisted.length ? finished.beside(unlisted) : finished;
+  clock("engine-unlisted");
   if (opts?.report) {
     const { factsUs, tablesUs } = generation.work();
     const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
@@ -140,6 +144,14 @@ function directoriesOf(root: string, listed: readonly ListedFile[], manifests: M
     }
   }
   return directories;
+}
+
+/** The files among some paths that a build may look at. */
+async function existingFiles(projectRoot: string, paths: string[]): Promise<string[]> {
+  const found = await mapLimit(paths, READ_CONCURRENCY, async (file) =>
+    (await fileExists(file)) ? confineResolvedPath(projectRoot, file) : null,
+  );
+  return found.filter((file) => file !== null);
 }
 
 type ReadManifest = EngineBuildInput["readManifest"];
@@ -200,7 +212,10 @@ async function readNodeManifests(
   const configs = new Map(nearest.map((config) => [config.path, config]));
   for (let open = nearest; open.length; ) {
     const wanted = new Set(open.flatMap(({ path: file, text }) => extendedConfigs(root, file, text)));
-    open = await readFiles([...wanted].filter((file) => !configs.has(file)), read);
+    open = await readFiles(
+      [...wanted].filter((file) => !configs.has(file)),
+      read,
+    );
     for (const config of open) configs.set(config.path, config);
   }
   const linked = Array.from(workspace?.packages.values() ?? [], (each) => normalizePath(each.path));
@@ -248,7 +263,7 @@ function createView(binding: EngineBinding, generation: EngineGeneration, listed
   const columns = generation.modules(Uint32Array.from(numbers.values()));
   decodeModules(
     columns,
-    (number) => paths.get(number) ?? "",
+    (number) => paths.get(number) ?? generation.path(number),
     (number, decoded) => files.set(number, decoded),
   );
   return { binding, generation, files, numbers };

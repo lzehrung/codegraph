@@ -5,9 +5,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::facts::{lower, words_of, FileFacts, Language, LowerError};
-use super::name::{hash_of, HashedMap};
+use super::name::{hash_of, HashedMap, HashedSet};
 use super::parallel;
-use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
+use super::resolve::{candidates, resolve_file, resolve_imports, FileResults, ImportResults};
 use super::tables::{ChangedKeys, Contribution, FileId, FileState, PathKey, PathRules, Reader, Row, Tables, UnitId};
 
 /// What became of a file's text.
@@ -80,8 +80,6 @@ pub(crate) struct Change {
     pub signature: Option<Arc<str>>,
     pub kind: ChangeKind,
     pub is_utf8: bool,
-    /// False for a manifest that is no file of the project.
-    pub is_listed: bool,
 }
 
 #[derive(Debug)]
@@ -235,7 +233,7 @@ impl Generation {
         };
         let Some(language) = change.language else {
             file.outcome = Outcome::Manifest;
-            return (file, Row::of_manifest(rules, &change.path, text, change.is_listed));
+            return (file, Row::of_manifest(rules, &change.path, text));
         };
         let rows_of = |facts: Option<&FileFacts>| Row::of_file(rules, change.file, &change.path, Some(language), facts);
         let Some(text) = text else {
@@ -298,6 +296,34 @@ impl Generation {
     pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
         let facts = self.facts(id)?;
         Some(self.imports[id.index()].get_or_init(|| Arc::new(resolve_imports(id, facts, Reader::new(&self.tables)))))
+    }
+
+    /// The paths where imports without a target look for one, best first for each import.
+    pub(crate) fn sought(&self) -> Vec<String> {
+        let imports = self.listed.iter().filter_map(|file| self.imports(*file));
+        let mut known = HashedSet::default();
+        let paths = imports.flat_map(|imports| imports.sought.iter().flat_map(|base| candidates(base)));
+        paths.filter(|path| known.insert(self.rules().key(path))).collect()
+    }
+
+    /// This state with files that nobody lists, such as data and what a project ignores, so that imports can lead there.
+    pub(crate) fn beside(&self, paths: Vec<String>, threads: usize) -> Self {
+        let mut numbers = self.numbers.clone();
+        let mut change = |path: String| {
+            let next = FileId(numbers.len() as u32);
+            let file = *Arc::make_mut(&mut numbers).entry(self.rules().key(&path)).or_insert(next);
+            Change {
+                file,
+                path: path.into(),
+                language: None,
+                signature: None,
+                kind: ChangeKind::Foreign,
+                is_utf8: true,
+            }
+        };
+        let mut changes: Vec<_> = paths.into_iter().map(&mut change).collect();
+        changes.sort_by_key(|change| change.file);
+        self.next(numbers, changes, self.listed.clone(), threads).0
     }
 
     /// Works out the results of many files side by side. Resolving is the expensive part of an answer, and it is only

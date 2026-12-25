@@ -150,13 +150,10 @@ impl Row {
         Contribution::new(contribution.rows)
     }
 
-    /// What a manifest contributes. Code can import it as well if the project lists it.
-    pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>, is_listed: bool) -> Contribution {
+    /// What a manifest contributes. Code can import it as well.
+    pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
         let directory = rules.key(directory_of(path).unwrap_or_default());
-        let mut rows = Vec::new();
-        if is_listed {
-            rows.push((Key::Path(rules.key(path)).into(), Row::File { language: None }));
-        }
+        let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
         if let Some(manifest) = Manifest::parse(path, text) {
             let manifest = Arc::new(manifest);
             let mut push = |key: Key| rows.push((key.into(), Row::Manifest(manifest.clone())));

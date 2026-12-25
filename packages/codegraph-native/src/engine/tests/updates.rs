@@ -237,6 +237,15 @@ fn every_sequence_of_typescript_edits_equals_a_fresh_build() {
             Some("import { Item } from './index'\ndeclare module './index' { interface Item { more: 1 } }\nlet item: Item\nitem.more\n"),
             None,
         ])),
+        // Files that nobody lists come and go with those that import them.
+        ("web/base.json", texts([None, Some("{}"), Some("[]"), None])),
+        ("ignored/base.ts", texts([None, Some(PARTS), Some("export {}\n"), None])),
+        ("web/beside.ts", texts([
+            Some("import { Base } from './base'\nimport more from '../ignored/base'\nnew Base(more)\n"),
+            Some("import data from './base.json'\nimport { Base } from '../ignored/base'\nnew Base(data)\n"),
+            Some("export * from '../ignored/base'\n"),
+            None,
+        ])),
         ("web/page.ts", texts([Some(PAGE), Some(&format!("\n{PAGE}")), Some(&PAGE.replace("extends Base", "")), None])),
     ];
     try_edits(project, &variants);

@@ -211,12 +211,18 @@ fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>, pu
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
     // `import value from` takes the one value that a module exports in place of names.
     let mut given = vec![(whole, default, true)];
-    for file in generation.listed().iter().filter_map(|file| generation.facts(*file)) {
-        let imported = file.imports.iter().filter_map(|(_, import)| match import.kind {
-            ImportKind::Named(name) => Some((file.name(name), file.name(import.local?), false)),
-            ImportKind::Default => Some((default, file.name(import.local?), false)),
-            ImportKind::Whole => Some((whole, file.name(import.local?), false)),
-            _ => None,
+    let files = generation.listed().iter().filter_map(|file| generation.facts(*file).zip(generation.imports(*file)));
+    for (file, leads) in files {
+        let imported = file.imports.iter().filter_map(|(id, import)| {
+            // Without a name, a module that is not there says nothing about whom it is missed for.
+            let is_nowhere = import.from.starts_with('.') && leads.targets[id.index()] == ImportTarget::Missing;
+            let known = match import.kind {
+                ImportKind::Named(name) => file.name(name),
+                ImportKind::Default if !is_nowhere => default,
+                ImportKind::Whole if !is_nowhere => whole,
+                _ => return None,
+            };
+            Some((known, file.name(import.local?), false))
         });
         let exported = file.exports.iter().filter_map(|(_, export)| {
             let known = match &export.target {

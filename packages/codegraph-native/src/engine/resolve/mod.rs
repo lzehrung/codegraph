@@ -22,6 +22,7 @@ use super::facts::{
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
 pub(crate) use builtins::is_global_object;
+pub(crate) use ecma_modules::candidates;
 use ecma_modules::EcmaTarget;
 use go_imports::GoImports;
 pub(crate) use ty::Module;
@@ -117,6 +118,8 @@ pub(crate) struct ImportResults {
     pub exports: Box<[Option<ImportTarget>]>,
     /// What the file declares for other modules, by the declarations at the top of each `declare module`.
     pub additions: Box<[(DeclId, Addition)]>,
+    /// What the imports without a target stand for. A file there can be one that nobody listed.
+    pub sought: Box<[Box<str>]>,
     pub reads: Box<[KeyHash]>,
 }
 
@@ -134,6 +137,8 @@ pub(crate) struct Resolver<'g> {
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
     /// By the file that imports, and the hash of what it writes.
     modules: RefCell<HashedMap<(FileId, u64), EcmaTarget>>,
+    /// The paths where modules without a target were looked for.
+    sought: RefCell<Vec<Box<str>>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
@@ -183,8 +188,10 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -
             Some(resolver.ecma_module(file, from, false).file())
         }
     });
-    let (exports, additions) = (exports.collect(), resolver.additions());
-    ImportResults { targets, exports, additions, reads: resolver.reader.into_reads() }
+    let exports = exports.collect();
+    let sought = resolver.sought.take().into();
+    let additions = resolver.additions();
+    ImportResults { targets, exports, additions, sought, reads: resolver.reader.into_reads() }
 }
 
 impl<'g> Resolver<'g> {
@@ -200,6 +207,7 @@ impl<'g> Resolver<'g> {
             members: RefCell::default(),
             go_imports: RefCell::default(),
             modules: RefCell::default(),
+            sought: RefCell::default(),
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
         }

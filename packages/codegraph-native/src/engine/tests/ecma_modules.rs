@@ -296,3 +296,33 @@ fn an_edited_manifest_redoes_the_files_that_it_places() {
     project.edit("b/package.json", Some(&kit.replace("{ ", "{ \"version\": \"2.0.0\", ")));
     assert_eq!(project.last.changed_keys, 0);
 }
+
+#[test]
+fn an_import_can_lead_to_a_file_that_nobody_lists() {
+    let user = "import data from './data.json'\nimport { run } from '../ignored/made'\nimport gone from './gone'\nuse(data, data.run, run, gone)\n";
+    let files = [("app/data.json", "{ \"run\": 1 }"), ("ignored/made.ts", RUN), ("app/user.ts", user)];
+    let now = Fixture::new(&files).now();
+    let loads = everything(&now).into_iter().find(|line| line.contains("user.ts loads"));
+    assert_eq!(loads.unwrap(), r#"/p/app/user.ts loads ["/p/app/data.json", "/p/ignored/made.ts", "Some(Missing)"]"#);
+    let at = |quote: &str| ask(&now, "app/user.ts", user, quote).join(", ");
+    assert_eq!([at("use(|data"), at("data.|run")], ["External"; 2]);
+    // Code can pass on what the project declares, also code that nobody lists.
+    assert_eq!(at("run, |run"), "Unresolved(Unsupported)");
+    assert_eq!(at("run, |gone"), "Unresolved(MissingModule)");
+}
+
+#[test]
+fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
+    let lib = "export default function run() {}\n";
+    let uses = |user: &str| {
+        let kit = ("kit/package.json", r#"{ "name": "kit", "exports": "./dist/index.js" }"#);
+        let files = [("lib.ts", lib), kit, ("node_modules", "/p/kit"), ("user.ts", user)];
+        uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|run", Purpose::Read)
+    };
+    assert_eq!(uses("import other from './gone'\nother()\n"), [""; 0]);
+    let named = ["UnresolvedImport user.ts:1:10 run", "UnresolvedImport user.ts:2:1 run"];
+    assert_eq!(uses("import { run } from './gone'\nrun()\n"), named);
+    // The package is there, and nobody knows which of its files this is.
+    let default = ["UnresolvedImport user.ts:1:8 other", "UnresolvedImport user.ts:2:1 other"];
+    assert_eq!(uses("import other from 'kit'\nother()\n"), default);
+}

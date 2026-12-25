@@ -166,6 +166,25 @@ impl EngineGeneration {
         self.generation.listed().iter().map(|file| file.0).collect::<Vec<_>>().into()
     }
 
+    /// The path of a file by its number.
+    #[napi]
+    pub fn path(&self, file: u32) -> String {
+        self.generation.file(FileId(file)).path.to_string()
+    }
+
+    /// The paths where imports without a target look for one, best first for each import.
+    #[napi]
+    pub fn sought(&self) -> Result<Vec<String>> {
+        guarded(|| self.generation.sought())
+    }
+
+    /// The same state with files that nobody lists, some of those that were sought. Imports can lead to them.
+    #[napi]
+    pub fn beside(&self, paths: Vec<String>) -> Result<EngineGeneration> {
+        let generation = guarded(|| self.generation.beside(paths, self.threads))?;
+        Ok(EngineGeneration { generation: Arc::new(generation), work: self.work, threads: self.threads })
+    }
+
     /// The contents of the module index of these files.
     #[napi]
     pub fn modules(&self, files: Uint32Array) -> Result<ModuleColumns> {

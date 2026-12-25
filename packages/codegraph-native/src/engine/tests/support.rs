@@ -39,6 +39,11 @@ fn is_manifest(path: &str) -> bool {
     NAMES.iter().any(|name| path.ends_with(&format!("/{name}")))
 }
 
+/// What discovery leaves out of a project.
+fn is_unlisted(path: &str) -> bool {
+    path.starts_with("/p/ignored/") || path.ends_with(".json") && !is_manifest(path)
+}
+
 /// What stands on the disk in place of a text that cannot be read.
 pub(super) const UNREAD: &str = "\0unread";
 
@@ -102,12 +107,18 @@ impl Fixture {
     /// Continues from the generation that an update makes.
     pub(super) fn take_over(&mut self, started: &Started) -> (Arc<Generation>, UpdateStats) {
         (self.now, self.last) = started.finish();
+        let on_disk = |path: &String| is_unlisted(path) && self.files.contains_key(path);
+        let beside: Vec<_> = self.now.sought().into_iter().filter(on_disk).collect();
+        if !beside.is_empty() {
+            self.now = Arc::new(self.now.beside(beside, 1));
+        }
         (self.now(), self.last)
     }
 
     /// An update from the newest generation to the files as they are now. Nothing changes until somebody takes it over.
     pub(super) fn start(&self) -> Started {
-        let (manifests, sources): (Vec<_>, Vec<_>) = self.files.iter().partition(|(path, _)| is_manifest(path));
+        let listed = self.files.iter().filter(|(path, _)| !is_unlisted(path));
+        let (manifests, sources): (Vec<_>, Vec<_>) = listed.partition(|(path, _)| is_manifest(path));
         let listing = sources.iter().map(|(path, text)| Listing {
             path: path.as_str().into(),
             language: language_of(path),

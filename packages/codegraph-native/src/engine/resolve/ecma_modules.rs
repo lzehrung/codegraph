@@ -2,6 +2,7 @@
 
 use super::ty::Module;
 use super::*;
+use crate::engine::facts::Language;
 use crate::engine::name::hash_of;
 use crate::engine::tables::{best_match, directory_of, join, mapped_places, Config, Manifest, Package};
 
@@ -26,14 +27,20 @@ const WRITTEN: [(&str, &[&str]); 8] = [
 /// The conditions in the `exports` of a package that hold for every import, beside the way in which it is written.
 const CONDITIONS: [&str; 6] = ["types", "node", "node-addons", "module-sync", "module", "default"];
 
+/// The ends of files that hold code, and so can pass on what the project declares. All others are data.
+const CODE: [&str; 13] =
+    [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".mdx", ".html"];
+
 /// How many configs one of them can take in. Ordinary ones take in two or three.
 const MAX_CONFIGS: u32 = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EcmaTarget {
     File(FileId),
-    /// A listed file that this engine does not read, such as JSON or a component.
+    /// Code that this engine does not read, such as a component.
     Foreign(FileId),
+    /// A file without code, such as JSON, a style or an image.
+    Data(FileId),
     Outside,
     Missing,
 }
@@ -41,7 +48,7 @@ pub(crate) enum EcmaTarget {
 impl EcmaTarget {
     pub(super) fn file(self) -> ImportTarget {
         match self {
-            Self::File(file) | Self::Foreign(file) => ImportTarget::File(file),
+            Self::File(file) | Self::Foreign(file) | Self::Data(file) => ImportTarget::File(file),
             Self::Outside => ImportTarget::Outside,
             Self::Missing => ImportTarget::Missing,
         }
@@ -52,14 +59,14 @@ impl EcmaTarget {
         match self {
             Self::File(file) => Resolution::Module(Module::File(file)),
             Self::Foreign(_) => Resolution::Unresolved(Reason::Unsupported),
-            Self::Outside => Resolution::External,
+            Self::Data(_) | Self::Outside => Resolution::External,
             Self::Missing => Resolution::Unresolved(Reason::MissingModule),
         }
     }
 }
 
 /// The paths that `base` can stand for, best first.
-fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
+pub(crate) fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
     let written = WRITTEN.iter().find_map(|(extension, stand_for)| Some((base.strip_suffix(extension)?, *stand_for)));
     let (stem, tried) = written.unwrap_or((base, &EXTENSIONS));
     let index = written.is_none().then(|| tried.iter().map(move |extension| format!("{base}/index{extension}")));
@@ -93,19 +100,30 @@ impl<'g> Resolver<'g> {
             return *known;
         }
         let directory = directory_of(self.reader.path_of(from)).unwrap_or_default();
+        let sought_before = self.sought.borrow().len();
         let target = if specifier.starts_with(['.', '/']) {
             self.file_behind(&join(directory, specifier)).unwrap_or(EcmaTarget::Missing)
         } else {
             self.named_module(directory, specifier, by_require)
         };
+        if target != EcmaTarget::Missing {
+            self.sought.borrow_mut().truncate(sought_before);
+        }
         self.modules.borrow_mut().insert(key, target);
         target
     }
 
     fn file_behind(&self, path: &str) -> Option<EcmaTarget> {
-        let (file, language) = candidates(path).find_map(|path| self.reader.file_at(&path))?;
-        let is_own = language.is_some_and(|language| language.family() == Family::Ecma);
-        Some(if is_own { EcmaTarget::File(file) } else { EcmaTarget::Foreign(file) })
+        let found = candidates(path).find_map(|path| Some((self.reader.file_at(&path)?, path)));
+        let Some(((file, language), path)) = found else {
+            self.sought.borrow_mut().push(path.into());
+            return None;
+        };
+        Some(match language.map(Language::family) {
+            Some(Family::Ecma) => EcmaTarget::File(file),
+            None if !CODE.iter().any(|end| path.ends_with(end)) => EcmaTarget::Data(file),
+            _ => EcmaTarget::Foreign(file),
+        })
     }
 
     /// A name that is no path. It leads outside if nothing in the project can answer to it.

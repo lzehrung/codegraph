@@ -47,6 +47,11 @@ export type EngineGeneration = {
   update(files: EngineListedFile[]): EngineUpdate;
   work(): EngineWork;
   files(): Uint32Array;
+  path(file: number): string;
+  /** The paths where imports without a target look for one, best first for each import. */
+  sought(): string[];
+  /** The same state with files that nobody lists, some of those that were sought. Imports can lead to them. */
+  beside(paths: string[]): EngineGeneration;
   modules(files: Uint32Array): EngineModuleColumns;
   /** The edges that start in these files. `membersOnly` leaves out what functions take from imports by a bare name. */
   graph(files: Uint32Array, membersOnly: boolean): EngineGraphColumns;

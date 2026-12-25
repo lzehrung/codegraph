@@ -62,7 +62,7 @@ impl<'g> Resolver<'g> {
 
     fn addition(&self, module: &str, decl: &Decl) -> Addition {
         let module = match self.ecma_module(self.file, module, false) {
-            EcmaTarget::Outside => return Addition::Outside,
+            EcmaTarget::Outside | EcmaTarget::Data(_) => return Addition::Outside,
             EcmaTarget::Foreign(_) | EcmaTarget::Missing => return Addition::Open,
             module @ EcmaTarget::File(_) => module,
         };
