@@ -100,7 +100,7 @@ A name without a declaration in the project has a reason instead: `builtin`, `ou
 
 ### What a rename must not break
 
-Every preview that Codegraph calls safe is applied by itself to a copy: 805 in Flask, 6,551 in CPython and 400 in the small projects. It is false safe if one of these is true:
+A preview that Codegraph calls safe is applied by itself to a copy. For the tables above that was done with every one: 805 in Flask, 6,551 in CPython and 400 in the small projects. A preview is false safe if one of these is true:
 
 - A file no longer compiles, or a name no longer means what it meant: nothing defines it, or another binding captures it. This includes attributes, keyword arguments and the keys of `match` patterns.
 - A class keeps the old name of a member that overrides a renamed one, or that a renamed one overrides.
@@ -130,10 +130,21 @@ The judge needs `python3` 3.13 with `mypy==1.19.1` on `PATH`. mypy only reads so
 ```sh
 node scripts/accuracy/python/generate.mjs <pinned-corpora>
 node scripts/accuracy/python/prove-gate.mjs
-node scripts/accuracy/python/score.mjs <dist> <pinned-corpora> <report.json.gz> [project-id]
+node scripts/accuracy/python/score.mjs <dist> <pinned-corpora> <report.json.gz> [project-id] [--all-renames]
 ```
 
-`prove-gate.mjs` checks the known renames. Generating takes 2 minutes. Scoring takes 5 minutes for Flask and 60 for CPython, most of it mypy after each rename. mypy keeps memory after each run, so a Python process ends after 12 runs and another one takes over: up to 4 at a time, each with at most 1.3 GB on CPython. One that passes 3 GB stops the score. `scorer.test.ts` replays the small projects from the stored answers in seconds, without Python.
+Generating takes 2 minutes. `prove-gate.mjs` checks the known renames. `scorer.test.ts` replays the small projects from the stored answers in seconds, without Python.
+
+Scoring Flask takes 5 minutes. CPython has more than 1,000 safe renames, and `score.mjs` checks only a fixed sample of such a project unless it gets `--all-renames`:
+
+| CPython         | Safe renames checked | False safe on the baseline |       Time |
+| --------------- | -------------------: | -------------------------: | ---------: |
+| Default         |         594 of 6,551 |                         47 |  7 minutes |
+| `--all-renames` |       6,551 of 6,551 |                        512 | 60 minutes |
+
+A release or a new engine needs `--all-renames`, and so do the tables above. The sample is about one declaration in 11, chosen by a hash of its file, line, column and name, so two engines are asked about the same ones. Definitions and reference lists are always complete. The report says how many renames were checked (`renamesChecked`), and no count is scaled up.
+
+Most of the time is mypy after each rename. mypy keeps memory after each run, so a Python process ends after 12 runs and another one takes over: up to 4 at a time, each with at most 1.3 GB on CPython. One that passes 3 GB stops the score.
 
 ## Limits
 
