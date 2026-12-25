@@ -1,6 +1,6 @@
 //! Where ECMAScript modules lead, and what CommonJS modules hand out.
 
-use super::support::{ask, everything, uses_of, Fixture};
+use super::support::{ask, everything, uses_of, Fixture, UNREAD};
 use crate::engine::answers::Purpose;
 
 /// What the name at `quote` in `user.ts` or `user.js` means in a project with these files besides.
@@ -88,6 +88,8 @@ fn a_package_leads_where_its_manifest_says() {
     assert_eq!(with("{}", "other", &[app]), "External");
     assert_eq!(with("{}", "#run", &[app]), "kit/main.ts:1:17 run");
     assert_eq!(with("{ \"name\": ", "kit", &[]), "External");
+    // One that nobody may read can have any name.
+    assert_eq!(with(UNREAD, "kit", &[]), "Unresolved(MissingModule)");
 }
 
 #[test]
@@ -124,6 +126,7 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
         meant(&[("app/lib.js", lib), ("app/other.js", RUN)], &user, &format!("lib.|{name}"))
     };
     let object = "function run() {}\nmodule.exports = { run, size: 1, go() {}, ...require('./other') }\n";
+    assert_eq!(at(object, "run"), "app/lib.js:1:10 run");
     assert_eq!(at(object, "size"), "app/lib.js:2:25 size");
     assert_eq!(at(object, "go"), "app/lib.js:2:34 go");
     assert_eq!(at("module.exports = { ...require('./other') }\n", "run"), "app/other.js:1:17 run");
@@ -137,6 +140,9 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
     let both = "function go() {}\nmodule.exports = go\nmodule.exports.run = 1\n";
     assert_eq!(at(both, "run"), "app/lib.js:3:16 run");
     assert_eq!(at("if (typeof module === 'object') { module.exports = { run: 1 } }\n", "run"), "app/lib.js:1:54 run");
+    // The one value of a module can be an object with members of its own.
+    let value = [("app/lib.js", "class Job { run() {} }\nmodule.exports = new Job()\n")];
+    assert_eq!(meant(&value, "const { run } = require('./lib')\nuse(run)\n", "|run)"), "app/lib.js:1:13 run");
     // `exports` of its own is not the module's.
     assert_eq!(at("function go(exports) { exports.run = 1 }\n", "run"), "Unresolved(UnknownName)");
     // The name can be a variable of the function.
@@ -151,11 +157,12 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
 fn an_export_that_nobody_follows_leaves_lists_open() {
     let user = "const lib = require('./lib')\nlib.run()\n";
     let uses = |rest: &str| {
-        let lib = format!("function run() {{}}\n{rest}");
+        // The first export makes the file a module, so its other names are its own.
+        let lib = format!("function run() {{}}\nexports.other = null\n{rest}");
         let now = Fixture::new(&[("lib.js", &lib), ("user.js", user)]).now();
         uses_of(&now, "lib.js", &lib, "|run", Purpose::Read)
     };
-    assert_eq!(uses("exports.other = null\n"), [""; 0]);
+    assert_eq!(uses(""), [""; 0]);
     for rest in
         ["exports[key] = run\n", "add(exports)\n", "module.exports = 1\nmodule.exports = 2\n", "exports = make()\n"]
     {
