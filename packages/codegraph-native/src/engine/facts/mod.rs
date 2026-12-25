@@ -568,10 +568,11 @@ pub(crate) struct Base {
     pub at: Option<Span>,
 }
 
+/// What an import takes from the module, with a name by its number in the file or as every file knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ImportKind {
+pub(crate) enum ImportKind<N = NameId> {
     Namespace,
-    Named(NameId),
+    Named(N),
     Default,
     /// `import name = require("./other")`: the value that the module exports as a whole, or else all of its names.
     Whole,
@@ -581,6 +582,20 @@ pub(crate) enum ImportKind {
     Effect,
     /// The module is a value, from `require("x")` or `import("x")`, and nothing follows where the value goes.
     Dynamic,
+}
+
+impl ImportKind {
+    pub(crate) fn shared(self, facts: &FileFacts) -> ImportKind<Name> {
+        match self {
+            Self::Namespace => ImportKind::Namespace,
+            Self::Named(name) => ImportKind::Named(facts.name(name)),
+            Self::Default => ImportKind::Default,
+            Self::Whole => ImportKind::Whole,
+            Self::Star => ImportKind::Star,
+            Self::Effect => ImportKind::Effect,
+            Self::Dynamic => ImportKind::Dynamic,
+        }
+    }
 }
 
 #[derive(Debug)]

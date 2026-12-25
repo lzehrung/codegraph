@@ -5,7 +5,8 @@ use std::rc::Rc;
 use super::builtins::go_origin;
 use super::ty::{Module, Origin};
 use super::*;
-use crate::engine::tables::{directory_of, join, GoModule, ImportKindRow, ImportRow, Manifest};
+use crate::engine::facts::ImportKind;
+use crate::engine::tables::{directory_of, join, GoModule, ImportRow, Manifest};
 
 /// One import of one file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,9 +43,9 @@ impl GoImports<'_> {
     /// which for an outside package can only be guessed from its path.
     pub(super) fn named(&self, name: Name) -> Option<GoTarget> {
         let bound = self.rows.iter().find(|(row, target)| match (row.kind, row.local, target) {
-            (ImportKindRow::Namespace, Some(local), _) => local == name,
-            (ImportKindRow::Namespace, None, GoTarget::Package(_, package, _)) => *package == name,
-            (ImportKindRow::Namespace, None, _) => guessed_names(&row.from).any(|guess| guess == name),
+            (ImportKind::Namespace, Some(local), _) => local == name,
+            (ImportKind::Namespace, None, GoTarget::Package(_, package, _)) => *package == name,
+            (ImportKind::Namespace, None, _) => guessed_names(&row.from).any(|guess| guess == name),
             _ => false,
         });
         bound.map(|(_, target)| *target)
@@ -52,7 +53,7 @@ impl GoImports<'_> {
 
     /// Packages whose exported names are bare names in the file.
     pub(super) fn dotted(&self) -> impl Iterator<Item = GoTarget> + '_ {
-        self.rows.iter().filter(|(row, _)| row.kind == ImportKindRow::Star).map(|(_, target)| *target)
+        self.rows.iter().filter(|(row, _)| row.kind == ImportKind::Star).map(|(_, target)| *target)
     }
 }
 

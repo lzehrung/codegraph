@@ -71,6 +71,8 @@ type CachedTsconfig = {
   inputs?: TsconfigResolutionInputs;
   /** Recorded even when the config could not be read, so that a repaired config is found. */
   files: TsconfigFilesRead;
+  /** Set when the config was found and could not be read. */
+  failed?: true;
 };
 
 const NO_CONFIG_FILES: TsconfigFilesRead = Object.freeze({
@@ -347,7 +349,7 @@ async function createTsconfigResolution(
     return { result: { matchPath }, inputs: { configFile: cfgPath, baseUrl, paths }, files };
   } catch (error) {
     logWithLevel(logLevel, "warn", `Warning: Failed to load tsconfig at ${cfgPath}:`, error);
-    return { result: {}, files };
+    return { result: {}, files, failed: true };
   }
 }
 
@@ -368,7 +370,12 @@ export async function loadTsconfigResolutionInputsFor(
 }
 
 /** What the nearest config of a file resolves to, and every config file that resolution read or looked for. */
-export type TsconfigResolution = { inputs: TsconfigResolutionInputs | undefined; files: TsconfigFilesRead };
+export type TsconfigResolution = {
+  inputs: TsconfigResolutionInputs | undefined;
+  files: TsconfigFilesRead;
+  /** Set when there is a config that could not be read, so that nobody knows what it resolves to. */
+  failed?: true;
+};
 
 /**
  * What the nearest config of `file` resolves, and every config file that resolution read or looked for. A config with
@@ -382,8 +389,8 @@ export async function loadTsconfigResolutionFor(
   logLevel?: LogLevel,
   withSignatures = false,
 ): Promise<TsconfigResolution> {
-  const { inputs, files } = await loadTsconfigFor(file, projectRoot, logLevel, withSignatures);
-  return { inputs, files };
+  const { inputs, files, failed } = await loadTsconfigFor(file, projectRoot, logLevel, withSignatures);
+  return { inputs, files, ...(failed ? { failed } : {}) };
 }
 
 /**

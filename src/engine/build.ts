@@ -5,9 +5,9 @@ import { performance } from "node:perf_hooks";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
 import { mapLimit } from "../util/concurrency.js";
 import { isMissingPathError } from "../util/errors.js";
+import { isPlainRecord } from "../util/guards.js";
 import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
-import { parseJsonName } from "../util/project-files/parsers.js";
-import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
+import { loadTsconfigResolutionFor } from "../util/resolution/tsconfig.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
@@ -132,20 +132,77 @@ async function readGoManifests(root: string, listed: readonly ListedFile[]): Pro
   return [...workspaces, ...(await readEach(GO_MODULE_MANIFEST, directories))];
 }
 
-/** The package names and path mappings that lead into the project without a relative path, one per line. */
+/** The dependencies of a package that its manager links to a folder instead of fetching them. */
+const LINKED_DEPENDENCY = /^(?:workspace|file|link|portal):/;
+
+/** What stands for every module name (`ANY_MODULE` in `engine/resolve`). */
+const ANY_MODULE = "*";
+
+/**
+ * The starts of module names that can lead into the project without a relative path: its packages, what its packages
+ * link, and what a config maps to its folders.
+ */
 async function readModuleNames(root: string, listed: readonly ListedFile[]): Promise<EngineManifest[]> {
-  const directories = directoriesOf(root, listed, (language) => language !== "go");
-  const packages = await readEach("package.json", directories);
-  const configs = await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
-    const inputs = await loadTsconfigResolutionInputsFor(`${directory}/index.ts`, root);
-    // `@app/*` is known by what stands before the star.
-    const starts = Object.keys(inputs?.paths ?? {}).map((pattern) => pattern.replace(/\/?\*.*$/, ""));
-    return { path: `${directory}/tsconfig.json`, text: starts.filter(Boolean).join("\n") };
+  const isScript = (language: string | undefined): boolean => language !== undefined && language !== "go";
+  const directories = directoriesOf(root, listed, isScript);
+  if (!directories.size) return [];
+  const names = new Set<string>();
+  for (const { text } of await readEach("package.json", directories)) {
+    for (const name of text === undefined ? [ANY_MODULE] : packageNames(text)) names.add(name);
+  }
+  // Every folder that a config looks names up in, whether or not a mapping leads there.
+  const searched = new Set<string>();
+  await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
+    const { inputs, failed } = await loadTsconfigResolutionFor(`${directory}/index.ts`, root);
+    if (failed) names.add(ANY_MODULE);
+    if (!inputs) return;
+    searched.add(normalizePath(inputs.baseUrl));
+    for (const [pattern, targets] of Object.entries(inputs.paths)) {
+      if (pattern !== "*") {
+        names.add(startOfPattern(pattern));
+        continue;
+      }
+      for (const target of targets) {
+        if (/(?:^|\/)\*$/.test(target)) searched.add(normalizePath(path.resolve(inputs.baseUrl, target.slice(0, -1))));
+        else names.add(ANY_MODULE);
+      }
+    }
   });
-  return [
-    ...packages.map(({ path: file, text }) => ({ path: file, text: parseJsonName(text ?? "") ?? "" })),
-    ...configs.filter(({ text }) => text),
-  ];
+  for (const directory of directories) {
+    if (searched.has(path.posix.dirname(directory))) names.add(path.posix.basename(directory));
+  }
+  for (const { file, language } of listed) {
+    if (!isScript(language) || !searched.has(path.posix.dirname(file))) continue;
+    // `lib.d.ts` answers to `lib`, `lib.d` and its whole name.
+    const name = path.posix.basename(file);
+    for (let end = name.indexOf("."); end >= 0; end = name.indexOf(".", end + 1)) names.add(name.slice(0, end));
+    names.add(name);
+  }
+  return [{ path: `${root}/tsconfig.json`, text: [...names].filter(Boolean).sort().join("\n") }];
+}
+
+/** The name of a package, and the names under which it links others. A package that is not valid JSON has none. */
+function packageNames(text: string): string[] {
+  let content: unknown;
+  try {
+    content = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!isPlainRecord(content)) return [];
+  const linked = [content.dependencies, content.devDependencies, content.optionalDependencies, content.peerDependencies]
+    .filter(isPlainRecord)
+    .flatMap((dependencies) => Object.entries(dependencies))
+    .filter(([, version]) => typeof version === "string" && LINKED_DEPENDENCY.test(version))
+    .map(([name]) => name);
+  return typeof content.name === "string" ? [content.name, ...linked] : linked;
+}
+
+/** `@app/*` is known by what stands before the star, and `~*` by nothing that ends with a segment. */
+function startOfPattern(pattern: string): string {
+  const star = pattern.indexOf("*");
+  if (star < 0) return pattern;
+  return pattern[star - 1] === "/" ? pattern.slice(0, star - 1) : ANY_MODULE;
 }
 
 /** Decodes the owned files. Two indexes never share an object that a caller could change. */

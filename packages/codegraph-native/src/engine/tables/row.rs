@@ -44,20 +44,8 @@ pub(crate) enum Row {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ImportRow {
     pub from: Box<str>,
-    pub kind: ImportKindRow,
+    pub kind: ImportKind<Name>,
     pub local: Option<Name>,
-}
-
-/// [`ImportKind`] with a name that means the same in every file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ImportKindRow {
-    Namespace,
-    Named(Name),
-    Default,
-    Whole,
-    Star,
-    Effect,
-    Dynamic,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,16 +230,8 @@ impl Rows<'_> {
     fn imports_and_exports(&mut self) {
         let facts = self.facts;
         for (_, import) in facts.imports.iter() {
-            let kind = match import.kind {
-                ImportKind::Namespace => ImportKindRow::Namespace,
-                ImportKind::Named(name) => ImportKindRow::Named(facts.name(name)),
-                ImportKind::Default => ImportKindRow::Default,
-                ImportKind::Whole => ImportKindRow::Whole,
-                ImportKind::Star => ImportKindRow::Star,
-                ImportKind::Effect => ImportKindRow::Effect,
-                ImportKind::Dynamic => ImportKindRow::Dynamic,
-            };
             let local = import.local.map(|name| facts.name(name));
+            let kind = import.kind.shared(facts);
             let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local }));
             let key = match (facts.language.family(), local) {
                 // An ECMAScript import always spells the name it binds.

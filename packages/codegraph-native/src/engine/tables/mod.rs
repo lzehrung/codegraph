@@ -16,5 +16,5 @@ pub(crate) use key::{FileId, Key, KeyHash, Symbol, TypeKey, UnitId};
 pub(crate) use manifest::{GoModule, Manifest};
 pub(crate) use paths::{directory_of, join, PathKey, PathRules};
 pub(crate) use reader::{Candidates, Found, FoundBase, Item, Reader, Written};
-pub(crate) use row::{Contribution, ExportRow, ImportKindRow, ImportRow, Row};
+pub(crate) use row::{Contribution, ExportRow, ImportRow, Row};
 pub(crate) use store::{ChangedKeys, FileState, Tables};

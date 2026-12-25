@@ -22,6 +22,9 @@ const WRITTEN: [(&str, &[&str]); 8] = [
     (".cjs", &[".cts", ".d.cts", ".cjs"]),
 ];
 
+/// The module name that TypeScript hands over when a mapping can lead every name into the project.
+const ANY_MODULE: &str = "*";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EcmaTarget {
     File(FileId),
@@ -64,12 +67,13 @@ fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
 }
 
 impl<'g> Resolver<'g> {
-    /// Only relative specifiers are followed here. One that starts with a package of the project or with a path mapping
-    /// is not claimed to lead outside.
+    /// Only relative specifiers are followed here. Any other one leads outside if nothing in the project can answer to
+    /// it: no package, no path mapping, no folder that names are looked up in. `#name` is always the package's own.
     pub(super) fn ecma_module(&self, from: FileId, specifier: &str) -> EcmaTarget {
         if !specifier.starts_with(['.', '/']) {
             let ends = specifier.match_indices('/').map(|(end, _)| end).chain([specifier.len()]);
-            let is_own = ends.map(|end| &specifier[..end]).any(|start| self.reader.is_module_name(start));
+            let mut starts = ends.map(|end| &specifier[..end]).chain([ANY_MODULE]);
+            let is_own = specifier.starts_with('#') || starts.any(|start| self.reader.is_module_name(start));
             return if is_own { EcmaTarget::Missing } else { EcmaTarget::Outside };
         }
         let directory = directory_of(self.reader.path_of(from)).unwrap_or_default();

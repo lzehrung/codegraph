@@ -6,7 +6,7 @@ use super::ecma_modules::EcmaTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, DeclKind, ExportId, ImportKind, WHOLE};
-use crate::engine::tables::{Candidates, ExportRow, ImportKindRow};
+use crate::engine::tables::{Candidates, ExportRow};
 
 /// The modules that a lookup went through, each with the name that was sought there.
 type Seen = Vec<(FileId, Name)>;
@@ -14,29 +14,21 @@ type Seen = Vec<(FileId, Name)>;
 impl<'g> Resolver<'g> {
     pub(super) fn ecma_import(&self, import: ImportId, usage: Usage) -> Resolution {
         let each = &self.facts.imports[import];
-        let kind = match each.kind {
-            ImportKind::Namespace => ImportKindRow::Namespace,
-            ImportKind::Named(name) => ImportKindRow::Named(self.facts.name(name)),
-            ImportKind::Default => ImportKindRow::Default,
-            ImportKind::Whole => ImportKindRow::Whole,
-            ImportKind::Star => ImportKindRow::Star,
-            ImportKind::Effect => ImportKindRow::Effect,
-            ImportKind::Dynamic => ImportKindRow::Dynamic,
-        };
+        let kind = each.kind.shared(self.facts);
         let target = self.ecma_module(self.file, &each.from);
         self.each_meaning(usage, |meaning| self.imported(target, kind, meaning, &mut Vec::new()))
     }
 
-    fn imported(&self, target: EcmaTarget, kind: ImportKindRow, meaning: Meaning, seen: &mut Seen) -> Resolution {
+    fn imported(&self, target: EcmaTarget, kind: ImportKind<Name>, meaning: Meaning, seen: &mut Seen) -> Resolution {
         match kind {
-            ImportKindRow::Namespace => target.module(),
-            ImportKindRow::Named(name) => self.export_of(target, name, meaning, seen),
-            ImportKindRow::Default => self.export_of(target, Name::new("default"), meaning, seen),
-            ImportKindRow::Whole => match self.export_of(target, Name::new(WHOLE), meaning, seen) {
+            ImportKind::Namespace => target.module(),
+            ImportKind::Named(name) => self.export_of(target, name, meaning, seen),
+            ImportKind::Default => self.export_of(target, Name::new("default"), meaning, seen),
+            ImportKind::Whole => match self.export_of(target, Name::new(WHOLE), meaning, seen) {
                 Resolution::Unresolved(Reason::UnknownName) => target.module(),
                 found => found,
             },
-            ImportKindRow::Star | ImportKindRow::Effect | ImportKindRow::Dynamic => Resolution::NotAReference,
+            ImportKind::Star | ImportKind::Effect | ImportKind::Dynamic => Resolution::NotAReference,
         }
     }
 

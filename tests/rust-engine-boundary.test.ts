@@ -5,6 +5,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAgentSession } from "../src/agent/session.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import {
   buildGraphDelta,
@@ -128,6 +129,77 @@ describe("the files of the Rust engine", () => {
     const root = await project({ "api.ts": API });
     const index = await build(root, "rust", { ...BUILD, graph: { resolutionHints: ["."] } });
     expect(engineViewOf(index)).toBeUndefined();
+  });
+});
+
+describe("a module name without a path", () => {
+  const LIB = "export function run(): void {}\n";
+  const paths = (mapped: Record<string, string[]>, rest: object = {}): string =>
+    JSON.stringify({ compilerOptions: { ...rest, paths: mapped } });
+
+  // Each name leads to the library in a way that only the TypeScript engine follows. The Rust engine must not say that
+  // it knows every use.
+  it.each<[string, string, Record<string, string>]>([
+    ["a folder of baseUrl", "src/lib", { "tsconfig.json": '{ "compilerOptions": { "baseUrl": "." } }' }],
+    ["a file below baseUrl", "lib", { "tsconfig.json": '{ "compilerOptions": { "baseUrl": "src" } }' }],
+    ["a mapped folder", "@app/lib", { "tsconfig.json": paths({ "@app/*": ["./src/*"] }) }],
+    ["a mapped name", "library", { "tsconfig.json": paths({ library: ["./src/lib.ts"] }) }],
+    ["a mapped sign", "~lib", { "tsconfig.json": paths({ "~*": ["./src/*"] }) }],
+    ["any name", "lib", { "tsconfig.json": paths({ "*": ["./types/*", "./src/*"] }) }],
+    ["any name of one file", "anything", { "tsconfig.json": paths({ "*": ["./src/lib.ts"] }) }],
+    [
+      "a mapping of a base config",
+      "@app/lib",
+      { "tsconfig.json": '{ "extends": "./base.json" }', "base.json": paths({ "@app/*": ["./src/*"] }) },
+    ],
+    ["a config with a syntax error", "@app/lib", { "tsconfig.json": '{ "compilerOptions": { "paths": { "@app/*": ' }],
+    ["the package itself", "kit/src/lib", { "package.json": '{ "name": "kit" }' }],
+    ["an import of the package", "#lib", { "package.json": '{ "imports": { "#lib": "./src/lib.ts" } }' }],
+    ["a linked package", "friend", { "package.json": '{ "dependencies": { "friend": "file:./src" } }' }],
+  ])("leaves a doubt when it is %s", async (_, name, files) => {
+    const root = await project({ "src/lib.ts": LIB, "main.ts": `import { run } from "${name}";\nrun();\n`, ...files });
+    const [state] = await uses(root, await build(root, "rust"), "run");
+    expect(state).toBe("partial");
+  });
+
+  it("leads outside when nothing in the project answers to it", async () => {
+    const root = await project({
+      "src/lib.ts": LIB,
+      "main.ts": 'import { run } from "library";\nimport { run as other } from "node:test";\nrun();\nother();\n',
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { baseUrl: ".", paths: { "@app/*": ["./src/*"], "*": ["./types/*"] } },
+      }),
+      "package.json": '{ "name": "kit", "dependencies": { "library": "^1.0.0" } }',
+    });
+    expect(await uses(root, await build(root, "rust"), "run")).toEqual(["complete", "src/lib.ts:1:17"]);
+  });
+
+  it("is judged again when a session sees an edited base config", async () => {
+    const root = await project({
+      "src/lib.ts": LIB,
+      "main.ts": 'import { run } from "@app/lib";\nrun();\n',
+      "tsconfig.json": '{ "extends": "./configs/base.json" }',
+      "configs/base.json": "{}",
+      ".gitignore": "configs/\n",
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({
+      root,
+      buildOptions: { ...BUILD, cache: "disk" },
+      freshness: { policy: "auto" },
+    });
+    const state = async (): Promise<string | undefined> => {
+      await session.checkFreshness!();
+      const { index } = await session.loadProject({ symbolGraph: "skip" });
+      expect(engineViewOf(index)).toBeDefined();
+      return (await uses(root, index, "run"))[0];
+    };
+    expect(await state()).toBe("complete");
+    const mapped = JSON.stringify({ compilerOptions: { baseUrl: "..", paths: { "@app/*": ["./src/*"] } } });
+    await fsp.writeFile(path.join(root, "configs/base.json"), mapped);
+    session.markChanged!();
+    expect(await state()).toBe("partial");
+    session.invalidate();
   });
 });
 

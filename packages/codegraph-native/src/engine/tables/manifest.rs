@@ -7,7 +7,8 @@ use super::{directory_of, join};
 pub(crate) enum Manifest {
     GoModule(GoModule),
     GoWork(GoWork),
-    /// Package names and path mappings, which TypeScript has already read from the JSON, one per line.
+    /// The starts of module names that can lead into the project without a relative path. TypeScript has read them from
+    /// packages and configs, one per line.
     ModuleNames(Vec<Box<str>>),
     /// There is a Go manifest, and nobody knows what it says.
     Unread,
