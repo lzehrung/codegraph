@@ -113,4 +113,6 @@ pub(crate) struct Rules {
     pub files_behind: fn(&str) -> Vec<String>,
     /// Does the platform use the name for the object that holds all global names?
     pub is_global_object: fn(Name) -> bool,
+    /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.
+    pub spells_name: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> bool,
 }

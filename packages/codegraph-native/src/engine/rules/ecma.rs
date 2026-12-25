@@ -45,4 +45,5 @@ pub(super) static RULES: Rules = Rules {
     frameworks: &["angular"],
     files_behind: resolve::ecma_modules::files_behind,
     is_global_object: resolve::ecma::is_global_object,
+    spells_name: ecma::spells_name,
 };

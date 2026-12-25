@@ -87,9 +87,9 @@ pub(crate) struct Tokens {
 
 impl Tokens {
     /// Goes over the whole tree without recursion, and refuses one that is too deep for the rules.
-    pub(crate) fn of_tree(root: Node, source: &str, kinds: &[Kind]) -> Result<Self, LowerError> {
+    pub(crate) fn of_tree(root: Node, source: &str, kinds: &[Kind], rules: &Rules) -> Result<Self, LowerError> {
         let found = Self { names: Vec::new(), errors: Vec::new(), docs: Docs::default() };
-        let mut walk = Walk { source, kinds, around: Vec::new(), found };
+        let mut walk = Walk { source, kinds, rules, around: Vec::new(), found };
         walk.run(root)?;
         Ok(walk.found)
     }
@@ -118,6 +118,7 @@ struct Level<'t> {
 struct Walk<'s, 't> {
     source: &'s str,
     kinds: &'s [Kind],
+    rules: &'s Rules,
     around: Vec<Level<'t>>,
     found: Tokens,
 }
@@ -196,42 +197,16 @@ impl<'t> Walk<'_, 't> {
         }
     }
 
-    /// Whether a string stands where a name can stand: `object["name"]`, `{ "name": value }`, `Type["name"]`.
-    fn is_name(&self, string: Node) -> bool {
-        let mut around = self.around.iter().rev().map(|level| level.node);
-        let Some(parent) = around.next() else { return false };
-        match parent.kind() {
-            "subscript_expression" => parent.child_by_field_name("index") == Some(string),
-            "pair" | "pair_pattern" => parent.child_by_field_name("key") == Some(string),
-            "computed_property_name" | "enum_body" | "import_specifier" | "export_specifier" | "namespace_export" => {
-                true
-            }
-            "method_definition"
-            | "method_signature"
-            | "abstract_method_signature"
-            | "public_field_definition"
-            | "property_signature"
-            | "enum_assignment" => parent.child_by_field_name("name") == Some(string),
-            "field_definition" => parent.child_by_field_name("property") == Some(string),
-            "literal_type" => {
-                let outer = around.next().filter(|outer| outer.kind() == "lookup_type");
-                outer.is_some_and(|outer| parts(outer).first() != Some(&parent))
-            }
-            _ => false,
-        }
+    fn is_name(&self, node: Node<'t>) -> bool {
+        (self.rules.spells_name)(node, &mut self.around.iter().rev().map(|level| level.node))
     }
 
-    fn token(&mut self, node: Node, kind: Kind, is_broken: bool) {
+    fn token(&mut self, node: Node<'t>, kind: Kind, is_broken: bool) {
         if node.is_error() || is_broken && !node.is_named() {
             // Even a keyword can be a name here, because the parser had to guess.
             return self.text(node.byte_range());
         }
-        // `undefined` in a type is a type of the language.
-        let is_literal = || {
-            let parent = self.around.last().map(|level| level.node.kind());
-            node.kind() == "undefined" && parent == Some("literal_type")
-        };
-        if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) && !is_literal() {
+        if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) && self.is_name(node) {
             self.found.names.push(node.byte_range());
         }
     }

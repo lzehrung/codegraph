@@ -47,4 +47,6 @@ pub(super) static RULES: Rules = Rules {
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_| Vec::new(),
     is_global_object: |_| false,
+    // No string of Go does.
+    spells_name: |_, _| true,
 };

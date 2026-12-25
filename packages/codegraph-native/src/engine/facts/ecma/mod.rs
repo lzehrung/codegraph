@@ -1,6 +1,7 @@
 //! JavaScript and TypeScript syntax to facts: modules and statements. Declarations, expressions and types are in the
 //! sibling modules.
 
+mod comments;
 mod declarations;
 mod expressions;
 mod loads;
@@ -110,10 +111,37 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ecma.mark_published();
     let has_types = builder.facts.language == Language::JavaScript;
     if has_types || builder.facts.language == Language::Tsx {
-        for (name, is_parameter) in builder.docs.names(builder.source, has_types) {
+        for (name, is_parameter) in comments::names(builder.docs.comments(builder.source), has_types) {
             let name = builder.name(name);
             builder.facts.documented.push((name, is_parameter));
         }
+    }
+}
+
+/// Whether a token stands where it is a name, and a string where a name can stand: `object["name"]`, `{ "name": value }`,
+/// `Type["name"]`.
+pub(crate) fn spells_name<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> bool {
+    let Some(parent) = around.next() else { return false };
+    if !matches!(node.kind(), "string" | "template_string" | "template_literal_type") {
+        // `undefined` in a type is a type of the language.
+        return node.kind() != "undefined" || parent.kind() != "literal_type";
+    }
+    match parent.kind() {
+        "subscript_expression" => parent.child_by_field_name("index") == Some(node),
+        "pair" | "pair_pattern" => parent.child_by_field_name("key") == Some(node),
+        "computed_property_name" | "enum_body" | "import_specifier" | "export_specifier" | "namespace_export" => true,
+        "method_definition"
+        | "method_signature"
+        | "abstract_method_signature"
+        | "public_field_definition"
+        | "property_signature"
+        | "enum_assignment" => parent.child_by_field_name("name") == Some(node),
+        "field_definition" => parent.child_by_field_name("property") == Some(node),
+        "literal_type" => {
+            let outer = around.next().filter(|outer| outer.kind() == "lookup_type");
+            outer.is_some_and(|outer| parts(outer).first() != Some(&parent))
+        }
+        _ => false,
     }
 }
 

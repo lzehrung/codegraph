@@ -22,7 +22,13 @@ use crate::parser_pool::parse_source;
 fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
     let parser = language_for_id(grammar).unwrap();
     let tree = parse_source(source, grammar, &parser).unwrap();
-    let tokens = Tokens::of_tree(tree.root_node(), source, &kinds_of(&parser, Language::TypeScript.rules())).unwrap();
+    let tokens = Tokens::of_tree(
+        tree.root_node(),
+        source,
+        &kinds_of(&parser, Language::TypeScript.rules()),
+        Language::TypeScript.rules(),
+    )
+    .unwrap();
     let mut builder = Builder::new(Language::TypeScript, source);
     builder.read_tree(tokens, |builder| rules(tree.root_node(), builder));
     builder.finish()
@@ -353,7 +359,7 @@ fn a_vue_component_is_one_module_made_of_several_ranges() {
         // The parser skips the text around the range, so every position is one of the whole file.
         parser.set_included_ranges(&[range]).unwrap();
         let tree = parser.parse(COMPONENT, None).unwrap();
-        let tokens = Tokens::of_tree(tree.root_node(), COMPONENT, &kinds).unwrap();
+        let tokens = Tokens::of_tree(tree.root_node(), COMPONENT, &kinds, Language::TypeScript.rules()).unwrap();
         builder.read_tree(tokens, |builder| lower_ecma(tree.root_node(), builder));
     }
     let component = builder.finish();

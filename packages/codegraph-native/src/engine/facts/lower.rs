@@ -36,7 +36,7 @@ fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
     let tree = parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse)?;
     let root = tree.root_node();
-    let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar))?;
+    let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
     builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
     Ok(builder.finish())
