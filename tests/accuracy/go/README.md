@@ -1,24 +1,26 @@
 # Independent Go answers
 
-## Main baseline
+The Go compiler's own type checker says what every name in these projects refers to. The scorer asks Codegraph the same questions and compares.
 
-Gin's default build with tests is the comparison row for engine revision `cd744f467d98548254b89f9ebcf858d36b3438a3`.
+## Current results
 
-| Scope                   |  Right | Wrong | Missing | Correct refusal | Project claim for no project target | False complete | False safe |
-| ----------------------- | -----: | ----: | ------: | --------------: | ----------------------------------: | -------------: | ---------: |
-| Gin default, with tests | 29,703 |   116 |   7,862 |          13,182 |                                  59 |             41 |         32 |
+Gin, default build with tests:
 
-The [20,352-byte report](main-826.json.gz) keeps all 32 retained views under `reports` and the failure records and affected views under `groups`. This table counts distinct `(project, file, line, column)` positions in each class across the retained views, not repetitions across tags or test views.
+|  Right | Wrong | Missing | Correct refusal | Project claim for no project target | False complete | False safe |
+| -----: | ----: | ------: | --------------: | ----------------------------------: | -------------: | ---------: |
+| 29,817 |     5 |   7,859 |          13,241 |                                   0 |              9 |          0 |
 
-| Cause                                        | Wrong or unsupported project claim | False complete | False safe | Minimal reproduction on the baseline                                                                                                                                      |
-| -------------------------------------------- | ---------------------------------: | -------------: | ---------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reused short-declaration variable replaced   |                                108 |             27 |         27 | [`short-declarations`](repros/short-declarations): the `err` in `value, err := read()` opens the LHS instead of the named result.                                         |
-| External import matched a project file       |                                 59 |              0 |          0 | [`external-qualifier`](repros/external-qualifier): `path/filepath` matches `path.go`, then `filepath.Dir` opens `fs.go`; `errors.New` opens the `New` in `errors.go`.     |
-| Embedded field conflated with its type       |                                 17 |             24 |          0 | [`relations`](cases/relations): the key in `Outer{Middle: ...}` opens the `Middle` type, not the embedded field declared on `Outer`.                                      |
-| Short declaration visible in its initializer |                                  4 |              7 |          7 | [`lexical`](cases/lexical): `compute := compute(x)` opens the new local from the RHS; the former function's reference list misses the call and both renames claim safety. |
-| Package clause treated as a variable use     |                                  3 |              0 |          0 | [`package-clause`](repros/package-clause): `package same` opens `var same` although the clause binds no object.                                                           |
+- **Wrong:** go-to-definition opens another declaration. **Missing:** it finds nothing where the compiler has an answer.
+- **False complete:** a reference list is called complete but differs from the compiler's. **False safe:** a rename is called safe but would not edit every use.
 
-The `filepath.Dir` error reproduces at Gin `context.go:744:18` and `context_test.go:253:32`. The smaller [no-path-decoy control](cases/external-selector) correctly refuses the selector; a same-named function alone does not trigger the error. The same-name parameter/type claim did not reproduce: in the lexical fixture, both written `*Token` annotations open the top-level type, and the body uses open the parameter.
+Remaining causes, as distinct source positions over all projects and build configurations:
+
+| Cause                                  | Wrong | False complete | Smallest example                                                                                                   |
+| -------------------------------------- | ----: | -------------: | ------------------------------------------------------------------------------------------------------------------ |
+| Embedded field conflated with its type |    17 |             24 | [`relations`](cases/relations): the key in `Outer{Middle: ...}` opens the type `Middle`, not the field of `Outer`. |
+| Package clause treated as a name use   |     3 |              0 | [`package-clause`](repros/package-clause): `package same` opens `var same`.                                        |
+
+The projects under `repros` and `cases` also hold forms that were wrong before and are fixed now: a reused variable in `value, err := read()`, `compute := compute(x)`, and a standard-library import that matched a project file.
 
 ## Regeneration
 

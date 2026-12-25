@@ -402,6 +402,13 @@ export function buildScopeIndexFromSource(
     }
   };
 
+  /** A later declaration of the same variable: an occurrence of it that also answers for the whole variable. */
+  const mergeDeclaration = (into: Binding, range: Range | undefined): void => {
+    if (!range) return;
+    into.occurrences.push(range);
+    (into.mergedDeclarations ??= []).push(range);
+  };
+
   const addBinding = (
     target: Scope,
     nameNode: SyntaxNodeLike,
@@ -453,6 +460,11 @@ export function buildScopeIndexFromSource(
       }
       binding.occurrences.push(binding.def!);
       preserveExtraBinding(binding);
+      return;
+    }
+    const reassigned = bindingRules?.reassignedBinding?.(nameNode, target, key);
+    if (reassigned) {
+      mergeDeclaration(reassigned, binding.def);
       return;
     }
     if (kind === "function" && existing?.kind === "function") {
@@ -509,10 +521,7 @@ export function buildScopeIndexFromSource(
       // Function-local bindings cover the whole function, so keep the first declaration.
       const rebindsEarlierName = existing.kind === "local" || existing.kind === "param";
       if (rebindsEarlierName && row.variableTargetScopeKinds && row.wholeScopeKinds?.has(target.kind)) {
-        if (binding.def) {
-          existing.occurrences.push(binding.def);
-          (existing.mergedDeclarations ??= []).push(binding.def);
-        }
+        mergeDeclaration(existing, binding.def);
         return;
       }
       // Module and class names keep their declaration positions for ordered lookup, but accesses to the same

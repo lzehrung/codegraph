@@ -45,6 +45,12 @@ file resolution/widget/methods.go language=go identifiers=70 declarations=15 syn
 file resolution/widget/peer.go language=go identifiers=5 declarations=2 syntax=available
 file resolution/widget/promoted_literal.go language=go identifiers=10 declarations=4 syntax=available
 file resolution/widget/types.go language=go identifiers=16 declarations=9 syntax=available
+file short-declarations/fs.go language=go identifiers=6 declarations=2 syntax=available
+file short-declarations/go.mod language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: short-declarations/go.mod"
+file short-declarations/path.go language=go identifiers=2 declarations=1 syntax=available
+file short-declarations/peer.go language=go identifiers=9 declarations=3 syntax=available
+file short-declarations/short.go language=go identifiers=189 declarations=66 syntax=available
+file short-declarations/use.go language=go identifiers=8 declarations=2 syntax=available
 file struct-field-indirect-consumer-refs/app/main.go language=go identifiers=9 declarations=2 syntax=available
 file struct-field-indirect-consumer-refs/go.mod language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: struct-field-indirect-consumer-refs/go.mod"
 file struct-field-indirect-consumer-refs/holder/holder.go language=go identifiers=5 declarations=2 syntax=available
@@ -736,6 +742,220 @@ goto resolution/widget/types.go:5:2 "Label" -> ok resolution/widget/types.go:5:2
 goto resolution/widget/types.go:5:9 "string" -> not_found "No matching local or imported definition"
 goto resolution/widget/types.go:6:2 "secret" -> ok resolution/widget/types.go:6:2-6:8 variable "secret" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto resolution/widget/types.go:6:9 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/fs.go:1:9 "short" -> not_found "No matching local or imported definition"
+goto short-declarations/fs.go:3:10 "name" -> ok short-declarations/fs.go:3:10-3:14 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/fs.go:3:15 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/fs.go:3:23 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/fs.go:3:39 "name" -> ok short-declarations/fs.go:3:10-3:14 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/fs.go:3:6 "Dir" -> ok short-declarations/fs.go:3:6-3:9 function "Dir" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/path.go:1:9 "short" -> not_found "No matching local or imported definition"
+goto short-declarations/path.go:4:7 "separator" -> ok short-declarations/path.go:4:7-4:16 variable "separator" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/peer.go:1:9 "short" -> not_found "No matching local or imported definition"
+goto short-declarations/peer.go:5:11 "errors" -> not_found "No matching local or imported definition"
+goto short-declarations/peer.go:5:18 "New" -> not_found "No matching receiver member definition"
+goto short-declarations/peer.go:5:5 "err" -> ok short-declarations/peer.go:5:5-5:8 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/peer.go:7:13 "x" -> ok short-declarations/peer.go:7:13-7:14 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/peer.go:7:15 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/peer.go:7:20 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/peer.go:7:33 "x" -> ok short-declarations/peer.go:7:13-7:14 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/peer.go:7:6 "helper" -> ok short-declarations/peer.go:7:6-7:12 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:100:15 "x" -> ok short-declarations/short.go:100:15-100:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:100:17 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:100:22 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:100:6 "peerCall" -> ok short-declarations/short.go:100:6-100:14 function "peerCall" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:101:2 "helper" -> ok short-declarations/short.go:101:2-101:8 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:102:10 "x" -> ok short-declarations/short.go:100:15-100:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:102:3 "helper" -> ok short-declarations/peer.go:7:6-7:12 function "helper" via={"exportedName":"helper"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:103:9 "helper" -> ok short-declarations/short.go:101:2-101:8 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:106:13 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:106:6 "walk" -> ok short-declarations/short.go:106:6-106:10 function "walk" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:108:16 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:108:6 "literal" -> ok short-declarations/short.go:108:6-108:13 function "literal" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:109:17 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:109:2 "walk" -> ok short-declarations/short.go:109:2-109:6 variable "walk" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:10:11 "value" -> ok short-declarations/short.go:6:2-6:7 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:10:2 "total" -> ok short-declarations/short.go:5:21-5:26 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:110:10 "walk" -> ok short-declarations/short.go:106:6-106:10 function "walk" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:112:9 "walk" -> ok short-declarations/short.go:109:2-109:6 variable "walk" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:115:5 "path" -> ok short-declarations/short.go:115:5-115:9 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:117:7 "limit" -> ok short-declarations/short.go:117:7-117:12 variable "limit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:119:6 "initializers" -> ok short-declarations/short.go:119:6-119:18 function "initializers" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:11:16 "err" -> ok short-declarations/short.go:5:32-5:35 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:11:9 "total" -> ok short-declarations/short.go:5:21-5:26 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:120:6 "path" -> ok short-declarations/short.go:120:6-120:10 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:121:3 "path" -> ok short-declarations/short.go:115:5-115:9 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:122:8 "limit" -> ok short-declarations/short.go:122:8-122:13 variable "limit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:123:3 "limit" -> ok short-declarations/short.go:117:7-117:12 variable "limit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:124:15 "limit" -> ok short-declarations/short.go:122:8-122:13 variable "limit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:124:2 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:124:5 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:124:9 "path" -> ok short-declarations/short.go:120:6-120:10 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:14:18 "error" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:14:6 "sameBlock" -> ok short-declarations/short.go:14:6-14:15 function "sameBlock" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:15:12 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:15:2 "a" -> ok short-declarations/short.go:15:2-15:3 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:15:5 "err" -> ok short-declarations/short.go:15:5-15:8 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:16:12 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:16:2 "b" -> ok short-declarations/short.go:16:2-16:3 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:16:5 "err" -> ok short-declarations/short.go:15:5-15:8 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:17:10 "b" -> ok short-declarations/short.go:16:2-16:3 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:17:2 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:17:6 "a" -> ok short-declarations/short.go:15:2-15:3 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:18:9 "err" -> ok short-declarations/short.go:15:5-15:8 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:1:9 "short" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:21:22 "input" -> ok short-declarations/short.go:21:22-21:27 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:21:28 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:21:33 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:21:6 "reusedParameter" -> ok short-declarations/short.go:21:6-21:21 function "reusedParameter" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:22:2 "extra" -> ok short-declarations/short.go:22:2-22:7 variable "extra" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:22:9 "input" -> ok short-declarations/short.go:21:22-21:27 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:23:3 "input" -> ok short-declarations/short.go:21:22-21:27 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:24:2 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:24:6 "extra" -> ok short-declarations/short.go:22:2-22:7 variable "extra" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:25:9 "input" -> ok short-declarations/short.go:21:22-21:27 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:28:21 "name" -> ok short-declarations/short.go:28:21-28:25 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:28:26 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:28:6 "server" -> ok short-declarations/short.go:28:6-28:12 type "server" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:30:10 "server" -> ok short-declarations/short.go:28:6-28:12 type "server" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:30:18 "clone" -> ok short-declarations/short.go:30:18-30:23 function "clone" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:30:27 "server" -> ok short-declarations/short.go:28:6-28:12 type "server" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:30:44 "server" -> ok short-declarations/short.go:28:6-28:12 type "server" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:30:51 "name" -> ok short-declarations/short.go:28:21-28:25 variable "name" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto short-declarations/short.go:30:57 "s" -> ok short-declarations/short.go:30:7-30:8 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:30:59 "name" -> ok short-declarations/short.go:28:21-28:25 variable "name" via={"exportedName":"name"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto short-declarations/short.go:30:7 "s" -> ok short-declarations/short.go:30:7-30:8 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:32:10 "server" -> ok short-declarations/short.go:28:6-28:12 type "server" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:32:18 "reuse" -> ok short-declarations/short.go:32:18-32:23 function "reuse" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:32:7 "s" -> ok short-declarations/short.go:32:7-32:8 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:33:2 "s" -> ok short-declarations/short.go:32:7-32:8 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:33:5 "ok" -> ok short-declarations/short.go:33:5-33:7 variable "ok" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:34:3 "s" -> ok short-declarations/short.go:32:7-32:8 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:34:5 "clone" -> ok short-declarations/short.go:30:18-30:23 function "clone" via={"exportedName":"clone"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto short-declarations/short.go:35:2 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:35:6 "ok" -> ok short-declarations/short.go:33:5-33:7 variable "ok" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:36:2 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:36:6 "s" -> ok short-declarations/short.go:32:7-32:8 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:36:8 "name" -> ok short-declarations/short.go:28:21-28:25 variable "name" via={"exportedName":"name"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto short-declarations/short.go:39:20 "error" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:39:6 "innerBlocks" -> ok short-declarations/short.go:39:6-39:17 function "innerBlocks" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:3:14 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:3:19 "error" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:3:6 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:40:12 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:40:2 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:40:5 "err" -> ok short-declarations/short.go:40:5-40:8 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:42:13 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:42:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:42:6 "err" -> ok short-declarations/short.go:42:6-42:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:43:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:43:7 "err" -> ok short-declarations/short.go:42:6-42:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:45:15 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:45:5 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:45:8 "err" -> ok short-declarations/short.go:45:8-45:11 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:46:2 "err" -> ok short-declarations/short.go:45:8-45:11 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:47:13 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:47:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:47:6 "err" -> ok short-declarations/short.go:47:6-47:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:48:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:48:7 "err" -> ok short-declarations/short.go:47:6-47:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:50:14 "i" -> ok short-declarations/short.go:50:6-50:7 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:50:21 "i" -> ok short-declarations/short.go:50:6-50:7 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:50:6 "i" -> ok short-declarations/short.go:50:6-50:7 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:51:13 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:51:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:51:6 "err" -> ok short-declarations/short.go:51:6-51:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:52:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:52:7 "err" -> ok short-declarations/short.go:51:6-51:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:56:13 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:56:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:56:6 "err" -> ok short-declarations/short.go:56:6-56:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:57:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:57:7 "err" -> ok short-declarations/short.go:56:6-56:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:5:21 "total" -> ok short-declarations/short.go:5:21-5:26 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:5:27 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:5:32 "err" -> ok short-declarations/short.go:5:32-5:35 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:5:36 "error" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:5:6 "namedResult" -> ok short-declarations/short.go:5:6-5:17 function "namedResult" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:60:13 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:60:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:60:6 "err" -> ok short-declarations/short.go:60:6-60:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:61:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:61:7 "err" -> ok short-declarations/short.go:60:6-60:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:63:9 "err" -> ok short-declarations/short.go:40:5-40:8 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:66:23 "err" -> ok short-declarations/short.go:66:23-66:26 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:66:27 "error" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:66:6 "closureParameter" -> ok short-declarations/short.go:66:6-66:22 function "closureParameter" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:67:10 "err" -> ok short-declarations/short.go:67:10-67:13 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:67:14 "error" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:68:13 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:68:3 "x" -> ok short-declarations/short.go:68:3-68:4 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:68:6 "err" -> ok short-declarations/short.go:67:10-67:13 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:69:10 "x" -> ok short-declarations/short.go:68:3-68:4 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:69:13 "err" -> ok short-declarations/short.go:67:10-67:13 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:69:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:69:6 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:6:16 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:6:2 "value" -> ok short-declarations/short.go:6:2-6:7 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:6:9 "err" -> ok short-declarations/short.go:5:32-5:35 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:70:4 "err" -> ok short-declarations/short.go:66:23-66:26 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:73:15 "ch" -> ok short-declarations/short.go:73:15-73:17 variable "ch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:73:23 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:73:6 "received" -> ok short-declarations/short.go:73:6-73:14 function "received" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:75:10 "ok" -> ok short-declarations/short.go:75:10-75:12 variable "ok" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:75:18 "ch" -> ok short-declarations/short.go:73:15-73:17 variable "ch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:75:7 "v" -> ok short-declarations/short.go:75:7-75:8 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:76:13 "read" -> ok short-declarations/short.go:3:6-3:10 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:76:3 "v" -> ok short-declarations/short.go:75:7-75:8 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:76:6 "err" -> ok short-declarations/short.go:76:6-76:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:77:13 "v" -> ok short-declarations/short.go:75:7-75:8 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:77:16 "ok" -> ok short-declarations/short.go:75:10-75:12 variable "ok" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:77:20 "err" -> ok short-declarations/short.go:76:6-76:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:77:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:77:6 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:77:9 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:7:5 "err" -> ok short-declarations/short.go:5:32-5:35 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:81:14 "text" -> ok short-declarations/short.go:81:14-81:18 variable "text" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:81:19 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:81:28 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:81:36 "error" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:81:52 "text" -> ok short-declarations/short.go:81:14-81:18 variable "text" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:81:6 "convert" -> ok short-declarations/short.go:81:6-81:13 function "convert" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:83:17 "value" -> ok short-declarations/short.go:83:17-83:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:83:23 "any" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:83:6 "typeSwitch" -> ok short-declarations/short.go:83:6-83:16 function "typeSwitch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:84:14 "value" -> ok short-declarations/short.go:83:17-83:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:84:9 "x" -> ok short-declarations/short.go:84:9-84:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:85:7 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:86:3 "x" -> ok short-declarations/short.go:84:9-84:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:86:6 "err" -> ok short-declarations/short.go:86:6-86:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:87:12 "x" -> ok short-declarations/short.go:84:9-84:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:87:4 "convert" -> ok short-declarations/short.go:81:6-81:13 function "convert" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:88:10 "x" -> ok short-declarations/short.go:84:9-84:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:88:13 "err" -> ok short-declarations/short.go:86:6-86:9 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:88:3 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:88:6 "_" -> not_found "The Go blank identifier declares and names nothing"
+goto short-declarations/short.go:8:13 "err" -> ok short-declarations/short.go:5:32-5:35 variable "err" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:92:14 "x" -> ok short-declarations/short.go:92:14-92:15 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:92:16 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:92:21 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:92:34 "x" -> ok short-declarations/short.go:92:14-92:15 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:92:6 "compute" -> ok short-declarations/short.go:92:6-92:13 function "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:94:15 "x" -> ok short-declarations/short.go:94:15-94:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:94:17 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:94:22 "int" -> not_found "No matching local or imported definition"
+goto short-declarations/short.go:94:6 "selfCall" -> ok short-declarations/short.go:94:6-94:14 function "selfCall" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:95:2 "compute" -> ok short-declarations/short.go:95:2-95:9 variable "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:96:11 "x" -> ok short-declarations/short.go:94:15-94:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:96:3 "compute" -> ok short-declarations/short.go:92:6-92:13 function "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/short.go:97:9 "compute" -> ok short-declarations/short.go:95:2-95:9 variable "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/use.go:1:9 "short" -> not_found "No matching local or imported definition"
+goto short-declarations/use.go:5:13 "name" -> ok short-declarations/use.go:5:13-5:17 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/use.go:5:18 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/use.go:5:26 "string" -> not_found "No matching local or imported definition"
+goto short-declarations/use.go:5:6 "parent" -> ok short-declarations/use.go:5:6-5:12 function "parent" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/use.go:6:18 "Dir" -> not_found "No matching receiver member definition"
+goto short-declarations/use.go:6:22 "name" -> ok short-declarations/use.go:5:13-5:17 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto short-declarations/use.go:6:9 "filepath" -> not_found "No matching local or imported definition"
 goto struct-field-indirect-consumer-refs/app/main.go:1:9 "main" -> not_found "No matching local or imported definition"
 goto struct-field-indirect-consumer-refs/app/main.go:5:11 "h" -> ok struct-field-indirect-consumer-refs/app/main.go:5:11-5:12 variable "h" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto struct-field-indirect-consumer-refs/app/main.go:5:14 "holder" -> not_found "No matching local or imported definition"
@@ -809,6 +1029,7 @@ project tests/edge-corpus/go/cross-file-receivers files=5 goto=204 declarations=
 project tests/edge-corpus/go/function-types files=1 goto=32 declarations=13 referenceTargets=13
 project tests/edge-corpus/go/receiver-guards files=19 goto=201 declarations=73 referenceTargets=74
 project tests/edge-corpus/go/resolution files=12 goto=185 declarations=51 referenceTargets=51
+project tests/edge-corpus/go/short-declarations files=6 goto=214 declarations=74 referenceTargets=74
 project tests/edge-corpus/go/struct-field-indirect-consumer-refs files=4 goto=21 declarations=8 referenceTargets=8
 project tests/edge-corpus/go/var-blocks files=4 goto=46 declarations=17 referenceTargets=17
 ref block-scopes/scope.go:13:18-13:19 variable "m" -> block-scopes/scope.go:13:18-13:19 order=0
@@ -1279,6 +1500,180 @@ ref resolution/widget/types.go:5:2-5:7 variable "Label" -> resolution/widget/met
 ref resolution/widget/types.go:5:2-5:7 variable "Label" -> resolution/widget/methods.go:5:15-5:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref resolution/widget/types.go:5:2-5:7 variable "Label" -> resolution/widget/types.go:5:2-5:7 order=5
 ref resolution/widget/types.go:6:2-6:8 variable "secret" -> resolution/widget/types.go:6:2-6:8 order=0
+ref short-declarations/fs.go:3:10-3:14 variable "name" -> short-declarations/fs.go:3:10-3:14 order=0
+ref short-declarations/fs.go:3:10-3:14 variable "name" -> short-declarations/fs.go:3:39-3:43 order=1
+ref short-declarations/fs.go:3:6-3:9 function "Dir" -> short-declarations/fs.go:3:6-3:9 order=0
+ref short-declarations/path.go:4:7-4:16 variable "separator" -> short-declarations/path.go:4:7-4:16 order=0
+ref short-declarations/peer.go:5:5-5:8 variable "err" -> short-declarations/peer.go:5:5-5:8 order=0
+ref short-declarations/peer.go:7:13-7:14 variable "x" -> short-declarations/peer.go:7:13-7:14 order=0
+ref short-declarations/peer.go:7:13-7:14 variable "x" -> short-declarations/peer.go:7:33-7:34 order=1
+ref short-declarations/peer.go:7:6-7:12 function "helper" -> short-declarations/peer.go:7:6-7:12 order=0
+ref short-declarations/peer.go:7:6-7:12 function "helper" -> short-declarations/short.go:102:3-102:9 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref short-declarations/short.go:100:15-100:16 variable "x" -> short-declarations/short.go:100:15-100:16 order=0
+ref short-declarations/short.go:100:15-100:16 variable "x" -> short-declarations/short.go:102:10-102:11 order=1
+ref short-declarations/short.go:100:6-100:14 function "peerCall" -> short-declarations/short.go:100:6-100:14 order=0
+ref short-declarations/short.go:101:2-101:8 variable "helper" -> short-declarations/short.go:101:2-101:8 order=0
+ref short-declarations/short.go:101:2-101:8 variable "helper" -> short-declarations/short.go:103:9-103:15 order=1
+ref short-declarations/short.go:106:6-106:10 function "walk" -> short-declarations/short.go:106:6-106:10 order=0
+ref short-declarations/short.go:106:6-106:10 function "walk" -> short-declarations/short.go:110:10-110:14 order=1
+ref short-declarations/short.go:108:6-108:13 function "literal" -> short-declarations/short.go:108:6-108:13 order=0
+ref short-declarations/short.go:109:2-109:6 variable "walk" -> short-declarations/short.go:109:2-109:6 order=0
+ref short-declarations/short.go:109:2-109:6 variable "walk" -> short-declarations/short.go:112:9-112:13 order=1
+ref short-declarations/short.go:115:5-115:9 variable "path" -> short-declarations/short.go:115:5-115:9 order=0
+ref short-declarations/short.go:115:5-115:9 variable "path" -> short-declarations/short.go:121:3-121:7 order=1
+ref short-declarations/short.go:117:7-117:12 variable "limit" -> short-declarations/short.go:117:7-117:12 order=0
+ref short-declarations/short.go:117:7-117:12 variable "limit" -> short-declarations/short.go:123:3-123:8 order=1
+ref short-declarations/short.go:119:6-119:18 function "initializers" -> short-declarations/short.go:119:6-119:18 order=0
+ref short-declarations/short.go:120:6-120:10 variable "path" -> short-declarations/short.go:120:6-120:10 order=0
+ref short-declarations/short.go:120:6-120:10 variable "path" -> short-declarations/short.go:124:9-124:13 order=1
+ref short-declarations/short.go:122:8-122:13 variable "limit" -> short-declarations/short.go:122:8-122:13 order=0
+ref short-declarations/short.go:122:8-122:13 variable "limit" -> short-declarations/short.go:124:15-124:20 order=1
+ref short-declarations/short.go:14:6-14:15 function "sameBlock" -> short-declarations/short.go:14:6-14:15 order=0
+ref short-declarations/short.go:15:2-15:3 variable "a" -> short-declarations/short.go:15:2-15:3 order=0
+ref short-declarations/short.go:15:2-15:3 variable "a" -> short-declarations/short.go:17:6-17:7 order=1
+ref short-declarations/short.go:15:5-15:8 variable "err" -> short-declarations/short.go:15:5-15:8 order=0
+ref short-declarations/short.go:15:5-15:8 variable "err" -> short-declarations/short.go:16:5-16:8 order=1
+ref short-declarations/short.go:15:5-15:8 variable "err" -> short-declarations/short.go:18:9-18:12 order=2
+ref short-declarations/short.go:16:2-16:3 variable "b" -> short-declarations/short.go:16:2-16:3 order=0
+ref short-declarations/short.go:16:2-16:3 variable "b" -> short-declarations/short.go:17:10-17:11 order=1
+ref short-declarations/short.go:16:5-16:8 variable "err" -> short-declarations/short.go:15:5-15:8 order=0
+ref short-declarations/short.go:16:5-16:8 variable "err" -> short-declarations/short.go:16:5-16:8 order=1
+ref short-declarations/short.go:16:5-16:8 variable "err" -> short-declarations/short.go:18:9-18:12 order=2
+ref short-declarations/short.go:21:22-21:27 variable "input" -> short-declarations/short.go:21:22-21:27 order=0
+ref short-declarations/short.go:21:22-21:27 variable "input" -> short-declarations/short.go:22:9-22:14 order=1
+ref short-declarations/short.go:21:22-21:27 variable "input" -> short-declarations/short.go:23:3-23:8 order=2
+ref short-declarations/short.go:21:22-21:27 variable "input" -> short-declarations/short.go:25:9-25:14 order=3
+ref short-declarations/short.go:21:6-21:21 function "reusedParameter" -> short-declarations/short.go:21:6-21:21 order=0
+ref short-declarations/short.go:22:2-22:7 variable "extra" -> short-declarations/short.go:22:2-22:7 order=0
+ref short-declarations/short.go:22:2-22:7 variable "extra" -> short-declarations/short.go:24:6-24:11 order=1
+ref short-declarations/short.go:22:9-22:14 variable "input" -> short-declarations/short.go:21:22-21:27 order=0
+ref short-declarations/short.go:22:9-22:14 variable "input" -> short-declarations/short.go:22:9-22:14 order=1
+ref short-declarations/short.go:22:9-22:14 variable "input" -> short-declarations/short.go:23:3-23:8 order=2
+ref short-declarations/short.go:22:9-22:14 variable "input" -> short-declarations/short.go:25:9-25:14 order=3
+ref short-declarations/short.go:28:21-28:25 variable "name" -> short-declarations/short.go:28:21-28:25 order=0
+ref short-declarations/short.go:28:21-28:25 variable "name" -> short-declarations/short.go:30:51-30:55 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref short-declarations/short.go:28:21-28:25 variable "name" -> short-declarations/short.go:30:59-30:63 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref short-declarations/short.go:28:21-28:25 variable "name" -> short-declarations/short.go:36:8-36:12 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref short-declarations/short.go:28:6-28:12 type "server" -> short-declarations/short.go:28:6-28:12 order=0
+ref short-declarations/short.go:28:6-28:12 type "server" -> short-declarations/short.go:30:10-30:16 order=1
+ref short-declarations/short.go:28:6-28:12 type "server" -> short-declarations/short.go:30:27-30:33 order=2
+ref short-declarations/short.go:28:6-28:12 type "server" -> short-declarations/short.go:30:44-30:50 order=3
+ref short-declarations/short.go:28:6-28:12 type "server" -> short-declarations/short.go:32:10-32:16 order=4
+ref short-declarations/short.go:30:18-30:23 function "clone" -> short-declarations/short.go:30:18-30:23 order=0
+ref short-declarations/short.go:30:18-30:23 function "clone" -> short-declarations/short.go:34:5-34:10 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref short-declarations/short.go:30:7-30:8 variable "s" -> short-declarations/short.go:30:57-30:58 order=1
+ref short-declarations/short.go:30:7-30:8 variable "s" -> short-declarations/short.go:30:7-30:8 order=0
+ref short-declarations/short.go:32:18-32:23 function "reuse" -> short-declarations/short.go:32:18-32:23 order=0
+ref short-declarations/short.go:32:7-32:8 variable "s" -> short-declarations/short.go:32:7-32:8 order=0
+ref short-declarations/short.go:32:7-32:8 variable "s" -> short-declarations/short.go:33:2-33:3 order=1
+ref short-declarations/short.go:32:7-32:8 variable "s" -> short-declarations/short.go:34:3-34:4 order=2
+ref short-declarations/short.go:32:7-32:8 variable "s" -> short-declarations/short.go:36:6-36:7 order=3
+ref short-declarations/short.go:33:2-33:3 variable "s" -> short-declarations/short.go:32:7-32:8 order=0
+ref short-declarations/short.go:33:2-33:3 variable "s" -> short-declarations/short.go:33:2-33:3 order=1
+ref short-declarations/short.go:33:2-33:3 variable "s" -> short-declarations/short.go:34:3-34:4 order=2
+ref short-declarations/short.go:33:2-33:3 variable "s" -> short-declarations/short.go:36:6-36:7 order=3
+ref short-declarations/short.go:33:5-33:7 variable "ok" -> short-declarations/short.go:33:5-33:7 order=0
+ref short-declarations/short.go:33:5-33:7 variable "ok" -> short-declarations/short.go:35:6-35:8 order=1
+ref short-declarations/short.go:39:6-39:17 function "innerBlocks" -> short-declarations/short.go:39:6-39:17 order=0
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:15:12-15:16 order=2
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:16:12-16:16 order=3
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:3:6-3:10 order=0
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:40:12-40:16 order=4
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:42:13-42:17 order=5
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:45:15-45:19 order=6
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:47:13-47:17 order=7
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:51:13-51:17 order=8
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:56:13-56:17 order=9
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:60:13-60:17 order=10
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:68:13-68:17 order=11
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:6:16-6:20 order=1
+ref short-declarations/short.go:3:6-3:10 function "read" -> short-declarations/short.go:76:13-76:17 order=12
+ref short-declarations/short.go:40:5-40:8 variable "err" -> short-declarations/short.go:40:5-40:8 order=0
+ref short-declarations/short.go:40:5-40:8 variable "err" -> short-declarations/short.go:63:9-63:12 order=1
+ref short-declarations/short.go:42:6-42:9 variable "err" -> short-declarations/short.go:42:6-42:9 order=0
+ref short-declarations/short.go:42:6-42:9 variable "err" -> short-declarations/short.go:43:7-43:10 order=1
+ref short-declarations/short.go:45:8-45:11 variable "err" -> short-declarations/short.go:45:8-45:11 order=0
+ref short-declarations/short.go:45:8-45:11 variable "err" -> short-declarations/short.go:46:2-46:5 order=1
+ref short-declarations/short.go:47:6-47:9 variable "err" -> short-declarations/short.go:47:6-47:9 order=0
+ref short-declarations/short.go:47:6-47:9 variable "err" -> short-declarations/short.go:48:7-48:10 order=1
+ref short-declarations/short.go:50:6-50:7 variable "i" -> short-declarations/short.go:50:14-50:15 order=1
+ref short-declarations/short.go:50:6-50:7 variable "i" -> short-declarations/short.go:50:21-50:22 order=2
+ref short-declarations/short.go:50:6-50:7 variable "i" -> short-declarations/short.go:50:6-50:7 order=0
+ref short-declarations/short.go:51:6-51:9 variable "err" -> short-declarations/short.go:51:6-51:9 order=0
+ref short-declarations/short.go:51:6-51:9 variable "err" -> short-declarations/short.go:52:7-52:10 order=1
+ref short-declarations/short.go:56:6-56:9 variable "err" -> short-declarations/short.go:56:6-56:9 order=0
+ref short-declarations/short.go:56:6-56:9 variable "err" -> short-declarations/short.go:57:7-57:10 order=1
+ref short-declarations/short.go:5:21-5:26 variable "total" -> short-declarations/short.go:10:2-10:7 order=1
+ref short-declarations/short.go:5:21-5:26 variable "total" -> short-declarations/short.go:11:9-11:14 order=2
+ref short-declarations/short.go:5:21-5:26 variable "total" -> short-declarations/short.go:5:21-5:26 order=0
+ref short-declarations/short.go:5:32-5:35 variable "err" -> short-declarations/short.go:11:16-11:19 order=4
+ref short-declarations/short.go:5:32-5:35 variable "err" -> short-declarations/short.go:5:32-5:35 order=0
+ref short-declarations/short.go:5:32-5:35 variable "err" -> short-declarations/short.go:6:9-6:12 order=1
+ref short-declarations/short.go:5:32-5:35 variable "err" -> short-declarations/short.go:7:5-7:8 order=2
+ref short-declarations/short.go:5:32-5:35 variable "err" -> short-declarations/short.go:8:13-8:16 order=3
+ref short-declarations/short.go:5:6-5:17 function "namedResult" -> short-declarations/short.go:5:6-5:17 order=0
+ref short-declarations/short.go:60:6-60:9 variable "err" -> short-declarations/short.go:60:6-60:9 order=0
+ref short-declarations/short.go:60:6-60:9 variable "err" -> short-declarations/short.go:61:7-61:10 order=1
+ref short-declarations/short.go:66:23-66:26 variable "err" -> short-declarations/short.go:66:23-66:26 order=0
+ref short-declarations/short.go:66:23-66:26 variable "err" -> short-declarations/short.go:70:4-70:7 order=1
+ref short-declarations/short.go:66:6-66:22 function "closureParameter" -> short-declarations/short.go:66:6-66:22 order=0
+ref short-declarations/short.go:67:10-67:13 variable "err" -> short-declarations/short.go:67:10-67:13 order=0
+ref short-declarations/short.go:67:10-67:13 variable "err" -> short-declarations/short.go:68:6-68:9 order=1
+ref short-declarations/short.go:67:10-67:13 variable "err" -> short-declarations/short.go:69:13-69:16 order=2
+ref short-declarations/short.go:68:3-68:4 variable "x" -> short-declarations/short.go:68:3-68:4 order=0
+ref short-declarations/short.go:68:3-68:4 variable "x" -> short-declarations/short.go:69:10-69:11 order=1
+ref short-declarations/short.go:68:6-68:9 variable "err" -> short-declarations/short.go:67:10-67:13 order=0
+ref short-declarations/short.go:68:6-68:9 variable "err" -> short-declarations/short.go:68:6-68:9 order=1
+ref short-declarations/short.go:68:6-68:9 variable "err" -> short-declarations/short.go:69:13-69:16 order=2
+ref short-declarations/short.go:6:2-6:7 variable "value" -> short-declarations/short.go:10:11-10:16 order=1
+ref short-declarations/short.go:6:2-6:7 variable "value" -> short-declarations/short.go:6:2-6:7 order=0
+ref short-declarations/short.go:6:9-6:12 variable "err" -> short-declarations/short.go:11:16-11:19 order=4
+ref short-declarations/short.go:6:9-6:12 variable "err" -> short-declarations/short.go:5:32-5:35 order=0
+ref short-declarations/short.go:6:9-6:12 variable "err" -> short-declarations/short.go:6:9-6:12 order=1
+ref short-declarations/short.go:6:9-6:12 variable "err" -> short-declarations/short.go:7:5-7:8 order=2
+ref short-declarations/short.go:6:9-6:12 variable "err" -> short-declarations/short.go:8:13-8:16 order=3
+ref short-declarations/short.go:73:15-73:17 variable "ch" -> short-declarations/short.go:73:15-73:17 order=0
+ref short-declarations/short.go:73:15-73:17 variable "ch" -> short-declarations/short.go:75:18-75:20 order=1
+ref short-declarations/short.go:73:6-73:14 function "received" -> short-declarations/short.go:73:6-73:14 order=0
+ref short-declarations/short.go:75:10-75:12 variable "ok" -> short-declarations/short.go:75:10-75:12 order=0
+ref short-declarations/short.go:75:10-75:12 variable "ok" -> short-declarations/short.go:77:16-77:18 order=1
+ref short-declarations/short.go:75:7-75:8 variable "v" -> short-declarations/short.go:75:7-75:8 order=0
+ref short-declarations/short.go:75:7-75:8 variable "v" -> short-declarations/short.go:76:3-76:4 order=1
+ref short-declarations/short.go:75:7-75:8 variable "v" -> short-declarations/short.go:77:13-77:14 order=2
+ref short-declarations/short.go:76:3-76:4 variable "v" -> short-declarations/short.go:75:7-75:8 order=0
+ref short-declarations/short.go:76:3-76:4 variable "v" -> short-declarations/short.go:76:3-76:4 order=1
+ref short-declarations/short.go:76:3-76:4 variable "v" -> short-declarations/short.go:77:13-77:14 order=2
+ref short-declarations/short.go:76:6-76:9 variable "err" -> short-declarations/short.go:76:6-76:9 order=0
+ref short-declarations/short.go:76:6-76:9 variable "err" -> short-declarations/short.go:77:20-77:23 order=1
+ref short-declarations/short.go:81:14-81:18 variable "text" -> short-declarations/short.go:81:14-81:18 order=0
+ref short-declarations/short.go:81:14-81:18 variable "text" -> short-declarations/short.go:81:52-81:56 order=1
+ref short-declarations/short.go:81:6-81:13 function "convert" -> short-declarations/short.go:81:6-81:13 order=0
+ref short-declarations/short.go:81:6-81:13 function "convert" -> short-declarations/short.go:87:4-87:11 order=1
+ref short-declarations/short.go:83:17-83:22 variable "value" -> short-declarations/short.go:83:17-83:22 order=0
+ref short-declarations/short.go:83:17-83:22 variable "value" -> short-declarations/short.go:84:14-84:19 order=1
+ref short-declarations/short.go:83:6-83:16 function "typeSwitch" -> short-declarations/short.go:83:6-83:16 order=0
+ref short-declarations/short.go:84:9-84:10 variable "x" -> short-declarations/short.go:84:9-84:10 order=0
+ref short-declarations/short.go:84:9-84:10 variable "x" -> short-declarations/short.go:86:3-86:4 order=1
+ref short-declarations/short.go:84:9-84:10 variable "x" -> short-declarations/short.go:87:12-87:13 order=2
+ref short-declarations/short.go:84:9-84:10 variable "x" -> short-declarations/short.go:88:10-88:11 order=3
+ref short-declarations/short.go:86:3-86:4 variable "x" -> short-declarations/short.go:84:9-84:10 order=0
+ref short-declarations/short.go:86:3-86:4 variable "x" -> short-declarations/short.go:86:3-86:4 order=1
+ref short-declarations/short.go:86:3-86:4 variable "x" -> short-declarations/short.go:87:12-87:13 order=2
+ref short-declarations/short.go:86:3-86:4 variable "x" -> short-declarations/short.go:88:10-88:11 order=3
+ref short-declarations/short.go:86:6-86:9 variable "err" -> short-declarations/short.go:86:6-86:9 order=0
+ref short-declarations/short.go:86:6-86:9 variable "err" -> short-declarations/short.go:88:13-88:16 order=1
+ref short-declarations/short.go:92:14-92:15 variable "x" -> short-declarations/short.go:92:14-92:15 order=0
+ref short-declarations/short.go:92:14-92:15 variable "x" -> short-declarations/short.go:92:34-92:35 order=1
+ref short-declarations/short.go:92:6-92:13 function "compute" -> short-declarations/short.go:92:6-92:13 order=0
+ref short-declarations/short.go:92:6-92:13 function "compute" -> short-declarations/short.go:96:3-96:10 order=1
+ref short-declarations/short.go:94:15-94:16 variable "x" -> short-declarations/short.go:94:15-94:16 order=0
+ref short-declarations/short.go:94:15-94:16 variable "x" -> short-declarations/short.go:96:11-96:12 order=1
+ref short-declarations/short.go:94:6-94:14 function "selfCall" -> short-declarations/short.go:94:6-94:14 order=0
+ref short-declarations/short.go:95:2-95:9 variable "compute" -> short-declarations/short.go:95:2-95:9 order=0
+ref short-declarations/short.go:95:2-95:9 variable "compute" -> short-declarations/short.go:97:9-97:16 order=1
+ref short-declarations/use.go:5:13-5:17 variable "name" -> short-declarations/use.go:5:13-5:17 order=0
+ref short-declarations/use.go:5:13-5:17 variable "name" -> short-declarations/use.go:6:22-6:26 order=1
+ref short-declarations/use.go:5:6-5:12 function "parent" -> short-declarations/use.go:5:6-5:12 order=0
 ref struct-field-indirect-consumer-refs/app/main.go:5:11-5:12 variable "h" -> struct-field-indirect-consumer-refs/app/main.go:5:11-5:12 order=0
 ref struct-field-indirect-consumer-refs/app/main.go:5:11-5:12 variable "h" -> struct-field-indirect-consumer-refs/app/main.go:6:9-6:10 order=1
 ref struct-field-indirect-consumer-refs/app/main.go:5:6-5:10 function "read" -> struct-field-indirect-consumer-refs/app/main.go:5:6-5:10 order=0
@@ -1553,6 +1948,80 @@ refs resolution/widget/types.go:22:2-22:5 function "Run" -> ok resolution/widget
 refs resolution/widget/types.go:4:6-4:13 type "Counter" -> ok resolution/widget/types.go:4:6-4:13 type "Counter" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs resolution/widget/types.go:5:2-5:7 variable "Label" -> ok resolution/widget/types.go:5:2-5:7 variable "Label" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs resolution/widget/types.go:6:2-6:8 variable "secret" -> ok resolution/widget/types.go:6:2-6:8 variable "secret" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=resolution/app/alias.go:11:12-11:18 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/fs.go:3:10-3:14 variable "name" -> ok short-declarations/fs.go:3:10-3:14 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/fs.go:3:6-3:9 function "Dir" -> ok short-declarations/fs.go:3:6-3:9 function "Dir" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["short-declarations/use.go"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/path.go:4:7-4:16 variable "separator" -> ok short-declarations/path.go:4:7-4:16 variable "separator" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/peer.go:5:5-5:8 variable "err" -> ok short-declarations/peer.go:5:5-5:8 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/peer.go:7:13-7:14 variable "x" -> ok short-declarations/peer.go:7:13-7:14 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/peer.go:7:6-7:12 function "helper" -> ok short-declarations/peer.go:7:6-7:12 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:100:15-100:16 variable "x" -> ok short-declarations/short.go:100:15-100:16 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:100:6-100:14 function "peerCall" -> ok short-declarations/short.go:100:6-100:14 function "peerCall" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:101:2-101:8 variable "helper" -> ok short-declarations/short.go:101:2-101:8 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:106:6-106:10 function "walk" -> ok short-declarations/short.go:106:6-106:10 function "walk" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:108:6-108:13 function "literal" -> ok short-declarations/short.go:108:6-108:13 function "literal" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:109:2-109:6 variable "walk" -> ok short-declarations/short.go:109:2-109:6 variable "walk" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:115:5-115:9 variable "path" -> ok short-declarations/short.go:115:5-115:9 variable "path" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:117:7-117:12 variable "limit" -> ok short-declarations/short.go:117:7-117:12 variable "limit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:119:6-119:18 function "initializers" -> ok short-declarations/short.go:119:6-119:18 function "initializers" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:120:6-120:10 variable "path" -> ok short-declarations/short.go:120:6-120:10 variable "path" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:122:8-122:13 variable "limit" -> ok short-declarations/short.go:122:8-122:13 variable "limit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:14:6-14:15 function "sameBlock" -> ok short-declarations/short.go:14:6-14:15 function "sameBlock" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:15:2-15:3 variable "a" -> ok short-declarations/short.go:15:2-15:3 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:15:5-15:8 variable "err" -> ok short-declarations/short.go:15:5-15:8 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:16:2-16:3 variable "b" -> ok short-declarations/short.go:16:2-16:3 variable "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:16:5-16:8 variable "err" -> ok short-declarations/short.go:15:5-15:8 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:21:22-21:27 variable "input" -> ok short-declarations/short.go:21:22-21:27 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:21:6-21:21 function "reusedParameter" -> ok short-declarations/short.go:21:6-21:21 function "reusedParameter" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:22:2-22:7 variable "extra" -> ok short-declarations/short.go:22:2-22:7 variable "extra" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:22:9-22:14 variable "input" -> ok short-declarations/short.go:21:22-21:27 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:28:21-28:25 variable "name" -> ok short-declarations/short.go:28:21-28:25 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:28:6-28:12 type "server" -> ok short-declarations/short.go:28:6-28:12 type "server" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:30:18-30:23 function "clone" -> ok short-declarations/short.go:30:18-30:23 function "clone" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:30:7-30:8 variable "s" -> ok short-declarations/short.go:30:7-30:8 variable "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:32:18-32:23 function "reuse" -> ok short-declarations/short.go:32:18-32:23 function "reuse" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:32:7-32:8 variable "s" -> ok short-declarations/short.go:32:7-32:8 variable "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:33:2-33:3 variable "s" -> ok short-declarations/short.go:32:7-32:8 variable "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:33:5-33:7 variable "ok" -> ok short-declarations/short.go:33:5-33:7 variable "ok" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:39:6-39:17 function "innerBlocks" -> ok short-declarations/short.go:39:6-39:17 function "innerBlocks" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:3:6-3:10 function "read" -> ok short-declarations/short.go:3:6-3:10 function "read" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=13 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:40:5-40:8 variable "err" -> ok short-declarations/short.go:40:5-40:8 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:42:6-42:9 variable "err" -> ok short-declarations/short.go:42:6-42:9 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:45:8-45:11 variable "err" -> ok short-declarations/short.go:45:8-45:11 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:47:6-47:9 variable "err" -> ok short-declarations/short.go:47:6-47:9 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:50:6-50:7 variable "i" -> ok short-declarations/short.go:50:6-50:7 variable "i" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:51:6-51:9 variable "err" -> ok short-declarations/short.go:51:6-51:9 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:56:6-56:9 variable "err" -> ok short-declarations/short.go:56:6-56:9 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:5:21-5:26 variable "total" -> ok short-declarations/short.go:5:21-5:26 variable "total" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:5:32-5:35 variable "err" -> ok short-declarations/short.go:5:32-5:35 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:5:6-5:17 function "namedResult" -> ok short-declarations/short.go:5:6-5:17 function "namedResult" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:60:6-60:9 variable "err" -> ok short-declarations/short.go:60:6-60:9 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:66:23-66:26 variable "err" -> ok short-declarations/short.go:66:23-66:26 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:66:6-66:22 function "closureParameter" -> ok short-declarations/short.go:66:6-66:22 function "closureParameter" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:67:10-67:13 variable "err" -> ok short-declarations/short.go:67:10-67:13 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:68:3-68:4 variable "x" -> ok short-declarations/short.go:68:3-68:4 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:68:6-68:9 variable "err" -> ok short-declarations/short.go:67:10-67:13 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:6:2-6:7 variable "value" -> ok short-declarations/short.go:6:2-6:7 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:6:9-6:12 variable "err" -> ok short-declarations/short.go:5:32-5:35 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:73:15-73:17 variable "ch" -> ok short-declarations/short.go:73:15-73:17 variable "ch" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:73:6-73:14 function "received" -> ok short-declarations/short.go:73:6-73:14 function "received" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:75:10-75:12 variable "ok" -> ok short-declarations/short.go:75:10-75:12 variable "ok" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:75:7-75:8 variable "v" -> ok short-declarations/short.go:75:7-75:8 variable "v" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:76:3-76:4 variable "v" -> ok short-declarations/short.go:75:7-75:8 variable "v" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:76:6-76:9 variable "err" -> ok short-declarations/short.go:76:6-76:9 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:81:14-81:18 variable "text" -> ok short-declarations/short.go:81:14-81:18 variable "text" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:81:6-81:13 function "convert" -> ok short-declarations/short.go:81:6-81:13 function "convert" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:83:17-83:22 variable "value" -> ok short-declarations/short.go:83:17-83:22 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:83:6-83:16 function "typeSwitch" -> ok short-declarations/short.go:83:6-83:16 function "typeSwitch" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:84:9-84:10 variable "x" -> ok short-declarations/short.go:84:9-84:10 variable "x" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["short-declarations/short.go"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:86:3-86:4 variable "x" -> ok short-declarations/short.go:84:9-84:10 variable "x" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["short-declarations/short.go"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:86:6-86:9 variable "err" -> ok short-declarations/short.go:86:6-86:9 variable "err" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:92:14-92:15 variable "x" -> ok short-declarations/short.go:92:14-92:15 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:92:6-92:13 function "compute" -> ok short-declarations/short.go:92:6-92:13 function "compute" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:94:15-94:16 variable "x" -> ok short-declarations/short.go:94:15-94:16 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:94:6-94:14 function "selfCall" -> ok short-declarations/short.go:94:6-94:14 function "selfCall" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/short.go:95:2-95:9 variable "compute" -> ok short-declarations/short.go:95:2-95:9 variable "compute" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/use.go:5:13-5:17 variable "name" -> ok short-declarations/use.go:5:13-5:17 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs short-declarations/use.go:5:6-5:12 function "parent" -> ok short-declarations/use.go:5:6-5:12 function "parent" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs struct-field-indirect-consumer-refs/app/main.go:5:11-5:12 variable "h" -> ok struct-field-indirect-consumer-refs/app/main.go:5:11-5:12 variable "h" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs struct-field-indirect-consumer-refs/app/main.go:5:6-5:10 function "read" -> ok struct-field-indirect-consumer-refs/app/main.go:5:6-5:10 function "read" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs struct-field-indirect-consumer-refs/holder/holder.go:5:6-5:12 type "Holder" -> ok struct-field-indirect-consumer-refs/holder/holder.go:5:6-5:12 type "Holder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

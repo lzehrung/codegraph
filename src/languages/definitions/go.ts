@@ -90,6 +90,7 @@ export const GO_DEF: LanguageDefinition = {
       (const_spec (identifier) @name)
       (type_spec type: (struct_type (field_declaration_list (field_declaration name: (field_identifier) @name))))
       (range_clause left: (expression_list (identifier) @name) ":=" (#not-eq? @name "_"))
+      (receive_statement left: (expression_list (identifier) @name) ":=" (#not-eq? @name "_"))
       (type_switch_statement alias: (expression_list (identifier) @name) (#not-eq? @name "_"))
     `,
     importBindings: `
