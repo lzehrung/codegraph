@@ -54,7 +54,6 @@ export function selectEngine(files: readonly string[], opts: BuildOptions | unde
     if (ENGINE_LANGUAGES.has(id)) languages.set(file, id);
   }
   if (hasScriptHolder) {
-    // path-identity: spelling -- The entries come from the map itself.
     for (const [file, id] of languages) if (isJsTsLanguage(id)) languages.delete(file);
   }
   return languages.size ? { engine, languages } : undefined;
