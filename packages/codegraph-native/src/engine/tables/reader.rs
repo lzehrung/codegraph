@@ -202,9 +202,11 @@ impl<'g> Reader<'g> {
         })
     }
 
-    /// Whether the project itself is behind specifiers that start with `name`.
-    pub(crate) fn is_module_name(&self, name: &str) -> bool {
-        self.rows(Key::ModuleName(Name::new(name))).next().is_some()
+    /// Whether a module of the project itself could be behind an import path that names no file: one of its packages or
+    /// Go modules, or a path mapping.
+    pub(crate) fn may_lead_inside(&self, path: &str) -> bool {
+        let ends = path.match_indices('/').map(|(end, _)| end).chain([path.len()]);
+        ends.map(|end| Name::new(&path[..end])).any(|start| self.rows(Key::ModuleName(start)).next().is_some())
     }
 }
 

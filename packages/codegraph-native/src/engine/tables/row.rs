@@ -143,7 +143,10 @@ impl Row {
             let manifest = Arc::new(manifest);
             let mut push = |key: Key| rows.push((key.into(), Row::Manifest(manifest.clone())));
             match manifest.as_ref() {
-                Manifest::GoModule(_) => push(Key::GoModule(directory)),
+                Manifest::GoModule(module) => {
+                    push(Key::GoModule(directory));
+                    push(Key::ModuleName(Name::new(&module.path)));
+                }
                 Manifest::GoWork(_) => push(Key::GoWork(directory)),
                 Manifest::ModuleNames(names) => names.iter().for_each(|name| push(Key::ModuleName(Name::new(name)))),
                 Manifest::Unread if path.ends_with("go.work") => push(Key::GoWork(directory)),

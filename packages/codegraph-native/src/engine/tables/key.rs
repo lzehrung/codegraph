@@ -89,7 +89,7 @@ pub(crate) enum Key {
     Path(PathKey),
     GoModule(PathKey),
     GoWork(PathKey),
-    /// The start of an ECMAScript specifier that leads into the project without a relative path.
+    /// The start of an import path that leads into the project although it names no file.
     ModuleName(Name),
 }
 

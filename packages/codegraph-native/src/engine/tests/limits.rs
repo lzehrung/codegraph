@@ -108,9 +108,9 @@ fn a_manifest_that_nobody_can_read_leaves_imports_open() {
     };
     let work = "use ./app\nuse ./lib\n";
     let modules = [("app/go.mod", "module example.com/app"), ("lib/go.mod", "module example.com/lib")];
-    assert_eq!(asked(&modules), "External");
+    assert_eq!(asked(&modules[..1]), "External");
+    assert_eq!(asked(&[("go.work", UNREAD), modules[0]]), "Unresolved(MissingModule)");
     assert_eq!(asked(&[("go.work", work), modules[0], modules[1]]), "package");
-    assert_eq!(asked(&[("go.work", UNREAD), modules[0], modules[1]]), "Unresolved(MissingModule)");
     assert_eq!(asked(&[("go.work", work), modules[0], ("lib/go.mod", UNREAD)]), "Unresolved(MissingModule)");
 }
 

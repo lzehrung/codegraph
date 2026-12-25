@@ -14,7 +14,7 @@ pub(crate) enum GoTarget {
     /// The package, and its first file in path order.
     Package(UnitId, Name, FileId),
     Outside(Origin),
-    /// It names a directory of the project that has no readable Go file.
+    /// It names a module of the project, which has no readable Go file there or is not one that the importer can reach.
     Missing,
 }
 
@@ -146,7 +146,7 @@ impl<'g> Resolver<'g> {
                 return found;
             }
         }
-        if inside || relative {
+        if inside || relative || self.reader.may_lead_inside(path) {
             GoTarget::Missing
         } else {
             GoTarget::Outside(go_origin(path))

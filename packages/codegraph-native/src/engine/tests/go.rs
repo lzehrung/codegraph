@@ -130,3 +130,23 @@ func outside(key int) kit.Any { return kit.Any{key: 1} }
     assert_eq!(uses("outside(|key").len(), 1, "a use or a doubt");
     assert_eq!(ask(&now, "main.go", main, "Row{|key"), ["types.go:5:18 key"]);
 }
+
+/// Nobody builds the importer with this module, so the name leads nowhere. It is no outside name either.
+#[test]
+fn a_module_that_the_workspace_leaves_out_is_not_outside() {
+    let main = "package main\n\nimport (\n\t\"example.com/lib/calc\"\n\t\"example.com/library/other\"\n)\n\nfunc main() { calc.Add(); other.Add() }\n";
+    let calc = "package calc\n\nfunc Add() {}\n";
+    let mut files = vec![
+        ("go.work", "go 1.22\n\nuse ./app\n"),
+        ("app/go.mod", "module example.com/app\n"),
+        ("app/main.go", main),
+        ("lib/go.mod", "module example.com/lib\n"),
+        ("lib/calc/add.go", calc),
+    ];
+    let uses = |files: &[(&str, &str)]| {
+        uses_of(&Fixture::new(files).now(), "lib/calc/add.go", calc, "func |Add", Purpose::Rename)
+    };
+    assert_eq!(uses(&files), ["OpenUse(UnknownReceiver) app/main.go:8:20 Add"]);
+    files[0].1 = "go 1.22\n\nuse (\n\t./app\n\t./lib\n)\n";
+    assert_eq!(uses(&files), ["app/main.go:8:20 Add"]);
+}

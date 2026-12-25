@@ -71,9 +71,9 @@ impl<'g> Resolver<'g> {
     /// it: no package, no path mapping, no folder that names are looked up in. `#name` is always the package's own.
     pub(super) fn ecma_module(&self, from: FileId, specifier: &str) -> EcmaTarget {
         if !specifier.starts_with(['.', '/']) {
-            let ends = specifier.match_indices('/').map(|(end, _)| end).chain([specifier.len()]);
-            let mut starts = ends.map(|end| &specifier[..end]).chain([ANY_MODULE]);
-            let is_own = specifier.starts_with('#') || starts.any(|start| self.reader.is_module_name(start));
+            let is_own = specifier.starts_with('#')
+                || self.reader.may_lead_inside(specifier)
+                || self.reader.may_lead_inside(ANY_MODULE);
             return if is_own { EcmaTarget::Missing } else { EcmaTarget::Outside };
         }
         let directory = directory_of(self.reader.path_of(from)).unwrap_or_default();

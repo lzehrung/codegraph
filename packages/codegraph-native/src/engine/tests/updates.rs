@@ -63,7 +63,15 @@ fn manifests_and_missing_files_are_read_like_any_other_entry() {
     assert_eq!(show(&moved), [["other/lib.go:11:6 New"], ["other/lib.go:9:15 Get"], ["other/lib.go:5:15 Show"]]);
     assert_eq!(everything(&moved), everything(&project.fresh()));
     let alone = project.edit("go.work", None);
-    assert_eq!(show(&alone)[0], ["External"]);
+    assert_eq!(show(&alone)[0], ["Unresolved(UnknownReceiver)"]);
+    // Two directories say that they are the module. Without them nothing leads into the project.
+    let manifests = ["lib/go.mod", "other/go.mod"];
+    let nobody = manifests.map(|manifest| project.edit(manifest, None));
+    assert_eq!(nobody.map(|each| show(&each)[0].join(" ")), ["Unresolved(UnknownReceiver)", "External"]);
+    assert_eq!(everything(&project.now()), everything(&project.fresh()));
+    for manifest in manifests {
+        project.edit(manifest, Some("module example.com/lib\n"));
+    }
     let back = project.edit("go.work", Some(WORK));
     assert_eq!(show(&back), show(&first));
     let deleted = project.edit("lib/base.go", None);
