@@ -144,24 +144,20 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   if (!owned) return undefined;
   const { view, number } = owned;
   const { declarations } = view.files.get(number)!;
-  // A position on the name of a declaration means that declaration, even if the token has a second role.
-  const isRequested = (each: SymbolDef | undefined): boolean => {
-    if (!each) return false;
-    const { start, end } = each.range;
-    if ("def" in request)
-      return start.index === request.def.range.start.index && each.localName === request.def.localName;
-    // A quoted name can continue on the next line.
-    const isFromStart = request.line > start.line || (request.line === start.line && request.column >= start.column);
-    const isToEnd = request.line < end.line || (request.line === end.line && request.column < end.column);
-    return isFromStart && isToEnd;
+  const own = (decl: number, definition: SymbolDef): Target => {
+    return { owned, file: number, decl, definition, provenance: PROVENANCE[0]! };
   };
-  const declared = declarations.findIndex(isRequested);
-  if (declared >= 0) {
-    const definition = declarations[declared]!;
-    return { owned, file: number, decl: declared, definition, provenance: PROVENANCE[0]! };
+  if ("def" in request) {
+    const { localName, range } = request.def;
+    const isRequested = (each: SymbolDef | undefined): boolean =>
+      each?.localName === localName && each.range.start.index === range.start.index;
+    const decl = declarations.findIndex(isRequested);
+    return decl < 0 ? null : own(decl, declarations[decl]!);
   }
-  if ("def" in request) return null;
   const answer = view.generation.definition(number, request.line, request.column);
+  // The name of a declaration means that declaration, even if the token has a second role.
+  const declared = declarations[answer.declares - 1];
+  if (declared) return own(answer.declares - 1, declared);
   const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
   if (!definition) return null;
   return { owned, file: answer.file, decl: answer.decl, definition, provenance: PROVENANCE[answer.how]! };

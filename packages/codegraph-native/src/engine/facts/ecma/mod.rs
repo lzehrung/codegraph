@@ -5,6 +5,7 @@ mod declarations;
 mod expressions;
 mod loads;
 mod types;
+mod values;
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,9 +20,8 @@ use super::*;
 pub(crate) const WHOLE: &str = "export=";
 
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 35] = [
+const TRANSPARENT: [&str; 34] = [
     "adding_type_annotation",
-    "augmented_assignment_expression",
     "break_statement",
     "continue_statement",
     "decorator",
@@ -59,6 +59,7 @@ const TRANSPARENT: [&str; 35] = [
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let receiver = Receiver::default();
+    builder.facts.is_untyped = builder.facts.language == Language::JavaScript;
     let mut ecma = Ecma {
         b: builder,
         receiver,
@@ -72,6 +73,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_link: false,
         prefix: None,
         import_type: None,
+        given: Vec::new(),
+        stirred: Vec::new(),
     };
     for statement in parts(root) {
         let content = if statement.kind() == "expression_statement" { first_part(statement) } else { Some(statement) };
@@ -81,6 +84,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         ecma.node(statement);
     }
     ecma.settle_exports();
+    ecma.settle_values();
     ecma.mark_published();
     let has_types = builder.facts.language == Language::JavaScript;
     if has_types || builder.facts.language == Language::Tsx {
@@ -125,6 +129,10 @@ struct Ecma<'b, 's> {
     prefix: Option<Prefix>,
     /// The end of the last `import("./other").Name` in a written type.
     import_type: Option<TermId>,
+    /// The names that code gives a value, with the value.
+    given: Vec<(UseId, TermId)>,
+    /// The objects that code gives names which nothing here spells, with what it takes them from.
+    stirred: Vec<(TermId, Vec<TermId>)>,
 }
 
 /// An operator that the parser library takes for a part of the callee although it applies to the whole expression behind
@@ -253,6 +261,14 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
                 match names.filter(|_| has_token(node, "global")) {
                     Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None),
                     None => self.children(node),
+                }
+            }
+            "augmented_assignment_expression" => {
+                let target = self.field(node, "left");
+                let value = self.field(node, "right");
+                let operator = node.child_by_field_name("operator").map_or("", |operator| operator.kind());
+                if let (Some((target, value)), "||=" | "&&=" | "??=") = (target.zip(value), operator) {
+                    self.give(target, value);
                 }
             }
             kind if TRANSPARENT.contains(&kind) => self.children(node),

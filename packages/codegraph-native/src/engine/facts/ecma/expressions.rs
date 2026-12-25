@@ -215,6 +215,7 @@ impl Ecma<'_, '_> {
         let applied = self.applied(node, callee);
         let loaded = self.load_of(node);
         let (args, spread) = self.arguments(node);
+        self.note_added(function, &args);
         self.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !spread)));
         let args = self.b.list(&args);
         let term = self.b.term(loaded.map_or(Term::Call { callee: applied, args }, Term::Loaded));
@@ -261,7 +262,7 @@ impl Ecma<'_, '_> {
     fn one_of(&mut self, node: Node, left: &str, right: &str) -> TermId {
         let either = [left, right].map(|field| self.field(node, field).unwrap_or(Builder::unknown()));
         let either = self.b.list(&either);
-        self.b.term(Term::Union(either))
+        self.b.term(Term::OneOf(either))
     }
 
     fn binary(&mut self, node: Node) -> TermId {
@@ -300,6 +301,10 @@ impl Ecma<'_, '_> {
                 let element = Term::Element { of: expected, part: Part::Value };
                 let expected = if is_asked { self.b.term(element) } else { expected };
                 let elements: Vec<_> = parts(node).into_iter().map(|part| self.in_context(part, expected)).collect();
+                if elements.is_empty() {
+                    // What an array holds that starts without anything is not written here.
+                    return self.b.term(Term::Sequence(Builder::unknown()));
+                }
                 let elements = self.b.list(&elements);
                 let element = self.b.term(Term::Union(elements));
                 self.b.term(Term::Sequence(element))
@@ -328,6 +333,7 @@ impl Ecma<'_, '_> {
                     };
                     let (expected, decl) = self.key(key, expected);
                     let value = self.in_context(value, expected);
+                    let value = self.held(value);
                     if let Some(decl) = decl {
                         self.b.facts.decls[decl].typing = Typing::Value(value);
                     }

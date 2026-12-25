@@ -46,8 +46,16 @@ pub(crate) struct LoadShape {
     pub by_require: bool,
 }
 
+/// A term that has left its file.
+#[derive(Debug, PartialEq)]
+pub(crate) struct TermShape {
+    pub term: TermId,
+    pub words: Words,
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) struct ItemShape {
+    pub name: Name,
     pub kind: DeclKind,
     pub flags: Flags,
     pub path: TypePath,
@@ -59,8 +67,7 @@ pub(crate) struct ItemShape {
 #[derive(Debug, PartialEq)]
 pub(crate) struct BaseShape {
     pub kind: BaseKind,
-    pub term: TermId,
-    pub words: Words,
+    pub ty: TermShape,
 }
 
 /// More terms than any written type has. The type of a larger table of data counts as unknown.
@@ -85,19 +92,26 @@ impl FileFacts {
             Typing::Value(term) => Typing::Value(carrier.term(term)),
         };
         let signature = decl.signature.map(|signature| carrier.signature(signature));
-        let Decl { kind, flags, path, .. } = *decl;
+        let Decl { name, kind, flags, path, .. } = *decl;
+        let name = self.name(name);
+        let (typing, signature, words) = match carrier.finish() {
+            Some(words) => (typing, signature, words),
+            None => (Typing::Unknown, None, Words::default()),
+        };
+        ItemShape { name, kind, flags, path, typing, signature, words }
+    }
+
+    pub(crate) fn term_shape(&self, term: TermId) -> TermShape {
+        let mut carrier = Carrier::new(self);
+        let term = carrier.term(term);
         match carrier.finish() {
-            Some(words) => ItemShape { kind, flags, path, typing, signature, words },
-            None => ItemShape { kind, flags, path, typing: Typing::Unknown, signature: None, words: Words::default() },
+            Some(words) => TermShape { term, words },
+            None => TermShape { term: Id::new(0), words: Carrier::new(self).words },
         }
     }
 
     pub(crate) fn base_shape(&self, base: &Base) -> BaseShape {
-        let mut carrier = Carrier::new(self);
-        let term = carrier.term(base.term);
-        let words = carrier.finish();
-        let term = if words.is_some() { term } else { Id::new(0) };
-        BaseShape { kind: base.kind, term, words: words.unwrap_or_else(|| Carrier::new(self).words) }
+        BaseShape { kind: base.kind, ty: self.term_shape(base.term) }
     }
 
     fn is_go_parameter(&self, id: DeclId) -> bool {
@@ -196,6 +210,7 @@ impl<'f> Carrier<'f> {
             Term::Channel(inner) => Term::Channel(self.term(inner)),
             Term::Map(key, value) => Term::Map(self.term(key), self.term(value)),
             Term::Union(list) => Term::Union(self.list(list)),
+            Term::OneOf(list) => Term::OneOf(self.list(list)),
             Term::Applied { base, args } => Term::Applied { base: self.term(base), args: self.list(args) },
             Term::TypeOf(inner) => Term::TypeOf(self.term(inner)),
         };

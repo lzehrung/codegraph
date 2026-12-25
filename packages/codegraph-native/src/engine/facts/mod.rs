@@ -25,7 +25,7 @@ pub(crate) use builder::{first_part, parts, EXPORTS_PATH, GLOBAL_PATH};
 pub(crate) use ecma::WHOLE;
 pub(crate) use go::is_exported;
 pub(crate) use lower::{lower, words_of, LowerError};
-pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
+pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, TermShape, Words};
 pub(crate) use stored::Stored;
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
@@ -322,6 +322,8 @@ impl Flags {
     pub(crate) const AUGMENTS: Self = Self(1 << 15);
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
+    /// Holds more than the value it starts with, if any file gives it another one ([`FileFacts::given`]).
+    pub(crate) const LOOSE: Self = Self(1 << 17);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -472,6 +474,8 @@ pub(crate) struct Use {
     pub lexical: Lexical,
     /// The innermost open scope between this use and its lexical answer, which can bind the name first.
     pub opened: Option<ScopeId>,
+    /// Whether a space or a tab stands directly before the token. Its first role says so.
+    pub is_spaced: bool,
 }
 
 /// A run of terms in [`FileFacts::lists`].
@@ -546,6 +550,8 @@ pub(crate) enum Term {
     Channel(TermId),
     Map(TermId, TermId),
     Union(List),
+    /// One of several values, where [`Self::Union`] is a written type. A value can be a class itself.
+    OneOf(List),
     Applied {
         base: TermId,
         args: List,
@@ -709,6 +715,11 @@ pub(crate) struct FileFacts {
     pub is_module: bool,
     /// Whether nothing but the words of the text is known ([`lower`] says why).
     pub is_opaque: bool,
+    /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
+    pub is_untyped: bool,
+    /// The values that code gives to names of objects that nobody here knows, and to names that no scope declares. Another
+    /// file can declare what is meant.
+    pub given: Vec<(NameId, TermId)>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
@@ -806,11 +817,19 @@ impl FileFacts {
         found
     }
 
-    /// The uses whose token covers `offset`, the role a reader means first.
+    /// The uses of the name at a place, the role a reader means first.
+    ///
+    /// Whoever counts columns from 0, or points behind a word, misses the name by one. So a place that touches a name
+    /// without being on it means the name too: directly behind its last letter, or else on the blank before its first.
     pub(crate) fn uses_at(&self, offset: u32) -> impl Iterator<Item = UseId> + use<'_> {
         let uses = self.uses.as_slice();
-        let first = uses.partition_point(|each| each.span.end <= offset);
-        let span = uses.get(first).map(|each| each.span).filter(|span| span.start <= offset);
+        let from = uses.partition_point(|each| each.span.end < offset);
+        let near = || uses[from..].iter().enumerate().take_while(|(_, each)| each.span.start <= offset + 1);
+        let on = near().find(|(_, each)| each.span.start <= offset && offset < each.span.end);
+        let behind = || near().find(|(_, each)| each.span.start < offset && offset == each.span.end);
+        let before = || near().find(|(_, each)| each.is_spaced && offset + 1 == each.span.start);
+        let found = on.or_else(behind).or_else(before);
+        let (first, span) = found.map_or((uses.len(), None), |(at, each)| (from + at, Some(each.span)));
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }
 

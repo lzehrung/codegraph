@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::{conditions_of, directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
     BaseShape, BuildTag, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning,
-    Place, ScopeKind, TypePath, Usage, GLOBAL_PATH,
+    Place, ScopeKind, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -24,6 +24,7 @@ pub(crate) enum Row {
     Open,
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
+    Given(Arc<TermShape>),
     Import(Arc<ImportRow>),
     Export(Arc<ExportRow>),
     Star(Arc<str>),
@@ -44,6 +45,7 @@ pub(crate) enum Row {
     },
     Location(Arc<str>),
     Manifest(Arc<Manifest>),
+    Replaced(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,6 +138,7 @@ impl Row {
         contribution.declarations();
         contribution.open_names();
         contribution.bases();
+        contribution.given();
         contribution.imports_and_exports();
         match package {
             Some(package) if !path.ends_with("_test.go") => {
@@ -166,6 +169,8 @@ impl Row {
                 Manifest::Package(package) => {
                     push(Key::Package(directory));
                     package.name.iter().for_each(|name| push(Key::PackageName(Name::new(name))));
+                    let replaced = package.replaced.iter().map(|(path, by)| (Key::Replaced(rules.key(path)), by));
+                    rows.extend(replaced.map(|(key, by)| (key.into(), Row::Replaced(by.as_ref().into()))));
                 }
                 Manifest::Config(_) => push(Key::Config(rules.key(path))),
                 // One row for each directory, so that a new package is news only for those who ask for it.
@@ -269,6 +274,13 @@ impl Rows<'_> {
         let facts = self.facts;
         for base in &facts.bases {
             self.push(Key::Bases(self.type_key(base.of)), Row::Base(Arc::new(facts.base_shape(base))));
+        }
+    }
+
+    fn given(&mut self) {
+        let facts = self.facts;
+        for (name, value) in &facts.given {
+            self.push(Key::Given(facts.name(*name)), Row::Given(Arc::new(facts.term_shape(*value))));
         }
     }
 

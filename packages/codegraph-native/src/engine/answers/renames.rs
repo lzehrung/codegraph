@@ -88,7 +88,9 @@ fn handed_on(generation: &Generation, holder: Module, threads: usize) -> Option<
     };
     let is_way = |target: &ImportTarget| matches!(target, ImportTarget::File(file) if ways.contains(file));
     let can_hold = |file: &FileId| match holder {
-        Module::File(_) => generation.imports(*file).is_some_and(|leads| leads.targets.iter().any(is_way)),
+        Module::File(_) => generation.imports(*file).is_some_and(|leads| {
+            leads.targets.iter().any(is_way) || leads.other_targets.iter().any(|(_, target)| is_way(target))
+        }),
         _ => generation.facts(*file).is_some_and(|facts| {
             let mut names = facts.names.iter();
             facts.language.family() == Family::Ecma && names.any(|(_, text)| is_global_object(text.name))

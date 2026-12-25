@@ -11,7 +11,7 @@ use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, 
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
-pub(crate) use definition::{definition, Answer};
+pub(crate) use definition::{declared_at, definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use references::{references, Doubt, Purpose, References};
 pub(crate) use renames::hidden;

@@ -72,6 +72,8 @@ pub(crate) enum Key {
     Bases(TypeKey),
     /// Kind, written type and signature of a declaration.
     Item(Symbol),
+    /// What code gives to names spelled like this, whatever objects they belong to.
+    Given(Name),
     Export(FileId, Name),
     /// The `export * from` clauses of a file.
     Stars(FileId),
@@ -97,6 +99,8 @@ pub(crate) enum Key {
     PackageName(Name),
     /// Whether other packages can import the one in a directory by its name.
     Linked(PathKey),
+    /// The file that a build for browsers takes in place of the one at a path.
+    Replaced(PathKey),
     /// A file with options for the TypeScript compiler.
     Config(PathKey),
 }

@@ -1,5 +1,5 @@
 use super::{Declared, How, Through};
-use crate::engine::facts::{ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
+use crate::engine::facts::{DeclId, ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::FileId;
@@ -92,4 +92,11 @@ fn data_behind(generation: &Generation, file: FileId, facts: &FileFacts, id: Use
         ImportTarget::File(data) if is_all && generation.facts(data).is_none() => Some(data),
         _ => None,
     }
+}
+
+/// The declaration whose name stands at a 1-based line and column, the first one if the token declares several.
+pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, column: u32) -> Option<DeclId> {
+    let facts = generation.facts(file)?;
+    let mut uses = facts.uses_at(facts.lines.offset(line, column)?).map(|id| facts.uses[id].place);
+    uses.find_map(|place| if let Place::Declaration(decl) = place { Some(decl) } else { None })
 }

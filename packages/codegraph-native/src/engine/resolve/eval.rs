@@ -59,6 +59,7 @@ impl<'g> Resolver<'g> {
             Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
             Term::Map(key, value) => Ty::Map(Rc::new(part(key)), Rc::new(part(value))),
             Term::Union(list) => self.union(at, list),
+            Term::OneOf(list) => self.any_of(at.list(list).map(|value| self.eval(value))),
             Term::Applied { base, args } => self.applied(at, base, args),
             Term::TypeOf(value) => part(value),
             Term::Loaded(import) => self.loaded(at, import),
@@ -82,7 +83,7 @@ impl<'g> Resolver<'g> {
         // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
         let receiver = name.of.map(|of| self.eval_value(at.at(of)));
         if let Some(outside @ Ty::Outside(_)) = receiver {
-            return outside;
+            return if self.is_given(name.name) { Ty::Unknown } else { outside };
         }
         if let (Bound::Parameter(index), false) = (name.bound, at.is_own()) {
             let symbol = Symbol { file: at.file(), stable: index as u64 };
@@ -101,19 +102,33 @@ impl<'g> Resolver<'g> {
                 Ty::Module(Module::Globals)
             }
             (Resolution::External, Family::Go) => Ty::Outside(self.go_origin_of(at.file(), name.name)),
+            (Resolution::External, Family::Ecma) if (name.of.is_some() || is_free()) && self.is_given(name.name) => {
+                Ty::Unknown
+            }
             // An outside member can hand out what its receiver holds: `stores.pop()`.
             (Resolution::External, Family::Ecma) if receiver.as_ref().is_some_and(Ty::touches_project) => {
                 Ty::Outside(Origin::Carrier)
             }
-            (Resolution::External, Family::Ecma) => Ty::Outside(Origin::Open),
+            // Whatever a number or a string gives back is one as well, or a list of them.
+            (Resolution::External, Family::Ecma) if matches!(receiver, Some(Ty::Plain)) => Ty::Outside(Origin::Open),
+            (Resolution::External, Family::Ecma) => Ty::Outside(self.origin()),
             _ => match (receiver, self.item_behind(resolution)) {
                 (Some(receiver), Some(item)) => {
                     let known = || {
                         let ty = self.type_of_item(item);
                         self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
                     };
-                    let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return known() };
-                    self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
+                    match item.typing {
+                        // What code in other files gives to the member decides here as well.
+                        _ if item.flags.has(Flags::LOOSE) => known(),
+                        Typing::Unknown => known(),
+                        Typing::Written(term) | Typing::Value(term) => {
+                            self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
+                        }
+                    }
+                }
+                _ if self.has_versions.get() && matches!(resolution, Resolution::Module(Module::File(_))) => {
+                    self.module_versions(at, id).unwrap_or_else(|| self.type_of(resolution))
                 }
                 _ => self.type_of(resolution),
             },
@@ -204,8 +219,36 @@ impl<'g> Resolver<'g> {
     }
 
     /// The one type that all of them are, or another one in each build.
-    fn per_build(&self, types: Rc<[Ty<'g>]>) -> Ty<'g> {
+    pub(super) fn per_build(&self, types: Rc<[Ty<'g>]>) -> Ty<'g> {
         self.common(types.iter().cloned()).unwrap_or(Ty::PerBuild(types))
+    }
+
+    /// What an outside function can hand back. Where nothing is written about a value, it can hold what code put there.
+    pub(super) fn origin(&self) -> Origin {
+        if self.facts.is_untyped {
+            Origin::Carrier
+        } else {
+            Origin::Open
+        }
+    }
+
+    /// Whether code gives something of the project to an outside name: `window.app = new App()`.
+    fn is_given(&self, name: Name) -> bool {
+        let is_own = |(at, value)| at == MAX_GIVEN || !self.eval(value).is_of_platform();
+        self.facts.is_untyped && self.reader.given(name).enumerate().any(is_own)
+    }
+
+    /// The type of what starts with a value of the type `own` and takes any other one that code gives it. Who gives it to
+    /// which object, nobody here follows, so every value for a name of the same spelling has to agree.
+    fn kept(&self, own: Ty<'g>, name: Name) -> Ty<'g> {
+        let mut values = self.reader.given(name).enumerate();
+        let kept = values.try_fold(own, |own, (at, value)| match self.eval(value) {
+            _ if at == MAX_GIVEN => None,
+            value if self.is_same(&own, &value) => Some(own),
+            value if own.is_of_platform() && value.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
+            _ => None,
+        });
+        kept.unwrap_or(Ty::Unknown)
     }
 
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
@@ -254,9 +297,14 @@ impl<'g> Resolver<'g> {
             },
             DeclKind::Variable => match (item.typing, self.family()) {
                 // `const Alias = Class` holds the class itself.
-                (Typing::Value(value), Family::Ecma) => self.eval(item.written(value)),
+                (Typing::Value(value), Family::Ecma) => match self.eval(item.written(value)) {
+                    own if flags.has(Flags::LOOSE) && !matches!(own, Ty::Unknown) => self.kept(own, item.name),
+                    own => own,
+                },
                 _ => typing(),
             },
+            // Its name stands for another value later.
+            _ if flags.has(Flags::LOOSE) => Ty::Unknown,
             _ if flags.has(Flags::TYPE_PARAMETER) => {
                 let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
                 let index = own.map_or(0, |decl| self.facts.position(decl));
@@ -429,6 +477,19 @@ impl<'g> Resolver<'g> {
 
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
         self.one_of(at.list(list).map(|part| self.eval_value(part)))
+    }
+
+    /// The type of a name that holds each of these values at some time, if they agree on their members.
+    fn any_of(&self, mut values: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+        let first = values.next().unwrap_or(Ty::Plain);
+        let agreed = values.try_fold(first, |all, next| match (&all, &next) {
+            (_, Ty::Plain) => Some(all),
+            (Ty::Plain, _) => Some(next),
+            _ if self.is_same(&all, &next) => Some(all),
+            _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
+            _ => None,
+        });
+        agreed.unwrap_or(Ty::Unknown)
     }
 
     /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.

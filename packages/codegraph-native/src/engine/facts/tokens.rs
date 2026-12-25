@@ -289,6 +289,7 @@ impl<'t> Walk<'_, 't> {
 struct Open {
     span: Span,
     name: NameId,
+    is_spaced: bool,
 }
 
 impl Builder<'_> {
@@ -308,12 +309,13 @@ impl Builder<'_> {
         let mut next = 0;
         for range in names {
             let span = self.byte_span(&range);
-            let uses = self.facts.uses.as_slice();
-            while uses.get(next).is_some_and(|each| each.span.start < span.start) {
+            let is_spaced = self.source[..range.start].ends_with([' ', '\t']);
+            while self.facts.uses.as_slice().get(next).is_some_and(|each| each.span.start < span.start) {
                 next += 1;
             }
-            if uses.get(next).is_none_or(|each| each.span.start != span.start) {
-                open.push(Open { span, name: self.name(&canonical(&self.source[range])) });
+            match self.facts.uses.as_mut_slice().get_mut(next).filter(|each| each.span.start == span.start) {
+                Some(first) => first.is_spaced = is_spaced,
+                None => open.push(Open { span, name: self.name(&canonical(&self.source[range])), is_spaced }),
             }
         }
         if !open.is_empty() {
@@ -332,15 +334,15 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     starts.sort_unstable();
     let mut starts = starts.into_iter().peekable();
     let mut scope = ScopeId::new(0);
-    let mut add = |facts: &mut FileFacts, Open { span, name }: Open| {
+    let mut add = |facts: &mut FileFacts, Open { span, name, is_spaced }: Open| {
         while let Some((_, started)) = starts.next_if(|(start, _)| *start <= span.start) {
             scope = ScopeId::new(started);
         }
         while let (false, Some(parent)) = (facts.scopes[scope].span.contains(span), facts.scopes[scope].parent) {
             scope = parent;
         }
-        let place = Place::Unplaced;
-        facts.uses.push(Use { name, span, scope, place, usage: Usage::Read, lexical: Lexical::Free, opened: None });
+        let (place, usage, lexical, opened) = (Place::Unplaced, Usage::Read, Lexical::Free, None);
+        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced });
     };
     for each in old.into_iter() {
         while let Some(before) = open.next_if(|open| open.span.start < each.span.start) {

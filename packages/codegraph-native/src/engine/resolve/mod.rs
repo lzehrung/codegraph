@@ -16,14 +16,14 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 
 use super::facts::{
-    Base, DeclId, ExportTarget, Family, FileFacts, Flags, Import, ImportId, Lexical, Meaning, Opening, Place, ScopeId,
-    Term, TermId, Usage, UseId,
+    Base, DeclId, ExportId, ExportTarget, Family, FileFacts, Flags, Import, ImportId, Lexical, Meaning, Opening, Place,
+    ScopeId, Term, TermId, Usage, UseId,
 };
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
 pub(crate) use builtins::is_global_object;
 pub(crate) use ecma_modules::candidates;
-use ecma_modules::EcmaTarget;
+use ecma_modules::Lead;
 use go_imports::GoImports;
 pub(crate) use ty::Module;
 use ty::Ty;
@@ -165,11 +165,28 @@ pub(crate) struct ImportResults {
     pub targets: Box<[ImportTarget]>,
     /// By export, for those that name another module.
     pub exports: Box<[Option<ImportTarget>]>,
+    /// Where other builds lead an import, or an export that names another module. Few packages do that.
+    pub other_targets: Box<[(ImportId, ImportTarget)]>,
+    pub other_exports: Box<[(ExportId, ImportTarget)]>,
     /// What the file declares for other modules, by the declarations at the top of each `declare module`.
     pub additions: Box<[(DeclId, Addition)]>,
     /// What the imports without a target stand for. A file there can be one that nobody listed.
     pub sought: Box<[Box<str>]>,
     pub reads: Box<[KeyHash]>,
+}
+
+impl ImportResults {
+    /// Where an import leads, in whichever build.
+    pub(crate) fn targets_of(&self, id: ImportId) -> impl Iterator<Item = ImportTarget> + '_ {
+        let others = self.other_targets.iter().filter(move |(import, _)| *import == id);
+        std::iter::once(self.targets[id.index()]).chain(others.map(|(_, target)| *target))
+    }
+
+    /// The same for an export that names another module.
+    pub(crate) fn exports_of(&self, id: ExportId) -> impl Iterator<Item = ImportTarget> + '_ {
+        let others = self.other_exports.iter().filter(move |(export, _)| *export == id);
+        self.exports[id.index()].into_iter().chain(others.map(|(_, target)| *target))
+    }
 }
 
 pub(crate) struct Resolver<'g> {
@@ -186,7 +203,9 @@ pub(crate) struct Resolver<'g> {
     imports: RefCell<Vec<(UseId, ImportId)>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
     /// By the file that imports, and the hash of what it writes.
-    modules: RefCell<HashedMap<(FileId, u64), EcmaTarget>>,
+    modules: RefCell<HashedMap<(FileId, u64), Lead>>,
+    /// Whether one of them is another module in other builds.
+    has_versions: Cell<bool>,
     /// The paths where modules without a target were looked for.
     sought: RefCell<Vec<Box<str>>>,
     /// What the file itself writes about where its types get further members from.
@@ -196,6 +215,9 @@ pub(crate) struct Resolver<'g> {
 
 type GoMember = (TypeKey, Option<FileId>, Name, Option<UnitId>);
 
+/// How many values of names with one spelling are looked at before nobody knows what such a name holds.
+const MAX_GIVEN: usize = 8;
+
 /// How far a chain of types, aliases and re-exports is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
@@ -203,7 +225,20 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let resolver = Resolver::new(file, facts, reader);
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
-    let handed_on = handed_on(facts, &uses);
+    let mut handed_on = handed_on(facts, &uses);
+    if resolver.has_versions.get() {
+        let others = handed_on.iter().filter_map(|(id, _)| match facts.uses[*id].lexical {
+            Lexical::Import(import) => Some((*id, import)),
+            _ => None,
+        });
+        let others = others.flat_map(|(id, import)| resolver.ecma_others(import).map(move |other| (id, other.file())));
+        let others: Vec<_> = others.collect();
+        handed_on.extend(others.into_iter().filter_map(|(id, other)| match other {
+            ImportTarget::File(file) => Some((id, Module::File(file))),
+            _ => None,
+        }));
+    }
+    let handed_on = handed_on.into();
     let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
@@ -211,7 +246,7 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     FileResults { sets, uses, imports, owners, handed_on, reads: reader.into_reads() }
 }
 
-fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]> {
+fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> {
     let modules = facts.uses.iter().filter_map(|(id, each)| match (results[id.index()], each.place) {
         // An export clause passes the module on to files that follow it from there.
         _ if each.usage == Usage::Either => None,
@@ -229,22 +264,33 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]
             before_dot.filter_map(|term| if let Term::Name(id) = term { Some(id) } else { None }).collect();
         found.retain(|(id, _)| !opened.contains(id));
     }
-    found.into()
+    found
 }
 
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {
     let resolver = Resolver::new(file, facts, reader);
     let targets = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
-    let exports = facts.exports.iter().map(|(_, export)| match &export.target {
+    let mut other_exports = Vec::new();
+    let exports = facts.exports.iter().map(|(id, export)| match &export.target {
         ExportTarget::Local(_) | ExportTarget::Own(_) | ExportTarget::Open => None,
         ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
-            Some(resolver.ecma_module(file, from, false).file())
+            let lead = resolver.ecma_lead(file, from, false);
+            other_exports.extend(lead.each().skip(1).map(|other| (id, other.file())));
+            Some(lead.target.file())
         }
     });
     let exports = exports.collect();
+    let mut other_targets = Vec::new();
+    if resolver.has_versions.get() {
+        for id in facts.imports.ids() {
+            other_targets.extend(resolver.ecma_others(id).map(|other| (id, other.file())));
+        }
+    }
     let sought = resolver.sought.take().into();
     let additions = resolver.additions();
-    ImportResults { targets, exports, additions, sought, reads: resolver.reader.into_reads() }
+    let (other_targets, other_exports) = (other_targets.into(), other_exports.into());
+    let reads = resolver.reader.into_reads();
+    ImportResults { targets, exports, other_targets, other_exports, additions, sought, reads }
 }
 
 impl<'g> Resolver<'g> {
@@ -261,6 +307,7 @@ impl<'g> Resolver<'g> {
             members: RefCell::default(),
             go_imports: RefCell::default(),
             modules: RefCell::default(),
+            has_versions: Cell::new(false),
             sought: RefCell::default(),
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
@@ -344,11 +391,19 @@ impl<'g> Resolver<'g> {
             return find(meaning);
         }
         let found: Vec<_> = meaning.each().map(find).collect();
-        let symbols = found.iter().filter_map(|each| match each {
-            Resolution::Target(symbol) => Some(*symbol),
-            _ => None,
-        });
-        self.several(symbols, None).unwrap_or_else(|| {
+        let (mut symbols, mut rest) = (Vec::new(), None);
+        for each in &found {
+            match *each {
+                Resolution::Target(symbol) => symbols.push(symbol),
+                Resolution::Several(set) => {
+                    let set = &self.sets.borrow()[set as usize];
+                    symbols.extend_from_slice(&set.symbols);
+                    rest = rest.or(set.rest);
+                }
+                _ => {}
+            }
+        }
+        self.several(symbols.into_iter(), rest).unwrap_or_else(|| {
             let is_open = |each: &&Resolution| **each != Resolution::External;
             *found.iter().find(is_open).unwrap_or(&Resolution::External)
         })
@@ -445,7 +500,7 @@ impl<'g> Resolver<'g> {
             Family::Go => self.own_go_imports().target(id).file(),
             Family::Ecma => {
                 let Import { from, by_require, .. } = &self.facts.imports[id];
-                self.ecma_module(self.file, from, *by_require).file()
+                self.ecma_lead(self.file, from, *by_require).target.file()
             }
         }
     }

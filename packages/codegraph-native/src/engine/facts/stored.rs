@@ -229,14 +229,14 @@ stored_fields! {
         name, span, doc, kind, meaning, flags, scope, container, path, stable, visible_from, typing, signature, next,
         narrows, implementation
     }
-    Use { name, span, scope, place, usage, lexical, opened }
+    Use { name, span, scope, place, usage, lexical, opened, is_spaced }
     Signature { receiver, params, results, min_args, max_args }
     Base { of, kind, term, at }
     Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound }
     Export { name, target, type_only }
     FileFacts {
         language, lines, names, scopes, decls, uses, terms, lists, signatures, bases, imports, exports, additions,
-        errors, documented, package, build_tag, is_module, is_opaque, by_stable
+        errors, documented, package, build_tag, is_module, is_opaque, is_untyped, given, by_stable
     }
 }
 
@@ -260,7 +260,7 @@ stored_variants! {
         5 Construct(term), 6 Cast(term), 7 Element { of, part }, 8 Item { of, index }, 9 Address(term),
         10 Dereference(term), 11 Either(left, right), 12 Await(term), 13 Function(signature), 14 Inline(path),
         15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
-        20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports
+        20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list)
     }
     BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic }

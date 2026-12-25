@@ -46,13 +46,15 @@ impl Ecma<'_, '_> {
             _ => {
                 let target = self.node(node);
                 self.b.set_usage(target, Usage::Write);
+                self.give(target, source);
             }
         }
     }
 
     fn pattern_name(&mut self, node: Node, value: TermId, binding: Option<Binding>) {
         let Some(Binding { flags, scope }) = binding else {
-            self.b.add_use(node, Place::Bare, Usage::Write);
+            let id = self.b.add_use(node, Place::Bare, Usage::Write);
+            self.given.push((id, value));
             return;
         };
         let decl = self.b.declare_in(node, DeclKind::Variable, flags, scope, self.b.container());
@@ -89,6 +91,11 @@ impl Ecma<'_, '_> {
         let value = value.map(|value| self.value_of(value, is_single.then_some(decl), written));
         self.b.leave_container();
         self.b.facts.terms[source] = self.typed(written, value);
+        // A name that starts with nothing gets its type from what it holds later.
+        let is_empty = value.is_none_or(|value| self.b.facts.terms[value] == Term::Literal(Literal::Nothing));
+        if is_single && written.is_none() && is_empty && !(self.b.facts.is_untyped && value.is_some()) {
+            self.b.facts.decls[decl].typing = Typing::Unknown;
+        }
     }
 
     /// `using file = open()`, which the TypeScript grammar reads as an assignment that starts with the word. Those behind
@@ -133,10 +140,13 @@ impl Ecma<'_, '_> {
     }
 
     /// The term of something with a written type, a value, both or neither.
-    fn typed(&self, written: Option<TermId>, value: Option<TermId>) -> Term {
+    fn typed(&mut self, written: Option<TermId>, value: Option<TermId>) -> Term {
         match (written, value) {
             (Some(ty), _) => Term::Cast(ty),
-            (None, Some(value)) => self.b.facts.terms[value],
+            (None, Some(value)) => {
+                let value = self.held(value);
+                self.b.facts.terms[value]
+            }
             (None, None) => Term::Unknown,
         }
     }
@@ -392,7 +402,7 @@ impl Ecma<'_, '_> {
         let typed = self.typed(written, value);
         let source = self.b.term(typed);
         let decl = &mut self.b.facts.decls[decl];
-        decl.typing = Typing::Value(source);
+        decl.typing = if typed == Term::Unknown { Typing::Unknown } else { Typing::Value(source) };
         if node.kind() == "property_signature" {
             decl.flags |= Flags::STRUCTURAL;
         }

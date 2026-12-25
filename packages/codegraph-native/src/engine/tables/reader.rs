@@ -109,8 +109,16 @@ impl<'g> Reader<'g> {
     pub(crate) fn bases(&self, ty: TypeKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
         self.rows(Key::Bases(ty)).filter_map(move |(file, row)| {
             let Row::Base(base) = row else { return None };
-            let source = Source::Carried(&base.words);
-            Some(FoundBase { kind: base.kind, written: Written { file, source, term: base.term } })
+            let source = Source::Carried(&base.ty.words);
+            Some(FoundBase { kind: base.kind, written: Written { file, source, term: base.ty.term } })
+        })
+    }
+
+    /// The values that code gives to names spelled like this, whatever objects they belong to.
+    pub(crate) fn given(&self, name: Name) -> impl Iterator<Item = Written<'g>> + use<'g> {
+        self.rows(Key::Given(name)).filter_map(|(file, row)| match row {
+            Row::Given(value) => Some(Written { file, source: Source::Carried(&value.words), term: value.term }),
+            _ => None,
         })
     }
 
@@ -120,6 +128,7 @@ impl<'g> Reader<'g> {
             let source = Source::Carried(&shape.words);
             Some(Item {
                 symbol,
+                name: shape.name,
                 kind: shape.kind,
                 flags: shape.flags,
                 path: shape.path,
@@ -236,6 +245,14 @@ impl<'g> Reader<'g> {
         self.rows(Key::Linked(self.rules().key(directory))).next().is_some()
     }
 
+    /// What a build for browsers takes in place of the file at a path.
+    pub(crate) fn replaced(&self, path: &str) -> impl Iterator<Item = &'g str> + use<'g> {
+        self.rows(Key::Replaced(self.rules().key(path))).filter_map(|(_, row)| match row {
+            Row::Replaced(by) => Some(by.as_ref()),
+            _ => None,
+        })
+    }
+
     /// Whether a Go module of the project itself could be behind an import path that names no file.
     pub(crate) fn may_lead_inside(&self, path: &str) -> bool {
         let ends = path.match_indices('/').map(|(end, _)| end).chain([path.len()]);
@@ -255,6 +272,7 @@ enum Source<'g> {
 #[derive(Clone, Copy)]
 pub(crate) struct Item<'g> {
     pub symbol: Symbol,
+    pub name: Name,
     pub kind: DeclKind,
     pub flags: Flags,
     pub path: TypePath,
@@ -269,6 +287,7 @@ impl<'g> Item<'g> {
         let decl = &facts.decls[decl];
         Self {
             symbol: Symbol { file, stable: decl.stable },
+            name: facts.name(decl.name),
             kind: decl.kind,
             flags: decl.flags,
             path: decl.path,

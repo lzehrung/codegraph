@@ -74,6 +74,8 @@ impl<'s> Builder<'s> {
                 build_tag: None,
                 is_module: false,
                 is_opaque: false,
+                is_untyped: false,
+                given: Vec::new(),
                 by_stable: Vec::new(),
             },
             names: HashedMap::default(),
@@ -321,7 +323,8 @@ impl<'s> Builder<'s> {
     }
 
     fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {
-        self.facts.uses.push(Use { name, span, scope: self.scope, place, usage, lexical: Lexical::Free, opened: None })
+        let (scope, lexical, opened) = (self.scope, Lexical::Free, None);
+        self.facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced: false })
     }
 
     /// Records the use and gives the term that stands for whatever it resolves to.

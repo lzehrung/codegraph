@@ -209,7 +209,7 @@ fn unfollowed(generation: &Generation, module: FileId, decls: &[&Decl], as_value
         let mut loads = facts.imports.iter().filter(|(_, import)| is_open(import.kind));
         // Behind `export * from "./missing"` could be the same name, and then nobody gets either.
         let mut stars = facts.exports.iter().filter(|(_, export)| starred.contains(*file) && is_star(export));
-        loads.any(|(id, _)| leads.targets[id.index()] == ImportTarget::File(module))
+        loads.any(|(id, _)| leads.targets_of(id).any(|target| target == ImportTarget::File(module)))
             || stars.any(|(id, _)| leads.exports[id.index()] == Some(ImportTarget::Missing))
     };
     let files = generation.listed().iter().filter(leads_there);
@@ -226,15 +226,19 @@ pub(super) fn ways_out(generation: &Generation, module: FileId, counts: impl Fn(
         if exports.peek().is_none() {
             continue;
         }
-        let imports = facts.imports.iter().map(|(id, import)| (import.local, leads.targets[id.index()]));
-        let imported: HashMap<_, _> = imports.collect();
-        for (id, export) in exports {
-            let lead = match export.target {
-                ExportTarget::Local(name) => imported.get(&Some(name)).copied(),
-                _ => leads.exports[id.index()],
-            };
-            if let Some(ImportTarget::File(from)) = lead {
+        let imported: HashMap<_, _> = facts.imports.iter().map(|(id, import)| (import.local, id)).collect();
+        let mut take = |from: ImportTarget| {
+            if let ImportTarget::File(from) = from {
                 takers.entry(from).or_default().push(file);
+            }
+        };
+        for (id, export) in exports {
+            match export.target {
+                ExportTarget::Local(name) => {
+                    let import = imported.get(&Some(name)).copied();
+                    import.into_iter().flat_map(|import| leads.targets_of(import)).for_each(&mut take);
+                }
+                _ => leads.exports_of(id).for_each(&mut take),
             }
         }
     }

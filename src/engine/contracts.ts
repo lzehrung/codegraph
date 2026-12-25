@@ -42,6 +42,7 @@ export type EngineDefinition = {
   reason: number;
   from: number;
   exported?: string;
+  declares: number;
 };
 
 export type EngineReferences = {

@@ -188,7 +188,12 @@ impl Ecma<'_, '_> {
             } else {
                 // `exports = module.exports = value` keeps the two names for one object.
                 self.publishes |= self.is_exports(left) && right.kind() != "assignment_expression";
-                self.pattern(left, Builder::unknown(), None);
+                // The pattern stands in front of what it takes apart.
+                let source = self.b.term(Term::Unknown);
+                self.pattern(left, source, None);
+                let value = self.node(right);
+                self.b.facts.terms[source] = self.b.facts.terms[value];
+                return value;
             }
             return self.node(right);
         };

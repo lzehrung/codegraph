@@ -53,7 +53,8 @@ pub struct EngineWork {
 /// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
 /// question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
 /// that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
-/// that plus one, and `exported` the name there.
+/// that plus one, and `exported` the name there. If the asked name is that of a declaration of the file, `declares` is the
+/// number of the declaration plus one.
 #[napi(object)]
 pub struct EngineDefinition {
     pub kind: u32,
@@ -63,6 +64,7 @@ pub struct EngineDefinition {
     pub reason: u32,
     pub from: u32,
     pub exported: Option<String>,
+    pub declares: u32,
 }
 
 /// Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
@@ -267,8 +269,11 @@ impl EngineGeneration {
 
     #[napi]
     pub fn definition(&self, file: u32, line: u32, column: u32) -> Result<EngineDefinition> {
-        let answer = guarded(|| answers::definition(&self.generation, FileId(file), line, column))?;
-        let none = EngineDefinition { kind: 3, file: 0, decl: 0, how: 0, reason: 0, from: 0, exported: None };
+        let file = FileId(file);
+        let answer = guarded(|| answers::definition(&self.generation, file, line, column))?;
+        let declares = guarded(|| answers::declared_at(&self.generation, file, line, column))?;
+        let declares = declares.map_or(0, |decl| decl.index() as u32 + 1);
+        let none = EngineDefinition { kind: 3, file: 0, decl: 0, how: 0, reason: 0, from: 0, exported: None, declares };
         Ok(match answer {
             Answer::Found(to, how, taken) => EngineDefinition {
                 kind: 0,

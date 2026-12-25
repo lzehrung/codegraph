@@ -141,6 +141,21 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             imports.extend(optional_range(facts, import.local_span));
             imports.extend(optional_range(facts, import.imported_span));
         }
+        // Other builds take the same names from other files, on which the file depends as well.
+        let others = targets.other_targets.iter().map(|(id, other)| (&facts.imports[*id].from, *other));
+        let passed_on = targets.other_exports.iter().filter_map(|(id, other)| match &facts.exports[*id].target {
+            ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
+                Some((from, *other))
+            }
+            _ => None,
+        });
+        let mut loads = facts.imports.len() as u32;
+        for (from, other) in others.chain(passed_on) {
+            loads += 1;
+            imports.extend([4, strings.add(from), 0, 0]);
+            imports.extend(target(other));
+            imports.extend([0; 13]);
+        }
         let before = exports.len();
         exported(facts, targets, &mut strings, exports);
         errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
@@ -151,7 +166,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             BuildTag::Other(_) | BuildTag::Test => None,
         });
         let count = ((exports.len() - before) / 8) as u32;
-        heads.extend([file.0, outcome, listed, facts.imports.len() as u32, count, facts.errors.len() as u32]);
+        heads.extend([file.0, outcome, listed, loads, count, facts.errors.len() as u32]);
         let is_ecma = facts.language.family() == Family::Ecma;
         let has_angular = is_ecma && facts.names.iter().any(|(_, text)| &*text.text == "angular");
         heads.extend([tag.map_or(0, |tag| tag + 1), u32::from(is_ecma) | u32::from(has_angular) << 1]);
@@ -330,7 +345,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    6
+    7
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].
