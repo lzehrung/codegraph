@@ -201,3 +201,12 @@ fn a_type_and_a_value_of_one_name_are_renamed_together() {
     assert_eq!(uses("type |local", Purpose::Read), [""; 0]);
     assert_eq!(uses("type |local", Purpose::Rename), ["kit.ts:5:23 local"]);
 }
+
+#[test]
+fn a_key_is_never_a_variable() {
+    let source = "function run(use: any) {\n  const size = 1\n  use({ size: 2 })\n  return size\n}\n";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    for purpose in [Purpose::Read, Purpose::Rename] {
+        assert_eq!(uses_of(&now, "main.ts", source, "const |size", purpose), ["main.ts:4:10 size"]);
+    }
+}

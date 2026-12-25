@@ -299,8 +299,12 @@ impl Search<'_> {
         let has_no_role = each.place == Place::Unplaced;
         if is_inner(decl) {
             // The scopes of its own file find an inner declaration, unless a name in them is not understood, or the use is
-            // a key that could be a field.
-            let is_open = has_no_role || each.lexical == Lexical::Unsure || matches!(each.place, Place::Key(_));
+            // a Go key that means this variable if it is no field.
+            let is_key = match (each.place, each.lexical) {
+                (Place::Key(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
+                _ => false,
+            };
+            let is_open = has_no_role || each.lexical == Lexical::Unsure || is_key;
             return !is_open || !self.is_in_scope(decl, file, facts, each);
         }
         if has_no_role {
