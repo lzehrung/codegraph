@@ -66,7 +66,7 @@ import type {
   ScopePatternBinder,
   ScopePatternShadow,
 } from "./scope-types.js";
-import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
+import { goReceiverNameNodes, pythonTypeParameterInHeader } from "./type-parameters.js";
 import {
   cppDeclarationOutsidePrototype,
   cppTypeUseSkipsBinding,
@@ -91,7 +91,10 @@ import {
 } from "./scope-binding-policies/python-binding.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../util/python-comprehension.js";
 import { pythonTargetDirective } from "../util/python-targets.js";
-import { ecmaScriptStatementDeclarations } from "./scope-binding-policies/ecmascript-binding.js";
+import {
+  ecmaScriptDeclaratorNames,
+  ecmaScriptStatementDeclarations,
+} from "./scope-binding-policies/ecmascript-binding.js";
 import {
   createRustNameReadWalk,
   rustDoubtfulPatternRead,
@@ -768,6 +771,13 @@ const ECMASCRIPT_SCOPE_NODES: ScopeNodeRow = {
   },
 };
 
+/** Only the JavaScript grammar has a `using` declaration node; the TypeScript one reads it as an assignment. */
+const JAVASCRIPT_SCOPE_NODES: ScopeNodeRow = {
+  ...ECMASCRIPT_SCOPE_NODES,
+  variableDeclarationTypes: new Set(["variable_declaration", "lexical_declaration", "using_declaration"]),
+  variableDeclaratorNames: ecmaScriptDeclaratorNames,
+};
+
 const TYPESCRIPT_SCOPE_NODES: ScopeNodeRow = {
   ...ECMASCRIPT_SCOPE_NODES,
   bindingRules: { functionRedeclarations: "signature-group" },
@@ -825,7 +835,7 @@ const STYLE_SCOPE_NODES: ScopeNodeRow = {
 const ZIG_MEMBER_CONTAINERS = new Set(["struct_declaration", "enum_declaration", "union_declaration"]);
 
 export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
-  js: ECMASCRIPT_SCOPE_NODES,
+  js: JAVASCRIPT_SCOPE_NODES,
   ts: TYPESCRIPT_SCOPE_NODES,
   tsx: TYPESCRIPT_SCOPE_NODES,
   python: {
@@ -1393,7 +1403,7 @@ function isTypeParameterNameIn(row: ScopeNodeRow, node: SyntaxNodeLike): boolean
   const typeParameterTypes = row.typeParameterTypes;
   const parentType = node.parent?.type;
   if (!parentType || !typeParameterTypes) return false;
-  return typeParameterTypes.has(parentType) || isRecoveredTypeParameterName(node, typeParameterTypes);
+  return typeParameterTypes.has(parentType);
 }
 
 /**

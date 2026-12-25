@@ -3749,9 +3749,8 @@ describe("TypeScript and JavaScript navigation", () => {
           expect(alias.status === "ok" && alias.referenceCoverage.state).toBe("complete");
           const outerU = await findReferences(fixture.index, { file, line: 2, column: columnAt(source, 2, "U") });
           expect(sitesOf(outerU)).toEqual([name + ":2:6"]);
-          // The pinned grammar reads a variance modifier (`in T`, `out T`, `in out T`) as a parameter named `in` or `out`
-          // and keeps the real name in an error node. The keywords are never type names or symbols, the real name binds
-          // like any other type parameter, and a declaration that does not declare a T still reads the outer alias.
+          // Variance modifiers (`in T`, `out T`, `in out T`) are not names: they are never type names or symbols, the
+          // parameter binds like any other type parameter, and a declaration that does not declare a T reads the outer alias.
           const varianceAt = (line: number, token: string, nth: number) =>
             varianceName + ":" + line + ":" + columnAt(varianceSource, line, token, nth);
           expect(await where(fixture.index, varianceFile, varianceSource, 5, "T", 1)).toBe(varianceName + ":1:6");

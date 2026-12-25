@@ -660,7 +660,7 @@ dependencies = [
 [[package]]
 name = "tree-sitter-typescript"
 version = "0.23.2"
-source = "git+https://github.com/lzehrung/tree-sitter-typescript?rev=f0a42fe031d137374bafada517cf11165e9c5c87#f0a42fe031d137374bafada517cf11165e9c5c87"
+source = "git+https://github.com/lzehrung/tree-sitter-typescript?rev=e03b1053af373e3f6e7fea2288a06156ad052bb4#e03b1053af373e3f6e7fea2288a06156ad052bb4"
 dependencies = [
  "cc",
  "tree-sitter-language",

@@ -1,5 +1,6 @@
 import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import type { LanguageSupport } from "../languages.js";
+import { isJsTsLanguage } from "../languages/js-family.js";
 import { getCallArgumentCount } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
@@ -91,6 +92,13 @@ const DYNAMIC_THIS_FUNCTION_TYPES = new Set([
   "generator_function_declaration",
 ]);
 
+/** A property name or a predefined type, which is never the name of the declaration around it. */
+function isWrittenTypeToken(node: SyntaxNodeLike): boolean {
+  return (
+    node.type === "property_identifier" || node.type === "predefined_type" || node.parent?.type === "predefined_type"
+  );
+}
+
 /**
  * The declared name for a position on a declaration's own header (its keywords, name, or the
  * space between them), and the enclosing class name for a JavaScript/TypeScript `this` whose
@@ -104,6 +112,10 @@ export function findDeclarationNameNode(
   currentNode: SyntaxNodeLike | null,
 ): SyntaxNodeLike | null {
   if (!currentNode) return null;
+  // `in` and `out` modify a type parameter: they name nothing, not even the declaration that holds them.
+  if (currentNode.type === "variance" || currentNode.parent?.type === "variance") return null;
+  // In `(p: { x: number })`, neither `x` nor `number` names the function whose header holds them.
+  if (isJsTsLanguage(sup.id) && isWrittenTypeToken(currentNode)) return null;
   const isThis = currentNode.type === "this";
   let current: SyntaxNodeLike | null = currentNode;
   while (current) {

@@ -746,7 +746,59 @@ describe("TypeScript per-specifier type-only bindings", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("records `export type *` stars and namespaces as type-only, unlike `export * as`", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-ts-type-star-"));
+    const shapes = path.join(root, "shapes.ts");
+    const barrel = path.join(root, "barrel.ts");
+    try {
+      await writeFile(shapes, "export class Square {}\n", "utf8");
+      await writeFile(
+        barrel,
+        [
+          'export type * from "./shapes";',
+          'export type * as Types from "./shapes";',
+          'export * as Values from "./shapes";',
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const index = await createTestIndexFromFiles(root, [shapes, barrel]);
+      const module = index.byFile.get(fileIdentityKey(barrel));
+      const exported = (module?.exports ?? []).map((entry) => [
+        entry.type === "exportStar" ? "*" : entry.exportedAs,
+        "typeOnly" in entry && !!entry.typeOnly,
+      ]);
+      expect(exported.sort()).toEqual([
+        ["*", true],
+        ["Types", true],
+        ["Values", false],
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
+describe("TypeScript declaration header tokens", () => {
+  it("does not read a type-literal property or a predefined type in a header as the declaration", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-ts-header-token-"));
+    const file = path.join(root, "pick.ts").replace(/\\/g, "/");
+    const source = "export function pick(p: { x: number }) {\n  return p;\n}\n";
+    try {
+      await writeFile(file, source, "utf8");
+      const index = await createTestIndexFromFiles(root, [file]);
+      const at = (token: string) => ({ file, line: 1, column: source.indexOf(token) + 1 });
+      for (const token of ["x:", "number"]) {
+        expect((await goToDefinition(index, at(token))).status, token).toBe("not_found");
+      }
+      const own = await goToDefinition(index, at("pick"));
+      expect(own.status === "ok" && own.definition.localName).toBe("pick");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("TypeScript named function expression self-binding", () => {
   it("binds the function expression name inside its own body only", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-ts-fn-expr-self-binding-"));

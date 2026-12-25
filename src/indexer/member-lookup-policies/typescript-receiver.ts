@@ -57,10 +57,12 @@ function annotatedCallable(name: SyntaxNodeLike, callee: SyntaxNodeLike): Syntax
 
 const declaredReturn: DeclaredReturnRules = {
   binding(node) {
-    if (node.type !== "variable_declarator") return null;
-    const target = node.childForFieldName("name");
+    // `using x = call()` declares x as a `const` declarator does, though the grammar reads it as an assignment.
+    const usingDeclaration = node.type === "assignment_expression" && node.child(0)?.type === "using";
+    if (node.type !== "variable_declarator" && !usingDeclaration) return null;
+    const target = node.childForFieldName(usingDeclaration ? "left" : "name");
     if (target?.type !== "identifier") return null;
-    const value = node.childForFieldName("value");
+    const value = node.childForFieldName(usingDeclaration ? "right" : "value");
     const callee = value && calleeName(value);
     return callee ? { callee, target, position: 0, count: 1 } : null;
   },

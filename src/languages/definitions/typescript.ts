@@ -149,6 +149,11 @@ const BASE_GRAPH = {
     (class_declaration name: (type_identifier) @name)
     (abstract_class_declaration name: (type_identifier) @name)
     (variable_declarator name: (identifier) @name)
+    ;; \`using x = v\` declares x; the grammar reads it as an assignment that starts with a \`using\` token.
+    (assignment_expression "using" left: (identifier) @name)
+    (sequence_expression
+      [(assignment_expression "using") (await_expression (assignment_expression "using"))]
+      (assignment_expression left: (identifier) @name))
     (interface_declaration name: (type_identifier) @name)
     (type_alias_declaration name: (type_identifier) @name)
     (enum_body (property_identifier) @name)
