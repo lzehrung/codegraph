@@ -15,9 +15,8 @@ export function findUnreadScriptUse(index: ProjectIndex, definition: SymbolDef):
   const family = language && dependencyFamilyOfLanguage(language);
   if (!family) return undefined;
   let reaching: ReadonlySet<string> | undefined;
-  for (const { file, key, module, support } of referenceModuleTable(index).entries) {
-    if (support?.unreadScriptFamily !== family || !module.imports.length) continue;
-    if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, [definition.localName])) continue;
+  for (const { file, key, module, support } of referenceModuleTable(index).unreadScripts.get(family) ?? []) {
+    if (!support || !bloomFilterMayContainName(index.bloomFilters?.get(key), support, [definition.localName])) continue;
     // An object can bring its members through modules that never name them. Another name needs an export.
     const throughImports = !!definition.isMember;
     reaching ??= reverseReachableModules(index, [definition.file], { throughImports }).keys;
