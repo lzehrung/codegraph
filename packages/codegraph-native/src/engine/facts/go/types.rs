@@ -62,8 +62,10 @@ impl Go<'_, '_> {
                 self.b.term(Term::Map(key, value))
             }
             "function_type" => {
-                self.b.enter(ScopeKind::Function, self.b.span(node));
-                let signature = self.signature(node, self.b.span(node).end);
+                let whole = self.b.span(node);
+                let scope = self.b.enter(ScopeKind::Function, whole);
+                self.b.facts.scopes[scope].body = whole.end;
+                let signature = self.signature(node, whole.end);
                 self.b.leave();
                 self.b.term(Term::Function(signature))
             }
@@ -71,7 +73,6 @@ impl Go<'_, '_> {
                 let path = self.b.unnamed_path();
                 self.members(node, path, None)
             }
-            // Brackets, or a constraint with one element, which is that type; a union has no members of its own.
             kind if TRANSPARENT.contains(&kind) => self.content(node),
             _ => Builder::unknown(),
         }
@@ -155,12 +156,29 @@ impl Go<'_, '_> {
         term
     }
 
+    /// The types that a constraint allows, or the interface that another one embeds. Code that has any of them converts
+    /// from one to the other without their names, so each counts as called.
+    pub(super) fn elements(&mut self, node: Node) -> TermId {
+        let terms: Vec<_> = parts(node).into_iter().map(|part| self.node(part)).collect();
+        for &callee in &terms {
+            let args = self.b.list(&[Builder::unknown()]);
+            self.b.term(Term::Call { callee, args });
+        }
+        // A union has no members of its own.
+        if let [only] = terms[..] {
+            only
+        } else {
+            Builder::unknown()
+        }
+    }
+
     fn interface_method(&mut self, node: Node) {
         let whole = self.b.span(node);
         let Some(name) = node.child_by_field_name("name") else { return };
         let flags = Flags::MEMBER | Flags::METHOD | Flags::SIGNATURE;
         let decl = self.declare(name, DeclKind::Function, flags);
-        self.b.enter(ScopeKind::Function, whole);
+        let scope = self.b.enter(ScopeKind::Function, whole);
+        self.b.facts.scopes[scope].body = whole.end;
         let signature = self.signature(node, whole.end);
         self.b.leave();
         if let Some(decl) = decl {

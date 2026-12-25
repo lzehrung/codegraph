@@ -5,6 +5,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import {
@@ -340,6 +341,27 @@ describe("an index with files of the Rust engine", () => {
     const found = await findReferences(index, { def: declared(index, "send") });
     const members = found.status === "ok" ? found.references.map(({ via }) => via?.namespaceMember) : [];
     expect(members.filter((name) => name)).toEqual(["run", "send", "send"]);
+    handlers.dispose();
+    session.invalidate();
+  });
+
+  it("names the other type that a new name for a Go field would part from its own", async () => {
+    const root = await project({
+      "go.mod": "module example.com/app\n",
+      "row.go": "package app\n\ntype Row struct{ Count int }\n",
+      "view.go": "package app\n\ntype View struct{ Count int }\n\nfunc into(r Row) View { return View(r) }\n",
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const snapshot = await session.loadProject();
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: "row.go::Count", newName: "Total" });
+    expect(preview).toMatchObject({ safe: false, edits: [{ file: "row.go" }] });
+    expect(preview.unsafeSites).toMatchObject([
+      { location: { file: "view.go", range: { start: { line: 3, column: 19 } } }, reason: "ambiguous_target" },
+    ]);
+    const handlers = createCodegraphMcpHandlers({ root, session });
+    const callees = await handlers.calls({ handle: "view.go::into", direction: "callees" });
+    expect(callees).toMatchObject({ entries: [] });
     handlers.dispose();
     session.invalidate();
   });

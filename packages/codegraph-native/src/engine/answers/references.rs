@@ -49,6 +49,8 @@ pub(crate) enum DoubtKind {
     HandedOn,
     /// Another package uses the declaration, and could not see it under the new name.
     Hidden,
+    /// Another type is one with the type of a member as long as both write the same.
+    Alike,
 }
 
 impl DoubtKind {
@@ -65,6 +67,7 @@ impl DoubtKind {
             Self::Documented => 7,
             Self::HandedOn => 8,
             Self::Hidden => 9,
+            Self::Alike => 10,
             Self::OpenUse(reason) => 16 + reason as u32,
         }
     }
@@ -145,6 +148,9 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
     for &file in &files {
         search.collect(file, &mut found);
+    }
+    if purpose == Purpose::Rename {
+        found.obstacles.extend((facts.rules().parted)(generation, &search.targets, &files, threads));
     }
     if !one_file {
         let unreadable = |file: &&FileId| {

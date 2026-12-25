@@ -91,6 +91,10 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
     reason: "unsupported_syntax",
     message: "Another package uses this name, and only sees names that start with a capital letter.",
   },
+  10: {
+    reason: "ambiguous_target",
+    message: "Values of this type can become values of the type of the field, as long as both write the same fields.",
+  },
 };
 
 /** The engine's answer, or undefined when another engine must answer. */

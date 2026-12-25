@@ -21,9 +21,10 @@ impl Go<'_, '_> {
                 Term::Cast(ty)
             }
             "func_literal" => {
-                self.b.enter(ScopeKind::Function, self.b.span(node));
+                let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
                 let body = node.child_by_field_name("body");
                 let inside = body.map_or(u32::MAX, |body| self.b.span(body).start);
+                self.b.facts.scopes[scope].body = inside;
                 let signature = self.signature(node, inside);
                 if let Some(body) = body {
                     self.children(body);

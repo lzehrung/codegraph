@@ -225,7 +225,7 @@ macro_rules! stored_variants {
 
 stored_fields! {
     List { start, len }
-    Scope { parent, span, kind, container, is_arrow, decl, opening }
+    Scope { parent, span, kind, container, is_arrow, decl, body, opening }
     Decl {
         name, span, doc, kind, meaning, flags, scope, container, path, stable, visible_from, typing, signature, next,
         narrows, implementation

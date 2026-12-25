@@ -165,6 +165,8 @@ pub(crate) struct Scope {
     pub is_arrow: bool,
     /// The function or class this is the body of; nothing for a function literal.
     pub decl: Option<DeclId>,
+    /// Where its own code begins. What a function writes before that is also there for whoever calls it.
+    pub body: u32,
     /// Names this scope gets from elsewhere. Only resolving can tell which.
     pub opening: Option<Opening>,
 }

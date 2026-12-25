@@ -39,6 +39,7 @@ pub(super) static RULES: Rules = Rules {
     is_shown: Some(go::is_exported),
     twins: answers::go::twins,
     unproven: answers::go::unproven,
+    parted: answers::go_structs::parted,
     has_export_clauses: false,
     has_overloads: false,
     frameworks: &[],

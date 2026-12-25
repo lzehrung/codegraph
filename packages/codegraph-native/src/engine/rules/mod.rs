@@ -9,11 +9,12 @@
 mod ecma;
 mod go;
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::answers::{Declared, DoubtKind, Purpose};
+use super::answers::{Declared, Doubt, DoubtKind, Purpose};
 use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::Name;
@@ -103,6 +104,9 @@ pub(crate) struct Rules {
     pub twins: fn(&Generation, Declared, Purpose) -> Vec<Declared>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
+    /// Which members of other types keep one of these from a new name, because the types are one as long as both write
+    /// the same? All of them stand in the given files, which spell the name.
+    pub parted: fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>,
     /// Does a file say in clauses what it exports? Without them every declaration that is not local is an export.
     pub has_export_clauses: bool,
     /// Are functions of one name in one place overloads of each other?

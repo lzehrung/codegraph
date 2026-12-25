@@ -136,6 +136,7 @@ impl<'s> Lowering<'s> for Go<'_, 's> {
             }
             "type_spec" => self.type_declaration(node, Flags::default()),
             "type_alias" => self.type_declaration(node, Flags::ALIAS),
+            "type_constraint" | "type_elem" => return self.elements(node),
             kind if TRANSPARENT.contains(&kind) && node.named_child_count() != 1 => self.children(node),
             _ => return self.expression(node),
         }
@@ -207,6 +208,7 @@ impl Go<'_, '_> {
         // Parameter names are in force in the body only: `func f(string string)` still uses the type.
         let body = node.child_by_field_name("body");
         let inside = body.map_or(whole.end, |body| self.b.span(body).start);
+        self.b.facts.scopes[scope].body = inside;
         let mut container = ROOT_PATH;
         let mut flags = Flags::default();
         let mut owner = None;
