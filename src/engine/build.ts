@@ -50,7 +50,6 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const { selection, projectRoot, files, signatureOf, isSigned, readSource, opts, history } = input;
   const { engine, languages } = selection;
   const root = normalizePath(path.resolve(projectRoot));
-  // path-identity: spelling -- The selection was made for the spellings of this listing.
   const listed = files.map((file) => ({ file, language: languages.get(file) }));
   const clock = stepClock(opts?.report);
   const base = history?.newest;

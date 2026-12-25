@@ -349,7 +349,7 @@
     {
       "file": "src/indexer/build-cache/options.ts",
       "kind": "module-state",
-      "site": "let cachedImplementationFingerprint: string | undefined;",
+      "site": "const implementationFingerprints = new Map<boolean, string>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -505,14 +505,8 @@
       "kind": "file-system",
       "site": ": await fsp.readFile(file, \"utf8\");",
       "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "kind": "file-system",
-      "site": "confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, \"utf8\");",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build.",
+      "count": 2
     },
     {
       "file": "src/indexer/build-index.ts",
