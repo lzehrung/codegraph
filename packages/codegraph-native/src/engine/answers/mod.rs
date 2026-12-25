@@ -67,8 +67,8 @@ impl How {
         let is_member = target.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
         match facts.uses[id].place {
             // The key of a Go map is an ordinary expression.
-            Place::Key(_) if !is_member => Self::of_bare(generation, file, facts, id, target),
-            Place::Member(_) | Place::Key(_) => Self::Member,
+            Place::Key(_) | Place::KeyOrName(_) if !is_member => Self::of_bare(generation, file, facts, id, target),
+            Place::Member(_) | Place::Key(_) | Place::KeyOrName(_) => Self::Member,
             Place::Import(_) | Place::ReExport(_) => Self::Import,
             Place::Bare => Self::of_bare(generation, file, facts, id, target),
             _ => Self::Exact,

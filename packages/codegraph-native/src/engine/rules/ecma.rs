@@ -10,13 +10,11 @@ pub(super) static RULES: Rules = Rules {
     skim: ecma::skim,
     not_names: &ecma::NOT_NAMES,
     has_type_names: true,
-    has_name_keys: false,
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
     sharing: Sharing::Scripts,
     conditions: |_, _| Vec::new(),
     telling_decls: 1,
-    spells_imports: true,
     import_target: |resolver, import| resolver.ecma_import_target(import),
     export_target: |resolver, from| resolver.ecma_export_target(from),
     imported: |resolver, import, usage| resolver.ecma_import(import, usage),

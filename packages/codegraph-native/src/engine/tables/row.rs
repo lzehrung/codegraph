@@ -259,8 +259,10 @@ impl Rows<'_> {
             let by_require = import.by_require;
             let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local, by_require }));
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
+            // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
+            let is_own_unit = self.unit == UnitId::file(self.file);
             let key = match local {
-                Some(local) if is_shared && facts.rules().spells_imports => Key::Binding(self.unit, local),
+                Some(local) if is_shared && is_own_unit => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),
             };
             self.push(key, row);

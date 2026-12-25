@@ -128,9 +128,7 @@ impl Linker<'_> {
     /// What the file itself says about a use, and the innermost open scope on the way to it.
     fn answer(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         match wanted.place {
-            Place::Bare => self.look_up(wanted),
-            // Only the type, which can stand in another file, says what such a key is.
-            Place::Key(_) if self.facts.rules().has_name_keys => self.look_up(wanted),
+            Place::Bare | Place::KeyOrName(_) => self.look_up(wanted),
             Place::Label => {
                 let label = self.labels.get(&(function_scope(self.facts, wanted.scope), wanted.name));
                 (label.map_or(Lexical::Free, |label| Lexical::Local(*label)), None)

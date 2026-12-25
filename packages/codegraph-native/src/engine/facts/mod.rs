@@ -351,6 +351,8 @@ pub(crate) enum Place {
     Member(TermId),
     /// The key of a literal of the type the term names.
     Key(TermId),
+    /// Such a key where only the type, which can stand in another file, says whether it is one or an ordinary name.
+    KeyOrName(TermId),
     /// The name an import takes from the other file.
     Import(ImportId),
     /// The name an import binds here.

@@ -248,7 +248,8 @@ stored_variants! {
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
     Place {
         0 Declaration(decl), 1 Bare, 2 Member(term), 3 Key(term), 4 Import(import), 5 ImportAlias(import),
-        6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced
+        6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced,
+        11 KeyOrName(term)
     }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
     Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either }

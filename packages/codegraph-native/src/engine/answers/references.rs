@@ -439,7 +439,7 @@ impl Search<'_> {
             // The scopes of its own file find an inner declaration, unless a name in them is not understood, or the use is
             // a key that means this variable if it is no field.
             let is_key = match (each.place, each.lexical) {
-                (Place::Key(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
+                (Place::KeyOrName(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
                 _ => false,
             };
             let is_open = has_no_role || each.lexical == Lexical::Unsure || is_key;
@@ -457,7 +457,7 @@ impl Search<'_> {
             // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
             // object.
             Place::Member(_) => is_hidden && !self.is_global || !self.public.contains(&facts.name(each.name)),
-            Place::Key(_) => !is_member && !rules.has_name_keys,
+            Place::Key(_) => !is_member,
             // An import that finds nothing asked for a name that the module does not export.
             Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => is_hidden,
             Place::Bare if rules.hides_unexported && matches!(each.lexical, Lexical::Import(_)) => is_hidden,
@@ -477,7 +477,8 @@ impl Search<'_> {
     fn names_two(&self, file: FileId, facts: &FileFacts, id: UseId) -> bool {
         let uses = facts.uses.as_slice();
         let Use { span, place, .. } = uses[id.index()];
-        let is_property = matches!(place, Place::Member(_) | Place::Key(_) | Place::Declaration(_));
+        let is_property =
+            matches!(place, Place::Member(_) | Place::Key(_) | Place::KeyOrName(_) | Place::Declaration(_));
         // Two declarations of one token are renamed together.
         let is_other = |index: usize| {
             let Some(each) = uses.get(index).filter(|each| each.span == span) else { return false };

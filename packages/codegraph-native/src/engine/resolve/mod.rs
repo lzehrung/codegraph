@@ -293,7 +293,7 @@ impl<'g> Resolver<'g> {
                 let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
                 self.member(&receiver, name, each.usage, self.file)
             }
-            Place::Key(of) => (self.rules.key)(self, id, name, of),
+            Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => (self.rules.imported)(self, import, each.usage),
             Place::ExportAlias(export) | Place::ReExport(export) => (self.rules.exported)(self, export),
         }

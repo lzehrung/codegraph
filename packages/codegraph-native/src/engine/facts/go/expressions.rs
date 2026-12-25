@@ -132,7 +132,7 @@ impl Go<'_, '_> {
         match (inner.kind(), part) {
             // A field name or, when the type turns out to be a map or a sequence, an ordinary expression.
             ("identifier", Part::Key) => {
-                self.b.add_use(inner, Place::Key(of), Usage::Read);
+                self.b.add_use(inner, Place::KeyOrName(of), Usage::Read);
             }
             ("literal_value", _) => {
                 let ty = self.b.term(Term::Element { of, part });

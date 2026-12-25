@@ -52,8 +52,6 @@ pub(crate) struct Rules {
     pub not_names: &'static [&'static str],
     /// Do types have names of their own, so that a value of the same spelling is something else?
     pub has_type_names: bool,
-    /// Can the key in a literal be an ordinary name, depending on the type of the literal?
-    pub has_name_keys: bool,
     /// Do type arguments take the place of the type parameters in a declaration?
     pub applies_types: bool,
     /// Which files share the names at the top of a file?
@@ -63,8 +61,6 @@ pub(crate) struct Rules {
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
     pub telling_decls: usize,
-    /// Does every import spell the name that it binds?
-    pub spells_imports: bool,
     /// Where does an import lead?
     pub import_target: fn(&Resolver, ImportId) -> ImportTarget,
     /// Where does the module lead that an export clause of the file names?
