@@ -2,6 +2,8 @@
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
 mod definition;
+pub(crate) mod ecma;
+pub(crate) mod go;
 mod graph;
 mod parts;
 mod references;
@@ -13,7 +15,7 @@ use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{declared_at, definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
-pub(crate) use references::{references, Doubt, Purpose, References};
+pub(crate) use references::{references, Doubt, DoubtKind, Purpose, References};
 pub(crate) use renames::hidden;
 
 /// A declaration of one generation.
@@ -65,8 +67,8 @@ impl How {
         let is_member = target.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
         match facts.uses[id].place {
             // The key of a Go map is an ordinary expression.
-            Place::Key(_) if !is_member => Self::of_bare(generation, file, facts, id, target),
-            Place::Member(_) | Place::Key(_) => Self::Member,
+            Place::Key(_) | Place::KeyOrName(_) if !is_member => Self::of_bare(generation, file, facts, id, target),
+            Place::Member(_) | Place::Key(_) | Place::KeyOrName(_) => Self::Member,
             Place::Import(_) | Place::ReExport(_) => Self::Import,
             Place::Bare => Self::of_bare(generation, file, facts, id, target),
             _ => Self::Exact,

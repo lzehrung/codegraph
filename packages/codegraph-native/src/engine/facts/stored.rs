@@ -85,6 +85,7 @@ stored_as! {
     };
     LineStarts as (Vec<u32>, u32): |lines| lines.parts(), |(starts, len)| Some(Self::from_parts(starts, len));
     Flags as u32: |flags| flags.0, |bits| Some(Self(bits));
+    Language as Box<str>: |language| language.id().into(), |id| Self::from_id(&id);
     Meaning as u8: |meaning| meaning.0, |bits| Some(Self(bits));
 }
 
@@ -241,14 +242,14 @@ stored_fields! {
 }
 
 stored_variants! {
-    Language { 0 Go, 1 JavaScript, 2 TypeScript, 3 Tsx }
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
     Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument } }
     DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
     Place {
         0 Declaration(decl), 1 Bare, 2 Member(term), 3 Key(term), 4 Import(import), 5 ImportAlias(import),
-        6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced
+        6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced,
+        11 KeyOrName(term)
     }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
     Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either }

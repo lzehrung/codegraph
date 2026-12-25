@@ -1,6 +1,7 @@
 //! JavaScript and TypeScript syntax to facts: modules and statements. Declarations, expressions and types are in the
 //! sibling modules.
 
+mod comments;
 mod declarations;
 mod expressions;
 mod loads;
@@ -8,16 +9,13 @@ mod types;
 mod values;
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use tree_sitter::Node;
 
 use super::builder::{first_part, parts, parts_of, Builder};
 use super::lowering::Lowering;
-use super::tokens::quoted;
 use super::*;
-
-/// The name under which a module exports the value of `export = value`.
-pub(crate) const WHOLE: &str = "export=";
 
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
 const TRANSPARENT: [&str; 34] = [
@@ -57,6 +55,35 @@ const TRANSPARENT: [&str; 34] = [
     "optional_type",
 ];
 
+/// Tokens with a kind of their own that spell no name.
+pub(crate) const NOT_NAMES: [&str; 25] = [
+    "accessibility_modifier",
+    "comment",
+    "debugger_statement",
+    "empty_statement",
+    "escape_sequence",
+    "existential_type",
+    "false",
+    "hash_bang_line",
+    "html_character_reference",
+    "html_comment",
+    "import",
+    "jsx_text",
+    "null",
+    "number",
+    "optional_chain",
+    "override_modifier",
+    "predefined_type",
+    "regex_flags",
+    "regex_pattern",
+    "string_fragment",
+    "super",
+    "template_string",
+    "this",
+    "this_type",
+    "true",
+];
+
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let receiver = Receiver::default();
     builder.facts.is_untyped = builder.facts.language == Language::JavaScript;
@@ -88,20 +115,64 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ecma.mark_published();
     let has_types = builder.facts.language == Language::JavaScript;
     if has_types || builder.facts.language == Language::Tsx {
-        for (name, is_parameter) in builder.docs.names(builder.source, has_types) {
+        for (name, is_parameter) in comments::names(builder.docs.comments(builder.source), has_types) {
             let name = builder.name(name);
             builder.facts.documented.push((name, is_parameter));
         }
     }
 }
 
+/// The bytes between the quotes of a string without holes, or nothing for another node.
+pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
+    let is_whole = match node.kind() {
+        "string" => true,
+        "template_string" | "template_literal_type" => {
+            parts(node).iter().all(|part| matches!(part.kind(), "string_fragment" | "escape_sequence"))
+        }
+        _ => false,
+    };
+    (is_whole && node.end_byte() >= node.start_byte() + 2).then(|| node.start_byte() + 1..node.end_byte() - 1)
+}
+
+/// Whether a token stands where it is a name, and a string where a name can stand: `object["name"]`, `{ "name": value }`,
+/// `Type["name"]`.
+pub(crate) fn spells_name<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> bool {
+    let Some(parent) = around.next() else { return false };
+    if !matches!(node.kind(), "string" | "template_string" | "template_literal_type") {
+        // `undefined` in a type is a type of the language.
+        return node.kind() != "undefined" || parent.kind() != "literal_type";
+    }
+    match parent.kind() {
+        "subscript_expression" => parent.child_by_field_name("index") == Some(node),
+        "pair" | "pair_pattern" => parent.child_by_field_name("key") == Some(node),
+        "computed_property_name" | "enum_body" | "import_specifier" | "export_specifier" | "namespace_export" => true,
+        "method_definition"
+        | "method_signature"
+        | "abstract_method_signature"
+        | "public_field_definition"
+        | "property_signature"
+        | "enum_assignment" => parent.child_by_field_name("name") == Some(node),
+        "field_definition" => parent.child_by_field_name("property") == Some(node),
+        "literal_type" => {
+            let outer = around.next().filter(|outer| outer.kind() == "lookup_type");
+            outer.is_some_and(|outer| parts(outer).first() != Some(&parent))
+        }
+        _ => false,
+    }
+}
+
 /// Whether a text without a tree imports or exports anything, so that its other names are its own.
-pub(super) fn is_written_as_module(source: &str) -> bool {
+fn is_written_as_module(source: &str) -> bool {
     let is_one = |line: &str| {
         let rest = line.strip_prefix("import").or_else(|| line.strip_prefix("export"));
         rest.is_some_and(|rest| rest.starts_with([' ', '{', '*', '"', '\'']))
     };
     source.lines().any(is_one)
+}
+
+/// Notes whether a text without a tree is a module.
+pub(crate) fn skim(source: &str, builder: &mut Builder) {
+    builder.facts.is_module = is_written_as_module(source);
 }
 
 struct Ecma<'b, 's> {

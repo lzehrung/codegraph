@@ -118,7 +118,7 @@ impl Ecma<'_, '_> {
             | "optional_type" => return self.content(node),
             "generic_type" => {
                 let base = self.field(node, "name").unwrap_or(Builder::unknown());
-                return self.applied(node, base);
+                return self.applied(node.child_by_field_name("type_arguments"), base);
             }
             "array_type" => Term::Sequence(self.content(node)),
             "union_type" => {

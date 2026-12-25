@@ -1,6 +1,6 @@
 //! The identities and questions that may cross a file border.
 
-use super::PathKey;
+use super::{ManifestName, PathKey};
 use crate::engine::facts::{is_own_file, of_values, Meaning, TypePath};
 use crate::engine::name::{hash_of, Name};
 
@@ -15,7 +15,7 @@ impl FileId {
     }
 }
 
-/// What shares one table of module-level names: a Go package, or one ECMAScript file.
+/// What shares one table of module-level names, such as a package or a single file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct UnitId(pub u64);
 
@@ -64,7 +64,7 @@ pub(crate) struct Symbol {
 pub(crate) enum Key {
     /// A module-level name of a unit, under one meaning.
     Name(UnitId, Meaning, Name),
-    /// The import that binds a name in an ECMAScript module.
+    /// The import that binds a name in a module.
     Binding(UnitId, Name),
     /// A member written in, or attached to, a type.
     Member(TypeKey, Meaning, Name),
@@ -82,27 +82,21 @@ pub(crate) enum Key {
     Unit(FileId),
     /// The path of a file as it is spelled.
     Location(FileId),
-    /// The files of a Go package with text that the parser could not read.
+    /// The files of a package with text that the parser could not read.
     Damaged(UnitId),
-    /// The Go files directly in a directory.
+    /// The files directly in a directory that others import as one package.
     Directory(PathKey),
     /// Files whose declarations nobody knows, by the place whose names they could add to.
     Unread(PathKey),
     Path(PathKey),
-    GoModule(PathKey),
-    GoWork(PathKey),
-    /// The path of a Go module.
-    ModuleName(Name),
-    /// The `package.json` of a directory.
-    Package(PathKey),
-    /// The Node packages with a name.
-    PackageName(Name),
+    /// What the manifest at a path says.
+    Manifest(PathKey),
+    /// The manifests that give a part of the project a name.
+    Named(ManifestName),
     /// Whether other packages can import the one in a directory by its name.
     Linked(PathKey),
     /// The file that a build for browsers takes in place of the one at a path.
     Replaced(PathKey),
-    /// A file with options for the TypeScript compiler.
-    Config(PathKey),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

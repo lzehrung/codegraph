@@ -5,6 +5,7 @@ mod ecma;
 mod ecma_modules;
 mod fit;
 mod go;
+mod growth;
 mod limits;
 mod renames;
 mod stored;

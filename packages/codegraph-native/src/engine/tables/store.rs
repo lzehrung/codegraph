@@ -1,10 +1,12 @@
 //! The immutable index over the rows of all files, and what an edit changes in it.
 
 use std::cmp::Ordering;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use super::{Contribution, FileId, Key, KeyHash, PathRules, Row, UnitId};
 use crate::engine::name::{HashedMap, HashedSet};
+use crate::engine::work::{count, Work};
 
 /// Enough shards that an edit copies little, few enough that sharing them costs nothing.
 const SHARDS: usize = 256;
@@ -29,6 +31,9 @@ impl Files {
 
 type Shard = HashedMap<KeyHash, Files>;
 
+/// The files that join or leave the list behind a key, in the order of the changes.
+type Moves = HashedMap<KeyHash, Vec<(FileId, bool)>>;
+
 /// One file as the tables see it. The rows are all that is known about it here.
 #[derive(Clone, Debug)]
 pub(crate) struct FileState {
@@ -49,6 +54,14 @@ fn shard_of(key: KeyHash) -> usize {
     (key.0 >> 56) as usize % SHARDS
 }
 
+/// A shard to write in. If an older version has it too, that one keeps its own.
+fn own(shard: &mut Arc<Shard>) -> &mut Shard {
+    if Arc::strong_count(shard) > 1 {
+        count(Work::KeysCopied, shard.len());
+    }
+    Arc::make_mut(shard)
+}
+
 impl Tables {
     pub(crate) fn new(rules: PathRules) -> Self {
         Self { rules, shards: vec![Arc::default(); SHARDS], files: Vec::new() }
@@ -64,6 +77,7 @@ impl Tables {
     pub(crate) fn with(&self, changes: Vec<(FileId, FileState)>) -> (Self, ChangedKeys) {
         let mut next = self.clone();
         let mut changed = ChangedKeys::default();
+        let mut moves = Moves::default();
         for (file, state) in changes {
             if file.index() == next.files.len() {
                 next.files.push(FileState { path: state.path.clone(), rows: Contribution::default() });
@@ -73,17 +87,15 @@ impl Tables {
                 // Rows stand in path order, so another spelling can change the order under every key.
                 for (key, _) in old.groups() {
                     changed.insert(key);
-                    next.remove(key, file);
+                    moves.entry(key).or_default().push((file, false));
                 }
                 old = Contribution::default();
             }
             let mut new = state.rows.clone();
             compare(&old, &new, |key, was, is| {
                 changed.insert(key);
-                match (was, is) {
-                    (false, true) => next.insert(key, file, &state.path),
-                    (true, false) => next.remove(key, file),
-                    _ => {}
+                if was != is && !(is && next.is_first(key, file)) {
+                    moves.entry(key).or_default().push((file, is));
                 }
             });
             if old == new {
@@ -91,37 +103,50 @@ impl Tables {
             }
             next.files[file.index()] = FileState { rows: new, ..state };
         }
+        for (key, moved) in moves {
+            next.list(key, moved);
+        }
         (next, changed)
     }
 
-    fn insert(&mut self, key: KeyHash, file: FileId, path: &str) {
-        let shard = Arc::make_mut(&mut self.shards[shard_of(key)]);
-        let Some(files) = shard.get_mut(&key) else {
-            shard.insert(key, Files::One(file));
-            return;
-        };
-        let known = files.as_slice();
-        let at = known.partition_point(|each| *self.files[each.index()].path < *path);
-        *files = Files::Many([&known[..at], &[file], &known[at..]].concat().into());
+    /// Puts a file under a key that no other file has. Almost every key is one of these.
+    fn is_first(&mut self, key: KeyHash, file: FileId) -> bool {
+        match own(&mut self.shards[shard_of(key)]).entry(key) {
+            Entry::Vacant(free) => {
+                free.insert(Files::One(file));
+                true
+            }
+            Entry::Occupied(_) => false,
+        }
     }
 
-    fn remove(&mut self, key: KeyHash, file: FileId) {
-        let shard = Arc::make_mut(&mut self.shards[shard_of(key)]);
-        let Some(files) = shard.get_mut(&key) else { return };
-        let left: Vec<_> = files.as_slice().iter().copied().filter(|each| *each != file).collect();
-        match left[..] {
-            [] => {
-                shard.remove(&key);
-            }
-            [only] => *files = Files::One(only),
-            _ => *files = Files::Many(left.into()),
-        }
+    /// Writes the list behind a key anew, once for all files that join or leave it.
+    fn list(&mut self, key: KeyHash, mut moved: Vec<(FileId, bool)>) {
+        // A file with another spelling of its path leaves and joins, and the last word counts.
+        moved.reverse();
+        moved.sort_by_key(|(file, _)| *file);
+        moved.dedup_by_key(|(file, _)| *file);
+        let shard = own(&mut self.shards[shard_of(key)]);
+        let known = shard.get(&key).map_or(&[][..], Files::as_slice);
+        count(Work::EntriesCopied, known.len() + moved.len());
+        let stays = |file: &&FileId| moved.binary_search_by_key(*file, |(each, _)| *each).is_err();
+        let joining = moved.iter().filter(|(_, joins)| *joins).map(|(file, _)| file);
+        let mut files: Vec<_> = known.iter().filter(stays).chain(joining).copied().collect();
+        files.sort_by(|left, right| self.files[left.index()].path.cmp(&self.files[right.index()].path));
+        match files[..] {
+            [] => shard.remove(&key),
+            [only] => shard.insert(key, Files::One(only)),
+            _ => shard.insert(key, Files::Many(files.into())),
+        };
     }
 
     /// Only a [`super::Reader`] may look something up, because it notes the key first.
     pub(super) fn rows(&self, key: KeyHash) -> impl Iterator<Item = (FileId, &Row)> + use<'_> {
         let files = self.shards[shard_of(key)].get(&key).map_or(&[][..], Files::as_slice);
-        files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)))
+        count(Work::TableReads, 1);
+        let rows =
+            files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)));
+        rows.inspect(|_| count(Work::RowsSeen, 1))
     }
 
     /// The unit of a file, for answers. A resolver asks its reader instead.

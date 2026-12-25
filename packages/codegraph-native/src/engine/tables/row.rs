@@ -2,15 +2,13 @@
 
 use std::sync::Arc;
 
-use super::{conditions_of, directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
+use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
-    BaseShape, BuildTag, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning,
-    Place, ScopeKind, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning, Place,
+    ScopeKind, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
-
-/// The name under which a package stands whose own name nobody knows. No package can be called that.
-pub(super) const ANY_PACKAGE: &str = "*";
+use crate::engine::rules::Sharing;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
@@ -32,10 +30,10 @@ pub(crate) enum Row {
         unit: UnitId,
         package: Option<Name>,
     },
-    /// What must hold for a Go file to be built. Files that every build has do not say so.
+    /// What must hold for a file to be built. Files that every build has do not say so.
     Conditions(Arc<[BuildTag]>),
-    /// A file of a Go package that other packages can import.
-    GoFile {
+    /// A file of a package that others can import.
+    Importable {
         unit: UnitId,
         package: Name,
         is_conditional: bool,
@@ -119,20 +117,19 @@ impl Row {
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let Some(facts) = facts else {
             // It could belong to any package of its directory, or be a script whose names are global.
-            let place = language.map(|language| match language.family() {
-                Family::Go => directory,
-                Family::Ecma => rules.key(&rules.root),
+            let place = language.map(|language| match language.rules().sharing {
+                Sharing::Package => directory,
+                Sharing::Scripts => rules.key(&rules.root),
             });
             rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));
-        let unit = match facts.language.family() {
-            Family::Go => UnitId::package(directory, package.unwrap_or(Name::new(""))),
-            Family::Ecma => UnitId::file(file),
+        let unit = match facts.rules().sharing {
+            Sharing::Package => UnitId::package(directory, package.unwrap_or(Name::new(""))),
+            Sharing::Scripts => UnitId::file(file),
         };
-        let is_go = facts.language.family() == Family::Go;
-        let conditions = if is_go { conditions_of(path, facts.build_tag.as_ref()) } else { Vec::new() };
+        let conditions = (facts.rules().conditions)(path, facts.build_tag.as_ref());
         let mut contribution = Rows { file, facts, unit, conditions, rows };
         contribution.unit_rows(package);
         contribution.declarations();
@@ -140,12 +137,13 @@ impl Row {
         contribution.bases();
         contribution.given();
         contribution.imports_and_exports();
-        match package {
-            Some(package) if !path.ends_with("_test.go") => {
+        match (facts.rules().sharing, package) {
+            // Nobody can import what is only there for tests.
+            (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
                 let is_conditional = !contribution.conditions.is_empty();
-                contribution.push(Key::Directory(directory), Row::GoFile { unit, package, is_conditional });
+                contribution.push(Key::Directory(directory), Row::Importable { unit, package, is_conditional });
             }
-            None if is_go && facts.uses.len() > 0 => {
+            (Sharing::Package, None) if facts.uses.len() > 0 => {
                 contribution.push(Key::Unread(directory), Row::Open);
             }
             _ => {}
@@ -155,36 +153,21 @@ impl Row {
 
     /// What a manifest contributes. Code can import it as well.
     pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
-        let directory = rules.key(directory_of(path).unwrap_or_default());
         let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
-        if let Some(manifest) = Manifest::parse(path, text) {
-            let manifest = Arc::new(manifest);
-            let mut push = |key: Key| rows.push((key.into(), Row::Manifest(manifest.clone())));
-            match manifest.as_ref() {
-                Manifest::GoModule(module) => {
-                    push(Key::GoModule(directory));
-                    push(Key::ModuleName(Name::new(&module.path)));
-                }
-                Manifest::GoWork(_) => push(Key::GoWork(directory)),
-                Manifest::Package(package) => {
-                    push(Key::Package(directory));
-                    package.name.iter().for_each(|name| push(Key::PackageName(Name::new(name))));
-                    let replaced = package.replaced.iter().map(|(path, by)| (Key::Replaced(rules.key(path)), by));
-                    rows.extend(replaced.map(|(key, by)| (key.into(), Row::Replaced(by.as_ref().into()))));
-                }
-                Manifest::Config(_) => push(Key::Config(rules.key(path))),
-                // One row for each directory, so that a new package is news only for those who ask for it.
-                Manifest::Linked(packages) => {
-                    rows.extend(packages.iter().map(|each| (Key::Linked(rules.key(each)).into(), Row::Open)));
-                }
-                Manifest::Unread if path.ends_with("/go.work") => push(Key::GoWork(directory)),
-                Manifest::Unread if path.ends_with("/go.mod") => push(Key::GoModule(directory)),
-                Manifest::Unread if path.ends_with("/package.json") => {
-                    push(Key::Package(directory));
-                    push(Key::PackageName(Name::new(ANY_PACKAGE)));
-                }
-                Manifest::Unread => push(Key::Config(rules.key(path))),
+        match Manifest::parse(path, text) {
+            // One row for each directory, so that a new package is news only for those who ask for it.
+            Some(Manifest::Linked(packages)) => {
+                rows.extend(packages.iter().map(|each| (Key::Linked(rules.key(each)).into(), Row::Open)));
             }
+            Some(manifest) => {
+                let replaced = manifest.replaced().iter();
+                let row = |by: &str| Row::Replaced(by.into());
+                rows.extend(replaced.map(|(path, by)| (Key::Replaced(rules.key(path)).into(), row(by))));
+                let keys = [Some(Key::Manifest(rules.key(path))), manifest.name(path).map(Key::Named)];
+                let manifest = Arc::new(manifest);
+                rows.extend(keys.into_iter().flatten().map(|key| (key.into(), Row::Manifest(manifest.clone()))));
+            }
+            None => {}
         }
         Contribution::new(rows)
     }
@@ -212,10 +195,9 @@ impl Rows<'_> {
 
     /// The key under which others find a name declared in a scope of this kind with this container.
     fn key_of(&self, scope: ScopeKind, container: TypePath, meaning: Meaning, name: Name) -> Key {
-        // The top-level names of a script are visible in every file.
-        let is_own = self.facts.language.family() == Family::Go || self.facts.is_module;
         match scope {
-            ScopeKind::Module if is_own => Key::Name(self.unit, meaning, name),
+            ScopeKind::Module if self.facts.is_module => Key::Name(self.unit, meaning, name),
+            // Every file sees the top-level names of a script.
             ScopeKind::Module => Key::Name(UnitId::global(), meaning, name),
             _ if container == GLOBAL_PATH => Key::Name(UnitId::global(), meaning, name),
             // The names of a namespace are reached through it, like members.
@@ -231,7 +213,7 @@ impl Rows<'_> {
             let mut around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
             let outer = around.find(|scope| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Head));
             let Some(scope) = outer.filter(|scope| scope.kind != ScopeKind::Function) else { continue };
-            for meaning in Usage::Either.meaning(facts.language.family()).each() {
+            for meaning in Usage::Either.meaning(facts.rules()).each() {
                 keys.insert(KeyHash::from(self.key_of(scope.kind, scope.container, meaning, facts.name(each.name))));
             }
         }
@@ -240,10 +222,7 @@ impl Rows<'_> {
 
     fn declarations(&mut self) {
         let facts = self.facts;
-        // ECMAScript makes one thing of all declarations of a name, so one of them stands for the others. In Go a second
-        // one is a mistake, and nobody knows which is meant. More rows than that would only slow down every lookup.
-        let most = if facts.language.family() == Family::Ecma { 1 } else { 2 };
-        let mut counts = HashedMap::<KeyHash, u8>::default();
+        let mut counts = HashedMap::<KeyHash, usize>::default();
         let conditional = if self.conditions.is_empty() { Flags::default() } else { Flags::CONDITIONAL };
         for (id, decl) in facts.decls.iter() {
             let local = decl.flags.has(Flags::LOCAL);
@@ -257,7 +236,7 @@ impl Rows<'_> {
             for meaning in decl.meaning.each() {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
                 let count = counts.entry(key).or_default();
-                if *count < most {
+                if *count < facts.rules().telling_decls {
                     *count += 1;
                     let meant = &facts.decls[facts.meant(id)];
                     let ty = self.type_key(meant.path);
@@ -293,9 +272,10 @@ impl Rows<'_> {
             let by_require = import.by_require;
             let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local, by_require }));
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
-            let key = match (facts.language.family(), local) {
-                // An ECMAScript import always spells the name it binds.
-                (Family::Ecma, Some(local)) if is_shared => Key::Binding(self.unit, local),
+            // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
+            let is_own_unit = self.unit == UnitId::file(self.file);
+            let key = match local {
+                Some(local) if is_shared && is_own_unit => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),
             };
             self.push(key, row);

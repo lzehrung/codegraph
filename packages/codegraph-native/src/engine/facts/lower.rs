@@ -2,7 +2,7 @@
 
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
-use super::{ecma, go, Family, FileFacts, Language};
+use super::{FileFacts, Language};
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
@@ -36,12 +36,9 @@ fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
     let tree = parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse)?;
     let root = tree.root_node();
-    let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar))?;
+    let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
-    builder.read_tree(tokens, |builder| match language.family() {
-        Family::Go => go::lower(root, builder),
-        Family::Ecma => ecma::lower(root, builder),
-    });
+    builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
     Ok(builder.finish())
 }
 
@@ -50,10 +47,7 @@ fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
 pub(crate) fn words_of(language: Language, source: &str) -> FileFacts {
     let mut builder = Builder::new(language, source);
     builder.facts.is_opaque = true;
-    match language.family() {
-        Family::Go => builder.facts.package = go::written_package(source).map(|name| builder.name(name)),
-        Family::Ecma => builder.facts.is_module = ecma::is_written_as_module(source),
-    }
+    (language.rules().skim)(source, &mut builder);
     builder.read_tree(Tokens::of_text(source), |_| {});
     builder.finish()
 }

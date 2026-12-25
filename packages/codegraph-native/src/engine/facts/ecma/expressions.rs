@@ -37,7 +37,7 @@ impl Ecma<'_, '_> {
             "call_expression" => return self.call(node),
             "new_expression" => {
                 let class = self.field(node, "constructor").unwrap_or(Builder::unknown());
-                let applied = self.applied(node, class);
+                let applied = self.applied(node.child_by_field_name("type_arguments"), class);
                 let (args, spread) = self.arguments(node);
                 self.b.set_usage(class, Usage::Construct(count(args.len()).filter(|_| !spread)));
                 Term::Construct(applied)
@@ -95,7 +95,7 @@ impl Ecma<'_, '_> {
             // `make<Type>`, whose first part has a field name for some kinds only.
             "instantiation_expression" => {
                 let base = self.content(node);
-                return self.applied(node, base);
+                return self.applied(node.child_by_field_name("type_arguments"), base);
             }
             "regex" => Term::Literal(Literal::Other),
             "jsx_opening_element" | "jsx_self_closing_element" | "jsx_closing_element" => return self.element(node),
@@ -212,7 +212,7 @@ impl Ecma<'_, '_> {
     fn call(&mut self, node: Node) -> TermId {
         let function = node.child_by_field_name("function");
         let (callee, prefix) = function.map_or((Builder::unknown(), None), |function| self.callee(function));
-        let applied = self.applied(node, callee);
+        let applied = self.applied(node.child_by_field_name("type_arguments"), callee);
         let loaded = self.load_of(node);
         let (args, spread) = self.arguments(node);
         self.note_added(function, &args);

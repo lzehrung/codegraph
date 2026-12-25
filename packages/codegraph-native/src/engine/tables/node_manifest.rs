@@ -13,7 +13,8 @@ pub(crate) struct Package {
     pub entries: Vec<Box<str>>,
     /// The files that bundlers take in place of `main`.
     pub bundled: Vec<Box<str>>,
-    /// The files of the package that a build for browsers replaces, with what it takes in their place.
+    /// The files of the package that a build for browsers replaces, with what it takes in their place. A path can leave
+    /// out the end of the file, or name its folder.
     pub replaced: Vec<(Box<str>, Box<str>)>,
     pub exports: Option<Json>,
     /// Where names that start with `#` lead.
@@ -49,12 +50,8 @@ impl Package {
             |version: &Json| version.text().is_some_and(|text| FOLDERS.iter().any(|at| text.starts_with(at)));
         let dependencies = DEPENDENCIES.iter().filter_map(|key| json.get(key)).flat_map(Json::entries);
         let browser = json.get("browser").map_or(&[][..], Json::entries);
-        let replaced = browser.iter().filter_map(|(from, by)| {
-            let (from, by) = (join(directory, from), join(directory, by.text()?));
-            // A path can leave out the end of the file, or name its folder.
-            Some(["", ".js", "/index.js"].map(|end| (format!("{from}{end}").into(), by.as_str().into())))
-        });
-        let replaced = replaced.flatten().collect();
+        let place = |path: &str| Box::from(join(directory, path));
+        let replaced = browser.iter().filter_map(|(from, by)| Some((place(from), place(by.text()?)))).collect();
         Some(Self {
             directory: directory.into(),
             name: text("name"),
@@ -170,8 +167,7 @@ mod tests {
         let browser = r#"{ "main": "a.js", "module": "a.mjs", "browser": { "./a.js": "./b.js", "fs": false } }"#;
         let replacing = Package::parse("/p", browser).unwrap();
         assert_eq!(replacing.bundled, ["a.mjs".into()]);
-        assert_eq!(replacing.replaced[0], ("/p/a.js".into(), "/p/b.js".into()));
-        assert_eq!(replacing.replaced.len(), 3);
+        assert_eq!(replacing.replaced, [("/p/a.js".into(), "/p/b.js".into())]);
         assert_eq!(package.linked, ["y".into(), "z".into()]);
         assert_eq!(Package::parse("/p/kit", &text.replace("1.0.0", "2.0.0")), Some(package));
         assert_eq!(Package::parse("/p/kit", "{ \"name\": "), None);

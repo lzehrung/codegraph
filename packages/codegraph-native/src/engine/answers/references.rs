@@ -3,17 +3,18 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::parts::{may_be_part, parts};
+use super::parts::may_be_part;
 use super::renames::obstacles;
 use super::{is_type, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use,
-    UseId, EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
+    EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Set};
-use crate::engine::tables::{are_opposite, conditions_of, FileId};
+use crate::engine::tables::FileId;
+use crate::engine::work::{count, Work};
 
 /// One use of the declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +98,7 @@ pub(crate) enum Purpose {
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
-    found.twins = twins(generation, target, purpose);
+    found.twins = (facts.rules().twins)(generation, target, purpose);
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
     let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
@@ -109,7 +110,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let name = facts.name(facts.decls[target.decl].name);
     let mut known_as = HashedSet::from_iter([name]);
     let mut public = known_as.clone();
-    if family == Family::Ecma && !one_file {
+    if facts.rules().renames_imports && !one_file {
         let is_renamed_back = spellings(generation, name, &mut known_as, &mut public);
         found.doubts.extend(unfollowed(generation, target.file, &decls, false));
         // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
@@ -122,7 +123,10 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     }
     let mentions = |file: &FileId| {
         let other = generation.facts(*file).filter(|other| other.language.family() == family);
-        other.is_some_and(|other| other.names.iter().any(|(_, text)| known_as.contains(&text.name)))
+        other.is_some_and(|other| {
+            let mut names = other.names.iter().inspect(|_| count(Work::NamesSeen, 1));
+            names.any(|(_, text)| known_as.contains(&text.name))
+        })
     };
     let files: Vec<_> = match one_file {
         true => vec![target.file],
@@ -136,7 +140,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         targets.extend(fields);
     }
     let decls = targets.iter().filter_map(|each| each.get(generation)).collect();
-    let is_global = family == Family::Ecma && !facts.is_module && !one_file;
+    let is_global = !facts.is_module && !one_file;
     let targets = targets.into_iter().collect();
     let unlike = unlike(decls);
     let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
@@ -149,6 +153,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
             each.language.is_some_and(|language| language.family() == family) && each.facts.is_none()
         };
         let doubt = |file: &FileId| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None };
+        count(Work::FilesSeen, generation.listed().len());
         found.doubts.extend(generation.listed().iter().filter(unreadable).map(doubt));
     }
     // A name can have stood where bytes were replaced, so a list over a file that is not UTF-8 is not proven.
@@ -167,6 +172,7 @@ fn embedded(generation: &Generation, files: &[FileId], name: Name, types: &[Decl
     let is_alias = |each: &Declared| each.get(generation).is_some_and(|decl| decl.flags.has(Flags::ALIAS));
     for &file in files {
         let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { continue };
+        count(Work::UsesSeen, facts.uses.len());
         let named = facts.uses.iter().filter(|(_, each)| facts.name(each.name) == name);
         for (id, field) in named.filter_map(|(id, _)| Some((id, embedded_field(facts, id)?))) {
             // The token is a use of the type first.
@@ -206,6 +212,7 @@ fn unfollowed(generation: &Generation, module: FileId, decls: &[&Decl], as_value
     let starred = ways_out(generation, module, is_star);
     let leads_there = |file: &&FileId| {
         let Some((facts, leads)) = generation.facts(**file).zip(generation.imports(**file)) else { return false };
+        count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
         let mut loads = facts.imports.iter().filter(|(_, import)| is_open(import.kind));
         // Behind `export * from "./missing"` could be the same name, and then nobody gets either.
         let mut stars = facts.exports.iter().filter(|(_, export)| starred.contains(*file) && is_star(export));
@@ -222,6 +229,7 @@ pub(super) fn ways_out(generation: &Generation, module: FileId, counts: impl Fn(
     let mut takers = HashMap::<FileId, Vec<FileId>>::new();
     for &file in generation.listed() {
         let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
+        count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
         let mut exports = facts.exports.iter().filter(|(_, export)| counts(export)).peekable();
         if exports.peek().is_none() {
             continue;
@@ -259,6 +267,7 @@ fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>, pu
     let mut given = vec![(whole, default, true)];
     let files = generation.listed().iter().filter_map(|file| generation.facts(*file).zip(generation.imports(*file)));
     for (file, leads) in files {
+        count(Work::ClausesSeen, file.imports.len() + file.exports.len());
         let imported = file.imports.iter().filter_map(|(id, import)| {
             // Without a name, a module that is not there says nothing about whom it is missed for.
             let is_nowhere = import.from.starts_with('.') && leads.targets[id.index()] == ImportTarget::Missing;
@@ -328,6 +337,7 @@ struct Search<'g> {
 impl Search<'_> {
     fn collect(&self, file: FileId, found: &mut References) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
+        count(Work::UsesSeen, facts.uses.len());
         let spelled = |each: &Use| facts.name(each.name);
         let mut named = facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each)));
         if facts.is_opaque {
@@ -417,7 +427,7 @@ impl Search<'_> {
     /// when the alias happens to be spelled the same.
     fn takes_new_name(&self, facts: &FileFacts, each: &Use) -> bool {
         let is_alias = match (each.place, each.lexical) {
-            (Place::ImportAlias(_) | Place::ExportAlias(_), _) => facts.language.family() == Family::Ecma,
+            (Place::ImportAlias(_) | Place::ExportAlias(_), _) => true,
             (Place::Bare, Lexical::Import(id)) => facts.imports[id].imported_span != facts.imports[id].local_span,
             _ => false,
         };
@@ -431,9 +441,9 @@ impl Search<'_> {
         let has_no_role = each.place == Place::Unplaced;
         if is_inner(decl) {
             // The scopes of its own file find an inner declaration, unless a name in them is not understood, or the use is
-            // a Go key that means this variable if it is no field.
+            // a key that means this variable if it is no field.
             let is_key = match (each.place, each.lexical) {
-                (Place::Key(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
+                (Place::KeyOrName(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
                 _ => false,
             };
             let is_open = has_no_role || each.lexical == Lexical::Unsure || is_key;
@@ -442,22 +452,20 @@ impl Search<'_> {
         if has_no_role {
             return false;
         }
-        let family = facts.language.family();
-        if !decl.meaning.overlaps(each.usage.meaning(family)) {
+        let rules = facts.rules();
+        if !decl.meaning.overlaps(each.usage.meaning(rules)) {
             return true;
         }
-        let is_reachable = is_member || decl.flags.has(Flags::EXPORTED);
-        match (each.place, family) {
+        let is_hidden = rules.hides_unexported && !is_member && !decl.flags.has(Flags::EXPORTED);
+        match each.place {
             // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
-            // object. In Go it is a value or a package.
-            (Place::Member(_), Family::Ecma) => {
-                !is_reachable && !self.is_global || !self.public.contains(&facts.name(each.name))
-            }
-            (Place::Key(_), Family::Ecma) => !is_member,
+            // object.
+            Place::Member(_) => is_hidden && !self.is_global || !self.public.contains(&facts.name(each.name)),
+            Place::Key(_) => !is_member,
             // An import that finds nothing asked for a name that the module does not export.
-            (Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_), Family::Ecma) => !is_reachable,
-            (Place::Bare, Family::Ecma) if matches!(each.lexical, Lexical::Import(_)) => !is_reachable,
-            (Place::Bare, _) => is_member,
+            Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => is_hidden,
+            Place::Bare if rules.hides_unexported && matches!(each.lexical, Lexical::Import(_)) => is_hidden,
+            Place::Bare => is_member,
             _ => false,
         }
     }
@@ -468,27 +476,30 @@ impl Search<'_> {
 
     /// `{ name }` is one token with two meanings, so a new name for one renames the other. A preview can spell out the
     /// variable in it, but not the property. In `module.exports = { name }` the property is what other files import, so
-    /// there it cannot spell out the variable either. An embedded field is one as well, unless it is renamed with its type.
+    /// there it cannot spell out the variable either. An embedded field always has the name of its type, so it is one as
+    /// well, unless it is renamed with the type.
     fn names_two(&self, file: FileId, facts: &FileFacts, id: UseId) -> bool {
         let uses = facts.uses.as_slice();
         let Use { span, place, .. } = uses[id.index()];
-        let is_property = matches!(place, Place::Member(_) | Place::Key(_) | Place::Declaration(_));
-        let is_go = facts.language.family() == Family::Go;
+        let is_property =
+            matches!(place, Place::Member(_) | Place::Key(_) | Place::KeyOrName(_) | Place::Declaration(_));
         // Two declarations of one token are renamed together.
         let is_other = |index: usize| {
             let Some(each) = uses.get(index).filter(|each| each.span == span) else { return false };
             let both_declare = matches!((each.place, place), (Place::Declaration(_), Place::Declaration(_)));
             let field = embedded_field(facts, UseId::new(index)).or_else(|| embedded_field(facts, id));
             let is_renamed = field.is_some_and(|decl| self.targets.contains(&Declared { file, decl }));
-            !is_renamed && (is_go || !both_declare)
+            !is_renamed && !both_declare
         };
-        let is_exported = |index: usize| match uses[index].place {
-            Place::Declaration(decl) => facts.decls[decl].container == EXPORTS_PATH,
+        let is_tied = |index: usize| match uses[index].place {
+            Place::Declaration(decl) => {
+                facts.decls[decl].container == EXPORTS_PATH || facts.decls[decl].flags.has(Flags::EMBEDDED)
+            }
             _ => false,
         };
         let neighbours = [id.index().checked_sub(1), Some(id.index() + 1)];
         let mut others = neighbours.into_iter().flatten().filter(|index| is_other(*index));
-        others.any(|other| is_property || is_go || is_exported(other))
+        others.any(|other| is_property || is_tied(other))
     }
 }
 
@@ -497,40 +508,4 @@ fn adds_up(decl: &Decl) -> bool {
     matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace | DeclKind::Enum)
         || decl.flags.has(Flags::STRUCTURAL)
         || decl.flags.has(Flags::SIGNATURE)
-}
-
-/// Other declarations of the same thing: overloads and merged declarations, or those for a build that excludes this one.
-fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Vec<Declared> {
-    let Some(facts) = generation.facts(target.file) else { return Vec::new() };
-    let decl = &facts.decls[target.decl];
-    if facts.language.family() == Family::Ecma {
-        // `constructor(private store: Store)` declares a parameter and a field with one token.
-        let same_token = facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id);
-        // `const Shape` and `type Shape` have uses of their own, and take a new name together.
-        let same_name = match purpose {
-            Purpose::Read => facts.namesakes(target.decl),
-            Purpose::Rename => facts.same_name(target.decl),
-        };
-        let own = same_name.into_iter().chain(same_token).filter(|other| *other != target.decl);
-        let mut others: Vec<_> = own.map(|other| Declared { decl: other, ..target }).collect();
-        if !is_inner(decl) && !decl.flags.has(Flags::MEMBER) {
-            let elsewhere = parts(generation, target).into_iter().filter(|part| part.file != target.file);
-            others.extend(elsewhere);
-        }
-        return others;
-    }
-    let conditions =
-        |file: FileId, facts: &FileFacts| conditions_of(&generation.file(file).path, facts.build_tag.as_ref());
-    let own = conditions(target.file, facts);
-    if own.is_empty() || decl.flags.has(Flags::LOCAL) {
-        return Vec::new();
-    }
-    let unit = generation.unit(target.file);
-    let others = generation.listed().iter().filter(|file| **file != target.file && generation.unit(**file) == unit);
-    let twin = others.filter_map(|&file| {
-        let other = generation.facts(file)?;
-        let twin = other.decl_with_stable(decl.stable)?;
-        are_opposite(&own, &conditions(file, other)).then_some(Declared { file, decl: twin })
-    });
-    twin.collect()
 }

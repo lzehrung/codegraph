@@ -1,10 +1,8 @@
 //! Which file an ECMAScript specifier means: a path beside the file, a mapping of the compiler, or a package.
 
-use std::rc::Rc;
-
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::Language;
+use crate::engine::facts::{Family, Import, Language};
 use crate::engine::name::hash_of;
 use crate::engine::tables::{
     best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package,
@@ -73,21 +71,6 @@ impl EcmaTarget {
     }
 }
 
-/// Where an import leads. A package can lead every build to a file of its own.
-#[derive(Clone)]
-pub(super) struct Lead {
-    /// The place that a reader is shown.
-    pub target: EcmaTarget,
-    /// Where other builds get, if that is somewhere else.
-    pub others: Option<Rc<[EcmaTarget]>>,
-}
-
-impl Lead {
-    pub(super) fn each(&self) -> impl Iterator<Item = EcmaTarget> + '_ {
-        std::iter::once(self.target).chain(self.others.iter().flat_map(|others| others.iter().copied()))
-    }
-}
-
 /// The places that a name can lead to, while they are looked for.
 #[derive(Default)]
 struct Places {
@@ -113,14 +96,14 @@ impl Places {
     }
 
     /// `otherwise` is what the name means without any place.
-    fn lead(self, otherwise: EcmaTarget) -> Lead {
+    fn lead(self, otherwise: EcmaTarget) -> Lead<EcmaTarget> {
         let others = if self.others.is_empty() { None } else { Some(self.others.into()) };
         Lead { target: self.first.map_or(otherwise, |(_, first)| first), others }
     }
 }
 
 /// The paths that `base` can stand for, best first.
-pub(crate) fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
+fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
     let written = WRITTEN.iter().find_map(|(extension, stand_for)| Some((base.strip_suffix(extension)?, *stand_for)));
     let (stem, tried) = written.unwrap_or((base, &EXTENSIONS));
     let index = written.is_none().then(|| tried.iter().map(move |extension| format!("{base}/index{extension}")));
@@ -129,6 +112,16 @@ pub(crate) fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
         .into_iter()
         .chain(tried.iter().map(move |extension| format!("{stem}{extension}")))
         .chain(index.into_iter().flatten())
+}
+
+/// The paths by which a manifest can name a file: as it is, without its end, and the folder that it stands for.
+fn names_of(path: &str) -> impl Iterator<Item = &str> {
+    let stem = path.strip_suffix(".js");
+    [Some(path), stem, stem.and_then(|stem| stem.strip_suffix("/index"))].into_iter().flatten()
+}
+
+pub(crate) fn files_behind(path: &str) -> Vec<String> {
+    candidates(path).collect()
 }
 
 /// The compiler options that hold for a file.
@@ -146,11 +139,29 @@ struct Settings<'g> {
     count: u32,
 }
 
+/// What is kept while one file is resolved.
+#[derive(Default)]
+pub(crate) struct Memory {
+    /// Where modules are, by the file that imports, and the hash of what it writes.
+    modules: RefCell<HashedMap<(FileId, u64), Lead<EcmaTarget>>>,
+    /// Whether one of them is another module in other builds.
+    pub(super) has_versions: Cell<bool>,
+}
+
 impl<'g> Resolver<'g> {
+    pub(crate) fn ecma_import_target(&self, id: ImportId) -> Lead<ImportTarget> {
+        let Import { from, by_require, .. } = &self.facts.imports[id];
+        self.ecma_lead(self.file, from, *by_require).map(EcmaTarget::file)
+    }
+
+    pub(crate) fn ecma_export_target(&self, from: &str) -> Lead<ImportTarget> {
+        self.ecma_lead(self.file, from, false).map(EcmaTarget::file)
+    }
+
     /// `by_require` tells how the import is written, because a package can have another file for each way.
-    pub(super) fn ecma_lead(&self, from: FileId, specifier: &str, by_require: bool) -> Lead {
+    pub(super) fn ecma_lead(&self, from: FileId, specifier: &str, by_require: bool) -> Lead<EcmaTarget> {
         let key = (from, hash_of((specifier, by_require)));
-        if let Some(known) = self.modules.borrow().get(&key) {
+        if let Some(known) = self.memory.ecma.modules.borrow().get(&key) {
             return known.clone();
         }
         let directory = directory_of(self.reader.path_of(from)).unwrap_or_default();
@@ -166,8 +177,9 @@ impl<'g> Resolver<'g> {
         if lead.target != EcmaTarget::Missing {
             self.sought.borrow_mut().truncate(sought_before);
         }
-        self.has_versions.set(self.has_versions.get() || lead.others.is_some());
-        self.modules.borrow_mut().insert(key, lead.clone());
+        let Memory { modules, has_versions } = &self.memory.ecma;
+        has_versions.set(has_versions.get() || lead.others.is_some());
+        modules.borrow_mut().insert(key, lead.clone());
         lead
     }
 
@@ -187,8 +199,9 @@ impl<'g> Resolver<'g> {
         let described = DECLARED.iter().find_map(|(end, scripts)| Some((path.strip_suffix(end)?, *scripts)));
         let (stem, scripts) = described.unwrap_or_default();
         let scripts = scripts.iter().find_map(|end| self.reader.file_at(&format!("{stem}{end}")));
-        let replaced = |path| candidates(path).find_map(|path| self.reader.file_at(&path));
-        for (other, language) in scripts.into_iter().chain(self.reader.replaced(&path).filter_map(replaced)) {
+        let replaced = names_of(&path).flat_map(|name| self.reader.replaced(name));
+        let replaced = replaced.filter_map(|path| candidates(path).find_map(|path| self.reader.file_at(&path)));
+        for (other, language) in scripts.into_iter().chain(replaced) {
             if language.is_some() {
                 places.add(EcmaTarget::File(other), false);
             }
@@ -242,7 +255,7 @@ impl<'g> Resolver<'g> {
     fn settings(&self, directory: &str) -> Settings<'g> {
         let mut settings = Settings::default();
         let mut around = self.reader.rules().upwards(directory);
-        if let Some(nearest) = around.find_map(|at| self.reader.config(&format!("{at}/tsconfig.json"))) {
+        if let Some(nearest) = around.find_map(|at| self.reader.manifest(&format!("{at}/tsconfig.json"))) {
             self.take_in(nearest, &mut settings);
         }
         settings
@@ -276,12 +289,12 @@ impl<'g> Resolver<'g> {
     /// The config behind `extends`: a path, or a file of an installed package.
     fn extended(&self, config: &Config, base: &str) -> Option<&'g Manifest> {
         let at = |path: String| {
-            let inside = || self.reader.config(&format!("{path}/tsconfig.json"));
+            let inside = || self.reader.manifest(&format!("{path}/tsconfig.json"));
             let is_file = path.ends_with(".json");
             if is_file {
-                self.reader.config(&path)
+                self.reader.manifest(&path)
             } else {
-                self.reader.config(&format!("{path}.json")).or_else(inside)
+                self.reader.manifest(&format!("{path}.json")).or_else(inside)
             }
         };
         if base.starts_with(['.', '/']) {
@@ -299,7 +312,8 @@ impl<'g> Resolver<'g> {
         state: &dyn Fn(&str) -> Condition,
         places: &mut Places,
     ) -> EcmaTarget {
-        let own = self.reader.rules().upwards(directory).find_map(|at| self.reader.package(at));
+        let own =
+            self.reader.rules().upwards(directory).find_map(|at| self.reader.manifest(&format!("{at}/package.json")));
         let own = if let Some(Manifest::Package(own)) = own { Some(own) } else { None };
         let mut inside = |package: &Package, map: &Json, key: &str| {
             mapped_places(map, key, &state, &mut |place, is_usual| {

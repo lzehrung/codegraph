@@ -6,9 +6,9 @@ use tree_sitter::Node;
 use super::docs::Docs;
 use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
-use super::tokens::quoted;
 use super::*;
 use crate::engine::name::{hash_of, HashedMap};
+use crate::engine::rules::Sharing;
 use crate::engine::text::Utf16Offsets;
 
 /// The path of everything declared directly in a file or package.
@@ -17,9 +17,12 @@ pub(crate) const ROOT_PATH: TypePath = 0;
 /// The path of what a module declares for every file: `declare global {}`.
 pub(crate) const GLOBAL_PATH: TypePath = 4;
 
-/// The path of the exports that no other declaration of an ECMAScript module gives a name. They stand behind the name of
+/// The path of the exports that no other declaration of a module gives a name. They stand behind the name of
 /// what the module exports, like static members.
 pub(crate) const EXPORTS_PATH: TypePath = 8 | 1;
+
+/// The name under which a module exports one value in place of names: `export = value`.
+pub(crate) const WHOLE: &str = "export=";
 
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
@@ -72,7 +75,7 @@ impl<'s> Builder<'s> {
                 documented: Vec::new(),
                 package: None,
                 build_tag: None,
-                is_module: false,
+                is_module: language.rules().sharing != Sharing::Scripts,
                 is_opaque: false,
                 is_untyped: false,
                 given: Vec::new(),
@@ -224,7 +227,7 @@ impl<'s> Builder<'s> {
             span,
             doc: self.docs.text(node.start_byte(), self.source),
             kind,
-            meaning: kind.meaning(self.facts.language.family()),
+            meaning: kind.meaning(self.facts.rules()),
             flags,
             scope,
             container,
@@ -299,7 +302,7 @@ impl<'s> Builder<'s> {
 
     /// The range and the one spelling of the name at `node`, which can also be written as a string.
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
-        let range = quoted(node).unwrap_or(node.byte_range());
+        let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
         let span = self.byte_span(&range);
         let name = canonical(&self.source[range]);
         (span, self.name(&name))
@@ -307,7 +310,7 @@ impl<'s> Builder<'s> {
 
     /// The range of the name at `node`, without the quotes of a string.
     fn spelled_range(&self, node: Node) -> Span {
-        self.byte_span(&quoted(node).unwrap_or(node.byte_range()))
+        self.byte_span(&(self.facts.rules().quoted)(node).unwrap_or(node.byte_range()))
     }
 
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {

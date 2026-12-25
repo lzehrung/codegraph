@@ -1,12 +1,13 @@
-//! Manifests that decide which files see each other. They are table entries like any other, so an edited `go.work`
-//! reaches exactly the files whose imports asked for it.
+//! Manifests that decide which files see each other. They are table entries like any other, so an edited one reaches
+//! exactly the files whose imports asked for it. This is the one list of their kinds.
 
-use super::{directory_of, join, Config, Package};
+use super::{directory_of, go_manifest, Config, Package};
+use crate::engine::name::Name;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Manifest {
-    GoModule(GoModule),
-    GoWork(GoWork),
+    GoModule(go_manifest::Module),
+    GoWork(go_manifest::Work),
     Package(Package),
     Config(Config),
     /// The directories of the packages that the others can import by name, one per line. TypeScript has found them the
@@ -16,19 +17,6 @@ pub(crate) enum Manifest {
     Unread,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GoModule {
-    pub path: Box<str>,
-    /// Import path prefix and the directory that a local `replace` puts in its place.
-    pub replacements: Vec<(Box<str>, Box<str>)>,
-}
-
-/// The directories a workspace uses, in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GoWork {
-    pub uses: Vec<Box<str>>,
-}
-
 impl Manifest {
     pub(crate) fn parse(path: &str, text: Option<&str>) -> Option<Self> {
         let directory = directory_of(path)?;
@@ -36,86 +24,41 @@ impl Manifest {
         let Some(text) = text else { return Some(Self::Unread) };
         let text = text.trim_start_matches('\u{feff}');
         match name {
-            "go.mod" => go_module(directory, text).map(Self::GoModule),
-            "go.work" => Some(Self::GoWork(go_work(directory, text))),
+            "go.mod" => go_manifest::module(directory, text).map(Self::GoModule),
+            "go.work" => Some(Self::GoWork(go_manifest::work(directory, text))),
             // The package manager takes nothing from a broken `package.json`. A config still tells that there is one.
             "package.json" => Package::parse(directory, text).map(Self::Package),
             "node_modules" => Some(Self::Linked(text.lines().map(Into::into).collect())),
             _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),
         }
     }
-}
 
-/// The directives of a Go manifest as (verb, rest), with blocks `verb ( ... )` unfolded.
-fn directives(text: &str) -> impl Iterator<Item = (&str, &str)> {
-    let mut block = None;
-    text.lines().filter_map(move |line| {
-        let line = line.split("//").next().unwrap_or_default().trim();
-        if line.is_empty() {
-            return None;
-        }
-        if let Some(verb) = block {
-            if line.starts_with(')') {
-                block = None;
-                return None;
-            }
-            return Some((verb, line));
-        }
-        let (verb, rest) = line.split_once(|each: char| each.is_whitespace() || each == '(')?;
-        if line.ends_with('(') {
-            block = Some(verb);
-            return None;
-        }
-        Some((verb, rest.trim()))
-    })
-}
-
-fn unquote(text: &str) -> &str {
-    text.trim().trim_matches(['"', '`', '\''])
-}
-
-fn go_module(directory: &str, text: &str) -> Option<GoModule> {
-    let mut path = None;
-    let mut replacements = Vec::new();
-    for (verb, rest) in directives(text) {
-        if verb == "module" && path.is_none() {
-            path = Some(unquote(rest).into());
-        }
-        let Some((from, to)) = rest.split_once("=>").filter(|_| verb == "replace") else { continue };
-        let from = from.split_whitespace().next().map(unquote).unwrap_or_default();
-        let to = to.split_whitespace().next().map(unquote).unwrap_or_default();
-        let local = to.starts_with('.') || to.starts_with('/') || to.as_bytes().get(1) == Some(&b':');
-        if !from.is_empty() && local {
-            replacements.push((from.into(), join(directory, &to.replace('\\', "/")).into()));
+    /// The files that a build for browsers takes in place of others.
+    pub(super) fn replaced(&self) -> &[(Box<str>, Box<str>)] {
+        match self {
+            Self::Package(package) => &package.replaced,
+            _ => &[],
         }
     }
-    Some(GoModule { path: path?, replacements })
-}
 
-fn go_work(directory: &str, text: &str) -> GoWork {
-    let uses = directives(text).filter(|(verb, _)| *verb == "use");
-    GoWork { uses: uses.map(|(_, used)| join(directory, &unquote(used).replace('\\', "/")).into()).collect() }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_go_manifests() {
-        let module =
-            "module example.com/app // the app\n\nreplace (\n\texample.com/x v1.0.0 => ../x\n\tb => c v1.2.3\n)\n";
-        assert_eq!(
-            Manifest::parse("/work/app/go.mod", Some(module)),
-            Some(Manifest::GoModule(GoModule {
-                path: "example.com/app".into(),
-                replacements: vec![("example.com/x".into(), "/work/x".into())],
-            }))
-        );
-        let work = "go 1.22\nuse ./one\nuse (\n  ./two // second\n  \"three\"\n)\n";
-        let uses = ["/work/one", "/work/two", "/work/three"].map(Into::into).to_vec();
-        assert_eq!(Manifest::parse("/work/go.work", Some(work)), Some(Manifest::GoWork(GoWork { uses })));
-        assert_eq!(Manifest::parse("/work/go.mod", Some("go 1.22\n")), None);
-        assert_eq!(Manifest::parse("/work/go.mod", None), Some(Manifest::Unread));
+    /// The name under which others import what the manifest at a path stands for.
+    pub(super) fn name(&self, path: &str) -> Option<ManifestName> {
+        match self {
+            Self::GoModule(module) => Some(ManifestName::Module(Name::new(&module.path))),
+            Self::Package(package) => package.name.as_deref().map(|name| ManifestName::Package(Name::new(name))),
+            Self::Unread if path.ends_with("/package.json") => Some(ManifestName::AnyPackage),
+            _ => None,
+        }
     }
+}
+
+/// A name that a manifest gives a part of the project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ManifestName {
+    /// The path of a Go module.
+    Module(Name),
+    /// A Node package.
+    Package(Name),
+    /// A Node package whose name nobody could read.
+    AnyPackage,
 }

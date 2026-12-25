@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use super::builtins::go_origin;
+use super::go_builtins::go_origin;
 use super::ty::{Module, Origin};
 use super::*;
 use crate::engine::facts::ImportKind;
-use crate::engine::tables::{directory_of, join, GoModule, ImportRow, Manifest};
+use crate::engine::tables::{directory_of, go_manifest::Module as GoModule, join, ImportRow, Manifest};
 
 /// One import of one file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,31 +30,44 @@ impl GoTarget {
 
 /// The imports of one file under the names they bind there.
 #[derive(Default)]
-pub(crate) struct GoImports<'g> {
-    rows: Vec<(&'g ImportRow, GoTarget)>,
+pub(crate) struct GoImports {
+    targets: Vec<GoTarget>,
+    /// The first import that binds each name.
+    named: HashedMap<Name, ImportId>,
+    dotted: Vec<ImportId>,
 }
 
-impl GoImports<'_> {
-    pub(super) fn target(&self, import: ImportId) -> GoTarget {
-        self.rows.get(import.index()).map_or(GoTarget::Missing, |(_, target)| *target)
+impl GoImports {
+    fn add(&mut self, row: &ImportRow, target: GoTarget) {
+        let id = ImportId::new(self.targets.len());
+        self.targets.push(target);
+        let mut bind = |name| {
+            self.named.entry(name).or_insert(id);
+        };
+        match (row.kind, row.local, target) {
+            (ImportKind::Star, ..) => self.dotted.push(id),
+            (ImportKind::Namespace, Some(local), _) => bind(local),
+            // Without an alias it binds the name in the package clause, which for an outside package can only be
+            // guessed from its path.
+            (ImportKind::Namespace, None, GoTarget::Package(_, package, _)) => bind(package),
+            (ImportKind::Namespace, None, _) => guessed_names(&row.from).for_each(bind),
+            _ => {}
+        }
     }
 
-    /// The package that `name` means in the file. An import without an alias binds the name in the package clause,
-    /// which for an outside package can only be guessed from its path.
+    pub(super) fn target(&self, import: ImportId) -> GoTarget {
+        self.targets.get(import.index()).copied().unwrap_or(GoTarget::Missing)
+    }
+
+    /// The package that `name` means in the file.
     pub(super) fn named(&self, name: Name) -> Option<(ImportId, GoTarget)> {
-        let at = self.rows.iter().position(|(row, target)| match (row.kind, row.local, target) {
-            (ImportKind::Namespace, Some(local), _) => local == name,
-            (ImportKind::Namespace, None, GoTarget::Package(_, package, _)) => *package == name,
-            (ImportKind::Namespace, None, _) => guessed_names(&row.from).any(|guess| guess == name),
-            _ => false,
-        })?;
-        Some((ImportId::new(at), self.rows[at].1))
+        let import = *self.named.get(&name)?;
+        Some((import, self.target(import)))
     }
 
     /// Packages whose exported names are bare names in the file.
     pub(super) fn dotted(&self) -> impl Iterator<Item = (ImportId, GoTarget)> + '_ {
-        let dotted = self.rows.iter().enumerate().filter(|(_, (row, _))| row.kind == ImportKind::Star);
-        dotted.map(|(at, (_, target))| (ImportId::new(at), *target))
+        self.dotted.iter().map(|import| (*import, self.target(*import)))
     }
 }
 
@@ -88,34 +101,40 @@ fn guessed_names(path: &str) -> impl Iterator<Item = Name> + use<'_> {
 }
 
 impl<'g> Resolver<'g> {
-    pub(super) fn own_go_imports(&self) -> Rc<GoImports<'g>> {
-        self.go_imports_of(self.file)
+    pub(crate) fn go_import_target(&self, import: ImportId) -> ImportTarget {
+        self.go_imports_of(self.file).target(import).file()
     }
 
-    pub(super) fn go_imports_of(&self, file: FileId) -> Rc<GoImports<'g>> {
-        if let Some(known) = self.go_imports.borrow().get(&file) {
+    pub(crate) fn go_import(&self, import: ImportId) -> Resolution {
+        self.go_package(self.go_imports_of(self.file).target(import))
+    }
+
+    pub(super) fn go_imports_of(&self, file: FileId) -> Rc<GoImports> {
+        if let Some(known) = self.memory.go.imports.borrow().get(&file) {
             return known.clone();
         }
         let directory = directory_of(self.reader.path_of(file)).unwrap_or_default();
         let modules = self.go_modules(directory);
-        let rows = self.reader.imports(file).map(|row| (row, self.go_target(directory, &modules, &row.from))).collect();
-        let imports = Rc::new(GoImports { rows });
-        self.go_imports.borrow_mut().insert(file, imports.clone());
+        let mut imports = GoImports::default();
+        self.reader.imports(file).for_each(|row| imports.add(row, self.go_target(directory, &modules, &row.from)));
+        let imports = Rc::new(imports);
+        self.memory.go.imports.borrow_mut().insert(file, imports.clone());
         imports
     }
 
     /// The modules of the nearest workspace, or else the nearest module.
     fn go_modules(&self, directory: &'g str) -> GoModules<'g> {
         let upwards = || self.reader.rules().upwards(directory);
+        let module_of = |directory: &str| self.reader.manifest(&format!("{directory}/go.mod"));
         let mut modules = GoModules::default();
-        match upwards().find_map(|each| self.reader.go_work(each)) {
+        match upwards().find_map(|each| self.reader.manifest(&format!("{each}/go.work"))) {
             Some(Manifest::GoWork(work)) => {
-                work.uses.iter().for_each(|root| modules.add(root, self.reader.go_module(root)));
+                work.uses.iter().for_each(|root| modules.add(root, module_of(root)));
             }
             unread => modules.is_open = unread.is_some(),
         }
         if modules.found.is_empty() {
-            let nearest = upwards().find_map(|each| Some((each, self.reader.go_module(each)?)));
+            let nearest = upwards().find_map(|each| Some((each, module_of(each)?)));
             nearest.into_iter().for_each(|(root, module)| modules.add(root, Some(module)));
         }
         modules
@@ -156,7 +175,7 @@ impl<'g> Resolver<'g> {
 
     fn go_package_of(&self, path: &str) -> Option<GoTarget> {
         let (file, _) = self.reader.file_at(path)?;
-        let (_, unit, name, _) = self.reader.go_files(directory_of(path)?).find(|(each, ..)| *each == file)?;
+        let (_, unit, name, _) = self.reader.importable(directory_of(path)?).find(|(each, ..)| *each == file)?;
         Some(GoTarget::Package(unit, name, file))
     }
 
@@ -164,7 +183,7 @@ impl<'g> Resolver<'g> {
     /// ignored generator, so the files that every build has decide, and then the clause that most files agree on.
     fn go_package_at(&self, directory: &str) -> Option<GoTarget> {
         let mut packages: Vec<(UnitId, Name, FileId, (u32, u32))> = Vec::new();
-        for (file, unit, name, is_conditional) in self.reader.go_files(directory) {
+        for (file, unit, name, is_conditional) in self.reader.importable(directory) {
             let at = packages.iter().position(|(known, ..)| *known == unit).unwrap_or_else(|| {
                 packages.push((unit, name, file, (0, 0)));
                 packages.len() - 1

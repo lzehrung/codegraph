@@ -4,32 +4,30 @@
 //! else goes in or out, so two runs over equal input give equal results, and an update may keep a result whose reads
 //! did not change.
 
-mod builtins;
-mod ecma;
-mod ecma_modules;
+pub(crate) mod ecma;
+pub(crate) mod ecma_modules;
 mod eval;
-mod go;
+pub(crate) mod go;
+mod go_builtins;
 mod go_imports;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use super::facts::{
-    Base, DeclId, ExportId, ExportTarget, Family, FileFacts, Flags, Import, ImportId, Lexical, Meaning, Opening, Place,
-    ScopeId, Term, TermId, Usage, UseId,
+    Base, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
+    TermId, Usage, UseId,
 };
-use super::name::{HashedMap, Name};
+use super::name::{hash_of, HashedMap, Name};
+use super::rules::{Memory, Rules};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
-pub(crate) use builtins::is_global_object;
-pub(crate) use ecma_modules::candidates;
-use ecma_modules::Lead;
-use go_imports::GoImports;
-pub(crate) use ty::Module;
-use ty::Ty;
+use super::work::{count, Work};
+pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Resolution {
     /// A declaration that only this file can name.
     Local(DeclId),
@@ -85,7 +83,7 @@ pub(crate) enum ImportTarget {
 }
 
 /// The declarations behind one token.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub(crate) struct Set {
     /// The first is the one that a reader is shown.
     pub symbols: Box<[Symbol]>,
@@ -189,31 +187,51 @@ impl ImportResults {
     }
 }
 
+/// Where an import leads. A package can lead every build to a file of its own.
+#[derive(Clone)]
+pub(crate) struct Lead<T> {
+    /// The place that a reader is shown.
+    pub target: T,
+    /// Where other builds get, if that is somewhere else.
+    pub others: Option<Rc<[T]>>,
+}
+
+impl<T: Copy> Lead<T> {
+    /// A place that every build gets to.
+    pub(crate) fn only(target: T) -> Self {
+        Self { target, others: None }
+    }
+
+    fn each(&self) -> impl Iterator<Item = T> + '_ {
+        std::iter::once(self.target).chain(self.others.iter().flat_map(|others| others.iter().copied()))
+    }
+
+    fn map<U>(&self, change: impl Fn(T) -> U) -> Lead<U> {
+        let others = self.others.as_ref().map(|others| others.iter().map(|other| change(*other)).collect());
+        Lead { target: change(self.target), others }
+    }
+}
+
 pub(crate) struct Resolver<'g> {
     file: FileId,
     facts: &'g FileFacts,
+    rules: &'static Rules,
     unit: UnitId,
     reader: Reader<'g>,
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
-    /// By type and its file, name and the unit that asks, because a unit may not see every member.
-    members: RefCell<HashedMap<GoMember, Resolution>>,
+    memory: Memory,
     sets: RefCell<Vec<Set>>,
+    /// The number of each set by its hash.
+    set_numbers: RefCell<HashedMap<u64, u32>>,
     imports: RefCell<Vec<(UseId, ImportId)>>,
-    go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
-    /// By the file that imports, and the hash of what it writes.
-    modules: RefCell<HashedMap<(FileId, u64), Lead>>,
-    /// Whether one of them is another module in other builds.
-    has_versions: Cell<bool>,
     /// The paths where modules without a target were looked for.
     sought: RefCell<Vec<Box<str>>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
 }
-
-type GoMember = (TypeKey, Option<FileId>, Name, Option<UnitId>);
 
 /// How many values of names with one spelling are looked at before nobody knows what such a name holds.
 const MAX_GIVEN: usize = 8;
@@ -222,18 +240,17 @@ const MAX_GIVEN: usize = 8;
 const MAX_STEPS: u32 = 64;
 
 pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
+    count(Work::FilesResolved, 1);
     let resolver = Resolver::new(file, facts, reader);
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
     let mut handed_on = handed_on(facts, &uses);
-    if resolver.has_versions.get() {
-        let others = handed_on.iter().filter_map(|(id, _)| match facts.uses[*id].lexical {
-            Lexical::Import(import) => Some((*id, import)),
-            _ => None,
-        });
-        let others = others.flat_map(|(id, import)| resolver.ecma_others(import).map(move |other| (id, other.file())));
-        let others: Vec<_> = others.collect();
-        handed_on.extend(others.into_iter().filter_map(|(id, other)| match other {
+    // Another build hands on another module.
+    for at in 0..handed_on.len() {
+        let (id, _) = handed_on[at];
+        let Lexical::Import(import) = facts.uses[id].lexical else { continue };
+        let lead = (resolver.rules.import_target)(&resolver, import);
+        handed_on.extend(lead.each().skip(1).filter_map(|other| match other {
             ImportTarget::File(file) => Some((id, Module::File(file))),
             _ => None,
         }));
@@ -251,7 +268,9 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> 
         // An export clause passes the module on to files that follow it from there.
         _ if each.usage == Usage::Either => None,
         (Resolution::Module(module @ Module::File(_)), Place::Bare | Place::Member(_)) => Some((id, module)),
-        (Resolution::External, Place::Bare) => is_global_object(facts.name(each.name)).then_some((id, Module::Globals)),
+        (Resolution::External, Place::Bare) => {
+            (facts.rules().is_global_object)(facts.name(each.name)).then_some((id, Module::Globals))
+        }
         _ => None,
     });
     let mut found: Vec<_> = modules.collect();
@@ -269,23 +288,22 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> 
 
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {
     let resolver = Resolver::new(file, facts, reader);
-    let targets = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
-    let mut other_exports = Vec::new();
+    let (mut other_targets, mut other_exports) = (Vec::new(), Vec::new());
+    let targets = facts.imports.ids().map(|id| {
+        let lead = (resolver.rules.import_target)(&resolver, id);
+        other_targets.extend(lead.each().skip(1).map(|other| (id, other)));
+        lead.target
+    });
+    let targets = targets.collect();
     let exports = facts.exports.iter().map(|(id, export)| match &export.target {
         ExportTarget::Local(_) | ExportTarget::Own(_) | ExportTarget::Open => None,
         ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
-            let lead = resolver.ecma_lead(file, from, false);
-            other_exports.extend(lead.each().skip(1).map(|other| (id, other.file())));
-            Some(lead.target.file())
+            let lead = (resolver.rules.export_target)(&resolver, from);
+            other_exports.extend(lead.each().skip(1).map(|other| (id, other)));
+            Some(lead.target)
         }
     });
     let exports = exports.collect();
-    let mut other_targets = Vec::new();
-    if resolver.has_versions.get() {
-        for id in facts.imports.ids() {
-            other_targets.extend(resolver.ecma_others(id).map(|other| (id, other.file())));
-        }
-    }
     let sought = resolver.sought.take().into();
     let additions = resolver.additions();
     let (other_targets, other_exports) = (other_targets.into(), other_exports.into());
@@ -298,16 +316,15 @@ impl<'g> Resolver<'g> {
         Self {
             file,
             facts,
+            rules: facts.rules(),
             unit: reader.unit(file).unwrap_or(UnitId::file(file)),
             sets: RefCell::default(),
+            set_numbers: RefCell::default(),
             imports: RefCell::default(),
             reader,
             uses: RefCell::new(vec![None; facts.uses.len()]),
             terms: RefCell::default(),
-            members: RefCell::default(),
-            go_imports: RefCell::default(),
-            modules: RefCell::default(),
-            has_versions: Cell::new(false),
+            memory: Memory::default(),
             sought: RefCell::default(),
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
@@ -337,29 +354,16 @@ impl<'g> Resolver<'g> {
                 _ => Resolution::NotAReference,
             },
             // An export clause passes on everything that has the name.
-            Place::Bare if each.usage == Usage::Either => self.ecma_outer(self.file, name, each.usage),
+            Place::Bare if each.usage == Usage::Either => (self.rules.outer)(self, self.file, name, each.usage),
             Place::Bare => self.bare(id, name),
             Place::Member(of) => {
                 let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
                 self.member(&receiver, name, each.usage, self.file)
             }
-            Place::Key(of) => match self.family() {
-                Family::Go => self.go_key(id, name, of),
-                Family::Ecma => {
-                    let expected = self.seen_from(each.scope, self.eval_value(self.own(of)));
-                    self.ecma_member(&expected, name, each.usage)
-                }
-            },
-            Place::Import(import) | Place::ImportAlias(import) => match self.family() {
-                Family::Go => self.go_package(self.own_go_imports().target(import)),
-                Family::Ecma => self.ecma_import(import, each.usage),
-            },
-            Place::ExportAlias(export) | Place::ReExport(export) => self.ecma_exported(export),
+            Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
+            Place::Import(import) | Place::ImportAlias(import) => (self.rules.imported)(self, import, each.usage),
+            Place::ExportAlias(export) | Place::ReExport(export) => (self.rules.exported)(self, export),
         }
-    }
-
-    fn family(&self) -> Family {
-        self.facts.language.family()
     }
 
     fn own(&self, term: TermId) -> Written<'g> {
@@ -386,7 +390,7 @@ impl<'g> Resolver<'g> {
     /// Looks a name up under each meaning that its place allows. Only an import or an export clause allows more than
     /// one, and it stands for everything that is found.
     fn each_meaning(&self, usage: Usage, find: impl Fn(Meaning) -> Resolution) -> Resolution {
-        let meaning = usage.meaning(self.family());
+        let meaning = usage.meaning(self.rules);
         if usage != Usage::Either {
             return find(meaning);
         }
@@ -432,12 +436,11 @@ impl<'g> Resolver<'g> {
 
     /// The number of a set, which is the same for equal ones.
     fn set(&self, wanted: Set) -> u32 {
-        let mut sets = self.sets.borrow_mut();
-        let known = sets.iter().position(|set| *set == wanted);
-        known.unwrap_or_else(|| {
+        *self.set_numbers.borrow_mut().entry(hash_of(&wanted)).or_insert_with(|| {
+            let mut sets = self.sets.borrow_mut();
             sets.push(wanted);
-            sets.len() - 1
-        }) as u32
+            sets.len() as u32 - 1
+        })
     }
 
     /// The declaration that a reader is shown for a result.
@@ -454,17 +457,11 @@ impl<'g> Resolver<'g> {
         if let Some(found) = self.opened(id, name) {
             return found;
         }
-        match (self.facts.uses[id].lexical, self.family()) {
-            (Lexical::Local(decl), _) => self.declared(decl),
-            (Lexical::Import(import), Family::Go) => self.go_package(self.own_go_imports().target(import)),
-            (Lexical::Import(import), Family::Ecma) => self.ecma_import(import, usage),
-            (Lexical::Unsure, _) => Resolution::Unresolved(Reason::Unsupported),
-            (Lexical::Free, Family::Go) => {
-                let (found, import) = self.go_outer(self.file, name);
-                self.imports.borrow_mut().extend(import.map(|import| (id, import)));
-                found
-            }
-            (Lexical::Free, Family::Ecma) => self.ecma_global(name, usage),
+        match self.facts.uses[id].lexical {
+            Lexical::Local(decl) => self.declared(decl),
+            Lexical::Import(import) => (self.rules.imported)(self, import, usage),
+            Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
+            Lexical::Free => (self.rules.free)(self, id, name, usage),
         }
     }
 
@@ -489,27 +486,17 @@ impl<'g> Resolver<'g> {
 
     /// The member of a receiver, as code in the file `from` writes it.
     fn member(&self, receiver: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
-        match self.family() {
-            Family::Go => self.go_member(receiver, name, from),
-            Family::Ecma => self.ecma_member(receiver, name, usage),
-        }
+        (self.rules.member)(self, receiver, name, usage, from)
     }
 
-    fn import_target(&self, id: ImportId) -> ImportTarget {
-        match self.family() {
-            Family::Go => self.own_go_imports().target(id).file(),
-            Family::Ecma => {
-                let Import { from, by_require, .. } = &self.facts.imports[id];
-                self.ecma_lead(self.file, from, *by_require).target.file()
-            }
-        }
-    }
-
+    /// The owners of members that stand outside the body of their type, possibly in another file.
     fn owners(&self) -> Box<[(DeclId, Symbol)]> {
-        match self.family() {
-            Family::Go => self.go_owners(),
-            Family::Ecma => Box::default(),
-        }
+        let owned = self.facts.decls.iter().filter_map(|(id, decl)| {
+            let receiver = self.facts.signatures[decl.signature?].receiver?;
+            let Term::Name(owner) = self.facts.terms[receiver] else { return None };
+            Some((id, self.first_target(self.resolve(owner))?))
+        });
+        owned.collect()
     }
 
     /// Runs `step` unless the chain that led here is already too long.

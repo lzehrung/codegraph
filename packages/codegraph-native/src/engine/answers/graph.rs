@@ -3,14 +3,13 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{is_type, qualifier, Declared, Through};
-use crate::engine::facts::{
-    BaseKind, DeclKind, Family, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId,
-};
+use crate::engine::facts::{BaseKind, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::parallel;
 use crate::engine::resolve::FileResults;
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
+use crate::engine::work::{count, Work};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum EdgeLabel {
@@ -141,8 +140,11 @@ impl<'g> FileGraph<'g> {
         for base in &facts.bases {
             let (Some(parts), Some(at)) = (owners.get(&base.of), base.at) else { continue };
             // A type can have several parts, and the clause belongs to the one that it stands in.
-            let part = parts.iter().rev().find(|(_, decl)| decl.span.start < at.start);
-            let Some(&(owner, decl)) = part.or(parts.first()) else { continue };
+            let before = parts.partition_point(|(_, decl)| {
+                count(Work::PartsCompared, 1);
+                decl.span.start < at.start
+            });
+            let Some(&(owner, decl)) = parts.get(before.saturating_sub(1)) else { continue };
             let Term::Name(name) = named(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, *name).next();
             let Some(target) = target else { continue };
@@ -166,11 +168,10 @@ impl<'g> FileGraph<'g> {
         let caller = facts.enclosing_function(each.scope).map(|decl| facts.meant(decl));
         let caller = caller.map(|decl| Declared { file: self.file, decl });
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
-        let is_go = facts.language.family() == Family::Go;
+        let calls_fields = facts.rules().calls_fields;
         let label = match each.usage {
-            // A bare name that is called is a function or holds one, and so is every field in Go. An ECMAScript property
-            // may hold any of several.
-            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare || is_go => {
+            // A bare name that is called is a function or holds one.
+            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare || calls_fields => {
                 Some(EdgeLabel::Calls)
             }
             Usage::Construct(_) if is_type(decl.kind) => Some(EdgeLabel::Instantiates),

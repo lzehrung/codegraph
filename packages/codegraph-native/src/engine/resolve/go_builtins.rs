@@ -1,4 +1,4 @@
-//! Names the language itself declares, and what a call of one gives.
+//! Names that Go itself declares, and what a call of one gives.
 
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -19,14 +19,6 @@ static GO: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
 /// Standard packages with generic functions or types, which can hand back a type of the project.
 const GENERIC_GO_PACKAGES: [&str; 8] = ["cmp", "iter", "maps", "slices", "sync", "sync/atomic", "unique", "weak"];
 
-static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
-    LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
-
-/// Whether an ECMAScript platform uses the name for the object that holds all global names.
-pub(crate) fn is_global_object(name: Name) -> bool {
-    GLOBAL_OBJECTS.contains(&name)
-}
-
 pub(super) fn is_go_builtin(name: Name) -> bool {
     GO.contains(&name)
 }
@@ -43,10 +35,10 @@ pub(super) fn go_origin(path: &str) -> Origin {
 
 impl<'g> Resolver<'g> {
     /// The type of a call of a predeclared function, or nothing when the callee is something else.
-    pub(super) fn builtin_call(&self, at: Written<'g>, callee: TermId, args: List) -> Option<Ty<'g>> {
+    pub(crate) fn go_built_in_call(&self, at: Written<'g>, callee: TermId, args: List) -> Option<Ty<'g>> {
         let Term::Name(id) = at.at(callee).term() else { return None };
         let name = at.name(id);
-        if self.family() != Family::Go || name.of.is_some() || !is_go_builtin(name.name) {
+        if name.of.is_some() || !is_go_builtin(name.name) {
             return None;
         }
         if self.meaning(at, id) != Resolution::External {

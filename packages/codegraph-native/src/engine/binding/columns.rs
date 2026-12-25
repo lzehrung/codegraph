@@ -9,15 +9,15 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId, Usage,
-    WHOLE,
+    BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId, Usage, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
-/// `files`: [file, outcome, declarations, imports, exports, errors, build tag, family].
+/// `files`: [file, outcome, declarations, imports, exports, errors, build tag, marks]. The marks are 1 for a file with
+/// export clauses, and 2 for one that names a framework.
 /// `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
 /// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
 /// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
@@ -112,7 +112,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
             let owner = match receivers.get(&(id.index() as u32)) {
                 Some(receiver) => strings.add(receiver) + 1,
-                None if decl.kind == DeclKind::Function && facts.language.family() == Family::Ecma => {
+                None if decl.kind == DeclKind::Function && facts.rules().has_overloads => {
                     strings.add_owned(container(facts, decl)) + 1
                 }
                 None => 0,
@@ -167,9 +167,10 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         });
         let count = ((exports.len() - before) / 8) as u32;
         heads.extend([file.0, outcome, listed, loads, count, facts.errors.len() as u32]);
-        let is_ecma = facts.language.family() == Family::Ecma;
-        let has_angular = is_ecma && facts.names.iter().any(|(_, text)| &*text.text == "angular");
-        heads.extend([tag.map_or(0, |tag| tag + 1), u32::from(is_ecma) | u32::from(has_angular) << 1]);
+        let rules = facts.rules();
+        let is_named = |name: &&str| facts.names.iter().any(|(_, text)| *text.text == **name);
+        let marks = u32::from(rules.has_export_clauses) | u32::from(rules.frameworks.iter().any(is_named)) << 1;
+        heads.extend([tag.map_or(0, |tag| tag + 1), marks]);
     }
     let [files, decls, imports, exports, errors] = rows.map(Uint32Array::from);
     ModuleColumns { strings: strings.list, files, decls, imports, exports, errors }
@@ -205,7 +206,7 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
 }
 
 fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
-    if facts.language.family() == Family::Go {
+    if !facts.rules().has_export_clauses {
         // Every package-level name and method can be reached from other files of the package.
         let shared = |decl: &Decl| {
             let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::engine::name::HashedMap;
+use crate::engine::work::{count, Work};
 
 /// The declarations of one name in one scope, linked in source order through `Decl::next`.
 #[derive(Clone, Copy)]
@@ -39,33 +40,30 @@ pub(super) fn link(facts: &mut FileFacts, bindings: &Bindings, imports: &ImportB
 /// Leaves out of a chain what no lookup can end at, because an earlier declaration always answers first. Otherwise each
 /// use of a name would walk over all of its declarations, and a generated file can have thousands.
 fn shorten(facts: &mut FileFacts, first: DeclId) {
-    let family = facts.language.family();
-    let start = &facts.decls[first];
-    // The meanings that a declaration with a body answers, those that only an overload does, and the earliest offset.
-    let (mut whole, mut overloaded, mut visible_from) = (start.meaning, start.meaning, start.visible_from);
-    if start.flags.has(Flags::SIGNATURE) {
-        whole = Meaning::NONE;
+    if facts.decls[first].next.is_none() {
+        return;
     }
+    // By meaning, from where on a declaration with a body answers a lookup, and from where on any does.
+    let mut answered = [[u32::MAX; 2]; Meaning::COUNT];
     let mut last = first;
-    let mut next = facts.decls[first].next;
+    let mut next = Some(first);
     while let Some(id) = next {
         let decl = &facts.decls[id];
         next = decl.next;
-        let is_reached = match family {
-            Family::Go => decl.visible_from < visible_from,
-            Family::Ecma if decl.flags.has(Flags::SIGNATURE) => !(whole | overloaded).covers(decl.meaning),
-            Family::Ecma => !whole.covers(decl.meaning),
-        };
-        if !is_reached {
-            continue;
+        let has_body = !decl.flags.has(Flags::SIGNATURE);
+        let mut is_reached = id == first;
+        for meaning in decl.meaning.each() {
+            let [whole, any] = &mut answered[meaning.index()];
+            is_reached |= decl.visible_from < if has_body { *whole } else { *any };
+            *any = decl.visible_from.min(*any);
+            if has_body {
+                *whole = decl.visible_from.min(*whole);
+            }
         }
-        visible_from = visible_from.min(decl.visible_from);
-        overloaded = overloaded | decl.meaning;
-        if !decl.flags.has(Flags::SIGNATURE) {
-            whole = whole | decl.meaning;
+        if is_reached && id != first {
+            facts.decls[last].next = Some(id);
+            last = id;
         }
-        facts.decls[last].next = Some(id);
-        last = id;
     }
     facts.decls[last].next = None;
 }
@@ -130,9 +128,7 @@ impl Linker<'_> {
     /// What the file itself says about a use, and the innermost open scope on the way to it.
     fn answer(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         match wanted.place {
-            Place::Bare => self.look_up(wanted),
-            // The key of a Go literal is an ordinary expression if the type, which can stand in another file, is a map.
-            Place::Key(_) if self.facts.language.family() == Family::Go => self.look_up(wanted),
+            Place::Bare | Place::KeyOrName(_) => self.look_up(wanted),
             Place::Label => {
                 let label = self.labels.get(&(function_scope(self.facts, wanted.scope), wanted.name));
                 (label.map_or(Lexical::Free, |label| Lexical::Local(*label)), None)
@@ -144,21 +140,22 @@ impl Linker<'_> {
     fn look_up(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         let facts = self.facts;
         let name = facts.name(wanted.name);
-        let family = facts.language.family();
+        let meaning = wanted.usage.meaning(facts.rules());
         let mut opened = None;
         let mut at = Some(wanted.scope);
         while let Some(scope) = at {
             let first = self.bindings.get(&(scope, name)).map(|chain| chain.first);
             let candidates = std::iter::successors(first, |id| facts.decls[*id].next);
+            let candidates = candidates.inspect(|_| count(Work::PartsCompared, 1));
             let mut found = None;
-            for id in candidates.filter(|id| binds(family, &facts.decls[*id], wanted)) {
+            for id in candidates.filter(|id| binds(&facts.decls[*id], wanted, meaning)) {
                 // Overloads stand before the implementation they belong to.
                 if !facts.decls[id].flags.has(Flags::SIGNATURE) {
                     return (Lexical::Local(id), opened);
                 }
                 found = found.or(Some(id));
             }
-            let elsewhere = || self.in_other_part(&facts.scopes[scope], name, wanted);
+            let elsewhere = || self.in_other_part(&facts.scopes[scope], name, wanted, meaning);
             if let Some(id) = found.or_else(elsewhere) {
                 return (Lexical::Local(id), opened);
             }
@@ -181,19 +178,16 @@ impl Linker<'_> {
 }
 
 impl Linker<'_> {
-    fn in_other_part(&self, scope: &Scope, name: Name, wanted: &Use) -> Option<DeclId> {
+    fn in_other_part(&self, scope: &Scope, name: Name, wanted: &Use, meaning: Meaning) -> Option<DeclId> {
         if self.parts.is_empty() || !has_parts(self.facts, scope) {
             return None;
         }
         let candidates = self.parts.get(&(scope.container, name)).into_iter().flatten().copied();
-        let family = self.facts.language.family();
-        candidates.map(|id| self.facts.meant(id)).find(|id| binds(family, &self.facts.decls[*id], wanted))
+        candidates.map(|id| self.facts.meant(id)).find(|id| binds(&self.facts.decls[*id], wanted, meaning))
     }
 }
 
-fn binds(family: Family, decl: &Decl, wanted: &Use) -> bool {
-    match family {
-        Family::Go => decl.visible_from <= wanted.span.start,
-        Family::Ecma => decl.meaning.overlaps(wanted.usage.meaning(family)),
-    }
+/// Whether a use that asks for the meaning sees a declaration of its name.
+fn binds(decl: &Decl, wanted: &Use, meaning: Meaning) -> bool {
+    decl.visible_from <= wanted.span.start && decl.meaning.overlaps(meaning)
 }

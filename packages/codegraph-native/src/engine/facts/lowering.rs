@@ -43,9 +43,9 @@ pub(super) trait Lowering<'s>: Sized {
         first_part(node).map_or(Builder::unknown(), |inner| self.node(inner))
     }
 
-    /// `base` with the type arguments that `node` gives it.
-    fn applied(&mut self, node: Node, base: TermId) -> TermId {
-        let Some(arguments) = node.child_by_field_name("type_arguments") else { return base };
+    /// `base` with the type arguments in a list, if there is one.
+    fn applied(&mut self, list: Option<Node>, base: TermId) -> TermId {
+        let Some(arguments) = list else { return base };
         let args: Vec<_> = parts(arguments).into_iter().map(|argument| self.node(argument)).collect();
         let args = self.builder().list(&args);
         self.builder().term(Term::Applied { base, args })

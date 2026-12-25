@@ -89,7 +89,7 @@ impl Go<'_, '_> {
     fn call(&mut self, node: Node) -> Term {
         let mut callee = self.field(node, "function").unwrap_or(Builder::unknown());
         let named = callee;
-        callee = self.applied(node, callee);
+        callee = self.applied(node.child_by_field_name("type_arguments"), callee);
         let mut args = Vec::new();
         let mut spread = false;
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
@@ -132,7 +132,7 @@ impl Go<'_, '_> {
         match (inner.kind(), part) {
             // A field name or, when the type turns out to be a map or a sequence, an ordinary expression.
             ("identifier", Part::Key) => {
-                self.b.add_use(inner, Place::Key(of), Usage::Read);
+                self.b.add_use(inner, Place::KeyOrName(of), Usage::Read);
             }
             ("literal_value", _) => {
                 let ty = self.b.term(Term::Element { of, part });

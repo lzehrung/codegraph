@@ -139,7 +139,7 @@ Switch all runners while the old queue is empty: older runners do not see the `<
 
 ## Inline language checks
 
-`npm run language-checks:check` rejects new inline language-identity checks and stale entries in `scripts/language-check-baseline.json`. Move checks into language-owned data rows or policy hooks, then shrink the baseline:
+`npm run language-checks:check` rejects new inline language-identity checks and stale entries in `scripts/language-check-baseline.json`. It also rejects shared code of the Rust engine that asks which language it reads (`scripts/engine-family-checks.mjs`): add a question to `packages/codegraph-native/src/engine/rules/mod.rs`, which every language family answers, or move the code to a file of the family. Move checks into language-owned data rows or policy hooks, then shrink the baseline:
 
 ```sh
 node scripts/language-check-inventory.mjs --write-baseline

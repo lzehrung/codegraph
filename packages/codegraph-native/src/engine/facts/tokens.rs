@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use tree_sitter::Node;
 
-use super::builder::{parts, Builder};
+use super::builder::Builder;
 use super::docs::{Docs, Run};
 use super::spelling::{canonical, starts_word, words};
 use super::*;
@@ -18,46 +18,6 @@ use super::*;
 /// source, and terms and shapes nest no deeper than the source does, so this bounds the stack of all of them.
 const MAX_DEPTH: usize = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH as usize;
 
-/// Tokens with a kind of their own that spell no name. Every other named token is taken for one.
-const NOT_NAMES: [&str; 33] = [
-    "accessibility_modifier",
-    "comment",
-    "debugger_statement",
-    "dot",
-    "empty_statement",
-    "escape_sequence",
-    "existential_type",
-    "fallthrough_statement",
-    "float_literal",
-    "hash_bang_line",
-    "html_character_reference",
-    "html_comment",
-    "imaginary_literal",
-    "import",
-    "int_literal",
-    "interpreted_string_literal",
-    "interpreted_string_literal_content",
-    "jsx_text",
-    "null",
-    "number",
-    "optional_chain",
-    "override_modifier",
-    "predefined_type",
-    "raw_string_literal",
-    "raw_string_literal_content",
-    "regex_flags",
-    "regex_pattern",
-    "rune_literal",
-    "string_fragment",
-    "super",
-    "template_string",
-    "this",
-    "this_type",
-];
-
-/// ECMAScript reserves these words. In Go they are names like any other, and a program can declare them again.
-const RESERVED_LITERALS: [&str; 2] = ["false", "true"];
-
 /// What the walk has to know about a kind of node, combined with `|`.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Kind(u8);
@@ -65,56 +25,45 @@ pub(crate) struct Kind(u8);
 impl Kind {
     /// A token of the kind can be a name.
     const NAME: Self = Self(1);
-    const STRING: Self = Self(1 << 1);
+    /// A string, which spells a name in some places.
+    pub(crate) const STRING: Self = Self(1 << 1);
     const COMMENT: Self = Self(1 << 2);
     /// A name whose documentation stands before the node around it.
-    const OF_PARENT: Self = Self(1 << 3);
+    pub(crate) const OF_PARENT: Self = Self(1 << 3);
     /// A part of a statement, before which the documentation stands.
-    const DECLARATOR: Self = Self(1 << 4);
+    pub(crate) const DECLARATOR: Self = Self(1 << 4);
     /// A statement around the documented one.
-    const EXPORT: Self = Self(1 << 5);
+    pub(crate) const EXPORT: Self = Self(1 << 5);
+    /// A token with a kind of its own that spells no name.
+    pub(crate) const NO_NAME: Self = Self(1 << 6);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
 
-    fn of(kind: &str, is_named: bool, family: Family) -> Self {
-        let own = match kind {
-            "string" | "template_string" | "template_literal_type" => Self::STRING,
-            "identifier" | "type_identifier" | "property_identifier" => Self::OF_PARENT,
-            "variable_declarator" => Self::DECLARATOR,
-            "export_statement" => Self::EXPORT,
-            _ if kind.contains("comment") => Self::COMMENT,
-            _ => Self::default(),
-        };
-        let is_reserved = family == Family::Ecma && RESERVED_LITERALS.contains(&kind);
-        let is_name = is_named && !NOT_NAMES.contains(&kind) && !is_reserved;
-        Self(own.0 | if is_name { Self::NAME.0 } else { 0 })
+    fn of(kind: &str, is_named: bool, rules: &Rules) -> Self {
+        let listed = rules.kinds.iter().filter(|(_, kinds)| kinds.contains(&kind));
+        let mut own = listed.fold(Self::default(), |all, (each, _)| Self(all.0 | each.0));
+        if kind.contains("comment") {
+            own.0 |= Self::COMMENT.0;
+        }
+        if is_named && !own.has(Self::NO_NAME) {
+            own.0 |= Self::NAME.0;
+        }
+        own
     }
 }
 
 /// The kinds of a grammar by their number.
-pub(crate) fn kinds_of(grammar: &tree_sitter::Language, family: Family) -> Box<[Kind]> {
-    let kind = |id| Kind::of(grammar.node_kind_for_id(id).unwrap_or_default(), grammar.node_kind_is_named(id), family);
+pub(crate) fn kinds_of(grammar: &tree_sitter::Language, rules: &Rules) -> Box<[Kind]> {
+    let kind = |id| Kind::of(grammar.node_kind_for_id(id).unwrap_or_default(), grammar.node_kind_is_named(id), rules);
     (0..grammar.node_kind_count() as u16).map(kind).collect()
 }
 
 /// [`kinds_of`] for a language of the engine, worked out once.
 pub(super) fn known_kinds(language: Language, grammar: &tree_sitter::Language) -> &'static [Kind] {
     static KINDS: [OnceLock<Box<[Kind]>>; 4] = [const { OnceLock::new() }; 4];
-    KINDS[language as usize].get_or_init(|| kinds_of(grammar, language.family()))
-}
-
-/// The bytes between the quotes of a string without holes, or nothing for another node.
-pub(super) fn quoted(node: Node) -> Option<Range<usize>> {
-    let is_whole = match node.kind() {
-        "string" => true,
-        "template_string" | "template_literal_type" => {
-            parts(node).iter().all(|part| matches!(part.kind(), "string_fragment" | "escape_sequence"))
-        }
-        _ => false,
-    };
-    (is_whole && node.end_byte() >= node.start_byte() + 2).then(|| node.start_byte() + 1..node.end_byte() - 1)
+    KINDS[language as usize].get_or_init(|| kinds_of(grammar, language.rules()))
 }
 
 /// What a walk over a text finds before any rule reads it.
@@ -128,9 +77,9 @@ pub(crate) struct Tokens {
 
 impl Tokens {
     /// Goes over the whole tree without recursion, and refuses one that is too deep for the rules.
-    pub(crate) fn of_tree(root: Node, source: &str, kinds: &[Kind]) -> Result<Self, LowerError> {
+    pub(crate) fn of_tree(root: Node, source: &str, kinds: &[Kind], rules: &Rules) -> Result<Self, LowerError> {
         let found = Self { names: Vec::new(), errors: Vec::new(), docs: Docs::default() };
-        let mut walk = Walk { source, kinds, around: Vec::new(), found };
+        let mut walk = Walk { source, kinds, rules, around: Vec::new(), found };
         walk.run(root)?;
         Ok(walk.found)
     }
@@ -159,6 +108,7 @@ struct Level<'t> {
 struct Walk<'s, 't> {
     source: &'s str,
     kinds: &'s [Kind],
+    rules: &'s Rules,
     around: Vec<Level<'t>>,
     found: Tokens,
 }
@@ -178,7 +128,8 @@ impl<'t> Walk<'_, 't> {
                 }
                 broken = broken.max(node.end_byte());
             }
-            let name = if kind.has(Kind::STRING) { quoted(node).filter(|_| self.is_name(node)) } else { None };
+            let name =
+                if kind.has(Kind::STRING) { (self.rules.quoted)(node).filter(|_| self.is_name(node)) } else { None };
             if name.is_none() && cursor.goto_first_child() {
                 self.around.push(Level { node, kind, before, run: None, row: None });
                 if self.around.len() > MAX_DEPTH {
@@ -237,42 +188,16 @@ impl<'t> Walk<'_, 't> {
         }
     }
 
-    /// Whether a string stands where a name can stand: `object["name"]`, `{ "name": value }`, `Type["name"]`.
-    fn is_name(&self, string: Node) -> bool {
-        let mut around = self.around.iter().rev().map(|level| level.node);
-        let Some(parent) = around.next() else { return false };
-        match parent.kind() {
-            "subscript_expression" => parent.child_by_field_name("index") == Some(string),
-            "pair" | "pair_pattern" => parent.child_by_field_name("key") == Some(string),
-            "computed_property_name" | "enum_body" | "import_specifier" | "export_specifier" | "namespace_export" => {
-                true
-            }
-            "method_definition"
-            | "method_signature"
-            | "abstract_method_signature"
-            | "public_field_definition"
-            | "property_signature"
-            | "enum_assignment" => parent.child_by_field_name("name") == Some(string),
-            "field_definition" => parent.child_by_field_name("property") == Some(string),
-            "literal_type" => {
-                let outer = around.next().filter(|outer| outer.kind() == "lookup_type");
-                outer.is_some_and(|outer| parts(outer).first() != Some(&parent))
-            }
-            _ => false,
-        }
+    fn is_name(&self, node: Node<'t>) -> bool {
+        (self.rules.spells_name)(node, &mut self.around.iter().rev().map(|level| level.node))
     }
 
-    fn token(&mut self, node: Node, kind: Kind, is_broken: bool) {
+    fn token(&mut self, node: Node<'t>, kind: Kind, is_broken: bool) {
         if node.is_error() || is_broken && !node.is_named() {
             // Even a keyword can be a name here, because the parser had to guess.
             return self.text(node.byte_range());
         }
-        // `undefined` in a type is a type of the language.
-        let is_literal = || {
-            let parent = self.around.last().map(|level| level.node.kind());
-            node.kind() == "undefined" && parent == Some("literal_type")
-        };
-        if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) && !is_literal() {
+        if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) && self.is_name(node) {
             self.found.names.push(node.byte_range());
         }
     }

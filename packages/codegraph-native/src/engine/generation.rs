@@ -7,8 +7,11 @@ use std::time::Instant;
 use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored};
 use super::name::{hash_of, HashedMap, HashedSet};
 use super::parallel;
-use super::resolve::{candidates, resolve_file, resolve_imports, FileResults, ImportResults};
-use super::tables::{ChangedKeys, Contribution, FileId, FileState, PathKey, PathRules, Reader, Row, Tables, UnitId};
+use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
+use super::tables::{
+    ChangedKeys, Contribution, FileId, FileState, KeyHash, PathKey, PathRules, Reader, Row, Tables, UnitId,
+};
+use super::work::{count, Work};
 
 /// What became of a file's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,6 +321,7 @@ impl Generation {
                 return (file, rows_of(Some(facts)));
             }
         }
+        count(Work::FactsBuilt, 1);
         // A bug in one lowering must cost one file, not the project.
         let lowered = catch_unwind(AssertUnwindSafe(|| {
             let (facts, problem) = lower(language, text);
@@ -366,9 +370,10 @@ impl Generation {
 
     /// The paths where imports without a target look for one, best first for each import.
     pub(crate) fn sought(&self) -> Vec<String> {
-        let imports = self.listed.iter().filter_map(|file| self.imports(*file));
+        let imports = self.listed.iter().filter_map(|file| Some((self.facts(*file)?.rules(), self.imports(*file)?)));
         let mut known = HashedSet::default();
-        let paths = imports.flat_map(|imports| imports.sought.iter().flat_map(|base| candidates(base)));
+        let paths =
+            imports.flat_map(|(rules, imports)| imports.sought.iter().flat_map(|path| (rules.files_behind)(path)));
         paths.filter(|path| known.insert(self.rules().key(path))).collect()
     }
 
@@ -410,8 +415,15 @@ impl Generation {
     }
 }
 
-fn touched(reads: &[super::tables::KeyHash], changed: &ChangedKeys) -> bool {
-    !changed.is_empty() && reads.iter().any(|key| changed.contains(key))
+/// Whether a result comes from something that changed. Its reads are sorted, and an edit changes few keys.
+fn touched(reads: &[KeyHash], changed: &ChangedKeys) -> bool {
+    let halvings = reads.len().checked_ilog2().unwrap_or(0) as usize + 1;
+    if changed.len() * halvings < reads.len() {
+        let mut changed = changed.iter().inspect(|_| count(Work::ReadsCompared, halvings));
+        return changed.any(|key| reads.binary_search(key).is_ok());
+    }
+    let mut reads = reads.iter().inspect(|_| count(Work::ReadsCompared, 1));
+    reads.any(|key| changed.contains(key))
 }
 
 /// The values of the last generation that still hold.

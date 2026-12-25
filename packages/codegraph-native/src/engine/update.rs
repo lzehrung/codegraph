@@ -11,6 +11,7 @@ use super::generation::{Change, ChangeKind, Generation, Kept, UpdateStats};
 use super::name::HashedSet;
 use super::parallel;
 use super::tables::FileId;
+use super::work::{count, Work};
 
 /// A file as TypeScript discovered it.
 #[derive(Clone, Debug)]
@@ -61,7 +62,8 @@ impl Update {
             each.signature.is_some() && known.is_some_and(|file| file.outcome.is_reusable())
         };
         let is_stale = |(_, each): &(usize, &Listing)| each.language.is_some() && !is_known(each);
-        let stale = listing.iter().enumerate().filter(is_stale).map(|(index, _)| index).collect();
+        let stale: Vec<_> = listing.iter().enumerate().filter(is_stale).map(|(index, _)| index).collect();
+        count(Work::FilesRead, stale.len());
         Self { base, listing, stale, kept: Vec::new() }
     }
 

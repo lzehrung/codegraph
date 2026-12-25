@@ -8,12 +8,14 @@ use crate::engine::facts::{of_values, DeclId, FileFacts, ImportKind};
 use crate::engine::generation::Generation;
 use crate::engine::resolve::Addition;
 use crate::engine::tables::FileId;
+use crate::engine::work::{count, Work};
 
 /// The declaration at the top of a module, or of the body of a `declare module`, that a declaration is or stands in.
 fn outermost(facts: &FileFacts, id: DeclId) -> DeclId {
     let around = |id: &DeclId| {
         let container = of_values(facts.decls[*id].container);
-        facts.decls.iter().find(|(_, each)| of_values(each.path) == container).map(|(id, _)| id)
+        let mut decls = facts.decls.iter().inspect(|_| count(Work::PartsCompared, 1));
+        decls.find(|(_, each)| of_values(each.path) == container).map(|(id, _)| id)
     };
     std::iter::successors(Some(id), around).take(facts.scopes.len()).last().unwrap_or(id)
 }
@@ -36,6 +38,7 @@ pub(super) fn parts(generation: &Generation, target: Declared) -> Vec<Declared> 
     };
     let own = facts.namesakes(origin.decl).into_iter().map(|decl| Declared { decl, ..origin });
     let mut found: Vec<_> = own.collect();
+    count(Work::FilesSeen, generation.listed().len());
     for &file in generation.listed() {
         let Some(leads) = generation.imports(file).filter(|leads| !leads.additions.is_empty()) else { continue };
         let is_part = |(decl, addition): &(DeclId, Addition)| match addition {
@@ -77,6 +80,7 @@ fn is_imported(generation: &Generation, file: FileId, top: DeclId) -> bool {
     let Some(facts) = generation.facts(file) else { return true };
     let module = facts.additions.iter().find(|(_, path)| *path == facts.decls[top].container);
     let Some(from) = module.map(|(import, _)| &facts.imports[*import].from) else { return true };
-    let mut known = generation.listed().iter().filter_map(|file| generation.facts(*file));
+    let listed = generation.listed().iter().inspect(|_| count(Work::FilesSeen, 1));
+    let mut known = listed.filter_map(|file| generation.facts(*file));
     known.any(|facts| facts.imports.iter().any(|(_, import)| import.kind != ImportKind::Effect && import.from == *from))
 }
