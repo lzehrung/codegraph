@@ -57,8 +57,9 @@ pub struct EngineDefinition {
     pub reason: u32,
 }
 
-/// Sites as [file, line, column, index, length, how, place], doubts as [kind, file, line, column, index, length], and
-/// twins as [file, declaration]. Obstacles have the form of doubts. They only stand against a rename.
+/// Sites as [file, range, how, place], doubts as [kind, file, range], and twins as [file, declaration]. A range is that of
+/// the graph columns, [line, column, index] of both ends.
+/// Obstacles have the form of doubts. They only stand against a rename.
 #[napi(object)]
 pub struct EngineReferences {
     pub sites: Uint32Array,
@@ -91,26 +92,35 @@ impl EngineUpdate {
     }
 
     /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
-    /// not be read. `signed` says of each text whether it is the content that the signature of the file names.
+    /// not be read. `signed` says of each text whether it is the content that the signature of the file names, and
+    /// `utf8` whether the bytes of the file are UTF-8.
     #[napi]
     pub fn finish(
         &self,
         texts: Vec<Option<String>>,
         signed: Vec<bool>,
+        utf8: Vec<bool>,
         manifests: Vec<EngineManifest>,
         threads: u32,
     ) -> Result<EngineGeneration> {
+        // Pairing cuts the longer lists to the shortest one, so each is checked before.
+        if [texts.len(), signed.len(), utf8.len()] != [self.update.stale().len(); 3] {
+            return Err(refused(UpdateError::WrongTexts));
+        }
         let manifests = manifests.into_iter().map(|each| (Arc::from(each.path), each.text)).collect();
-        let readings = texts.into_iter().zip(signed).map(|(text, is_signed)| Reading { text, is_signed }).collect();
+        let readings = texts.into_iter().zip(signed).zip(utf8);
+        let readings = readings.map(|((text, is_signed), is_utf8)| Reading { text, is_signed, is_utf8 }).collect();
         let finished = guarded(|| self.update.finish(readings, manifests, threads as usize))?;
-        let (generation, work) = finished.map_err(|error| {
-            Error::from_reason(match error {
-                UpdateError::WrongTexts => "The Rust engine needs one text for each file it asked for.",
-                UpdateError::Repeated => "The Rust engine was given a file twice.",
-            })
-        })?;
+        let (generation, work) = finished.map_err(refused)?;
         Ok(EngineGeneration { generation: Arc::new(generation), work, threads: threads as usize })
     }
+}
+
+fn refused(error: UpdateError) -> Error {
+    Error::from_reason(match error {
+        UpdateError::WrongTexts => "The Rust engine needs one text for each file it asked for.",
+        UpdateError::Repeated => "The Rust engine was given a file twice.",
+    })
 }
 
 /// One immutable state of a project. It answers the same for as long as somebody holds it.

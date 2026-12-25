@@ -7,19 +7,23 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from "../src/agent/session.js";
+import { selectEngine } from "../src/engine/selection.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import {
   buildProjectIndex,
+  buildProjectIndexFromFiles,
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
   type BuildOptions,
+  type FindReferencesResult,
   type ProjectIndex,
   type Range,
   type SymbolDef,
 } from "../src/index.js";
-import { normalizePath } from "../src/util/paths.js";
+import { StaleQuerySourceError } from "../src/indexer/parsed-cache.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const BUILD: BuildOptions = { cache: "disk", threads: 2, useNativeWorkers: false, logLevel: "silent" };
@@ -326,10 +330,182 @@ describe("the Rust engine behind its switch", () => {
     expect(await everything(await load())).toEqual(before);
   });
 
+  it("answers from its generation after a query that reads a changed file was refused", async () => {
+    const state = await load();
+    const close = declared(state, "web/client.ts", "close");
+    const bare = () => findReferences(state.index, { def: close });
+    const before = await bare();
+    expect(before).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+
+    const file = path.join(root, "web/client.ts");
+    await fsp.writeFile(file, `// changed\n${FILES["web/client.ts"]}`);
+    const withContext = findReferences(state.index, { def: close }, { context: "line" });
+    await expect(withContext).rejects.toThrow(StaleQuerySourceError);
+    expect(await bare()).toEqual(before);
+    // The same bytes again: the refusal stays with the queries that read, and no other.
+    await fsp.writeFile(file, FILES["web/client.ts"]!);
+    expect(await bare()).toEqual(before);
+  });
+
   it("stays out of the way when it is not selected", async () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
     const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
     expect(engineViewOf(index)).toBeUndefined();
     expect(index.byFile.size).toBe(files.size);
+  });
+
+  it("takes no update whose lists do not have one entry for each stale file", () => {
+    const file = `${normalizePath(root)}/a.ts`;
+    const { engine } = selectEngine([file], undefined)!;
+    const update = engine.EngineGeneration.empty(normalizePath(root), false).update([{ path: file, language: "ts" }]);
+    const finish = (texts: string[], signed: boolean[], utf8: boolean[]) => () =>
+      update.finish(texts, signed, utf8, [], 1);
+    for (const lists of [
+      finish(["x;", "y;"], [true], [true]),
+      finish(["x;"], [true, false], [true]),
+      finish(["x;"], [true], []),
+    ]) {
+      expect(lists).toThrow("one text for each file");
+    }
+    expect(finish(["x;"], [true], [true])().files()).toHaveLength(1);
+  });
+
+  it("reads no manifest outside the root, and takes a refused one for unread instead of missing", async () => {
+    // A confined build of `project`. Its workspace names a module beside it and one behind a link that leads out, and
+    // the manifests of both would send `example.com/util` to the decoy.
+    const redirect = "replace example.com/util =>";
+    const caller = `package main
+
+import (
+	"example.com/shared"
+	"example.com/util"
+)
+
+func main() {
+	util.F()
+	shared.G()
+}
+`;
+    const parent = await createTempProjectRoot("cg-rust-confined-", [
+      { path: "project/go.work", contents: "go 1.22\n\nuse (\n\t./app\n\t../shared\n\t./linked\n\t./util\n)\n" },
+      { path: "project/app/go.mod", contents: "module example.com/app\n" },
+      { path: "project/app/main.go", contents: caller },
+      { path: "project/util/go.mod", contents: "module example.com/util\n" },
+      { path: "project/util/util.go", contents: "package util\n\nfunc F() {}\n" },
+      { path: "project/decoy/util.go", contents: "package util\n\nfunc F() {}\n" },
+      { path: "shared/go.mod", contents: `module example.com/shared\n\n${redirect} ../project/decoy\n` },
+      { path: "linked/go.mod", contents: `module example.com/linked\n\n${redirect} ../decoy\n` },
+    ]);
+    const project = path.join(parent, "project");
+    await fsp.symlink(path.join(parent, "linked"), path.join(project, "linked"), "junction");
+    const [main, util, decoy] = ["app/main.go", "util/util.go", "decoy/util.go"].map((file) =>
+      normalizePath(path.join(project, file)),
+    );
+
+    const reads = [vi.spyOn(fsp, "readFile"), vi.spyOn(fsp, "open")];
+    const index = await buildProjectIndexFromFiles(project, [main!, util!, decoy!], { ...BUILD, cache: "off" });
+    const opened = reads.flatMap((spy) => spy.mock.calls.map(([file]) => normalizePath(String(file))));
+    for (const spy of reads) spy.mockRestore();
+
+    expect(engineViewOf(index)).toBeDefined();
+    expect(opened).toContain(normalizePath(path.join(project, "util/go.mod")));
+    expect(opened.filter((file) => /\/(?:shared|linked)\/go\.mod$/.test(file))).toEqual([]);
+    expect(await goToDefinition(index, { file: main!, line: 9, column: 7 })).toMatchObject({
+      status: "ok",
+      definition: { file: util, localName: "F" },
+    });
+    // What a refused manifest holds is unknown, so the package may be in the project. A missing one would not be.
+    expect(await goToDefinition(index, { file: main!, line: 10, column: 2 })).toEqual({
+      status: "not_found",
+      reason: "The imported module was not found",
+    });
+  });
+
+  /** A module with a value, and a reader of it that starts with a comment made of `bytes`. */
+  async function writeReader(bytes: readonly number[]): Promise<{ value: string; reader: string }> {
+    const value = normalizePath(path.join(root, "web/value.ts"));
+    const reader = normalizePath(path.join(root, "web/reader.ts"));
+    const code = '\nimport { value } from "./value";\nvalue;\n';
+    await fsp.writeFile(value, "export const value = 1;\n");
+    await fsp.writeFile(reader, Buffer.concat([Buffer.from("// "), Buffer.from(bytes), Buffer.from(code)]));
+    return { value, reader };
+  }
+
+  async function usesOfValue(index: ProjectIndex, value: string): Promise<FindReferencesResult> {
+    return await findReferences(index, { file: value, line: 1, column: 14 });
+  }
+
+  it.each([
+    { holds: "a byte that UTF-8 never has", bytes: [0xff], state: "partial" },
+    { holds: "a character that is cut short", bytes: [0xe2, 0x82], state: "partial" },
+    { holds: "U+FFFD written in UTF-8", bytes: [0xef, 0xbf, 0xbd], state: "complete" },
+  ])("calls a list $state when a file in it holds $holds", async ({ bytes, state }) => {
+    const { value, reader } = await writeReader(bytes);
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+
+    const result = await usesOfValue(index, value);
+    const doubted = state === "partial" ? { reasons: ["parser_degraded"], affectedFiles: [reader] } : {};
+    expect(result).toMatchObject({ status: "ok", referenceCoverage: { state, ...doubted } });
+    // The places are found all the same, and the file still leads to them.
+    expect(result.status === "ok" && result.references.map(({ file, range }) => show(file, range))).toEqual([
+      "web/value.ts:1:14",
+      "web/reader.ts:2:10",
+      "web/reader.ts:3:1",
+    ]);
+    expect(index.byFile.get(fileIdentityKey(reader))!.parserDegraded ?? false).toBe(state === "partial");
+    expect(await goToDefinition(index, { file: reader, line: 3, column: 1 })).toMatchObject({ status: "ok" });
+  });
+
+  it("gives a name that continues on the next line both of its ends", async () => {
+    const source = 'class Job {\n  "wal\\\nk"() {}\n  run() {}\n}\nnew Job()["r\\\nun"]();\nnew Job().walk();\n';
+    const file = normalizePath(path.join(root, "web/split.ts"));
+    await fsp.writeFile(file, source);
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+    /** The range of the first place where the file spells a name like this. */
+    const rangeOf = (spelled: string): Range => {
+      const [start, end] = [source.indexOf(spelled), source.indexOf(spelled) + spelled.length].map((offset) => {
+        const { line, column } = placeAt("web/split.ts", source, offset);
+        return { line, column, index: offset };
+      });
+      return { start: start!, end: end! };
+    };
+
+    const walk = index.byFile.get(fileIdentityKey(file))!.locals.find(({ localName }) => localName === "walk");
+    expect(walk?.range).toEqual(rangeOf("wal\\\nk"));
+    const run = await findReferences(index, { file, line: 4, column: 3 });
+    expect(run.status === "ok" && run.references.map(({ range }) => range)).toEqual([
+      rangeOf("run"),
+      rangeOf("r\\\nun"),
+    ]);
+    // A position on the second line of the name is a position on the name.
+    expect(await goToDefinition(index, { file, line: 7, column: 1 })).toMatchObject({
+      definition: { localName: "run", range: rangeOf("run") },
+    });
+  });
+
+  it("takes a file in UTF-16 for one that nobody read", async () => {
+    const { value, reader } = await writeReader([]);
+    const code = Buffer.from('import { value } from "./value";\nvalue;\n', "utf16le");
+    await fsp.writeFile(reader, Buffer.concat([Buffer.from([0xff, 0xfe]), code]));
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+
+    expect(await usesOfValue(index, value)).toMatchObject({
+      status: "ok",
+      referenceCoverage: { state: "partial", reasons: ["parser_degraded"], affectedFiles: [reader] },
+    });
+  });
+
+  it("looks at the bytes of a file again when they change and its text does not", async () => {
+    const { value } = await writeReader([0xff]);
+    const coverage = async (): Promise<unknown> => {
+      const result = await usesOfValue((await load()).index, value);
+      return result.status === "ok" ? result.referenceCoverage : result;
+    };
+    expect(await coverage()).toMatchObject({ state: "partial" });
+    // The character that stood for the byte, now written in the file: the same text, and this time all of it.
+    await writeReader([0xef, 0xbf, 0xbd]);
+    session.markChanged!();
+    expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+    expect(await coverage()).toMatchObject({ state: "complete" });
   });
 });

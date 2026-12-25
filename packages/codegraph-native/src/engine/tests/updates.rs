@@ -402,7 +402,7 @@ fn a_text_that_is_not_what_its_signature_names_is_read_again() {
     let edited = LIB.replace("New", "Make");
     project.write("lib/lib.go", Some(&edited));
     let mut started = project.start();
-    started.texts[0] = Reading { text: Some(LIB.to_string()), is_signed: false };
+    started.texts[0] = Reading { text: Some(LIB.to_string()), is_signed: false, is_utf8: true };
     let (raced, _) = project.take_over(&started);
     assert_ne!(everything(&raced), everything(&project.fresh()));
     // Nothing is written in between, and still the file is read again.

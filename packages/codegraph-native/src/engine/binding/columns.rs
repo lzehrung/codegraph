@@ -17,13 +17,13 @@ use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
 /// `files`: [file, outcome, declarations, imports, exports, errors, build tag, family].
-/// `decls`: [declaration, name, kind, flags, line, column, index, length, least arguments, most arguments, owner,
-/// documentation].
+/// `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
 /// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
 /// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
 /// the file, a name, a module and all names of another module (0, 2, 3, 4). When the file passes on what it imports, a
 /// 1 stands in place of the declaration.
-/// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one.
+/// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that of
+/// [`GraphColumns`], with a line of 0 when the name is missing.
 #[napi(object)]
 pub struct ModuleColumns {
     pub strings: Vec<String>,
@@ -73,20 +73,14 @@ impl<'g> Strings<'g> {
     }
 }
 
-/// Line, column, index and length. A name never spans lines.
-fn token(facts: &FileFacts, span: Span) -> [u32; 4] {
-    let (line, column) = facts.lines.line_and_column(span.start);
-    [line, column, span.start, span.end - span.start]
-}
-
-/// Both ends, because `module.\n name` spans lines.
+/// Both ends, because `module.\n name` spans lines, and so does a quoted name that continues on the next one.
 fn range(facts: &FileFacts, span: Span) -> [u32; 6] {
     let [(line, column), (end_line, end_column)] = [span.start, span.end].map(|at| facts.lines.line_and_column(at));
     [line, column, span.start, end_line, end_column, span.end]
 }
 
-fn optional_token(facts: &FileFacts, span: Option<Span>) -> [u32; 4] {
-    span.map_or([0; 4], |span| token(facts, span))
+fn optional_range(facts: &FileFacts, span: Option<Span>) -> [u32; 6] {
+    span.map_or([0; 6], |span| range(facts, span))
 }
 
 fn target(target: ImportTarget) -> [u32; 2] {
@@ -102,7 +96,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
     let mut rows: [Vec<u32>; 5] = Default::default();
     for file in files {
         let [heads, decls, imports, exports, errors] = &mut rows;
-        let outcome = generation.file(file).outcome.code();
+        let outcome = generation.file(file).code();
         let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
             heads.extend([file.0, outcome, 0, 0, 0, 0, 0, 0]);
             continue;
@@ -125,7 +119,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let is_inside = facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
             let flags = decl.flags.0 | if is_inside { IN_FUNCTION } else { 0 };
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
-            decls.extend(token(facts, decl.span));
+            decls.extend(range(facts, decl.span));
             let doc = decl.doc.as_deref().map_or(0, |doc| strings.add_owned(doc.to_string()) + 1);
             decls.extend([least, most, owner, doc]);
         }
@@ -143,8 +137,8 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(target(targets.targets[id.index()]));
             imports.push(u32::from(import.type_only));
-            imports.extend(optional_token(facts, import.local_span));
-            imports.extend(optional_token(facts, import.imported_span));
+            imports.extend(optional_range(facts, import.local_span));
+            imports.extend(optional_range(facts, import.imported_span));
         }
         let before = exports.len();
         exported(facts, targets, &mut strings, exports);
@@ -274,12 +268,12 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
 }
 
 pub(super) fn references(generation: &Generation, found: &References) -> EngineReferences {
-    let mut sites = Vec::with_capacity(found.sites.len() * 7);
+    let mut sites = Vec::with_capacity(found.sites.len() * 9);
     for site in &found.sites {
         let Some(facts) = generation.facts(site.file) else { continue };
         let each = &facts.uses[site.at];
         sites.push(site.file.0);
-        sites.extend(token(facts, each.span));
+        sites.extend(range(facts, each.span));
         sites.extend([site.how as u32, place(each.place)]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
@@ -291,10 +285,11 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
     }
 }
 
+/// [kind, file, range] of each doubt, with a range of zeros for one that has no place.
 fn doubt_rows(generation: &Generation, doubts: &[Doubt]) -> Vec<u32> {
-    let mut rows = Vec::with_capacity(doubts.len() * 6);
+    let mut rows = Vec::with_capacity(doubts.len() * 8);
     for doubt in doubts {
-        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| token(facts, facts.uses[at].span));
+        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| range(facts, facts.uses[at].span));
         rows.extend([doubt.kind.code(), doubt.file.0]);
         rows.extend(at.unwrap_or_default());
     }

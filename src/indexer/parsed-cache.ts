@@ -5,7 +5,7 @@ import { isFileSystemErrorCode, isMissingPathError } from "../util/errors.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 import { detectSFCFramework } from "../languages/sfc.js";
-import { engineHoldsSource } from "../engine/view.js";
+import { engineFileOf, engineHoldsSource } from "../engine/view.js";
 import type { NativeSyntaxTree } from "../native/contracts.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import type { ByteToStringIndexMap } from "../native/byte-index.js";
@@ -298,12 +298,17 @@ function assertQuerySourceCurrent(
   }
 }
 
-/** Reject a source already known to have left this index snapshot. */
+/**
+ * Reject a source already known to have left this index snapshot.
+ *
+ * Except for a file that the Rust engine owns: a query that needs none of its text is answered from the generation of
+ * the index, which no change on disk reaches. A read of the text still refuses it.
+ */
 export function assertQuerySourceForIndex(index: ProjectIndex, file: string): void {
   const cache = querySyntaxCaches.get(index);
   if (!cache) return;
   const fileKey = fileIdentityKey(file);
-  if (!cache.sourceIdentities.has(fileKey)) return;
+  if (!cache.sourceIdentities.has(fileKey) || engineFileOf(index, file)) return;
   assertQuerySourceCurrent(index, cache, fileKey, file, indexFileSignature(index, fileKey));
 }
 

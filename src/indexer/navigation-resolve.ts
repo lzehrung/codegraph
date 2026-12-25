@@ -256,6 +256,25 @@ function sameSymbolDef(index: ProjectIndex, left: SymbolDef, right: SymbolDef): 
   return left.range.start.line === right.range.start.line && left.range.start.column === right.range.start.column;
 }
 
+/**
+ * `definitions` in their order, each declaration once, as `sameSymbolDef` judges them. A merged declaration gives one
+ * name thousands of definitions, so each is compared only with those that start at its place.
+ */
+function distinctDefinitions(index: ProjectIndex, definitions: SymbolDef[]): SymbolDef[] {
+  if (definitions.length < 2) return definitions;
+  const distinct: SymbolDef[] = [];
+  const byPlace = new Map<string, SymbolDef[]>();
+  for (const definition of definitions) {
+    const place = `${definition.range.start.line}:${definition.range.start.column}`;
+    const there = byPlace.get(place);
+    if (there?.some((other) => sameSymbolDef(index, other, definition))) continue;
+    if (there) there.push(definition);
+    else byPlace.set(place, [definition]);
+    distinct.push(definition);
+  }
+  return distinct;
+}
+
 function sameResolvedExport(index: ProjectIndex, left: ResolvedExport, right: ResolvedExport): boolean {
   if (left.kind !== right.kind) return false;
   if (left.kind === "resolved" && right.kind === "resolved") {
@@ -292,7 +311,7 @@ function resolveImplicitUnitExport(
   const imports =
     moduleNameLookups.get(index)?.byFile.get(fileIdentityKey(file))?.imports ?? importNamePolicyFor(languageId);
   const namespaceLookup = imports.namespaceLookup;
-  const matches: SymbolDef[] = [];
+  const candidates: SymbolDef[] = [];
   const peers = getCompilationUnitPeers(
     index,
     file,
@@ -315,11 +334,10 @@ function resolveImplicitUnitExport(
       ) {
         continue;
       }
-      if (!matches.some((candidate) => sameSymbolDef(index, candidate, target))) {
-        matches.push(target);
-      }
+      candidates.push(target);
     }
   }
+  const matches = distinctDefinitions(index, candidates);
   const unique = namespaceLookup?.coalesce(index, matches) ?? matches;
   if (unique.length > 1) {
     const selected = imports.selectUnitExport?.(index, unique, peers.files, peers.complete);
@@ -616,7 +634,7 @@ export function resolveExport(
       return remember(result);
     }
 
-    const localCandidates: SymbolDef[] = [];
+    const exported: SymbolDef[] = [];
     for (const target of (positioned ? NO_LOCAL_DEFINITIONS : names.localExports.get(canonicalName)) ?? []) {
       if (
         matchesOptions(target, namespace) &&
@@ -631,12 +649,12 @@ export function resolveExport(
               useFile: file,
               ...(referenceIndex !== undefined ? { useIndex: referenceIndex } : {}),
               ...(qualification !== undefined ? { qualification } : {}),
-            }))) &&
-        !localCandidates.some((candidate) => sameSymbolDef(index, candidate, target))
+            })))
       ) {
-        localCandidates.push(target);
+        exported.push(target);
       }
     }
+    const localCandidates = distinctDefinitions(index, exported);
     // A bodyless C tag use can introduce an incomplete tag, but must reuse a tag
     // already brought into scope by an include. Do not let that use hide its header.
     if (
@@ -797,7 +815,7 @@ export function resolveExport(
       if (starCandidates.length) return remember("ambiguous");
     }
 
-    const localFallbackCandidates: SymbolDef[] = [];
+    const localDeclarations: SymbolDef[] = [];
     // C# lexical bindings have already been checked. Only namespace-level types
     // can remain visible from another region without a shared lexical scope.
     const canUseLocalFallback =
@@ -824,17 +842,13 @@ export function resolveExport(
         ) {
           continue;
         }
-        if (
-          matchesOptions(local, namespace) &&
-          !localFallbackCandidates.some((candidate) => sameSymbolDef(index, candidate, local))
-        ) {
-          localFallbackCandidates.push(local);
-        }
+        if (matchesOptions(local, namespace)) localDeclarations.push(local);
       }
     }
     // Hidden same-file C# types are omitted from exports, so equivalent internal
     // `partial` parts both land here. Collapse them with the same shared-owner
     // identity used for exported candidates before uniqueness is judged.
+    const localFallbackCandidates = distinctDefinitions(index, localDeclarations);
     const uniqueLocalFallback = filtersUseNamespace
       ? coalesceEquivalentCsharpPartialExports(index, localFallbackCandidates)
       : localFallbackCandidates;
@@ -1180,15 +1194,14 @@ function resolveCsharpNamespaceImport(
   const files = csharpGlobalTypeFiles(imp, lookupName, opts?.csharpGenericArity) ??
     csharpProjectUsingNamespaceFiles(imp) ??
     csharpNamespaceImportDirectories(index).get(imp) ?? [boundFile];
-  const matches: SymbolDef[] = [];
+  const resolved: SymbolDef[] = [];
   let namespaceHit: FileId | undefined;
   for (const file of files) {
     const hit = resolveExport(index, file, lookupName, { ...opts, allowLocalFallback: false });
     if (hit?.kind === "namespace") namespaceHit ??= hit.file;
-    if (hit?.kind !== "resolved" || matches.some((candidate) => sameSymbolDef(index, candidate, hit.def))) continue;
-    matches.push(hit.def);
+    if (hit?.kind === "resolved") resolved.push(hit.def);
   }
-  const unique = coalesceEquivalentCsharpPartialExports(index, matches);
+  const unique = coalesceEquivalentCsharpPartialExports(index, distinctDefinitions(index, resolved));
   if (unique.length === 1) return unique[0]!;
   if (unique.length) return null;
   return namespaceHit ? { namespace: namespaceHit } : null;
@@ -1253,7 +1266,7 @@ function resolveJvmPackageExport(
   isCallableUse = argumentCount !== undefined,
   typeOnly = false,
 ): SymbolDef | null {
-  const candidates: SymbolDef[] = [];
+  const visible: SymbolDef[] = [];
   for (const file of files) {
     const targetLanguage = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
     if (!isJvmLanguage(targetLanguage)) continue;
@@ -1263,13 +1276,13 @@ function resolveJvmPackageExport(
       if (
         target.isMember ||
         (typeOnly && !declaresMemberKind(target)) ||
-        !isJvmPackageSymbolVisible(target, targetLanguage, importerLanguageId ?? targetLanguage, !!samePackage) ||
-        candidates.some((candidate) => sameSymbolDef(index, candidate, target))
+        !isJvmPackageSymbolVisible(target, targetLanguage, importerLanguageId ?? targetLanguage, !!samePackage)
       )
         continue;
-      candidates.push(target);
+      visible.push(target);
     }
   }
+  const candidates = distinctDefinitions(index, visible);
   // An unread declaration can overload any Kotlin call or callable reference, including a class name with a factory
   // function. Class type navigation remains safe: another class cannot redeclare the proven type.
   const importerSyntax = importerLanguageId ? IMPORT_RESOLUTION_ROWS[importerLanguageId]?.packageSyntax : undefined;

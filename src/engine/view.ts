@@ -40,8 +40,9 @@ export function engineViewOf(index: ProjectIndex): EngineView | undefined {
 export type EngineFile = { view: EngineView; number: number; module: ModuleIndex };
 
 export function engineFileOf(index: ProjectIndex, file: string): EngineFile | undefined {
-  const view = engineViewOf(index);
-  const number = view?.numbers.get(fileIdentityKey(file));
+  const number = views.get(index)?.view.numbers.get(fileIdentityKey(file));
+  // `engineViewOf` walks every module, which only a question about a file of the engine has to pay.
+  const view = number === undefined ? undefined : engineViewOf(index);
   if (!view || number === undefined) return undefined;
   return { view, number, module: view.files.get(number)!.module };
 }

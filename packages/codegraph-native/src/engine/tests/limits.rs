@@ -5,6 +5,7 @@ use crate::engine::answers::{definition, graph, Answer, Extent, Purpose};
 use crate::engine::facts::testing::with_broken_rule;
 use crate::engine::facts::{lower, Language, LowerError};
 use crate::engine::generation::Outcome;
+use crate::engine::update::{Listing, Reading, Update};
 
 const KIT: &str = "export function run() {}\nexport function walk() {}\n";
 
@@ -175,4 +176,38 @@ fn a_module_of_another_language_is_not_searched_by_the_rules_of_this_one() {
     assert_eq!(ask(&now, "test.ts", user, "|x()"), ["Unresolved(Unsupported)"]);
     let results = now.results(file_id(&now, "test.ts")).unwrap();
     assert!(!results.uses.iter().any(|each| describe(&now, file_id(&now, "test.ts"), *each).contains("util.go:")));
+}
+
+#[test]
+fn only_a_refusal_for_size_or_depth_holds_for_the_same_text() {
+    for (name, text, outcome) in unreadable() {
+        let project = Fixture::new(&[("user.ts", &text)]);
+        // The file is as it was. Only a text that could not be loaded is asked for again.
+        assert_eq!(project.start().update.stale().len(), usize::from(outcome == Outcome::NoText), "{name}");
+    }
+}
+
+/// Neither the same signature nor the same bytes vouch for what a rule that broke left behind.
+#[test]
+fn what_broke_once_is_read_again() {
+    let user = "import { run } from './kit'\nrun()\nlabel: for (;;) {}\n";
+    let mut project = Fixture::new(&[("kit.ts", KIT), ("user.ts", "run()")]);
+    project.write("user.ts", Some(user));
+    let failed = with_broken_rule("labeled_statement", || project.take_over(&project.start()).0);
+    assert_eq!(failed.file(file_id(&failed, "user.ts")).outcome, Outcome::Failed(LowerError::Failed));
+    let retried = project.build();
+    assert_eq!(project.last.lowered, 1);
+    assert_eq!(everything(&retried), everything(&project.fresh()));
+    // Another signature for the same bytes.
+    let listing = [("kit.ts", KIT), ("user.ts", "touched")].map(|(path, signature)| Listing {
+        path: format!("/p/{path}").into(),
+        language: Some(Language::TypeScript),
+        signature: Some(signature.into()),
+    });
+    let update = Update::new(&failed, listing.to_vec());
+    let texts =
+        update.stale().iter().map(|&at| Reading { text: Some([KIT, user][at].into()), is_signed: true, is_utf8: true });
+    let (touched, stats) = update.finish(texts.collect(), Vec::new(), 1).unwrap();
+    assert_eq!(stats.lowered, 1);
+    assert_eq!(everything(&touched), everything(&project.fresh()));
 }

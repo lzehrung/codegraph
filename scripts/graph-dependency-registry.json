@@ -505,13 +505,26 @@
       "kind": "file-system",
       "site": ": await fsp.readFile(file, \"utf8\");",
       "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build.",
-      "count": 2
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "if (!confinedRoot) return await fsp.readFile(file);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
       "file": "src/indexer/build-index.ts",
       "kind": "file-system",
       "site": "if (!fs.existsSync(resolved)) return;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "return await handle.readFile();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
