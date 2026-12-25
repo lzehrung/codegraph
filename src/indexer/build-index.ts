@@ -2743,7 +2743,8 @@ async function buildIndexFromFileListInProbeCache(
   helperOpts: BuildIndexHelperOptions,
 ): Promise<ProjectIndex> {
   assertNativeRequiredAvailable();
-  clearResolutionCaches();
+  // An update that comes here has just read the configs itself.
+  if (!helperOpts.reconciled) clearResolutionCaches();
   const { discoveryContext } = helperOpts;
   const { paths } = discoveryContext;
   await paths.initializeIdentity(projectRoot);
