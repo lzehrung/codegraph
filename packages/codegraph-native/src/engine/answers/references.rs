@@ -7,7 +7,7 @@ use super::parts::may_be_part;
 use super::renames::obstacles;
 use super::{is_type, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
+    is_inner, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Use, UseId,
     EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
@@ -112,7 +112,8 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let mut known_as = HashedSet::from_iter([name]);
     let mut public = known_as.clone();
     if facts.rules().renames_imports && !one_file {
-        let is_renamed_back = spellings(generation, name, &mut known_as, &mut public);
+        let modules = targets.iter().map(|each| each.file).collect();
+        let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
         found.doubts.extend(unfollowed(generation, target.file, &decls, false));
         // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
         found.obstacles.extend(unfollowed(generation, target.file, &decls, true));
@@ -204,7 +205,7 @@ fn unfollowed(generation: &Generation, module: FileId, decls: &[&Decl], as_value
             files.retain(|file| binds_all_names(generation, *file, module));
         }
         // Behind `export * from "./missing"` could be the same name, and then nobody gets either.
-        let starred = ways_out(generation, module, About::PassesOnAll);
+        let starred = ways_out(generation, &[module], About::PassesOnAll);
         files.extend(starred.into_iter().filter(|file| passes_on_the_unknown(generation, *file)));
         mentions.sort(&mut files);
     }
@@ -227,25 +228,31 @@ fn passes_on_the_unknown(generation: &Generation, file: FileId) -> bool {
     stars.any(|(id, _)| leads.exports[id.index()] == Some(ImportTarget::Missing))
 }
 
-/// The modules from which others can take a name of `module`: itself, and step by step those that export from one of
-/// them in the given way.
+/// The modules from which others can take what these modules have: they themselves, and step by step those that export
+/// from one of them in the given way.
 pub(super) fn ways_out(
     generation: &Generation,
-    module: FileId,
+    modules: &[FileId],
     exports: fn(FileId) -> About<'static>,
 ) -> HashSet<FileId> {
-    let mut ways = HashSet::from([module]);
-    let mut open = vec![module];
+    let mut ways = modules.iter().copied().collect::<HashSet<_>>();
+    let mut open = modules.to_vec();
     while let Some(from) = open.pop() {
         open.extend(generation.mentions().of([exports(from)]).into_iter().filter(|file| ways.insert(*file)));
     }
     ways
 }
 
-/// Adds the names that ECMAScript imports and exports give a declaration on its way, and to `public` those that exports
-/// give it. Returns whether one of them gets back to its own name, so that an equal spelling no longer means the same
-/// name.
-fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>, public: &mut HashedSet<Name>) -> bool {
+/// Adds the names that ECMAScript imports and exports give a declaration of these modules on its way, and to `public`
+/// those that exports give it. Returns whether one of them gets back to its own name, so that an equal spelling no longer
+/// means the same name.
+fn spellings(
+    generation: &Generation,
+    own: Name,
+    modules: Vec<FileId>,
+    names: &mut HashedSet<Name>,
+    public: &mut HashedSet<Name>,
+) -> bool {
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
     let mut is_renamed_back = false;
     let mut open = vec![own];
@@ -256,6 +263,17 @@ fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>, pu
             let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
             let known = renames(facts, leads).filter(|(known, ..)| *known == name);
             given.extend(known.map(|(_, given, is_public)| (given, is_public)));
+        }
+        if name == default || name == whole {
+            let kind = if name == default { ImportKind::Default } else { ImportKind::Whole };
+            let ways = ways_out(generation, &modules, About::PassesOn);
+            for file in generation.mentions().of(ways.iter().map(|way| About::TakesValue(*way))) {
+                let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
+                count(Work::ClausesSeen, facts.imports.len());
+                let is_way = |id: ImportId| matches!(leads.targets[id.index()], ImportTarget::File(file) if ways.contains(&file));
+                let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_way(*id));
+                given.extend(taken.filter_map(|(_, import)| Some((facts.name(import.local?), false))));
+            }
         }
         for (to, is_public) in given {
             is_renamed_back |= is_public && to == own;
@@ -301,8 +319,10 @@ impl Search<'_> {
     fn collect(&self, file: FileId, found: &mut References) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
-        let spelled = |each: &Use| facts.name(each.name);
-        let mut named = facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each)));
+        // Comparing the few numbers of the names is much faster than looking up every use.
+        let known = facts.names.iter().filter(|(_, text)| self.known_as.contains(&text.name));
+        let known: Vec<_> = known.map(|(id, _)| id).collect();
+        let mut named = facts.uses.iter().filter(|(_, each)| known.contains(&each.name));
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
             return found.doubts.extend(first);

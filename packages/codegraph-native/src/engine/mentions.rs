@@ -25,6 +25,8 @@ pub(crate) enum About<'a> {
     Takes(FileId),
     /// It imports the module as a whole under a name: `import * as module`.
     Holds(FileId),
+    /// It gives a name of its own to the one value of the module: `import name from "./module"`.
+    TakesValue(FileId),
     /// It loads the module as a value that nobody follows: `import("./module")`.
     Loads(FileId),
     /// It exports something of the module.
@@ -99,19 +101,20 @@ impl Source {
 }
 
 /// The names that the imports and exports of a file give to what has another one: the name, the new one, and whether it
-/// is for other files.
+/// is for other files. An import that takes the one value of a module spells no name for it. The module tells what it is
+/// ([`About::TakesValue`]), so it is only among these if that module cannot be found.
 pub(crate) fn renames<'f>(
     facts: &'f FileFacts,
     leads: &'f ImportResults,
 ) -> impl Iterator<Item = (Name, Name, bool)> + use<'f> {
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
     let imported = facts.imports.iter().filter_map(move |(id, import)| {
-        // Without a name, a module that is not there says nothing about whom it is missed for.
-        let is_nowhere = import.from.starts_with('.') && leads.targets[id.index()] == ImportTarget::Missing;
+        // A path to a file that is not there says nothing about whom it is missed for.
+        let is_lost = !import.from.starts_with('.') && leads.targets[id.index()] == ImportTarget::Missing;
         let known = match import.kind {
             ImportKind::Named(name) => facts.name(name),
-            ImportKind::Default if !is_nowhere => default,
-            ImportKind::Whole if !is_nowhere => whole,
+            ImportKind::Default if is_lost => default,
+            ImportKind::Whole if is_lost => whole,
             _ => return None,
         };
         Some((known, facts.name(import.local?), false))
@@ -137,7 +140,12 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
         };
         add(About::Takes(module));
         match import.kind {
-            ImportKind::Namespace | ImportKind::Whole => add(About::Holds(module)),
+            ImportKind::Namespace => add(About::Holds(module)),
+            ImportKind::Default => add(About::TakesValue(module)),
+            ImportKind::Whole => {
+                add(About::Holds(module));
+                add(About::TakesValue(module));
+            }
             ImportKind::Dynamic => add(About::Loads(module)),
             _ => {}
         }

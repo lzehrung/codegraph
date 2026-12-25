@@ -9,15 +9,12 @@
 //! | at the top of a file | others name it in imports, in exports and behind the object that holds it, which is the module or for a script `globalThis`, as long as that object itself is not used as a value |
 //! | anything that the language or the platform can need by its name | `unproven` in the file of the family |
 
-use std::collections::HashSet;
-
 use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
 use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::resolve::Module;
-use crate::engine::tables::FileId;
 
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
     let known = |target: &Declared| Some((*target, generation.facts(target.file)?, target.get(generation)?));
@@ -62,7 +59,7 @@ pub(super) fn is_global(facts: &FileFacts, decl: &Decl) -> bool {
 fn handed_on(generation: &Generation, holder: Module, family: Family, threads: usize) -> Option<Doubt> {
     let mentions = generation.mentions();
     let ways = match holder {
-        Module::File(module) => ways_out(generation, module, About::PassesOn),
+        Module::File(module) => ways_out(generation, &[module], About::PassesOn),
         _ => Default::default(),
     };
     let files = if holder == Module::Globals {
@@ -72,8 +69,7 @@ fn handed_on(generation: &Generation, holder: Module, family: Family, threads: u
     } else {
         // Whoever takes names from a module that gives one of the ways a name can have that way by it.
         let handing_out = mentions.of(ways.iter().map(|way| About::HandsOut(*way)));
-        let given: HashSet<_> =
-            handing_out.into_iter().flat_map(|file| ways_out(generation, file, About::PassesOn)).collect();
+        let given = ways_out(generation, &handing_out, About::PassesOn);
         let held = ways.iter().map(|way| About::Holds(*way));
         mentions.of(held.chain(given.into_iter().map(About::Takes)))
     };

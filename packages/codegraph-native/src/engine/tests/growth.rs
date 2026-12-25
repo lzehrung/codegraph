@@ -459,16 +459,20 @@ fn a_question_costs_nothing_for_files_that_have_nothing_to_do_with_it() {
         let kit = [
             file("kit.ts", "export function run() {}\n"),
             file("pad.ts", "export interface Pad {}\n"),
+            file("show.ts", "export default function show() {}\n"),
             file("index.ts", "export * from './kit'\nexport { Pad as Pads } from './pad'\n"),
-            file("app.ts", "import { run as go, Pads } from './index'\ngo()\nlet pad: Pads\n"),
+            file(
+                "app.ts",
+                "import { run as go, Pads } from './index'\nimport see from './show'\ngo(see)\nlet pad: Pads\n",
+            ),
             file("more.ts", "import './pad'\ndeclare module './pad' { interface Pad { extra: 1 } }\n"),
         ];
         each(n, |at| (format!("f{at}.ts"), other(at))).chain(kit).collect()
     };
-    for (files, asked) in
-        [(&go as &dyn Fn(usize) -> Files, ["kit/pad_linux.go", "kit/open.go"]), (&modules, ["kit.ts", "pad.ts"])]
-    {
-        assert_eq!(questions(&files(10), &asked), questions(&files(40), &asked), "{asked:?}");
+    let families: [(&dyn Fn(usize) -> Files, &[&str]); 2] =
+        [(&go, &["kit/pad_linux.go", "kit/open.go"]), (&modules, &["kit.ts", "pad.ts", "show.ts"])];
+    for (files, asked) in families {
+        assert_eq!(questions(&files(10), asked), questions(&files(40), asked), "{asked:?}");
     }
 }
 
