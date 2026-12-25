@@ -244,6 +244,9 @@ impl<'g> Resolver<'g> {
     pub(crate) fn ecma_passes(&self) -> Passes {
         let facts = self.facts;
         let mut passes = Passes { spreads: facts.bases.iter().any(|base| base.of == EXPORTS_PATH), ..Passes::NOTHING };
+        if facts.exports.len() == 0 {
+            return passes;
+        }
         let mut bound = HashedMap::default();
         for (id, import) in facts.imports.iter().filter(|(_, import)| facts.scopes[import.scope].parent.is_none()) {
             if let Some(local) = import.local {

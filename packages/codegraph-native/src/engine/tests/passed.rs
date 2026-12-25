@@ -199,6 +199,110 @@ fn the_value_of_a_script_module_is_passed_on() {
     );
 }
 
+/// Modules without anything but clauses, and what the language makes of them.
+struct Clauses {
+    own: Vec<&'static str>,
+    /// A name, and the module and name that it stands for.
+    taken: Vec<(&'static str, usize, &'static str)>,
+    stars: Vec<usize>,
+}
+
+const NAMES: [&str; 4] = ["x", "y", "z", "default"];
+
+impl Clauses {
+    fn random(below: &mut impl FnMut(usize) -> usize, count: usize) -> Self {
+        let (mut own, mut taken) = (Vec::new(), Vec::new());
+        for name in NAMES {
+            match below(6) {
+                0 => own.push(name),
+                1 => taken.push((name, below(count), NAMES[below(4)])),
+                _ => {}
+            }
+        }
+        Self { own, taken, stars: (0..below(4)).map(|_| below(count)).collect() }
+    }
+
+    fn text(&self) -> String {
+        let own = self.own.iter().map(|name| match *name {
+            "default" => "export default function own() {}\n".to_string(),
+            name => format!("export function {name}() {{}}\n"),
+        });
+        // Both ways to write it, by turns.
+        let taken = self.taken.iter().map(|(name, module, from)| match module % 2 {
+            0 => format!("export {{ {from} as {name} }} from './m{module}'\n"),
+            _ => format!("import {{ {from} as t_{name} }} from './m{module}'\nexport {{ t_{name} as {name} }}\n"),
+        });
+        own.chain(taken).chain(self.stars.iter().map(|module| format!("export * from './m{module}'\n"))).collect()
+    }
+}
+
+/// `ResolveExport` of ECMA-262. An error is a name that comes from two places.
+fn resolve_export(
+    modules: &[Clauses],
+    at: (usize, &'static str),
+    set: &mut Vec<(usize, &'static str)>,
+) -> Result<Option<(usize, &'static str)>, ()> {
+    if set.contains(&at) {
+        return Ok(None);
+    }
+    set.push(at);
+    let (module, name) = at;
+    if modules[module].own.contains(&name) {
+        return Ok(Some(at));
+    }
+    if let Some((_, from, known)) = modules[module].taken.iter().find(|(given, ..)| *given == name) {
+        return resolve_export(modules, (*from, known), set);
+    }
+    let mut found = None;
+    for star in modules[module].stars.iter().filter(|_| name != "default") {
+        let next = resolve_export(modules, (*star, name), set)?;
+        if found.is_some() && next.is_some() && found != next {
+            return Err(());
+        }
+        found = found.or(next);
+    }
+    Ok(found)
+}
+
+#[test]
+fn random_modules_give_what_the_language_says_also_after_edits() {
+    let mut random: u64 = 7;
+    let mut below = |limit: usize| {
+        random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (random >> 33) as usize % limit
+    };
+    let user = |at: usize| format!("import d, {{ x, y, z }} from './m{at}'\nx(); y(); z(); d()\n");
+    for _ in 0..60 {
+        let count = 2 + below(6);
+        let mut modules: Vec<_> = (0..count).map(|_| Clauses::random(&mut below, count)).collect();
+        let files = modules.iter().enumerate().map(|(at, module)| (format!("m{at}.ts"), module.text()));
+        let files: Vec<_> = files.chain((0..count).map(|at| (format!("u{at}.ts"), user(at)))).collect();
+        let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        let mut project = Fixture::new(&listed);
+        for _ in 0..8 {
+            let now = project.now();
+            for (at, name) in (0..count).flat_map(|at| NAMES.map(|name| (at, name))) {
+                let quote = if name == "default" { "|d()".to_string() } else { format!("|{name}()") };
+                let found = ask(&now, &format!("u{at}.ts"), &user(at), &quote).join(" ");
+                let expected = match resolve_export(&modules, (at, name), &mut Vec::new()) {
+                    Ok(Some((module, name))) => format!("m{module}.ts ") + if name == "default" { "own" } else { name },
+                    Ok(None) => "Unresolved(UnknownName)".into(),
+                    Err(()) => "Ambiguous(SeveralMembers)".into(),
+                };
+                // Without the line and the column.
+                let found = found
+                    .split_once(':')
+                    .map_or(found.clone(), |(path, rest)| format!("{path} {}", rest.rsplit(' ').next().unwrap()));
+                let texts: Vec<_> = modules.iter().map(Clauses::text).collect();
+                assert_eq!(found, expected, "{name} of m{at} in {texts:#?}");
+            }
+            let edited = below(count);
+            modules[edited] = Clauses::random(&mut below, count);
+            project.edit(&format!("m{edited}.ts"), Some(&modules[edited].text()));
+        }
+    }
+}
+
 #[test]
 fn every_sequence_of_edits_to_clauses_equals_a_fresh_build() {
     let user = |from: &str| {

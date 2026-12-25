@@ -270,7 +270,10 @@ fn spellings(
             for file in generation.mentions().of(ways.iter().map(|way| About::TakesValue(*way))) {
                 let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
                 count(Work::ClausesSeen, facts.imports.len());
-                let is_way = |id: ImportId| matches!(leads.targets[id.index()], ImportTarget::File(file) if ways.contains(&file));
+                let is_way = |id: ImportId| match leads.targets[id.index()] {
+                    ImportTarget::File(module) => ways.contains(&module),
+                    _ => false,
+                };
                 let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_way(*id));
                 given.extend(taken.filter_map(|(_, import)| Some((facts.name(import.local?), false))));
             }

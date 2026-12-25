@@ -34,7 +34,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 26] = [
+const SHAPES: [Shape; 27] = [
     Shape {
         name: "Go: files of one package",
         edited: "f1.go",
@@ -207,6 +207,18 @@ const SHAPES: [Shape; 26] = [
         },
         // Each module asks for a name of its own that stands half a circle away.
         faster: &[("resolve", Work::ClausesSeen), ("resolve", Work::TableReads)],
+    },
+    Shape {
+        name: "TypeScript: one name behind every star",
+        edited: "u1.ts",
+        files: |n| {
+            let module = |at| (format!("f{at}.ts"), "export const pad = 1\n".into());
+            let user = |at| (format!("u{at}.ts"), "import { pad } from './index'\npad\n".into());
+            let index = file("index.ts", many(n, |at| format!("export * from './f{at}'\n")));
+            each(n, module).chain(each(n, user)).chain([index]).collect()
+        },
+        // Two of them settle that nobody knows which value is meant, but each could be the only one with a type.
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
     },
     Shape {
         name: "TypeScript: a module that names many defaults",

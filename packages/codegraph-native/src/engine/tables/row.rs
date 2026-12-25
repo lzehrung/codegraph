@@ -24,7 +24,6 @@ pub(crate) enum Row {
     Base(Arc<BaseShape>),
     Import(Arc<ImportRow>),
     Export(Arc<ExportRow>),
-    Star(Arc<str>),
     Unit {
         unit: UnitId,
         package: Option<Name>,
@@ -274,10 +273,8 @@ impl Rows<'_> {
                 ExportTarget::Open => ExportRow::Open,
                 ExportTarget::From { from, imported } => ExportRow::From(from.clone(), facts.name(*imported)),
                 ExportTarget::Namespace { from } => ExportRow::Namespace(from.clone()),
-                ExportTarget::Star { from } => {
-                    self.push(Key::Stars(self.file), Row::Star(from.as_ref().into()));
-                    continue;
-                }
+                // Whoever looks for a name asks the module what it passes on (`Passes`).
+                ExportTarget::Star { .. } => continue,
             };
             if let Some(name) = export.name {
                 self.push(Key::Export(self.file, facts.name(name)), Row::Export(Arc::new(target)));

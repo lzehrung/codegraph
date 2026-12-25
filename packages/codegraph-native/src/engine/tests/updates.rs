@@ -260,7 +260,9 @@ fn try_differences(name: &str, others: &[(&str, &str)], pairs: &[(&str, &str)]) 
             let mut project = Fixture::new(&files);
             everything(&project.now());
             let new = project.edit(name, Some(after));
-            assert!(project.last.changed_keys > 0, "nobody hears that\n{before}\nbecomes\n{after}");
+            // What a module passes on has no rows. Whoever asked for a name of it is asked again.
+            let is_heard = project.last.changed_keys > 0 || project.last.dropped_results > 1;
+            assert!(is_heard, "nobody hears that\n{before}\nbecomes\n{after}");
             assert_eq!(everything(&new), everything(&project.fresh()), "{before}\nbecomes\n{after}");
         }
     }
@@ -268,7 +270,7 @@ fn try_differences(name: &str, others: &[(&str, &str)], pairs: &[(&str, &str)]) 
 
 #[test]
 fn whatever_another_typescript_file_can_see_of_a_declaration_is_compared() {
-    let user = "import * as lib from './lib'\nimport it, { one, Two } from './lib'\nlib.one.id\nlib.one.at.id\none().id\none(it).then\none[0].id\nnew one().id\nit.id\nclass Mine extends Two { run() { this.id; this.more.id } }\nlet two: Two\ntwo.id\ntwo.more.id\nMine.make().id\nlib.Two.make().id\nlib.inner.deep.id\n";
+    let user = "import * as lib from './lib'\nimport it, { one, Two } from './lib'\nlib.one.id\nlib.one.at.id\none().id\none(it).then\none[0].id\nnew one().id\nit.id\nclass Mine extends Two { run() { this.id; this.more.id } }\nlet two: Two\ntwo.id\ntwo.more.id\nMine.make().id\nlib.Two.make().id\nlib.inner.deep.id\nlet part: lib.A\npart.id\n";
     let kit = "export interface A { id: number; more: B }\nexport interface B { id: string; more: A }\nexport class C { id = 1; at = new D(); static make(): D { return new D() } }\nexport class D { id = 2; more = 1 }\nexport namespace N { export interface A { id: boolean } }\n";
     let globals = "interface G { id: number }\ninterface H { id: string }\n";
     let from = "import { A, B, C, D, N } from './kit'\n";

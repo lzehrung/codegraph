@@ -153,6 +153,7 @@ impl Passed {
             return known;
         }
         let mut places = Vec::<End>::new();
+        let mut clauses = HashedSet::default();
         let mut turns = 0_u8;
         // Up to the first fork, each place has the same ends as the one before it.
         let (mut way, mut is_forked) = (Vec::new(), false);
@@ -164,12 +165,12 @@ impl Passed {
             if !seen.insert(at) {
                 continue;
             }
-            let mut add = |end: End| {
-                let end = match end {
-                    End::Nobody(rest) => End::Nobody(Rest { taken: rest.taken.or(taken), ..rest }),
-                    end => end,
-                };
-                places.extend((!places.contains(&end)).then_some(end));
+            let mut add = |end: End| match end {
+                End::Clause(at) => places.extend(clauses.insert(at).then_some(end)),
+                End::Nobody(rest) => {
+                    let end = End::Nobody(Rest { taken: rest.taken.or(taken), ..rest });
+                    places.extend((!places.contains(&end)).then_some(end));
+                }
             };
             if let Some(known) = known(&self.ends, &at) {
                 turns = turns.saturating_add(known.turns);
@@ -227,8 +228,7 @@ impl Passed {
             (None, _) => nobody(behind.is_open, &behind.spreading),
             (Some(only), None) => Step::Star(*only),
             (Some(first), Some(others)) => {
-                let holders = [&[*first], &others[..]].concat();
-                Step::Fork(nearest(modules, at.module, &holders))
+                Step::Fork(nearest(modules, at.module, others.iter().chain([first]).copied().collect()))
             }
         }
     }
@@ -279,7 +279,7 @@ fn all_behind(modules: &dyn Modules, module: FileId, open: impl Fn(FileId) -> bo
 
 /// Those holders of a name to which a way leads from a module without going through another one. The nearer one hides what
 /// is behind it.
-fn nearest(modules: &dyn Modules, module: FileId, holders: &[FileId]) -> Vec<FileId> {
+fn nearest(modules: &dyn Modules, module: FileId, holders: HashedSet<FileId>) -> Vec<FileId> {
     let mut found = all_behind(modules, module, |at| !holders.contains(&at));
     found.retain(|at| holders.contains(at));
     found
