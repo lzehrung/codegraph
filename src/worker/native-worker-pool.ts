@@ -20,7 +20,8 @@ export type NativeWorkerPoolOptions = PoolErrorOptions & {
 };
 
 const HARD_MAX_THREADS = 64;
-const DEFAULT_NATIVE_THREAD_CAP = 8;
+/** Each worker loads its own copy of the library. More than four save little time and cost much memory. */
+const DEFAULT_NATIVE_THREAD_CAP = 4;
 
 export function defaultNativeWorkerThreadCount(availableParallelism = os.availableParallelism()): number {
   return Math.min(DEFAULT_NATIVE_THREAD_CAP, Math.max(1, Math.floor(availableParallelism * 0.75)));
