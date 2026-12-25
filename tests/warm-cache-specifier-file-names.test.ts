@@ -4,6 +4,7 @@ import { stripSpecifierFragmentAndQuery } from "../src/util/specifiers.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -54,6 +55,7 @@ describe("warm builds re-resolve an import of a directory by dots like a cold bu
   }
 
   it.each(WARM_BUILDS)("binds the directory again once its `index.ts` is restored ($name)", async (warm) => {
+    useTypeScriptEngine("parsed files");
     const root = await roots.create("cg-dot-specifier-restore-");
     await writeFiles(root, { ...FILES, "src/helper/index.ts": HELPER });
     let checked = await warmMatchingCold(warm, root);

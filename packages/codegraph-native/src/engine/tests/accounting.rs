@@ -351,7 +351,7 @@ fn a_project_that_imports_itself_by_name_leaves_a_doubt() {
     let files = [
         ("src/index.ts", "export function run() {}\nexport function stop() {}\nexport interface Shape {}"),
         ("src/user.ts", user),
-        ("package.json", "{ \"name\": \"kit\" }"),
+        ("package.json", "{ \"name\": \"kit\", \"dependencies\": { \"other\": \"1\" } }"),
     ];
     assert_eq!(used(&files, "|run", Purpose::Read), ["OpenUse(UnknownReceiver) src/user.ts:3:5 run"]);
     assert_eq!(used(&files, "|Shape", Purpose::Read), ["OpenUse(UnknownReceiver) src/user.ts:5:18 Shape"]);

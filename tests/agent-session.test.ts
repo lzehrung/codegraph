@@ -29,6 +29,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import type { ProgressUpdate } from "../src/types.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit as git } from "./helpers/git.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
@@ -348,6 +349,7 @@ describe("agent session", () => {
   });
 
   it("reuses default-parameter and variadic call edges from the persisted detailed sidecar", async () => {
+    useTypeScriptEngine("a call with too many arguments");
     const root = await mkGitRepo();
     await fs.writeFile(
       path.join(root, "defaults.ts"),
@@ -449,6 +451,7 @@ describe("agent session", () => {
   });
 
   it("rejects the persisted detailed sidecar after a signature-changing edit and rebuilds consumer edges", async () => {
+    useTypeScriptEngine("a call with too many arguments");
     const root = await mkGitRepo();
     const defaultsPath = path.join(root, "defaults.ts");
     await fs.writeFile(

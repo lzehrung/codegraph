@@ -21,8 +21,9 @@ pub(crate) struct Package {
     pub exports: Option<Json>,
     /// Where names that start with `#` lead.
     pub imports: Option<Json>,
-    /// Dependencies that the package manager takes from a folder. Which folder that is, nobody here works out.
-    pub linked: Vec<Box<str>>,
+    /// The packages that it asks for, and whether the package manager takes them from a folder. Which folder that is,
+    /// nobody here works out.
+    pub dependencies: Vec<(Box<str>, bool)>,
 }
 
 /// Patterns of module names, each with the places to look at.
@@ -66,7 +67,7 @@ impl Package {
             replaced,
             exports: json.get("exports").cloned(),
             imports: json.get("imports").cloned(),
-            linked: dependencies.filter(|(_, version)| is_folder(version)).map(|(name, _)| name.clone()).collect(),
+            dependencies: dependencies.map(|(name, version)| (name.clone(), is_folder(version))).collect(),
         })
     }
 }
@@ -177,7 +178,7 @@ mod tests {
         let replacing = Package::parse("/p", browser).unwrap();
         assert_eq!(replacing.bundled, ["a.mjs".into()]);
         assert_eq!(replacing.replaced, [("/p/a.js".into(), "/p/b.js".into())]);
-        assert_eq!(package.linked, ["y".into(), "z".into()]);
+        assert_eq!(package.dependencies, [("x".into(), false), ("y".into(), true), ("z".into(), true)]);
         assert_eq!(Package::parse("/p/kit", &text.replace("1.0.0", "2.0.0")), Some(package));
         assert_eq!(Package::parse("/p/kit", "{ \"name\": "), None);
     }

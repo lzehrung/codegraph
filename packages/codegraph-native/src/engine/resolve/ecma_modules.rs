@@ -31,9 +31,60 @@ const WRITTEN: [(&str, &[&str]); 8] = [
 /// A declaration file describes the script beside it, which is what a program runs.
 const DECLARED: [(&str, &[&str]); 3] = [(".d.ts", &[".js", ".jsx"]), (".d.mts", &[".mjs"]), (".d.cts", &[".cjs"])];
 
-/// The ends of files that hold code, and so can pass on what the project declares. All others are data.
-const CODE: [&str; 13] =
-    [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".mdx", ".html"];
+/// The ends of files without code. Any other file can pass on what the project declares, also one with an end that only
+/// a config of the project knows.
+const DATA: [&str; 40] = [
+    ".avif", ".bmp", ".css", ".csv", ".eot", ".flac", ".gif", ".glsl", ".gql", ".graphql", ".ico", ".jpeg", ".jpg",
+    ".json", ".json5", ".jsonc", ".less", ".md", ".mp3", ".mp4", ".node", ".ogg", ".otf", ".pcss", ".pdf", ".png",
+    ".postcss", ".sass", ".scss", ".sql", ".styl", ".svg", ".toml", ".ttf", ".txt", ".wasm", ".webp", ".woff",
+    ".woff2", ".yaml",
+];
+
+/// The modules of Node itself.
+const BUILT_IN: [&str; 42] = [
+    "assert",
+    "async_hooks",
+    "buffer",
+    "child_process",
+    "cluster",
+    "console",
+    "constants",
+    "crypto",
+    "dgram",
+    "diagnostics_channel",
+    "dns",
+    "domain",
+    "events",
+    "fs",
+    "http",
+    "http2",
+    "https",
+    "inspector",
+    "module",
+    "net",
+    "os",
+    "path",
+    "perf_hooks",
+    "process",
+    "punycode",
+    "querystring",
+    "readline",
+    "repl",
+    "stream",
+    "string_decoder",
+    "timers",
+    "tls",
+    "trace_events",
+    "tty",
+    "url",
+    "util",
+    "v8",
+    "vm",
+    "wasi",
+    "worker_threads",
+    "zlib",
+    "sys",
+];
 
 /// How many configs one of them can take in. Ordinary ones take in two or three.
 const MAX_CONFIGS: u32 = 64;
@@ -152,6 +203,11 @@ fn beside(base: &str) -> Range<usize> {
     written.map_or(usize::from(!has_end(base))..1 + EXTENSIONS.len(), |(_, tried)| 0..tried.len())
 }
 
+/// Where the name of a package ends in a specifier: `kit/part`, `@scope/kit/part`.
+fn end_of_package(name: &str) -> usize {
+    name.match_indices('/').nth(usize::from(name.starts_with('@'))).map_or(name.len(), |(end, _)| end)
+}
+
 fn has_end(path: &str) -> bool {
     path.rsplit('/').next().is_some_and(|name| name.contains('.'))
 }
@@ -192,6 +248,8 @@ struct Settings<'g> {
     replaced: Vec<&'g Mappings>,
     /// A config is there and cannot be read, so a mapping can lead any name anywhere.
     is_open: bool,
+    /// The same for a config of a package that is not installed. It hardly maps the name of another package.
+    has_unread_package: bool,
     /// The configs taken in so far.
     count: u32,
 }
@@ -296,7 +354,7 @@ impl<'g> Resolver<'g> {
         }
         let target = match language.map(Language::family) {
             Some(Family::Ecma) => EcmaTarget::File(file),
-            None if !CODE.iter().any(|end| path.ends_with(end)) => EcmaTarget::Data(file),
+            None if DATA.iter().any(|end| path.ends_with(end)) => EcmaTarget::Data(file),
             _ => EcmaTarget::Foreign(file),
         };
         places.add(target, is_usual);
@@ -350,12 +408,38 @@ impl<'g> Resolver<'g> {
             let patterns = table.iter().map(|(pattern, _)| (pattern.as_ref(), ()));
             best_match(patterns, name).is_some_and(|(pattern, ..)| pattern != "*")
         };
-        let is_own = settings.is_open || is_mapped(table) || settings.replaced.iter().any(|table| is_mapped(table));
+        let is_own = settings.is_open
+            || !self.is_of_package(directory, name, settings.has_unread_package)
+            || is_mapped(table)
+            || settings.replaced.iter().any(|table| is_mapped(table));
         if found == EcmaTarget::Outside && is_own {
             EcmaTarget::Missing
         } else {
             found
         }
+    }
+
+    /// Whether a name that leads to no file is one of a package: Node has the module, or a manifest around the importer
+    /// asks for it. Any other one can be mapped into the project by a tool whose config nobody here reads. Without a
+    /// manifest there is no such tool, so a name that a package can have is taken for one unless the project has such a path.
+    fn is_of_package(&self, directory: &str, name: &str, has_unread_config: bool) -> bool {
+        let (package, _) = name.split_at(end_of_package(name));
+        if name.contains(':') || BUILT_IN.contains(&package) {
+            return true;
+        }
+        if name.starts_with(['~', '#', '/']) || name.starts_with("@/") {
+            return false;
+        }
+        let is_it = |asked: &str| asked == package || asked.strip_prefix("@types/") == Some(package);
+        let around = || self.reader.rules().upwards(directory);
+        let manifests = around().filter_map(|at| self.reader.manifest(&format!("{at}/package.json")));
+        let mut has_manifest = false;
+        let is_asked = manifests.inspect(|_| has_manifest = true).any(|manifest| match manifest {
+            Manifest::Package(own) => own.dependencies.iter().any(|(asked, _)| is_it(asked)),
+            _ => false,
+        });
+        let is_path = |at: &str| candidates(&join(at, name)).any(|path| self.reader.file_at(&path).is_some());
+        is_asked || !has_manifest && !has_unread_config && !around().any(is_path)
     }
 
     /// Whether an import takes what a package has for `require`, or nothing if the build decides.
@@ -402,8 +486,8 @@ impl<'g> Resolver<'g> {
         for base in &config.extends {
             match self.extended(config, base) {
                 Some(base) => self.take_in(base, settings),
-                // A config of an installed package maps nothing into the project. One that a tool writes can.
-                None => settings.is_open |= base.starts_with('.'),
+                None if base.starts_with('.') => settings.is_open = true,
+                None => settings.has_unread_package = true,
             }
         }
         if let Some(base) = &config.base {
@@ -472,14 +556,13 @@ impl<'g> Resolver<'g> {
             }
             return EcmaTarget::Missing;
         }
-        let end = name.match_indices('/').nth(usize::from(name.starts_with('@'))).map_or(name.len(), |(end, _)| end);
-        let (package, part) = name.split_at(end);
+        let (package, part) = name.split_at(end_of_package(name));
         let known: Vec<_> = self.reader.packages(package).collect();
         // A package can import itself through its `exports`, and all others that the package manager links.
         let is_itself =
             |each: &Package| each.exports.is_some() && own.is_some_and(|own| own.directory == each.directory);
         let Some(meant) = known.iter().find(|each| is_itself(each) || self.reader.is_linked(&each.directory)) else {
-            let is_linked = own.is_some_and(|own| own.linked.iter().any(|linked| **linked == *package));
+            let is_linked = own.is_some_and(|own| own.dependencies.contains(&(package.into(), true)));
             let is_open = is_linked || !known.is_empty() || self.reader.has_unread_package();
             return if is_open { EcmaTarget::Missing } else { EcmaTarget::Outside };
         };

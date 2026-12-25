@@ -211,6 +211,8 @@ export function engineReferences(
 function withDeclarations(uses: readonly Reference[], declarations: readonly SymbolDef[]): Reference[] {
   const sites = [...uses];
   for (const { file, range } of declarations) {
+    // One token can declare a parameter and a field.
+    if (sites.some((site) => site.file === file && site.range.start.index === range.start.index)) continue;
     const isBehind = (site: Reference): boolean =>
       site.file === file ? site.range.start.index! > range.start.index! : site.file > file;
     const next = sites.findIndex(isBehind);
@@ -285,7 +287,8 @@ function readCoverage(
     const kind = doubts[at]!;
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
     affected.set(fileIdentityKey(file), file);
-    if (kind >= 16) unaccounted ??= { file, range: readRange(doubts, at + 2) };
+    const range = readRange(doubts, at + 2);
+    if (range.start.line) unaccounted ??= { file, range };
   }
   if (truncated) reasons.add("truncated");
   if (!reasons.size) return undefined;

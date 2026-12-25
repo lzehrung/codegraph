@@ -26,6 +26,7 @@ import {
   resolveNativeWorkerThreadCount,
 } from "../src/worker/native-worker-pool.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 async function makeProject(fileCount: number, extension = ".ts", paddingBytes = 0): Promise<string> {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-"));
@@ -171,6 +172,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     [150, 2],
     [500, 2],
   ])("sizes an automatic pool for %i parse misses", async (fileCount, workLimit) => {
+    useTypeScriptEngine("native workers");
     const root = await makeProject(fileCount);
     try {
       const report: BuildReport = { timings: {} };
@@ -184,6 +186,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it.each(["full", "incremental"] as const)("sizes the %s pool from parse-miss bytes", async (mode) => {
+    useTypeScriptEngine("native workers");
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
     const root = await makeProject(100, ".ts", 16 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-heavy-cache-"));
@@ -207,6 +210,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it("sizes a warm incremental update from the bytes of changed files", async () => {
+    useTypeScriptEngine("native workers");
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
     const root = await makeProject(100);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-incremental-cache-"));
@@ -239,6 +243,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     { name: "forced", useNativeWorkers: true, nativeThreads: undefined },
     { name: "two explicit workers", useNativeWorkers: true, nativeThreads: 2 },
   ])("runs 16 build tasks through the $name pool without a failure", async ({ useNativeWorkers, nativeThreads }) => {
+    useTypeScriptEngine("native workers");
     const root = await makeProject(150);
     try {
       const report: BuildReport = { timings: {} };
@@ -260,6 +265,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it.each(["full", "incremental"] as const)("excludes cached source bytes when sizing a %s pool", async (mode) => {
+    useTypeScriptEngine("native workers");
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
     const root = await makeProject(100, ".ts", 16 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-partial-cache-"));
@@ -292,6 +298,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it("honors an explicit native thread count above the automatic work limit", async () => {
+    useTypeScriptEngine("native workers");
     const root = await makeProject(3);
     try {
       const report: BuildReport = { timings: {} };
@@ -309,6 +316,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it("creates no worker threads for a warm run with nothing changed", async () => {
+    useTypeScriptEngine("native workers");
     const root = await makeProject(NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-cache-"));
     try {
@@ -351,6 +359,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   }, 60_000);
 
   it("bounds an explicitly enabled full build pool to cache misses", async () => {
+    useTypeScriptEngine("native workers");
     const fileCount = NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8;
     const root = await makeProject(fileCount);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-full-partial-"));
@@ -378,6 +387,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   }, 60_000);
 
   it("never creates more threads than there are files to parse", async () => {
+    useTypeScriptEngine("native workers");
     const root = await makeProject(3);
     try {
       const report: BuildReport = { timings: {} };
@@ -504,6 +514,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
     }, 60_000);
 
     it("parses on four workers and gives the output of a build without workers", async () => {
+      useTypeScriptEngine("native workers");
       vi.spyOn(os, "availableParallelism").mockReturnValue(8);
       const opened = trackWorkerPools();
       const report: BuildReport = { timings: {} };

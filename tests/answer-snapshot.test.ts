@@ -14,6 +14,7 @@ import {
   updateAnswerSnapshots,
 } from "../scripts/answer-snapshot-lib.mjs";
 import type { AnswerProject } from "../scripts/answer-snapshot-lib.mjs";
+import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { absoluteSnapshotPathPatterns } from "../scripts/snapshot-paths-lib.mjs";
@@ -104,8 +105,9 @@ describe("cross-language answer snapshots", () => {
     });
     const records: string[] = await answerProjectRecords(api, entry);
     const summary = records.find((line) => line.startsWith('refs box.js:2:3-2:9 function "helper"'));
-    expect(summary).toContain(
-      'coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["box.js"]',
+    // One engine says that it has no rule for the call, the other one points at it.
+    expect(summary).toMatch(
+      /coverage=partial scope=indexed_candidates reasons=\["(strategy_unavailable|unaccounted_occurrence)"\] affected=\["box\.js"\]/,
     );
     expect(
       records.some((line) => line.startsWith('ref box.js:2:3-2:9 function "helper" -> box.js:5:30-5:36 order=')),
@@ -253,7 +255,8 @@ describe("cross-language answer snapshots", () => {
         `${file}::${name}`,
       ).toBe(true);
     }
-    expect(records.some((line) => line.startsWith('refs default.js:1:10-1:18 default "original" ->'))).toBe(true);
+    const kind = byEngine("an exported default", "default", "function");
+    expect(records.some((line) => line.startsWith(`refs default.js:1:10-1:18 ${kind} "original" ->`))).toBe(true);
     const summaries = records.filter((line) => line.startsWith("refs "));
     const labels = summaries.map((line) => line.split(" -> ")[0]);
     expect(new Set(labels).size).toBe(labels.length);

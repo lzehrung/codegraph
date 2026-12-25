@@ -32,6 +32,9 @@ fn a_path_stands_for_a_file_and_then_for_a_folder() {
     assert_eq!(at("./kit", &main(r#"{ "main": "./none.js" }"#)), "app/kit/index.ts");
     assert_eq!(at("./kit", &main(r#"{ "main": "." }"#)), "app/kit/index.ts");
     assert_eq!(at("./kit", &main(UNREAD)), "Unresolved(MissingModule)");
+    // A file with an end that only a config knows can be code. An image is none.
+    assert_eq!(at("../ignored/kit.tsq", &[("ignored/kit.tsq", RUN)]), "Unresolved(Unsupported)");
+    assert_eq!(at("../ignored/kit.svg", &[("ignored/kit.svg", "")]), "External");
     // One that nobody lists can stand before the listed one, but not a description of the script that is there.
     let ignored = |others: &[(&str, &str)]| at("../ignored/kit", others);
     let index = ("ignored/kit/index.ts", RUN);
@@ -90,11 +93,11 @@ fn a_package_has_a_file_for_each_way_of_loading() {
 
 #[test]
 fn a_mapping_of_the_compiler_leads_into_the_project() {
-    let user = "import { run } from '@/kit/run'\nrun()\n";
-    let with = |config: &str, others: &[(&str, &str)]| {
+    let by_name = |name: &str, config: &str, others: &[(&str, &str)]| {
         let own = [("src/kit/run.ts", RUN), ("lib/run.ts", RUN), ("app/tsconfig.json", config)];
-        meant(&[&own[..], others].concat(), user, "|run()")
+        meant(&[&own[..], others].concat(), &format!("import {{ run }} from '{name}'\nrun()\n"), "|run()")
     };
+    let with = |config: &str, others: &[(&str, &str)]| by_name("@/kit/run", config, others);
     let mapped = r#"{ "compilerOptions": { "baseUrl": "..", "paths": { "@/*": ["ignored/*", "src/*"] } } }"#;
     assert_eq!(with(mapped, &[]), "src/kit/run.ts:1:17 run");
     // A file at an earlier place counts, also one that nobody lists.
@@ -111,13 +114,24 @@ fn a_mapping_of_the_compiler_leads_into_the_project() {
     // The mappings of a base count for nothing beside own ones, but they say that the name is no package.
     let replaced = r#"{ "extends": "../tsconfig.base.json", "compilerOptions": { "paths": { "~/*": ["./*"] } } }"#;
     assert_eq!(with(replaced, &[base]), "Unresolved(MissingModule)");
-    assert_eq!(with("{ \"compilerOptions\": { \"paths\": { \"~/*\": [\"./*\"] } } }", &[base]), "External");
+    // Another tool can map a name that no package can have.
+    let other = "{ \"compilerOptions\": { \"paths\": { \"~/*\": [\"./*\"] } } }";
+    assert_eq!(with(other, &[base]), "Unresolved(MissingModule)");
+    assert_eq!(by_name("@a/kit/run", other, &[base]), "External");
     // Nobody knows what a config says that is broken, or whose base is not there.
     assert_eq!(with("{ \"compilerOptions\": ", &[]), "Unresolved(MissingModule)");
     assert_eq!(with(extends, &[]), "Unresolved(MissingModule)");
-    assert_eq!(with(r#"{ "extends": "@outside/config" }"#, &[]), "External");
+    // One of a package that is not installed can map a name that no manifest asks for.
+    let outside = r#"{ "extends": "@outside/config" }"#;
+    assert_eq!(by_name("@a/kit/run", outside, &[]), "Unresolved(MissingModule)");
+    let asking = ("package.json", r#"{ "devDependencies": { "@a/kit": "1" } }"#);
+    assert_eq!(by_name("@a/kit/run", outside, &[asking]), "External");
+    // Without a config, a path of the project is no package.
+    let plain = [("lib/run.ts", RUN), ("app/user.ts", "")];
+    assert_eq!(meant(&plain, "import { run } from 'lib/run'\nrun()\n", "|run()"), "Unresolved(MissingModule)");
+    assert_eq!(meant(&plain, "import { run } from 'other/run'\nrun()\n", "|run()"), "External");
     // A mapping for every name says nothing about one that it does not lead to.
-    assert_eq!(with(r#"{ "compilerOptions": { "paths": { "*": ["./types/*"] } } }"#, &[]), "External");
+    assert_eq!(by_name("kit", r#"{ "compilerOptions": { "paths": { "*": ["./types/*"] } } }"#, &[]), "External");
 }
 
 #[test]
@@ -133,7 +147,7 @@ fn a_package_leads_where_its_manifest_says() {
     assert_eq!(with(exports, "@a/kit", &[linked]), "kit/main.ts:1:17 run");
     assert_eq!(with(exports, "@a/kit/run", &[linked]), "kit/src/run.ts:1:17 run");
     assert_eq!(with(exports, "@a/kit/own", &[linked]), "Unresolved(MissingModule)");
-    assert_eq!(with(exports, "@a/kitten", &[linked]), "External");
+    assert_eq!(with(exports, "@a/kitten", &[linked]), "Unresolved(MissingModule)");
     // Without a link nobody can import it, but the name is there.
     assert_eq!(with(exports, "@a/kit", &[]), "Unresolved(MissingModule)");
     let condition = r#"{ "name": "kit", "exports": { ".": { "source": "./src/run.ts", "import": "./main.js" } } }"#;
@@ -151,9 +165,22 @@ fn a_package_leads_where_its_manifest_says() {
         r##"{ "dependencies": { "local": "file:../kit" }, "imports": { "#run": "../kit/main.ts" } }"##,
     );
     assert_eq!(with("{}", "local", &[app]), "Unresolved(MissingModule)");
-    assert_eq!(with("{}", "other", &[app]), "External");
+    assert_eq!(with("{}", "other", &[app]), "Unresolved(MissingModule)");
+    // A name that a manifest asks for, or that Node has, is one of a package. Another tool can map every other one.
+    let asking = ("app/package.json", r#"{ "dependencies": { "@a/one": "1", "@types/two": "2" } }"#);
+    for (from, is_outside) in [
+        ("@a/one/part", true),
+        ("two", true),
+        ("fs/promises", true),
+        ("bun:test", true),
+        ("src/run", false),
+        ("@/run", false),
+    ] {
+        let expected = if is_outside { "External" } else { "Unresolved(MissingModule)" };
+        assert_eq!(with("{}", from, &[asking]), expected, "{from}");
+    }
     assert_eq!(with("{}", "#run", &[app]), "kit/main.ts:1:17 run");
-    assert_eq!(with("{ \"name\": ", "kit", &[]), "External");
+    assert_eq!(with("{ \"name\": ", "kit", &[]), "Unresolved(MissingModule)");
     // One that nobody may read can have any name.
     assert_eq!(with(UNREAD, "kit", &[]), "Unresolved(MissingModule)");
 }

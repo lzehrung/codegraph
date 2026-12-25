@@ -18,6 +18,7 @@ import {
   json,
   type AliasTarget,
 } from "./helpers/config-consumers.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { edges, moveFile, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -108,6 +109,7 @@ describe("the config reads of an index build", () => {
   ];
 
   it.each(PLAIN_BUILDS)("reads each config as a whole file, and opens no handle, in $name", async (plain) => {
+    useTypeScriptEngine("resolver reads");
     const root = await roots.create("cg-config-reads-plain-");
     await writeFiles(root, FILES);
     if (plain.seeded) await buildProjectIndexIncremental(root, OPTIONS);
@@ -142,6 +144,7 @@ describe("the config reads of an index build", () => {
   );
 
   it("takes no config metadata for a session that records no baseline", async () => {
+    useTypeScriptEngine("resolver reads");
     const root = await roots.create("cg-config-reads-manual-");
     await writeFiles(root, FILES);
     const session = createAgentSession({ root, buildOptions: OPTIONS, freshness: { policy: "manual" } });
@@ -313,6 +316,7 @@ describe("an update that adds the first source below a directory with a config n
   it.each(CASES)(
     "resolves the directories it started from and the added one, and keeps the package manifest edges, below $name in $size directories",
     async ({ size, added, configs }) => {
+      useTypeScriptEngine("resolver reads");
       const root = await roots.create("cg-config-added-source-");
       await writeFiles(root, projectFiles(size));
       await buildProjectIndexIncremental(root, OPTIONS);
@@ -449,6 +453,7 @@ describe("an update that adds or deletes the last source below a config", () => 
   };
 
   it("reopens the snapshot without extracting its modules after first-source adds and last-source deletes", async () => {
+    useTypeScriptEngine("resolver reads");
     const root = await roots.create("cg-config-last-source-");
     await writeFiles(root, FILES);
     const update = async (label: string, target: AliasTarget, client: string | null): Promise<BuildReport> => {

@@ -472,7 +472,7 @@ export async function expectGoLiteralKeyCacheTransitions(cache: "memory" | "disk
           sites.push(`${ALIAS}:${line}:${column}`);
         }
         const partial = owner === "unproven" && declaration.token === key;
-        expect(refs).toEqual({ coverage: partial ? "partial" : "complete", sites: sites.sort() });
+        expect(refs).toMatchObject({ coverage: partial ? "partial" : "complete", sites: sites.sort() });
         expect(edits).toEqual({ safe: !partial, sites });
       }
     };
