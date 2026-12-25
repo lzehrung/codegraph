@@ -569,6 +569,8 @@ pub(crate) enum BaseKind {
     /// Members one level further away: an embedded field or interface.
     Embeds,
     Extends,
+    /// One part of `A & B`, which has the members of all parts.
+    Joins,
     /// A contract. It gives the type no members.
     Implements,
     /// Another name for the same type.

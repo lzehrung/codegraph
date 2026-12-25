@@ -51,7 +51,7 @@ impl<'g> Resolver<'g> {
                 Ty::Unknown | Ty::Plain => part(right),
                 known => known,
             },
-            Term::Await(of) => part(of).awaited(),
+            Term::Await(of) => self.awaited(part(of)),
             Term::Function(signature) => Ty::Function(at, signature, None),
             Term::Inline(path) => self.type_key(at.file(), path).map_or(Ty::Unknown, Ty::Inline),
             Term::Pointer(of) => Ty::Pointer(Rc::new(part(of))),

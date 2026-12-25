@@ -19,7 +19,7 @@ use super::*;
 pub(crate) const WHOLE: &str = "export=";
 
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 36] = [
+const TRANSPARENT: [&str; 35] = [
     "adding_type_annotation",
     "augmented_assignment_expression",
     "break_statement",
@@ -32,7 +32,6 @@ const TRANSPARENT: [&str; 36] = [
     "flow_maybe_type",
     "if_statement",
     "index_type_query",
-    "intersection_type",
     "jsx_element",
     "jsx_expression",
     "omitting_type_annotation",

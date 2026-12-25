@@ -369,3 +369,38 @@ fn an_overload_takes_types_for_its_function() {
     let edges = everything(&now).into_iter().filter(|line| line.contains(" Uses ")).collect::<Vec<_>>();
     assert_eq!(edges, ["user.ts:3:17 open Uses kit.ts:1:18 Box"]);
 }
+
+#[test]
+fn a_value_of_several_types_at_once_has_the_members_of_all() {
+    let lib = "export type Open = { get(): 1; shared: 1 }\nexport type Both = Open & { take(): 2; shared: 2 }\n";
+    let user = "import type { Both, Open } from './lib'\nimport type { Far } from 'far'\nimport type { Gone } from './gone'\ninterface Wide extends Both { own: 1 }\nfunction use(a: Both, b: Wide, c: Open & Far, d: Open & Gone) {\n  a.get(); a.take(); a.shared; a.none\n  b.take; c.get; c.far; d.get\n}\n";
+    let now = Fixture::new(&[("lib.ts", lib), ("user.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "user.ts", user, quote);
+    assert_eq!(at("a.|get"), ["lib.ts:1:22 get"]);
+    assert_eq!(at("a.|take"), ["lib.ts:2:29 take"]);
+    assert_eq!(at("a.|shared"), ["lib.ts:1:32 shared + lib.ts:2:40 shared"]);
+    assert_eq!(at("a.|none"), ["Unresolved(NoSuchMember)"]);
+    assert_eq!(at("b.|take"), ["lib.ts:2:29 take"]);
+    // Nothing of the project is in a type from outside, and nobody knows what is in one that is missing.
+    assert_eq!([at("c.|get"), at("c.|far")], [["lib.ts:1:22 get"], ["External"]]);
+    assert_eq!(at("d.|get"), ["Unresolved(UnknownReceiver)"]);
+    // Whoever renames one of the two has to rename the other.
+    let doubted = uses_of(&now, "lib.ts", lib, "|shared: 2", Purpose::Rename);
+    assert!(doubted.iter().any(|line| line.starts_with("SharedToken user.ts")), "{doubted:?}");
+}
+
+#[test]
+fn whoever_waits_for_a_type_that_is_a_promise_gets_what_it_holds() {
+    let lib = "import { Job } from 'far'\nexport interface Answer { text: 1 }\nexport type Reply = { text: 2 } & Promise<Answer>\nexport interface Call extends Promise<Answer> { text: 3 }\nexport class Task extends Job { text = 4 }\nexport interface Own { then(next: (answer: Answer) => void): void; text: 5 }\n";
+    let user = "import type { Answer, Call, Own, Reply, Task } from './lib'\nasync function go(a: Reply, b: Call, c: Task, d: Own, e: Answer) {\n  a.text; (await a).text; (await b).text; (await c).text; (await d).text; (await e).text\n}\n";
+    let now = Fixture::new(&[("lib.ts", lib), ("user.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "user.ts", user, quote);
+    assert_eq!(at("a.|text"), ["lib.ts:3:23 text"]);
+    for held in ["(await a).|text", "(await b).|text", "(await e).|text"] {
+        assert_eq!(at(held), ["lib.ts:2:27 text"], "{held}");
+    }
+    // Nobody knows what a class from outside is, or what a type of its own making hands on.
+    for unknown in ["(await c).|text", "(await d).|text"] {
+        assert_eq!(at(unknown), ["Unresolved(UnknownReceiver)"], "{unknown}");
+    }
+}

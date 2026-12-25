@@ -128,6 +128,15 @@ impl Ecma<'_, '_> {
                 let parts: Vec<_> = parts(node).into_iter().map(|part| self.node(part)).collect();
                 Term::Union(self.b.list(&parts))
             }
+            // A value of `A & B` has the members of both.
+            "intersection_type" => {
+                let path = self.b.unnamed_path();
+                for part in parts(node) {
+                    let term = self.node(part);
+                    self.b.facts.bases.push(Base { of: path, kind: BaseKind::Joins, term, at: None });
+                }
+                Term::Inline(path)
+            }
             "object_type" => {
                 let path = self.b.unnamed_path();
                 self.members(node, path, None, None);

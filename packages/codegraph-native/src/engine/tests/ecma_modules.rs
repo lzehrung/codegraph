@@ -13,6 +13,22 @@ fn meant(files: &[(&str, &str)], user: &str, quote: &str) -> String {
 const RUN: &str = "export function run() {}\n";
 
 #[test]
+fn a_path_stands_for_a_file_and_then_for_a_folder() {
+    let at = |from: &str, files: &[(&str, &str)]| {
+        meant(files, &format!("import {{ run }} from '{from}'\nrun()\n"), "|run()").replace(":1:17 run", "")
+    };
+    let (file, folder, script) = (("app/kit.ts", RUN), ("app/kit/index.ts", RUN), ("app/kit.mts", RUN));
+    assert_eq!(at("./kit", &[folder, script, file]), "app/kit.ts");
+    assert_eq!(at("./kit", &[folder, script]), "app/kit.mts");
+    assert_eq!(at("./kit", &[folder]), "app/kit/index.ts");
+    // What is written with the extension of the output is the source.
+    assert_eq!(at("./kit.js", &[folder, script, file]), "app/kit.ts");
+    assert_eq!(at("./kit.mjs", &[folder, script, file]), "app/kit.mts");
+    assert_eq!(at("./kit.js", &[folder, script]), "Unresolved(MissingModule)");
+    assert_eq!(at("../app", &[("app/index.ts", RUN)]), "app/index.ts");
+}
+
+#[test]
 fn a_mapping_of_the_compiler_leads_into_the_project() {
     let user = "import { run } from '@/kit/run'\nrun()\n";
     let with = |config: &str, others: &[(&str, &str)]| {
@@ -27,6 +43,8 @@ fn a_mapping_of_the_compiler_leads_into_the_project() {
     let base = ("tsconfig.base.json", r#"{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }"#);
     let extends = r#"{ "extends": "../tsconfig.base.json" }"#;
     assert_eq!(with(extends, &[base]), "src/kit/run.ts:1:17 run");
+    let base_only = [("src/kit/run.ts", RUN), ("tsconfig.json", r#"{ "compilerOptions": { "baseUrl": "./src" } }"#)];
+    assert_eq!(meant(&base_only, "import { run } from 'kit/run'\nrun()\n", "|run()"), "src/kit/run.ts:1:17 run");
     // The mappings of a base count for nothing beside own ones, but they say that the name is no package.
     let replaced = r#"{ "extends": "../tsconfig.base.json", "compilerOptions": { "paths": { "~/*": ["./*"] } } }"#;
     assert_eq!(with(replaced, &[base]), "Unresolved(MissingModule)");

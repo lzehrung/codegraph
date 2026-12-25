@@ -6,7 +6,7 @@ use super::ecma_modules::EcmaTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, Decl, DeclKind, ExportId, ImportKind, EXPORTS_PATH, WHOLE};
-use crate::engine::tables::{Candidates, ExportRow};
+use crate::engine::tables::{Candidates, ExportRow, FoundBase};
 
 /// The modules that a lookup went through, each with the name that was sought there.
 type Seen = Vec<(FileId, Name)>;
@@ -288,7 +288,7 @@ impl<'g> Resolver<'g> {
         self.of_bases(key, members, name, meaning, seen, modules)
     }
 
-    /// A member of what a type extends, or of what an object literal spreads.
+    /// A member of what a type extends or joins, or of what an object literal spreads.
     fn of_bases(
         &self,
         key: TypeKey,
@@ -300,7 +300,8 @@ impl<'g> Resolver<'g> {
     ) -> Resolution {
         let missing = Resolution::Unresolved(Reason::NoSuchMember);
         let mut open = missing;
-        for base in self.bases(key).into_iter().filter(|base| base.kind == BaseKind::Extends) {
+        let mut joined = Vec::new();
+        for base in self.bases(key).into_iter().filter(gives_members) {
             let ty = match self.eval_value(base.written) {
                 // A value of the type `new () => Type`.
                 Ty::Function(place, id, _) if members(key) == key => self.results(place, id),
@@ -313,12 +314,52 @@ impl<'g> Resolver<'g> {
                 _ => Resolution::Unresolved(Reason::UnknownReceiver),
             };
             match found {
-                Resolution::Local(_) | Resolution::Target(_) => return found,
+                // A member of `A & B` is that of every part which has it.
+                Resolution::Target(symbol) if base.kind == BaseKind::Joins => joined.push(symbol),
+                Resolution::Several(set) if base.kind == BaseKind::Joins => {
+                    joined.extend(self.sets.borrow()[set as usize].iter().copied());
+                }
+                Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => return found,
                 _ if found != missing => open = found,
                 _ => {}
             }
         }
-        open
+        // A part that nobody knows can have the member as well.
+        if joined.is_empty() || !matches!(open, Resolution::External) && open != missing {
+            return open;
+        }
+        self.several(joined.into_iter()).unwrap_or(open)
+    }
+
+    /// What `await` gives for a value of the type.
+    pub(super) fn awaited(&self, ty: Ty<'g>) -> Ty<'g> {
+        self.held(&ty, &mut Vec::new()).unwrap_or(ty)
+    }
+
+    /// What a promise holds, also one that a type extends or joins. Nothing for a type that is no promise.
+    fn held(&self, ty: &Ty<'g>, seen: &mut Vec<TypeKey>) -> Option<Ty<'g>> {
+        let key = match ty {
+            Ty::Named { key, .. } | Ty::Inline(key) => *key,
+            Ty::Promised(held) => return Some(held.as_ref().clone()),
+            Ty::Outside(Origin::Carrier) | Ty::Unknown => return Some(Ty::Unknown),
+            _ => return None,
+        };
+        if seen.contains(&key) || seen.len() >= MAX_STEPS as usize {
+            return None;
+        }
+        seen.push(key);
+        for base in self.bases(key).into_iter().filter(gives_members) {
+            let held = match self.eval_value(base.written) {
+                // A class from outside can be a promise.
+                Ty::Outside(_) => Some(Ty::Unknown),
+                base => self.held(&base, seen),
+            };
+            if held.is_some() {
+                return held;
+            }
+        }
+        let then = self.reader.members(key, Meaning::VALUE, Name::new("then"));
+        (then.is_open || !then.found.is_empty()).then_some(Ty::Unknown)
     }
 
     /// What applying an outside generic type to types of the project gives: `Promise<T>` and the array types are
@@ -357,4 +398,9 @@ impl<'g> Resolver<'g> {
             Ty::Outside(Origin::Carrier)
         }
     }
+}
+
+/// Whether a type has the members of the base.
+fn gives_members(base: &FoundBase) -> bool {
+    matches!(base.kind, BaseKind::Extends | BaseKind::Joins)
 }

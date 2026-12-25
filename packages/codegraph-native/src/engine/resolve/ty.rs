@@ -81,14 +81,6 @@ impl<'g> Ty<'g> {
         }
     }
 
-    pub(crate) fn awaited(self) -> Self {
-        match self {
-            Self::Promised(ty) => ty.as_ref().clone(),
-            Self::Outside(Origin::Carrier) => Self::Unknown,
-            other => other,
-        }
-    }
-
     /// Whether both are certainly one type.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
