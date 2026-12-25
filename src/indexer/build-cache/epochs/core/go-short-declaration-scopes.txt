@@ -1,0 +1,1 @@
+Go `:=` assigns a variable its block already declares, Go and Kotlin locals start after their declaration, and a Go import path, relative ones included, names a package directory rather than a same-named file.

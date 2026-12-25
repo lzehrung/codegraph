@@ -155,6 +155,33 @@ export const goCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "calc.go", fromName: "sumPair" },
   },
   {
+    // `total := total(1)` declares the local after its initializer, which calls the function.
+    id: "go/bare-call-before-local-declaration",
+    language: "go",
+    callForm: "bare-call",
+    files: {
+      "calc.go": [
+        "package main",
+        "",
+        "func total(x int) int {",
+        "\treturn x",
+        "}",
+        "",
+        "func sum() int {",
+        "\ttotal := total(1)",
+        "\treturn total",
+        "}",
+        "",
+      ].join("\n"),
+      "decoy.go": ["package decoy", "", "func total(x int) int {", "\treturn -x", "}", ""].join("\n"),
+    },
+    use: { file: "calc.go", line: 8, token: "total", occurrence: 2 },
+    expected: { file: "calc.go", line: 3, token: "total" },
+    decoy: { file: "decoy.go", line: 3, token: "total" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "calc.go", fromName: "sum", atUse: true },
+  },
+  {
     id: "go/build-tagged-bare-call",
     language: "go",
     callForm: "bare-call",

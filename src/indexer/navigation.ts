@@ -1120,11 +1120,18 @@ export async function canonicalizeReferenceDefinition(
   const receiverAttributes = MEMBER_LOOKUP_POLICIES[support.id]?.receiverResolution?.access?.classAttributeMembers;
   // An unmapped .h can parse as C++; test its syntax before treating a class-kind symbol as a namespace.
   const mayBeNamespace = def.kind === SymbolKind.Class && referenceRulesFor(support.id).callableEquivalence;
-  if (!receiverAttributes && !mayBeNamespace) return null;
+  const reassigns = def.kind === SymbolKind.Variable && !!scopeNodesFor(support.id).bindingRules?.reassignedBinding;
+  if (!receiverAttributes && !mayBeNamespace && !reassigns) return null;
   const context = await ensureParsedContextForIndex(index, position.file);
   const nodePosition = { row: position.line - 1, column: position.column - 1 };
   const node = context.tree.rootNode.descendantForPosition(nodePosition, nodePosition);
-  if (!cppIsNamespaceDeclarationName(node)) {
+  // A `:=` name that assigns an earlier variable is not its declaration: answer with that variable.
+  const mod = reassigns ? index.byFile.get(fileIdentityKey(position.file)) : undefined;
+  if (mod) {
+    const scope = getOrBuildScopeIndex(index, mod.file, context.source, context.sup, mod, context.tree);
+    const binding = findClosestScopeBinding(scope, node.text, node, context.sup);
+    if (!binding?.mergedDeclarations?.some((range) => range.start.index === node.startIndex)) return null;
+  } else if (!cppIsNamespaceDeclarationName(node)) {
     if (!receiverAttributes || context.sup.id !== support.id || !isPythonReceiverAttributeAssignmentName(node))
       return null;
   }

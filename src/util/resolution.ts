@@ -213,7 +213,8 @@ export async function resolveImportSpecifier(
 }
 
 /** Importer extensions whose bare specifiers may also name a first-party source path. */
-const PATH_LIKE_FALLBACK_EXTENSIONS: readonly string[] = [".go", ".java", ".cs", ".rb", ".rs", ".swift"];
+// Go is not here: an import path names a package directory, which `resolveGoImportPath` finds.
+const PATH_LIKE_FALLBACK_EXTENSIONS: readonly string[] = [".java", ".cs", ".rb", ".rs", ".swift"];
 
 /**
  * Resolves a specifier written in `fromFile` to the first-party file it names, or to its external name.

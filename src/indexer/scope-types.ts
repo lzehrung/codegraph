@@ -54,6 +54,8 @@ export type ScopeBindingRules = Readonly<{
     resolve: (index: ScopeIndex, name: string, node: SyntaxNodeLike, support: LanguageSupport) => Binding | null,
     qualifiedNameNode: (node: SyntaxNodeLike) => SyntaxNodeLike | null,
   ) => Binding | null;
+  /** The variable a declaration-shaped name assigns instead of declaring (Go `:=` reusing one of its block). */
+  reassignedBinding?: (name: SyntaxNodeLike, scope: Scope, canonicalName: string) => Binding | undefined;
   /** Type-argument arity and a specialized binding rejection for the current use. */
   typeArgumentArity?: (node: SyntaxNodeLike) => number;
   rejectsTypeArity?: (binding: Binding, use: SyntaxNodeLike, arity: number) => boolean;

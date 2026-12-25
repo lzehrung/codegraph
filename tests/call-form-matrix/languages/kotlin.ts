@@ -214,6 +214,32 @@ export const kotlinCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.kt", fromName: "sumPair" },
   },
   {
+    // `val total = total(1)` declares the local after its initializer, which calls the imported function.
+    id: "kotlin/bare-call-before-local-declaration",
+    language: "kotlin",
+    callForm: "bare-call",
+    files: {
+      "calc.kt": ["package calc", "", "fun total(x: Int): Int {", "    return x", "}", ""].join("\n"),
+      "decoy.kt": ["package decoy", "", "fun total(x: Int): Int {", "    return -x", "}", ""].join("\n"),
+      "use.kt": [
+        "package use",
+        "",
+        "import calc.total",
+        "",
+        "fun sum(): Int {",
+        "    val total = total(1)",
+        "    return total",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "use.kt", line: 6, token: "total", occurrence: 2 },
+    expected: { file: "calc.kt", line: 3, token: "total" },
+    decoy: { file: "decoy.kt", line: 3, token: "total" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.kt", fromName: "sum", atUse: true },
+  },
+  {
     id: "kotlin/default-package-call",
     language: "kotlin",
     callForm: "bare-call",
