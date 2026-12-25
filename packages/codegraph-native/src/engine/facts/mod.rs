@@ -121,7 +121,22 @@ pub(crate) struct NameText {
 ///
 /// Every name has two sides, told apart by the lowest bit: what a value of the type has, and what stands behind the
 /// name itself, such as static members or the names of a namespace.
+///
+/// The second bit marks what only its own file can mean: a type without a name, one inside a function, and whatever they
+/// contain. Two files can have such paths in common by chance, so [`crate::engine::tables::TypeKey`] keeps them apart.
 pub(crate) type TypePath = u64;
+
+const OWN_FILE: TypePath = 1 << 1;
+
+/// Whether only the file itself can mean the type, whatever unit it belongs to.
+pub(crate) fn is_own_file(path: TypePath) -> bool {
+    path & OWN_FILE != 0
+}
+
+/// The path of a type that only its own file can mean, from a hash that is unique in the file.
+fn own_file_path(unique: u64) -> TypePath {
+    of_values(unique) | OWN_FILE
+}
 
 /// The side of a path that holds the members of its values.
 pub(crate) fn of_values(path: TypePath) -> TypePath {
@@ -135,7 +150,7 @@ pub(crate) fn of_name(path: TypePath) -> TypePath {
 
 /// The path of `name` inside a container.
 pub(crate) fn path_of(container: TypePath, name: Name) -> TypePath {
-    of_values(crate::engine::name::hash_of((container, name)))
+    of_values(crate::engine::name::hash_of((container, name))) & !OWN_FILE | container & OWN_FILE
 }
 
 /// The identity of the `nth` declaration with one path, counted from 1.

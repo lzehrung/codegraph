@@ -288,7 +288,7 @@ fn included_name(reader: &Reader, header: FileId, name: Name) -> Option<Found> {
     let unit = reader.unit(header)?;
     let declared = |name| reader.names(unit, Meaning::VALUE, name).found.first().copied();
     let opened = || {
-        reader.bases(TypeKey::new(unit, ROOT_PATH)).find_map(|base| {
+        reader.bases(TypeKey::new(unit, header, ROOT_PATH)).find_map(|base| {
             let Term::Name(namespace) = base.written.term() else { return None };
             let space = declared(base.written.name(namespace).name)?;
             reader.members(space.ty, Meaning::VALUE, name).found.first().copied()

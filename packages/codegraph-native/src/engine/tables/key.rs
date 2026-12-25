@@ -1,7 +1,7 @@
 //! The identities and questions that may cross a file border.
 
 use super::PathKey;
-use crate::engine::facts::{of_values, Meaning, TypePath};
+use crate::engine::facts::{is_own_file, of_values, Meaning, TypePath};
 use crate::engine::name::{hash_of, Name};
 
 /// The number a path keeps for the life of the engine, also while the file is deleted, so that restoring a file makes
@@ -35,13 +35,16 @@ impl UnitId {
 }
 
 /// A type, whichever files declare it or add members to it. It has the two sides of a [`TypePath`].
+///
+/// The files of a unit share a type only where the language says that one name means one type in all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TypeKey(pub u64);
 
 impl TypeKey {
-    pub(crate) fn new(unit: UnitId, path: TypePath) -> Self {
+    pub(crate) fn new(unit: UnitId, file: FileId, path: TypePath) -> Self {
         let side = path & 1;
-        Self((hash_of((unit, of_values(path))) & !1) | side)
+        let owner = is_own_file(path).then_some(file);
+        Self((hash_of((unit, owner, of_values(path))) & !1) | side)
     }
 
     /// The key of what stands behind the name of the type.

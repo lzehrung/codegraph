@@ -59,6 +59,23 @@ fn a_type_inside_a_function_promotes_members() {
     assert_eq!(ask(&now, "main.go", main, "{}.|ID"), ["main.go:4:21 ID"]);
 }
 
+/// Only a named type at the top of a file is one type for the whole package.
+#[test]
+fn files_of_a_package_do_not_share_unnamed_or_inner_types() {
+    let one = "package p\n\nvar Left struct{ Code int }\n\nvar _ = Right.Code\n\nfunc init() {\n\ttype row struct{ ID int }\n\tvar r row\n\t_ = r.ID\n\tvar deep struct{ in struct{ Low int } }\n\t_ = deep.in.Low\n}\n";
+    let other = "package p\n\nvar Right struct{ Code string }\n\nfunc init() {\n\ttype row struct{ ID string }\n\tvar r row\n\t_ = r.ID\n\tvar deep struct{ in struct{ Low string } }\n\t_ = deep.in.Low\n}\n";
+    let now = Fixture::new(&[("a.go", one), ("b.go", other)]).now();
+    assert_eq!(ask(&now, "a.go", one, "Right.|Code"), ["b.go:3:19 Code"]);
+    assert_eq!(ask(&now, "a.go", one, "r.|ID"), ["a.go:8:19 ID"]);
+    assert_eq!(ask(&now, "b.go", other, "r.|ID"), ["b.go:6:19 ID"]);
+    assert_eq!(ask(&now, "a.go", one, "in.|Low"), ["a.go:11:30 Low"]);
+    assert_eq!(ask(&now, "b.go", other, "in.|Low"), ["b.go:9:30 Low"]);
+    for (path, text, uses) in [("a.go", one, "a.go:12:14 Low"), ("b.go", other, "b.go:10:14 Low")] {
+        assert_eq!(uses_of(&now, path, text, "|Low ", Purpose::Rename), [uses]);
+    }
+    assert_eq!(uses_of(&now, "a.go", one, "|Code", Purpose::Read), [""; 0]);
+}
+
 #[test]
 fn resolves_locals_packages_and_members() {
     let store = "package store\n\ntype Item struct{ Name string }\n\ntype base struct{}\n\nfunc (b *base) Close() error { return nil }\n\ntype Store struct {\n\t*base\n\titems map[string]*Item\n}\n\nfunc New() (*Store, error) { return &Store{items: map[string]*Item{}}, nil }\n\nfunc (s *Store) Get(key string) *Item { return s.items[key] }\n";

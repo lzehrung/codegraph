@@ -162,6 +162,10 @@ impl Rows<'_> {
         self.rows.push((key.into(), row));
     }
 
+    fn type_key(&self, path: TypePath) -> TypeKey {
+        TypeKey::new(self.unit, self.file, path)
+    }
+
     fn unit_rows(&mut self, package: Option<Name>) {
         let readable = self.facts.errors.is_empty();
         let build_tag = self.facts.build_tag.clone();
@@ -178,7 +182,7 @@ impl Rows<'_> {
             ScopeKind::Module => Key::Name(UnitId::global(), meaning, name),
             _ if container == GLOBAL_PATH => Key::Name(UnitId::global(), meaning, name),
             // The names of a namespace are reached through it, like members.
-            _ => Key::Member(TypeKey::new(self.unit, container), meaning, name),
+            _ => Key::Member(self.type_key(container), meaning, name),
         }
     }
 
@@ -207,7 +211,7 @@ impl Rows<'_> {
             }
             let name = facts.name(decl.name);
             let stable = decl.stable;
-            let ty = TypeKey::new(self.unit, decl.path);
+            let ty = self.type_key(decl.path);
             // A Go method stands at the top of its file and still belongs to its type.
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             for meaning in decl.meaning.each() {
@@ -221,7 +225,7 @@ impl Rows<'_> {
     fn bases(&mut self) {
         let facts = self.facts;
         for base in &facts.bases {
-            self.push(Key::Bases(TypeKey::new(self.unit, base.of)), Row::Base(Arc::new(facts.base_shape(base))));
+            self.push(Key::Bases(self.type_key(base.of)), Row::Base(Arc::new(facts.base_shape(base))));
         }
     }
 

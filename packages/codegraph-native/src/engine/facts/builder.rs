@@ -17,7 +17,7 @@ const MAX_DEPTH: u32 = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH;
 pub(crate) const ROOT_PATH: TypePath = 0;
 
 /// The path of what a module declares for every file: `declare global {}`.
-pub(crate) const GLOBAL_PATH: TypePath = 2;
+pub(crate) const GLOBAL_PATH: TypePath = 4;
 
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
@@ -169,7 +169,7 @@ impl<'s> Builder<'s> {
     /// A path for a type without a name, which only its own file can mention.
     pub(crate) fn unnamed_path(&mut self) -> TypePath {
         let path = hash_of((self.container(), "unnamed"));
-        of_values(self.numbered(path))
+        own_file_path(self.numbered(path))
     }
 
     fn numbered(&mut self, path: TypePath) -> u64 {
@@ -215,7 +215,7 @@ impl<'s> Builder<'s> {
             scope,
             container,
             // Two local types may share a name in different blocks, so each keeps its own members.
-            path: if flags.has(Flags::LOCAL) { side(stable) } else { path },
+            path: if flags.has(Flags::LOCAL) { side(own_file_path(stable)) } else { path },
             stable,
             visible_from: 0,
             typing: Typing::Unknown,

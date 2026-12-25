@@ -6,7 +6,7 @@ use std::rc::Rc;
 use super::builtins::is_global_object;
 use super::ty::{Origin, Ty};
 use super::*;
-use crate::engine::facts::{Bound, DeclKind, List, Part, SignatureId, Term, Typing};
+use crate::engine::facts::{Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
 use crate::engine::tables::{FoundBase, Item};
 
 impl<'g> Resolver<'g> {
@@ -48,10 +48,7 @@ impl<'g> Resolver<'g> {
             },
             Term::Await(of) => part(of).awaited(),
             Term::Function(signature) => Ty::Function(at, signature, None),
-            Term::Inline(path) => match self.unit_of(at.file()) {
-                Some(unit) => Ty::Inline(TypeKey::new(unit, path)),
-                None => Ty::Unknown,
-            },
+            Term::Inline(path) => self.type_key(at.file(), path).map_or(Ty::Unknown, Ty::Inline),
             Term::Pointer(of) => Ty::Pointer(Rc::new(part(of))),
             Term::Sequence(of) => Ty::Sequence(Rc::new(part(of))),
             Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
@@ -60,6 +57,10 @@ impl<'g> Resolver<'g> {
             Term::Applied { base, args } => self.applied(at, base, args),
             Term::TypeOf(value) => part(value),
         }
+    }
+
+    fn type_key(&self, file: FileId, path: TypePath) -> Option<TypeKey> {
+        Some(TypeKey::new(self.unit_of(file)?, file, path))
     }
 
     pub(super) fn unit_of(&self, file: FileId) -> Option<UnitId> {
@@ -143,7 +144,7 @@ impl<'g> Resolver<'g> {
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
     /// the names that nobody else can see.
     pub(super) fn bases(&self, ty: TypeKey) -> Vec<FoundBase<'g>> {
-        let mut own = self.facts.bases.iter().filter(|base| TypeKey::new(self.unit, base.of) == ty);
+        let mut own = self.facts.bases.iter().filter(|base| TypeKey::new(self.unit, self.file, base.of) == ty);
         let known = |found: FoundBase<'g>| {
             if found.written.is_own() || found.written.file() != self.file {
                 return Some(found);
@@ -171,8 +172,8 @@ impl<'g> Resolver<'g> {
             // An accessor has the type of a field. Any other function has only its signature.
             DeclKind::Function => match (item.typing, item.signature) {
                 (Typing::Unknown, Some(id)) => {
-                    let unit = if self.family() == Family::Ecma { self.unit_of(symbol.file) } else { None };
-                    Ty::Function(item.place(), id, unit.map(|unit| TypeKey::new(unit, path)))
+                    let key = if self.family() == Family::Ecma { self.type_key(symbol.file, path) } else { None };
+                    Ty::Function(item.place(), id, key)
                 }
                 _ => typing(),
             },
@@ -183,8 +184,8 @@ impl<'g> Resolver<'g> {
             },
             // The members of a type parameter are those of its constraint.
             _ if flags.has(Flags::TYPE_PARAMETER) || flags.has(Flags::ALIAS) => typing().type_name(),
-            kind => match self.unit_of(symbol.file) {
-                Some(unit) => Ty::Named { symbol, key: TypeKey::new(unit, path), kind }.type_name(),
+            kind => match self.type_key(symbol.file, path) {
+                Some(key) => Ty::Named { symbol, key, kind }.type_name(),
                 None => Ty::Unknown,
             },
         }
@@ -321,9 +322,9 @@ impl<'g> Resolver<'g> {
         left.len() == right.len() && left.iter().zip(&right).all(|(left, right)| self.is_same(left, right))
     }
 
-    fn this(&self, at: Written<'g>, class: u64, instance: bool) -> Ty<'g> {
-        let Some(unit) = self.unit_of(at.file()) else { return Ty::Unknown };
-        let ty = Ty::Inline(TypeKey::new(unit, class));
+    fn this(&self, at: Written<'g>, class: TypePath, instance: bool) -> Ty<'g> {
+        let Some(key) = self.type_key(at.file(), class) else { return Ty::Unknown };
+        let ty = Ty::Inline(key);
         if instance {
             ty
         } else {
