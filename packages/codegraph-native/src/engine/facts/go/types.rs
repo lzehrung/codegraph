@@ -9,7 +9,7 @@ impl Go<'_, '_> {
         let kind = if ty.kind() == "interface_type" { DeclKind::Interface } else { DeclKind::Type };
         let whole = self.b.span(node);
         let start = self.b.span(name).start;
-        let Some(decl) = self.declare(name, kind, flags, whole) else { return };
+        let Some(decl) = self.declare(name, kind, flags) else { return };
         if self.b.facts.decls[decl].flags.has(Flags::LOCAL) {
             self.b.facts.decls[decl].visible_from = start;
         }
@@ -123,11 +123,10 @@ impl Go<'_, '_> {
     }
 
     fn fields(&mut self, node: Node, path: TypePath) {
-        let whole = self.b.span(node);
         let names = parts_of(node, "name");
         let Some(ty) = node.child_by_field_name("type") else { return self.children(node) };
         if names.is_empty() {
-            let term = self.embedded(ty, whole);
+            let term = self.embedded(ty);
             let at = Some(self.b.span(ty));
             self.b.facts.bases.push(Base { of: path, kind: BaseKind::Embeds, term, at });
             return;
@@ -135,7 +134,7 @@ impl Go<'_, '_> {
         let named = self.b.facts.scopes[self.b.scope()].decl.is_some();
         let flags = if named { Flags::MEMBER } else { Flags::MEMBER | Flags::UNLISTED };
         let declared: Vec<_> =
-            names.into_iter().filter_map(|name| self.declare(name, DeclKind::Variable, flags, whole)).collect();
+            names.into_iter().filter_map(|name| self.declare(name, DeclKind::Variable, flags)).collect();
         let term = self.node(ty);
         for decl in declared {
             self.b.facts.decls[decl].typing = Typing::Written(term);
@@ -143,16 +142,16 @@ impl Go<'_, '_> {
     }
 
     /// An embedded field: one token that uses the type and declares a field of the same name.
-    fn embedded(&mut self, node: Node, whole: Span) -> TermId {
+    fn embedded(&mut self, node: Node) -> TermId {
         if node.kind() == "generic_type" {
-            let base = node.child_by_field_name("type").map(|base| self.embedded(base, whole));
+            let base = node.child_by_field_name("type").map(|base| self.embedded(base));
             return self.applied(node, base.unwrap_or(Builder::unknown()));
         }
         let term = self.node(node);
         let name = node.child_by_field_name("name").unwrap_or(node);
         if matches!(name.kind(), "type_identifier") {
             let flags = Flags::MEMBER | Flags::EMBEDDED | Flags::UNLISTED;
-            if let Some(field) = self.declare(name, DeclKind::Variable, flags, whole) {
+            if let Some(field) = self.declare(name, DeclKind::Variable, flags) {
                 self.b.facts.decls[field].typing = Typing::Written(term);
             }
         }
@@ -163,7 +162,7 @@ impl Go<'_, '_> {
         let whole = self.b.span(node);
         let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
         let flags = Flags::MEMBER | Flags::METHOD | Flags::SIGNATURE;
-        let decl = self.declare(name, DeclKind::Function, flags, whole);
+        let decl = self.declare(name, DeclKind::Function, flags);
         self.b.enter(ScopeKind::Function, whole);
         let signature = self.signature(node, whole.end);
         self.b.leave();

@@ -14,7 +14,9 @@ mod ty;
 
 use std::cell::{Cell, RefCell};
 
-use super::facts::{DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Place, TermId, Usage, UseId};
+use super::facts::{
+    DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Opening, Place, TermId, Usage, UseId,
+};
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
 use go_imports::GoImports;
@@ -100,10 +102,12 @@ pub(crate) struct Resolver<'g> {
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(FileId, TermId), Option<Ty<'g>>>>,
     /// By type, name and the unit that asks, because a unit may not see every member.
-    members: RefCell<HashedMap<(TypeKey, Name, Option<UnitId>), Resolution>>,
+    members: RefCell<HashedMap<GoMember, Resolution>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
     depth: Cell<u32>,
 }
+
+type GoMember = (TypeKey, Name, Option<UnitId>);
 
 /// How far a chain of types, aliases and re-exports is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
@@ -212,6 +216,9 @@ impl<'g> Resolver<'g> {
 
     fn bare(&self, id: UseId, name: Name) -> Resolution {
         let usage = self.facts.uses[id].usage;
+        if let Some(found) = self.opened(id, name) {
+            return found;
+        }
         match (self.facts.uses[id].lexical, self.family()) {
             (Lexical::Local(decl), _) => self.declared(decl),
             (Lexical::Import(import), Family::Go) => self.go_package(self.own_go_imports().target(import)),
@@ -219,6 +226,25 @@ impl<'g> Resolver<'g> {
             (Lexical::Free, Family::Go) => self.go_outer(self.file, name),
             (Lexical::Free, Family::Ecma) => self.ecma_global(name, usage),
         }
+    }
+
+    /// What the open scopes between a use and its lexical answer say about the name, from the inside out. Nothing if
+    /// certainly none of them has it.
+    fn opened(&self, id: UseId, name: Name) -> Option<Resolution> {
+        let each = &self.facts.uses[id];
+        let bound = match each.lexical {
+            Lexical::Local(decl) => Some(self.facts.decls[decl].scope),
+            _ => None,
+        };
+        let between = self.facts.scopes_from(each.opened?).take_while(|(scope, _)| Some(*scope) != bound);
+        between.filter_map(|(_, scope)| scope.opening).find_map(|opening| {
+            let ty = match opening {
+                Opening::MembersOf(term) => self.eval(self.own(term)),
+                Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument),
+            };
+            let found = self.member(&ty, name, each.usage, self.file);
+            (found != Resolution::Unresolved(Reason::NoSuchMember)).then_some(found)
+        })
     }
 
     /// The member of a receiver, as code in the file `from` writes it.

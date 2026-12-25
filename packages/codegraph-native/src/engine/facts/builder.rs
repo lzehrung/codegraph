@@ -169,8 +169,8 @@ impl<'s> Builder<'s> {
     }
 
     /// Declares the name written at `node` in the current scope and records the token.
-    pub(crate) fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags, whole: Span) -> DeclId {
-        self.declare_in(node, kind, flags, whole, self.scope, self.container())
+    pub(crate) fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> DeclId {
+        self.declare_in(node, kind, flags, self.scope, self.container())
     }
 
     pub(crate) fn declare_in(
@@ -178,7 +178,6 @@ impl<'s> Builder<'s> {
         node: Node,
         kind: DeclKind,
         mut flags: Flags,
-        whole: Span,
         scope: ScopeId,
         container: TypePath,
     ) -> DeclId {
@@ -191,7 +190,6 @@ impl<'s> Builder<'s> {
         let decl = self.facts.decls.push(Decl {
             name,
             span: self.span(node),
-            whole,
             doc: docs::leading_doc(node, self.source),
             kind,
             flags,

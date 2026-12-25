@@ -27,6 +27,7 @@ impl Project {
         Self { numbers: HashMap::new(), current: Arc::new(Generation::empty(rules.clone())), rules }
     }
 
+    #[cfg(test)]
     pub(crate) fn current(&self) -> &Arc<Generation> {
         &self.current
     }

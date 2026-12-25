@@ -32,7 +32,7 @@ impl<'g> Resolver<'g> {
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
             Term::This { class, instance } => self.this(at, class, instance),
-            Term::Call { callee, args, .. } => self.call(at, callee, args),
+            Term::Call { callee, args } => self.call(at, callee, args),
             Term::Construct(ty) | Term::Cast(ty) => part(ty),
             Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
             Term::Item { of, index } => self.item(part(of), index),
@@ -55,7 +55,6 @@ impl<'g> Resolver<'g> {
             Term::Sequence(of) => Ty::Sequence(Rc::new(part(of))),
             Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
             Term::Map(key, value) => Ty::Map(Rc::new(part(key)), Rc::new(part(value))),
-            Term::Nullable(of) => part(of),
             Term::Union(list) => self.union(at, list),
             Term::Applied { base, args } => self.applied(at, base, args),
             Term::TypeOf(value) => part(value),
@@ -190,6 +189,18 @@ impl<'g> Resolver<'g> {
             }
             _ => Ty::Unknown,
         }
+    }
+
+    /// The receiver that a callee declares for the function it takes as an argument: `block: Server.() -> Unit`.
+    pub(super) fn receiver_of_argument(&self, call: TermId, argument: u32) -> Ty<'g> {
+        let call = self.own(call);
+        let Term::Call { callee, .. } = *call.term() else { return Ty::Unknown };
+        let Ty::Function(place, id) = self.eval(call.at(callee)) else { return Ty::Unknown };
+        let parameter = place.list(place.signature(id).params).nth(argument as usize);
+        let Some(Ty::Function(place, id)) = parameter.map(|parameter| self.eval_value(parameter)) else {
+            return Ty::Unknown;
+        };
+        place.signature(id).receiver.map_or(Ty::Unknown, |receiver| self.eval_value(place.at(receiver)))
     }
 
     pub(super) fn results(&self, place: Written<'g>, id: SignatureId) -> Ty<'g> {

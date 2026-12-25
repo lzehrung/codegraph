@@ -1,0 +1,369 @@
+//! Whether the facts can hold forms of languages that the engine does not read yet.
+//!
+//! Each test lowers one snippet with a few rules of its own, drops the syntax tree, and answers from facts and tables
+//! alone. The class rules of ECMAScript stand in for those of the language.
+
+use std::sync::Arc;
+
+use tree_sitter::{Node, Parser};
+
+use crate::engine::facts::testing::{lower_ecma, parts, Builder, ROOT_PATH};
+use crate::engine::facts::{
+    Base, BaseKind, DeclKind, FileFacts, Flags, Import, ImportKind, Language, Opening, Place, ScopeKind, Signature,
+    Term, TermId, Typing, Usage,
+};
+use crate::engine::name::Name;
+use crate::engine::resolve::{resolve_file, Resolution};
+use crate::engine::tables::{
+    FileId, FileState, Found, FoundName, Key, KeyHash, PathRules, Reader, Row, Tables, TypeKey,
+};
+use crate::languages::language_for_id;
+use crate::parser_pool::parse_source;
+
+/// The facts of one file by the rules of a test. The tree is gone when this returns.
+fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
+    let tree = parse_source(source, grammar, &language_for_id(grammar).unwrap()).unwrap();
+    let mut builder = Builder::new(Language::TypeScript, source);
+    rules(tree.root_node(), &mut builder);
+    builder.finish(tree.root_node()).unwrap()
+}
+
+struct Project {
+    tables: Tables,
+    files: Vec<(&'static str, Arc<FileFacts>)>,
+}
+
+impl Project {
+    fn new(files: Vec<(&'static str, FileFacts)>) -> Self {
+        let mut project = Self { tables: Tables::new(PathRules::default()), files: Vec::new() };
+        for (path, facts) in files {
+            project.put(path, facts);
+        }
+        project
+    }
+
+    /// Adds or replaces a file and returns the keys that changed with it.
+    fn put(&mut self, path: &'static str, facts: FileFacts) -> crate::engine::tables::ChangedKeys {
+        let known = self.files.iter().position(|(each, _)| *each == path);
+        let file = FileId(known.unwrap_or(self.files.len()) as u32);
+        let rows = Row::of_file(self.tables.rules(), file, path, Some(Language::TypeScript), Some(&facts));
+        let facts = Arc::new(facts);
+        let state = FileState { path: path.into(), rows, facts: Some(facts.clone()) };
+        match known {
+            Some(index) => self.files[index].1 = facts,
+            None => self.files.push((path, facts)),
+        }
+        let (tables, changed) = self.tables.with(vec![(file, state)]);
+        self.tables = tables;
+        changed
+    }
+
+    /// Line and target of every use of `name` in a file, the target as file and line.
+    fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
+        let facts = &self.files[file].1;
+        let results = resolve_file(FileId(file as u32), facts, &self.tables);
+        let uses = facts.uses.iter().filter(|(_, each)| facts.text(each.name) == name);
+        uses.map(|(id, each)| {
+            (facts.lines.line_and_column(each.span.start).0, self.show(file, results.uses[id.index()]))
+        })
+        .collect()
+    }
+
+    fn show(&self, file: usize, resolution: Resolution) -> String {
+        let (file, decl) = match resolution {
+            Resolution::Local(decl) => (file, decl),
+            Resolution::Target(symbol) => {
+                (symbol.file.index(), self.files[symbol.file.index()].1.decl_with_stable(symbol.stable).unwrap())
+            }
+            other => return format!("{other:?}"),
+        };
+        let (path, facts) = &self.files[file];
+        format!("{path}:{}", facts.lines.line_and_column(facts.decls[decl].span.start).0)
+    }
+}
+
+fn child<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    parts(node).into_iter().find(|part| part.kind() == kind)
+}
+
+/// Declares a class and reads its body with `rules`.
+fn class(b: &mut Builder, node: Node, body: Node, rules: fn(Node, &mut Builder)) {
+    let decl = b.declare(node.child_by_field_name("name").unwrap(), DeclKind::Class, Flags::default());
+    let scope = b.enter(ScopeKind::Type, b.span(body));
+    b.facts.scopes[scope].decl = Some(decl);
+    b.enter_container(b.facts.decls[decl].path);
+    for part in parts(body) {
+        rules(part, b);
+    }
+    b.leave_container();
+    b.leave();
+}
+
+const KOTLIN: &str = "class Server { fun start() {} }
+fun start() {}
+fun configure(name: String, block: Server.() -> Unit) {}
+fun main(start: String) {
+    configure(\"a\") { start() }
+    start()
+}
+";
+
+fn kotlin(node: Node, b: &mut Builder) {
+    match node.kind() {
+        "class_declaration" => class(b, node, child(node, "class_body").unwrap(), kotlin),
+        "function_declaration" => {
+            let is_member = node.parent().unwrap().kind() == "class_body";
+            let flags = if is_member { Flags::MEMBER } else { Flags::default() };
+            let decl = b.declare(node.child_by_field_name("name").unwrap(), DeclKind::Function, flags);
+            b.enter(ScopeKind::Function, b.span(node));
+            let mut params = Vec::new();
+            for parameter in parts(child(node, "function_value_parameters").unwrap()) {
+                let [name, ty] = parts(parameter)[..] else { panic!("a parameter has a name and a type") };
+                let parameter = b.declare(name, DeclKind::Variable, Flags::PARAMETER);
+                params.push(kotlin_type(ty, b));
+                b.facts.decls[parameter].typing = Typing::Written(*params.last().unwrap());
+            }
+            let signature = Signature { params: b.list(&params), ..Signature::default() };
+            b.facts.decls[decl].signature = Some(b.facts.signatures.push(signature));
+            kotlin(child(node, "function_body").unwrap(), b);
+            b.leave();
+        }
+        "call_expression" => {
+            kotlin_call(node, b);
+        }
+        "identifier" => {
+            b.name_term(node, Place::Bare, Usage::Read);
+        }
+        _ => parts(node).into_iter().for_each(|part| kotlin(part, b)),
+    }
+}
+
+fn kotlin_type(node: Node, b: &mut Builder) -> TermId {
+    if node.kind() == "user_type" {
+        return b.name_term(node.named_child(0).unwrap(), Place::Bare, Usage::Type);
+    }
+    let [receiver, _, result] = parts(node)[..] else { panic!("the snippet has one function type") };
+    let (receiver, result) = (kotlin_type(receiver, b), kotlin_type(result, b));
+    let signature = Signature { receiver: Some(receiver), results: b.list(&[result]), ..Signature::default() };
+    let signature = b.facts.signatures.push(signature);
+    b.term(Term::Function(signature))
+}
+
+/// `callee(arguments) { body }`: the lambda is the last argument, and its scope takes names from a receiver that only
+/// the declaration of the callee names.
+fn kotlin_call(node: Node, b: &mut Builder) -> TermId {
+    let lambda = child(node, "annotated_lambda");
+    let inner = lambda.and_then(|_| child(node, "call_expression")).unwrap_or(node);
+    let callee = b.name_term(inner.named_child(0).unwrap(), Place::Bare, Usage::Call(None));
+    let mut args: Vec<_> = parts(child(inner, "value_arguments").unwrap()).iter().map(|_| Builder::unknown()).collect();
+    let call = b.term(Term::Unknown);
+    if let Some(lambda) = lambda {
+        let scope = b.enter(ScopeKind::Function, b.span(lambda));
+        b.facts.scopes[scope].opening = Some(Opening::ReceiverOfArgument { call, argument: args.len() as u32 });
+        parts(lambda).into_iter().for_each(|part| kotlin(part, b));
+        b.leave();
+        args.push(Builder::unknown());
+    }
+    let args = b.list(&args);
+    b.facts.terms[call] = Term::Call { callee, args };
+    call
+}
+
+#[test]
+fn a_kotlin_lambda_with_receiver_takes_names_from_the_type_its_callee_declares() {
+    let project = Project::new(vec![("main.kt", lower_with("kotlin", KOTLIN, kotlin))]);
+    let targets = project.targets(0, "start");
+    let calls: Vec<_> = targets.iter().filter(|(line, _)| *line > 4).collect();
+    // Inside the lambda the member of `Server` comes before the parameter around it, and after it the parameter is back.
+    assert_eq!(calls, [&(5, "main.kt:1".to_string()), &(6, "main.kt:4".to_string())]);
+}
+
+const PYTHON: &str = "class Repo:
+    def save(self):
+        pass
+
+class Service:
+    def __init__(self):
+        self.repo = Repo()
+
+    def run(self):
+        self.repo.save()
+";
+
+fn python(node: Node, b: &mut Builder) {
+    match node.kind() {
+        "class_definition" => class(b, node, node.child_by_field_name("body").unwrap(), python),
+        "function_definition" => {
+            let decl = b.declare(node.child_by_field_name("name").unwrap(), DeclKind::Function, Flags::MEMBER);
+            let class = b.container();
+            b.enter(ScopeKind::Function, b.span(node));
+            let receiver = parts(node.child_by_field_name("parameters").unwrap())[0];
+            let receiver = b.declare(receiver, DeclKind::Variable, Flags::PARAMETER);
+            let this = b.term(Term::This { class, instance: true });
+            b.facts.decls[receiver].typing = Typing::Value(this);
+            b.facts.decls[decl].signature = Some(b.facts.signatures.push(Signature::default()));
+            python(node.child_by_field_name("body").unwrap(), b);
+            b.leave();
+        }
+        "assignment" => {
+            // The first assignment to an attribute of `self` is its declaration, wherever in the class it stands.
+            let target = node.child_by_field_name("left").unwrap();
+            python_value(target.child_by_field_name("object").unwrap(), b);
+            let name = target.child_by_field_name("attribute").unwrap();
+            let body = b.facts.scopes[b.scope()].parent.unwrap();
+            let decl = b.declare_in(name, DeclKind::Variable, Flags::MEMBER, body, b.container());
+            let value = python_value(node.child_by_field_name("right").unwrap(), b);
+            b.facts.decls[decl].typing = Typing::Value(value);
+        }
+        "call" => {
+            python_value(node, b);
+        }
+        _ => parts(node).into_iter().for_each(|part| python(part, b)),
+    }
+}
+
+fn python_value(node: Node, b: &mut Builder) -> TermId {
+    match node.kind() {
+        "attribute" => {
+            let of = python_value(node.child_by_field_name("object").unwrap(), b);
+            b.name_term(node.child_by_field_name("attribute").unwrap(), Place::Member(of), Usage::Read)
+        }
+        "call" => {
+            let callee = python_value(node.child_by_field_name("function").unwrap(), b);
+            let args = b.list(&[]);
+            b.term(Term::Call { callee, args })
+        }
+        _ => b.name_term(node, Place::Bare, Usage::Read),
+    }
+}
+
+#[test]
+fn a_python_attribute_assigned_in_the_constructor_is_a_member_with_a_type() {
+    let project = Project::new(vec![("service.py", lower_with("python", PYTHON, python))]);
+    assert_eq!(project.targets(0, "repo"), [(7, "service.py:7".into()), (10, "service.py:7".into())]);
+    assert_eq!(project.targets(0, "save"), [(2, "service.py:2".into()), (10, "service.py:2".into())]);
+}
+
+const HEADER: &str = "namespace geo { struct Point { int norm(); }; }\nusing namespace geo;\n";
+const MAIN: &str = "#include \"geo.hpp\"\nint use(Point p) { return p.norm(); }\n";
+
+fn cpp(node: Node, b: &mut Builder) {
+    // Its names are its own until somebody includes it.
+    b.facts.is_module = true;
+    let field = |name| node.child_by_field_name(name).unwrap();
+    match node.kind() {
+        "namespace_definition" => {
+            let decl = b.declare(field("name"), DeclKind::Namespace, Flags::default());
+            b.enter(ScopeKind::Block, b.span(node));
+            b.enter_container(b.facts.decls[decl].path);
+            cpp(field("body"), b);
+            b.leave_container();
+            b.leave();
+        }
+        "struct_specifier" => class(b, node, field("body"), cpp),
+        "field_declaration" => {
+            let name = field("declarator").child_by_field_name("declarator").unwrap();
+            b.declare(name, DeclKind::Function, Flags::MEMBER);
+        }
+        // The top level of the file gets the members of the namespace, and so does whoever includes the file.
+        "using_declaration" => {
+            let term = b.name_term(node.named_child(0).unwrap(), Place::Bare, Usage::Read);
+            b.facts.bases.push(Base { of: ROOT_PATH, kind: BaseKind::Embeds, term, at: None });
+        }
+        "preproc_include" => {
+            let from = b.text(field("path")).trim_matches('"').into();
+            let kind = ImportKind::Star;
+            b.import(Import { from, kind, local: None, local_span: None, imported_span: None, type_only: false });
+        }
+        "type_identifier" => {
+            b.name_term(node, Place::Bare, Usage::Type);
+        }
+        _ => parts(node).into_iter().for_each(|part| cpp(part, b)),
+    }
+}
+
+/// C++ lookup of a bare name behind an include: the names of the header, then what the header opens.
+fn included_name(reader: &Reader, header: FileId, name: Name) -> Option<Found> {
+    let unit = reader.unit(header)?;
+    let declared = |name| {
+        reader.names(unit, name).find_map(|(_, found)| match found {
+            FoundName::Decl(found) => Some(found),
+            FoundName::Import(_) => None,
+        })
+    };
+    let opened = || {
+        reader.bases(TypeKey::new(unit, ROOT_PATH)).find_map(|base| {
+            let Term::Name(namespace) = *base.written.term() else { return None };
+            reader.members(declared(base.written.name(namespace).name)?.ty, name).next()
+        })
+    };
+    declared(name).or_else(opened)
+}
+
+#[test]
+fn a_header_with_using_namespace_opens_it_for_whoever_includes_the_header() {
+    let header = FileId(0);
+    let files = vec![("geo.hpp", lower_with("cpp", HEADER, cpp)), ("main.cpp", lower_with("cpp", MAIN, cpp))];
+    let mut project = Project::new(files);
+    let reader = Reader::new(&project.tables);
+    let point = included_name(&reader, header, Name::new("Point")).unwrap();
+    assert_eq!(project.show(0, Resolution::Target(point.symbol)), "geo.hpp:1");
+    assert!(reader.members(point.ty, Name::new("norm")).next().is_some());
+    let reads = reader.into_reads();
+    // Without the directive the name is gone, and the includer hears of it although it never mentions the namespace.
+    let changed = project.put("geo.hpp", lower_with("cpp", HEADER.split('\n').next().unwrap(), cpp));
+    assert!(reads.iter().any(|key| changed.contains(key)));
+    assert!(!changed.contains(&KeyHash::from(Key::Item(point.symbol))));
+    assert_eq!(included_name(&Reader::new(&project.tables), header, Name::new("Point")), None);
+}
+
+const STORE: &str = "export class Store {\n  name = \"x\"\n}\nexport const store = new Store()\n";
+const COMPONENT: &str = "<template>{{ größe }} {{ store.name }}</template>
+<script setup lang=\"ts\">
+import { store } from './store'
+const größe = 1
+</script>
+";
+
+/// The parts of a component that hold code, in source order. A real reader would take them from the HTML tree.
+fn code_ranges(source: &str) -> Vec<tree_sitter::Range> {
+    let between = |open: &str, close: &str| -> Vec<(usize, usize)> {
+        let starts = source.match_indices(open).map(|(at, _)| at + open.len());
+        starts.map(|start| (start, start + source[start..].find(close).unwrap())).collect()
+    };
+    let point = |byte: usize| {
+        let before = &source[..byte];
+        tree_sitter::Point::new(before.matches('\n').count(), byte - before.rfind('\n').map_or(0, |at| at + 1))
+    };
+    let ranges = [between("{{", "}}"), between("lang=\"ts\">", "</script>")].concat();
+    let range = |(start_byte, end_byte)| tree_sitter::Range {
+        start_byte,
+        end_byte,
+        start_point: point(start_byte),
+        end_point: point(end_byte),
+    };
+    ranges.into_iter().map(range).collect()
+}
+
+#[test]
+fn a_vue_component_is_one_module_made_of_several_ranges() {
+    let mut parser = Parser::new();
+    parser.set_language(&language_for_id("ts").unwrap()).unwrap();
+    let mut builder = Builder::new(Language::TypeScript, COMPONENT);
+    let mut last = None;
+    for range in code_ranges(COMPONENT) {
+        // The parser skips the text around the range, so every position is one of the whole file.
+        parser.set_included_ranges(&[range]).unwrap();
+        let tree = parser.parse(COMPONENT, None).unwrap();
+        lower_ecma(tree.root_node(), &mut builder);
+        last = Some(tree);
+    }
+    let component = builder.finish(last.unwrap().root_node()).unwrap();
+    let columns: Vec<_> =
+        component.uses.iter().map(|(_, each)| component.lines.line_and_column(each.span.start)).collect();
+    assert_eq!(columns, [(1, 14), (1, 26), (1, 32), (3, 10), (4, 7)]);
+    let project = Project::new(vec![("/App.vue", component), ("/store.ts", lower_with("ts", STORE, lower_ecma))]);
+    assert_eq!(project.targets(0, "store"), [(1, "/store.ts:4".into()), (3, "/store.ts:4".into())]);
+    assert_eq!(project.targets(0, "name"), [(1, "/store.ts:2".into())]);
+    assert_eq!(project.targets(0, "größe"), [(1, "/App.vue:4".into()), (4, "/App.vue:4".into())]);
+}

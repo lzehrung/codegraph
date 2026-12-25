@@ -96,7 +96,7 @@ impl Ecma<'_, '_> {
     fn function_value(&mut self, node: Node) -> TermId {
         self.b.enter(ScopeKind::Block, self.b.span(node));
         let name = node.child_by_field_name("name");
-        let decl = name.map(|name| self.b.declare(name, DeclKind::Function, Flags::default(), self.b.span(node)));
+        let decl = name.map(|name| self.b.declare(name, DeclKind::Function, Flags::default()));
         let signature = self.callable(node, decl, Receiver::default());
         self.b.leave();
         self.b.term(Term::Function(signature))
@@ -138,7 +138,7 @@ impl Ecma<'_, '_> {
         let (args, spread) = self.arguments(node);
         self.b.set_usage(callee, Usage::Call((!spread).then_some(args.len() as u16)));
         let args = self.b.list(&args);
-        self.b.term(Term::Call { callee: applied, args, spread, trailing_lambda: false })
+        self.b.term(Term::Call { callee: applied, args })
     }
 
     /// The terms of the arguments, and whether a spread hides their number.
@@ -253,7 +253,7 @@ impl Ecma<'_, '_> {
         };
         let property = self.b.name_term(name, Place::Key(expected), Usage::Read);
         let flags = Flags::MEMBER | Flags::UNLISTED;
-        let decl = self.b.declare(name, DeclKind::Variable, flags, self.b.span(key));
+        let decl = self.b.declare(name, DeclKind::Variable, flags);
         (property, Some(decl))
     }
 }

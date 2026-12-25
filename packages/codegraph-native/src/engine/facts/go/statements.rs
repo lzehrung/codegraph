@@ -19,7 +19,7 @@ impl Go<'_, '_> {
             "type_switch_statement" => self.type_switch(node),
             "labeled_statement" => {
                 if let Some(label) = node.child_by_field_name("label") {
-                    self.b.declare(label, DeclKind::Label, Flags::default(), self.b.span(node));
+                    self.b.declare(label, DeclKind::Label, Flags::default());
                 }
                 for child in parts(node).into_iter().skip(1) {
                     self.node(child);
@@ -41,15 +41,14 @@ impl Go<'_, '_> {
 
     /// `left := right`. A name that this very scope already declares is assigned, not declared again.
     fn definition(&mut self, node: Node, statement: Node) {
-        let targets = node.child_by_field_name("left").map(|left| self.targets(left, statement)).unwrap_or_default();
+        let targets = node.child_by_field_name("left").map(|left| self.targets(left)).unwrap_or_default();
         if let Some(right) = node.child_by_field_name("right") {
             let typing = self.values(right, targets.len());
             self.give_types(&targets, &typing, self.b.span(statement).end);
         }
     }
 
-    fn targets(&mut self, left: Node, statement: Node) -> Vec<Option<DeclId>> {
-        let whole = self.b.span(statement);
+    fn targets(&mut self, left: Node) -> Vec<Option<DeclId>> {
         let mut targets = Vec::new();
         for target in parts(left) {
             let reused = self.b.bound_here(self.b.text(target)).is_some();
@@ -57,7 +56,7 @@ impl Go<'_, '_> {
                 self.write(target);
                 None
             } else {
-                self.declare(target, DeclKind::Variable, Flags::default(), whole)
+                self.declare(target, DeclKind::Variable, Flags::default())
             });
         }
         targets
@@ -83,7 +82,7 @@ impl Go<'_, '_> {
         if !defines {
             return self.assignment(node);
         }
-        let targets = self.targets(left, node);
+        let targets = self.targets(left);
         let source = self.field(node, "right").unwrap_or(Builder::unknown());
         let term = |index: usize| match (node.kind(), index) {
             ("range_clause", 0) => Term::Element { of: source, part: Part::Key },
@@ -99,8 +98,7 @@ impl Go<'_, '_> {
         self.b.enter(ScopeKind::Block, self.b.span(node));
         self.field(node, "initializer");
         let alias = node.child_by_field_name("alias").and_then(|list| list.named_child(0));
-        let written =
-            alias.and_then(|name| self.declare(name, DeclKind::Variable, Flags::default(), self.b.span(node)));
+        let written = alias.and_then(|name| self.declare(name, DeclKind::Variable, Flags::default()));
         let value = self.field(node, "value").unwrap_or(Builder::unknown());
         if let Some(decl) = written {
             self.b.facts.decls[decl].typing = Typing::Value(value);

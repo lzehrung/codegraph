@@ -73,8 +73,7 @@ impl FileFacts {
             Term::Name(name) => self.hash_name(name, hasher),
             Term::This { class, instance } => (class, instance).hash(hasher),
             Term::Literal(literal) => literal.hash(hasher),
-            Term::Call { callee, args, spread, trailing_lambda } => {
-                (spread, trailing_lambda).hash(hasher);
+            Term::Call { callee, args } => {
                 self.hash_term(callee, hasher);
                 self.hash_list(args, hasher);
             }
@@ -105,7 +104,6 @@ impl FileFacts {
             | Term::Pointer(inner)
             | Term::Sequence(inner)
             | Term::Channel(inner)
-            | Term::Nullable(inner)
             | Term::TypeOf(inner) => self.hash_term(inner, hasher),
         }
     }

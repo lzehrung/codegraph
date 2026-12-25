@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use crate::engine::facts::Language;
+use crate::engine::answers::{graph, references, Declared, EdgeLabel, Purpose};
+use crate::engine::facts::{Language, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
 use crate::engine::project::{Listing, Project};
-use crate::engine::resolve::{Module, Resolution};
+use crate::engine::resolve::{ImportTarget, Module, Resolution};
 use crate::engine::tables::{FileId, Manifest, PathRules};
 
 pub(super) struct Fixture {
@@ -102,9 +103,15 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
     }
 }
 
-/// Every identifier of every file with its result, the measure for "updated equals fresh".
+/// Every identifier of every file with its result, every declaration with its references, and the graph: the measure
+/// for "updated equals fresh".
 pub(super) fn everything(generation: &Generation) -> Vec<String> {
     let mut lines = Vec::new();
+    let at = |declared: Declared| {
+        let facts = generation.facts(declared.file).unwrap();
+        let decl = &facts.decls[declared.decl];
+        place(generation, declared.file, decl.span.start, facts.text(decl.name))
+    };
     for &file in generation.listed() {
         let Some(facts) = generation.facts(file) else { continue };
         let results = generation.results(file).unwrap();
@@ -112,7 +119,33 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
             let from = place(generation, file, each.span.start, facts.text(each.name));
             lines.push(format!("{from} -> {}", describe(generation, file, results.uses[id.index()])));
         }
+        let imports = generation.imports(file).unwrap();
+        let leads = imports.targets.iter().map(|target| Some(*target)).chain(imports.exports.iter().copied());
+        let leads = leads.map(|lead| match lead {
+            Some(ImportTarget::File(file)) => generation.file(file).path.to_string(),
+            other => format!("{other:?}"),
+        });
+        lines.push(format!("{} loads {:?}", generation.file(file).path, leads.collect::<Vec<_>>()));
+        for decl in facts.decls.ids() {
+            let target = Declared { file, decl };
+            let found = references(generation, target, Purpose::Rename);
+            let used = |file: FileId, at: Option<UseId>| {
+                let start = at.map_or(0, |at| generation.facts(file).unwrap().uses[at].span.start);
+                format!("{}@{start}", generation.file(file).path)
+            };
+            let sites: Vec<_> = found.sites.iter().map(|site| used(site.file, Some(site.at))).collect();
+            let doubts: Vec<_> =
+                found.doubts.iter().map(|doubt| (doubt.kind.code(), used(doubt.file, doubt.at))).collect();
+            let twins: Vec<_> = found.twins.iter().map(|twin| at(*twin)).collect();
+            lines.push(format!("{} used {sites:?} doubts {doubts:?} twins {twins:?}", at(target)));
+        }
     }
+    let graph = graph(generation, generation.listed(), 1);
+    let edge = |from: Declared, to: Declared, label: EdgeLabel| format!("{} {label:?} {}", at(from), at(to));
+    lines.extend(graph.edges.iter().map(|each| edge(each.from, each.to, each.label)));
+    lines.extend(
+        graph.outer_calls.iter().map(|call| format!("{:?} calls {} at {:?}", call.origin, at(call.to), call.at)),
+    );
     lines
 }
 

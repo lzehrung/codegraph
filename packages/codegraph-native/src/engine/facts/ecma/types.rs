@@ -10,7 +10,7 @@ impl Ecma<'_, '_> {
         let is_alias = node.kind() == "type_alias_declaration";
         let (kind, flags) =
             if is_alias { (DeclKind::Type, Flags::ALIAS) } else { (DeclKind::Interface, Flags::default()) };
-        let decl = self.b.declare(name, kind, flags, whole);
+        let decl = self.b.declare(name, kind, flags);
         let path = self.b.facts.decls[decl].path;
         self.b.enter(ScopeKind::Block, whole);
         self.b.enter_container(path);
@@ -37,7 +37,7 @@ impl Ecma<'_, '_> {
 
     pub(super) fn enumeration(&mut self, node: Node) {
         let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
-        let decl = self.b.declare(name, DeclKind::Enum, Flags::default(), self.b.span(node));
+        let decl = self.b.declare(name, DeclKind::Enum, Flags::default());
         let Some(body) = node.child_by_field_name("body") else { return };
         let scope = self.b.enter(ScopeKind::Type, self.b.span(body));
         self.b.facts.scopes[scope].decl = Some(decl);
@@ -45,7 +45,7 @@ impl Ecma<'_, '_> {
         let number = self.b.term(Term::Literal(Literal::Number));
         for part in parts(body) {
             if let Some(name) = key_name(part.child_by_field_name("name").unwrap_or(part)) {
-                let member = self.b.declare(name, DeclKind::Variable, Flags::MEMBER, self.b.span(part));
+                let member = self.b.declare(name, DeclKind::Variable, Flags::MEMBER);
                 self.b.facts.decls[member].typing = Typing::Written(number);
             }
             self.field(part, "value");
@@ -56,11 +56,10 @@ impl Ecma<'_, '_> {
 
     /// `namespace A.B {}` and `declare module "x" {}`. Only a plain name is one that code here can use.
     pub(super) fn namespace(&mut self, node: Node) {
-        let whole = self.b.span(node);
         let name = node.child_by_field_name("name");
         let decl = name
             .filter(|name| name.kind() == "identifier")
-            .map(|name| self.b.declare(name, DeclKind::Namespace, Flags::default(), whole));
+            .map(|name| self.b.declare(name, DeclKind::Namespace, Flags::default()));
         let path = self.b.path_or_unnamed(decl);
         self.b.enter_container(path);
         let first = self.b.facts.decls.len();
@@ -81,8 +80,7 @@ impl Ecma<'_, '_> {
     pub(super) fn type_parameters(&mut self, node: Node) {
         for parameter in node.child_by_field_name("type_parameters").into_iter().flat_map(parts) {
             let Some(name) = parameter.child_by_field_name("name") else { continue };
-            let whole = self.b.span(parameter);
-            let decl = self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole);
+            let decl = self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER);
             if let Some(constraint) = self.field(parameter, "constraint") {
                 self.b.facts.decls[decl].typing = Typing::Written(constraint);
             }
@@ -129,9 +127,8 @@ impl Ecma<'_, '_> {
             // `infer T` and `[K in Keys]` declare their name for the type around them.
             "infer_type" => {
                 if let Some(name) = first_part(node) {
-                    let whole = self.b.span(node);
                     let (scope, container) = self.conditional.unwrap_or((self.b.scope(), self.b.container()));
-                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole, scope, container);
+                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, scope, container);
                 }
                 for constraint in parts(node).into_iter().skip(1) {
                     self.node(constraint);
@@ -140,8 +137,8 @@ impl Ecma<'_, '_> {
             }
             "mapped_type_clause" => {
                 if let Some(name) = node.child_by_field_name("name") {
-                    let (whole, scope, path) = (self.b.span(node), self.b.scope(), self.b.unnamed_path());
-                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole, scope, path);
+                    let (scope, path) = (self.b.scope(), self.b.unnamed_path());
+                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, scope, path);
                 }
                 self.field(node, "type");
                 self.field(node, "alias");

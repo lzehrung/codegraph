@@ -128,14 +128,14 @@ impl Go<'_, '_> {
     }
 
     /// Declares `node` unless it is the blank identifier, which declares nothing.
-    fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags, whole: Span) -> Option<DeclId> {
+    fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> Option<DeclId> {
         let text = self.b.text(node);
         if text == "_" {
             self.b.add_use(node, Place::NoReference, Usage::Write);
             return None;
         }
         let exported = if is_exported(text) { Flags::EXPORTED } else { Flags::default() };
-        Some(self.b.declare(node, kind, flags | exported, whole))
+        Some(self.b.declare(node, kind, flags | exported))
     }
 
     fn function(&mut self, node: Node) {
@@ -157,7 +157,7 @@ impl Go<'_, '_> {
             if is_exported(self.b.text(name)) {
                 flags |= Flags::EXPORTED;
             }
-            let decl = self.b.declare_in(name, DeclKind::Function, flags, whole, outer, container);
+            let decl = self.b.declare_in(name, DeclKind::Function, flags, outer, container);
             self.b.facts.scopes[scope].decl = Some(decl);
             self.type_parameters(node);
             let signature = self.signature(node, inside);
@@ -177,12 +177,9 @@ impl Go<'_, '_> {
     /// `T[P]` are one owner, and `P` is declared here, not used.
     fn receiver(&mut self, list: Node, visible_from: u32) -> Option<(TypePath, TermId)> {
         let parameter = parts(list).into_iter().next()?;
-        let whole = self.b.span(parameter);
         let names = parts_of(parameter, "name");
-        let declared: Vec<_> = names
-            .into_iter()
-            .filter_map(|name| self.declare(name, DeclKind::Variable, Flags::PARAMETER, whole))
-            .collect();
+        let declared: Vec<_> =
+            names.into_iter().filter_map(|name| self.declare(name, DeclKind::Variable, Flags::PARAMETER)).collect();
         let mut base = parameter.child_by_field_name("type")?;
         let mut parameters = None;
         while matches!(base.kind(), "pointer_type" | "parenthesized_type" | "generic_type") {
@@ -195,7 +192,7 @@ impl Go<'_, '_> {
         let ty = self.node(base);
         for parameter in parameters.into_iter().flat_map(parts) {
             let name = parameter.named_child(0).unwrap_or(parameter);
-            self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole);
+            self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER);
         }
         for decl in declared {
             self.b.facts.decls[decl].typing = Typing::Written(ty);
@@ -207,10 +204,9 @@ impl Go<'_, '_> {
     fn type_parameters(&mut self, node: Node) {
         let Some(list) = node.child_by_field_name("type_parameters") else { return };
         for parameter in parts(list) {
-            let whole = self.b.span(parameter);
             let declared: Vec<_> = parts_of(parameter, "name")
                 .into_iter()
-                .filter_map(|name| self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole))
+                .filter_map(|name| self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER))
                 .collect();
             if let Some(constraint) = self.field(parameter, "type") {
                 for decl in declared {
@@ -242,13 +238,10 @@ impl Go<'_, '_> {
     fn parameters(&mut self, list: Node, visible_from: u32) -> Parameters {
         let mut read = Parameters::default();
         for parameter in parts(list) {
-            let whole = self.b.span(parameter);
             let names = parts_of(parameter, "name");
             let count = names.len().max(1);
-            let declared: Vec<_> = names
-                .into_iter()
-                .filter_map(|name| self.declare(name, DeclKind::Variable, Flags::PARAMETER, whole))
-                .collect();
+            let declared: Vec<_> =
+                names.into_iter().filter_map(|name| self.declare(name, DeclKind::Variable, Flags::PARAMETER)).collect();
             let mut ty = self.field(parameter, "type").unwrap_or(Builder::unknown());
             if parameter.kind() == "variadic_parameter_declaration" {
                 read.variadic = true;
@@ -275,7 +268,7 @@ impl Go<'_, '_> {
         let whole = self.b.span(spec);
         let names: Vec<_> = parts_of(spec, "name")
             .into_iter()
-            .map(|name| self.declare(name, DeclKind::Variable, Flags::default(), whole))
+            .map(|name| self.declare(name, DeclKind::Variable, Flags::default()))
             .collect();
         let written = self.field(spec, "type");
         let values = spec.child_by_field_name("value").map(|list| self.values(list, names.len()));

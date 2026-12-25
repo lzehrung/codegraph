@@ -18,6 +18,13 @@ pub(crate) use digest::Digest;
 pub(crate) use ecma::names_kind;
 pub(crate) use lower::{lower, LowerError};
 
+/// For tests that lower a language of their own.
+#[cfg(test)]
+pub(crate) mod testing {
+    pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
+    pub(crate) use super::ecma::lower as lower_ecma;
+}
+
 pub(crate) type NameId = Id<NameText>;
 pub(crate) type ScopeId = Id<Scope>;
 pub(crate) type DeclId = Id<Decl>;
@@ -201,7 +208,6 @@ pub(crate) struct Decl {
     pub name: NameId,
     /// The name token.
     pub span: Span,
-    pub whole: Span,
     pub doc: Option<Box<str>>,
     pub kind: DeclKind,
     pub flags: Flags,
@@ -325,8 +331,6 @@ pub(crate) enum Term {
     Call {
         callee: TermId,
         args: List,
-        spread: bool,
-        trailing_lambda: bool,
     },
     /// `new T()`
     Construct(TermId),
@@ -354,7 +358,6 @@ pub(crate) enum Term {
     /// Like a sequence, except that walking it gives elements and no positions.
     Channel(TermId),
     Map(TermId, TermId),
-    Nullable(TermId),
     Union(List),
     Applied {
         base: TermId,
@@ -531,7 +534,7 @@ impl FileFacts {
     }
 
     /// A scope and those around it, from the inside out.
-    fn scopes_from(&self, scope: ScopeId) -> impl Iterator<Item = (ScopeId, &Scope)> {
+    pub(crate) fn scopes_from(&self, scope: ScopeId) -> impl Iterator<Item = (ScopeId, &Scope)> {
         std::iter::successors(Some((scope, &self.scopes[scope])), |(_, each)| {
             each.parent.map(|parent| (parent, &self.scopes[parent]))
         })

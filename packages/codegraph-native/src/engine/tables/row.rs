@@ -94,10 +94,6 @@ impl Contribution {
             _ => None,
         })
     }
-
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
-    }
 }
 
 struct Rows<'a> {

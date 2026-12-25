@@ -57,11 +57,11 @@ impl Ecma<'_, '_> {
     }
 
     fn pattern_name(&mut self, node: Node, value: TermId, binding: Option<Binding>) {
-        let Some(Binding { flags, whole, scope }) = binding else {
+        let Some(Binding { flags, scope }) = binding else {
             self.b.add_use(node, Place::Bare, Usage::Write);
             return;
         };
-        let decl = self.b.declare_in(node, DeclKind::Variable, flags, whole, scope, self.b.container());
+        let decl = self.b.declare_in(node, DeclKind::Variable, flags, scope, self.b.container());
         self.b.facts.decls[decl].typing = Typing::Value(value);
     }
 
@@ -78,10 +78,9 @@ impl Ecma<'_, '_> {
 
     pub(super) fn variable(&mut self, node: Node, scope: ScopeId) {
         let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
-        let whole = self.b.span(node);
         let decl = DeclId::new(self.b.facts.decls.len());
         let source = self.b.term(Term::Unknown);
-        self.pattern(name, source, Some(Binding { flags: Flags::default(), whole, scope }));
+        self.pattern(name, source, Some(Binding { flags: Flags::default(), scope }));
         let is_single = name.kind() == "identifier";
         // What the value declares belongs to the variable, so its identity does not depend on what stands before.
         self.b.enter_container(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });
@@ -121,7 +120,7 @@ impl Ecma<'_, '_> {
     pub(super) fn function(&mut self, node: Node) {
         let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
         let flags = if node.kind() == "function_signature" { Flags::SIGNATURE } else { Flags::default() };
-        let decl = self.b.declare(name, DeclKind::Function, flags, self.b.span(node));
+        let decl = self.b.declare(name, DeclKind::Function, flags);
         self.callable(node, Some(decl), Receiver::default());
     }
 
@@ -136,8 +135,7 @@ impl Ecma<'_, '_> {
         let mut signature = Signature { max_args: Some(0), ..Signature::default() };
         let mut params = Vec::new();
         if let Some(single) = node.child_by_field_name("parameter") {
-            let whole = self.b.span(single);
-            let binding = Binding { flags: Flags::PARAMETER, whole, scope };
+            let binding = Binding { flags: Flags::PARAMETER, scope };
             self.pattern(single, Builder::unknown(), Some(binding));
             params.push(Builder::unknown());
             (signature.min_args, signature.max_args) = (1, Some(1));
@@ -179,7 +177,6 @@ impl Ecma<'_, '_> {
             self.children(node);
             return None;
         };
-        let whole = self.b.span(node);
         let scope = self.b.scope();
         let source = self.b.term(Term::Unknown);
         let is_property =
@@ -187,11 +184,11 @@ impl Ecma<'_, '_> {
         let class = self.b.facts.scopes[scope].parent.filter(|_| is_property).zip(self.receiver.class);
         if let Some((body, path)) = class {
             // `constructor(private store: Store)` declares a field with the same token.
-            let field = self.b.declare_in(pattern, DeclKind::Variable, Flags::MEMBER, whole, body, path);
+            let field = self.b.declare_in(pattern, DeclKind::Variable, Flags::MEMBER, body, path);
             self.b.facts.decls[field].typing = Typing::Value(source);
         }
         let listed = if class.is_some() { Flags::PARAMETER | Flags::UNLISTED } else { Flags::PARAMETER };
-        self.pattern(pattern, source, Some(Binding { flags: listed, whole, scope }));
+        self.pattern(pattern, source, Some(Binding { flags: listed, scope }));
         let written = self.field(node, "type");
         let value = node.child_by_field_name("value");
         let is_rest = pattern.kind() == "rest_pattern";
@@ -217,7 +214,7 @@ impl Ecma<'_, '_> {
             self.b.enter(ScopeKind::Block, whole);
         }
         let name = node.child_by_field_name("name");
-        let decl = name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default(), whole));
+        let decl = name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default()));
         let path = self.b.path_or_unnamed(decl);
         self.b.enter(ScopeKind::Block, whole);
         self.b.enter_container(path);
@@ -312,7 +309,7 @@ impl Ecma<'_, '_> {
         if name.kind() == "private_property_identifier" {
             flags |= Flags::PRIVATE;
         }
-        Some(self.b.declare(name, kind, flags, self.b.span(node)))
+        Some(self.b.declare(name, kind, flags))
     }
 
     pub(super) fn method(&mut self, node: Node, receiver: Receiver) {

@@ -10,7 +10,7 @@ use tree_sitter::Node;
 use super::builder::{first_part, parts, parts_of, Builder};
 use super::*;
 
-pub(super) fn lower(root: Node, builder: &mut Builder) {
+pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let receiver = Receiver::default();
     let mut ecma = Ecma { b: builder, receiver, class: None, conditional: None, publishes: false };
     ecma.children(root);
@@ -55,7 +55,6 @@ struct Receiver {
 #[derive(Clone, Copy)]
 struct Binding {
     flags: Flags,
-    whole: Span,
     scope: ScopeId,
 }
 
@@ -108,7 +107,7 @@ impl Ecma<'_, '_> {
             "catch_clause" => self.catch(node),
             "labeled_statement" => {
                 if let Some(label) = node.child_by_field_name("label") {
-                    self.b.declare(label, DeclKind::Label, Flags::default(), self.b.span(node));
+                    self.b.declare(label, DeclKind::Label, Flags::default());
                 }
                 self.field(node, "body");
             }
@@ -154,7 +153,7 @@ impl Ecma<'_, '_> {
         let scope =
             if kind.is_some_and(|kind| kind.kind() == "var") { self.b.function_scope() } else { self.b.scope() };
         if let Some(left) = node.child_by_field_name("left") {
-            self.pattern(left, element, kind.map(|_| Binding { flags: Flags::default(), whole, scope }));
+            self.pattern(left, element, kind.map(|_| Binding { flags: Flags::default(), scope }));
         }
         let of = self.field(node, "right").unwrap_or(Builder::unknown());
         let values = node.child_by_field_name("operator").is_some_and(|operator| operator.kind() == "of");
@@ -168,7 +167,7 @@ impl Ecma<'_, '_> {
         let whole = self.b.span(node);
         let scope = self.b.enter(ScopeKind::Block, whole);
         if let Some(parameter) = node.child_by_field_name("parameter") {
-            self.pattern(parameter, Builder::unknown(), Some(Binding { flags: Flags::default(), whole, scope }));
+            self.pattern(parameter, Builder::unknown(), Some(Binding { flags: Flags::default(), scope }));
         }
         self.field(node, "type");
         self.field(node, "body");

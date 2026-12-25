@@ -105,7 +105,7 @@ impl Go<'_, '_> {
         if let ("make" | "new", Some(ty)) = (builtin, args.first()) {
             self.b.set_usage(*ty, Usage::Construct(None));
         }
-        Term::Call { callee, args: self.b.list(&args), spread, trailing_lambda: false }
+        Term::Call { callee, args: self.b.list(&args) }
     }
 
     /// The body of a composite literal of type `of`. A nested body may leave out its own type.
