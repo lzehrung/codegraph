@@ -2,3 +2,4 @@
 
 mod go;
 mod support;
+mod updates;

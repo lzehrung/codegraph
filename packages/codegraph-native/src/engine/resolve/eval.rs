@@ -84,7 +84,7 @@ impl<'g> Resolver<'g> {
         } else {
             match (name.of, name.bound) {
                 (_, Bound::Inside) => Resolution::Unresolved(Reason::Unsupported),
-                (Some(of), Bound::Outer) => self.member(&self.eval(of), name.name),
+                (Some(of), Bound::Outer) => self.member(&self.eval(of), name.name, at.file()),
                 (None, Bound::Outer) => self.outer(at.file(), name.name),
             }
         };

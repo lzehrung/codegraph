@@ -115,7 +115,10 @@ impl Go<'_, '_> {
             let types = parts_of(clause, "type");
             let terms: Vec<_> = types.iter().map(|ty| self.node(*ty)).collect();
             if let Some(decl) = written {
-                self.b.narrow(decl, if let [only] = terms[..] { Typing::Written(only) } else { Typing::Value(value) });
+                let typing = if let [only] = terms[..] { Typing::Written(only) } else { Typing::Value(value) };
+                // The types of the clause itself are read before its name is in force: `case Value:`.
+                let from = types.last().map_or(self.b.span(clause).start, |ty| self.b.span(*ty).end);
+                self.b.narrow(decl, typing, from);
             }
             for part in parts(clause) {
                 if !types.contains(&part) {

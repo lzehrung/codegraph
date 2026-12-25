@@ -2,6 +2,9 @@ import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "..
 import { loadBinding } from "../native/runtime.js";
 import type { EngineBinding } from "./contracts.js";
 
+/** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
+const ENGINE_LAYOUT = 1;
+
 /** The languages the Rust engine can own. */
 const ENGINE_LANGUAGES: ReadonlySet<string> = new Set(["go"]);
 
@@ -15,9 +18,11 @@ export function selectedEngine(): EngineBinding | undefined {
   if (!rustEngineSelected()) return undefined;
   const state = loadBinding();
   if (!state.loaded) return undefined;
-  const { EngineProject, engineEdgeLabels } = state.binding;
-  if (!EngineProject || !engineEdgeLabels) throw new Error("This native addon has no Rust engine.");
-  return { EngineProject, engineEdgeLabels };
+  const { EngineProject, engineEdgeLabels, engineLayout } = state.binding;
+  if (!EngineProject || !engineEdgeLabels || engineLayout?.() !== ENGINE_LAYOUT) {
+    throw new Error("This native addon does not contain the Rust engine that this version of Codegraph reads.");
+  }
+  return { EngineProject, engineEdgeLabels, engineLayout };
 }
 
 /** The language id of a file that the selected engine indexes. */

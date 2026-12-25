@@ -58,4 +58,5 @@ export type EngineProject = {
 export type EngineBinding = {
   EngineProject: new (root: string, foldCase: boolean) => EngineProject;
   engineEdgeLabels: () => string[];
+  engineLayout: () => number;
 };

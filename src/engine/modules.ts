@@ -12,7 +12,7 @@ export type EngineModule = {
   edges: Edge[];
 };
 
-const DECL_WORDS = 11;
+const DECL_WORDS = 12;
 const IMPORT_WORDS = 15;
 const EXPORT_WORDS = 8;
 
@@ -56,7 +56,10 @@ export function decodeModules(
     const failed = files[at + 1] === 1;
     const module: ModuleIndex = { file, exports: [], imports: [], locals: [], parseErrorRanges: [] };
     if (failed) module.parserDegraded = true;
-    else module.nativeOutcome = "used";
+    else {
+      module.nativeOutcome = "used";
+      module.docstringsChecked = true;
+    }
     const declarations: (SymbolDef | undefined)[] = [];
     for (const end = declAt + files[at + 2]! * DECL_WORDS; declAt < end; declAt += DECL_WORDS) {
       const flags = columns.decls[declAt + 3]!;
@@ -103,6 +106,8 @@ function decodeDeclaration(
   if (flags & FLAG.member && flags & FLAG.signature) def.isMember = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.local) def.functionScoped = true;
+  const doc = words[at + 11]!;
+  if (doc) def.docstring = strings[doc - 1]!;
   return def;
 }
 

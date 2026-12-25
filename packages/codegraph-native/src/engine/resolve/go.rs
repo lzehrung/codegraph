@@ -84,34 +84,40 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    pub(super) fn go_member(&self, receiver: &Ty<'g>, name: Name) -> Resolution {
+    pub(super) fn go_member(&self, receiver: &Ty<'g>, name: Name, from: FileId) -> Resolution {
         match receiver {
             Ty::Unknown | Ty::Results(..) => Resolution::Unresolved(Reason::UnknownReceiver),
             Ty::Outside(_) => Resolution::External,
-            Ty::TypeName(ty) | Ty::Pointer(ty) => self.go_member(ty, name),
+            Ty::TypeName(ty) => self.go_member(ty, name, from),
+            // One pointer is followed, and an interface has no members behind one.
+            Ty::Pointer(ty) => match ty.as_ref() {
+                Ty::Pointer(_) | Ty::Named { kind: DeclKind::Interface, .. } => {
+                    Resolution::Unresolved(Reason::NoSuchMember)
+                }
+                ty => self.go_member(ty, name, from),
+            },
             Ty::Module(Module::Package(unit)) => self.go_package_name(*unit, name).unwrap_or_else(|| {
-                Resolution::Unresolved(if self.is_incomplete(*unit) {
-                    Reason::IncompleteUnit
-                } else {
-                    Reason::NoSuchMember
-                })
+                let incomplete = self.is_incomplete(*unit);
+                Resolution::Unresolved(if incomplete { Reason::IncompleteUnit } else { Reason::NoSuchMember })
             }),
-            Ty::Named { key, .. } | Ty::Inline(key) => self.go_member_of(*key, name),
+            Ty::Named { key, .. } | Ty::Inline(key) => self.go_member_of(*key, name, self.unit_of(from)),
             _ => Resolution::Unresolved(Reason::NoSuchMember),
         }
     }
 
-    fn go_member_of(&self, key: TypeKey, name: Name) -> Resolution {
-        if let Some(&known) = self.members.borrow().get(&(key, name)) {
+    fn go_member_of(&self, key: TypeKey, name: Name, from: Option<UnitId>) -> Resolution {
+        if let Some(&known) = self.members.borrow().get(&(key, name, from)) {
             return known;
         }
-        let found = self.bounded(Resolution::Unresolved(Reason::Cycle), || self.go_promoted(key, name));
-        self.members.borrow_mut().insert((key, name), found);
+        let found = self.bounded(Resolution::Unresolved(Reason::Cycle), || self.go_promoted(key, name, from));
+        self.members.borrow_mut().insert((key, name, from), found);
         found
     }
 
     /// Fields and methods level by level: a member of the type itself hides one that an embedded type promotes.
-    fn go_promoted(&self, start: TypeKey, name: Name) -> Resolution {
+    fn go_promoted(&self, start: TypeKey, name: Name, from: Option<UnitId>) -> Resolution {
+        // Another package's lower-case name is a different name, even if it is spelled the same.
+        let visible = |each: &Found| each.flags.has(Flags::EXPORTED) || self.unit_of(each.symbol.file) == from;
         let mut level = vec![(start, true)];
         let mut seen = Vec::new();
         let mut gap = Gap::None;
@@ -128,8 +134,8 @@ impl<'g> Resolver<'g> {
                 }
                 seen.push(key);
                 let known = found.len();
-                let direct = self.reader.members(key, name);
-                found.extend(direct.filter(|each| methods || each.kind != DeclKind::Function));
+                let direct = self.reader.members(key, name).filter(|each| methods || each.kind != DeclKind::Function);
+                found.extend(direct.filter(visible));
                 if found.len() > known {
                     continue;
                 }
@@ -179,7 +185,7 @@ impl<'g> Resolver<'g> {
             other => (None, other.clone()),
         };
         match (structure, key) {
-            (Ty::Inline(_), Some(key)) => self.go_member_of(key, name),
+            (Ty::Inline(_), Some(key)) => self.go_member_of(key, name, Some(self.unit)),
             (Ty::Map(..) | Ty::Sequence(_) | Ty::Plain, _) => self.bare(id, name),
             (other, _) => {
                 let as_name = self.bare(id, name);

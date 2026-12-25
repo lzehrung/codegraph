@@ -17,7 +17,8 @@ use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
 /// `files`: [file, outcome, declarations, imports, exports, errors, build tag].
-/// `decls`: [declaration, name, kind, flags, line, column, index, length, least arguments, most arguments, owner].
+/// `decls`: [declaration, name, kind, flags, line, column, index, length, least arguments, most arguments, owner,
+/// documentation].
 /// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
 /// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only].
 /// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one.
@@ -103,7 +104,8 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let owner = owners.get(&(id.index() as u32)).map_or(0, |owner| strings.add(owner) + 1);
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, decl.flags.0]);
             decls.extend(token(facts, decl.span));
-            decls.extend([least, most, owner]);
+            let doc = decl.doc.as_deref().map_or(0, |doc| strings.add_owned(doc.to_string()) + 1);
+            decls.extend([least, most, owner, doc]);
         }
         for (id, import) in facts.imports.iter() {
             let (kind, imported) = match import.kind {
@@ -233,6 +235,12 @@ fn place(place: Place) -> u32 {
         Place::ReExport(_) | Place::ExportAlias(_) => 3,
         _ => 0,
     }
+}
+
+/// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
+#[napi]
+pub fn engine_layout() -> u32 {
+    1
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

@@ -119,8 +119,10 @@ impl<'g> Resolver<'g> {
         }
         let relative = path.starts_with('.');
         if relative || modules.is_empty() {
-            let base = if relative { directory } else { &self.reader.rules().root };
-            if let Some(found) = self.go_package_at(&join(base, path)) {
+            let at = join(if relative { directory } else { &self.reader.rules().root }, path);
+            // The layout from before modules also lets a relative path name a file.
+            let file = || if relative { self.go_package_of(&format!("{at}.go")) } else { None };
+            if let Some(found) = self.go_package_at(&at).or_else(file) {
                 return found;
             }
         }
@@ -129,6 +131,13 @@ impl<'g> Resolver<'g> {
         } else {
             GoTarget::Outside(go_origin(path))
         }
+    }
+
+    fn go_package_of(&self, path: &str) -> Option<GoTarget> {
+        let directory = self.reader.rules().key(directory_of(path)?);
+        let (file, _) = self.reader.file_at(path)?;
+        let (_, package) = self.reader.go_files(directory).find(|(each, _)| *each == file)?;
+        package.map(|(unit, name)| GoTarget::Package(unit, name, file))
     }
 
     /// The package in a directory. A directory can hold stray files of another one, such as an ignored generator, so

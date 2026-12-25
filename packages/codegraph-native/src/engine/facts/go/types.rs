@@ -132,8 +132,10 @@ impl Go<'_, '_> {
             self.b.facts.bases.push(Base { of: path, kind: BaseKind::Embeds, term, at });
             return;
         }
+        let named = self.b.facts.scopes[self.b.scope()].decl.is_some();
+        let flags = if named { Flags::MEMBER } else { Flags::MEMBER | Flags::UNLISTED };
         let declared: Vec<_> =
-            names.into_iter().filter_map(|name| self.declare(name, DeclKind::Variable, Flags::MEMBER, whole)).collect();
+            names.into_iter().filter_map(|name| self.declare(name, DeclKind::Variable, flags, whole)).collect();
         let term = self.node(ty);
         for decl in declared {
             self.b.facts.decls[decl].typing = Typing::Written(term);

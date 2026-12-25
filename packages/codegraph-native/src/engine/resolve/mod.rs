@@ -96,7 +96,8 @@ pub(crate) struct Resolver<'g> {
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(FileId, TermId), Option<Ty<'g>>>>,
-    members: RefCell<HashedMap<(TypeKey, Name), Resolution>>,
+    /// By type, name and the unit that asks, because a unit may not see every member.
+    members: RefCell<HashedMap<(TypeKey, Name, Option<UnitId>), Resolution>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
     depth: Cell<u32>,
 }
@@ -156,10 +157,10 @@ impl<'g> Resolver<'g> {
                 _ => Resolution::NotAReference,
             },
             Place::Bare => self.bare(id, name),
-            Place::Member(of) => self.member(&self.eval(self.own(of)), name),
+            Place::Member(of) => self.member(&self.eval(self.own(of)), name, self.file),
             Place::Key(of) => match self.family() {
                 Family::Go => self.go_key(id, name, of),
-                Family::Ecma => self.member(&self.eval(self.own(of)), name),
+                Family::Ecma => self.member(&self.eval(self.own(of)), name, self.file),
             },
             Place::Import(import) | Place::ImportAlias(import) => match self.family() {
                 Family::Go => self.go_package(self.own_go_imports().target(import)),
@@ -204,9 +205,10 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn member(&self, receiver: &Ty<'g>, name: Name) -> Resolution {
+    /// The member of a receiver, as code in the file `from` writes it.
+    fn member(&self, receiver: &Ty<'g>, name: Name, from: FileId) -> Resolution {
         match self.family() {
-            Family::Go => self.go_member(receiver, name),
+            Family::Go => self.go_member(receiver, name, from),
             Family::Ecma => self.ecma_member(receiver, name),
         }
     }

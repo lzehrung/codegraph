@@ -5,6 +5,7 @@
 
 mod builder;
 mod digest;
+mod docs;
 mod ecma;
 mod go;
 mod lexical;
@@ -188,6 +189,7 @@ pub(crate) struct Decl {
     /// The name token.
     pub span: Span,
     pub whole: Span,
+    pub doc: Option<Box<str>>,
     pub kind: DeclKind,
     pub flags: Flags,
     pub scope: ScopeId,

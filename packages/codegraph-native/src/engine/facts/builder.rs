@@ -3,8 +3,8 @@
 
 use tree_sitter::Node;
 
-use super::lexical;
 use super::*;
+use super::{docs, lexical};
 use crate::engine::name::{hash_of, HashedMap};
 use crate::engine::text::Utf16Offsets;
 
@@ -176,6 +176,7 @@ impl<'s> Builder<'s> {
             name,
             span: self.span(node),
             whole,
+            doc: docs::leading_doc(node, self.source),
             kind,
             flags,
             scope,
@@ -211,16 +212,9 @@ impl<'s> Builder<'s> {
     }
 
     /// Declares `decl` again in the current scope with a narrower type. It has no token of its own.
-    pub(crate) fn narrow(&mut self, decl: DeclId, typing: Typing) {
+    pub(crate) fn narrow(&mut self, decl: DeclId, typing: Typing, visible_from: u32) {
         let of = &self.facts.decls[decl];
-        let again = Decl {
-            scope: self.scope,
-            visible_from: self.facts.scopes[self.scope].span.start,
-            typing,
-            next: None,
-            narrows: Some(decl),
-            ..*of
-        };
+        let again = Decl { doc: None, scope: self.scope, visible_from, typing, next: None, narrows: Some(decl), ..*of };
         let id = self.facts.decls.push(again);
         self.bind(id);
     }

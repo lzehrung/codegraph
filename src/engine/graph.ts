@@ -66,9 +66,10 @@ function addEdges(
     unit.edgeLabel.push(label);
     unit.edgeSite.push(words[at + 6] ? { file: unit.file, range: readToken(words, at + 6) } : undefined);
     if (label !== "member_of") continue;
-    const arity = view.files.get(words[at]!)?.declarations[words[at + 1]!]?.callable?.arity;
+    const member = view.files.get(words[at]!)?.declarations[words[at + 1]!];
+    const arity = member?.isMember ? undefined : member?.callable?.arity;
     if (!arity) continue;
-    // The number of written parameters, a variadic one included.
+    // The number of written parameters, a variadic one included. A method of an interface has none in the graph.
     const memberArity = arity.maxArgs ?? arity.minArgs + 1;
     (unit.nodePatches ??= new Map()).set(from, { memberArity });
   }
