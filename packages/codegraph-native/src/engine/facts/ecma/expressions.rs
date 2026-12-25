@@ -340,7 +340,7 @@ impl Ecma<'_, '_> {
                 "method_definition" => {
                     let name = part.child_by_field_name("name").filter(|_| self.is_asked(expected));
                     self.b.add_name(name.and_then(key_name), Place::Key(expected), Usage::Read);
-                    self.method(part, Receiver::default());
+                    self.method(part, part, Receiver::default());
                 }
                 // `{ ...rest }` has the members of what it spreads.
                 _ => {

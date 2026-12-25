@@ -7,8 +7,8 @@ use super::*;
 
 /// What stands on the left of an assignment that exports something.
 enum Published<'t> {
-    /// `module.exports = value`, with the token `module`.
-    Whole(Node<'t>),
+    /// `module.exports = value`, with both tokens.
+    Whole(Node<'t>, Node<'t>),
     /// `exports.name = value`, with the object before the dot.
     Name(Node<'t>, TermId),
 }
@@ -151,12 +151,7 @@ impl Ecma<'_, '_> {
         let object = left.child_by_field_name("object")?;
         if self.is_exports(left) {
             self.b.add_use(object, Place::Bare, Usage::Read);
-            self.b.add_name(
-                left.child_by_field_name("property"),
-                Place::Excluded(Exclusion::LoaderOption),
-                Usage::Read,
-            );
-            return Some(Published::Whole(object));
+            return left.child_by_field_name("property").map(|exports| Published::Whole(object, exports));
         }
         if !self.is_exports(object) {
             return None;
@@ -192,7 +187,7 @@ impl Ecma<'_, '_> {
             value = inner;
         }
         let (token, name) = match published {
-            Published::Whole(module) => (module, None),
+            Published::Whole(module, _) => (module, None),
             // Compilers write `exports.name = void 0` ahead of the value.
             Published::Name(name, object) if value.kind() == "unary_expression" && has_token(value, "void") => {
                 self.b.add_use(name, Place::Member(object), Usage::Write);
@@ -200,42 +195,55 @@ impl Ecma<'_, '_> {
             }
             Published::Name(name, _) => (name, Some(self.string(name))),
         };
-        let exported: Box<str> = name.clone().unwrap_or_else(|| WHOLE.into());
         self.wholes += u32::from(name.is_none());
-        let target = match value.kind() {
-            "identifier" => Some((ExportTarget::Local(self.b.spelled(value).1), None)),
-            _ => self.required(value).filter(|_| value == right).map(|(from, call, name)| {
-                let imported = match name {
-                    Some(name) => self.b.spelled(name).1,
-                    None => self.b.name(WHOLE),
-                };
-                (ExportTarget::From { from, imported }, Some((call, name)))
-            }),
-        };
-        if let Some((target, load)) = target {
-            let export = self.publish_as(&exported, target, false);
-            self.exporting.push((export, self.b.scope()));
-            if name.is_some() {
-                self.b.add_use(token, Place::ExportAlias(export), Usage::Either);
-            }
-            let Some((call, name)) = load else { return self.node(right) };
+        let export = self.publish_as(name.as_deref().unwrap_or(WHOLE), ExportTarget::Open, false);
+        let load = self.required(value).filter(|_| value == right);
+        if load.is_some() || value.kind() == "identifier" {
+            self.exported_token(&published, export);
+            let Some((from, call, name)) = load else {
+                self.b.facts.exports[export].target = ExportTarget::Local(self.b.spelled(value).1);
+                self.exporting.push((export, self.b.scope()));
+                return self.node(right);
+            };
+            let imported = match name {
+                Some(name) => self.b.spelled(name).1,
+                None => self.b.name(WHOLE),
+            };
+            self.b.facts.exports[export].target = ExportTarget::From { from, imported };
             self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
             self.b.add_name(name, Place::ReExport(export), Usage::Either);
             return Builder::unknown();
         }
         if name.is_none() && value.kind() == "object" {
+            self.exported_token(&published, export);
             let first = self.b.facts.decls.len();
             let nothing = self.b.term(Term::Literal(Literal::Nothing));
             let is_direct = value == right;
             let term = if is_direct { self.object(value, nothing, Some(EXPORTS_PATH)) } else { self.node(right) };
+            // The names of the object are what the module exports.
+            self.b.facts.exports[export].name = None;
             self.publish_members(first);
             return term;
         }
-        let (export, decl) = self.declare_exported(token, name.as_deref().unwrap_or("exports"), &exported, right);
-        if name.is_some() && right.kind() == "class" && right.child_by_field_name("name").is_some() {
-            self.b.add_use(token, Place::ExportAlias(export), Usage::Either);
+        let class = class_name(right);
+        if class.is_some() {
+            self.exported_token(&published, export);
+        }
+        let decl = self.declare_exported(class.unwrap_or(token), name.as_deref().unwrap_or("exports"), export, right);
+        if class.is_none() && name.is_none() {
+            self.exported_token(&published, export);
         }
         self.exported_value(decl, right)
+    }
+
+    /// Reads the token behind the dot of an export that is declared elsewhere.
+    fn exported_token(&mut self, published: &Published, export: ExportId) {
+        match published {
+            Published::Whole(_, exports) => {
+                self.b.add_use(*exports, Place::Excluded(Exclusion::LoaderOption), Usage::Read)
+            }
+            Published::Name(name, _) => self.b.add_use(*name, Place::ExportAlias(export), Usage::Either),
+        };
     }
 
     /// Exports the members of `module.exports = { name, other: value }`. What `name` stands for is itself the export.
@@ -259,22 +267,19 @@ impl Ecma<'_, '_> {
         }
     }
 
-    /// Declares and exports a value that no other declaration gives a name: at the name of a class expression, or else at
-    /// `token`.
-    fn declare_exported(&mut self, token: Node, name: &str, exported: &str, value: Node) -> (ExportId, DeclId) {
+    /// Declares a value that nothing but its export gives a name, at the name of a class expression or the token of the
+    /// export.
+    fn declare_exported(&mut self, at: Node, name: &str, export: ExportId, value: Node) -> DeclId {
         let kind = match value.kind() {
             "function_expression" | "generator_function" | "arrow_function" => DeclKind::Function,
             "class" => DeclKind::Class,
             _ => DeclKind::Variable,
         };
-        let class = value.child_by_field_name("name").filter(|_| kind == DeclKind::Class);
-        let id = match class {
-            Some(class) => self.b.spelled(class).1,
-            None => self.b.name(name),
-        };
+        let name = if class_name(value).is_some() { self.b.spelled(at).1 } else { self.b.name(name) };
         let (scope, flags) = (Builder::module_scope(), Flags::MEMBER | Flags::EXPORTED);
-        let decl = self.b.declare_at(class.unwrap_or(token), id, kind, flags, scope, EXPORTS_PATH);
-        (self.publish_as(exported, ExportTarget::Own(decl), false), decl)
+        let decl = self.b.declare_at(at, name, kind, flags, scope, EXPORTS_PATH);
+        self.b.facts.exports[export].target = ExportTarget::Own(decl);
+        decl
     }
 
     fn exported_value(&mut self, decl: DeclId, value: Node) -> TermId {
@@ -294,7 +299,8 @@ impl Ecma<'_, '_> {
     pub(super) fn export_value(&mut self, statement: Node, name: &str, value: Node) {
         let Some(export) = statement.child(0) else { return };
         let at = if export.kind() == "decorator" { first_token(statement, "export").unwrap_or(export) } else { export };
-        let (_, decl) = self.declare_exported(at, name, name, value);
+        let export = self.publish_as(name, ExportTarget::Open, false);
+        let decl = self.declare_exported(class_name(value).unwrap_or(at), name, export, value);
         self.exported_value(decl, value);
     }
 
@@ -327,6 +333,11 @@ impl Ecma<'_, '_> {
             self.b.facts.bases.push(Base { of, kind: BaseKind::Extends, term, at: None });
         }
     }
+}
+
+/// The name of a class expression.
+fn class_name(value: Node) -> Option<Node> {
+    value.child_by_field_name("name").filter(|_| value.kind() == "class")
 }
 
 fn first_token<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {

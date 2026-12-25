@@ -218,11 +218,13 @@ fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>, pu
             ImportKind::Whole => Some((whole, file.name(import.local?), false)),
             _ => None,
         });
-        let exported = file.exports.iter().filter_map(|(_, export)| match &export.target {
-            ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => {
-                Some((file.name(*name), file.name(export.name?), true))
-            }
-            _ => None,
+        let exported = file.exports.iter().filter_map(|(_, export)| {
+            let known = match &export.target {
+                ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => *name,
+                ExportTarget::Own(decl) => file.decls[*decl].name,
+                _ => return None,
+            };
+            Some((file.name(known), file.name(export.name?), true))
         });
         given.extend(imported.chain(exported).filter(|(from, to, _)| from != to));
     }

@@ -283,13 +283,19 @@ impl Ecma<'_, '_> {
         self.b.enter_container(path);
         // Elsewhere the word is a mistake, and the member is an ordinary one.
         let can_be_static = body.kind() == "class_body";
-        for part in parts(body) {
+        let mut rest = parts(body).into_iter().peekable();
+        while let Some(part) = rest.next() {
             let is_static = can_be_static && has_token(part, "static");
             let receiver = Receiver { class: Some(path), base, is_static };
             match part.kind() {
-                "method_definition" | "method_signature" | "abstract_method_signature" => self.method(part, receiver),
+                "method_definition" | "method_signature" | "abstract_method_signature" => {
+                    self.method(part, part, receiver)
+                }
                 "public_field_definition" | "field_definition" | "property_signature" => {
-                    self.member_field(part, receiver)
+                    match rest.next_if(|next| goes_on(part, *next)) {
+                        Some(callable) => self.method(part, callable, receiver),
+                        None => self.member_field(part, receiver),
+                    }
                 }
                 "call_signature" | "construct_signature" => {
                     self.callable(part, None, receiver);
@@ -322,11 +328,19 @@ impl Ecma<'_, '_> {
         Some(self.b.declare_in(name, kind, Flags::MEMBER, self.b.scope(), container))
     }
 
-    pub(super) fn method(&mut self, node: Node, receiver: Receiver) {
-        let decl = self.member(node, DeclKind::Function, receiver);
+    /// A method. `named` holds its name, which is `node` itself unless the name stands on a line of its own.
+    pub(super) fn method(&mut self, named: Node, node: Node, receiver: Receiver) {
+        if named != node {
+            for decorator in parts_of(named, "decorator") {
+                self.node(decorator);
+            }
+        }
+        let decl = self.member(named, DeclKind::Function, receiver);
         let signature = self.callable(node, decl, receiver);
         let Some(decl) = decl else { return };
-        let is_overridable = node.kind() == "abstract_method_signature" || has_token(node, "override_modifier");
+        let is_overridable = node.kind() == "abstract_method_signature"
+            || has_token(named, "override_modifier")
+            || has_token(named, "abstract");
         let flags = &mut self.b.facts.decls[decl].flags;
         *flags |= Flags::METHOD;
         if node.child_by_field_name("body").is_none() {
@@ -361,4 +375,17 @@ impl Ecma<'_, '_> {
             decl.flags |= Flags::STRUCTURAL;
         }
     }
+}
+
+/// Whether `next` is the rest of the method that `field` names. The parser library ends a member behind a name that stands
+/// alone on its line, although the parameters follow on the next one.
+fn goes_on(field: Node, next: Node) -> bool {
+    let is_headless = next.kind() == "call_signature"
+        || next.child_by_field_name("name").is_some_and(|name| name.byte_range().is_empty());
+    let is_plain = ["type", "value"].iter().all(|part| field.child_by_field_name(part).is_none());
+    let mut between = field.next_sibling().filter(|_| is_headless && is_plain);
+    while let Some(comment) = between.filter(Node::is_extra) {
+        between = comment.next_sibling();
+    }
+    between == Some(next)
 }

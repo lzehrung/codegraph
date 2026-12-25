@@ -2,6 +2,7 @@
 
 mod accounting;
 mod ecma;
+mod ecma_modules;
 mod fit;
 mod go;
 mod limits;

@@ -154,7 +154,9 @@ impl<'g> FileGraph<'g> {
 
     fn usage(&mut self, facts: &FileFacts, results: &FileResults, each: &Use, target: Declared) {
         let Some(decl) = target.get(self.generation) else { return };
-        let caller = facts.enclosing_function(each.scope).map(|decl| Declared { file: self.file, decl });
+        // The types in the signature of an overload are taken by the function that it belongs to.
+        let caller = facts.enclosing_function(each.scope).map(|decl| facts.meant(decl));
+        let caller = caller.map(|decl| Declared { file: self.file, decl });
         let qualifier = qualifier(facts, results, each);
         let label = match each.usage {
             // A bare name that is called is a function or holds one. A field that is called may hold any of several.

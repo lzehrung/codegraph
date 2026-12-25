@@ -1,7 +1,8 @@
 //! TypeScript forms where one spelling is more than one thing.
 
-use super::support::{ask, uses_of, Fixture};
+use super::support::{ask, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::Purpose;
+use crate::engine::facts::DeclKind;
 
 #[test]
 fn a_type_and_a_value_of_one_name_have_their_own_uses() {
@@ -265,4 +266,106 @@ fn a_key_is_never_a_variable() {
     for purpose in [Purpose::Read, Purpose::Rename] {
         assert_eq!(uses_of(&now, "main.ts", source, "const |size", purpose), ["main.ts:4:10 size"]);
     }
+}
+
+/// The parser library reads `await load<T>()` like `(await load)<T>()`, and `!load<T>()` in the same way.
+#[test]
+fn an_operator_before_a_call_with_type_arguments_applies_to_the_call() {
+    let source = "interface Box { open(): Box; size: number }
+declare const kit: { load<T>(name: string): Promise<Box>; make<T>(): Box }
+async function go() {
+  (await kit.load<string>('a')).size
+  const box = await kit.load<string>('b')
+  box.size
+  const next = await kit.make<string>().open()
+  next.size
+  const no = !kit.make<string>()
+  no.size
+  const sum = 1 + kit.make<string>().size
+}
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    for quote in ["('a')).|size", "box.|size", "next.|size", "().|size"] {
+        assert_eq!(at(quote), "main.ts:1:30 size", "{quote}");
+    }
+    assert_eq!(at("no.|size"), "External");
+    assert_eq!(at("await kit.|load"), "main.ts:2:22 load");
+}
+
+/// The parser library ends a member behind a name that stands alone on its line.
+#[test]
+fn a_name_on_a_line_of_its_own_belongs_to_the_parameters_behind_it() {
+    let source = "interface Box {
+  open // now
+  <T>(): Box
+  size
+  (unit: string): number
+  plain;
+  <T>(): string
+}
+abstract class Shelf {
+  first
+  <T>(): Box { return this.first() }
+  last = 1
+}
+declare const box: Box
+box.open<string>().size('m')
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    assert_eq!(at("box.|open"), "main.ts:2:3 open");
+    assert_eq!(at("().|size"), "main.ts:4:3 size");
+    assert_eq!(at("this.|first"), "main.ts:10:3 first");
+    let facts = now.facts(file_id(&now, "main.ts")).unwrap();
+    let kind = |name: &str| facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == name).unwrap().1.kind;
+    assert_eq!(["open", "size", "first"].map(kind), [DeclKind::Function; 3]);
+    assert_eq!(["plain", "last"].map(kind), [DeclKind::Variable; 2]);
+}
+
+/// A name with `#` belongs to the innermost class around it that declares it, however it is spelled.
+#[test]
+fn a_private_name_is_found_in_the_classes_around_it() {
+    let source = "class Outer {
+  #run() { return 1 }
+  #size = 1
+  make() {
+    return class Inner {
+      #size = 2
+      go(it) { return it.#r\\u0075n() + it.#size }
+    }
+  }
+}
+"
+    .replace("\\\\", "\\");
+    let now = Fixture::new(&[("main.ts", &source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", &source, quote).join(", ");
+    assert_eq!(at("return it.|#r"), "main.ts:2:3 #run");
+    assert_eq!(at("+ it.|#size"), "main.ts:6:7 #size");
+}
+
+/// A literal that no type asks for only declares its keys. One with a type names the properties of the type first.
+#[test]
+fn the_keys_of_a_literal_are_its_own_unless_a_type_asks_for_them() {
+    let source = "const own = { run() {}, size: { deep: 1 }, list: [{ item: 1 }] }
+const typed: Proxy = { run() {}, size: 1 }
+send({ run() {} })
+interface Job { run(): void }
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    assert_eq!(at("own = { |run"), "main.ts:1:15 run");
+    assert_eq!((at("|deep"), at("|item")), ("main.ts:1:33 deep".into(), "main.ts:1:53 item".into()));
+    assert_eq!(at("Proxy = { |run"), "External, main.ts:2:24 run");
+    let uses = uses_of(&now, "main.ts", source, "Job { |run", Purpose::Read);
+    assert_eq!(uses, ["OpenUse(UnknownReceiver) main.ts:3:8 run"]);
+}
+
+/// What the signature of an overload takes from other modules, the function takes.
+#[test]
+fn an_overload_takes_types_for_its_function() {
+    let user = "import { Box } from './kit'\nexport function open(box: Box): void\nexport function open(box: any) {}\n";
+    let now = Fixture::new(&[("kit.ts", "export interface Box {}\n"), ("user.ts", user)]).now();
+    let edges = everything(&now).into_iter().filter(|line| line.contains(" Uses ")).collect::<Vec<_>>();
+    assert_eq!(edges, ["user.ts:3:17 open Uses kit.ts:1:18 Box"]);
 }

@@ -1,0 +1,298 @@
+//! Where ECMAScript modules lead, and what CommonJS modules hand out.
+
+use super::support::{ask, everything, uses_of, Fixture};
+use crate::engine::answers::Purpose;
+
+/// What the name at `quote` in `user.ts` or `user.js` means in a project with these files besides.
+fn meant(files: &[(&str, &str)], user: &str, quote: &str) -> String {
+    let path = if files.iter().any(|(path, _)| path.ends_with(".js")) { "app/user.js" } else { "app/user.ts" };
+    let files: Vec<_> = files.iter().copied().chain([(path, user)]).collect();
+    ask(&Fixture::new(&files).now(), path, user, quote).join(", ")
+}
+
+const RUN: &str = "export function run() {}\n";
+
+#[test]
+fn a_mapping_of_the_compiler_leads_into_the_project() {
+    let user = "import { run } from '@/kit/run'\nrun()\n";
+    let with = |config: &str, others: &[(&str, &str)]| {
+        let own = [("src/kit/run.ts", RUN), ("lib/run.ts", RUN), ("app/tsconfig.json", config)];
+        meant(&[&own[..], others].concat(), user, "|run()")
+    };
+    let mapped = r#"{ "compilerOptions": { "baseUrl": "..", "paths": { "@/*": ["none/*", "src/*"] } } }"#;
+    assert_eq!(with(mapped, &[]), "src/kit/run.ts:1:17 run");
+    // Without a base the places count from the config, and the longest text before the star wins.
+    let nearest = r#"{ "compilerOptions": { "paths": { "@/*": ["../src/*"], "@/kit/*": ["../lib/*"], } } } // end"#;
+    assert_eq!(with(nearest, &[]), "lib/run.ts:1:17 run");
+    let base = ("tsconfig.base.json", r#"{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }"#);
+    let extends = r#"{ "extends": "../tsconfig.base.json" }"#;
+    assert_eq!(with(extends, &[base]), "src/kit/run.ts:1:17 run");
+    // The mappings of a base count for nothing beside own ones, but they say that the name is no package.
+    let replaced = r#"{ "extends": "../tsconfig.base.json", "compilerOptions": { "paths": { "~/*": ["./*"] } } }"#;
+    assert_eq!(with(replaced, &[base]), "Unresolved(MissingModule)");
+    assert_eq!(with("{ \"compilerOptions\": { \"paths\": { \"~/*\": [\"./*\"] } } }", &[base]), "External");
+    // Nobody knows what a config says that is broken, or whose base is not there.
+    assert_eq!(with("{ \"compilerOptions\": ", &[]), "Unresolved(MissingModule)");
+    assert_eq!(with(extends, &[]), "Unresolved(MissingModule)");
+    assert_eq!(with(r#"{ "extends": "@outside/config" }"#, &[]), "External");
+    // A mapping for every name says nothing about one that it does not lead to.
+    assert_eq!(with(r#"{ "compilerOptions": { "paths": { "*": ["./types/*"] } } }"#, &[]), "External");
+}
+
+#[test]
+fn a_package_leads_where_its_manifest_says() {
+    let with = |manifest: &str, from: &str, others: &[(&str, &str)]| {
+        let own = [("kit/package.json", manifest), ("kit/src/run.ts", RUN), ("kit/main.ts", RUN), ("kit/old.ts", RUN)];
+        meant(&[&own[..], others].concat(), &format!("import {{ run }} from '{from}'\nrun()\n"), "|run()")
+    };
+    let linked = ("node_modules", "/p/kit");
+    let exports = r#"{ "name": "@a/kit", "main": "./old.js", "exports": {
+        ".": { "browser": "./none.js", "import": "./main.js", "default": "./old.js" }, "./*": "./src/*.ts", "./own": null } }"#;
+    assert_eq!(with(exports, "@a/kit", &[linked]), "kit/main.ts:1:17 run");
+    assert_eq!(with(exports, "@a/kit/run", &[linked]), "kit/src/run.ts:1:17 run");
+    assert_eq!(with(exports, "@a/kit/own", &[linked]), "Unresolved(MissingModule)");
+    assert_eq!(with(exports, "@a/kitten", &[linked]), "External");
+    // Without a link nobody can import it, but the name is there.
+    assert_eq!(with(exports, "@a/kit", &[]), "Unresolved(MissingModule)");
+    let condition = r#"{ "name": "kit", "exports": { ".": { "source": "./src/run.ts", "import": "./main.js" } } }"#;
+    let config = ("tsconfig.json", r#"{ "compilerOptions": { "customConditions": ["source"] } }"#);
+    assert_eq!(with(condition, "kit", &[linked]), "kit/main.ts:1:17 run");
+    assert_eq!(with(condition, "kit", &[linked, config]), "kit/src/run.ts:1:17 run");
+    let old = r#"{ "name": "kit", "main": "old.js" }"#;
+    assert_eq!(with(old, "kit", &[linked]), "kit/old.ts:1:17 run");
+    assert_eq!(with(old, "kit/src/run", &[linked]), "kit/src/run.ts:1:17 run");
+    // A dependency on a folder of the project that no manifest of the project names.
+    let app = (
+        "app/package.json",
+        r##"{ "dependencies": { "local": "file:../kit" }, "imports": { "#run": "../kit/main.ts" } }"##,
+    );
+    assert_eq!(with("{}", "local", &[app]), "Unresolved(MissingModule)");
+    assert_eq!(with("{}", "other", &[app]), "External");
+    assert_eq!(with("{}", "#run", &[app]), "kit/main.ts:1:17 run");
+    assert_eq!(with("{ \"name\": ", "kit", &[]), "External");
+}
+
+#[test]
+fn a_package_can_import_itself_and_differ_by_the_way_it_is_loaded() {
+    let manifest = r#"{ "name": "app", "exports": { ".": { "require": "./old.js", "default": "./new.js" } } }"#;
+    let files = [("app/package.json", manifest), ("app/old.js", "exports.run = 1\n"), ("app/new.js", RUN)];
+    assert_eq!(meant(&files, "import { run } from 'app'\nrun()\n", "|run()"), "app/new.js:1:17 run");
+    assert_eq!(meant(&files, "const { run } = require('app')\nrun()\n", "|run()"), "app/old.js:1:9 run");
+}
+
+#[test]
+fn a_required_module_is_bound_like_an_imported_one() {
+    let lib = [("app/lib.js", "exports.run = function () {}\nexports.size = 1\n")];
+    let at = |user: &str| meant(&lib, user, "|run)");
+    let run = "app/lib.js:1:9 run";
+    assert_eq!(at("const lib = require('./lib')\nuse(lib.run)\n"), run);
+    assert_eq!(at("const { size, run } = require('./lib')\nuse(run)\n"), run);
+    assert_eq!(at("const { run: go } = require('./lib')\nuse(go, go.run)\n"), "External");
+    assert_eq!(at("const run = require('./lib').run\nuse(run)\n"), run);
+    assert_eq!(at("const { size, ...rest } = require('./lib')\nuse(rest.run)\n"), run);
+    assert_eq!(at("use(require('./lib').run)\n"), run);
+    assert_eq!(at("async function go() { const lib = await import('./lib'); use(lib.run) }\n"), run);
+    // The name is known in the function only.
+    assert_eq!(at("function go() { const { run } = require('./lib') }\nuse(run)\n"), "External");
+    // Nobody knows what a name stands for that gets another value. An `import` is never set again.
+    assert_eq!(at("let run = require('./lib').run\nrun = 1\nuse(run)\n"), "Ambiguous(SeveralMembers)");
+    assert_eq!(at("import { run } from './lib'\nfor (run of []) {}\nuse(run)\n"), run);
+}
+
+#[test]
+fn a_script_module_hands_out_what_its_syntax_proves() {
+    let at = |lib: &str, name: &str| {
+        let user = format!("const lib = require('./lib')\nuse(lib.{name})\n");
+        meant(&[("app/lib.js", lib), ("app/other.js", RUN)], &user, &format!("lib.|{name}"))
+    };
+    let object = "function run() {}\nmodule.exports = { run, size: 1, go() {}, ...require('./other') }\n";
+    assert_eq!(at(object, "size"), "app/lib.js:2:25 size");
+    assert_eq!(at(object, "go"), "app/lib.js:2:34 go");
+    assert_eq!(at("module.exports = { ...require('./other') }\n", "run"), "app/other.js:1:17 run");
+    assert_eq!(at("function go() {}\nexports.run = exports.go = go\n", "run"), "app/lib.js:1:10 go");
+    assert_eq!(at("exports.run = void 0\nfunction run() {}\nexports.run = run\n", "run"), "app/lib.js:2:10 run");
+    assert_eq!(at("exports['run'] = 1\n", "run"), "app/lib.js:1:10 run");
+    assert_eq!(at("exports.run = class Job {}\n", "run"), "app/lib.js:1:21 Job");
+    assert_eq!(at("exports.run = require('./other').run\n", "run"), "app/other.js:1:17 run");
+    assert_eq!(at("module.exports = require('./other')\n", "run"), "app/other.js:1:17 run");
+    // A function that is the module has the names that are added to it.
+    let both = "function go() {}\nmodule.exports = go\nmodule.exports.run = 1\n";
+    assert_eq!(at(both, "run"), "app/lib.js:3:16 run");
+    assert_eq!(at("if (typeof module === 'object') { module.exports = { run: 1 } }\n", "run"), "app/lib.js:1:54 run");
+    // `exports` of its own is not the module's.
+    assert_eq!(at("function go(exports) { exports.run = 1 }\n", "run"), "Unresolved(UnknownName)");
+    // The name can be a variable of the function.
+    let inner = "function go() { exports.run = run; function run() {} }\nfunction run() {}\n";
+    assert_eq!(at(inner, "run"), "Unresolved(Unsupported)");
+    // Which of two values the module has depends on the way through the program.
+    assert_eq!(at("module.exports = { run: 1 }\nmodule.exports = go()\n", "run"), "Unresolved(UnknownReceiver)");
+}
+
+/// Everything that a file can export unseen keeps the lists of its names open.
+#[test]
+fn an_export_that_nobody_follows_leaves_lists_open() {
+    let user = "const lib = require('./lib')\nlib.run()\n";
+    let uses = |rest: &str| {
+        let lib = format!("function run() {{}}\n{rest}");
+        let now = Fixture::new(&[("lib.js", &lib), ("user.js", user)]).now();
+        uses_of(&now, "lib.js", &lib, "|run", Purpose::Read)
+    };
+    assert_eq!(uses("exports.other = null\n"), [""; 0]);
+    for rest in
+        ["exports[key] = run\n", "add(exports)\n", "module.exports = 1\nmodule.exports = 2\n", "exports = make()\n"]
+    {
+        let found = uses(rest);
+        assert!(found.iter().any(|line| line.starts_with("OpenUse")), "{rest} {found:?}");
+    }
+}
+
+#[test]
+fn a_value_without_a_name_is_declared_where_it_is_exported() {
+    let at = |lib: &str, quote: &str| {
+        let user = "import it from './lib'\nit(new it().run)\n";
+        meant(&[("app/lib.ts", lib)], user, quote)
+    };
+    assert_eq!(at("export default function () {}\n", "|it("), "app/lib.ts:1:1 default");
+    assert_eq!(at("/** Does it. */\nexport default 5\n", "|it("), "app/lib.ts:2:1 default");
+    assert_eq!(at("export default class { run() {} }\n", ").|run"), "app/lib.ts:1:24 run");
+    assert_eq!(at("export = class { run() {} }\n", ").|run"), "app/lib.ts:1:18 run");
+    assert_eq!(at("export default class Job { run() {} }\n", "|it("), "app/lib.ts:1:22 Job");
+    let lib = "module.exports = class Job { static make() { return new Job().run() } run() {} }\n";
+    let now = Fixture::new(&[("lib.js", lib), ("user.js", "const it = require('./lib')\nnew it().run()\n")]).now();
+    assert_eq!(ask(&now, "lib.js", lib, "new |Job"), ["lib.js:1:24 Job"]);
+    let uses = uses_of(&now, "lib.js", lib, "class |Job", Purpose::Read);
+    assert_eq!(uses, ["lib.js:1:57 Job", "user.js:1:7 it", "user.js:2:5 it"]);
+    assert_eq!(uses_of(&now, "lib.js", lib, "} |run", Purpose::Read), ["lib.js:1:63 run", "user.js:2:10 run"]);
+    // `module` stays the name of the loader.
+    let lib = "module.exports = () => 1\n";
+    let now = Fixture::new(&[("lib.js", lib)]).now();
+    assert_eq!(ask(&now, "lib.js", lib, "|module"), ["External", "lib.js:1:1 exports"]);
+}
+
+/// A type means the module itself, and a value a promise of it.
+#[test]
+fn a_module_can_stand_in_a_type() {
+    let kit = "export class Box { open() {} }\nexport namespace Sub { export type Part = { id: 1 } }\nexport function open() {}\n";
+    let lib = "export let box: import('./kit').Box | undefined\nexport declare function all(): Promise<import('./kit').Box>\nexport const lazy = import('./kit')\n";
+    let user = "import { all, box, lazy } from './lib'
+box.open()
+let part: import('./kit').Sub.Part
+part.id
+let whole: typeof import('./kit')
+whole.open()
+type Open = typeof import('./kit').open
+async function go() {
+  (await all()).open();
+  (await lazy).open()
+  import('./kit').then(it => it)
+}
+let cast = part as import('./kit').Box
+";
+    let now = Fixture::new(&[("kit.ts", kit), ("lib.ts", lib), ("user.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "user.ts", user, quote).join(", ");
+    assert_eq!(at("box.|open"), "kit.ts:1:20 open");
+    assert_eq!((at(".|Sub"), at("Sub.|Part")), ("kit.ts:2:18 Sub".into(), "kit.ts:2:36 Part".into()));
+    assert_eq!(at("part.|id"), "kit.ts:2:45 id");
+    assert_eq!(at("whole.|open"), "kit.ts:3:17 open");
+    assert_eq!(at("').|open"), "kit.ts:3:17 open");
+    assert_eq!(at("all()).|open"), "kit.ts:1:20 open");
+    assert_eq!(at("lazy).|open"), "kit.ts:3:17 open");
+    assert_eq!(at(".|then"), "External");
+    assert_eq!(at("as import('./kit').|Box"), "kit.ts:1:14 Box");
+    assert_eq!(ask(&now, "lib.ts", lib, "import('./kit').|Box"), ["kit.ts:1:14 Box"]);
+}
+
+/// `declare module "./other"` adds to what the other module exports, and the parts have their uses in common.
+#[test]
+fn parts_of_a_type_in_several_modules_are_one() {
+    let page = "export interface Page { id: 1 }\nexport interface Other { id: 1 }\nlet page: Page\n";
+    let add = "import { Page } from './index'\ndeclare module './index' { interface Page { extra: 1 } interface Fresh { id: 1 } }\ndeclare module 'outside' { interface Page { far: 1 } }\nlet own: Page\n";
+    let files = [("add.ts", add), ("index.ts", "export * from './page'\n"), ("page.ts", page)];
+    let now = Fixture::new(&files).now();
+    let uses = |path: &str, quote: &str| {
+        let source = files.iter().find(|(name, _)| *name == path).unwrap().1;
+        uses_of(&now, path, source, quote, Purpose::Read)
+    };
+    let all = ["add.ts:1:10 Page", "add.ts:4:10 Page", "page.ts:3:11 Page"];
+    assert_eq!(uses("page.ts", "interface |Page"), all);
+    assert_eq!(uses("add.ts", "interface |Page"), all);
+    assert_eq!(uses("page.ts", "interface |Other"), [""; 0]);
+    // Nobody imports the outside module, so nobody gets the name from there.
+    assert_eq!(uses("add.ts", "'outside' { interface |Page"), [""; 0]);
+    let taker = [&files[..], &[("taker.ts", "import * as it from 'outside'\nit.show()\n")]].concat();
+    let found = uses_of(&Fixture::new(&taker).now(), "add.ts", add, "'outside' { interface |Page", Purpose::Read);
+    assert_eq!(found, ["Linked add.ts:3:38 Page"]);
+    // A module that is not there can be any.
+    let lost = add.replace("'./index' {", "'./lost' {");
+    let now = Fixture::new(&[("add.ts", &lost), files[1], files[2]]).now();
+    let found = uses_of(&now, "page.ts", page, "interface |Page", Purpose::Read);
+    assert_eq!(
+        found,
+        ["add.ts:1:10 Page", "Linked add.ts:2:37 Page", "add.ts:4:10 Page", "page.ts:3:11 Page"]
+            .iter()
+            .filter(|line| !line.starts_with("Linked"))
+            .copied()
+            .chain(["Linked add.ts:2:37 Page"])
+            .collect::<Vec<_>>()
+    );
+}
+
+/// A name that a module does not hand out cannot be what an import of it asks for, and the name that an import gives a
+/// declaration is known in one file only.
+#[test]
+fn only_a_public_name_can_be_meant_from_elsewhere() {
+    let lib = "export function show() {}\nfunction hidden() {}\n";
+    let user = "import { hidden, show as path } from './lib'\nhidden()\npath()\nunknown().path\nunknown().show\nfunction unknown(it) { return it }\n";
+    let now = Fixture::new(&[("lib.ts", lib), ("user.ts", user)]).now();
+    assert_eq!(uses_of(&now, "lib.ts", lib, "|hidden", Purpose::Read), [""; 0]);
+    let open = "OpenUse(UnknownReceiver) user.ts:5:11 show";
+    let uses = uses_of(&now, "lib.ts", lib, "|show", Purpose::Read);
+    assert_eq!(uses, ["user.ts:1:18 show", "user.ts:1:26 path", "user.ts:3:1 path", open]);
+}
+
+/// Every manifest and every file that a lookup missed reaches exactly the files that asked for it.
+#[test]
+fn an_edited_manifest_redoes_the_files_that_it_places() {
+    let config = |to: &str| format!("{{ \"compilerOptions\": {{ \"paths\": {{ \"@/*\": [\"./{to}/*\"] }} }} }}");
+    let (mapped, plain) = ("import { run } from '@/run'\nrun()\n", "import { run } from './b/run'\nrun()\n");
+    let kit = r#"{ "name": "kit", "exports": "./run.ts" }"#;
+    let user = "import { run } from 'kit'\nrun()\n";
+    let mut project = Fixture::new(&[
+        ("a/run.ts", RUN),
+        ("b/run.ts", RUN),
+        ("b/package.json", kit),
+        ("node_modules", "/p/b"),
+        ("tsconfig.json", &config("a")),
+        ("mapped.ts", mapped),
+        ("plain.ts", plain),
+        ("user.ts", user),
+    ]);
+    let show = |project: &Fixture| {
+        let now = project.now();
+        assert_eq!(everything(&now), everything(&project.fresh()));
+        [("mapped.ts", mapped), ("user.ts", user)].map(|(path, text)| ask(&now, path, text, "|run()").join(", "))
+    };
+    let (a, b, missing) = ("a/run.ts:1:17 run", "b/run.ts:1:17 run", "Unresolved(MissingModule)");
+    assert_eq!(show(&project), [a, b]);
+    project.edit("tsconfig.json", Some(&config("b")));
+    assert_eq!(project.last.dropped_results, 2, "a relative import asks for no config");
+    assert_eq!(show(&project), [b, b]);
+    project.edit("tsconfig.json", Some(&config("c")));
+    assert_eq!(show(&project), [missing, b]);
+    // The mapping reaches a file that is new, and leaves one that is gone.
+    project.edit("c/run.tsx", Some(RUN));
+    assert_eq!(project.last.dropped_results, 1);
+    assert_eq!(show(&project), ["c/run.tsx:1:17 run", b]);
+    project.edit("c/run.tsx", None);
+    assert_eq!(show(&project), [missing, b]);
+    project.edit("b/package.json", Some(&kit.replace("./run.ts", "./other.ts")));
+    assert_eq!(show(&project), [missing, missing]);
+    project.edit("b/package.json", Some(&kit.replace("\"kit\"", "\"tool\"")));
+    assert_eq!(show(&project), [missing, "External"]);
+    project.edit("node_modules", Some(""));
+    project.edit("b/package.json", Some(kit));
+    assert_eq!(show(&project), [missing, missing]);
+    // A version or a script places nothing.
+    project.edit("b/package.json", Some(&kit.replace("{ ", "{ \"version\": \"2.0.0\", ")));
+    assert_eq!(project.last.changed_keys, 0);
+}

@@ -34,7 +34,9 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
 }
 
 fn is_manifest(path: &str) -> bool {
-    ["go.mod", "go.work", "package.json", "tsconfig.json"].iter().any(|name| path.ends_with(&format!("/{name}")))
+    const NAMES: [&str; 6] =
+        ["go.mod", "go.work", "node_modules", "package.json", "tsconfig.base.json", "tsconfig.json"];
+    NAMES.iter().any(|name| path.ends_with(&format!("/{name}")))
 }
 
 /// What stands on the disk in place of a text that cannot be read.
