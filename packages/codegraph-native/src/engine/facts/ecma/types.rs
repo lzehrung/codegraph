@@ -205,7 +205,8 @@ impl Ecma<'_, '_> {
                 let index = parts.get(1).copied();
                 let name = index.filter(|index| index.kind() == "literal_type").and_then(first_part);
                 if let Some(name) = name.or(index).filter(|name| quoted(*name).is_some()) {
-                    return self.b.name_term(name, Place::Member(of), Usage::Read);
+                    let member = self.b.name_term(name, Place::Member(of), Usage::Read);
+                    return self.b.term(Term::TypeOf(member));
                 }
                 if let Some(index) = index {
                     self.node(index);

@@ -525,6 +525,53 @@ fn an_overload_takes_types_for_its_function() {
 }
 
 #[test]
+fn a_class_as_a_value_has_the_members_of_the_class_itself() {
+    let kit = "export class Kit {\n  static make(): void {}\n  make(): void {}\n}\nexport enum Way { Up }\n\
+               export type Kind = typeof Kit\nexport interface Box { kind: typeof Kit; way: typeof Way }\n";
+    let meant = |body: &str, quote: &str| {
+        let source = format!("import {{ Kit, Way, type Kind, type Box }} from './kit'\ndeclare const any: any\n{body}\n");
+        ask(&Fixture::new(&[("kit.ts", kit), ("user.ts", &source)]).now(), "user.ts", &source, quote).join(", ")
+    };
+    let [own, of_value] = ["kit.ts:2:10 make", "kit.ts:3:3 make"];
+    let classes = [
+        "function f(kit: typeof Kit) { kit.make() }",
+        "function f(kit: typeof Kit | undefined) { kit.make() }",
+        "function f<T extends typeof Kit>(kit: T) { kit.make() }",
+        "async function f(kit: Promise<typeof Kit>) { (await kit).make() }",
+        "async function f(kit: typeof Kit) { (await kit).make() }",
+        "const kit: Kind = Kit; kit.make()",
+        "const kit: Readonly<typeof Kit> = Kit; kit.make()",
+        "const kit: Box['kind'] = Kit; kit.make()",
+        "const kit = any as typeof Kit; kit.make()",
+        "const kits: (typeof Kit)[] = []; kits[0].make()",
+        "const kits = [Kit]; kits[0].make()",
+        "for (const kit of [Kit]) kit.make()",
+        "const box: Box = any; box.kind.make()",
+        "const kit = any ?? Kit; const own = Kit ?? Kit; own.make()",
+    ];
+    for body in classes {
+        assert_eq!(meant(body, ".|make()"), own, "{body}");
+    }
+    let values = [
+        "function f(kit: typeof Kit) { new kit().make() }",
+        "function f<T extends typeof Kit>(kit: T) { new kit().make() }",
+        "function f(kit: new () => Kit) { new kit().make() }",
+        "const kit = new Kit(); const other: typeof kit = kit; other.make()",
+        "const kits = [new Kit()]; kits[0].make()",
+        "const kit: Readonly<Kit> = new Kit(); kit.make()",
+        "const kit: Kit | null = new Kit(); kit.make()",
+    ];
+    for body in values {
+        assert_eq!(meant(body, ".|make()"), of_value, "{body}");
+    }
+    // What an index of a class gives, nobody knows.
+    assert_eq!(meant("Kit[any].make()", ".|make()"), "Unresolved(UnknownReceiver)");
+    assert_eq!(meant("type Make = (typeof Kit)['make']", "['|make']"), own);
+    assert_eq!(meant("const way: typeof Way = Way; way.Up", "way.|Up"), "kit.ts:5:19 Up");
+    assert_eq!(meant("const box: Box = any; box.way.Up", ".|Up"), "kit.ts:5:19 Up");
+}
+
+#[test]
 fn a_value_of_several_types_at_once_has_the_members_of_all() {
     let lib = "export type Open = { get(): 1; shared: 1 }\nexport type Both = Open & { take(): 2; shared: 2 }\n";
     let user = "import type { Both, Open } from './lib'\nimport type { Far } from 'far'\nimport type { Gone } from './gone'\ninterface Wide extends Both { own: 1 }\nfunction use(a: Both, b: Wide, c: Open & Far, d: Open & Gone) {\n  a.get(); a.take(); a.shared; a.none\n  b.take; c.get; c.far; d.get\n}\n";

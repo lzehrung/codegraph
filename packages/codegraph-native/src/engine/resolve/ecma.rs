@@ -518,7 +518,7 @@ impl<'g> Resolver<'g> {
         } else if is(&["Array", "ReadonlyArray", "Set", "ReadonlySet", "Iterable", "IterableIterator"]) {
             Ty::Sequence(std::rc::Rc::new(first))
         } else if is(&["Readonly", "Partial", "Required", "NonNullable"]) {
-            first
+            first.as_written()
         } else {
             Ty::Outside(Origin::Carrier)
         }

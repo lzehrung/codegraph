@@ -86,6 +86,12 @@ impl<'g> Ty<'g> {
         }
     }
 
+    /// The written type whose values are this: `typeof value`. [`Self::value`] undoes it, also for a class, where
+    /// [`Self::type_name`] would take the class for a name of its own values.
+    pub(crate) fn as_written(self) -> Self {
+        Self::TypeName(Rc::new(self))
+    }
+
     /// A type written in a generic declaration, for these arguments of the declaration.
     pub(crate) fn with(&self, args: &Rc<[Self]>) -> Self {
         let inner = |ty: &Rc<Self>| Rc::new(ty.with(args));

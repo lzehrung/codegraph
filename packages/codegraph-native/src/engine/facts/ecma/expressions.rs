@@ -313,7 +313,8 @@ impl Ecma<'_, '_> {
                     return self.b.term(Term::Sequence(Builder::unknown()));
                 }
                 let elements = self.b.list(&elements);
-                let element = self.b.term(Term::Union(elements));
+                let element = self.b.term(Term::OneOf(elements));
+                let element = self.b.term(Term::TypeOf(element));
                 self.b.term(Term::Sequence(element))
             }
             _ => self.node(node),

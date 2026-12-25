@@ -34,11 +34,7 @@ impl<'g> Resolver<'g> {
             Term::This { class, instance } => self.this(at, class, instance),
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
-            Term::Construct(ty) => match part(ty) {
-                // `new () => Type`
-                Ty::Function(place, id, _) => self.results(place, id),
-                ty => ty,
-            },
+            Term::Construct(ty) => self.constructed(part(ty)),
             Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
             Term::Item { of, index } => self.item(part(of), index),
             Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
@@ -50,17 +46,17 @@ impl<'g> Resolver<'g> {
                 Ty::Unknown | Ty::Plain => part(right),
                 known => known,
             },
-            Term::Await(of) => self.awaited(part(of)),
+            Term::Await(of) => self.awaited(self.eval(at.at(of))),
             Term::Function(signature) => Ty::Function(at, signature, None),
             Term::Inline(path) => self.type_key(at.file(), path).map_or(Ty::Unknown, Ty::Inline),
             Term::Pointer(of) => Ty::Pointer(Rc::new(part(of))),
             Term::Sequence(of) => Ty::Sequence(Rc::new(part(of))),
             Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
             Term::Map(key, value) => Ty::Map(Rc::new(part(key)), Rc::new(part(value))),
-            Term::Union(list) => self.union(at, list),
+            Term::Union(list) => self.union(at, list).as_written(),
             Term::OneOf(list) => self.any_of(at.list(list).map(|value| self.eval(value))),
             Term::Applied { base, args } => self.applied(at, base, args),
-            Term::TypeOf(value) => part(value),
+            Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
             Term::Loaded(import) => self.loaded(at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
         }
@@ -280,7 +276,7 @@ impl<'g> Resolver<'g> {
                 let index = own.map_or(0, |decl| self.facts.position(decl));
                 Ty::Parameter { symbol, index, constraint: Rc::new(typing()) }.type_name()
             }
-            _ if flags.has(Flags::ALIAS) => typing().type_name(),
+            _ if flags.has(Flags::ALIAS) => typing().as_written(),
             kind => match self.type_key(symbol.file, path) {
                 Some(key) => Ty::Named { symbol, key, kind }.type_name(),
                 None => Ty::Unknown,
@@ -301,7 +297,7 @@ impl<'g> Resolver<'g> {
                     Ty::Unknown
                 }
             }
-            Ty::TypeName(ty) => self.seen_from(scope, ty.as_ref().clone()).type_name(),
+            Ty::TypeName(ty) => self.seen_from(scope, ty.as_ref().clone()).as_written(),
             Ty::Pointer(ty) => Ty::Pointer(Rc::new(self.seen_from(scope, ty.as_ref().clone()))),
             other => other,
         }
@@ -346,6 +342,20 @@ impl<'g> Resolver<'g> {
                 }
             }
             _ => Ty::Unknown,
+        }
+    }
+
+    /// What `new` gives for a class, or for something with this type.
+    fn constructed(&self, class: Ty<'g>) -> Ty<'g> {
+        match class {
+            // `new () => Type`
+            Ty::Function(place, id, _) => self.results(place, id),
+            // `<T extends typeof Class>(type: T)`
+            Ty::Parameter { symbol, index, constraint } => {
+                let constraint = Rc::new(self.constructed(constraint.as_ref().clone().value()));
+                Ty::Parameter { symbol, index, constraint }
+            }
+            ty => ty,
         }
     }
 
@@ -402,7 +412,7 @@ impl<'g> Resolver<'g> {
 
     pub(super) fn element(&self, of: Ty<'g>, part: Part) -> Ty<'g> {
         // `F[int]` and `T[int]` are written like an index.
-        if let Ty::TypeName(ty) = &of {
+        if let (Ty::TypeName(ty), true) = (&of, self.rules.applies_types) {
             if !matches!(ty.as_ref(), Ty::Sequence(_) | Ty::Map(..) | Ty::Pointer(_)) {
                 let inner = self.structure(ty.as_ref().clone());
                 return if matches!(inner, Ty::Sequence(_) | Ty::Map(..)) { self.element(inner, part) } else { of };
