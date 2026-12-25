@@ -2,9 +2,9 @@
 
 use super::{Rules, Sharing};
 use crate::engine::answers;
-use crate::engine::facts::{go, is_exported};
+use crate::engine::facts::go;
 use crate::engine::resolve::{ImportTarget, Origin, Reason, Resolution, Ty};
-use crate::engine::tables::conditions_of;
+use crate::engine::tables::go_condition::conditions_of;
 
 pub(super) static RULES: Rules = Rules {
     lower: go::lower,
@@ -38,10 +38,13 @@ pub(super) static RULES: Rules = Rules {
     // A lower-case name does as well. Nobody uses it yet, so such a name behind an unknown dot stays a doubt.
     hides_unexported: false,
     has_module_values: false,
-    is_shown: Some(is_exported),
+    is_shown: Some(go::is_exported),
     twins: answers::go::twins,
     unproven: answers::go::unproven,
     has_export_clauses: false,
     has_overloads: false,
     frameworks: &[],
+    // The engine finds packages among the files that it has, and never asks for another one.
+    files_behind: |_| Vec::new(),
+    is_global_object: |_| false,
 };

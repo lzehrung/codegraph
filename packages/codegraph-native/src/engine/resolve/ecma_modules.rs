@@ -66,7 +66,7 @@ impl EcmaTarget {
 }
 
 /// The paths that `base` can stand for, best first.
-pub(crate) fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
+fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
     let written = WRITTEN.iter().find_map(|(extension, stand_for)| Some((base.strip_suffix(extension)?, *stand_for)));
     let (stem, tried) = written.unwrap_or((base, &EXTENSIONS));
     let index = written.is_none().then(|| tried.iter().map(move |extension| format!("{base}/index{extension}")));
@@ -75,6 +75,10 @@ pub(crate) fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
         .into_iter()
         .chain(tried.iter().map(move |extension| format!("{stem}{extension}")))
         .chain(index.into_iter().flatten())
+}
+
+pub(crate) fn files_behind(path: &str) -> Vec<String> {
+    candidates(path).collect()
 }
 
 /// The compiler options that hold for a file.
@@ -180,7 +184,7 @@ impl<'g> Resolver<'g> {
     fn settings(&self, directory: &str) -> Settings<'g> {
         let mut settings = Settings::default();
         let mut around = self.reader.rules().upwards(directory);
-        if let Some(nearest) = around.find_map(|at| self.reader.config(&format!("{at}/tsconfig.json"))) {
+        if let Some(nearest) = around.find_map(|at| self.reader.manifest(&format!("{at}/tsconfig.json"))) {
             self.take_in(nearest, &mut settings);
         }
         settings
@@ -214,12 +218,12 @@ impl<'g> Resolver<'g> {
     /// The config behind `extends`: a path, or a file of an installed package.
     fn extended(&self, config: &Config, base: &str) -> Option<&'g Manifest> {
         let at = |path: String| {
-            let inside = || self.reader.config(&format!("{path}/tsconfig.json"));
+            let inside = || self.reader.manifest(&format!("{path}/tsconfig.json"));
             let is_file = path.ends_with(".json");
             if is_file {
-                self.reader.config(&path)
+                self.reader.manifest(&path)
             } else {
-                self.reader.config(&format!("{path}.json")).or_else(inside)
+                self.reader.manifest(&format!("{path}.json")).or_else(inside)
             }
         };
         if base.starts_with(['.', '/']) {
@@ -231,7 +235,8 @@ impl<'g> Resolver<'g> {
 
     /// The file of a package that a name means: `kit`, `@scope/kit/part`, and `#part` in the package itself.
     fn package_file(&self, directory: &str, name: &str, holds: &impl Fn(&str) -> bool) -> EcmaTarget {
-        let own = self.reader.rules().upwards(directory).find_map(|at| self.reader.package(at));
+        let own =
+            self.reader.rules().upwards(directory).find_map(|at| self.reader.manifest(&format!("{at}/package.json")));
         let own = if let Some(Manifest::Package(own)) = own { Some(own) } else { None };
         let inside = |package: &Package, places: Vec<String>| {
             let mut paths = places.iter().filter(|place| place.starts_with('.'));

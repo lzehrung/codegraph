@@ -4,7 +4,7 @@
 //! else goes in or out, so two runs over equal input give equal results, and an update may keep a result whose reads
 //! did not change.
 
-mod ecma;
+pub(crate) mod ecma;
 pub(crate) mod ecma_modules;
 mod eval;
 pub(crate) mod go;
@@ -22,8 +22,6 @@ use super::facts::{
 use super::name::{HashedMap, Name};
 use super::rules::{Memory, Rules};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
-pub(crate) use ecma::is_global_object;
-pub(crate) use ecma_modules::candidates;
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
@@ -209,7 +207,9 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]
         // An export clause passes the module on to files that follow it from there.
         _ if each.usage == Usage::Either => None,
         (Resolution::Module(module @ Module::File(_)), Place::Bare | Place::Member(_)) => Some((id, module)),
-        (Resolution::External, Place::Bare) => is_global_object(facts.name(each.name)).then_some((id, Module::Globals)),
+        (Resolution::External, Place::Bare) => {
+            (facts.rules().is_global_object)(facts.name(each.name)).then_some((id, Module::Globals))
+        }
         _ => None,
     });
     let mut found: Vec<_> = modules.collect();

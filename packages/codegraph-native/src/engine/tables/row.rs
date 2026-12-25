@@ -10,9 +10,6 @@ use crate::engine::facts::{
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
 
-/// The name under which a package stands whose own name nobody knows. No package can be called that.
-pub(super) const ANY_PACKAGE: &str = "*";
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
     Decl {
@@ -32,10 +29,10 @@ pub(crate) enum Row {
         unit: UnitId,
         package: Option<Name>,
     },
-    /// What must hold for a Go file to be built. Files that every build has do not say so.
+    /// What must hold for a file to be built. Files that every build has do not say so.
     Conditions(Arc<[BuildTag]>),
-    /// A file of a Go package that other packages can import.
-    GoFile {
+    /// A file of a package that others can import.
+    Importable {
         unit: UnitId,
         package: Name,
         is_conditional: bool,
@@ -141,7 +138,7 @@ impl Row {
             // Nobody can import what is only there for tests.
             (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
                 let is_conditional = !contribution.conditions.is_empty();
-                contribution.push(Key::Directory(directory), Row::GoFile { unit, package, is_conditional });
+                contribution.push(Key::Directory(directory), Row::Importable { unit, package, is_conditional });
             }
             (Sharing::Package, None) if facts.uses.len() > 0 => {
                 contribution.push(Key::Unread(directory), Row::Open);
@@ -153,34 +150,18 @@ impl Row {
 
     /// What a manifest contributes. Code can import it as well.
     pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
-        let directory = rules.key(directory_of(path).unwrap_or_default());
         let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
-        if let Some(manifest) = Manifest::parse(path, text) {
-            let manifest = Arc::new(manifest);
-            let mut push = |key: Key| rows.push((key.into(), Row::Manifest(manifest.clone())));
-            match manifest.as_ref() {
-                Manifest::GoModule(module) => {
-                    push(Key::GoModule(directory));
-                    push(Key::ModuleName(Name::new(&module.path)));
-                }
-                Manifest::GoWork(_) => push(Key::GoWork(directory)),
-                Manifest::Package(package) => {
-                    push(Key::Package(directory));
-                    package.name.iter().for_each(|name| push(Key::PackageName(Name::new(name))));
-                }
-                Manifest::Config(_) => push(Key::Config(rules.key(path))),
-                // One row for each directory, so that a new package is news only for those who ask for it.
-                Manifest::Linked(packages) => {
-                    rows.extend(packages.iter().map(|each| (Key::Linked(rules.key(each)).into(), Row::Open)));
-                }
-                Manifest::Unread if path.ends_with("/go.work") => push(Key::GoWork(directory)),
-                Manifest::Unread if path.ends_with("/go.mod") => push(Key::GoModule(directory)),
-                Manifest::Unread if path.ends_with("/package.json") => {
-                    push(Key::Package(directory));
-                    push(Key::PackageName(Name::new(ANY_PACKAGE)));
-                }
-                Manifest::Unread => push(Key::Config(rules.key(path))),
+        match Manifest::parse(path, text) {
+            // One row for each directory, so that a new package is news only for those who ask for it.
+            Some(Manifest::Linked(packages)) => {
+                rows.extend(packages.iter().map(|each| (Key::Linked(rules.key(each)).into(), Row::Open)));
             }
+            Some(manifest) => {
+                let keys = [Some(Key::Manifest(rules.key(path))), manifest.name(path).map(Key::Named)];
+                let manifest = Arc::new(manifest);
+                rows.extend(keys.into_iter().flatten().map(|key| (key.into(), Row::Manifest(manifest.clone()))));
+            }
+            None => {}
         }
         Contribution::new(rows)
     }

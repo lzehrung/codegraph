@@ -4,8 +4,8 @@ use super::go_builtins::is_go_builtin;
 use super::go_imports::{GoImports, GoTarget};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{is_exported, BaseKind, BuildTag, DeclKind};
-use crate::engine::tables::{directory_of, Builds, Candidates};
+use crate::engine::facts::{go::is_exported, BaseKind, BuildTag, DeclKind};
+use crate::engine::tables::{directory_of, go_condition::Builds, Candidates};
 
 /// What is kept while one file is resolved.
 #[derive(Default)]

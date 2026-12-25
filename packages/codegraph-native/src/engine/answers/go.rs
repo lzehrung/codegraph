@@ -3,7 +3,8 @@
 use super::{Declared, DoubtKind, Purpose};
 use crate::engine::facts::{Decl, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
-use crate::engine::tables::{are_opposite, conditions_of, FileId};
+use crate::engine::tables::go_condition::{are_opposite, conditions_of};
+use crate::engine::tables::FileId;
 
 /// The declarations for the builds that exclude this one.
 pub(crate) fn twins(generation: &Generation, target: Declared, _: Purpose) -> Vec<Declared> {

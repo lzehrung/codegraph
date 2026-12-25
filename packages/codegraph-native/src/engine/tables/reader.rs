@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 
 use super::{
-    row::ANY_PACKAGE, Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, Package, PathRules, Row,
-    Symbol, Tables, TypeKey, UnitId,
+    Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, ManifestName, Package, PathRules, Row, Symbol,
+    Tables, TypeKey, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
@@ -94,7 +94,7 @@ impl<'g> Reader<'g> {
         self.rows(Key::Name(unit, meaning, name)).collect()
     }
 
-    /// The ECMAScript import that binds the name in a module.
+    /// The import that binds the name in a module.
     pub(crate) fn binding(&self, unit: UnitId, name: Name) -> Option<&'g ImportRow> {
         self.rows(Key::Binding(unit, name)).find_map(|(_, row)| match row {
             Row::Import(import) => Some(import.as_ref()),
@@ -155,7 +155,7 @@ impl<'g> Reader<'g> {
         Contribution::unit_of(self.rows(Key::Unit(file)))
     }
 
-    /// What must hold for a Go file to be built.
+    /// What must hold for a file to be built.
     pub(crate) fn conditions(&self, file: FileId) -> &'g [BuildTag] {
         let conditions = self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
             Row::Conditions(conditions) => Some(conditions.as_ref()),
@@ -164,21 +164,21 @@ impl<'g> Reader<'g> {
         conditions.unwrap_or_default()
     }
 
-    /// Whether the parser could not read some of the text of a Go package.
+    /// Whether the parser could not read some of the text of a package.
     pub(crate) fn is_damaged(&self, unit: UnitId) -> bool {
         self.rows(Key::Damaged(unit)).next().is_some()
     }
 
-    /// The importable Go files of a directory, each with its package and whether only some builds have it.
-    pub(crate) fn go_files(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name, bool)> + use<'g> {
+    /// The importable files of a directory, each with its package and whether only some builds have it.
+    pub(crate) fn importable(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name, bool)> + use<'g> {
         self.rows(Key::Directory(self.rules().key(directory))).filter_map(|(file, row)| match row {
-            Row::GoFile { unit, package, is_conditional } => Some((file, *unit, *package, *is_conditional)),
+            Row::Importable { unit, package, is_conditional } => Some((file, *unit, *package, *is_conditional)),
             _ => None,
         })
     }
 
-    /// Whether a file that nobody could read may add to the names of a place: a Go directory, or the root of the project
-    /// for global names.
+    /// Whether a file that nobody could read may add to the names of a place: the directory of a package, or the root of
+    /// the project for global names.
     pub(crate) fn has_unread(&self, place: &str) -> bool {
         self.rows(Key::Unread(self.rules().key(place))).next().is_some()
     }
@@ -191,33 +191,17 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn go_module(&self, directory: &str) -> Option<&'g Manifest> {
-        self.manifest(Key::GoModule(self.rules().key(directory)))
-    }
-
-    pub(crate) fn go_work(&self, directory: &str) -> Option<&'g Manifest> {
-        self.manifest(Key::GoWork(self.rules().key(directory)))
-    }
-
-    fn manifest(&self, key: Key) -> Option<&'g Manifest> {
-        self.rows(key).find_map(|(_, row)| match row {
+    /// What the manifest at a path says.
+    pub(crate) fn manifest(&self, path: &str) -> Option<&'g Manifest> {
+        self.rows(Key::Manifest(self.rules().key(path))).find_map(|(_, row)| match row {
             Row::Manifest(manifest) => Some(manifest.as_ref()),
             _ => None,
         })
     }
 
-    pub(crate) fn config(&self, path: &str) -> Option<&'g Manifest> {
-        self.manifest(Key::Config(self.rules().key(path)))
-    }
-
-    /// The `package.json` directly in a directory.
-    pub(crate) fn package(&self, directory: &str) -> Option<&'g Manifest> {
-        self.manifest(Key::Package(self.rules().key(directory)))
-    }
-
     /// The packages of the project with a name, by path.
     pub(crate) fn packages(&self, name: &str) -> impl Iterator<Item = &'g Package> + use<'g> {
-        self.rows(Key::PackageName(Name::new(name))).filter_map(|(_, row)| match row {
+        self.rows(Key::Named(ManifestName::Package(Name::new(name)))).filter_map(|(_, row)| match row {
             Row::Manifest(manifest) => match manifest.as_ref() {
                 Manifest::Package(package) => Some(package),
                 _ => None,
@@ -228,7 +212,7 @@ impl<'g> Reader<'g> {
 
     /// Whether some `package.json` can have any name, because nobody could read it.
     pub(crate) fn has_unread_package(&self) -> bool {
-        self.rows(Key::PackageName(Name::new(ANY_PACKAGE))).next().is_some()
+        self.rows(Key::Named(ManifestName::AnyPackage)).next().is_some()
     }
 
     /// Whether the package in a directory can be imported by its name from other packages.
@@ -236,10 +220,11 @@ impl<'g> Reader<'g> {
         self.rows(Key::Linked(self.rules().key(directory))).next().is_some()
     }
 
-    /// Whether a Go module of the project itself could be behind an import path that names no file.
+    /// Whether a module of the project itself could be behind an import path that names no file.
     pub(crate) fn may_lead_inside(&self, path: &str) -> bool {
         let ends = path.match_indices('/').map(|(end, _)| end).chain([path.len()]);
-        ends.map(|end| Name::new(&path[..end])).any(|start| self.rows(Key::ModuleName(start)).next().is_some())
+        let mut starts = ends.map(|end| ManifestName::Module(Name::new(&path[..end])));
+        starts.any(|start| self.rows(Key::Named(start)).next().is_some())
     }
 }
 

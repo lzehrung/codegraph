@@ -13,7 +13,7 @@ use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
 use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning};
 use crate::engine::generation::Generation;
-use crate::engine::resolve::{is_global_object, ImportTarget, Module};
+use crate::engine::resolve::{ImportTarget, Module};
 use crate::engine::tables::FileId;
 
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
@@ -66,7 +66,7 @@ fn handed_on(generation: &Generation, holder: Module, family: Family, threads: u
         Module::File(_) => generation.imports(*file).is_some_and(|leads| leads.targets.iter().any(is_way)),
         _ => generation.facts(*file).is_some_and(|facts| {
             let mut names = facts.names.iter();
-            facts.language.family() == family && names.any(|(_, text)| is_global_object(text.name))
+            facts.language.family() == family && names.any(|(_, text)| (facts.rules().is_global_object)(text.name))
         }),
     };
     let files: Vec<_> = generation.listed().iter().copied().filter(can_hold).collect();

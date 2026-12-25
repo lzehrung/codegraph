@@ -109,4 +109,8 @@ pub(crate) struct Rules {
     pub has_overloads: bool,
     /// Which names of a framework make Node read a text once more?
     pub frameworks: &'static [&'static str],
+    /// Which files can a path in an import stand for, best first?
+    pub files_behind: fn(&str) -> Vec<String>,
+    /// Does the platform use the name for the object that holds all global names?
+    pub is_global_object: fn(Name) -> bool,
 }

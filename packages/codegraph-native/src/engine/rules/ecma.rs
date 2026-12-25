@@ -3,6 +3,7 @@
 use super::{Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::ecma;
+use crate::engine::resolve;
 
 pub(super) static RULES: Rules = Rules {
     lower: ecma::lower,
@@ -42,4 +43,6 @@ pub(super) static RULES: Rules = Rules {
     has_overloads: true,
     // AngularJS
     frameworks: &["angular"],
+    files_behind: resolve::ecma_modules::files_behind,
+    is_global_object: resolve::ecma::is_global_object,
 };

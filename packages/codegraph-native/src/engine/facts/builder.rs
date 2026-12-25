@@ -18,9 +18,12 @@ pub(crate) const ROOT_PATH: TypePath = 0;
 /// The path of what a module declares for every file: `declare global {}`.
 pub(crate) const GLOBAL_PATH: TypePath = 4;
 
-/// The path of the exports that no other declaration of an ECMAScript module gives a name. They stand behind the name of
+/// The path of the exports that no other declaration of a module gives a name. They stand behind the name of
 /// what the module exports, like static members.
 pub(crate) const EXPORTS_PATH: TypePath = 8 | 1;
+
+/// The name under which a module exports one value in place of names: `export = value`.
+pub(crate) const WHOLE: &str = "export=";
 
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,

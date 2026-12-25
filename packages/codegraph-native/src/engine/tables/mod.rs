@@ -5,7 +5,8 @@
 //! or not. So the keys a result depends on are complete without anyone having to register them, and an update that
 //! compares rows compares everything that a result could have seen.
 
-mod condition;
+pub(crate) mod go_condition;
+pub(crate) mod go_manifest;
 mod json;
 mod key;
 mod manifest;
@@ -15,9 +16,8 @@ mod reader;
 mod row;
 mod store;
 
-pub(crate) use condition::{are_opposite, conditions_of, Builds};
 pub(crate) use key::{FileId, Key, KeyHash, Symbol, TypeKey, UnitId};
-pub(crate) use manifest::{GoModule, Manifest};
+pub(crate) use manifest::{Manifest, ManifestName};
 pub(crate) use node_manifest::{best_match, mapped_places, Config, Mappings, Package};
 pub(crate) use paths::{directory_of, join, PathKey, PathRules};
 pub(crate) use reader::{Candidates, Found, FoundBase, Item, Reader, Written};

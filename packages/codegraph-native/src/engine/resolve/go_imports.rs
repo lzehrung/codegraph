@@ -6,7 +6,7 @@ use super::go_builtins::go_origin;
 use super::ty::{Module, Origin};
 use super::*;
 use crate::engine::facts::ImportKind;
-use crate::engine::tables::{directory_of, join, GoModule, ImportRow, Manifest};
+use crate::engine::tables::{directory_of, go_manifest::Module as GoModule, join, ImportRow, Manifest};
 
 /// One import of one file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,15 +111,16 @@ impl<'g> Resolver<'g> {
     /// The modules of the nearest workspace, or else the nearest module.
     fn go_modules(&self, directory: &'g str) -> GoModules<'g> {
         let upwards = || self.reader.rules().upwards(directory);
+        let module_of = |directory: &str| self.reader.manifest(&format!("{directory}/go.mod"));
         let mut modules = GoModules::default();
-        match upwards().find_map(|each| self.reader.go_work(each)) {
+        match upwards().find_map(|each| self.reader.manifest(&format!("{each}/go.work"))) {
             Some(Manifest::GoWork(work)) => {
-                work.uses.iter().for_each(|root| modules.add(root, self.reader.go_module(root)));
+                work.uses.iter().for_each(|root| modules.add(root, module_of(root)));
             }
             unread => modules.is_open = unread.is_some(),
         }
         if modules.found.is_empty() {
-            let nearest = upwards().find_map(|each| Some((each, self.reader.go_module(each)?)));
+            let nearest = upwards().find_map(|each| Some((each, module_of(each)?)));
             nearest.into_iter().for_each(|(root, module)| modules.add(root, Some(module)));
         }
         modules
@@ -160,7 +161,7 @@ impl<'g> Resolver<'g> {
 
     fn go_package_of(&self, path: &str) -> Option<GoTarget> {
         let (file, _) = self.reader.file_at(path)?;
-        let (_, unit, name, _) = self.reader.go_files(directory_of(path)?).find(|(each, ..)| *each == file)?;
+        let (_, unit, name, _) = self.reader.importable(directory_of(path)?).find(|(each, ..)| *each == file)?;
         Some(GoTarget::Package(unit, name, file))
     }
 
@@ -168,7 +169,7 @@ impl<'g> Resolver<'g> {
     /// ignored generator, so the files that every build has decide, and then the clause that most files agree on.
     fn go_package_at(&self, directory: &str) -> Option<GoTarget> {
         let mut packages: Vec<(UnitId, Name, FileId, (u32, u32))> = Vec::new();
-        for (file, unit, name, is_conditional) in self.reader.go_files(directory) {
+        for (file, unit, name, is_conditional) in self.reader.importable(directory) {
             let at = packages.iter().position(|(known, ..)| *known == unit).unwrap_or_else(|| {
                 packages.push((unit, name, file, (0, 0)));
                 packages.len() - 1

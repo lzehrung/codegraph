@@ -15,9 +15,6 @@ use super::lowering::Lowering;
 use super::tokens::quoted;
 use super::*;
 
-/// The name under which a module exports the value of `export = value`.
-pub(crate) const WHOLE: &str = "export=";
-
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
 const TRANSPARENT: [&str; 35] = [
     "adding_type_annotation",
