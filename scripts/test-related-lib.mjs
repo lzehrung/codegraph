@@ -15,6 +15,7 @@ const consumerCore = [
   "tests/workspace-symbols.test.ts",
   "tests/type-hierarchy-language-parity.test.ts",
   "tests/declaration-order-visibility.test.ts",
+  "tests/import-language-extensions.test.ts",
   "tests/reference-coverage-unresolved-uses.test.ts",
   // Every language's corpus markers: a shared indexing change can move another language's answer.
   "tests/edge-corpus.test.ts",

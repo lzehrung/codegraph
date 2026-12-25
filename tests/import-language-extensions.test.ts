@@ -62,8 +62,10 @@ const fixtures: ImportCase[] = [
     file: "main.go",
     source: 'package main\nimport "Config"\nvar key = Config.Key\n',
     specifier: "Config",
-    target: "Config.go",
+    // A Go import names a package directory, never the file beside it.
+    target: "Config/config.go",
     declaration: "package Config\nvar Key = 1\n",
+    extraFiles: { "Config.go": "package main\nvar Key = 2\n" },
     decoy: "Config.js",
     site: { line: 3, token: "Key" },
   },

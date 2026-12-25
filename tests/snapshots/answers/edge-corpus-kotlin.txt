@@ -16,6 +16,7 @@ file imported-extension/app/Main.kt language=kotlin identifiers=57 declarations=
 file imported-extension/app/Refresh.kt language=kotlin identifiers=6 declarations=1 syntax=available
 file imported-extension/ext/Store.kt language=kotlin identifiers=10 declarations=2 syntax=available
 file imported-extension/lib/Repo.kt language=kotlin identifiers=8 declarations=5 syntax=available
+file local-initializers/Initializers.kt language=kotlin identifiers=58 declarations=20 syntax=available
 file navigation/app/Peer.kt language=kotlin identifiers=3 declarations=1 syntax=available
 file navigation/app/Use.kt language=kotlin identifiers=152 declarations=34 syntax=available
 file navigation/app/WildcardOverloads.kt language=kotlin identifiers=7 declarations=1 syntax=available
@@ -384,6 +385,64 @@ goto imported-extension/lib/Repo.kt:5:10 "save" -> ok imported-extension/lib/Rep
 goto imported-extension/lib/Repo.kt:5:5 "Repo" -> ok imported-extension/lib/Repo.kt:3:12-3:16 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imported-extension/lib/Repo.kt:6:12 "T" -> ok imported-extension/lib/Repo.kt:6:12-6:13 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imported-extension/lib/Repo.kt:6:7 "Item" -> ok imported-extension/lib/Repo.kt:6:7-6:11 class "Item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:11:7 "Client" -> ok local-initializers/Initializers.kt:11:7-11:13 class "Client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:12:21 "Client" -> ok local-initializers/Initializers.kt:11:7-11:13 class "Client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:12:9 "retrying" -> ok local-initializers/Initializers.kt:12:9-12:17 function "retrying" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:15:7 "Owner" -> ok local-initializers/Initializers.kt:15:7-15:12 class "Owner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:16:15 "String" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:16:25 "null" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:16:9 "name" -> ok local-initializers/Initializers.kt:16:9-16:13 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:17:17 "Client" -> ok local-initializers/Initializers.kt:11:7-11:13 class "Client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:17:26 "Client" -> ok local-initializers/Initializers.kt:11:7-11:13 class "Client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:17:9 "client" -> ok local-initializers/Initializers.kt:17:9-17:15 variable "client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:19:9 "smartCast" -> ok local-initializers/Initializers.kt:19:9-19:18 function "smartCast" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:1:14 "initializers" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:1:9 "edge" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:20:13 "name" -> ok local-initializers/Initializers.kt:20:13-20:17 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:21:13 "name" -> ok local-initializers/Initializers.kt:16:9-16:13 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:22:17 "name" -> ok local-initializers/Initializers.kt:20:13-20:17 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:22:9 "println" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:25:9 "builder" -> ok local-initializers/Initializers.kt:25:9-25:16 function "builder" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:26:13 "client" -> ok local-initializers/Initializers.kt:26:13-26:19 variable "client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:27:13 "client" -> ok local-initializers/Initializers.kt:17:9-17:15 variable "client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:27:20 "retrying" -> ok local-initializers/Initializers.kt:12:9-12:17 function "retrying" via={"exportedName":"retrying"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto local-initializers/Initializers.kt:28:17 "client" -> ok local-initializers/Initializers.kt:26:13-26:19 variable "client" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:28:9 "println" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:31:22 "pair" -> ok local-initializers/Initializers.kt:31:22-31:26 variable "pair" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:31:28 "Pair" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:31:33 "Int" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:31:38 "Int" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:31:9 "destructured" -> ok local-initializers/Initializers.kt:31:9-31:21 function "destructured" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:32:14 "pair" -> ok local-initializers/Initializers.kt:32:14-32:18 variable "pair" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:32:20 "other" -> ok local-initializers/Initializers.kt:32:20-32:25 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:33:13 "pair" -> ok local-initializers/Initializers.kt:31:22-31:26 variable "pair" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:34:17 "pair" -> ok local-initializers/Initializers.kt:32:14-32:18 variable "pair" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:34:24 "other" -> ok local-initializers/Initializers.kt:32:20-32:25 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:34:9 "println" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:38:12 "total" -> ok local-initializers/Initializers.kt:38:12-38:17 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:38:19 "Int" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:38:5 "caught" -> ok local-initializers/Initializers.kt:38:5-38:11 function "caught" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:39:24 "total" -> ok local-initializers/Initializers.kt:38:12-38:17 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:39:39 "failure" -> ok local-initializers/Initializers.kt:39:39-39:46 variable "failure" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:39:48 "Exception" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:39:9 "result" -> ok local-initializers/Initializers.kt:39:9-39:15 variable "result" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:3:13 "x" -> ok local-initializers/Initializers.kt:3:13-3:14 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:3:16 "Int" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:3:22 "Int" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:3:28 "x" -> ok local-initializers/Initializers.kt:3:13-3:14 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:3:5 "compute" -> ok local-initializers/Initializers.kt:3:5-3:12 function "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:40:17 "hashCode" -> not_found "No matching receiver member definition"
+goto local-initializers/Initializers.kt:40:9 "failure" -> ok local-initializers/Initializers.kt:39:39-39:46 variable "failure" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:42:13 "result" -> ok local-initializers/Initializers.kt:39:9-39:15 variable "result" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:42:5 "println" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:5:14 "x" -> ok local-initializers/Initializers.kt:5:14-5:15 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:5:17 "Int" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:5:23 "Int" -> not_found "No matching local or imported definition"
+goto local-initializers/Initializers.kt:5:5 "selfCall" -> ok local-initializers/Initializers.kt:5:5-5:13 function "selfCall" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:6:9 "compute" -> ok local-initializers/Initializers.kt:6:9-6:16 variable "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:7:17 "x" -> ok local-initializers/Initializers.kt:5:14-5:15 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:7:9 "compute" -> ok local-initializers/Initializers.kt:3:5-3:12 function "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto local-initializers/Initializers.kt:8:12 "compute" -> ok local-initializers/Initializers.kt:6:9-6:16 variable "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Peer.kt:1:16 "app" -> not_found "No matching local or imported definition"
 goto navigation/app/Peer.kt:1:9 "sample" -> not_found "No matching local or imported definition"
 goto navigation/app/Peer.kt:3:7 "Foo" -> ok navigation/app/Peer.kt:3:7-3:10 class "Foo" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1084,6 +1143,7 @@ project tests/edge-corpus/kotlin/cross-file-receivers files=5 goto=173 declarati
 project tests/edge-corpus/kotlin/data-class-copy-named-arg-rename files=2 goto=25 declarations=8 referenceTargets=8
 project tests/edge-corpus/kotlin/enum-entries files=2 goto=31 declarations=12 referenceTargets=12
 project tests/edge-corpus/kotlin/imported-extension files=4 goto=81 declarations=28 referenceTargets=28
+project tests/edge-corpus/kotlin/local-initializers files=1 goto=58 declarations=20 referenceTargets=22
 project tests/edge-corpus/kotlin/navigation files=9 goto=327 declarations=97 referenceTargets=97
 project tests/edge-corpus/kotlin/outside-supertype files=1 goto=9 declarations=2 referenceTargets=2
 project tests/edge-corpus/kotlin/platform-extension files=7 goto=65 declarations=22 referenceTargets=22
@@ -1355,6 +1415,46 @@ ref imported-extension/lib/Repo.kt:6:7-6:11 class "Item" -> imported-extension/a
 ref imported-extension/lib/Repo.kt:6:7-6:11 class "Item" -> imported-extension/ext/Store.kt:3:12-3:16 order=4 via={"import":{"from":"lib.Item","imported":"Item","importedRange":"3:12-3:16@24:28","kind":"named","local":"Item","localRange":"3:12-3:16@24:28","resolved":"imported-extension/lib/Repo.kt","typeOnly":false},"importBinding":"imported"}
 ref imported-extension/lib/Repo.kt:6:7-6:11 class "Item" -> imported-extension/ext/Store.kt:7:5-7:9 order=5 via={"import":{"from":"lib.Item","imported":"Item","importedRange":"3:12-3:16@24:28","kind":"named","local":"Item","localRange":"3:12-3:16@24:28","resolved":"imported-extension/lib/Repo.kt","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref imported-extension/lib/Repo.kt:6:7-6:11 class "Item" -> imported-extension/lib/Repo.kt:6:7-6:11 order=6
+ref local-initializers/Initializers.kt:11:7-11:13 class "Client" -> local-initializers/Initializers.kt:11:7-11:13 order=0
+ref local-initializers/Initializers.kt:11:7-11:13 class "Client" -> local-initializers/Initializers.kt:12:21-12:27 order=1
+ref local-initializers/Initializers.kt:11:7-11:13 class "Client" -> local-initializers/Initializers.kt:17:17-17:23 order=2
+ref local-initializers/Initializers.kt:11:7-11:13 class "Client" -> local-initializers/Initializers.kt:17:26-17:32 order=3
+ref local-initializers/Initializers.kt:12:9-12:17 function "retrying" -> local-initializers/Initializers.kt:12:9-12:17 order=0
+ref local-initializers/Initializers.kt:12:9-12:17 function "retrying" -> local-initializers/Initializers.kt:27:20-27:28 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref local-initializers/Initializers.kt:15:7-15:12 class "Owner" -> local-initializers/Initializers.kt:15:7-15:12 order=0
+ref local-initializers/Initializers.kt:16:9-16:13 variable "name" -> local-initializers/Initializers.kt:16:9-16:13 order=0
+ref local-initializers/Initializers.kt:16:9-16:13 variable "name" -> local-initializers/Initializers.kt:21:13-21:17 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref local-initializers/Initializers.kt:17:9-17:15 variable "client" -> local-initializers/Initializers.kt:17:9-17:15 order=0
+ref local-initializers/Initializers.kt:17:9-17:15 variable "client" -> local-initializers/Initializers.kt:27:13-27:19 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref local-initializers/Initializers.kt:19:9-19:18 function "smartCast" -> local-initializers/Initializers.kt:19:9-19:18 order=0
+ref local-initializers/Initializers.kt:20:13-20:17 variable "name" -> local-initializers/Initializers.kt:20:13-20:17 order=0
+ref local-initializers/Initializers.kt:20:13-20:17 variable "name" -> local-initializers/Initializers.kt:22:17-22:21 order=1
+ref local-initializers/Initializers.kt:25:9-25:16 function "builder" -> local-initializers/Initializers.kt:25:9-25:16 order=0
+ref local-initializers/Initializers.kt:26:13-26:19 variable "client" -> local-initializers/Initializers.kt:26:13-26:19 order=0
+ref local-initializers/Initializers.kt:26:13-26:19 variable "client" -> local-initializers/Initializers.kt:28:17-28:23 order=1
+ref local-initializers/Initializers.kt:31:22-31:26 variable "pair" -> local-initializers/Initializers.kt:31:22-31:26 order=0
+ref local-initializers/Initializers.kt:31:22-31:26 variable "pair" -> local-initializers/Initializers.kt:33:13-33:17 order=1
+ref local-initializers/Initializers.kt:31:9-31:21 function "destructured" -> local-initializers/Initializers.kt:31:9-31:21 order=0
+ref local-initializers/Initializers.kt:32:14-32:18 variable "pair" -> local-initializers/Initializers.kt:32:14-32:18 order=0
+ref local-initializers/Initializers.kt:32:14-32:18 variable "pair" -> local-initializers/Initializers.kt:34:17-34:21 order=1
+ref local-initializers/Initializers.kt:32:20-32:25 variable "other" -> local-initializers/Initializers.kt:32:20-32:25 order=0
+ref local-initializers/Initializers.kt:32:20-32:25 variable "other" -> local-initializers/Initializers.kt:34:24-34:29 order=1
+ref local-initializers/Initializers.kt:38:12-38:17 variable "total" -> local-initializers/Initializers.kt:38:12-38:17 order=0
+ref local-initializers/Initializers.kt:38:12-38:17 variable "total" -> local-initializers/Initializers.kt:39:24-39:29 order=1
+ref local-initializers/Initializers.kt:38:5-38:11 function "caught" -> local-initializers/Initializers.kt:38:5-38:11 order=0
+ref local-initializers/Initializers.kt:39:39-39:46 variable "failure" -> local-initializers/Initializers.kt:39:39-39:46 order=0
+ref local-initializers/Initializers.kt:39:39-39:46 variable "failure" -> local-initializers/Initializers.kt:40:9-40:16 order=1
+ref local-initializers/Initializers.kt:39:9-39:15 variable "result" -> local-initializers/Initializers.kt:39:9-39:15 order=0
+ref local-initializers/Initializers.kt:39:9-39:15 variable "result" -> local-initializers/Initializers.kt:42:13-42:19 order=1
+ref local-initializers/Initializers.kt:3:13-3:14 variable "x" -> local-initializers/Initializers.kt:3:13-3:14 order=0
+ref local-initializers/Initializers.kt:3:13-3:14 variable "x" -> local-initializers/Initializers.kt:3:28-3:29 order=1
+ref local-initializers/Initializers.kt:3:5-3:12 function "compute" -> local-initializers/Initializers.kt:3:5-3:12 order=0
+ref local-initializers/Initializers.kt:3:5-3:12 function "compute" -> local-initializers/Initializers.kt:7:9-7:16 order=1
+ref local-initializers/Initializers.kt:5:14-5:15 variable "x" -> local-initializers/Initializers.kt:5:14-5:15 order=0
+ref local-initializers/Initializers.kt:5:14-5:15 variable "x" -> local-initializers/Initializers.kt:7:17-7:18 order=1
+ref local-initializers/Initializers.kt:5:5-5:13 function "selfCall" -> local-initializers/Initializers.kt:5:5-5:13 order=0
+ref local-initializers/Initializers.kt:6:9-6:16 variable "compute" -> local-initializers/Initializers.kt:6:9-6:16 order=0
+ref local-initializers/Initializers.kt:6:9-6:16 variable "compute" -> local-initializers/Initializers.kt:8:12-8:19 order=1
 ref navigation/app/Peer.kt:3:7-3:10 class "Foo" -> navigation/app/Peer.kt:3:7-3:10 order=0
 ref navigation/app/Use.kt:17:5-17:8 function "use" -> navigation/app/Use.kt:17:5-17:8 order=0
 ref navigation/app/Use.kt:18:9-18:15 variable "record" -> navigation/app/Use.kt:18:9-18:15 order=0
@@ -1927,6 +2027,28 @@ refs imported-extension/lib/Repo.kt:4:7-4:12 class "Child" -> ok imported-extens
 refs imported-extension/lib/Repo.kt:5:10-5:14 function "save" -> ok imported-extension/lib/Repo.kt:5:10-5:14 function "save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imported-extension/lib/Repo.kt:6:12-6:13 type "T" -> ok imported-extension/lib/Repo.kt:6:12-6:13 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imported-extension/lib/Repo.kt:6:7-6:11 class "Item" -> ok imported-extension/lib/Repo.kt:6:7-6:11 class "Item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:11:7-11:13 class "Client" -> ok local-initializers/Initializers.kt:11:7-11:13 class "Client" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:12:9-12:17 function "retrying" -> ok local-initializers/Initializers.kt:12:9-12:17 function "retrying" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:15:7-15:12 class "Owner" -> ok local-initializers/Initializers.kt:15:7-15:12 class "Owner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:16:9-16:13 variable "name" -> ok local-initializers/Initializers.kt:16:9-16:13 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:17:9-17:15 variable "client" -> ok local-initializers/Initializers.kt:17:9-17:15 variable "client" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:19:9-19:18 function "smartCast" -> ok local-initializers/Initializers.kt:19:9-19:18 function "smartCast" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:20:13-20:17 variable "name" -> ok local-initializers/Initializers.kt:20:13-20:17 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:25:9-25:16 function "builder" -> ok local-initializers/Initializers.kt:25:9-25:16 function "builder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:26:13-26:19 variable "client" -> ok local-initializers/Initializers.kt:26:13-26:19 variable "client" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:31:22-31:26 variable "pair" -> ok local-initializers/Initializers.kt:31:22-31:26 variable "pair" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:31:9-31:21 function "destructured" -> ok local-initializers/Initializers.kt:31:9-31:21 function "destructured" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:32:14-32:18 variable "pair" -> ok local-initializers/Initializers.kt:32:14-32:18 variable "pair" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:32:20-32:25 variable "other" -> ok local-initializers/Initializers.kt:32:20-32:25 variable "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:38:12-38:17 variable "total" -> ok local-initializers/Initializers.kt:38:12-38:17 variable "total" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:38:5-38:11 function "caught" -> ok local-initializers/Initializers.kt:38:5-38:11 function "caught" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:39:39-39:46 variable "failure" -> ok local-initializers/Initializers.kt:39:39-39:46 variable "failure" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:39:9-39:15 variable "result" -> ok local-initializers/Initializers.kt:39:9-39:15 variable "result" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:3:13-3:14 variable "x" -> ok local-initializers/Initializers.kt:3:13-3:14 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:3:5-3:12 function "compute" -> ok local-initializers/Initializers.kt:3:5-3:12 function "compute" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:5:14-5:15 variable "x" -> ok local-initializers/Initializers.kt:5:14-5:15 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:5:5-5:13 function "selfCall" -> ok local-initializers/Initializers.kt:5:5-5:13 function "selfCall" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs local-initializers/Initializers.kt:6:9-6:16 variable "compute" -> ok local-initializers/Initializers.kt:6:9-6:16 variable "compute" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/app/Peer.kt:3:7-3:10 class "Foo" -> ok navigation/app/Peer.kt:3:7-3:10 class "Foo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/app/Use.kt:17:5-17:8 function "use" -> ok navigation/app/Use.kt:17:5-17:8 function "use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/app/Use.kt:18:9-18:15 variable "record" -> ok navigation/app/Use.kt:18:9-18:15 variable "record" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

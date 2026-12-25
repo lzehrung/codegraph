@@ -44,10 +44,11 @@ const forms = [
   ["viaParam", "(cli *cli) { cli.terminate() }", "cli"],
   ["viaSecondSlot", "() { x, cli := 1, otherValue(); _ = x; cli.terminate() }", "other"],
   ["viaResultList", "() { cli, err := get(); _ = err; cli.terminate() }", "other"],
-  // An untyped collection and the existing same-name initializer boundaries stay conservative.
+  // An untyped collection stays conservative.
   ["viaSameTypeRange", "() { for _, cli := range []*cli{} { cli.terminate() } }", "not_found"],
-  ["viaSameTypeLiteral", "() { cli := cli{}; cli.terminate() }", "not_found"],
-  ["viaSameTypeVar", "() { var cli cli; cli.terminate() }", "not_found"],
+  // A local starts after its declaration, so a same-named type in its initializer is the type.
+  ["viaSameTypeLiteral", "() { cli := cli{}; cli.terminate() }", "cli"],
+  ["viaSameTypeVar", "() { var cli cli; cli.terminate() }", "cli"],
 ] as const;
 
 const header = ["package p", 'import "example.test/receiver-owner/ext"', "type holder struct{ next *other }"];

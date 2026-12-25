@@ -461,11 +461,11 @@ describe("what a cached resolution depends on", () => {
   it("separates path-like importer languages from other importers for a bare specifier", async () => {
     const root = await roots.create("dg-probe-pathlike-");
     const target = await write(root, "pkg/util.ts");
-    const goFile = await write(root, "main.go", "package main\n");
+    const javaFile = await write(root, "Main.java", "class Main {}\n");
     const tsFile = await write(root, "main.ts", "export {};\n");
     const run = async (): Promise<string[]> => [
       plain(await resolveSpecifier(tsFile, "pkg/util", root)),
-      plain(await resolveSpecifier(goFile, "pkg/util", root)),
+      plain(await resolveSpecifier(javaFile, "pkg/util", root)),
       plain(await resolveSpecifier(tsFile, "pkg/util", root)),
     ];
     const expected = ["external:pkg/util", normalizePath(target), "external:pkg/util"];

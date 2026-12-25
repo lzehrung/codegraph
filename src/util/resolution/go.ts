@@ -133,6 +133,9 @@ async function resolveGoModuleImport(moduleInfo: GoModuleInfo, spec: string): Pr
 
 export async function resolveGoImportPath(projectRoot: string, fromFile: string, spec: string): Promise<string | null> {
   const startDir = path.dirname(fromFile);
+  // A relative import names a directory beside the importer; no module, replace, or vendor rule applies to it.
+  // Without that directory, the shared path resolver still matches a file, which legacy relative layouts rely on.
+  if (spec.startsWith(".")) return findGoPackageEntry(path.resolve(startDir, spec));
   const goWorkPath = await findNearestFile(startDir, projectRoot, GO_WORKSPACE_MANIFEST);
   const moduleInfos: GoModuleInfo[] = [];
 
@@ -167,5 +170,8 @@ export async function resolveGoImportPath(projectRoot: string, fromFile: string,
     }
   }
 
-  return null;
+  // An import path names a package directory, never a file. Without a go.mod (GOPATH layout) it can name a directory
+  // below the project root; with one, only module, replace, and vendor paths are first-party.
+  if (moduleInfos.length) return null;
+  return findGoPackageEntry(path.join(projectRoot, spec));
 }

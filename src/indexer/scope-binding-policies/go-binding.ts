@@ -1,6 +1,6 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { goControlBinding } from "../../languages/definitions/go.js";
-import type { Binding } from "../scope-types.js";
+import type { Binding, Scope } from "../scope-types.js";
 import type { ImportBinding } from "../types.js";
 
 /** The reason a use of the Go blank identifier names nothing. */
@@ -19,6 +19,21 @@ export function goBlankIdentifier(node: SyntaxNodeLike): boolean {
 export function goRangeBinding(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
   const clause = goControlBinding(name);
   return clause?.type === "range_clause" ? clause : undefined;
+}
+
+/**
+ * `:=` declares only the names new to its block and assigns the rest. Parameters, results, and the receiver belong to
+ * the function body's block, and a type switch declares its variable in the block of each clause.
+ */
+export function goReassignedBinding(name: SyntaxNodeLike, block: Scope, canonicalName: string): Binding | undefined {
+  if (name.parent?.parent?.type !== "short_var_declaration") return;
+  let declared = block.map.get(canonicalName);
+  if (!declared) {
+    const outer = block.parent?.map.get(canonicalName);
+    const clauseAlias = !!outer?.node && goControlBinding(outer.node)?.type === "type_switch_statement";
+    if (clauseAlias || block.parent?.kind === "function") declared = outer;
+  }
+  return declared?.kind === "local" || declared?.kind === "param" ? declared : undefined;
 }
 
 /** A Go package qualifier has a dedicated type token or occupies the receiver slot of a selector. */

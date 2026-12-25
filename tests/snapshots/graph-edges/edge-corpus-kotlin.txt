@@ -138,6 +138,12 @@ symbol imported-extension/ext/Store.kt::save@6:10 -[member_of]-> imported-extens
 symbol imported-extension/ext/Store.kt::save@6:10 -[uses]-> imported-extension/lib/Repo.kt::Repo@3:12
 symbol imported-extension/lib/Repo.kt::Child@4:7 -[extends]-> imported-extension/lib/Repo.kt::Repo@3:12 site=4:15
 symbol imported-extension/lib/Repo.kt::save@5:10 -[member_of]-> imported-extension/lib/Repo.kt::Repo@3:12
+symbol local-initializers/Initializers.kt::builder@25:9 -[calls]-> local-initializers/Initializers.kt::retrying@12:9 site=27:20
+symbol local-initializers/Initializers.kt::builder@25:9 -[member_of]-> local-initializers/Initializers.kt::Owner@15:7
+symbol local-initializers/Initializers.kt::destructured@31:9 -[member_of]-> local-initializers/Initializers.kt::Owner@15:7
+symbol local-initializers/Initializers.kt::retrying@12:9 -[member_of]-> local-initializers/Initializers.kt::Client@11:7
+symbol local-initializers/Initializers.kt::selfCall@5:5 -[calls]-> local-initializers/Initializers.kt::compute@3:5 site=7:9
+symbol local-initializers/Initializers.kt::smartCast@19:9 -[member_of]-> local-initializers/Initializers.kt::Owner@15:7
 symbol navigation/app/Use.kt::Box@import -[Box]-> navigation/model/Records.kt::Box@29:7
 symbol navigation/app/Use.kt::Entry@import -[Record]-> navigation/model/Records.kt::Record@5:12
 symbol navigation/app/Use.kt::Foo@import -[Foo]-> navigation/other/Foo.kt::Foo@3:7

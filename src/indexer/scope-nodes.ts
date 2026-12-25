@@ -77,6 +77,7 @@ import {
   goBlankIdentifier,
   goFieldBindingHiddenAt,
   goPotentialLiteralFieldKey,
+  goReassignedBinding,
   goParameterBindingVisibleAt,
   goSelectorNeedsImportProof,
 } from "./scope-binding-policies/go-binding.js";
@@ -196,6 +197,11 @@ export type ScopeNodeRow = {
   patternMayShadow?: ScopePatternShadow;
   /** Exhaustive declaration parents that the visibility hook can hide; absent means every binding needs it. */
   conditionalBindingParents?: ReadonlySet<string>;
+  /**
+   * A local declaration and the nodes that wrap its names. A name starts after the outermost of them, so its
+   * initializer reads the outer binding (Go `x := f(x)`, Kotlin `val x = x ?: return`).
+   */
+  declaredAfterTypes?: ReadonlySet<string>;
   /** Node types that introduce type parameters (including defaulted and variadic forms). */
   typeParameterTypes?: ReadonlySet<string>;
   /**
@@ -661,6 +667,13 @@ function methodHiddenFrom(
   return !!support.methodVisibleAt && !support.methodVisibleAt(declaration, useNode);
 }
 
+/** Whether `use` stands in the local declaration of `name`, whose scope starts only after it. */
+function inOwnDeclaration(types: ReadonlySet<string>, name: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  let declaration = name;
+  while (declaration.parent && types.has(declaration.parent.type)) declaration = declaration.parent;
+  return use.startIndex !== name.startIndex && use.startIndex < declaration.endIndex;
+}
+
 /**
  * Whether the closest binding lies in another namespace than the use, or behind a gate: a method call never reads a
  * local variable, a type-position name never reads a value, a gate crossed on the way to the binding hides its local
@@ -669,7 +682,7 @@ function methodHiddenFrom(
  */
 export function bindingHiddenFromUse(
   row: ScopeNodeRow,
-  binding: Pick<Binding, "kind" | "node" | "earlierSameScope" | "conditionalVisibility">,
+  binding: Pick<Binding, "kind" | "node" | "earlierSameScope" | "conditionalVisibility" | "coversEnclosingScope">,
   use: SyntaxNodeLike | undefined,
   methodCall: boolean,
   typeOnly: boolean,
@@ -684,6 +697,10 @@ export function bindingHiddenFromUse(
   if (use && binding.node && row.patternBindingVisibleAt) {
     const needsCheck = !row.conditionalBindingParents || binding.conditionalVisibility;
     if (needsCheck && !row.patternBindingVisibleAt(binding.node, use)) return true;
+  }
+  const declaredAfter = row.declaredAfterTypes;
+  if (use && declaredAfter && binding.node && !binding.coversEnclosingScope) {
+    if (inOwnDeclaration(declaredAfter, binding.node, use)) return true;
   }
   if (use && row.namespaceHidesBinding?.(row, binding, use, normalizeIdentifier)) return true;
   if (binding.kind !== "type" || !use || !row.typeOnlyUseTypes) return false;
@@ -915,6 +932,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
         ? node.namedChildren.filter((name) => name.type === "identifier" && fieldIncludesNode(node, "name", name))
         : undefined,
     shortVariableDeclarationTypes: new Set(["short_var_declaration"]),
+    declaredAfterTypes: new Set(["expression_list", "short_var_declaration", "var_spec", "const_spec"]),
+    bindingRules: { reassignedBinding: goReassignedBinding },
     destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
     memberFunctionTypes: new Set(["method_declaration", "method_elem"]),
     memberSelectorFields: { selector_expression: "field" },
@@ -1182,6 +1201,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     parameterParents: new Set(["parameter", "class_parameter", "lambda_parameters"]),
     typeScopeParameterParents: new Set(["class_parameter"]),
     patternBindingVisibleAt: kotlinBindingVisibleAt,
+    declaredAfterTypes: new Set(["variable_declaration", "multi_variable_declaration", "property_declaration"]),
     functionNameTypes: new Set(["function_declaration"]),
     classNameTypes: new Set(["class_declaration"]),
     enumMemberTypes: new Set(["enum_entry"]),

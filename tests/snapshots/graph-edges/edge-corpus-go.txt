@@ -16,6 +16,8 @@ file resolution/app/alias.go -> resolution/widget/calls.go raw=example.com/edge/
 file resolution/app/blank.go -> resolution/side/effect.go raw=example.com/edge/side
 file resolution/app/dot.go -> resolution/widget/calls.go raw=example.com/edge/widget
 file resolution/app/shadow.go -> resolution/widget/calls.go raw=example.com/edge/widget
+file short-declarations/peer.go -> external:errors raw=errors
+file short-declarations/use.go -> external:path/filepath raw=path/filepath
 file struct-field-indirect-consumer-refs/app/main.go -> struct-field-indirect-consumer-refs/holder/holder.go raw=ex.com/m/holder
 file struct-field-indirect-consumer-refs/holder/holder.go -> struct-field-indirect-consumer-refs/store/repo.go raw=ex.com/m/store
 file var-blocks/forms.go -> external:fmt raw=fmt
@@ -152,6 +154,27 @@ symbol resolution/widget/promoted_literal.go::application@9:6 -[implements]-> re
 symbol resolution/widget/promoted_literal.go::newApplication@11:6 -[instantiates]-> resolution/widget/promoted_literal.go::application@9:6 site=12:10
 symbol resolution/widget/types.go::Outer@15:6 -[implements]-> resolution/widget/types.go::Inner@10:6 site=16:2
 symbol resolution/widget/types.go::Run@22:2 -[member_of]-> resolution/widget/types.go::Runner@21:6
+symbol short-declarations/short.go::clone@30:18 -[instantiates]-> short-declarations/short.go::server@28:6 site=30:44
+symbol short-declarations/short.go::clone@30:18 -[member_of]-> short-declarations/short.go::server@28:6
+symbol short-declarations/short.go::closureParameter@66:6 -[calls]-> short-declarations/short.go::read@3:6 site=68:13
+symbol short-declarations/short.go::innerBlocks@39:6 -[calls]-> short-declarations/short.go::read@3:6 site=40:12
+symbol short-declarations/short.go::innerBlocks@39:6 -[calls]-> short-declarations/short.go::read@3:6 site=42:13
+symbol short-declarations/short.go::innerBlocks@39:6 -[calls]-> short-declarations/short.go::read@3:6 site=45:15
+symbol short-declarations/short.go::innerBlocks@39:6 -[calls]-> short-declarations/short.go::read@3:6 site=47:13
+symbol short-declarations/short.go::innerBlocks@39:6 -[calls]-> short-declarations/short.go::read@3:6 site=51:13
+symbol short-declarations/short.go::innerBlocks@39:6 -[calls]-> short-declarations/short.go::read@3:6 site=56:13
+symbol short-declarations/short.go::innerBlocks@39:6 -[calls]-> short-declarations/short.go::read@3:6 site=60:13
+symbol short-declarations/short.go::literal@108:6 -[calls]-> short-declarations/short.go::walk@106:6 site=110:10
+symbol short-declarations/short.go::literal@108:6 -[calls]-> short-declarations/short.go::walk@109:2 site=112:9
+symbol short-declarations/short.go::namedResult@5:6 -[calls]-> short-declarations/short.go::read@3:6 site=6:16
+symbol short-declarations/short.go::peerCall@100:6 -[calls]-> short-declarations/peer.go::helper@7:6 site=102:3
+symbol short-declarations/short.go::received@73:6 -[calls]-> short-declarations/short.go::read@3:6 site=76:13
+symbol short-declarations/short.go::reuse@32:18 -[calls]-> short-declarations/short.go::clone@30:18 site=34:5
+symbol short-declarations/short.go::reuse@32:18 -[member_of]-> short-declarations/short.go::server@28:6
+symbol short-declarations/short.go::sameBlock@14:6 -[calls]-> short-declarations/short.go::read@3:6 site=15:12
+symbol short-declarations/short.go::sameBlock@14:6 -[calls]-> short-declarations/short.go::read@3:6 site=16:12
+symbol short-declarations/short.go::selfCall@94:6 -[calls]-> short-declarations/short.go::compute@92:6 site=96:3
+symbol short-declarations/short.go::typeSwitch@83:6 -[calls]-> short-declarations/short.go::convert@81:6 site=87:4
 symbol struct-field-indirect-consumer-refs/app/main.go::holder@import -[Holder]-> struct-field-indirect-consumer-refs/holder/holder.go::Holder@5:6
 symbol struct-field-indirect-consumer-refs/app/main.go::read@5:6 -[uses]-> struct-field-indirect-consumer-refs/holder/holder.go::Holder@5:6
 symbol struct-field-indirect-consumer-refs/holder/holder.go::store@import -[Decoy]-> struct-field-indirect-consumer-refs/store/repo.go::Decoy@7:6

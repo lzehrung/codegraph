@@ -105,6 +105,7 @@ const SCOPE_NODE_LIST_FIELDS = [
   "classScopeBoundaryTypes",
   "classNameTypes",
   "conditionalBindingParents",
+  "declaredAfterTypes",
   "declarationPatternTypes",
   "declarationPatternScopeTypes",
   "destructuringObjectPatternTypes",
