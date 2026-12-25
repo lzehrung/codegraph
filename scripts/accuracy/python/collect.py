@@ -127,16 +127,6 @@ class Families:
         return members
 
 
-def text_position(analysis, node):
-    """Where the text of a plain string starts, if it stands in the source as it is."""
-    if node.lineno != node.end_lineno:
-        return None
-    line, start = analysis.start(node)
-    raw = analysis.lines[line - 1][start : analysis.end(node)[1]]
-    offset = raw.find(node.value)
-    return (line, start + offset) if raw.strip("uUrRbB'\"") == node.value else None
-
-
 def named_strings(project):
     """Strings that Python resolves to a name: (file, node, places that they name)."""
     for file, analysis in project.files.items():
@@ -213,10 +203,10 @@ def collect(request):
 
     strings = defaultdict(dict)
     for file, node, named in named_strings(project):
-        start = text_position(project.files[file], node)
-        for place in named if start else ():
-            analysis = project.files[file]
-            line, column = start
+        analysis = project.files[file]
+        text = analysis.text_of(node)
+        for place in named if text else ():
+            line, column, _ = text
             at = [index[file], line, len(analysis.lines[line - 1][:column].encode("utf-16-le")) // 2 + 1]
             strings[families.root(place)][tuple(at)] = None
 

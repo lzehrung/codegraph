@@ -82,16 +82,15 @@ describe("Python answers", () => {
   });
 
   it("links the names that one rename has to change, and those that none may change", () => {
-    const { data, at } = open("super-chain");
-    const record = (id: string) =>
+    const record = ({ data, at }: ReturnType<typeof open>, id: string) =>
       data.declarations.find((d: { at: Position }) => positionKey(d.at) === positionKey(at(id)));
-    expect(record("leaf-greet").optional).toEqual(expect.arrayContaining([at("middle-greet"), at("base-greet")]));
-    expect(record("base-init").rename).toBe("external");
+    const chain = open("super-chain");
+    const overridden = [chain.at("middle-greet"), chain.at("base-greet")];
+    expect(record(chain, "leaf-greet").optional).toEqual(expect.arrayContaining(overridden));
+    expect(record(chain, "base-init").rename).toBe("external");
     const slots = open("slots");
-    const width = slots.data.declarations.find(
-      (d: { at: Position }) => positionKey(d.at) === positionKey(slots.at("width")),
-    );
-    expect(width.renameAdded).toEqual([[[0, 2, 19], "", ""]]);
+    expect(record(slots, "width").renameAdded).toEqual([[[0, 2, 19], "", ""]]);
+    expect(record(slots, "border").renameAdded).toEqual([[[0, 2, 28], "", ""]]);
   });
 });
 

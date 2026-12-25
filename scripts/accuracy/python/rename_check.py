@@ -265,9 +265,9 @@ class RenameCheck:
 
     def check_strings(self, name, edited, changes, broken, doubts):
         for file, node, named in self.strings.get(name, ()):
+            text = self.project.files[file].text_of(node)
             spans = changes[file].spans.get(node.lineno, ()) if file in changes else ()
-            start = self.project.files[file].start(node)[1]
-            if named & edited and not any(start < span[0] < start + len(name) + 4 for span in spans):
+            if named & edited and not (text and any(start == text[1] for start, _, _ in spans)):
                 broken.append(["string", f"{file}:{node.lineno} still names {name}"])
         if not any(self.is_member(place) or self.is_global(place) for place in edited):
             return

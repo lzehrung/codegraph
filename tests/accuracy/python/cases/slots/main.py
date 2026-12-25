@@ -1,16 +1,16 @@
 class Box:
-    __slots__ = ("width", "height")
+    __slots__ = ("width", "border")
 
-    def __init__(self, width, height):  # @def width-argument=width
+    def __init__(self, width, border):  # @def width-argument=width
         self.width = width  # @def width @goto width-argument=width
-        self.height = height  # @def height
+        self.border = border  # @def border
 
     def area(self):  # @def area
-        return self.width * self.height  # @goto width @goto height
+        return (self.width + self.border) ** 2  # @goto width @goto border
 
 
 def grow(box, by):
-    for name in ("width", "height"):
+    for name in ("width", "border"):
         setattr(box, name, getattr(box, name) + by)
     return box
 

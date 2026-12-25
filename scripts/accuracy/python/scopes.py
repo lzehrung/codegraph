@@ -21,6 +21,7 @@ COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 STRING_LOOKUPS = {"getattr", "setattr", "hasattr", "delattr"}
 STRING_GETTERS = {"attrgetter", "methodcaller"}
+OPENING = re.compile(r"[uUrR]?(\"\"\"|'''|\"|')")
 
 
 class Site:
@@ -879,21 +880,27 @@ class Analysis(ast.NodeVisitor):
         self.visit(node)
         self.annotating = annotating
 
-    def quoted(self, node):
-        if id(node) in self.queued or node.lineno != node.end_lineno:
-            return
-        self.queued.add(id(node))
+    def text_of(self, node):
+        """A string as it stands in the source: its line, the column after the opening quote, and the text."""
         line, start = self.start(node)
         raw = self.lines[line - 1][start : self.end(node)[1]]
-        opening = re.match(r"[uUrR]?(\"\"\"|'''|\"|')\s*", raw)
-        content = raw[opening.end() : -len(opening[1])]
-        if content.strip() != node.value.strip():
-            return  # Escapes or joined strings: the names in it have no place of their own.
+        opening = OPENING.match(raw)
+        text = raw[opening.end() : -len(opening[1])]
+        # The names in escapes, joined strings or several lines have no place of their own.
+        return (line, start + opening.end(), text) if line == node.end_lineno and text == node.value else None
+
+    def quoted(self, node):
+        text = self.text_of(node)
+        if id(node) in self.queued or not text:
+            return
+        self.queued.add(id(node))
+        line, start, content = text
+        base = start + len(content) - len(content.lstrip())
+        content = content.strip()
         try:
-            tree = ast.parse(content.rstrip(), mode="eval").body
+            tree = ast.parse(content, mode="eval").body
         except SyntaxError:
             return
-        base = start + opening.end()
         offset = len(self.lines[line - 1][:base].encode())
         for part in ast.walk(tree):
             if hasattr(part, "lineno"):
