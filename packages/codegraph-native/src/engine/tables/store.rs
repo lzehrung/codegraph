@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::{Contribution, FileId, Key, KeyHash, PathRules, Row, UnitId};
 use crate::engine::name::{HashedMap, HashedSet};
+use crate::engine::work::{count, Work};
 
 /// Enough shards that an edit copies little, few enough that sharing them costs nothing.
 const SHARDS: usize = 256;
@@ -47,6 +48,14 @@ pub(crate) struct Tables {
 fn shard_of(key: KeyHash) -> usize {
     // The map inside the shard uses the low bits.
     (key.0 >> 56) as usize % SHARDS
+}
+
+/// A shard to write in. If an older version has it too, that one keeps its own.
+fn own(shard: &mut Arc<Shard>) -> &mut Shard {
+    if Arc::strong_count(shard) > 1 {
+        count(Work::KeysCopied, shard.len());
+    }
+    Arc::make_mut(shard)
 }
 
 impl Tables {
@@ -95,19 +104,21 @@ impl Tables {
     }
 
     fn insert(&mut self, key: KeyHash, file: FileId, path: &str) {
-        let shard = Arc::make_mut(&mut self.shards[shard_of(key)]);
+        let shard = own(&mut self.shards[shard_of(key)]);
         let Some(files) = shard.get_mut(&key) else {
             shard.insert(key, Files::One(file));
             return;
         };
         let known = files.as_slice();
+        count(Work::EntriesCopied, known.len());
         let at = known.partition_point(|each| *self.files[each.index()].path < *path);
         *files = Files::Many([&known[..at], &[file], &known[at..]].concat().into());
     }
 
     fn remove(&mut self, key: KeyHash, file: FileId) {
-        let shard = Arc::make_mut(&mut self.shards[shard_of(key)]);
+        let shard = own(&mut self.shards[shard_of(key)]);
         let Some(files) = shard.get_mut(&key) else { return };
+        count(Work::EntriesCopied, files.as_slice().len());
         let left: Vec<_> = files.as_slice().iter().copied().filter(|each| *each != file).collect();
         match left[..] {
             [] => {
@@ -121,7 +132,10 @@ impl Tables {
     /// Only a [`super::Reader`] may look something up, because it notes the key first.
     pub(super) fn rows(&self, key: KeyHash) -> impl Iterator<Item = (FileId, &Row)> + use<'_> {
         let files = self.shards[shard_of(key)].get(&key).map_or(&[][..], Files::as_slice);
-        files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)))
+        count(Work::TableReads, 1);
+        let rows =
+            files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)));
+        rows.inspect(|_| count(Work::RowsSeen, 1))
     }
 
     /// The unit of a file, for answers. A resolver asks its reader instead.

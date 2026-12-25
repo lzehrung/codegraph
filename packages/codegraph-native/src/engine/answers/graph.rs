@@ -9,6 +9,7 @@ use crate::engine::parallel;
 use crate::engine::resolve::FileResults;
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
+use crate::engine::work::{count, Work};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum EdgeLabel {
@@ -139,7 +140,8 @@ impl<'g> FileGraph<'g> {
         for base in &facts.bases {
             let (Some(parts), Some(at)) = (owners.get(&base.of), base.at) else { continue };
             // A type can have several parts, and the clause belongs to the one that it stands in.
-            let part = parts.iter().rev().find(|(_, decl)| decl.span.start < at.start);
+            let mut parts_back = parts.iter().rev().inspect(|_| count(Work::PartsCompared, 1));
+            let part = parts_back.find(|(_, decl)| decl.span.start < at.start);
             let Some(&(owner, decl)) = part.or(parts.first()) else { continue };
             let Term::Name(name) = named(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, *name).next();

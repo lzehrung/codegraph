@@ -20,6 +20,7 @@ mod rules;
 mod tables;
 mod text;
 mod update;
+mod work;
 
 #[cfg(test)]
 mod tests;

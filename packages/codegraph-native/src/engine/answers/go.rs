@@ -5,6 +5,7 @@ use crate::engine::facts::{Decl, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
 use crate::engine::tables::go_condition::{are_opposite, conditions_of};
 use crate::engine::tables::FileId;
+use crate::engine::work::{count, Work};
 
 /// The declarations for the builds that exclude this one.
 pub(crate) fn twins(generation: &Generation, target: Declared, _: Purpose) -> Vec<Declared> {
@@ -17,6 +18,7 @@ pub(crate) fn twins(generation: &Generation, target: Declared, _: Purpose) -> Ve
         return Vec::new();
     }
     let unit = generation.unit(target.file);
+    count(Work::FilesSeen, generation.listed().len());
     let others = generation.listed().iter().filter(|file| **file != target.file && generation.unit(**file) == unit);
     let twin = others.filter_map(|&file| {
         let other = generation.facts(file)?;

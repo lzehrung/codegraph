@@ -14,6 +14,7 @@ use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Set};
 use crate::engine::tables::FileId;
+use crate::engine::work::{count, Work};
 
 /// One use of the declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,7 +123,10 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     }
     let mentions = |file: &FileId| {
         let other = generation.facts(*file).filter(|other| other.language.family() == family);
-        other.is_some_and(|other| other.names.iter().any(|(_, text)| known_as.contains(&text.name)))
+        other.is_some_and(|other| {
+            let mut names = other.names.iter().inspect(|_| count(Work::NamesSeen, 1));
+            names.any(|(_, text)| known_as.contains(&text.name))
+        })
     };
     let files: Vec<_> = match one_file {
         true => vec![target.file],
@@ -149,6 +153,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
             each.language.is_some_and(|language| language.family() == family) && each.facts.is_none()
         };
         let doubt = |file: &FileId| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None };
+        count(Work::FilesSeen, generation.listed().len());
         found.doubts.extend(generation.listed().iter().filter(unreadable).map(doubt));
     }
     // A name can have stood where bytes were replaced, so a list over a file that is not UTF-8 is not proven.
@@ -167,6 +172,7 @@ fn embedded(generation: &Generation, files: &[FileId], name: Name, types: &[Decl
     let is_alias = |each: &Declared| each.get(generation).is_some_and(|decl| decl.flags.has(Flags::ALIAS));
     for &file in files {
         let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { continue };
+        count(Work::UsesSeen, facts.uses.len());
         let named = facts.uses.iter().filter(|(_, each)| facts.name(each.name) == name);
         for (id, field) in named.filter_map(|(id, _)| Some((id, embedded_field(facts, id)?))) {
             // The token is a use of the type first.
@@ -206,6 +212,7 @@ fn unfollowed(generation: &Generation, module: FileId, decls: &[&Decl], as_value
     let starred = ways_out(generation, module, is_star);
     let leads_there = |file: &&FileId| {
         let Some((facts, leads)) = generation.facts(**file).zip(generation.imports(**file)) else { return false };
+        count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
         let mut loads = facts.imports.iter().filter(|(_, import)| is_open(import.kind));
         // Behind `export * from "./missing"` could be the same name, and then nobody gets either.
         let mut stars = facts.exports.iter().filter(|(_, export)| starred.contains(*file) && is_star(export));
@@ -222,6 +229,7 @@ pub(super) fn ways_out(generation: &Generation, module: FileId, counts: impl Fn(
     let mut takers = HashMap::<FileId, Vec<FileId>>::new();
     for &file in generation.listed() {
         let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
+        count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
         let mut exports = facts.exports.iter().filter(|(_, export)| counts(export)).peekable();
         if exports.peek().is_none() {
             continue;
@@ -255,6 +263,7 @@ fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>, pu
     let mut given = vec![(whole, default, true)];
     let files = generation.listed().iter().filter_map(|file| generation.facts(*file).zip(generation.imports(*file)));
     for (file, leads) in files {
+        count(Work::ClausesSeen, file.imports.len() + file.exports.len());
         let imported = file.imports.iter().filter_map(|(id, import)| {
             // Without a name, a module that is not there says nothing about whom it is missed for.
             let is_nowhere = import.from.starts_with('.') && leads.targets[id.index()] == ImportTarget::Missing;
@@ -324,6 +333,7 @@ struct Search<'g> {
 impl Search<'_> {
     fn collect(&self, file: FileId, found: &mut References) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
+        count(Work::UsesSeen, facts.uses.len());
         let spelled = |each: &Use| facts.name(each.name);
         let mut named = facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each)));
         if facts.is_opaque {

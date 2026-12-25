@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::engine::name::HashedMap;
+use crate::engine::work::{count, Work};
 
 /// The declarations of one name in one scope, linked in source order through `Decl::next`.
 #[derive(Clone, Copy)]
@@ -147,6 +148,7 @@ impl Linker<'_> {
         while let Some(scope) = at {
             let first = self.bindings.get(&(scope, name)).map(|chain| chain.first);
             let candidates = std::iter::successors(first, |id| facts.decls[*id].next);
+            let candidates = candidates.inspect(|_| count(Work::PartsCompared, 1));
             let mut found = None;
             for id in candidates.filter(|id| binds(&facts.decls[*id], wanted, meaning)) {
                 // Overloads stand before the implementation they belong to.

@@ -8,7 +8,10 @@ use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored};
 use super::name::{hash_of, HashedMap, HashedSet};
 use super::parallel;
 use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
-use super::tables::{ChangedKeys, Contribution, FileId, FileState, PathKey, PathRules, Reader, Row, Tables, UnitId};
+use super::tables::{
+    ChangedKeys, Contribution, FileId, FileState, KeyHash, PathKey, PathRules, Reader, Row, Tables, UnitId,
+};
+use super::work::{count, Work};
 
 /// What became of a file's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,6 +321,7 @@ impl Generation {
                 return (file, rows_of(Some(facts)));
             }
         }
+        count(Work::FactsBuilt, 1);
         // A bug in one lowering must cost one file, not the project.
         let lowered = catch_unwind(AssertUnwindSafe(|| {
             let (facts, problem) = lower(language, text);
@@ -411,8 +415,9 @@ impl Generation {
     }
 }
 
-fn touched(reads: &[super::tables::KeyHash], changed: &ChangedKeys) -> bool {
-    !changed.is_empty() && reads.iter().any(|key| changed.contains(key))
+fn touched(reads: &[KeyHash], changed: &ChangedKeys) -> bool {
+    let mut reads = reads.iter().inspect(|_| count(Work::ReadsCompared, 1));
+    !changed.is_empty() && reads.any(|key| changed.contains(key))
 }
 
 /// The values of the last generation that still hold.

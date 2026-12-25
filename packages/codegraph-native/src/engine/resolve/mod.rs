@@ -22,6 +22,7 @@ use super::facts::{
 use super::name::{HashedMap, Name};
 use super::rules::{Memory, Rules};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
+use super::work::{count, Work};
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
@@ -191,6 +192,7 @@ pub(crate) struct Resolver<'g> {
 const MAX_STEPS: u32 = 64;
 
 pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
+    count(Work::FilesResolved, 1);
     let resolver = Resolver::new(file, facts, reader);
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
@@ -357,7 +359,7 @@ impl<'g> Resolver<'g> {
     /// The number of a set, which is the same for equal ones.
     fn set(&self, wanted: Set) -> u32 {
         let mut sets = self.sets.borrow_mut();
-        let known = sets.iter().position(|set| *set == wanted);
+        let known = sets.iter().inspect(|_| count(Work::PartsCompared, 1)).position(|set| *set == wanted);
         known.unwrap_or_else(|| {
             sets.push(wanted);
             sets.len() - 1

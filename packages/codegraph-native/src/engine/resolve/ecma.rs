@@ -65,7 +65,8 @@ impl<'g> Resolver<'g> {
     pub(super) fn additions(&self) -> Box<[(DeclId, Addition)]> {
         let declared = self.facts.additions.iter().flat_map(|(import, path)| {
             let is_added = |decl: &Decl| decl.container == *path && !decl.flags.has(Flags::MEMBER);
-            let added = self.facts.decls.iter().filter(move |(_, decl)| is_added(decl));
+            let decls = self.facts.decls.iter().inspect(|_| count(Work::PartsCompared, 1));
+            let added = decls.filter(move |(_, decl)| is_added(decl));
             added.map(|(id, decl)| (id, self.addition(&self.facts.imports[*import].from, decl)))
         });
         declared.collect()
