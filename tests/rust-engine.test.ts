@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from "../src/agent/session.js";
+import { selectEngine } from "../src/engine/selection.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import {
@@ -335,6 +336,22 @@ describe("the Rust engine behind its switch", () => {
     const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
     expect(engineViewOf(index)).toBeUndefined();
     expect(index.byFile.size).toBe(files.size);
+  });
+
+  it("takes no update whose lists do not have one entry for each stale file", () => {
+    const file = `${normalizePath(root)}/a.ts`;
+    const { engine } = selectEngine([file], undefined)!;
+    const update = engine.EngineGeneration.empty(normalizePath(root), false).update([{ path: file, language: "ts" }]);
+    const finish = (texts: string[], signed: boolean[], utf8: boolean[]) => () =>
+      update.finish(texts, signed, utf8, [], 1);
+    for (const lists of [
+      finish(["x;", "y;"], [true], [true]),
+      finish(["x;"], [true, false], [true]),
+      finish(["x;"], [true], []),
+    ]) {
+      expect(lists).toThrow("one text for each file");
+    }
+    expect(finish(["x;"], [true], [true])().files()).toHaveLength(1);
   });
 
   it("reads no manifest outside the root, and takes a refused one for unread instead of missing", async () => {

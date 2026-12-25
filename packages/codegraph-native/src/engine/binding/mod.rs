@@ -101,18 +101,24 @@ impl EngineUpdate {
         manifests: Vec<EngineManifest>,
         threads: u32,
     ) -> Result<EngineGeneration> {
+        // Pairing cuts the longer lists to the shortest one, so each is checked before.
+        if [texts.len(), signed.len(), utf8.len()] != [self.update.stale().len(); 3] {
+            return Err(refused(UpdateError::WrongTexts));
+        }
         let manifests = manifests.into_iter().map(|each| (Arc::from(each.path), each.text)).collect();
         let readings = texts.into_iter().zip(signed).zip(utf8);
         let readings = readings.map(|((text, is_signed), is_utf8)| Reading { text, is_signed, is_utf8 }).collect();
         let finished = guarded(|| self.update.finish(readings, manifests, threads as usize))?;
-        let (generation, work) = finished.map_err(|error| {
-            Error::from_reason(match error {
-                UpdateError::WrongTexts => "The Rust engine needs one text for each file it asked for.",
-                UpdateError::Repeated => "The Rust engine was given a file twice.",
-            })
-        })?;
+        let (generation, work) = finished.map_err(refused)?;
         Ok(EngineGeneration { generation: Arc::new(generation), work, threads: threads as usize })
     }
+}
+
+fn refused(error: UpdateError) -> Error {
+    Error::from_reason(match error {
+        UpdateError::WrongTexts => "The Rust engine needs one text for each file it asked for.",
+        UpdateError::Repeated => "The Rust engine was given a file twice.",
+    })
 }
 
 /// One immutable state of a project. It answers the same for as long as somebody holds it.
