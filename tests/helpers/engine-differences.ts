@@ -1,6 +1,7 @@
 /**
- * Where the engines answer differently on purpose: a program for each difference, why the answer of the Rust engine is right, and what each engine says.
- * `engine-differences.test.ts` holds both engines to it. A test elsewhere that states the answer of the TypeScript engine names the difference.
+ * Where the engines answer differently on purpose: a program for each difference, why the answer of the Rust engine is
+ * right, and what each engine says. `engine-differences.test.ts` holds both engines to it. A test elsewhere that states
+ * the answer of the TypeScript engine names the difference.
  */
 import type { Site } from "./warm-builds.js";
 

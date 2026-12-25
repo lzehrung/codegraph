@@ -29,5 +29,6 @@ const { status } = spawnSync(process.execPath, [vitest, "run", ...files, ...opti
   cwd: root,
   env,
   stdio: "inherit",
+  windowsHide: true,
 });
 process.exit(status ?? 1);

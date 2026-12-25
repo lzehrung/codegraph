@@ -1,6 +1,6 @@
 /**
- * Where the Rust engine answers a scenario wrongly or cautiously, for the languages that it owns. The harness checks each list exactly, so a fix has to
- * take its entry out.
+ * Where the Rust engine answers a scenario wrongly or cautiously, for the languages that it owns. The harness checks each
+ * list exactly, so a fix has to take its entry out.
  */
 import type { ScenarioGap } from "../types.js";
 
