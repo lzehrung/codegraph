@@ -44,14 +44,14 @@ impl<'g> Resolver<'g> {
             return self.go_package(target);
         }
         let Some(unit) = self.unit_of(file) else { return Resolution::Unresolved(Reason::IncompleteUnit) };
-        if let Some(found) = self.go_package_name(unit, name) {
+        if let Some(found) = self.go_package_name(unit, name, Some(unit)) {
             return found;
         }
         let mut hidden = false;
         for target in imports.dotted() {
             match target {
-                GoTarget::Package(unit, ..) => {
-                    if let Some(found) = self.go_package_name(unit, name) {
+                GoTarget::Package(target, ..) => {
+                    if let Some(found) = self.go_package_name(target, name, Some(unit)) {
                         return found;
                     }
                 }
@@ -65,8 +65,10 @@ impl<'g> Resolver<'g> {
         Resolution::Unresolved(if incomplete { Reason::IncompleteUnit } else { Reason::UnknownName })
     }
 
-    fn go_package_name(&self, unit: UnitId, name: Name) -> Option<Resolution> {
-        let Candidates { found, is_open } = self.reader.names(unit, Meaning::VALUE, name);
+    /// A name of a package as code in the package `from` can use it: another one only shows its upper-case names.
+    fn go_package_name(&self, unit: UnitId, name: Name, from: Option<UnitId>) -> Option<Resolution> {
+        let Candidates { mut found, is_open } = self.reader.names(unit, Meaning::VALUE, name);
+        found.retain(|each| each.flags.has(Flags::EXPORTED) || from == Some(unit));
         self.choose(unit, found).or(is_open.then_some(Resolution::Unresolved(Reason::Unsupported)))
     }
 
@@ -124,10 +126,12 @@ impl<'g> Resolver<'g> {
                 }
                 ty => self.go_member(ty, name, from),
             },
-            Ty::Module(Module::Package(unit)) => self.go_package_name(*unit, name).unwrap_or_else(|| {
-                let incomplete = self.is_incomplete(*unit);
-                Resolution::Unresolved(if incomplete { Reason::IncompleteUnit } else { Reason::NoSuchMember })
-            }),
+            Ty::Module(Module::Package(unit)) => {
+                self.go_package_name(*unit, name, self.unit_of(from)).unwrap_or_else(|| {
+                    let incomplete = self.is_incomplete(*unit);
+                    Resolution::Unresolved(if incomplete { Reason::IncompleteUnit } else { Reason::NoSuchMember })
+                })
+            }
             _ => match Level::of(receiver, true) {
                 Some(start) => self.go_member_of(start, name, self.unit_of(from)),
                 None => Resolution::Unresolved(Reason::NoSuchMember),

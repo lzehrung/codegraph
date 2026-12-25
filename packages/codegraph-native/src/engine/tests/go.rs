@@ -97,3 +97,36 @@ fn resolves_locals_packages_and_members() {
         everything(&now).into_iter().filter(|line| line.contains("Unresolved") || line.contains("Ambiguous")).collect();
     assert_eq!(open, Vec::<String>::new());
 }
+
+/// Another package cannot use a lower-case name, so whoever tries to means nothing, and the name is in doubt.
+#[test]
+fn a_lower_case_name_stays_inside_its_package() {
+    let util = "package util\n\nfunc hidden() int { return 1 }\n\nfunc Shown() int { return hidden() }\n";
+    let main = "package main\n\nimport \"example.com/app/util\"\n\nfunc main() { util.hidden(); util.Shown() }\n";
+    let now = Fixture::new(&[("go.mod", MODULE), ("util/util.go", util), ("main.go", main)]).now();
+    assert_eq!(ask(&now, "main.go", main, "util.|hidden"), ["Unresolved(NoSuchMember)"]);
+    assert_eq!(ask(&now, "main.go", main, "util.|Shown"), ["util/util.go:5:6 Shown"]);
+    assert_eq!(ask(&now, "util/util.go", util, "return |hidden"), ["util/util.go:3:6 hidden"]);
+}
+
+/// `Table{key: value}` names a field of a struct and an expression in a map, which another file or package decides.
+#[test]
+fn a_literal_key_can_be_a_name_of_the_function_around_it() {
+    let types = "package app\n\ntype Table map[int]int\n\ntype Row struct{ key int }\n";
+    let main = "package app
+
+import \"example.com/other/kit\"
+
+func table(key int) Table { return Table{key: 1} }
+
+func row(key int) Row { return Row{key: 1} }
+
+func outside(key int) kit.Any { return kit.Any{key: 1} }
+";
+    let now = Fixture::new(&[("go.mod", MODULE), ("types.go", types), ("main.go", main)]).now();
+    let uses = |quote: &str| uses_of(&now, "main.go", main, quote, Purpose::Rename);
+    assert_eq!(uses("table(|key"), ["main.go:5:42 key"]);
+    assert_eq!(uses("row(|key"), [""; 0]);
+    assert_eq!(uses("outside(|key").len(), 1, "a use or a doubt");
+    assert_eq!(ask(&now, "main.go", main, "Row{|key"), ["types.go:5:18 key"]);
+}

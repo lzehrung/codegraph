@@ -299,8 +299,9 @@ impl Search<'_> {
         let is_member = decl.flags.has(Flags::MEMBER);
         let has_no_role = each.place == Place::Unplaced;
         if is_inner(decl) {
-            // The scopes of its own file find an inner declaration, unless a name in them is not understood.
-            let is_open = has_no_role || each.lexical == Lexical::Unsure;
+            // The scopes of its own file find an inner declaration, unless a name in them is not understood, or the use is
+            // a key that could be a field.
+            let is_open = has_no_role || each.lexical == Lexical::Unsure || matches!(each.place, Place::Key(_));
             return !is_open || !self.is_in_scope(decl, file, facts, each);
         }
         if has_no_role {

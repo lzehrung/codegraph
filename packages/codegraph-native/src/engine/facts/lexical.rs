@@ -123,6 +123,8 @@ impl Linker<'_> {
     fn answer(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         match wanted.place {
             Place::Bare => self.look_up(wanted),
+            // The key of a Go literal is an ordinary expression if the type, which can stand in another file, is a map.
+            Place::Key(_) if self.facts.language.family() == Family::Go => self.look_up(wanted),
             Place::Label => {
                 let label = self.labels.get(&(function_scope(self.facts, wanted.scope), wanted.name));
                 (label.map_or(Lexical::Free, |label| Lexical::Local(*label)), None)
