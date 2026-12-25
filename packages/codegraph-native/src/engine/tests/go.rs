@@ -240,6 +240,10 @@ fn a_conversion_is_a_use_of_the_type_and_no_call() {
     assert_eq!(kinds, [DeclKind::Variable, DeclKind::Function], "the parameter and the generic function");
     let uses = uses_of(&now, "kit/kit.go", kit, "|View struct", Purpose::Read);
     assert_eq!(uses, ["kit/kit.go:5:21 View", "main.go:8:10 View", "main.go:17:16 View"]);
+    // The brackets say which type the function gives back.
+    let made = "package kit\n\ntype Row struct{ Name string }\n\nfunc Make[T any](v any) *T { return nil }\n\nvar name = Make[Row](nil).Name\n";
+    let now = Fixture::new(&[("go.mod", MODULE), ("made.go", made)]).now();
+    assert_eq!(ask(&now, "made.go", made, "(nil).|Name"), ["made.go:3:18 Name"]);
 }
 
 /// A blank function is checked like any other and declares nothing. A receiver only repeats the parameters of its type.
