@@ -146,7 +146,8 @@ impl Ecma<'_, '_> {
             params.extend(self.parameter(parameter, &mut signature));
         }
         // Without a written type nothing is claimed about the result.
-        let result = self.field(node, "return_type").unwrap_or(Builder::unknown());
+        let result = self.field(node, "return_type").or_else(|| self.field(node, "type"));
+        let result = result.unwrap_or(Builder::unknown());
         signature.params = self.b.list(&params);
         signature.results = self.b.list(&[result]);
         match node.child_by_field_name("body") {
@@ -219,6 +220,7 @@ impl Ecma<'_, '_> {
         let decl = name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default(), whole));
         let path = self.b.path_or_unnamed(decl);
         self.b.enter(ScopeKind::Block, whole);
+        self.b.enter_container(path);
         self.type_parameters(node);
         let mut base = None;
         for clause in parts(node).into_iter().filter(|part| part.kind() == "class_heritage").flat_map(parts) {
@@ -241,6 +243,7 @@ impl Ecma<'_, '_> {
             self.members(body, path, decl, base);
             self.class = outer;
         }
+        self.b.leave_container();
         self.b.leave();
         if is_value {
             self.b.leave();

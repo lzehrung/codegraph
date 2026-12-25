@@ -13,6 +13,7 @@ impl Ecma<'_, '_> {
         let decl = self.b.declare(name, kind, flags, whole);
         let path = self.b.facts.decls[decl].path;
         self.b.enter(ScopeKind::Block, whole);
+        self.b.enter_container(path);
         self.type_parameters(node);
         for clause in parts(node).into_iter().filter(|part| part.kind() == "extends_type_clause") {
             self.bases(clause, path, BaseKind::Extends);
@@ -30,6 +31,7 @@ impl Ecma<'_, '_> {
                 self.b.facts.decls[decl].typing = Typing::Written(ty);
             }
         }
+        self.b.leave_container();
         self.b.leave();
     }
 
@@ -61,23 +63,31 @@ impl Ecma<'_, '_> {
             .map(|name| self.b.declare(name, DeclKind::Namespace, Flags::default(), whole));
         let path = self.b.path_or_unnamed(decl);
         self.b.enter_container(path);
+        let first = self.b.facts.decls.len();
         self.field(node, "body");
         self.b.leave_container();
+        if decl.is_none() {
+            self.augments(first);
+        }
+    }
+
+    /// Marks what was declared since `first` as a part of declarations that stand in another module.
+    pub(super) fn augments(&mut self, first: usize) {
+        for index in first..self.b.facts.decls.len() {
+            self.b.facts.decls[Id::new(index)].flags |= Flags::AUGMENTS;
+        }
     }
 
     pub(super) fn type_parameters(&mut self, node: Node) {
         for parameter in node.child_by_field_name("type_parameters").into_iter().flat_map(parts) {
             let Some(name) = parameter.child_by_field_name("name") else { continue };
-            let decl = self.type_parameter(name, parameter);
+            let whole = self.b.span(parameter);
+            let decl = self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole);
             if let Some(constraint) = self.field(parameter, "constraint") {
                 self.b.facts.decls[decl].typing = Typing::Written(constraint);
             }
             self.field(parameter, "value");
         }
-    }
-
-    fn type_parameter(&mut self, name: Node, whole: Node) -> DeclId {
-        self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER, self.b.span(whole))
     }
 
     pub(super) fn written_type(&mut self, node: Node) -> TermId {
@@ -89,12 +99,12 @@ impl Ecma<'_, '_> {
                 return self.b.name_term(name, Place::Member(of), Usage::Type);
             }
             "type_annotation" | "parenthesized_type" | "readonly_type" | "constraint" | "default_type"
-            | "optional_type" => return node.named_child(0).map_or(Builder::unknown(), |inner| self.node(inner)),
+            | "optional_type" => return self.content(node),
             "generic_type" => {
                 let base = self.field(node, "name").unwrap_or(Builder::unknown());
                 return self.applied(node, base);
             }
-            "array_type" => Term::Sequence(node.named_child(0).map_or(Builder::unknown(), |inner| self.node(inner))),
+            "array_type" => Term::Sequence(self.content(node)),
             "union_type" => {
                 let parts: Vec<_> = parts(node).into_iter().map(|part| self.node(part)).collect();
                 Term::Union(self.b.list(&parts))
@@ -105,7 +115,7 @@ impl Ecma<'_, '_> {
                 Term::Inline(path)
             }
             "function_type" | "constructor_type" => Term::Function(self.callable(node, None, self.receiver)),
-            "type_query" => Term::TypeOf(node.named_child(0).map_or(Builder::unknown(), |inner| self.node(inner))),
+            "type_query" => Term::TypeOf(self.content(node)),
             "this_type" => return self.this(),
             "literal_type" => Term::Literal(Literal::Other),
             // Nothing is known about `any`, `unknown` and `object`; the other predefined types have no members here.
@@ -118,8 +128,10 @@ impl Ecma<'_, '_> {
             }
             // `infer T` and `[K in Keys]` declare their name for the type around them.
             "infer_type" => {
-                if let Some(name) = node.named_child(0) {
-                    self.type_parameter(name, node);
+                if let Some(name) = first_part(node) {
+                    let whole = self.b.span(node);
+                    let (scope, container) = self.conditional.unwrap_or((self.b.scope(), self.b.container()));
+                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole, scope, container);
                 }
                 for constraint in parts(node).into_iter().skip(1) {
                     self.node(constraint);
@@ -128,7 +140,8 @@ impl Ecma<'_, '_> {
             }
             "mapped_type_clause" => {
                 if let Some(name) = node.child_by_field_name("name") {
-                    self.type_parameter(name, node);
+                    let (whole, scope, path) = (self.b.span(node), self.b.scope(), self.b.unnamed_path());
+                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, whole, scope, path);
                 }
                 self.field(node, "type");
                 self.field(node, "alias");
@@ -143,7 +156,26 @@ impl Ecma<'_, '_> {
                 return Builder::unknown();
             }
             "conditional_type" => {
-                self.scoped(node);
+                let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
+                let path = self.b.unnamed_path();
+                let outer = self.conditional.replace((scope, path));
+                self.children(node);
+                self.conditional = outer;
+                self.b.leave();
+                return Builder::unknown();
+            }
+            // `Type["name"]` is the type of a member.
+            "lookup_type" => {
+                let parts = parts(node);
+                let of = parts.first().map_or(Builder::unknown(), |of| self.node(*of));
+                let index = parts.get(1).copied();
+                let name = index.filter(|index| index.kind() == "literal_type").and_then(first_part).and_then(key_name);
+                if let Some(name) = name.filter(|name| name.kind() == "string_fragment") {
+                    return self.b.name_term(name, Place::Member(of), Usage::Read);
+                }
+                if let Some(index) = index {
+                    self.node(index);
+                }
                 return Builder::unknown();
             }
             // A form without a rule still has names in it, which must be found.

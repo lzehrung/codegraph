@@ -6,15 +6,7 @@ impl Ecma<'_, '_> {
     pub(super) fn expression(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
             "identifier" => return self.b.name_term(node, Place::Bare, Usage::Read),
-            "member_expression" | "nested_identifier" => {
-                let mut of = self.field(node, "object").unwrap_or(Builder::unknown());
-                let Some(name) = node.child_by_field_name("property") else { return of };
-                if let ("private_property_identifier", Some(class)) = (name.kind(), self.class) {
-                    // Only the class around the code can declare the name, whatever stands before the dot.
-                    of = self.b.term(Term::This { class, instance: true });
-                }
-                return self.b.name_term(name, Place::Member(of), Usage::Read);
-            }
+            "member_expression" | "nested_identifier" => return self.member_access(node),
             "subscript_expression" => return self.subscript(node),
             "call_expression" => return self.call(node),
             "new_expression" => {
@@ -28,13 +20,13 @@ impl Ecma<'_, '_> {
             "function_expression" | "generator_function" => return self.function_value(node),
             "object" | "array" => return self.in_context(node, Builder::unknown()),
             "parenthesized_expression" | "non_null_expression" => {
-                return node.named_child(0).map_or(Builder::unknown(), |inner| self.node(inner));
+                return self.content(node);
             }
             "as_expression" | "satisfies_expression" => {
-                let (Some(value), ty) = (node.named_child(0), node.named_child(1)) else { return Builder::unknown() };
-                return self.converted(value, ty);
+                let parts = parts(node);
+                return parts.first().map_or(Builder::unknown(), |value| self.converted(*value, parts.get(1).copied()));
             }
-            "await_expression" => Term::Await(node.named_child(0).map_or(Builder::unknown(), |of| self.node(of))),
+            "await_expression" => Term::Await(self.content(node)),
             "assignment_expression" => {
                 if let Some(left) = node.child_by_field_name("left") {
                     self.pattern(left, Builder::unknown(), None);
@@ -80,6 +72,22 @@ impl Ecma<'_, '_> {
             _ => return self.written_type(node),
         };
         self.b.term(term)
+    }
+
+    fn member_access(&mut self, node: Node) -> TermId {
+        let object = node.child_by_field_name("object");
+        let mut of = object.map_or(Builder::unknown(), |object| self.node(object));
+        let mut name = node.child_by_field_name("property");
+        // Behind `typeof` the parser library finds the field of the inner access first.
+        if name.map(|name| name.start_byte()) < object.map(|object| object.end_byte()) {
+            name = parts_of(node, "property").pop();
+        }
+        let Some(name) = name else { return of };
+        if let ("private_property_identifier", Some(class)) = (name.kind(), self.class) {
+            // Only the class around the code can declare the name, whatever stands before the dot.
+            of = self.b.term(Term::This { class, instance: true });
+        }
+        self.b.name_term(name, Place::Member(of), Usage::Read)
     }
 
     /// The name of a function expression is known inside it only.
@@ -165,7 +173,8 @@ impl Ecma<'_, '_> {
         for part in parts(node) {
             let is_plain = Some(part) == name && part.kind() == "identifier";
             if is_plain && self.b.text(part).starts_with(|first: char| first.is_ascii_lowercase()) {
-                self.b.add_use(part, Place::NoReference, Usage::Read);
+                // A property of the interface that lists them, which is not looked up here.
+                self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Read);
             } else {
                 self.node(part);
             }
@@ -223,7 +232,7 @@ impl Ecma<'_, '_> {
                 }
                 // `{ ...rest }` has the members of what it spreads.
                 _ => {
-                    let term = part.named_child(0).map_or(Builder::unknown(), |of| self.node(of));
+                    let term = self.content(part);
                     self.b.facts.bases.push(Base { of: path, kind: BaseKind::Extends, term, at: None });
                 }
             }

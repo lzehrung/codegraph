@@ -164,6 +164,8 @@ impl Flags {
     pub(crate) const UNLISTED: Self = Self(1 << 13);
     /// A method that says that another one stands behind it: `abstract`, `override`.
     pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
+    /// Merges with a declaration of another module, which nothing here looks for.
+    pub(crate) const AUGMENTS: Self = Self(1 << 15);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0

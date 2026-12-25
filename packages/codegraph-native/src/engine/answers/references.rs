@@ -1,8 +1,9 @@
 //! Every use of a declaration, and every place that keeps the list from being called complete.
 
 use super::{is_type, Declared, How};
-use crate::engine::facts::{DeclKind, FileFacts, Flags, Place, Usage, Use, UseId};
+use crate::engine::facts::{Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, Usage, Use, UseId};
 use crate::engine::generation::{Generation, Outcome};
+use crate::engine::name::Name;
 use crate::engine::parallel;
 use crate::engine::resolve::{Reason, Resolution};
 use crate::engine::tables::FileId;
@@ -71,13 +72,15 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
     let decl = &facts.decls[target.decl];
-    let name = facts.name(decl.name);
     found.twins = twins(generation, target);
     let family = facts.language.family();
-    let one_file = decl.flags.has(Flags::LOCAL);
+    // A member of a type that a function writes in its signature is used wherever the function is.
+    let one_file = decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER);
+    let known_as = if one_file { vec![facts.name(decl.name)] } else { spellings(generation, family, facts, decl) };
     let mentions = |file: &FileId| {
         let other = generation.facts(*file);
-        other.is_some_and(|other| other.language.family() == family && other.mentions(name))
+        other
+            .is_some_and(|other| other.language.family() == family && known_as.iter().any(|name| other.mentions(*name)))
     };
     let files: Vec<_> = match one_file {
         true => vec![target.file],
@@ -90,8 +93,9 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
             generation.results(*file);
         });
     }
+    let search = Search { generation, purpose, decl, name: facts.name(decl.name), known_as, target };
     for file in files {
-        collect(generation, file, target, purpose, &mut found);
+        search.collect(file, &mut found);
     }
     if !one_file {
         let unreadable = |file: &&FileId| {
@@ -105,63 +109,123 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     found
 }
 
-fn collect(generation: &Generation, file: FileId, target: Declared, purpose: Purpose, found: &mut References) {
-    let (Some(facts), Some(results)) = (generation.facts(file), generation.results(file)) else { return };
-    let Some(owner) = generation.facts(target.file) else { return };
-    let decl = &owner.decls[target.decl];
-    let name = owner.name(decl.name);
-    for (id, each) in facts.uses.iter().filter(|(_, each)| facts.name(each.name) == name) {
-        let resolution = results.uses[id.index()];
-        let doubt = |kind| Doubt { kind, file, at: Some(id) };
-        if let Some(reached) = Declared::of(generation, file, resolution) {
-            let hit = reached == target || found.twins.contains(&reached);
-            if hit && !matches!(each.place, Place::Declaration(_)) {
-                found.sites.push(Site { file, at: id, how: How::of(generation, file, id, reached) });
+/// The names under which files can know a declaration: its own, and those that imports and exports give it. Only an
+/// ECMAScript module can rename what it passes on.
+fn spellings(generation: &Generation, family: Family, facts: &FileFacts, decl: &Decl) -> Vec<Name> {
+    let mut names = vec![facts.name(decl.name)];
+    let default = Name::new("default");
+    let mut known = 0;
+    while family == Family::Ecma && known < names.len() {
+        known = names.len();
+        for file in generation.listed().iter().filter_map(|file| generation.facts(*file)) {
+            let imported = file.imports.iter().filter_map(|(_, import)| match import.kind {
+                ImportKind::Named(name) => Some((file.name(name), file.name(import.local?))),
+                ImportKind::Default => Some((default, file.name(import.local?))),
+                _ => None,
+            });
+            let exported = file.exports.iter().filter_map(|(_, export)| match &export.target {
+                ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => {
+                    Some((file.name(*name), file.name(export.name?)))
+                }
+                _ => None,
+            });
+            for (from, to) in imported.chain(exported) {
+                if names.contains(&from) && !names.contains(&to) {
+                    names.push(to);
+                }
             }
-            if purpose == Purpose::Rename && hit && shares_token(facts, id) {
-                found.doubts.push(doubt(DoubtKind::SharedToken));
+        }
+    }
+    names
+}
+
+/// One walk over the uses of the files that could mean a declaration.
+struct Search<'g> {
+    generation: &'g Generation,
+    purpose: Purpose,
+    decl: &'g Decl,
+    name: Name,
+    known_as: Vec<Name>,
+    target: Declared,
+}
+
+impl Search<'_> {
+    fn collect(&self, file: FileId, found: &mut References) {
+        let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
+        let spelled = |each: &Use| facts.name(each.name);
+        for (id, each) in facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each))) {
+            let resolution = results.uses[id.index()];
+            let doubt = |kind| Doubt { kind, file, at: Some(id) };
+            if let Place::Declaration(decl) = each.place {
+                if facts.decls[decl].flags.has(Flags::AUGMENTS) {
+                    found.doubts.push(doubt(DoubtKind::Linked));
+                }
             }
-            continue;
+            if let Some(reached) = Declared::of(self.generation, file, resolution) {
+                let is_renamed = self.purpose == Purpose::Read || spelled(each) == self.name;
+                if !is_renamed || !(reached == self.target || found.twins.contains(&reached)) {
+                    continue;
+                }
+                if !matches!(each.place, Place::Declaration(_)) {
+                    found.sites.push(Site { file, at: id, how: How::of(self.generation, file, id, reached) });
+                }
+                if self.purpose == Purpose::Rename && names_two(facts, id) {
+                    found.doubts.push(doubt(DoubtKind::SharedToken));
+                }
+                continue;
+            }
+            let (Resolution::Ambiguous(reason) | Resolution::Unresolved(reason)) = resolution else { continue };
+            if !self.could_mean(facts.language.family(), each) {
+                continue;
+            }
+            let broken = facts.errors.iter().any(|error| error.overlaps(each.span));
+            found.doubts.push(doubt(match reason {
+                _ if broken => DoubtKind::SyntaxError,
+                Reason::MissingModule => DoubtKind::UnresolvedImport,
+                _ => DoubtKind::OpenUse(reason),
+            }));
         }
-        let (Resolution::Ambiguous(reason) | Resolution::Unresolved(reason)) = resolution else { continue };
-        if !could_mean(each, decl.kind, decl.flags) {
-            continue;
+    }
+
+    /// Whether an identifier without a target could be the declaration, by where it stands. A member is never reached
+    /// by a bare name, and a local is found by its scope or not at all.
+    fn could_mean(&self, family: Family, each: &Use) -> bool {
+        let Decl { kind, flags, .. } = self.decl;
+        let is_member = flags.has(Flags::MEMBER);
+        if flags.has(Flags::LOCAL) && !is_member {
+            return false;
         }
-        let broken = facts.errors.iter().any(|error| error.overlaps(each.span));
-        found.doubts.push(doubt(match reason {
-            _ if broken => DoubtKind::SyntaxError,
-            Reason::MissingModule => DoubtKind::UnresolvedImport,
-            _ => DoubtKind::OpenUse(reason),
-        }));
+        match (each.place, family) {
+            (Place::Member(_), Family::Go) if is_member => each.usage != Usage::Type || is_type(*kind),
+            // Whatever stands before the dot can be a module as a whole, from `await import("./other")`.
+            (Place::Member(_), Family::Ecma) => is_member || flags.has(Flags::EXPORTED),
+            (Place::Key(_), Family::Ecma) => is_member,
+            (Place::Member(_) | Place::Bare, _) => !is_member,
+            _ => true,
+        }
     }
 }
 
-/// Whether an identifier without a target could be this declaration, by where it stands. A member is never reached by
-/// a bare name, and a local is found by its scope or not at all.
-fn could_mean(each: &Use, kind: DeclKind, flags: Flags) -> bool {
-    if flags.has(Flags::LOCAL) && !flags.has(Flags::MEMBER) {
-        return false;
-    }
-    match each.place {
-        Place::Member(_) if flags.has(Flags::MEMBER) => each.usage != Usage::Type || is_type(kind),
-        Place::Member(_) | Place::Bare => !flags.has(Flags::MEMBER),
-        _ => true,
-    }
-}
-
-/// `{ name }` and an embedded field are one token with two meanings, so a new name for one renames the other.
-fn shares_token(facts: &FileFacts, id: UseId) -> bool {
+/// `{ name }` and an embedded field are one token with two meanings, so a new name for one renames the other. A preview
+/// can spell out the variable in `{ name }`, but not the property.
+fn names_two(facts: &FileFacts, id: UseId) -> bool {
     let uses = facts.uses.as_slice();
-    let span = uses[id.index()].span;
+    let Use { span, place, .. } = uses[id.index()];
+    let is_property = matches!(place, Place::Member(_) | Place::Key(_) | Place::Declaration(_));
     let neighbour =
         |index: Option<usize>| index.and_then(|index| uses.get(index)).is_some_and(|each| each.span == span);
-    neighbour(id.index().checked_sub(1)) || neighbour(Some(id.index() + 1))
+    let is_shared = neighbour(id.index().checked_sub(1)) || neighbour(Some(id.index() + 1));
+    is_shared && (is_property || facts.language.family() == Family::Go)
 }
 
-/// Declarations of the same name for builds that exclude each other.
+/// Other declarations of the same thing: overloads and merged declarations, or those for a build that excludes this one.
 fn twins(generation: &Generation, target: Declared) -> Vec<Declared> {
     let Some(facts) = generation.facts(target.file) else { return Vec::new() };
     let decl = &facts.decls[target.decl];
+    if facts.language.family() == Family::Ecma {
+        let others = facts.namesakes(target.decl).filter(|other| *other != target.decl);
+        return others.map(|other| Declared { decl: other, ..target }).collect();
+    }
     let Some(tag) = facts.build_tag.as_ref().filter(|_| !decl.flags.has(Flags::LOCAL)) else { return Vec::new() };
     let unit = generation.unit(target.file);
     let others = generation.listed().iter().filter(|file| **file != target.file && generation.unit(**file) == unit);

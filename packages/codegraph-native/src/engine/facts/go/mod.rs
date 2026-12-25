@@ -6,7 +6,7 @@ mod types;
 
 use tree_sitter::Node;
 
-use super::builder::{parts, parts_of, Builder, ROOT_PATH};
+use super::builder::{first_part, parts, parts_of, Builder, ROOT_PATH};
 use super::*;
 
 pub(super) fn lower(root: Node, builder: &mut Builder) {

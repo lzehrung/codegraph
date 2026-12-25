@@ -7,11 +7,11 @@ mod types;
 
 use tree_sitter::Node;
 
-use super::builder::{parts, parts_of, Builder};
+use super::builder::{first_part, parts, parts_of, Builder};
 use super::*;
 
 pub(super) fn lower(root: Node, builder: &mut Builder) {
-    Ecma { b: builder, receiver: Receiver::default(), class: None }.children(root);
+    Ecma { b: builder, receiver: Receiver::default(), class: None, conditional: None }.children(root);
 }
 
 /// Whether a use can mean a declaration of this kind. Types and values have separate names.
@@ -28,6 +28,8 @@ struct Ecma<'b, 's> {
     receiver: Receiver,
     /// The class whose body this is in, also where `this` is something else.
     class: Option<TypePath>,
+    /// The conditional type around the current place, which `infer` declares into.
+    conditional: Option<(ScopeId, TypePath)>,
 }
 
 /// What `this` and `super` stand for at the current place.
@@ -78,6 +80,11 @@ impl Ecma<'_, '_> {
         }
     }
 
+    /// Reads the one part that brackets or a prefix stand around.
+    fn content(&mut self, node: Node) -> TermId {
+        first_part(node).map_or(Builder::unknown(), |inner| self.node(inner))
+    }
+
     fn field(&mut self, node: Node, field: &str) -> Option<TermId> {
         node.child_by_field_name(field).map(|child| self.node(child))
     }
@@ -110,6 +117,13 @@ impl Ecma<'_, '_> {
             "interface_declaration" | "type_alias_declaration" => self.named_type(node),
             "enum_declaration" => self.enumeration(node),
             "internal_module" | "module" => self.namespace(node),
+            "ambient_declaration" => {
+                let first = self.b.facts.decls.len();
+                self.children(node);
+                if has_token(node, "global") {
+                    self.augments(first);
+                }
+            }
             _ => return self.expression(node),
         }
         Builder::unknown()

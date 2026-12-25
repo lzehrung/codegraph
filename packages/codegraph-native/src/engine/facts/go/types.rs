@@ -76,8 +76,8 @@ impl Go<'_, '_> {
         }
     }
 
-    fn only_child(&mut self, node: Node) -> TermId {
-        node.named_child(0).map_or(Builder::unknown(), |child| self.node(child))
+    pub(super) fn only_child(&mut self, node: Node) -> TermId {
+        first_part(node).map_or(Builder::unknown(), |child| self.node(child))
     }
 
     fn qualified(&mut self, node: Node) -> TermId {

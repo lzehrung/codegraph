@@ -113,10 +113,14 @@ impl<'g> Resolver<'g> {
         self.meant(&found, usage).unwrap_or_else(|| self.ecma_global(name, usage))
     }
 
-    /// A name that no module declares: one of a script file, which every file sees, or of the platform.
+    /// A name that no module declares: one of a script file, which every file sees, or of the platform. Which of several
+    /// scripts belongs to the program of a file is written in configuration that nothing here reads.
     pub(super) fn ecma_global(&self, name: Name, usage: Usage) -> Resolution {
         let global = self.reader.names(UnitId::global(), name);
         let found: Vec<_> = global.filter_map(|(_, each)| matches_decl(each)).collect();
+        if found.iter().any(|each| each.symbol.file != found[0].symbol.file) {
+            return Resolution::Ambiguous(Reason::SeveralMembers);
+        }
         self.meant(&found, usage).unwrap_or(Resolution::External)
     }
 

@@ -335,6 +335,11 @@ impl<'s> Builder<'s> {
     }
 }
 
+/// The first named child that carries meaning, such as the content of brackets.
+pub(crate) fn first_part(node: Node) -> Option<Node> {
+    (0..node.named_child_count() as u32).filter_map(|index| node.named_child(index)).find(|child| !child.is_extra())
+}
+
 /// The named children that carry meaning.
 pub(crate) fn parts<'t>(node: Node<'t>) -> Vec<Node<'t>> {
     let mut cursor = node.walk();

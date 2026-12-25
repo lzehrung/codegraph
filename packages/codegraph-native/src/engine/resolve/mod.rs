@@ -205,7 +205,8 @@ impl<'g> Resolver<'g> {
 
     /// A declaration that a lookup found. One inside a function keeps its local identity.
     fn found(&self, found: &Found) -> Resolution {
-        let own = found.flags.has(Flags::LOCAL).then(|| self.facts.decl_with_stable(found.symbol.stable)).flatten();
+        let is_own = found.symbol.file == self.file && found.flags.has(Flags::LOCAL);
+        let own = is_own.then(|| self.facts.decl_with_stable(found.symbol.stable)).flatten();
         own.map_or(Resolution::Target(found.symbol), Resolution::Local)
     }
 

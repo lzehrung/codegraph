@@ -11,7 +11,7 @@ impl Go<'_, '_> {
             "identifier" => return self.identifier(node),
             "selector_expression" => return self.selector(node),
             "parenthesized_expression" => {
-                return node.named_child(0).map_or(Builder::unknown(), |inner| self.node(inner));
+                return self.only_child(node);
             }
             "call_expression" => self.call(node),
             "composite_literal" => {
