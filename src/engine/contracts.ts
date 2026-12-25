@@ -13,6 +13,9 @@ export type EngineUpdate = {
   changedKeys: number;
   keptResults: number;
   droppedResults: number;
+  /** Microseconds spent on the facts of the changed files, and on the tables. */
+  factsUs: number;
+  tablesUs: number;
 };
 
 export type EngineModuleColumns = {

@@ -2,6 +2,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use super::facts::{lower, FileFacts, Language, LowerError};
 use super::name::hash_of;
@@ -86,6 +87,9 @@ pub(crate) struct UpdateStats {
     /// Files whose earlier results still hold.
     pub kept_results: u32,
     pub dropped_results: u32,
+    /// Microseconds spent on the facts and rows of the changed files, and on the tables.
+    pub facts_us: u32,
+    pub tables_us: u32,
 }
 
 impl Generation {
@@ -98,8 +102,9 @@ impl Generation {
     pub(crate) fn next(&self, changes: Vec<Change>, listed: Vec<FileId>, threads: usize) -> (Self, UpdateStats) {
         let rules = self.tables.rules();
         let threads = parallel::threads_for(changes.len(), threads);
+        let started = Instant::now();
         let built = parallel::map(&changes, threads, |change| self.build(rules, change));
-        let mut stats = UpdateStats { lowered: 0, changed_keys: 0, kept_results: 0, dropped_results: 0 };
+        let mut stats = UpdateStats { facts_us: started.elapsed().as_micros() as u32, ..UpdateStats::default() };
         let mut files = self.files.clone();
         let mut states = Vec::with_capacity(built.len());
         for (change, (file, rows)) in changes.iter().zip(built) {
@@ -111,7 +116,9 @@ impl Generation {
                 files[change.file.index()] = file;
             }
         }
+        let started = Instant::now();
         let (tables, changed) = self.tables.with(states);
+        stats.tables_us = started.elapsed().as_micros() as u32;
         stats.changed_keys = changed.len() as u32;
         let same_facts = |index: usize| match (self.files.get(index).map(|old| &old.facts), &files[index].facts) {
             (Some(Some(old)), Some(new)) => Arc::ptr_eq(old, new),

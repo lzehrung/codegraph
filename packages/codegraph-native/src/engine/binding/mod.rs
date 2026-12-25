@@ -43,6 +43,8 @@ pub struct EngineUpdate {
     pub changed_keys: u32,
     pub kept_results: u32,
     pub dropped_results: u32,
+    pub facts_us: u32,
+    pub tables_us: u32,
 }
 
 /// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
@@ -121,6 +123,8 @@ impl EngineProject {
             changed_keys: stats.changed_keys,
             kept_results: stats.kept_results,
             dropped_results: stats.dropped_results,
+            facts_us: stats.facts_us,
+            tables_us: stats.tables_us,
         });
         Ok(EngineGeneration { generation })
     }

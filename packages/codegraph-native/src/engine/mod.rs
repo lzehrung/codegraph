@@ -3,6 +3,9 @@
 //! The parts only depend downwards: `facts` knows one source text, `tables` knows facts, `resolve` sees its own facts
 //! and a table reader, `project` keeps generations, `answers` reads results, and only `binding` knows Node.
 
+// Unit tests cannot link the Node binding, the only caller of some of this.
+#![cfg_attr(test, allow(dead_code, unused_imports))]
+
 mod answers;
 mod arena;
 #[cfg(not(test))]

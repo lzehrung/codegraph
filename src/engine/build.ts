@@ -70,6 +70,12 @@ export async function buildWithEngine(
   clock("engine-read");
   const generation = project.commit(stale, texts, manifests.flat(), opts?.threads ?? 0);
   clock("engine-commit");
+  const update = project.lastUpdate();
+  if (update && opts?.report) {
+    const { factsUs, tablesUs } = update;
+    const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
+    (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
+  }
   const view = createView(engine, generation, listed, state.view);
   clock("engine-modules");
   state.view = view;
