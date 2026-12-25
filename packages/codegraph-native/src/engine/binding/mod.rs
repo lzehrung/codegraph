@@ -6,6 +6,7 @@
 mod columns;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use napi::bindgen_prelude::{BufferSlice, Error, Result, Uint32Array, Uint8Array};
@@ -145,8 +146,25 @@ pub struct EngineGeneration {
     threads: usize,
 }
 
+/// Set when the process ends. The system takes its memory back at once, and faster than piece by piece.
+static LEAVES_MEMORY: AtomicBool = AtomicBool::new(false);
+
+impl Drop for EngineGeneration {
+    fn drop(&mut self) {
+        if LEAVES_MEMORY.load(Ordering::Relaxed) {
+            std::mem::forget(self.generation.clone());
+        }
+    }
+}
+
 #[napi]
 impl EngineGeneration {
+    /// From here on no generation is taken apart, because the process ends.
+    #[napi]
+    pub fn leave_memory() {
+        LEAVES_MEMORY.store(true, Ordering::Relaxed);
+    }
+
     /// A project without files, from which every other generation comes.
     #[napi(factory)]
     pub fn empty(root: String, fold_case: bool) -> Self {

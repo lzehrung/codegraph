@@ -2,6 +2,7 @@
 import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
+import { isMainThread } from "node:worker_threads";
 import { engineFactsStore, type EngineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
@@ -54,9 +55,19 @@ export type EngineBuild = {
   publish(index: ProjectIndex): void;
 };
 
+let leavesMemory = false;
+
+/** The system drops the memory of a process at once. Taking a large generation apart before that delays its end. */
+function leaveMemoryAtExit({ EngineGeneration }: EngineBinding): void {
+  if (leavesMemory || !isMainThread) return;
+  leavesMemory = true;
+  process.once("exit", () => EngineGeneration.leaveMemory());
+}
+
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
   const { selection, projectRoot, files, signatureOf, knownText, readBytes, readManifest, opts, history } = input;
   const { engine, languages } = selection;
+  leaveMemoryAtExit(engine);
   const root = normalizePath(path.resolve(projectRoot));
   const listed: ListedFile[] = files.map((file) => {
     const language = languages.get(file);

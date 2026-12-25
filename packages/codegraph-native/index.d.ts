@@ -2,6 +2,8 @@
 /* eslint-disable */
 /** One immutable state of a project. It answers the same for as long as somebody holds it. */
 export declare class EngineGeneration {
+  /** From here on no generation is taken apart, because the process ends. */
+  static leaveMemory(): void
   /** A project without files, from which every other generation comes. */
   static empty(root: string, foldCase: boolean): EngineGeneration
   /** Starts an update to the complete new listing. */

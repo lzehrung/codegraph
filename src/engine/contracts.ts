@@ -86,7 +86,11 @@ export type EngineUpdate = {
 
 /** What an addon with the engine exports beside the parser functions. */
 export type EngineBinding = {
-  EngineGeneration: { empty(root: string, foldCase: boolean): EngineGeneration };
+  EngineGeneration: {
+    empty(root: string, foldCase: boolean): EngineGeneration;
+    /** From here on no generation is taken apart, because the process ends. */
+    leaveMemory(): void;
+  };
   engineEdgeLabels: () => string[];
   engineLayout: () => number;
 };
