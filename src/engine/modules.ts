@@ -9,6 +9,8 @@ import type { EngineModuleColumns } from "./contracts.js";
 export type EngineModule = {
   module: ModuleIndex;
   declarations: (SymbolDef | undefined)[];
+  /** Its imports by the engine's numbers, without those that bind nothing. */
+  imports: (ImportBinding | undefined)[];
   /** The declarations that hold a function although the index lists them as variables. */
   callables: SymbolDef[];
   edges: Edge[];
@@ -96,6 +98,7 @@ export function decodeModules(
       module.locals.push(def);
       if (flags & FLAG.callable) callables.push(def);
     }
+    const imports: (ImportBinding | undefined)[] = [];
     const edges: Edge[] = [];
     const loaded = new Set<string>();
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
@@ -110,6 +113,7 @@ export function decodeModules(
       const binding = isEcma
         ? decodeEcmaImport(columns.imports, importAt, strings, target)
         : decodeImport(columns.imports, importAt, strings, target);
+      imports.push(binding ?? undefined);
       if (binding) module.imports.push(binding);
       addEdge(from, target, columns.imports[importAt + 6] === 1);
     }
@@ -127,7 +131,7 @@ export function decodeModules(
     }
     const tag = files[at + 6]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
-    add(number, { module, declarations, callables, edges, ...(failure ? { failure } : {}) });
+    add(number, { module, declarations, imports, callables, edges, ...(failure ? { failure } : {}) });
   }
 }
 

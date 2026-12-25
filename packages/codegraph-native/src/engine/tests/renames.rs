@@ -180,6 +180,38 @@ fn a_declaration_that_another_one_can_belong_to_is_not_renamed_alone() {
     assert_eq!(against(&back, "|value")[0], "Linked a.ts");
     let scripts = [("one.js", "const helper = 1\n"), ("two.js", "let helper\nhelper = 2\n")];
     assert_eq!(against(&scripts, "|helper"), ["Linked two.js:1:5 helper"]);
-    let embedded = "package p\n\ntype Base struct{}\n\ntype Outer struct{ Base }\n";
-    assert_eq!(against(&[("a.go", embedded)], "|Base struct"), ["SharedToken a.go:5:20 Base"]);
+}
+
+/// An embedded field has the name of its type, so both take a new one together.
+#[test]
+fn an_embedded_field_is_renamed_with_its_type() {
+    let base = "package p\n\ntype Base struct{ N int }\n\ntype Outer struct{ *Base }\n\nfunc use(o Outer) { o.Base.N = Outer{Base: nil}.Base.N }\n";
+    let now = Fixture::new(&[("a.go", base)]).now();
+    let renamed = uses_of(&now, "a.go", base, "|Base struct", Purpose::Rename);
+    assert_eq!(renamed, ["a.go:5:21 Base", "a.go:7:23 Base", "a.go:7:38 Base", "a.go:7:49 Base"]);
+    // The compiler says that `o.Base` is the field.
+    assert_eq!(uses_of(&now, "a.go", base, "|Base struct", Purpose::Read), ["a.go:5:21 Base"]);
+
+    let module = ("go.mod", "module example.com/app\n");
+    let kit = ("kit/kit.go", "package kit\n\ntype Base struct{}\n\ntype Box[T any] struct{}\n");
+    let user = "package p\n\nimport \"example.com/app/kit\"\n\ntype Outer struct {\n\tkit.Base\n\tkit.Box[int]\n}\n\nfunc use(o Outer) { _, _ = o.Base, o.Box }\n";
+    let rename = |files: &[(&str, &str)], quote: &str| {
+        let now = Fixture::new(&[&[kit, module], files].concat()).now();
+        uses_of(&now, kit.0, kit.1, quote, Purpose::Rename)
+    };
+    let edits = ["user.go:6:6 Base", "user.go:10:30 Base"];
+    assert_eq!(rename(&[("user.go", user)], "|Base"), edits);
+    assert_eq!(rename(&[("user.go", user)], "|Box"), ["user.go:7:6 Box", "user.go:10:38 Box"]);
+    // One build embeds the type and the other has a field of its own, so the one token of a use is in both.
+    let (fast, other) = (
+        "//go:build fast\n\npackage p\n\nimport \"example.com/app/kit\"\n\ntype Twin struct{ kit.Base }\n",
+        "//go:build !fast\n\npackage p\n\ntype Twin struct{ Base int }\n",
+    );
+    let twins = [("fast.go", fast), ("slow.go", other), ("use.go", "package p\n\nfunc use(t Twin) { _ = t.Base }\n")];
+    assert_eq!(rename(&twins, "|Base"), ["fast.go:7:23 Base", "use.go:3:26 Base", "SharedToken use.go:3:26 Base"]);
+    // `Outer(Other{})` compiles because the fields have one name and one type.
+    let alias = "package q\n\nimport \"example.com/app/kit\"\n\ntype Base = kit.Base\n\ntype Other struct{ Base }\n";
+    let both = rename(&[("user.go", user), ("q/alias.go", alias)], "|Base");
+    assert_eq!(both, ["q/alias.go:5:17 Base", edits[0], edits[1], "Linked q/alias.go:7:20 Base"]);
+    assert_eq!(rename(&[("q/alias.go", alias)], "|Base"), ["q/alias.go:5:17 Base"]);
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::engine::answers::{graph, references, Declared, EdgeLabel, Extent, Purpose};
 use crate::engine::facts::{Language, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
-use crate::engine::resolve::{ImportTarget, Module, Resolution};
+use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
 use crate::engine::tables::{FileId, PathRules};
 use crate::engine::update::{Listing, Reading, Update};
 
@@ -154,10 +154,15 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
             let decl = &facts.decls[facts.decl_with_stable(symbol.stable).unwrap()];
             place(generation, symbol.file, decl.span.start, facts.text(decl.name))
         }
-        Resolution::Several(set) => {
-            let set = &generation.results(file).unwrap().sets[set as usize];
-            let each = set.iter().map(|symbol| describe(generation, file, Resolution::Target(*symbol)));
-            each.collect::<Vec<_>>().join(" + ")
+        Resolution::Several(set) | Resolution::OneOf(set) => {
+            let Set { symbols, rest } = &generation.results(file).unwrap().sets[set as usize];
+            let each = symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(*rest);
+            let shown = each.map(|each| describe(generation, file, each)).collect::<Vec<_>>().join(" + ");
+            if matches!(resolution, Resolution::OneOf(_)) {
+                format!("one of {shown}")
+            } else {
+                shown
+            }
         }
         Resolution::Module(Module::File(file)) => format!("module {}", &generation.file(file).path["/p/".len()..]),
         Resolution::Module(Module::Package(..)) => "package".into(),

@@ -5,7 +5,6 @@ import type {
   FindReferencesResult,
   GoToRequest,
   GoToResult,
-  ModuleIndex,
   ProjectIndex,
   Reference,
   ReferenceCoverage,
@@ -20,8 +19,11 @@ import type { EngineDefinition, EngineReferences } from "./contracts.js";
 import { FAILURES, readRange } from "./modules.js";
 import { declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
 
-const SITE_WORDS = 9;
+const SITE_WORDS = 11;
 const DOUBT_WORDS = 8;
+
+/** Where a name stands in the import and export clauses, by the number of a `place` in `engine/binding`. */
+const PLACE = { elsewhere: 0, imported: 1, local: 2, exported: 3 } as const;
 
 /** By the number of a `How`. */
 const PROVENANCE: readonly ResolutionProvenance[] = [
@@ -97,8 +99,9 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
     return { status: "not_found", reason: notFoundReason(answer) };
   }
   const { resolution, confidence } = PROVENANCE[answer.how]!;
+  const source = answer.from ? view.files.get(answer.from - 1)?.module.file : undefined;
   return okGoToResult(index, definition, {
-    ...(definition.functionScoped ? {} : { via: { exportedName: definition.localName } }),
+    ...(source ? { via: { importedFrom: source, exportedName: answer.exported } } : {}),
     resolution: resolution!,
     confidence: confidence!,
   });
@@ -170,7 +173,7 @@ export function engineReferences(
   if (!target) return { status: "not_found", reason: "Could not resolve definition" };
   const { view } = target.owned;
   const found = view.generation.references(target.file, target.decl, mode === "rename");
-  const uses = readSites(view, found.sites, mode);
+  const uses = readSites(view, found, target.definition, mode);
   const twins: SymbolDef[] = [];
   for (let at = 0; at < found.twins.length; at += 2) {
     const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
@@ -216,43 +219,39 @@ function withDeclarations(uses: readonly Reference[], declarations: readonly Sym
   return [...alone, ...sites];
 }
 
-function readSites(view: EngineView, words: Uint32Array, mode: "all" | "usages" | "rename"): Reference[] {
+function readSites(
+  view: EngineView,
+  { names, sites: words }: EngineReferences,
+  definition: SymbolDef,
+  mode: "all" | "usages" | "rename",
+): Reference[] {
   const sites: Reference[] = [];
-  const bindingsOf = new Map<ModuleIndex, ReadonlyMap<number, ImportBinding>>();
-  const importAt = (module: ModuleIndex, index: number): ImportBinding | undefined => {
-    const bindings = bindingsOf.get(module) ?? importsByPosition(module.imports);
-    bindingsOf.set(module, bindings);
-    return bindings.get(index);
-  };
   for (let at = 0; at < words.length; at += SITE_WORDS) {
-    const { module } = view.files.get(words[at]!)!;
-    const range = readRange(words, at + 1);
-    const place = words[at + 8]!;
-    const how = words[at + 7]!;
-    const binding = place === 1 || place === 2 ? importAt(module, range.start.index!) : undefined;
-    // An alias is a name of its own, which a new name of the declaration leaves alone.
-    if (mode === "rename" && place === 2) continue;
+    const { module, imports } = view.files.get(words[at]!)!;
+    const [how, place, binding, member] = words.subarray(at + 7, at + SITE_WORDS);
+    // The names in an import or export clause pass the declaration on and do nothing with it.
+    if (mode === "usages" && place !== PLACE.elsewhere) continue;
+    const via = viaOf(place!, imports[binding! - 1], names[member! - 1]);
+    const isBare = !via || (!via.namespaceMember && !via.importBinding && !via.reexport);
+    // The scopes of its own file prove a name without further words.
+    const isProven = !isBare || (how === 0 && module.file === definition.file);
     sites.push({
       file: module.file,
-      range,
-      ...(binding ? { via: { import: binding } } : {}),
-      ...(how === 0 ? {} : { provenance: PROVENANCE[how]! }),
+      range: readRange(words, at + 1),
+      ...(via ? { via } : {}),
+      ...(isProven ? {} : { provenance: PROVENANCE[how!]! }),
     });
   }
   return sites;
 }
 
-/** The import that a name belongs to, by the offset of the name in the other module or of the one bound here. */
-function importsByPosition(imports: readonly ImportBinding[]): ReadonlyMap<number, ImportBinding> {
-  const found = new Map<number, ImportBinding>();
-  for (const binding of imports) {
-    const imported = binding.kind === "named" ? binding.importedRange : undefined;
-    const local = binding.kind === "star" ? undefined : binding.localRange;
-    for (const index of [imported?.start.index, local?.start.index]) {
-      if (index !== undefined && !found.has(index)) found.set(index, binding);
-    }
-  }
-  return found;
+/** How a name goes through an import or an export clause of its file. */
+function viaOf(place: number, binding: ImportBinding | undefined, member: string | undefined): Reference["via"] {
+  if (place === PLACE.exported) return { reexport: true };
+  if (!binding) return undefined;
+  if (member !== undefined) return { import: binding, namespaceMember: member };
+  if (place === PLACE.elsewhere) return { import: binding };
+  return { import: binding, importBinding: place === PLACE.imported ? "imported" : "local" };
 }
 
 function readObstacles(view: EngineView, words: Uint32Array, add: (obstacle: RenameObstacle) => void): void {

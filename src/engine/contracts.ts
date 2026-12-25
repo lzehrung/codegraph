@@ -32,9 +32,18 @@ export type EngineModuleColumns = {
 
 export type EngineGraphColumns = { edges: Uint32Array; calls: Uint32Array };
 
-export type EngineDefinition = { kind: number; file: number; decl: number; how: number; reason: number };
+export type EngineDefinition = {
+  kind: number;
+  file: number;
+  decl: number;
+  how: number;
+  reason: number;
+  from: number;
+  exported?: string;
+};
 
 export type EngineReferences = {
+  names: string[];
   sites: Uint32Array;
   doubts: Uint32Array;
   obstacles: Uint32Array;

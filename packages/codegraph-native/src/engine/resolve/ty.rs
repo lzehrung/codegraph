@@ -58,11 +58,15 @@ pub(crate) enum Ty<'g> {
     /// Another type in each build.
     PerBuild(Rc<[Ty<'g>]>),
     /// What a type parameter stands for. Code inside the declaration that owns the parameter knows it by its
-    /// constraint; anywhere else an argument or a default takes its place, which nothing here works out.
+    /// constraint; anywhere else an argument or a default takes its place, which nothing here infers.
     Parameter {
         symbol: Symbol,
+        /// Its position among the parameters of a Go declaration.
+        index: usize,
         constraint: Rc<Ty<'g>>,
     },
+    /// A generic Go type or function with what its parameters stand for.
+    Applied(Rc<Ty<'g>>, Rc<[Ty<'g>]>),
 }
 
 impl<'g> Ty<'g> {
@@ -70,6 +74,7 @@ impl<'g> Ty<'g> {
     pub(crate) fn value(self) -> Self {
         match self {
             Self::TypeName(ty) => ty.as_ref().clone(),
+            Self::PerBuild(types) => Self::PerBuild(types.iter().cloned().map(Self::value).collect()),
             other => other,
         }
     }
@@ -89,15 +94,46 @@ impl<'g> Ty<'g> {
         }
     }
 
+    /// A type written in a generic declaration, for these arguments of the declaration.
+    pub(crate) fn with(&self, args: &Rc<[Self]>) -> Self {
+        let inner = |ty: &Rc<Self>| Rc::new(ty.with(args));
+        match self {
+            Self::Parameter { index, .. } => args.get(*index).cloned().unwrap_or(Self::Unknown),
+            // What a function gives back is only read when somebody calls it.
+            Self::Function(..) | Self::Results(..) => Self::Applied(Rc::new(self.clone()), args.clone()),
+            Self::Applied(of, own) => Self::Applied(of.clone(), own.iter().map(|each| each.with(args)).collect()),
+            Self::TypeName(ty) => Self::TypeName(inner(ty)),
+            Self::Pointer(ty) => Self::Pointer(inner(ty)),
+            Self::Sequence(ty) => Self::Sequence(inner(ty)),
+            Self::Channel(ty) => Self::Channel(inner(ty)),
+            Self::Map(key, value) => Self::Map(inner(key), inner(value)),
+            Self::PerBuild(types) => Self::PerBuild(types.iter().map(|ty| ty.with(args)).collect()),
+            other => other.clone(),
+        }
+    }
+
+    /// The generic type behind one with arguments, which decide nothing about the names of its members.
+    pub(crate) fn unapplied(self) -> Self {
+        match self {
+            Self::Applied(ty, _) => ty.as_ref().clone(),
+            other => other,
+        }
+    }
+
     /// Whether both are certainly one type.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
-            // One type can have a declaration for each build.
-            (Self::Named { key: left, .. }, Self::Named { key: right, .. }) => left == right,
+            // What one build declares is another type than what the next one does, although both have one key.
+            (Self::Named { key: left, symbol: one, .. }, Self::Named { key: right, symbol: other, .. }) => {
+                left == right && one == other
+            }
             (Self::Inline(left), Self::Inline(right)) => left == right,
             (Self::Parameter { symbol: left, .. }, Self::Parameter { symbol: right, .. }) => left == right,
             (Self::Outside(left), Self::Outside(right)) => left == right,
             (Self::Plain, Self::Plain) => true,
+            (Self::Applied(left, given), Self::Applied(right, other)) => {
+                left.is_same(right) && given.iter().zip(other.iter()).all(|(left, right)| left.is_same(right))
+            }
             (Self::TypeName(left), Self::TypeName(right))
             | (Self::Pointer(left), Self::Pointer(right))
             | (Self::Sequence(left), Self::Sequence(right))

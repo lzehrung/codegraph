@@ -35,6 +35,8 @@ pub(crate) enum Resolution {
     /// Several declarations, by their number in [`FileResults::sets`], and the token stands for each of them: for a type
     /// and a value in an import clause, or for one declaration in each build. A reader must take all of them or none.
     Several(u32),
+    /// At most one of several declarations, by their number there. It is in the hands of the build, which nobody knows.
+    OneOf(u32),
     /// A whole file or package.
     Module(Module),
     /// Declared outside the project, or by the language itself.
@@ -80,18 +82,62 @@ pub(crate) enum ImportTarget {
     Missing,
 }
 
+/// The declarations behind one token.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Set {
+    /// The first is the one that a reader is shown.
+    pub symbols: Box<[Symbol]>,
+    /// What the token means in a build that has none of them: something outside the project, or what nobody knows.
+    pub rest: Option<Resolution>,
+}
+
 #[derive(Debug)]
 pub(crate) struct FileResults {
-    /// The declarations behind each [`Resolution::Several`].
-    pub sets: Box<[Box<[Symbol]>]>,
+    /// Behind each [`Resolution::Several`] and [`Resolution::OneOf`].
+    pub sets: Box<[Set]>,
     /// By use.
     pub uses: Box<[Resolution]>,
+    /// The import of each name that only the imported package gives away: a Go package without an alias, or what a dot
+    /// import brings along. Of every other one the facts know it ([`Lexical::Import`]). Sorted by use.
+    pub imports: Box<[(UseId, ImportId)]>,
     /// The owner of each member that is declared outside the body of its type, such as a Go method.
     pub owners: Box<[(DeclId, Symbol)]>,
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
     pub handed_on: Box<[(UseId, Module)]>,
     pub reads: Box<[KeyHash]>,
+}
+
+impl FileResults {
+    /// The declarations that a token stands for if they are several.
+    pub(crate) fn set(&self, id: UseId) -> Option<&Set> {
+        match self.uses[id.index()] {
+            Resolution::Several(set) => Some(&self.sets[set as usize]),
+            _ => None,
+        }
+    }
+
+    /// What nobody knows about a token.
+    fn undecided(&self, id: UseId) -> Resolution {
+        self.set(id).map_or(Some(self.uses[id.index()]), |set| set.rest).unwrap_or(Resolution::NotAReference)
+    }
+
+    /// Why a token can mean something that nobody found, or nothing.
+    pub(crate) fn open(&self, id: UseId) -> Option<Reason> {
+        match self.undecided(id) {
+            Resolution::Ambiguous(reason) | Resolution::Unresolved(reason) => Some(reason),
+            Resolution::OneOf(_) => Some(Reason::BuildVariants),
+            _ => None,
+        }
+    }
+
+    /// The only declarations that an open token can mean, or nothing if it could be any.
+    pub(crate) fn candidates(&self, id: UseId) -> Option<&Set> {
+        match self.undecided(id) {
+            Resolution::OneOf(set) => Some(&self.sets[set as usize]),
+            _ => None,
+        }
+    }
 }
 
 /// Where the imports of a file lead. A module index needs only this, and it takes a fraction of the work.
@@ -114,7 +160,8 @@ pub(crate) struct Resolver<'g> {
     terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
     /// By type and its file, name and the unit that asks, because a unit may not see every member.
     members: RefCell<HashedMap<GoMember, Resolution>>,
-    sets: RefCell<Vec<Box<[Symbol]>>>,
+    sets: RefCell<Vec<Set>>,
+    imports: RefCell<Vec<(UseId, ImportId)>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
@@ -131,8 +178,11 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
     let handed_on = handed_on(facts, &uses);
-    let Resolver { sets, reader, .. } = resolver;
-    FileResults { sets: sets.into_inner().into(), uses, owners, handed_on, reads: reader.into_reads() }
+    let Resolver { sets, imports, reader, .. } = resolver;
+    let mut imports = imports.into_inner();
+    imports.sort_unstable_by_key(|(id, _)| id.index());
+    let (sets, imports) = (sets.into_inner().into(), imports.into());
+    FileResults { sets, uses, imports, owners, handed_on, reads: reader.into_reads() }
 }
 
 fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]> {
@@ -175,6 +225,7 @@ impl<'g> Resolver<'g> {
             facts,
             unit: reader.unit(file).unwrap_or(UnitId::file(file)),
             sets: RefCell::default(),
+            imports: RefCell::default(),
             reader,
             uses: RefCell::new(vec![None; facts.uses.len()]),
             terms: RefCell::default(),
@@ -266,37 +317,42 @@ impl<'g> Resolver<'g> {
             Resolution::Target(symbol) => Some(*symbol),
             _ => None,
         });
-        self.several(symbols).unwrap_or_else(|| {
+        self.several(symbols, None).unwrap_or_else(|| {
             let is_open = |each: &&Resolution| **each != Resolution::External;
             *found.iter().find(is_open).unwrap_or(&Resolution::External)
         })
     }
 
     /// The one result for declarations that are all right, or nothing without any.
-    fn several(&self, symbols: impl Iterator<Item = Symbol>) -> Option<Resolution> {
+    fn several(&self, symbols: impl Iterator<Item = Symbol>, rest: Option<Resolution>) -> Option<Resolution> {
         let mut kept = Vec::new();
         for symbol in symbols {
             if !kept.contains(&symbol) {
                 kept.push(symbol);
             }
         }
-        if let [] | [_] = kept[..] {
-            return kept.pop().map(Resolution::Target);
+        match kept[..] {
+            [] => None,
+            [only] if rest.is_none() => Some(Resolution::Target(only)),
+            _ => Some(Resolution::Several(self.set(Set { symbols: kept.into(), rest }))),
         }
+    }
+
+    /// The number of a set, which is the same for equal ones.
+    fn set(&self, wanted: Set) -> u32 {
         let mut sets = self.sets.borrow_mut();
-        let known = sets.iter().position(|set| **set == *kept);
-        let set = known.unwrap_or_else(|| {
-            sets.push(kept.into());
+        let known = sets.iter().position(|set| *set == wanted);
+        known.unwrap_or_else(|| {
+            sets.push(wanted);
             sets.len() - 1
-        });
-        Some(Resolution::Several(set as u32))
+        }) as u32
     }
 
     /// The declaration that a reader is shown for a result.
     fn first_target(&self, resolution: Resolution) -> Option<Symbol> {
         match resolution {
             Resolution::Target(symbol) => Some(symbol),
-            Resolution::Several(set) => self.sets.borrow()[set as usize].first().copied(),
+            Resolution::Several(set) => self.sets.borrow()[set as usize].symbols.first().copied(),
             _ => None,
         }
     }
@@ -311,7 +367,11 @@ impl<'g> Resolver<'g> {
             (Lexical::Import(import), Family::Go) => self.go_package(self.own_go_imports().target(import)),
             (Lexical::Import(import), Family::Ecma) => self.ecma_import(import, usage),
             (Lexical::Unsure, _) => Resolution::Unresolved(Reason::Unsupported),
-            (Lexical::Free, Family::Go) => self.go_outer(self.file, name),
+            (Lexical::Free, Family::Go) => {
+                let (found, import) = self.go_outer(self.file, name);
+                self.imports.borrow_mut().extend(import.map(|import| (id, import)));
+                found
+            }
             (Lexical::Free, Family::Ecma) => self.ecma_global(name, usage),
         }
     }

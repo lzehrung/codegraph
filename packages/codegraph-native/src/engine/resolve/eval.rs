@@ -6,7 +6,7 @@ use std::rc::Rc;
 use super::builtins::is_global_object;
 use super::ty::{Origin, Ty};
 use super::*;
-use crate::engine::facts::{Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
+use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
 use crate::engine::tables::{FoundBase, Item};
 
 impl<'g> Resolver<'g> {
@@ -77,6 +77,10 @@ impl<'g> Resolver<'g> {
         if let Some(outside @ Ty::Outside(_)) = receiver {
             return outside;
         }
+        if let (Bound::Parameter(index), false) = (name.bound, at.is_own()) {
+            let symbol = Symbol { file: at.file(), stable: index as u64 };
+            return Ty::Parameter { symbol, index, constraint: Rc::new(Ty::Unknown) }.type_name();
+        }
         if let Some(narrowed) = at.is_own().then(|| self.narrowed(id)).flatten() {
             return self.type_of_item(Item::own(self.file, self.facts, narrowed));
         }
@@ -94,14 +98,25 @@ impl<'g> Resolver<'g> {
             (Resolution::External, Family::Ecma) => Ty::Outside(Origin::Open),
             _ => match (receiver, self.item_behind(resolution)) {
                 (Some(receiver), Some(item)) => {
-                    let (Typing::Written(term) | Typing::Value(term)) = item.typing else {
-                        return self.type_of_item(item);
+                    let known = || {
+                        let ty = self.type_of_item(item);
+                        self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
                     };
-                    self.as_receiver(item.written(term), &receiver).unwrap_or_else(|| self.type_of_item(item))
+                    let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return known() };
+                    self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
                 }
                 _ => self.type_of(resolution),
             },
         }
+    }
+
+    /// The type arguments of a receiver, for the types that one of its own members is written with. What it only promotes
+    /// belongs to another declaration.
+    fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>, name: Name) -> Option<Rc<[Ty<'g>]>> {
+        let Ty::Applied(of, args) = receiver.clone().dereferenced() else { return None };
+        let Ty::Named { symbol, .. } = *of else { return None };
+        let is_own = member.path == of_name(path_of(self.item_of(symbol)?.path, name));
+        (is_own && self.unit_of(member.symbol.file) == self.unit_of(symbol.file)).then_some(args)
     }
 
     fn item_behind(&self, resolution: Resolution) -> Option<Item<'g>> {
@@ -143,7 +158,7 @@ impl<'g> Resolver<'g> {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
             (None, Bound::Outer) => self.outer(at.file(), name.name, name.usage),
-            (None, Bound::Inside) => Resolution::Unresolved(Reason::Unsupported),
+            (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
         }
     }
 
@@ -158,7 +173,7 @@ impl<'g> Resolver<'g> {
     /// A bare name at module level of any file of the family.
     pub(super) fn outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
         match self.family() {
-            Family::Go => self.go_outer(file, name),
+            Family::Go => self.go_outer(file, name).0,
             Family::Ecma => self.ecma_outer(file, name, usage),
         }
     }
@@ -168,14 +183,19 @@ impl<'g> Resolver<'g> {
             Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
             Resolution::Target(symbol) => self.item_of(symbol).map_or(Ty::Unknown, |item| self.type_of_item(item)),
             Resolution::Several(set) => {
-                let symbols = self.sets.borrow()[set as usize].clone();
-                let types: Rc<[_]> = symbols.iter().map(|symbol| self.type_of(Resolution::Target(*symbol))).collect();
-                self.common(types.iter().cloned()).unwrap_or(Ty::PerBuild(types))
+                let Set { symbols, rest } = self.sets.borrow()[set as usize].clone();
+                let each = symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(rest);
+                self.per_build(each.map(|each| self.type_of(each)).collect())
             }
             Resolution::Module(module) => Ty::Module(module),
             Resolution::External => Ty::Outside(Origin::Closed),
             _ => Ty::Unknown,
         }
+    }
+
+    /// The one type that all of them are, or another one in each build.
+    fn per_build(&self, types: Rc<[Ty<'g>]>) -> Ty<'g> {
+        self.common(types.iter().cloned()).unwrap_or(Ty::PerBuild(types))
     }
 
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
@@ -228,7 +248,9 @@ impl<'g> Resolver<'g> {
                 _ => typing(),
             },
             _ if flags.has(Flags::TYPE_PARAMETER) => {
-                Ty::Parameter { symbol, constraint: Rc::new(typing()) }.type_name()
+                let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
+                let index = own.map_or(0, |decl| self.facts.position(decl));
+                Ty::Parameter { symbol, index, constraint: Rc::new(typing()) }.type_name()
             }
             _ if flags.has(Flags::ALIAS) => typing().type_name(),
             kind => match self.type_key(symbol.file, path) {
@@ -241,7 +263,7 @@ impl<'g> Resolver<'g> {
     /// A type as code in `scope` knows it, which is what decides about type parameters.
     pub(super) fn seen_from(&self, scope: ScopeId, ty: Ty<'g>) -> Ty<'g> {
         match ty {
-            Ty::Parameter { symbol, constraint } => {
+            Ty::Parameter { symbol, constraint, .. } => {
                 let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
                 let owner = own.map(|decl| self.facts.decls[decl].scope);
                 let is_inside = self.facts.scopes_from(scope).any(|(around, _)| Some(around) == owner);
@@ -259,6 +281,9 @@ impl<'g> Resolver<'g> {
 
     /// The written form behind a named type: `type Handlers []Handler` is a sequence.
     pub(super) fn structure(&self, ty: Ty<'g>) -> Ty<'g> {
+        if let Ty::Applied(of, args) = &ty {
+            return self.structure(of.as_ref().clone()).with(args);
+        }
         let Ty::Named { symbol, .. } = ty else { return ty };
         let Some(item) = self.item_of(symbol) else { return ty };
         let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return ty };
@@ -269,12 +294,20 @@ impl<'g> Resolver<'g> {
         if let Some(ty) = self.builtin_call(at, callee, args) {
             return ty;
         }
-        let called = self.eval(at.at(callee));
-        if let Ty::TypeName(ty) = called {
-            return ty.as_ref().clone();
-        }
-        match self.structure(called.dereferenced()) {
+        self.called(at, callee, args, self.structure(self.eval(at.at(callee)).dereferenced()))
+    }
+
+    /// What a call of something with this type gives back.
+    fn called(&self, at: Written<'g>, callee: TermId, args: List, of: Ty<'g>) -> Ty<'g> {
+        match of {
+            // A conversion.
+            Ty::TypeName(ty) => ty.as_ref().clone(),
+            Ty::Applied(of, given) => self.called(at, callee, args, of.as_ref().clone()).with(&given),
             Ty::Function(place, id, _) => self.returned(at.at(callee), place, id),
+            Ty::PerBuild(types) => {
+                let each = types.iter().map(|ty| self.called(at, callee, args, self.structure(ty.clone())));
+                self.per_build(each.collect())
+            }
             Ty::Outside(Origin::Closed) => Ty::Outside(Origin::Closed),
             Ty::Outside(Origin::Open) => {
                 let given = at.list(args).any(|argument| self.eval_value(argument).touches_project());
@@ -329,6 +362,10 @@ impl<'g> Resolver<'g> {
             }
             Ty::Unknown => Ty::Unknown,
             Ty::Outside(_) => of,
+            Ty::PerBuild(types) => self.per_build(types.iter().map(|ty| self.item(ty.clone(), index)).collect()),
+            Ty::Applied(of, args) if matches!(*of, Ty::Results(..)) => {
+                self.item(of.as_ref().clone(), index).with(&args)
+            }
             // `value, ok := m[key]`
             _ if index == 0 => of,
             _ => Ty::Plain,
@@ -344,6 +381,7 @@ impl<'g> Resolver<'g> {
             }
         }
         match (self.structure(self.structure(of.value()).dereferenced()), part) {
+            (Ty::PerBuild(types), _) => self.per_build(types.iter().map(|ty| self.element(ty.clone(), part)).collect()),
             (Ty::Sequence(_), Part::Key) => Ty::Plain,
             (Ty::Sequence(element) | Ty::Channel(element), _) => element.as_ref().clone(),
             (Ty::Map(key, _), Part::Key) => key.as_ref().clone(),
@@ -360,6 +398,13 @@ impl<'g> Resolver<'g> {
         let outside =
             matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
         let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
+        if !outside && self.family() == Family::Go {
+            let args = args.into();
+            return match ty {
+                Ty::TypeName(of) => Ty::Applied(of, args).type_name(),
+                of => Ty::Applied(Rc::new(of), args),
+            };
+        }
         if !outside || !args.iter().any(Ty::touches_project) {
             return ty;
         }

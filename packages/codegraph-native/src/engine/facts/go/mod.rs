@@ -70,7 +70,11 @@ fn build_tag(root: Node, builder: &Builder) -> Option<BuildTag> {
         let is_legacy = || text.strip_prefix("//").is_some_and(|rest| rest.trim_start().starts_with("+build"));
         text.starts_with("//go:build") || is_legacy()
     };
-    let lines: Vec<_> = comments.map(|comment| builder.text(comment).trim_end()).filter(is_constraint).collect();
+    let mut lines: Vec<_> = comments.map(|comment| builder.text(comment).trim_end()).filter(is_constraint).collect();
+    // The old form counts only where the new one is missing.
+    if lines.iter().any(|line| line.starts_with("//go:build")) {
+        lines.retain(|line| line.starts_with("//go:build"));
+    }
     let written = lines.first()?;
     let constraint = written.strip_prefix("//go:build").filter(|_| lines.len() == 1).unwrap_or_default().trim();
     let (negated, tag) = constraint.strip_prefix('!').map_or((false, constraint), |tag| (true, tag));
@@ -151,14 +155,21 @@ impl Go<'_, '_> {
         };
     }
 
-    /// Declares `node` unless it is the blank identifier, which declares nothing.
+    /// Records a blank identifier, which declares nothing and is never read, or says that the name is another one.
+    fn is_blank(&mut self, name: Node) -> bool {
+        let is_blank = self.b.text(name) == "_";
+        if is_blank {
+            self.b.add_use(name, Place::Excluded(Exclusion::Blank), Usage::Write);
+        }
+        is_blank
+    }
+
+    /// Declares `node` unless it is blank.
     fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> Option<DeclId> {
-        let text = self.b.text(node);
-        if text == "_" {
-            self.b.add_use(node, Place::Excluded(Exclusion::Blank), Usage::Write);
+        if self.is_blank(node) {
             return None;
         }
-        let exported = if is_exported(text) { Flags::EXPORTED } else { Flags::default() };
+        let exported = if is_exported(self.b.text(node)) { Flags::EXPORTED } else { Flags::default() };
         Some(self.b.declare(node, kind, flags | exported))
     }
 
@@ -181,13 +192,17 @@ impl Go<'_, '_> {
             if is_exported(self.b.text(name)) {
                 flags |= Flags::EXPORTED;
             }
-            let decl = self.b.declare_in(name, DeclKind::Function, flags, outer, container);
-            self.b.facts.scopes[scope].decl = Some(decl);
+            // The compiler checks a blank function like any other, so what it uses is used.
+            let is_blank = self.is_blank(name);
+            let decl = (!is_blank).then(|| self.b.declare_in(name, DeclKind::Function, flags, outer, container));
+            self.b.facts.scopes[scope].decl = decl;
             self.type_parameters(node);
             let signature = self.signature(node, inside);
             self.b.facts.signatures[signature].receiver = owner;
-            self.b.facts.decls[decl].signature = Some(signature);
-            container = self.b.facts.decls[decl].path;
+            if let Some(decl) = decl {
+                self.b.facts.decls[decl].signature = Some(signature);
+                container = self.b.facts.decls[decl].path;
+            }
         }
         self.b.enter_container(container);
         if let Some(body) = body {
@@ -216,7 +231,8 @@ impl Go<'_, '_> {
         let ty = self.node(base);
         for parameter in parameters.into_iter().flat_map(parts) {
             let name = parameter.named_child(0).unwrap_or(parameter);
-            self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER);
+            // It repeats a parameter of the type, so the index does not list it again.
+            self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
         }
         for decl in declared {
             self.b.facts.decls[decl].typing = Typing::Written(ty);

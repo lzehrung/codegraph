@@ -22,6 +22,7 @@ import {
   type Range,
   type SymbolDef,
 } from "../src/index.js";
+import { findUsageReferences } from "../src/indexer/navigation.js";
 import { StaleQuerySourceError } from "../src/indexer/parsed-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
@@ -244,6 +245,91 @@ describe("the Rust engine behind its switch", () => {
     expect(callers("first")).toEqual([defNodeId(declared(state, "store/store.go", "Read"))]);
   });
 
+  it("says how a use or a definition goes through an import, in both languages", async () => {
+    await edit("store/a.go", "package store\n");
+    await edit("app/dots.go", 'package main\n\nimport . "example.com/store"\n\nvar opened = Open("b")\n');
+    await edit("web/whole.ts", 'import * as kit from "./client";\nnew kit.Client();\n');
+    const barrel = 'export { Client as Customer } from "./client";\nexport { Client as default } from "./client";\n';
+    await edit("web/barrel.ts", barrel);
+    const state = await edit(
+      "web/shop.ts",
+      'import Buyer, { Customer as Guest } from "./barrel";\nnew Buyer();\nnew Guest();\n',
+    );
+    const uses = async (file: string, name: string): Promise<string[]> => {
+      const result = await findReferences(state.index, { def: declared(state, file, name) });
+      if (result.status !== "ok") return [result.reason];
+      return result.references.map(({ file, range, via, provenance }) => {
+        const binding = via?.import && `${via.import.kind} ${via.import.from}`;
+        const role = via?.namespaceMember ?? via?.importBinding ?? (via?.reexport && "reexport");
+        return [show(file, range), binding, role, provenance?.resolution].filter(Boolean).join(" ");
+      });
+    };
+    expect(await uses("store/store.go", "Open")).toEqual([
+      "store/store.go:14:6",
+      "app/dots.go:5:14 star example.com/store import-star",
+      "app/main.go:10:18 namespace example.com/store Open",
+    ]);
+    // Another file of the package has the name without an import.
+    expect(await uses("app/platform_fast.go", "platform")).toEqual([
+      "app/main.go:12:21 exact",
+      "app/platform_fast.go:5:6",
+      "app/platform_slow.go:5:6",
+    ]);
+    expect(await uses("web/client.ts", "Client")).toEqual([
+      "web/barrel.ts:1:10 reexport",
+      "web/barrel.ts:1:20 reexport",
+      "web/barrel.ts:2:10 reexport",
+      "web/barrel.ts:2:20 reexport",
+      "web/client.ts:1:14",
+      "web/page.ts:1:10 named ./client imported",
+      "web/page.ts:3:20 named ./client import",
+      "web/shop.ts:1:8 default ./barrel local",
+      "web/shop.ts:1:17 named ./barrel imported",
+      "web/shop.ts:1:29 named ./barrel local",
+      "web/shop.ts:2:5 default ./barrel import",
+      "web/shop.ts:3:5 named ./barrel import",
+      "web/whole.ts:2:9 namespace ./client Client",
+    ]);
+    const usages = await findUsageReferences(state.index, declared(state, "web/client.ts", "Client"));
+    const lines = usages.status === "ok" && usages.references.map(({ file, range }) => show(file, range));
+    expect(lines, "neither names in clauses nor the declaration").toEqual([
+      "web/page.ts:3:20",
+      "web/shop.ts:2:5",
+      "web/shop.ts:3:5",
+      "web/whole.ts:2:9",
+    ]);
+
+    const origin = async (file: string, quote: string): Promise<string> => {
+      const source = state.sources.get(file)!;
+      const at = source.indexOf(quote.replace("|", "")) + quote.indexOf("|");
+      const result = await goToDefinition(state.index, placeAt(file, source, at));
+      if (result.status !== "ok" || !result.via) return result.status;
+      return `${result.via.exportedName} of ${normalizePath(path.relative(root, result.via.importedFrom!))}`;
+    };
+    // The module that the import names, which does not have to declare the name.
+    expect(await origin("web/shop.ts", "new |Buyer")).toBe("default of web/barrel.ts");
+    expect(await origin("web/shop.ts", "new |Guest")).toBe("Customer of web/barrel.ts");
+    expect(await origin("web/barrel.ts", "{ |Client as Customer")).toBe("Client of web/client.ts");
+    expect(await origin("app/dots.go", "= |Open")).toBe("Open of store/a.go");
+    expect(await origin("app/main.go", "store.|Open")).toBe("ok");
+    expect(await origin("web/whole.ts", "kit.|Client")).toBe("ok");
+  });
+
+  it("lists nothing for blank functions and for type parameters that a receiver repeats", async () => {
+    const source = "package gen\n\ntype Box[T any] struct{ v T }\n\nfunc (b *Box[Q]) Get() Q { return b.v }\n\nfunc _() { load() }\n\nfunc (b *Box[Q]) _() {}\n\nfunc load() {}\n";
+    const state = await edit("store/gen/gen.go", source);
+    const module = state.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "store/gen/gen.go"))))!;
+    expect(module.locals.map(({ localName }) => localName)).toEqual(["Box", "T", "v", "b", "Get", "b", "load"]);
+    expect(module.exports.map((entry) => "exportedAs" in entry && entry.exportedAs)).toEqual(["Box", "Get", "load"]);
+    expect(await ask(state, "store/gen/gen.go", "func |_()")).toBe("none");
+    expect(await ask(state, "store/gen/gen.go", "Get() |Q")).toBe("store/gen/gen.go:5:14 Q");
+    const graph = await buildSymbolGraphDetailed(state.index, { logLevel: "silent" });
+    const load = defNodeId(declared(state, "store/gen/gen.go", "load"));
+    expect(graph.callerContextCalls?.filter(({ to }) => to === load)).toHaveLength(1);
+    const isDangling = ({ from, to }: { from: string; to: string }) => !graph.nodes.has(from) || !graph.nodes.has(to);
+    expect(graph.edges.filter(isDangling)).toEqual([]);
+  });
+
   it("previews a rename that reaches both builds and leaves decoys alone", async () => {
     const state = await load();
     const preview = async (definition: SymbolDef): Promise<{ safe: boolean; edits: string[] }> => {
@@ -258,6 +344,43 @@ describe("the Rust engine behind its switch", () => {
     expect(await preview(declared(state, "store/store.go", "first"))).toEqual({
       safe: true,
       edits: ["store/store.go:17:16", "store/store.go:24:6"],
+    });
+  });
+
+  it("previews a rename of an embedded type with the field that has its name", async () => {
+    const source = "package store\n\nfunc (s *Store) close() error { return s.base.Close() }\n\nvar empty = Store{base: base{}}\n";
+    const state = await edit("store/embed.go", source);
+    const preview = async (newName: string): Promise<{ safe: boolean; edits: string[]; conflicts: string[] }> => {
+      const request = { root, handle: defNodeId(declared(state, "store/store.go", "base")), newName };
+      const { safe, edits, conflicts } = await previewRenameInSnapshot(state.snapshot, request);
+      return {
+        safe,
+        edits: edits.map(({ file, range }) => show(path.join(root, file), range)).sort(),
+        conflicts: conflicts.map(({ file, location, reason }) => `${reason} ${file}:${location?.range.start.line}`),
+      };
+    };
+    const edits = [
+      "store/embed.go:3:42",
+      "store/embed.go:5:19",
+      "store/embed.go:5:25",
+      "store/store.go:10:2",
+      "store/store.go:5:6",
+      "store/store.go:7:9",
+    ];
+    expect(await preview("core")).toEqual({ safe: true, edits, conflicts: [] });
+    // The struct has a field of the new name, or a method.
+    expect(await preview("items")).toEqual({ safe: false, edits, conflicts: ["name_collision store/store.go:11"] });
+    expect(await preview("close")).toMatchObject({ safe: false, conflicts: ["name_collision store/embed.go:3"] });
+  });
+
+  it("sees that a new name is taken where a file imports the declaration", async () => {
+    const page = `${FILES["web/page.ts"]}const Customer = 1;\nconsole.log(Customer);\n`;
+    const state = await edit("web/page.ts", page);
+    const request = { root, handle: defNodeId(declared(state, "web/client.ts", "Client")), newName: "Customer" };
+    const { safe, conflicts } = await previewRenameInSnapshot(state.snapshot, request);
+    expect({ safe, conflicts: conflicts.map(({ file, reason }) => `${reason} ${file}`) }).toEqual({
+      safe: false,
+      conflicts: ["shadowing web/page.ts"],
     });
   });
 

@@ -117,7 +117,9 @@ impl Go<'_, '_> {
         let Some(ty) = node.child_by_field_name("type") else { return };
         if names.is_empty() {
             let term = self.embedded(ty);
-            let at = Some(self.b.span(ty));
+            // The arguments of `Box[int]` are no part of the relation.
+            let named = ty.child_by_field_name("type").filter(|_| ty.kind() == "generic_type").unwrap_or(ty);
+            let at = Some(self.b.span(named));
             self.b.facts.bases.push(Base { of: path, kind: BaseKind::Embeds, term, at });
             return;
         }

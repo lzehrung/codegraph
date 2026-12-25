@@ -55,7 +55,8 @@ export interface CompactQueryResults {
 
 /**
  * `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
- * question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`.
+ * question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`. If
+ * the asked file takes the name from a module, `from` is the file of that plus one, and `exported` the name there.
  */
 export interface EngineDefinition {
   kind: number
@@ -63,6 +64,8 @@ export interface EngineDefinition {
   decl: number
   how: number
   reason: number
+  from: number
+  exported?: string
 }
 
 /** The names of the labels, in the order of [`EdgeLabel`]. */
@@ -88,11 +91,13 @@ export interface EngineManifest {
 }
 
 /**
- * Sites as [file, range, how, place], doubts as [kind, file, range], and twins as [file, declaration]. A range is that of
- * the graph columns, [line, column, index] of both ends.
- * Obstacles have the form of doubts. They only stand against a rename.
+ * Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
+ * A range is that of the graph columns, [line, column, index] of both ends. An import is its number in the file, and a
+ * member the number of its name in `names` if it stands behind the module that the import binds; both are stored plus
+ * one. Obstacles have the form of doubts. They only stand against a rename.
  */
 export interface EngineReferences {
+  names: Array<string>
   sites: Uint32Array
   doubts: Uint32Array
   obstacles: Uint32Array

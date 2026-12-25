@@ -9,8 +9,10 @@ use super::*;
 /// How a name is bound in its own file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bound {
-    /// To something that only its own file can explain: a type parameter, a name inside a function, an open name.
+    /// To something that only its own file can explain: a name inside a function, an open name.
     Inside,
+    /// To a type parameter of a Go declaration, by its position.
+    Parameter(usize),
     /// To a declaration of its own file with this stable identity.
     Here(u64),
     /// Nothing in the file declares it, so it is an import, a name of another file or one of the language.
@@ -90,11 +92,24 @@ impl FileFacts {
         BaseShape { kind: base.kind, term, words: words.unwrap_or_else(|| Carrier::new(self).words) }
     }
 
+    fn is_go_parameter(&self, id: DeclId) -> bool {
+        self.language.family() == Family::Go && self.decls[id].flags.has(Flags::TYPE_PARAMETER)
+    }
+
+    /// The position of a type parameter among those of its declaration.
+    pub(crate) fn position(&self, id: DeclId) -> usize {
+        let Decl { scope, .. } = self.decls[id];
+        let earlier = self.decls.as_slice()[..id.index()].iter().rev();
+        let inside = earlier.take_while(|other| self.scopes[scope].span.contains(other.span));
+        inside.filter(|other| other.scope == scope && other.flags.has(Flags::TYPE_PARAMETER)).count()
+    }
+
     pub(crate) fn name_shape(&self, id: UseId) -> NameShape {
         let each = &self.uses[id];
         let of = if let Place::Member(of) = each.place { Some(of) } else { None };
         let bound = match (each.place, each.lexical) {
             (Place::Member(_), _) => Bound::Outer,
+            (Place::Bare, Lexical::Local(decl)) if self.is_go_parameter(decl) => Bound::Parameter(self.position(decl)),
             (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)
             }

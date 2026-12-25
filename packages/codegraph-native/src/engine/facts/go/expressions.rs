@@ -14,7 +14,7 @@ impl Go<'_, '_> {
             "call_expression" => self.call(node),
             "composite_literal" => {
                 let ty = self.field(node, "type").unwrap_or(Builder::unknown());
-                self.b.set_usage(ty, Usage::Construct(None));
+                self.construct(ty);
                 if let Some(body) = node.child_by_field_name("body") {
                     self.literal(body, ty);
                 }
@@ -72,8 +72,7 @@ impl Go<'_, '_> {
     }
 
     fn identifier(&mut self, node: Node) -> TermId {
-        if self.b.text(node) == "_" {
-            self.b.add_use(node, Place::Excluded(Exclusion::Blank), Usage::Write);
+        if self.is_blank(node) {
             return Builder::unknown();
         }
         self.b.name_term(node, Place::Bare, Usage::Read)
@@ -101,9 +100,15 @@ impl Go<'_, '_> {
         self.b.set_usage(named, Usage::Call(count(args.len()).filter(|_| !spread)));
         let builtin = node.child_by_field_name("function").map_or("", |function| self.b.text(function));
         if let ("make" | "new", Some(ty)) = (builtin, args.first()) {
-            self.b.set_usage(*ty, Usage::Construct(None));
+            self.construct(*ty);
         }
         Term::Call { callee, args: self.b.list(&args) }
+    }
+
+    /// `T{}`, `T[int]{}` and `new(T)` make a value of the type.
+    fn construct(&mut self, ty: TermId) {
+        let named = if let Term::Applied { base, .. } = self.b.facts.terms[ty] { base } else { ty };
+        self.b.set_usage(named, Usage::Construct(None));
     }
 
     /// The body of a composite literal of type `of`. A nested body may leave out its own type.

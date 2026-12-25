@@ -1,12 +1,12 @@
-use super::{Declared, How};
-use crate::engine::facts::UseId;
+use super::{Declared, How, Through};
+use crate::engine::facts::{ExportTarget, FileFacts, ImportKind, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{Reason, Resolution};
+use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::FileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Answer {
-    Found(Declared, How),
+pub(crate) enum Answer<'g> {
+    Found(Declared, How, Option<Taken<'g>>),
     /// The place names a whole file or package.
     Module,
     External,
@@ -17,27 +17,63 @@ pub(crate) enum Answer {
     Unavailable(Outcome),
 }
 
+/// Where a file takes a name from: the module that its import or export clause leads to, and the name there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Taken<'g> {
+    pub from: FileId,
+    pub name: &'g str,
+}
+
+fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id: UseId) -> Option<Taken<'g>> {
+    let leads = generation.imports(file)?;
+    let own = facts.text(facts.uses[id].name);
+    let (target, name) = match facts.uses[id].place {
+        Place::ReExport(export) => match &facts.exports[export].target {
+            ExportTarget::From { imported, .. } => (leads.exports[export.index()]?, facts.text(*imported)),
+            _ => return None,
+        },
+        // Behind the name of a module stands what the module declares, and the module is no detour.
+        _ => match Through::of(facts, generation.results(file)?, id)? {
+            Through { is_member: true, .. } => return None,
+            Through { import, .. } => {
+                let name = match facts.imports[import].kind {
+                    ImportKind::Named(name) => facts.text(name),
+                    ImportKind::Default | ImportKind::Whole => "default",
+                    _ => own,
+                };
+                (leads.targets[import.index()], name)
+            }
+        },
+    };
+    if let ImportTarget::File(from) = target {
+        Some(Taken { from, name })
+    } else {
+        None
+    }
+}
+
 /// What the identifier at a 1-based line and column refers to. A token with two roles answers for the one a reader
 /// means, which is the first that has an answer: an embedded Go field leads to its type.
-pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer {
+pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer<'_> {
     let outcome = generation.file(file).outcome;
     let (Outcome::Read, Some((facts, results))) = (outcome, generation.facts(file).zip(generation.results(file)))
     else {
         return Answer::Unavailable(outcome);
     };
     let Some(offset) = facts.lines.offset(line, column) else { return Answer::Nothing };
-    let is_open = |id: &UseId| matches!(results.uses[id.index()], Resolution::Unresolved(_) | Resolution::Ambiguous(_));
-    let answered = facts.uses_at(offset).find(|id| !is_open(id));
+    let is_found =
+        |id: &UseId| matches!(results.uses[id.index()], Resolution::Several(_)) || results.open(*id).is_none();
+    let answered = facts.uses_at(offset).find(is_found);
     let Some(id) = answered.or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
     match results.uses[id.index()] {
         Resolution::Module(_) => Answer::Module,
         Resolution::External => Answer::External,
         Resolution::NotAReference => Answer::Nothing,
         Resolution::Ambiguous(reason) | Resolution::Unresolved(reason) => Answer::Open(reason),
+        Resolution::OneOf(_) => Answer::Open(Reason::BuildVariants),
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
-            Declared::all(generation, file, results, id)
-                .next()
-                .map_or(Answer::Nothing, |target| Answer::Found(target, How::of(generation, file, id, target)))
+            let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
+            Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id))
         }
     }
 }

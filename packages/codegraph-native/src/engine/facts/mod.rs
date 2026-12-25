@@ -310,7 +310,8 @@ impl Flags {
     pub(crate) const CONDITIONAL: Self = Self(1 << 11);
     /// Holds a function although it is declared as a variable.
     pub(crate) const CALLABLE: Self = Self(1 << 12);
-    /// Declared in a type without a name. Its uses find it, but no index lists it.
+    /// Its uses find it, but no index lists it: a field of a type without a name, a type parameter that a receiver
+    /// repeats.
     pub(crate) const UNLISTED: Self = Self(1 << 13);
     /// A method that says that another one stands behind it: `abstract`, `override`.
     pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
@@ -656,13 +657,6 @@ pub(crate) enum BuildTag {
     Other(Box<str>),
     /// The package is built for its tests, which only a file name asks for.
     Test,
-}
-
-impl BuildTag {
-    /// Whether no build can contain both files.
-    pub(crate) fn excludes(&self, other: &Self) -> bool {
-        matches!((self, other), (Self::Is(a), Self::Not(b)) | (Self::Not(a), Self::Is(b)) if a == b)
-    }
 }
 
 #[derive(Debug)]

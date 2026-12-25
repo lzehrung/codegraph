@@ -2,13 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{is_type, Declared};
+use super::{is_type, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, DeclKind, FileFacts, Flags, Lexical, Place, ScopeId, ScopeKind, Term, Usage, Use,
+    BaseKind, DeclKind, Family, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::parallel;
-use crate::engine::resolve::{FileResults, Resolution};
+use crate::engine::resolve::FileResults;
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
@@ -92,9 +92,9 @@ impl<'g> FileGraph<'g> {
         let Some(results) = self.generation.results(self.file) else { return };
         self.memberships(facts, results);
         self.bases(facts, results);
-        for (id, each) in facts.uses.iter() {
+        for id in facts.uses.ids() {
             for target in Declared::all(self.generation, self.file, results, id) {
-                self.usage(facts, results, each, target);
+                self.usage(facts, results, id, target);
             }
         }
     }
@@ -152,13 +152,22 @@ impl<'g> FileGraph<'g> {
         }
     }
 
-    fn usage(&mut self, facts: &FileFacts, results: &FileResults, each: &Use, target: Declared) {
+    fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
+        let each = &facts.uses[id];
         let Some(decl) = target.get(self.generation) else { return };
+        if decl.flags.has(Flags::UNLISTED) {
+            // It is no node.
+            return;
+        }
         let caller = facts.enclosing_function(each.scope).map(|decl| Declared { file: self.file, decl });
-        let qualifier = qualifier(facts, results, each);
+        let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
+        let is_go = facts.language.family() == Family::Go;
         let label = match each.usage {
-            // A bare name that is called is a function or holds one. A field that is called may hold any of several.
-            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare => Some(EdgeLabel::Calls),
+            // A bare name that is called is a function or holds one, and so is every field in Go. An ECMAScript property
+            // may hold any of several.
+            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare || is_go => {
+                Some(EdgeLabel::Calls)
+            }
             Usage::Construct(_) if is_type(decl.kind) => Some(EdgeLabel::Instantiates),
             _ => None,
         };
@@ -176,19 +185,12 @@ impl<'g> FileGraph<'g> {
             self.push(caller, target, label, Some(at));
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
-        let is_alias = matches!(each.lexical, Lexical::Import(_)) && each.place == Place::Bare;
+        let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
         let is_wanted = qualifier.is_some() || is_alias && self.extent == Extent::All;
         if is_wanted && target.file != self.file {
             self.push(caller, target, EdgeLabel::Uses, None);
         }
     }
-}
-
-/// The name of the module in `module.name`.
-fn qualifier<'f>(facts: &'f FileFacts, results: &FileResults, each: &Use) -> Option<&'f Use> {
-    let Place::Member(of) = each.place else { return None };
-    let Term::Name(module) = facts.terms[of] else { return None };
-    matches!(results.uses[module.index()], Resolution::Module(_)).then(|| &facts.uses[module])
 }
 
 /// The name a written base reduces to: `*pkg.Base[T]` is `Base`.

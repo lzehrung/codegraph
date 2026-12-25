@@ -1,5 +1,6 @@
-use super::support::{ask, everything, uses_of, Fixture};
+use super::support::{ask, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::Purpose;
+use crate::engine::facts::Flags;
 
 const MODULE: &str = "module example.com/app\n\ngo 1.22\n";
 
@@ -11,16 +12,216 @@ fn a_name_means_one_declaration_in_each_build() {
     let user = "package kit\n\nfunc use() {\n\tMain.Code()\n\tOpen().Name = File{Name: \"\"}.Name\n}\n";
     let now = Fixture::new(&[("fast.go", one), ("plain.go", other), ("use.go", user)]).now();
     let at = |quote: &str| ask(&now, "use.go", user, quote);
-    assert_eq!(at("|Main"), ["fast.go:7:5 Main + plain.go:9:5 Main"]);
-    assert_eq!(at("Main.|Code"), ["fast.go:5:23 Code + plain.go:7:14 Code"]);
-    assert_eq!(at("Open().|Name"), ["fast.go:11:19 Name + plain.go:13:19 Name"]);
-    assert_eq!(at("|Name: "), ["fast.go:11:19 Name + plain.go:13:19 Name"]);
+    assert_eq!(at("|Main"), ["plain.go:9:5 Main + fast.go:7:5 Main"]);
+    assert_eq!(at("Main.|Code"), ["plain.go:7:14 Code + fast.go:5:23 Code"]);
+    assert_eq!(at("Open().|Name"), ["plain.go:13:19 Name + fast.go:11:19 Name"]);
+    assert_eq!(at("|Name: "), ["plain.go:13:19 Name + fast.go:11:19 Name"]);
     // Every use belongs to both, so asking for one name lists the uses in all builds.
     for (path, text) in [("fast.go", one), ("plain.go", other)] {
         let uses = uses_of(&now, path, text, "|Name string", Purpose::Rename);
         assert_eq!(uses, ["use.go:5:9 Name", "use.go:5:21 Name", "use.go:5:31 Name"]);
     }
     assert_eq!(uses_of(&now, "fast.go", one, "|Code()", Purpose::Read), ["use.go:4:7 Code"]);
+}
+
+/// Of several builds, a reader is shown the one that nobody has to ask for.
+#[test]
+fn the_build_without_options_comes_first() {
+    let user = "package kit\n\nvar _ = Open()\n";
+    let variant = |tag: &str| format!("//go:build {tag}\n\npackage kit\n\nfunc Open() int {{ return 1 }}\n");
+    let shown = |first: &str, second: &str| {
+        let files = [("a.go", &*variant(first)), ("b.go", &*variant(second)), ("use.go", user)];
+        ask(&Fixture::new(&files).now(), "use.go", user, "|Open").join(" ")
+    };
+    let (one, other) = ("a.go:5:6 Open", "b.go:5:6 Open");
+    for (first, second, expected) in [
+        ("fast", "!fast", [other, one]),
+        ("!fast", "fast", [one, other]),
+        ("(go1.99)", "(!go1.99)", [other, one]),
+        // Everybody has this release.
+        ("!go1.18", "go1.18", [other, one]),
+        // No release lacks what an earlier one has.
+        ("go1.99", "!go1.98", [other, one]),
+        // Nobody knows the platform.
+        ("windows", "!windows", [one, other]),
+        ("sonic && (linux || windows)", "!json && !(sonic && (linux || windows))", [other, one]),
+    ] {
+        assert_eq!(shown(first, second), expected.join(" + "), "{first} and {second}");
+    }
+    let undecided = format!("one of {one} + {other}");
+    // Nobody makes a build with two of them, or with none.
+    assert_eq!(shown("fast", "slow"), format!("{one} + {other}"));
+    assert_eq!(shown("go1.98", "!go1.99"), format!("{other} + {one}"));
+    assert_eq!(shown("fast", "fast"), format!("{one} + {undecided}"));
+    assert_eq!(shown("a b", "!fast"), format!("{one} + {undecided}"));
+    // The old form of a constraint counts only where the new one is missing.
+    let both = variant("!fast\n// +build !fast");
+    let files = [("a.go", &*variant("fast")), ("b.go", &*both), ("use.go", user)];
+    assert_eq!(ask(&Fixture::new(&files).now(), "use.go", user, "|Open"), ["b.go:6:6 Open + a.go:5:6 Open"]);
+}
+
+/// `type Analyzer = analysis.Analyzer` in one build and a struct in the other: keys, members and results follow both.
+#[test]
+fn members_of_a_type_that_is_another_one_in_each_build() {
+    let own = "//go:build !go1.99\n\npackage tags\n\ntype Analyzer struct{ Mode int }\n\nfunc (Analyzer) Run() Analyzer { return Analyzer{} }\n\ntype List []Analyzer\n";
+    let alias = |path: &str| {
+        format!("//go:build go1.99\n\npackage tags\n\nimport \"{path}\"\n\ntype Analyzer = analysis.Analyzer\n\ntype List = []Analyzer\n")
+    };
+    let analysis =
+        "package analysis\n\ntype Analyzer struct{ Mode int }\n\nfunc (Analyzer) Run() Analyzer { return Analyzer{} }\n";
+    let user = "package use\n\nimport \"example.com/app/tags\"\n\nvar A = tags.Analyzer{Mode: 1}\n\nvar B = A.Run().Mode\n\nvar C = tags.List{{Mode: 2}}\n";
+    let project = |alias: &str| {
+        Fixture::new(&[
+            ("go.mod", MODULE),
+            ("analysis/a.go", analysis),
+            ("tags/a_new.go", alias),
+            ("tags/b_old.go", own),
+            ("use/use.go", user),
+        ])
+        .now()
+    };
+    let now = project(&alias("example.com/app/analysis"));
+    let modes = "tags/b_old.go:5:23 Mode + analysis/a.go:3:23 Mode";
+    for quote in ["|Mode: 1", "Run().|Mode", "|Mode: 2"] {
+        assert_eq!(ask(&now, "use/use.go", user, quote), [modes], "{quote}");
+    }
+    assert_eq!(ask(&now, "use/use.go", user, "A.|Run"), ["tags/b_old.go:7:17 Run + analysis/a.go:5:17 Run"]);
+    // A new name for one of them would take it from the other build.
+    let read = ["use/use.go:5:23 Mode", "use/use.go:7:17 Mode", "use/use.go:9:20 Mode"];
+    assert_eq!(uses_of(&now, "analysis/a.go", analysis, "|Mode int", Purpose::Read), read);
+    let shared = read.map(|at| format!("SharedToken {at}"));
+    assert_eq!(uses_of(&now, "tags/b_old.go", own, "|Mode int", Purpose::Rename)[3..], shared);
+    // The other build has the type of another module.
+    let now = project(&alias("example.com/other/analysis"));
+    assert_eq!(ask(&now, "use/use.go", user, "|Mode: 1"), ["tags/b_old.go:5:23 Mode + External"]);
+    assert_eq!(uses_of(&now, "tags/b_old.go", own, "|Mode int", Purpose::Read), read);
+    assert_eq!(uses_of(&now, "tags/b_old.go", own, "|Mode int", Purpose::Rename)[3..], shared);
+    assert_eq!(uses_of(&now, "analysis/a.go", analysis, "|Mode int", Purpose::Read), [""; 0]);
+}
+
+/// `Box[Row]` hands out rows: what a member is written with stands for the arguments of its receiver.
+#[test]
+fn members_of_a_generic_type_have_the_types_of_its_arguments() {
+    let kit = "package kit
+
+type Keyed[K comparable, V any] map[K]V
+
+type Box[T any] struct {
+	Value T
+	many  []T
+}
+
+func (b *Box[Q]) Get() (Q, bool) { return b.Value, true }
+
+func (b *Box[Q]) All() []Q { return b.many }
+
+func Make[S, T any]() *Box[T] { return nil }
+
+type Outer struct{ Box[int] }
+
+func (b *Box[Q]) Of(q Q) { q.ID() }
+";
+    let main = "package main
+
+import \"example.com/app/kit\"
+
+type Row struct{ ID int }
+
+type Col struct{ ID int }
+
+var M = kit.Keyed[Row, *Col]{{ID: 1}: {ID: 2}}
+
+func use(b kit.Box[Row], o kit.Outer) {
+	_ = b.Value.ID + 1
+	r, _ := b.Get()
+	_ = r.ID
+	_ = b.All()[0].ID
+	_ = kit.Make[Row, Col]().Value.ID + 2
+	_ = M[Row{}].ID
+	_ = o.Value.ID + 3
+}
+";
+    let now = Fixture::new(&[("go.mod", MODULE), ("kit/kit.go", kit), ("main.go", main)]).now();
+    let (row, col, open) = ("main.go:5:18 ID", "main.go:7:18 ID", "Unresolved(UnknownReceiver)");
+    for (quote, expected) in [
+        ("|ID: 1", row),
+        ("|ID: 2", col),
+        ("Value.|ID + 1", row),
+        ("r.|ID", row),
+        ("[0].|ID", row),
+        ("Value.|ID + 2", col),
+        ("Row{}].|ID", col),
+        // Nobody works out what a promoted member is written with.
+        ("Value.|ID + 3", open),
+    ] {
+        assert_eq!(ask(&now, "main.go", main, quote), [expected], "{quote}");
+    }
+    assert_eq!(ask(&now, "main.go", main, "b.|Get"), ["kit/kit.go:10:18 Get"]);
+    assert_eq!(ask(&now, "kit/kit.go", kit, "q.|ID"), [open]);
+}
+
+/// Every platform that has the use has one of the declarations, and nothing else with their name is one of them.
+#[test]
+fn a_name_for_each_platform_leaves_all_lists_complete() {
+    let variant = "package tags\n\ntype Analyzer struct{}\n";
+    let other = "package other\n\ntype Analyzer struct{}\n";
+    let user = "package use\n\nimport \"example.com/app/tags\"\n\nvar A tags.Analyzer\n";
+    let now = Fixture::new(&[
+        ("go.mod", MODULE),
+        ("other/o.go", other),
+        ("tags/t_linux.go", variant),
+        ("tags/t_windows.go", variant),
+        ("use/use.go", user),
+    ])
+    .now();
+    let variants = "tags/t_linux.go:3:6 Analyzer + tags/t_windows.go:3:6 Analyzer";
+    assert_eq!(ask(&now, "use/use.go", user, "tags.|Analyzer"), [variants]);
+    assert_eq!(uses_of(&now, "other/o.go", other, "|Analyzer", Purpose::Rename), [""; 0]);
+    let own = |purpose| uses_of(&now, "tags/t_linux.go", variant, "|Analyzer", purpose);
+    assert_eq!(own(Purpose::Read), ["use/use.go:5:12 Analyzer"]);
+    // A new name for one of them would take it from the other platform.
+    assert_eq!(own(Purpose::Rename), ["use/use.go:5:12 Analyzer", "SharedToken use/use.go:5:12 Analyzer"]);
+}
+
+/// What a function does with other declarations: a value of a generic type, a function in a field, a name of a dot import.
+#[test]
+fn the_graph_follows_generic_types_fields_and_dot_imports() {
+    let kit = "package kit\n\ntype Box[T any] struct{ Run func() T }\n\ntype Outer struct{ Box[int] }\n";
+    let main = "package main\n\nimport . \"example.com/app/kit\"\n\nfunc use(outer Outer) {\n\t_ = Box[int]{}\n\touter.Run()\n}\n";
+    let now = Fixture::new(&[("go.mod", MODULE), ("kit/kit.go", kit), ("main.go", main)]).now();
+    let labels = [" Calls ", " Instantiates ", " Uses ", " Implements "];
+    let edges = everything(&now).into_iter().filter(|line| labels.iter().any(|label| line.contains(label)));
+    let expected = [
+        "kit/kit.go:5:6 Outer Implements kit/kit.go:3:6 Box",
+        "main.go:5:6 use Uses kit/kit.go:5:6 Outer",
+        "main.go:5:6 use Instantiates kit/kit.go:3:6 Box",
+        "main.go:5:6 use Uses kit/kit.go:3:6 Box",
+        "main.go:5:6 use Calls kit/kit.go:3:25 Run",
+    ];
+    assert_eq!(edges.collect::<Vec<_>>(), expected);
+}
+
+/// A blank function is checked like any other and declares nothing. A receiver only repeats the parameters of its type.
+#[test]
+fn blank_functions_and_receivers_declare_nothing_that_others_see() {
+    let text = "package p\n\nfunc _() { helper() }\n\nfunc helper() {}\n\ntype Box[T any] struct{ value T }\n\nfunc (b *Box[Q]) _() { helper() }\n\nfunc (b *Box[Q]) Get() Q { return Q(b.value) }\n";
+    let now = Fixture::new(&[("p.go", text)]).now();
+    assert_eq!(ask(&now, "p.go", text, "func |_()"), ["NotAReference"]);
+    assert_eq!(ask(&now, "p.go", text, ") |_()"), ["NotAReference"]);
+    assert_eq!(uses_of(&now, "p.go", text, "|helper() {}", Purpose::Rename), ["p.go:3:12 helper", "p.go:9:24 helper"]);
+    assert_eq!(ask(&now, "p.go", text, "|Q(b.value)"), ["p.go:11:14 Q"]);
+    let facts = now.facts(file_id(&now, "p.go")).unwrap();
+    let listed = facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::UNLISTED));
+    let listed: Vec<_> = listed.map(|(_, decl)| facts.text(decl.name)).collect();
+    assert_eq!(listed, ["helper", "Box", "T", "value", "b", "b", "Get"]);
+    // No node of the graph stands for them, so nothing leads there.
+    let graph: Vec<_> =
+        everything(&now).into_iter().filter(|line| line.contains("Calls") || line.contains(" calls ")).collect();
+    let call = |from: u32, to: u32, at: [u32; 2]| {
+        let [start, end] = at;
+        format!("Anonymous(Span {{ start: {from}, end: {to} }}, false) calls p.go:5:6 helper at Span {{ start: {start}, end: {end} }}")
+    };
+    assert_eq!(graph, [call(11, 32, [22, 28]), call(87, 120, [110, 116])]);
 }
 
 /// What the nearer type has depends on the build, so a member that is further away does not have to be the one.
@@ -57,14 +258,20 @@ fn a_name_that_only_some_builds_declare_has_no_certain_target() {
     for (path, conditional, using) in [
         ("len_windows.go", own.to_string(), user.to_string()),
         ("len.go", tagged("slow", own), user.to_string()),
-        ("len.go", tagged("slow", own), tagged("!slow && !bench", user)),
-        ("len.go", tagged("slow || bench", own), tagged("!slow && !bench", user)),
+        ("len.go", tagged("slow", own), tagged("!slow || !bench", user)),
         ("len_test.go", own.to_string(), user.to_string()),
     ] {
         let now = Fixture::new(&[("use.go", &using), (path, &conditional)]).now();
         assert_eq!(ask(&now, "use.go", &using, "|len(ids)"), ["Ambiguous(BuildVariants)"], "{path}");
         let uses = uses_of(&now, path, &conditional, "|len", Purpose::Read);
         assert!(uses.len() == 1 && uses[0].starts_with(open), "{path} {uses:?}");
+    }
+    // No build has both files.
+    for conditional in [tagged("slow", own), tagged("slow || bench", own)] {
+        let using = tagged("!slow && !bench", user);
+        let now = Fixture::new(&[("use.go", &using), ("len.go", &conditional)]).now();
+        assert_eq!(ask(&now, "use.go", &using, "|len(ids)"), ["External"]);
+        assert_eq!(uses_of(&now, "len.go", &conditional, "|len", Purpose::Read), [""; 0]);
     }
     // Every build with the file of the call has the declaration.
     for (path, using, declaring, conditional) in [
@@ -108,18 +315,26 @@ fn a_name_that_nothing_else_could_mean_is_certain_in_every_build() {
     let in_kit = |now: &_| ask(now, "kit/use.go", inside, "|Main").join(" ");
     assert_eq!(in_kit(&project.now()), certain[0]);
     let damaged = project.edit("kit/tiny.go", Some("package kit\n\nfunc broken( {\n"));
-    assert_eq!([shown(&damaged)[0].clone(), in_kit(&damaged)], ["Ambiguous(BuildVariants)"; 2]);
-    // The type is another one there, which gets the method from what it embeds.
+    let open = format!("{} + Ambiguous(BuildVariants)", certain[0]);
+    assert_eq!([shown(&damaged)[0].clone(), in_kit(&damaged)], [open.clone(), open]);
+    // The type is another one there, which gets both from what it embeds.
     let other = "//go:build tiny\n\npackage kit\n\ntype Coder struct{ base }\n\ntype base struct{ Size int }\n\nfunc (base) Code() {}\n\nvar Main = Coder{}\n";
     let twins = project.edit("kit/tiny.go", Some(other));
-    assert_eq!(shown(&twins)[1..], ["Ambiguous(BuildVariants)"; 2]);
+    let promoted = ["kit/tiny.go:9:13 Code", "kit/tiny.go:7:19 Size"];
+    let own = [1, 2].map(|at| format!("{} + {}", certain[at], promoted[at - 1]));
+    assert_eq!(shown(&twins)[1..], own);
     // A type is there with everything that its own declaration brings along, also from what it embeds.
     let coder = "//go:build !tiny\n\npackage kit\n\ntype Sized interface{ Size() }\n\ntype Coder interface {\n\tSized\n\tCode()\n}\n\nvar Main Coder\n";
     let mut project = Fixture::new(&[("go.mod", MODULE), ("kit/kit.go", coder), ("main.go", main)]);
     assert_eq!(shown(&project.now()), ["kit/kit.go:12:5 Main", "kit/kit.go:9:2 Code", "kit/kit.go:5:23 Size"]);
-    // In the other build it has nothing of that, although the name of the type is the same.
+    // A build where it has nothing of that does not compile, so nobody makes one.
     let other = "//go:build tiny\n\npackage kit\n\ntype Coder struct{}\n\nvar Main = &Coder{}\n";
-    assert_eq!(shown(&project.edit("kit/tiny.go", Some(other)))[1..], ["Ambiguous(BuildVariants)"; 2]);
+    let whole = ["kit/kit.go:9:2 Code", "kit/kit.go:5:23 Size"];
+    assert_eq!(shown(&project.edit("kit/tiny.go", Some(other)))[1..], whole);
+    // Nobody knows what a method is called that comes from a file with a mistake.
+    let other = "//go:build tiny\n\npackage kit\n\ntype Coder struct{ missing }\n\nvar Main = &Coder{}\n";
+    let open = whole.map(|each| format!("{each} + Unresolved(UnknownReceiver)"));
+    assert_eq!(shown(&project.edit("kit/tiny.go", Some(other)))[1..], open);
     // Nor is a method certain that only one platform adds to a type of every build, if the type embeds another one.
     let file = "package kit\n\ntype base struct{}\n\nfunc (base) Close() {}\n\ntype File struct{ base }\n\nfunc use(f File) { f.Close() }\n";
     let windows = "package kit\n\nfunc (File) Close() {}\n";
@@ -142,7 +357,7 @@ fn a_name_that_nothing_else_could_mean_is_certain_in_every_build() {
     // Production code does not get its names from the tests, and nobody else declares this one.
     let user = "package kit\n\nfunc use() { helper() }\n";
     let files = [("use.go", user), ("use_test.go", "package kit\n\nfunc helper() {}\n")];
-    assert_eq!(ask(&Fixture::new(&files).now(), "use.go", user, "|helper"), ["Ambiguous(BuildVariants)"]);
+    assert_eq!(ask(&Fixture::new(&files).now(), "use.go", user, "|helper"), ["one of use_test.go:3:6 helper"]);
 }
 
 /// A directory can hold programs of its own beside the package, which only run by themselves.

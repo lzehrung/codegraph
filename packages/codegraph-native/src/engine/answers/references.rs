@@ -4,15 +4,15 @@
 use std::collections::{HashMap, HashSet};
 
 use super::renames::obstacles;
-use super::{Declared, How};
+use super::{is_type, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclKind, Export, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
-    WHOLE,
+    is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use,
+    UseId, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Reason, Resolution};
-use crate::engine::tables::{are_opposite, conditions_of, missing, FileId};
+use crate::engine::resolve::{ImportTarget, Reason, Set};
+use crate::engine::tables::{are_opposite, conditions_of, FileId};
 
 /// One use of the declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +20,7 @@ pub(crate) struct Site {
     pub file: FileId,
     pub at: UseId,
     pub how: How,
+    pub through: Option<Through>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -94,7 +95,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let Some(facts) = generation.facts(target.file) else { return found };
     found.twins = twins(generation, target, purpose);
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
-    let targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
+    let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
     let family = facts.language.family();
     let one_file = decls.iter().all(|decl| is_inner(decl));
@@ -118,6 +119,13 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         false => generation.listed().iter().copied().filter(mentions).collect(),
     };
     generation.resolve(&files, threads);
+    if purpose == Purpose::Rename && decls.iter().any(|decl| is_type(decl.kind)) {
+        let (fields, others) = embedded(generation, &files, name, &targets);
+        // Two structs with fields of one name and one type convert into each other, also if one names an alias.
+        found.obstacles.extend(others.into_iter().filter(|_| !fields.is_empty()));
+        targets.extend(fields);
+    }
+    let decls = targets.iter().filter_map(|each| each.get(generation)).collect();
     let is_global = family == Family::Ecma && !facts.is_module && !one_file;
     let targets = targets.into_iter().collect();
     let search = Search { generation, purpose, targets, unlike: unlike(decls), name, known_as, target, is_global };
@@ -139,6 +147,34 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         found.obstacles.clear();
     }
     found
+}
+
+/// The fields that Go structs declare by embedding one of the types, whose name they take, and a doubt for each one with
+/// the same name from a type that could be the same one under an alias.
+fn embedded(generation: &Generation, files: &[FileId], name: Name, types: &[Declared]) -> (Vec<Declared>, Vec<Doubt>) {
+    let (mut fields, mut others) = (Vec::new(), Vec::new());
+    let is_alias = |each: &Declared| each.get(generation).is_some_and(|decl| decl.flags.has(Flags::ALIAS));
+    for &file in files {
+        let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { continue };
+        let named = facts.uses.iter().filter(|(_, each)| facts.name(each.name) == name);
+        for (id, field) in named.filter_map(|(id, _)| Some((id, embedded_field(facts, id)?))) {
+            // The token is a use of the type first.
+            let written = UseId::new(id.index() - 1);
+            let mut embeds = Declared::all(generation, file, results, written).peekable();
+            if embeds.peek().is_some_and(|ty| types.contains(ty)) {
+                fields.push(Declared { file, decl: field });
+            } else if embeds.any(|ty| is_alias(&ty)) || types.iter().any(is_alias) {
+                others.push(Doubt { kind: DoubtKind::Linked, file, at: Some(written) });
+            }
+        }
+    }
+    (fields, others)
+}
+
+/// The field that a token declares by embedding a type.
+fn embedded_field(facts: &FileFacts, id: UseId) -> Option<DeclId> {
+    let Place::Declaration(decl) = facts.uses[id].place else { return None };
+    facts.decls[decl].flags.has(Flags::EMBEDDED).then_some(decl)
 }
 
 /// Files that can lead to an exported declaration on a way that nobody follows.
@@ -301,25 +337,33 @@ impl Search<'_> {
                     is_shared = true;
                 }
             }
-            if meant.is_some() || is_shared {
+            let open = results.open(id);
+            if meant.is_some() {
                 let is_renamed = self.purpose == Purpose::Read || self.takes_new_name(facts, each);
                 // `export { name as name }`: whoever takes the name from here keeps it, although it is spelled the same.
                 let is_kept = matches!(each.place, Place::ExportAlias(_)) && facts.name(each.name) == self.name;
-                if meant.is_some() && !is_renamed && is_kept {
+                if !is_renamed && is_kept {
                     found.obstacles.push(doubt(DoubtKind::Linked));
                 }
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {
-                    found.sites.push(Site { file, at: id, how: How::of(self.generation, file, id, reached) });
+                    let how = How::of(self.generation, file, id, reached);
+                    found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
                 }
-                if is_shared || names_two(facts, id) {
+                let is_more = results.set(id).is_some_and(|set| set.rest.is_some());
+                if is_shared || is_more || self.names_two(file, facts, id) {
                     found.obstacles.push(doubt(DoubtKind::SharedToken));
                 }
                 continue;
             }
-            let (Resolution::Ambiguous(reason) | Resolution::Unresolved(reason)) = results.uses[id.index()] else {
-                continue;
+            let Some(reason) = open else { continue };
+            let is_candidate = |set: &Set| {
+                let mut each = set.symbols.iter().filter_map(|symbol| Declared::of_symbol(self.generation, *symbol));
+                each.any(|each| self.targets.contains(&each))
             };
+            if !results.candidates(id).is_none_or(is_candidate) {
+                continue;
+            }
             if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
@@ -384,6 +428,25 @@ impl Search<'_> {
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
         file == self.target.file && facts.scopes[decl.scope].span.contains(each.span)
     }
+
+    /// `{ name }` is one token with two meanings, so a new name for one renames the other. A preview can spell out the
+    /// variable in it, but not the property. An embedded field is one as well, unless it is renamed with its type.
+    fn names_two(&self, file: FileId, facts: &FileFacts, id: UseId) -> bool {
+        let uses = facts.uses.as_slice();
+        let Use { span, place, .. } = uses[id.index()];
+        let is_property = matches!(place, Place::Member(_) | Place::Key(_) | Place::Declaration(_));
+        let is_go = facts.language.family() == Family::Go;
+        // Two declarations of one token are renamed together.
+        let is_other = |index: usize| {
+            let Some(each) = uses.get(index).filter(|each| each.span == span) else { return false };
+            let both_declare = matches!((each.place, place), (Place::Declaration(_), Place::Declaration(_)));
+            let field = embedded_field(facts, UseId::new(index)).or_else(|| embedded_field(facts, id));
+            let is_renamed = field.is_some_and(|decl| self.targets.contains(&Declared { file, decl }));
+            !is_renamed && (is_go || !both_declare)
+        };
+        let is_shared = id.index().checked_sub(1).is_some_and(is_other) || is_other(id.index() + 1);
+        is_shared && (is_property || is_go)
+    }
 }
 
 /// Whether several declarations of one name make one thing, whose uses belong to all of them. Others only collide.
@@ -391,22 +454,6 @@ fn adds_up(decl: &Decl) -> bool {
     matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace | DeclKind::Enum)
         || decl.flags.has(Flags::STRUCTURAL)
         || decl.flags.has(Flags::SIGNATURE)
-}
-
-/// `{ name }` and an embedded field are one token with two meanings, so a new name for one renames the other. A preview
-/// can spell out the variable in `{ name }`, but not the property.
-fn names_two(facts: &FileFacts, id: UseId) -> bool {
-    let uses = facts.uses.as_slice();
-    let Use { span, place, .. } = uses[id.index()];
-    let is_property = matches!(place, Place::Member(_) | Place::Key(_) | Place::Declaration(_));
-    // Two declarations of one token are renamed together.
-    let is_other = |each: &Use| {
-        let both_declare = matches!((each.place, place), (Place::Declaration(_), Place::Declaration(_)));
-        each.span == span && !(both_declare && facts.language.family() == Family::Ecma)
-    };
-    let neighbour = |index: Option<usize>| index.and_then(|index| uses.get(index)).is_some_and(is_other);
-    let is_shared = neighbour(id.index().checked_sub(1)) || neighbour(Some(id.index() + 1));
-    is_shared && (is_property || facts.language.family() == Family::Go)
 }
 
 /// Other declarations of the same thing: overloads and merged declarations, or those for a build that excludes this one.
@@ -434,10 +481,8 @@ fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Vec<Dec
     let others = generation.listed().iter().filter(|file| **file != target.file && generation.unit(**file) == unit);
     let twin = others.filter_map(|&file| {
         let other = generation.facts(file)?;
-        let theirs = conditions(file, other);
-        let open = missing(&own, &theirs.iter().collect::<Vec<_>>());
-        let is_twin = are_opposite(&open, &missing(&theirs, &own.iter().collect::<Vec<_>>()));
-        is_twin.then_some(Declared { file, decl: other.decl_with_stable(decl.stable)? })
+        let twin = other.decl_with_stable(decl.stable)?;
+        are_opposite(&own, &conditions(file, other)).then_some(Declared { file, decl: twin })
     });
     twin.collect()
 }

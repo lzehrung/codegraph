@@ -13,7 +13,7 @@ mod reader;
 mod row;
 mod store;
 
-pub(crate) use condition::{are_opposite, conditions_of, missing};
+pub(crate) use condition::{are_opposite, conditions_of, Builds};
 pub(crate) use key::{FileId, Key, KeyHash, Symbol, TypeKey, UnitId};
 pub(crate) use manifest::{GoModule, Manifest};
 pub(crate) use paths::{directory_of, join, PathKey, PathRules};

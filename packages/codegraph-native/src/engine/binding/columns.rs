@@ -268,16 +268,21 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
 }
 
 pub(super) fn references(generation: &Generation, found: &References) -> EngineReferences {
-    let mut sites = Vec::with_capacity(found.sites.len() * 9);
+    let mut names = Strings::default();
+    let mut sites = Vec::with_capacity(found.sites.len() * 11);
     for site in &found.sites {
         let Some(facts) = generation.facts(site.file) else { continue };
         let each = &facts.uses[site.at];
         sites.push(site.file.0);
         sites.extend(range(facts, each.span));
-        sites.extend([site.how as u32, place(each.place)]);
+        let import = site.through.map_or(0, |through| through.import.index() as u32 + 1);
+        let member = site.through.filter(|through| through.is_member);
+        let member = member.map_or(0, |_| names.add(facts.text(each.name)) + 1);
+        sites.extend([site.how as u32, place(each.place), import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
     EngineReferences {
+        names: names.list,
         sites: sites.into(),
         doubts: doubt_rows(generation, &found.doubts).into(),
         obstacles: doubt_rows(generation, &found.obstacles).into(),
@@ -309,7 +314,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    3
+    4
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

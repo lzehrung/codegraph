@@ -41,19 +41,20 @@ impl GoImports<'_> {
 
     /// The package that `name` means in the file. An import without an alias binds the name in the package clause,
     /// which for an outside package can only be guessed from its path.
-    pub(super) fn named(&self, name: Name) -> Option<GoTarget> {
-        let bound = self.rows.iter().find(|(row, target)| match (row.kind, row.local, target) {
+    pub(super) fn named(&self, name: Name) -> Option<(ImportId, GoTarget)> {
+        let at = self.rows.iter().position(|(row, target)| match (row.kind, row.local, target) {
             (ImportKind::Namespace, Some(local), _) => local == name,
             (ImportKind::Namespace, None, GoTarget::Package(_, package, _)) => *package == name,
             (ImportKind::Namespace, None, _) => guessed_names(&row.from).any(|guess| guess == name),
             _ => false,
-        });
-        bound.map(|(_, target)| *target)
+        })?;
+        Some((ImportId::new(at), self.rows[at].1))
     }
 
     /// Packages whose exported names are bare names in the file.
-    pub(super) fn dotted(&self) -> impl Iterator<Item = GoTarget> + '_ {
-        self.rows.iter().filter(|(row, _)| row.kind == ImportKind::Star).map(|(_, target)| *target)
+    pub(super) fn dotted(&self) -> impl Iterator<Item = (ImportId, GoTarget)> + '_ {
+        let dotted = self.rows.iter().enumerate().filter(|(_, (row, _))| row.kind == ImportKind::Star);
+        dotted.map(|(at, (_, target))| (ImportId::new(at), *target))
     }
 }
 

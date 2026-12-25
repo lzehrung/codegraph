@@ -6,7 +6,7 @@ mod graph;
 mod references;
 mod renames;
 
-use super::facts::{Decl, DeclId, DeclKind, Place, UseId};
+use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, UseId};
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
@@ -32,7 +32,7 @@ impl Declared {
         let (one, several) = match results.uses[id.index()] {
             Resolution::Local(decl) => (Some(Self { file, decl }), &[][..]),
             Resolution::Target(symbol) => (Self::of_symbol(generation, symbol), &[][..]),
-            Resolution::Several(set) => (None, &results.sets[set as usize][..]),
+            Resolution::Several(set) => (None, &results.sets[set as usize].symbols[..]),
             _ => (None, &[][..]),
         };
         one.into_iter().chain(several.iter().filter_map(|symbol| Self::of_symbol(generation, *symbol)))
@@ -60,22 +60,61 @@ pub(crate) enum How {
 impl How {
     fn of(generation: &Generation, file: FileId, id: UseId, target: Declared) -> Self {
         let Some(facts) = generation.facts(file) else { return Self::Exact };
+        let is_member = target.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
         match facts.uses[id].place {
+            // The key of a Go map is an ordinary expression.
+            Place::Key(_) if !is_member => Self::of_bare(generation, file, facts, id, target),
             Place::Member(_) | Place::Key(_) => Self::Member,
             Place::Import(_) | Place::ReExport(_) => Self::Import,
-            Place::Bare if target.file != file => {
-                // A bare name from another file came through an import, unless both files are one unit.
-                let imported = matches!(facts.uses[id].lexical, super::facts::Lexical::Import(_));
-                let same_unit = generation.unit(file) == generation.unit(target.file);
-                match (imported, same_unit) {
-                    (true, _) => Self::Import,
-                    (false, true) => Self::Exact,
-                    (false, false) => Self::StarImport,
-                }
-            }
+            Place::Bare => Self::of_bare(generation, file, facts, id, target),
             _ => Self::Exact,
         }
     }
+
+    /// A bare name from another file came through an import, unless both files are one unit.
+    fn of_bare(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId, target: Declared) -> Self {
+        if target.file == file {
+            return Self::Exact;
+        }
+        let imported = matches!(facts.uses[id].lexical, Lexical::Import(_));
+        let same_unit = generation.unit(file) == generation.unit(target.file);
+        match (imported, same_unit) {
+            (true, _) => Self::Import,
+            (false, true) => Self::Exact,
+            (false, false) => Self::StarImport,
+        }
+    }
+}
+
+/// The import that a use goes through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Through {
+    pub import: ImportId,
+    /// The import binds a module, and the use is a name behind it: `package.Name`.
+    pub is_member: bool,
+}
+
+impl Through {
+    pub(crate) fn of(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<Self> {
+        if let Some(module) = qualifier(facts, results, id) {
+            return Some(Self { is_member: true, ..Self::of(facts, results, module)? });
+        }
+        let import = match (facts.uses[id].place, facts.uses[id].lexical) {
+            (Place::Import(import) | Place::ImportAlias(import), _) | (_, Lexical::Import(import)) => import,
+            _ => {
+                let at = results.imports.binary_search_by_key(&id.index(), |(id, _)| id.index()).ok()?;
+                results.imports[at].1
+            }
+        };
+        Some(Self { import, is_member: false })
+    }
+}
+
+/// The name of the module in `module.name`.
+fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseId> {
+    let Place::Member(of) = facts.uses[id].place else { return None };
+    let Term::Name(module) = facts.terms[of] else { return None };
+    matches!(results.uses[module.index()], Resolution::Module(_)).then_some(module)
 }
 
 fn is_type(kind: DeclKind) -> bool {

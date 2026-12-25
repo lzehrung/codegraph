@@ -1,4 +1,7 @@
 //! When a Go file is part of a build.
+//!
+//! The tags that some files mention tell builds apart. [`Builds`] has one bit for each kind of build that they allow, so
+//! the conditions of a file are the set of the builds that have it.
 
 use crate::engine::facts::BuildTag;
 
@@ -50,6 +53,166 @@ const ARCHITECTURES: [&str; 24] = [
     "wasm",
 ];
 
+/// Systems with the tag `unix`.
+const UNIX: [&str; 12] = [
+    "aix",
+    "android",
+    "darwin",
+    "dragonfly",
+    "freebsd",
+    "hurd",
+    "illumos",
+    "ios",
+    "linux",
+    "netbsd",
+    "openbsd",
+    "solaris",
+];
+
+/// Stands for [`BuildTag::Test`] among the tags. No tag has a space.
+const TESTS: &str = "with tests";
+
+/// The newest release of Go known here. Nobody builds with a later one without asking for it.
+const NEWEST_RELEASE: u32 = 27;
+
+/// The number of a release in its tag, which every later release has as well: `go1.21`.
+fn release(tag: &str) -> Option<u32> {
+    tag.strip_prefix("go1.")?.parse().ok()
+}
+
+/// The system whose files this one takes as well.
+fn parent(system: &str) -> &str {
+    match system {
+        "android" => "linux",
+        "illumos" => "solaris",
+        "ios" => "darwin",
+        _ => system,
+    }
+}
+
+/// Every kind of build that some tags allow: one system, one architecture, one release, and any of the other tags.
+pub(crate) struct Builds<'c> {
+    /// The builds that have each tag.
+    tags: Vec<(&'c str, u128)>,
+    pub all: u128,
+    /// Those that nobody has to ask for, whatever the platform is.
+    pub default: u128,
+}
+
+impl<'c> Builds<'c> {
+    /// The builds for the conditions of some files. Nothing if one of them cannot be read, or if there are too many.
+    pub(crate) fn of(files: &[&'c [BuildTag]]) -> Option<Self> {
+        let mut tags = Vec::new();
+        for condition in files.iter().copied().flatten() {
+            read(condition, &mut |tag| {
+                if !tags.contains(&tag) {
+                    tags.push(tag);
+                }
+                0
+            })?;
+        }
+        let (systems, rest): (Vec<&str>, Vec<&str>) = tags.iter().partition(|tag| SYSTEMS.contains(tag));
+        let (architectures, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|tag| ARCHITECTURES.contains(tag));
+        let (of_release, mut free): (Vec<_>, Vec<_>) = rest.into_iter().partition(|tag| release(tag).is_some());
+        let mut releases: Vec<_> = of_release.into_iter().filter_map(release).collect();
+        releases.sort_unstable();
+        free.retain(|tag| *tag != "unix");
+        // Besides those that are named there is any other system, with `unix` or without, and any other architecture.
+        let kinds = [systems.len() + 2, architectures.len() + 1, releases.len() + 1];
+        let count = kinds.iter().product::<usize>() << free.len().min(8);
+        if count > u128::BITS as usize {
+            return None;
+        }
+        let parts = |build: usize| {
+            let (system, rest) = (build % kinds[0], build / kinds[0]);
+            (system, rest % kinds[1], rest / kinds[1] % kinds[2], rest / kinds[1] / kinds[2])
+        };
+        let has = |tag: &str, build: usize| {
+            let (system, architecture, known, given) = parts(build);
+            let named = systems.get(system);
+            match free.iter().position(|each| *each == tag) {
+                Some(at) => given >> at & 1 == 1,
+                None if tag == "unix" => named.map_or(system == systems.len(), |system| UNIX.contains(system)),
+                None => {
+                    let is_system = named.is_some_and(|system| *system == tag || parent(system) == tag);
+                    let is_known = release(tag).is_some_and(|number| releases[..known].contains(&number));
+                    is_system || is_known || architectures.get(architecture) == Some(&tag)
+                }
+            }
+        };
+        let set = |holds: &dyn Fn(usize) -> bool| {
+            (0..count).filter(|build| holds(*build)).fold(0, |found, build| found | 1u128 << build)
+        };
+        let usual = free.iter().enumerate().filter(|(_, tag)| matches!(**tag, "gc" | "cgo"));
+        let usual = usual.fold(0, |found, (at, _)| found | 1 << at);
+        let newest = releases.iter().filter(|number| **number <= NEWEST_RELEASE).count();
+        let default = set(&|build| matches!(parts(build), (_, _, known, given) if known == newest && given == usual));
+        let tags = tags.iter().map(|tag| (*tag, set(&|build| has(tag, build)))).collect();
+        Some(Self { tags, all: set(&|_| true), default })
+    }
+
+    /// The builds that have a file with these conditions, which are among those that the table is for.
+    pub(crate) fn with(&self, conditions: &'c [BuildTag]) -> u128 {
+        let mut having = |tag| self.tags.iter().find(|(each, _)| *each == tag).map_or(0, |(_, builds)| *builds);
+        conditions.iter().filter_map(|each| read(each, &mut having)).fold(self.all, |found, each| found & each)
+    }
+}
+
+/// The builds in which a condition holds, from those that have each of its tags.
+fn read<'c>(condition: &'c BuildTag, having: &mut dyn FnMut(&'c str) -> u128) -> Option<u128> {
+    match condition {
+        BuildTag::Is(tag) => Some(having(tag)),
+        BuildTag::Not(tag) => Some(!having(tag)),
+        BuildTag::Test => Some(having(TESTS)),
+        BuildTag::Other(written) => {
+            let mut rest = Constraint(written.strip_prefix("//go:build")?);
+            rest.any(having).filter(|_| rest.0.trim().is_empty())
+        }
+    }
+}
+
+/// What is still to be read of a written constraint: `(linux || darwin) && !cgo`.
+struct Constraint<'c>(&'c str);
+
+impl<'c> Constraint<'c> {
+    fn take(&mut self, token: &str) -> bool {
+        let rest = self.0.trim_start().strip_prefix(token);
+        self.0 = rest.unwrap_or(self.0);
+        rest.is_some()
+    }
+
+    fn any(&mut self, having: &mut dyn FnMut(&'c str) -> u128) -> Option<u128> {
+        let mut found = self.all(having)?;
+        while self.take("||") {
+            found |= self.all(having)?;
+        }
+        Some(found)
+    }
+
+    fn all(&mut self, having: &mut dyn FnMut(&'c str) -> u128) -> Option<u128> {
+        let mut found = self.one(having)?;
+        while self.take("&&") {
+            found &= self.one(having)?;
+        }
+        Some(found)
+    }
+
+    fn one(&mut self, having: &mut dyn FnMut(&'c str) -> u128) -> Option<u128> {
+        if self.take("!") {
+            return self.one(having).map(|found| !found);
+        }
+        if self.take("(") {
+            let found = self.any(having)?;
+            return self.take(")").then_some(found);
+        }
+        let text = self.0.trim_start();
+        let end = text.find(|each: char| !each.is_alphanumeric() && !matches!(each, '_' | '.')).unwrap_or(text.len());
+        let (tag, rest) = text.split_at(end);
+        self.0 = rest;
+        (!tag.is_empty()).then(|| having(tag))
+    }
+}
+
 /// Everything that must hold for a file to be built: its constraint, and what its name says. Most files have none.
 pub(crate) fn conditions_of(path: &str, constraint: Option<&BuildTag>) -> Vec<BuildTag> {
     let mut found: Vec<_> = constraint.cloned().into_iter().collect();
@@ -71,19 +234,60 @@ pub(crate) fn conditions_of(path: &str, constraint: Option<&BuildTag>) -> Vec<Bu
     found
 }
 
-/// What must hold for one file and is not `given`.
-pub(crate) fn missing<'c>(wanted: &'c [BuildTag], given: &[&BuildTag]) -> Vec<&'c BuildTag> {
-    wanted.iter().filter(|part| !given.contains(part)).collect()
-}
-
-/// Whether every build has exactly one of two files, of which each lacks these conditions of the other.
-pub(crate) fn are_opposite(left: &[&BuildTag], right: &[&BuildTag]) -> bool {
-    matches!((left, right), ([one], [other]) if one.excludes(other))
+/// Whether every build that has what both files need has exactly one of them.
+pub(crate) fn are_opposite(left: &[BuildTag], right: &[BuildTag]) -> bool {
+    let common: Vec<_> = left.iter().filter(|each| right.contains(each)).cloned().collect();
+    Builds::of(&[left, right]).is_some_and(|builds| builds.with(left) ^ builds.with(right) == builds.with(&common))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_constraint_is_the_set_of_the_builds_that_it_allows() {
+        let written = |text: &str| vec![BuildTag::Other(format!("//go:build {text}").into())];
+        let opposite = |left: &str, right: &str| are_opposite(&written(left), &written(right));
+        for (left, right) in [
+            ("linux || darwin", "!linux && !darwin"),
+            ("!a && !b && !(c && (linux || windows))", "a || b || c && (windows || linux)"),
+            ("unix", "windows || plan9 || js || wasip1 || !unix && !windows && !plan9 && !js && !wasip1"),
+            // A build has one system.
+            ("linux && !(windows)", "!linux"),
+            // It has all releases up to its own.
+            ("go1.20 && go1.21", "!go1.21"),
+        ] {
+            assert!(opposite(left, right), "{left} and {right}");
+        }
+        for (left, right) in [
+            ("linux", "darwin"),
+            // An Android build takes the files for Linux.
+            ("android", "!linux"),
+            ("linux && a", "!linux && !a"),
+            ("go1.20", "!go1.21"),
+            // Not a constraint.
+            ("a b", "!(a b)"),
+            ("(a", "!a"),
+            ("a || ", "!a"),
+            // Too many builds.
+            ("a && b && c && d && e && f && g && h", "!(a && b && c && d && e && f && g && h)"),
+        ] {
+            assert!(!opposite(left, right), "{left} and {right}");
+        }
+        for (text, is_default) in [
+            ("!a && !b && !(c && (linux || windows))", true),
+            ("go1.21 && !go1.99 && cgo && gc", true),
+            ("linux || !linux", true),
+            ("linux", false),
+            ("!windows", false),
+            ("a", false),
+            ("go1.99", false),
+        ] {
+            let conditions = written(text);
+            let builds = Builds::of(&[&conditions]).unwrap();
+            assert_eq!(builds.default & !builds.with(&conditions) == 0, is_default, "{text}");
+        }
+    }
 
     #[test]
     fn a_file_name_can_name_a_platform_or_a_test() {

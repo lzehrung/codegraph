@@ -47,7 +47,8 @@ pub struct EngineWork {
 }
 
 /// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
-/// question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`.
+/// question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`. If
+/// the asked file takes the name from a module, `from` is the file of that plus one, and `exported` the name there.
 #[napi(object)]
 pub struct EngineDefinition {
     pub kind: u32,
@@ -55,13 +56,17 @@ pub struct EngineDefinition {
     pub decl: u32,
     pub how: u32,
     pub reason: u32,
+    pub from: u32,
+    pub exported: Option<String>,
 }
 
-/// Sites as [file, range, how, place], doubts as [kind, file, range], and twins as [file, declaration]. A range is that of
-/// the graph columns, [line, column, index] of both ends.
-/// Obstacles have the form of doubts. They only stand against a rename.
+/// Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
+/// A range is that of the graph columns, [line, column, index] of both ends. An import is its number in the file, and a
+/// member the number of its name in `names` if it stands behind the module that the import binds; both are stored plus
+/// one. Obstacles have the form of doubts. They only stand against a rename.
 #[napi(object)]
 pub struct EngineReferences {
+    pub names: Vec<String>,
     pub sites: Uint32Array,
     pub doubts: Uint32Array,
     pub obstacles: Uint32Array,
@@ -189,11 +194,17 @@ impl EngineGeneration {
     #[napi]
     pub fn definition(&self, file: u32, line: u32, column: u32) -> Result<EngineDefinition> {
         let answer = guarded(|| answers::definition(&self.generation, FileId(file), line, column))?;
-        let none = EngineDefinition { kind: 3, file: 0, decl: 0, how: 0, reason: 0 };
+        let none = EngineDefinition { kind: 3, file: 0, decl: 0, how: 0, reason: 0, from: 0, exported: None };
         Ok(match answer {
-            Answer::Found(to, how) => {
-                EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, reason: 0 }
-            }
+            Answer::Found(to, how, taken) => EngineDefinition {
+                kind: 0,
+                file: to.file.0,
+                decl: to.decl.index() as u32,
+                how: how as u32,
+                from: taken.map_or(0, |taken| taken.from.0 + 1),
+                exported: taken.map(|taken| taken.name.to_string()),
+                ..none
+            },
             Answer::Module => EngineDefinition { kind: 1, ..none },
             Answer::External => EngineDefinition { kind: 2, ..none },
             Answer::Nothing => none,
