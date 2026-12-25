@@ -45,6 +45,8 @@ fn the_build_without_options_comes_first() {
         // Nobody knows the platform.
         ("windows", "!windows", [one, other]),
         ("sonic && (linux || windows)", "!json && !(sonic && (linux || windows))", [other, one]),
+        // Every platform has the second one, unless somebody asks for the first.
+        ("windows && !slow", "!fast", [other, one]),
         // No platform has the first one by itself, and one has the other.
         ("go1.99", "!go1.99 && windows", [other, one]),
     ] {
@@ -121,6 +123,8 @@ func Make[S, T any]() *Box[T] { return nil }
 
 type Outer struct{ Box[int] }
 
+type Pair[T any] struct{ Box[int] }
+
 func (b *Box[Q]) Of(q Q) { q.ID() }
 ";
     let main = "package main
@@ -133,7 +137,7 @@ type Col struct{ ID int }
 
 var M = kit.Keyed[Row, *Col]{{ID: 1}: {ID: 2}}
 
-func use(b kit.Box[Row], o kit.Outer) {
+func use(b kit.Box[Row], o kit.Outer, p kit.Pair[Row]) {
 	_ = b.Value.ID + 1
 	r, _ := b.Get()
 	_ = r.ID
@@ -141,6 +145,7 @@ func use(b kit.Box[Row], o kit.Outer) {
 	_ = kit.Make[Row, Col]().Value.ID + 2
 	_ = M[Row{}].ID
 	_ = o.Value.ID + 3
+	_ = p.Value.ID + 4
 }
 ";
     let now = Fixture::new(&[("go.mod", MODULE), ("kit/kit.go", kit), ("main.go", main)]).now();
@@ -155,6 +160,7 @@ func use(b kit.Box[Row], o kit.Outer) {
         ("Row{}].|ID", col),
         // Nobody works out what a promoted member is written with.
         ("Value.|ID + 3", open),
+        ("Value.|ID + 4", open),
     ] {
         assert_eq!(ask(&now, "main.go", main, quote), [expected], "{quote}");
     }

@@ -252,8 +252,9 @@ mod tests {
             ("linux || darwin", "!linux && !darwin"),
             ("!a && !b && !(c && (linux || windows))", "a || b || c && (windows || linux)"),
             ("unix", "windows || plan9 || js || wasip1 || !unix && !windows && !plan9 && !js && !wasip1"),
-            // A build has one system.
+            // A build has one system, and Android takes the files for Linux.
             ("linux && !(windows)", "!linux"),
+            ("linux", "!linux && !android"),
             // It has all releases up to its own.
             ("go1.20 && go1.21", "!go1.21"),
         ] {
@@ -261,7 +262,6 @@ mod tests {
         }
         for (left, right) in [
             ("linux", "darwin"),
-            // An Android build takes the files for Linux.
             ("android", "!linux"),
             ("linux && a", "!linux && !a"),
             ("go1.20", "!go1.21"),
