@@ -77,6 +77,9 @@ impl<'g> Resolver<'g> {
             return outside;
         }
         let resolution = if at.file() == self.file {
+            if let Some(narrowed) = self.narrowed(id) {
+                return self.type_of_item(Item::own(self.file, self.facts, narrowed));
+            }
             self.resolve(id)
         } else {
             match (name.of, name.bound) {
@@ -89,6 +92,14 @@ impl<'g> Resolver<'g> {
             return Ty::Outside(self.go_origin_of(at.file(), name.name));
         }
         self.type_of(resolution)
+    }
+
+    /// The declaration that only narrows the type of the one the name means.
+    fn narrowed(&self, id: UseId) -> Option<DeclId> {
+        match self.facts.uses[id].lexical {
+            Lexical::Local(decl) if self.facts.decls[decl].narrows.is_some() => Some(decl),
+            _ => None,
+        }
     }
 
     /// A bare name at module level of any file of the family.

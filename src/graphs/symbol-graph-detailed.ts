@@ -128,6 +128,7 @@ import {
   type ReceiverCallCandidate,
 } from "./symbol-graph-detailed/receiver-calls.js";
 import { startDetailedGraphDebug, type DetailedGraphBuildDebug } from "./detailed-graph-debug.js";
+import { engineGraphUnits } from "../engine/graph.js";
 
 export type BuildDetailedSymbolGraphOptions = {
   scope?: "all" | "imported";
@@ -612,8 +613,15 @@ async function buildDetailedGraph(
       return reading;
     });
   } else {
+    const wholeGraph = !membersOnly && scopeMode === "all";
+    const engineUnits = wholeGraph ? engineGraphUnits(index, unitInputs.optionFileKeys, undefined) : undefined;
     for (const indexedModule of index.byFile.values()) {
       debug?.beginFile(indexedModule.file);
+      const engineUnit = engineUnits?.get(fileIdentityKey(indexedModule.file));
+      if (engineUnit) {
+        assembly.replay(engineUnit);
+        continue;
+      }
       const reused = hooks?.reuse?.(indexedModule);
       if (reused) {
         // A reused unit's file must still match the index, as the cold loop checks for every file.

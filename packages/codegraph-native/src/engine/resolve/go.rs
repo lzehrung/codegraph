@@ -19,7 +19,7 @@ enum Gap {
 impl<'g> Resolver<'g> {
     /// A bare name that no scope inside the file declares: an import, the package, a dot import, the language.
     pub(super) fn go_outer(&self, file: FileId, name: Name) -> Resolution {
-        let imports = if file == self.file { self.own_go_imports() } else { self.go_imports_of(file) };
+        let imports = self.go_imports_of(file);
         if let Some(target) = imports.named(name) {
             return self.go_package(target);
         }
@@ -60,7 +60,7 @@ impl<'g> Resolver<'g> {
     /// The one declaration a use means. Several are right only when no build contains two of them; then a use in a file
     /// of the same build takes its own, and any other use takes the one in the first file.
     fn choose(&self, unit: UnitId, found: Vec<Found>) -> Option<Resolution> {
-        let target = |found: &Found| Some(Resolution::Target(found.symbol));
+        let target = |found: &Found| Some(self.found(found));
         if let [only] = &found[..] {
             return target(only);
         }
@@ -214,7 +214,7 @@ impl<'g> Resolver<'g> {
 
     /// What an outside package can hand back, which the resolution of its name does not say.
     pub(super) fn go_origin_of(&self, file: FileId, name: Name) -> Origin {
-        let imports = if file == self.file { self.own_go_imports() } else { self.go_imports_of(file) };
+        let imports = self.go_imports_of(file);
         match imports.named(name) {
             Some(GoTarget::Outside(origin)) => origin,
             _ => Origin::Closed,

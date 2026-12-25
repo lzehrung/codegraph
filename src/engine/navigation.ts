@@ -1,0 +1,191 @@
+/** Go-to-definition and references for files that the Rust engine owns, in the shapes of the TypeScript engine. */
+import type { ImportBinding } from "../indexer/import-types.js";
+import { createNavigationProvenance, okGoToResult } from "../indexer/navigation-provenance.js";
+import type {
+  FindReferencesResult,
+  GoToRequest,
+  GoToResult,
+  ProjectIndex,
+  Reference,
+  ReferenceCoverage,
+  ReferenceCoverageReason,
+  ResolutionProvenance,
+  SymbolDef,
+} from "../indexer/types.js";
+import { fileIdentityKey } from "../util/paths.js";
+import type { EngineReferences } from "./contracts.js";
+import { readToken } from "./modules.js";
+import { declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
+
+const SITE_WORDS = 7;
+const DOUBT_WORDS = 6;
+
+/** By the number of a `How`. */
+const PROVENANCE: readonly ResolutionProvenance[] = [
+  createNavigationProvenance("exact", "high"),
+  createNavigationProvenance("import", "high"),
+  createNavigationProvenance("import-star", "high"),
+  createNavigationProvenance("member-access", "high"),
+];
+
+/** By the `kind` of an answer without a declaration. */
+const NOT_FOUND: Readonly<Record<number, string>> = {
+  1: "The name stands for a module",
+  2: "Declared outside the project",
+  3: "No name to resolve at position",
+};
+
+/** By the number of a `Reason` in `engine/resolve`. */
+const OPEN_REASONS: readonly string[] = [
+  "No declaration of the name is visible here",
+  "The type of the receiver is not known",
+  "The type has no such member",
+  "Several members have this name",
+  "The name is declared for more than one build",
+  "A file that could declare the name was not read",
+  "The imported module was not found",
+  "An outside type could have a nearer member of this name",
+  "The key is a field or an expression, depending on an unknown type",
+  "The answer depends on itself",
+  "The syntax around the name is not supported",
+];
+
+/** The kinds of a doubt below 16; from 16 on it is an open use with a reason. */
+const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
+  "parser_degraded",
+  "parse_error",
+  "unresolved_import",
+  "strategy_unavailable",
+  "strategy_unavailable",
+];
+
+/** The engine's answer, or undefined when another engine must answer. */
+export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoToResult | undefined {
+  const owned = engineFileOf(index, request.file);
+  if (!owned) return undefined;
+  const { view, number } = owned;
+  const answer = view.generation.definition(number, request.line, request.column);
+  const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
+  if (!definition) {
+    const reason = answer.kind === 4 ? OPEN_REASONS[answer.reason] : NOT_FOUND[answer.kind];
+    return { status: "not_found", reason: reason ?? "Could not resolve definition" };
+  }
+  const { resolution, confidence } = PROVENANCE[answer.how]!;
+  return okGoToResult(index, definition, {
+    ...(definition.functionScoped ? {} : { via: { exportedName: definition.localName } }),
+    resolution: resolution!,
+    confidence: confidence!,
+  });
+}
+
+export type EngineReferencesRequest = { file: string; line: number; column: number } | { def: SymbolDef };
+
+/** The declaration a request is about, with its number in the engine. */
+type Target = { owned: EngineFile; file: number; decl: number; definition: SymbolDef; provenance: ResolutionProvenance };
+
+function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest): Target | null | undefined {
+  const file = "def" in request ? request.def.file : request.file;
+  const owned = engineFileOf(index, file);
+  if (!owned) return undefined;
+  const { view, number } = owned;
+  const { declarations } = view.files.get(number)!;
+  // A position on the name of a declaration means that declaration, even if the token has a second role.
+  const isRequested = (each: SymbolDef | undefined): boolean => {
+    if (!each) return false;
+    const { start, end } = each.range;
+    if ("def" in request) return start.index === request.def.range.start.index && each.localName === request.def.localName;
+    return start.line === request.line && start.column <= request.column && request.column < end.column;
+  };
+  const declared = declarations.findIndex(isRequested);
+  if (declared >= 0) {
+    const definition = declarations[declared]!;
+    return { owned, file: number, decl: declared, definition, provenance: PROVENANCE[0]! };
+  }
+  if ("def" in request) return null;
+  const answer = view.generation.definition(number, request.line, request.column);
+  const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
+  if (!definition) return null;
+  return { owned, file: answer.file, decl: answer.decl, definition, provenance: PROVENANCE[answer.how]! };
+}
+
+/** The engine's reference list with its coverage, or undefined when another engine must answer. */
+export function engineReferences(
+  index: ProjectIndex,
+  request: EngineReferencesRequest,
+  mode: "all" | "usages" | "rename",
+  maxReferences: number | undefined,
+): FindReferencesResult | undefined {
+  const target = requestedTarget(index, request);
+  if (target === undefined) return undefined;
+  if (!target) return { status: "not_found", reason: "Could not resolve definition" };
+  const { view } = target.owned;
+  const found = view.generation.references(target.file, target.decl, mode === "rename");
+  const sites = readSites(view, found.sites, mode);
+  if (mode === "all") {
+    const { file, range } = target.definition;
+    // The declaration takes its place among the uses of its file.
+    const after = sites.findIndex((site) => site.file === file && site.range.start.index! > range.start.index!);
+    const last = sites.findLastIndex((site) => site.file === file);
+    let at = after;
+    if (at < 0) at = last + 1;
+    sites.splice(at, 0, { file, range });
+  }
+  const truncated = maxReferences !== undefined && sites.length > maxReferences;
+  return {
+    status: "ok",
+    definition: target.definition,
+    references: truncated ? sites.slice(0, maxReferences) : sites,
+    provenance: target.provenance,
+    referenceCoverage: readCoverage(view, found, truncated),
+  };
+}
+
+function readSites(view: EngineView, words: Uint32Array, mode: "all" | "usages" | "rename"): Reference[] {
+  const sites: Reference[] = [];
+  for (let at = 0; at < words.length; at += SITE_WORDS) {
+    const { module } = view.files.get(words[at]!)!;
+    const range = readToken(words, at + 1);
+    const place = words[at + 6]!;
+    const how = words[at + 5]!;
+    const binding = place === 1 || place === 2 ? importAt(module.imports, range.start.index!) : undefined;
+    // An alias is a name of its own, which a new name of the declaration leaves alone.
+    if (mode === "rename" && place === 2) continue;
+    sites.push({
+      file: module.file,
+      range,
+      ...(binding ? { via: { import: binding } } : {}),
+      ...(how === 0 ? {} : { provenance: PROVENANCE[how]! }),
+    });
+  }
+  return sites;
+}
+
+function importAt(imports: readonly ImportBinding[], index: number): ImportBinding | undefined {
+  return imports.find((binding) => {
+    const imported = binding.kind === "named" ? binding.importedRange?.start.index : undefined;
+    const local = binding.kind === "star" ? undefined : binding.localRange?.start.index;
+    return imported === index || local === index;
+  });
+}
+
+function readCoverage(view: EngineView, { doubts }: EngineReferences, truncated: boolean): ReferenceCoverage {
+  const reasons = new Set<ReferenceCoverageReason>();
+  const affected = new Map<string, string>();
+  let unaccounted: ReferenceCoverage["unaccountedOccurrence"];
+  for (let at = 0; at < doubts.length; at += DOUBT_WORDS) {
+    const { file } = view.files.get(doubts[at + 1]!)!.module;
+    const kind = doubts[at]!;
+    reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
+    affected.set(fileIdentityKey(file), file);
+    if (kind >= 16) unaccounted ??= { file, range: readToken(doubts, at + 2) };
+  }
+  if (truncated) reasons.add("truncated");
+  if (!reasons.size) return { scope: "indexed_candidates", state: "complete" };
+  return {
+    scope: "indexed_candidates",
+    state: "partial",
+    reasons: [...reasons],
+    ...(affected.size ? { affectedFiles: [...affected.values()] } : {}),
+    ...(unaccounted ? { unaccountedOccurrence: unaccounted } : {}),
+  };
+}

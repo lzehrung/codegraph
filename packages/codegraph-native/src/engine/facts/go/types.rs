@@ -17,7 +17,7 @@ impl Go<'_, '_> {
         self.b.enter(ScopeKind::Block, whole);
         self.type_parameters(node);
         let term = match ty.kind() {
-            "struct_type" | "interface_type" => self.members(ty, path),
+            "struct_type" | "interface_type" => self.members(ty, path, Some(decl)),
             _ => {
                 let term = self.node(ty);
                 let how = if flags.has(Flags::ALIAS) { BaseKind::Same } else { BaseKind::Defines };
@@ -63,7 +63,7 @@ impl Go<'_, '_> {
             }
             "struct_type" | "interface_type" => {
                 let path = self.b.unnamed_path();
-                self.members(node, path)
+                self.members(node, path, None)
             }
             // A constraint with one element is that type; a union has no members of its own.
             "type_elem" | "type_constraint" | "parenthesized_type" if node.named_child_count() == 1 => {
@@ -96,8 +96,9 @@ impl Go<'_, '_> {
         self.b.term(Term::Applied { base, args })
     }
 
-    fn members(&mut self, node: Node, path: TypePath) -> TermId {
-        self.b.enter(ScopeKind::Type, self.b.span(node));
+    fn members(&mut self, node: Node, path: TypePath, decl: Option<DeclId>) -> TermId {
+        let scope = self.b.enter(ScopeKind::Type, self.b.span(node));
+        self.b.facts.scopes[scope].decl = decl;
         self.b.enter_container(path);
         for part in parts(node) {
             match part.kind() {
@@ -148,7 +149,7 @@ impl Go<'_, '_> {
         let term = self.node(node);
         let name = node.child_by_field_name("name").unwrap_or(node);
         if matches!(name.kind(), "type_identifier") {
-            let flags = Flags::MEMBER | Flags::EMBEDDED;
+            let flags = Flags::MEMBER | Flags::EMBEDDED | Flags::UNLISTED;
             if let Some(field) = self.declare(name, DeclKind::Variable, flags, whole) {
                 self.b.facts.decls[field].typing = Typing::Written(term);
             }

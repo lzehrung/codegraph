@@ -15,6 +15,7 @@ import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import { pythonPropertyDecorator } from "./python-property-decorator.js";
+import { engineDefinition, engineReferences } from "../engine/navigation.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import {
   isSyntaxProjectionLimitError,
@@ -282,6 +283,8 @@ export function goToDefinition(
   req: GoToRequest,
   parsedContext?: ParsedFileContext,
 ): Promise<GoToResult> {
+  const engineAnswer = engineDefinition(index, req);
+  if (engineAnswer) return Promise.resolve(engineAnswer);
   return goToDefinitionInternal(index, req, parsedContext);
 }
 
@@ -1138,6 +1141,11 @@ async function findReferencesInternal(
   collectionMode: "all" | "usages" | "rename",
 ): Promise<FindReferencesResult> {
   assertQuerySourceForIndex(index, "def" in req ? req.def.file : req.file);
+  const engineAnswer = engineReferences(index, req, collectionMode, opts?.maxReferences);
+  if (engineAnswer) {
+    if (engineAnswer.status === "ok") await attachReferenceContext(index, engineAnswer.references, opts);
+    return engineAnswer;
+  }
   let def: SymbolDef | null = null;
   let provenance: ResolutionProvenance | undefined;
   if ("def" in req) {

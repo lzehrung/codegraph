@@ -16,6 +16,7 @@ impl Go<'_, '_> {
             "call_expression" => self.call(node),
             "composite_literal" => {
                 let ty = self.field(node, "type").unwrap_or(Builder::unknown());
+                self.b.set_usage(ty, Usage::Construct(None));
                 if let Some(body) = node.child_by_field_name("body") {
                     self.literal(body, ty);
                 }
@@ -100,6 +101,10 @@ impl Go<'_, '_> {
         }
         let count = (!spread).then_some(args.len() as u16);
         self.b.set_usage(named, Usage::Call(count));
+        let builtin = node.child_by_field_name("function").map_or("", |function| self.b.text(function));
+        if let ("make" | "new", Some(ty)) = (builtin, args.first()) {
+            self.b.set_usage(*ty, Usage::Construct(None));
+        }
         Term::Call { callee, args: self.b.list(&args), spread, trailing_lambda: false }
     }
 

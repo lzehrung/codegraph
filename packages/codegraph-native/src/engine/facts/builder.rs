@@ -295,7 +295,11 @@ impl<'s> Builder<'s> {
         }
         debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
         lexical::link(&mut self.facts, &self.bindings, &self.import_bindings);
-        let nameable = self.facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::LOCAL));
+        let in_tables = |decl: &Decl| {
+            let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
+            !(variable && decl.flags.has(Flags::LOCAL))
+        };
+        let nameable = self.facts.decls.iter().filter(|(_, decl)| in_tables(decl) && decl.narrows.is_none());
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
         self.facts.names.shrink();

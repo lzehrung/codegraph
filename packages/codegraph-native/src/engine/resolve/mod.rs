@@ -12,12 +12,11 @@ mod go;
 mod go_imports;
 mod ty;
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 
-use super::arena::Id;
 use super::facts::{DeclId, Family, FileFacts, Flags, ImportId, Lexical, Place, TermId, UseId};
 use super::name::{HashedMap, Name};
-use super::tables::{FileId, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
+use super::tables::{FileId, Found, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
 use go_imports::GoImports;
 pub(crate) use ty::{Module, Origin, Ty};
 
@@ -76,16 +75,21 @@ pub(crate) enum ImportTarget {
 pub(crate) struct FileResults {
     /// By use.
     pub uses: Box<[Resolution]>,
-    /// By import.
-    pub imports: Box<[ImportTarget]>,
     /// The owner of each member that is declared outside the body of its type, such as a Go method.
     pub owners: Box<[(DeclId, Symbol)]>,
     pub reads: Box<[KeyHash]>,
 }
 
+/// Where the imports of a file lead. A module index needs only this, and it takes a fraction of the work.
+#[derive(Debug)]
+pub(crate) struct ImportResults {
+    /// By import.
+    pub targets: Box<[ImportTarget]>,
+    pub reads: Box<[KeyHash]>,
+}
+
 pub(crate) struct Resolver<'g> {
     file: FileId,
-    path: &'g str,
     facts: &'g FileFacts,
     unit: UnitId,
     reader: Reader<'g>,
@@ -94,36 +98,41 @@ pub(crate) struct Resolver<'g> {
     terms: RefCell<HashedMap<(FileId, TermId), Option<Ty<'g>>>>,
     members: RefCell<HashedMap<(TypeKey, Name), Resolution>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
-    own_go_imports: OnceCell<std::rc::Rc<GoImports<'g>>>,
     depth: Cell<u32>,
 }
 
 /// How far a chain of types, aliases and re-exports is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
-pub(crate) fn resolve_file<'g>(file: FileId, path: &'g str, facts: &'g FileFacts, tables: &'g Tables) -> FileResults {
-    let reader = Reader::new(tables);
-    let unit = reader.unit(file).unwrap_or(UnitId::file(file));
-    let resolver = Resolver {
-        file,
-        path,
-        facts,
-        unit,
-        reader,
-        uses: RefCell::new(vec![None; facts.uses.len()]),
-        terms: RefCell::default(),
-        members: RefCell::default(),
-        go_imports: RefCell::default(),
-        own_go_imports: OnceCell::new(),
-        depth: Cell::new(0),
-    };
+pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, tables: &Tables) -> FileResults {
+    let resolver = Resolver::new(file, facts, tables);
     let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
-    let imports = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
     let owners = resolver.owners();
-    FileResults { uses, imports, owners, reads: resolver.reader.into_reads() }
+    FileResults { uses, owners, reads: resolver.reader.into_reads() }
+}
+
+pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, tables: &Tables) -> ImportResults {
+    let resolver = Resolver::new(file, facts, tables);
+    let targets = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
+    ImportResults { targets, reads: resolver.reader.into_reads() }
 }
 
 impl<'g> Resolver<'g> {
+    fn new(file: FileId, facts: &'g FileFacts, tables: &'g Tables) -> Self {
+        let reader = Reader::new(tables);
+        Self {
+            file,
+            facts,
+            unit: reader.unit(file).unwrap_or(UnitId::file(file)),
+            reader,
+            uses: RefCell::new(vec![None; facts.uses.len()]),
+            terms: RefCell::default(),
+            members: RefCell::default(),
+            go_imports: RefCell::default(),
+            depth: Cell::new(0),
+        }
+    }
+
     fn resolve(&self, id: UseId) -> Resolution {
         if let Some(known) = self.uses.borrow()[id.index()] {
             return known;
@@ -179,6 +188,12 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// A declaration that a lookup found. One inside a function keeps its local identity.
+    fn found(&self, found: &Found) -> Resolution {
+        let own = found.flags.has(Flags::LOCAL).then(|| self.facts.decl_with_stable(found.symbol.stable)).flatten();
+        own.map_or(Resolution::Target(found.symbol), Resolution::Local)
+    }
+
     fn bare(&self, id: UseId, name: Name) -> Resolution {
         match (self.facts.uses[id].lexical, self.family()) {
             (Lexical::Local(decl), _) => self.declared(decl),
@@ -220,9 +235,4 @@ impl<'g> Resolver<'g> {
         self.depth.set(self.depth.get() - 1);
         result
     }
-}
-
-/// The module scope of any file.
-pub(crate) fn module_scope() -> super::facts::ScopeId {
-    Id::new(0)
 }

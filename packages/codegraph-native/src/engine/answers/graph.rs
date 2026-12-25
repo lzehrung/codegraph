@@ -1,0 +1,180 @@
+//! The edges of the detailed symbol graph. Its nodes are the declarations and imports of the modules themselves.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{is_type, Declared};
+use crate::engine::facts::{
+    BaseKind, DeclKind, FileFacts, Flags, Lexical, Place, ScopeId, ScopeKind, Term, Usage, Use,
+};
+use crate::engine::generation::Generation;
+use crate::engine::parallel;
+use crate::engine::resolve::{FileResults, Resolution};
+use crate::engine::tables::FileId;
+use crate::engine::text::Span;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum EdgeLabel {
+    Calls,
+    Uses,
+    Instantiates,
+    MemberOf,
+    Extends,
+    Implements,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Edge {
+    pub from: Declared,
+    pub to: Declared,
+    pub label: EdgeLabel,
+    pub site: Option<(FileId, Span)>,
+}
+
+/// Where a call stands that no named function contains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Module,
+    Anonymous(Span),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OuterCall {
+    pub file: FileId,
+    pub origin: Origin,
+    pub to: Declared,
+    pub at: Span,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Graph {
+    pub edges: Vec<Edge>,
+    pub outer_calls: Vec<OuterCall>,
+}
+
+/// The edges that start in `files`, file by file. What members of related types mean to each other is left to the
+/// pass over the finished graph, which also sees the files of other engines.
+pub(crate) fn graph(generation: &Generation, files: &[FileId], threads: usize) -> Graph {
+    let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
+        let mut part = FileGraph { generation, file: *file, graph: Graph::default(), seen: HashSet::new() };
+        part.collect();
+        part.graph
+    });
+    let mut whole = Graph::default();
+    for part in parts {
+        whole.edges.extend(part.edges);
+        whole.outer_calls.extend(part.outer_calls);
+    }
+    whole
+}
+
+struct FileGraph<'g> {
+    generation: &'g Generation,
+    file: FileId,
+    graph: Graph,
+    /// Relations that are recorded once per pair, wherever and how often they are written.
+    seen: HashSet<(Declared, Declared, EdgeLabel)>,
+}
+
+impl<'g> FileGraph<'g> {
+    fn collect(&mut self) {
+        let Some(facts) = self.generation.facts(self.file) else { return };
+        let Some(results) = self.generation.results(self.file) else { return };
+        self.memberships(facts, results);
+        self.bases(facts, results);
+        for (id, each) in facts.uses.iter() {
+            let resolved = Declared::of(self.generation, self.file, results.uses[id.index()]);
+            let Some(target) = resolved else { continue };
+            self.usage(facts, results, each, target);
+        }
+    }
+
+    fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>) {
+        if site.is_some() || self.seen.insert((from, to, label)) {
+            self.graph.edges.push(Edge { from, to, label, site: site.map(|span| (self.file, span)) });
+        }
+    }
+
+    fn memberships(&mut self, facts: &FileFacts, results: &FileResults) {
+        let owners: HashMap<_, _> = results.owners.iter().map(|(method, owner)| (*method, *owner)).collect();
+        for (id, decl) in facts.decls.iter() {
+            let from = Declared { file: self.file, decl: id };
+            let owner = match owners.get(&id) {
+                Some(owner) => Declared::of_symbol(self.generation, *owner),
+                None if decl.flags.has(Flags::METHOD) => self.enclosing_type(facts, decl.scope),
+                None => None,
+            };
+            if let Some(owner) = owner {
+                self.push(from, owner, EdgeLabel::MemberOf, None);
+            }
+        }
+    }
+
+    /// The type whose body is this scope.
+    fn enclosing_type(&self, facts: &FileFacts, scope: ScopeId) -> Option<Declared> {
+        let decl = facts.scopes[scope].decl.filter(|_| facts.scopes[scope].kind == ScopeKind::Type)?;
+        Some(Declared { file: self.file, decl })
+    }
+
+    fn bases(&mut self, facts: &FileFacts, results: &FileResults) {
+        for base in &facts.bases {
+            let owner = facts.decls.iter().find(|(_, decl)| decl.path == base.of && is_type(decl.kind));
+            let (Some((owner, decl)), Some(at)) = (owner, base.at) else { continue };
+            let Term::Name(name) = named(facts, base.term) else { continue };
+            let Some(target) = Declared::of(self.generation, self.file, results.uses[name.index()]) else { continue };
+            let label = match base.kind {
+                BaseKind::Embeds if decl.kind != DeclKind::Interface => EdgeLabel::Implements,
+                BaseKind::Implements => EdgeLabel::Implements,
+                _ => EdgeLabel::Extends,
+            };
+            self.push(Declared { file: self.file, decl: owner }, target, label, Some(at));
+        }
+    }
+
+    fn usage(&mut self, facts: &FileFacts, results: &FileResults, each: &Use, target: Declared) {
+        let Some(decl) = target.get(self.generation) else { return };
+        let caller = facts.enclosing_function(each.scope).map(|decl| Declared { file: self.file, decl });
+        let qualifier = qualifier(facts, results, each);
+        let label = match each.usage {
+            // A bare name that is called is a function or holds one. A field that is called may hold any of several.
+            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare => Some(EdgeLabel::Calls),
+            Usage::Construct(_) if is_type(decl.kind) => Some(EdgeLabel::Instantiates),
+            _ => None,
+        };
+        // `package.Name` is one site.
+        let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
+        let Some(caller) = caller else {
+            if label == Some(EdgeLabel::Calls) {
+                let origin = facts.unnamed_function(each.scope).map_or(Origin::Module, Origin::Anonymous);
+                self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
+            }
+            return;
+        };
+        if let Some(label) = label {
+            self.push(caller, target, label, Some(at));
+        }
+        // What a function takes from another module is a relation of its own; names of its own file are not.
+        let imported = qualifier.is_some() || matches!(each.lexical, Lexical::Import(_)) && each.place == Place::Bare;
+        if imported && target.file != self.file {
+            self.push(caller, target, EdgeLabel::Uses, None);
+        }
+    }
+}
+
+/// The name of the module in `module.name`.
+fn qualifier<'f>(facts: &'f FileFacts, results: &FileResults, each: &Use) -> Option<&'f Use> {
+    let Place::Member(of) = each.place else { return None };
+    let Term::Name(module) = facts.terms[of] else { return None };
+    matches!(results.uses[module.index()], Resolution::Module(_)).then(|| &facts.uses[module])
+}
+
+/// The name a written base reduces to: `*pkg.Base[T]` is `Base`.
+fn named(facts: &FileFacts, term: crate::engine::facts::TermId) -> &Term {
+    match &facts.terms[term] {
+        Term::Pointer(inner) | Term::Applied { base: inner, .. } => named(facts, *inner),
+        other => other,
+    }
+}
+
+fn is_callable(kind: DeclKind, flags: Flags) -> bool {
+    kind == DeclKind::Function || flags.has(Flags::CALLABLE)
+}

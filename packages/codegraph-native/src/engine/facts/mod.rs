@@ -150,6 +150,8 @@ impl Flags {
     pub(crate) const PRIVATE: Self = Self(1 << 11);
     /// Holds a function although it is declared as a variable.
     pub(crate) const CALLABLE: Self = Self(1 << 12);
+    /// Declared in a type without a name. Its uses find it, but no index lists it.
+    pub(crate) const UNLISTED: Self = Self(1 << 13);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -462,7 +464,7 @@ pub(crate) struct FileFacts {
     pub build_tag: Option<BuildTag>,
     /// Whether the file is a module rather than a script whose declarations are global.
     pub is_module: bool,
-    /// Declarations other files can name, by their stable identity.
+    /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
 
@@ -492,16 +494,22 @@ impl FileFacts {
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }
 
-    /// The named function or class whose body holds `scope`, or nothing at module level and in unnamed functions.
-    pub(crate) fn enclosing_decl(&self, scope: ScopeId) -> Option<DeclId> {
-        let mut at = Some(scope);
-        while let Some(id) = at {
-            if self.scopes[id].decl.is_some() {
-                return self.scopes[id].decl;
-            }
-            at = self.scopes[id].parent;
-        }
-        None
+    /// The named function around a scope. Code of an unnamed function belongs to the named one around it.
+    pub(crate) fn enclosing_function(&self, scope: ScopeId) -> Option<DeclId> {
+        self.scopes_from(scope).find_map(|(_, each)| each.decl.filter(|_| each.kind == ScopeKind::Function))
+    }
+
+    /// The outermost function without a name around a scope that no named function contains.
+    pub(crate) fn unnamed_function(&self, scope: ScopeId) -> Option<Span> {
+        let functions = self.scopes_from(scope).filter(|(_, each)| each.kind == ScopeKind::Function);
+        functions.last().map(|(_, each)| each.span)
+    }
+
+    /// A scope and those around it, from the inside out.
+    fn scopes_from(&self, scope: ScopeId) -> impl Iterator<Item = (ScopeId, &Scope)> {
+        std::iter::successors(Some((scope, &self.scopes[scope])), |(_, each)| {
+            each.parent.map(|parent| (parent, &self.scopes[parent]))
+        })
     }
 
     /// Whether the spelling occurs in the file at all.

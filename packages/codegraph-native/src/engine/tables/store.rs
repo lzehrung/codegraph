@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use super::{Contribution, FileId, KeyHash, PathRules, Row};
+use super::{Contribution, FileId, Key, KeyHash, PathRules, Row, UnitId};
 use crate::engine::facts::FileFacts;
 use crate::engine::name::{HashedMap, HashedSet};
 
@@ -117,6 +117,11 @@ impl Tables {
     pub(super) fn rows(&self, key: KeyHash) -> impl Iterator<Item = (FileId, &Row)> + use<'_> {
         let files = self.shards[shard_of(key)].get(&key).map_or(&[][..], Files::as_slice);
         files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)))
+    }
+
+    /// The unit of a file, for answers. A resolver asks its reader instead.
+    pub(crate) fn unit(&self, file: FileId) -> Option<UnitId> {
+        Contribution::unit_of(self.rows(Key::Unit(file).into()))
     }
 
     pub(super) fn path(&self, file: FileId) -> &str {

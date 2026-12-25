@@ -69,7 +69,7 @@ fn guessed_names(path: &str) -> impl Iterator<Item = Name> + use<'_> {
 
 impl<'g> Resolver<'g> {
     pub(super) fn own_go_imports(&self) -> Rc<GoImports<'g>> {
-        self.own_go_imports.get_or_init(|| self.go_imports_of(self.file)).clone()
+        self.go_imports_of(self.file)
     }
 
     pub(super) fn go_imports_of(&self, file: FileId) -> Rc<GoImports<'g>> {

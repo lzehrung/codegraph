@@ -1,0 +1,252 @@
+//! Tables as they cross into JavaScript: rows of 32-bit words and one list of strings, so that a project takes a
+//! handful of calls instead of one per object. `src/engine/columns.ts` reads the same layout.
+
+use std::collections::HashMap;
+
+use napi::bindgen_prelude::Uint32Array;
+use napi_derive::napi;
+
+use super::{EngineReferences, Generation};
+use crate::engine::answers::{Declared, EdgeLabel, Graph, Origin, References};
+use crate::engine::facts::{
+    BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, SignatureId,
+};
+use crate::engine::name::HashedMap;
+use crate::engine::resolve::ImportTarget;
+use crate::engine::tables::FileId;
+use crate::engine::text::Span;
+
+/// `files`: [file, outcome, declarations, imports, exports, errors, build tag].
+/// `decls`: [declaration, name, kind, flags, line, column, index, length, least arguments, most arguments, owner].
+/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
+/// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only].
+/// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one.
+#[napi(object)]
+pub struct ModuleColumns {
+    pub strings: Vec<String>,
+    pub files: Uint32Array,
+    pub decls: Uint32Array,
+    pub imports: Uint32Array,
+    pub exports: Uint32Array,
+    pub errors: Uint32Array,
+}
+
+/// `edges`: [from file, from declaration, to file, to declaration, label, site file, line, column, index, length], with
+/// a line of 0 when the edge has no site.
+/// `calls`: [file, start line, column, index, end line, column, index, unnamed, to file, to declaration, line, column,
+/// index, length] for calls outside any named function.
+#[napi(object)]
+pub struct GraphColumns {
+    pub edges: Uint32Array,
+    pub calls: Uint32Array,
+}
+
+/// Each distinct string once.
+#[derive(Default)]
+struct Strings<'g> {
+    list: Vec<String>,
+    known: HashMap<&'g str, u32>,
+}
+
+impl<'g> Strings<'g> {
+    fn add(&mut self, text: &'g str) -> u32 {
+        if let Some(known) = self.known.get(text) {
+            return *known;
+        }
+        let index = self.add_owned(text.to_string());
+        self.known.insert(text, index);
+        index
+    }
+
+    fn add_owned(&mut self, text: String) -> u32 {
+        self.list.push(text);
+        self.list.len() as u32 - 1
+    }
+}
+
+/// Line, column, index and length. A name never spans lines.
+fn token(facts: &FileFacts, span: Span) -> [u32; 4] {
+    let (line, column) = facts.lines.line_and_column(span.start);
+    [line, column, span.start, span.end - span.start]
+}
+
+fn optional_token(facts: &FileFacts, span: Option<Span>) -> [u32; 4] {
+    span.map_or([0; 4], |span| token(facts, span))
+}
+
+fn target(target: ImportTarget) -> [u32; 2] {
+    match target {
+        ImportTarget::Missing => [0, 0],
+        ImportTarget::File(file) => [1, file.0],
+        ImportTarget::Outside => [2, 0],
+    }
+}
+
+pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>) -> ModuleColumns {
+    let mut strings = Strings::default();
+    let mut rows: [Vec<u32>; 5] = Default::default();
+    for file in files {
+        let [heads, decls, imports, exports, errors] = &mut rows;
+        let outcome = generation.file(file).outcome.code();
+        let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
+            heads.extend([file.0, outcome, 0, 0, 0, 0, 0]);
+            continue;
+        };
+        let owners: HashedMap<u32, &str> = methods(facts).collect();
+        let mut listed = 0;
+        for (id, decl) in facts.decls.iter() {
+            if decl.narrows.is_some() || decl.kind == DeclKind::Label {
+                continue;
+            }
+            listed += 1;
+            let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
+            let owner = owners.get(&(id.index() as u32)).map_or(0, |owner| strings.add(owner) + 1);
+            decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, decl.flags.0]);
+            decls.extend(token(facts, decl.span));
+            decls.extend([least, most, owner]);
+        }
+        for (id, import) in facts.imports.iter() {
+            let (kind, imported) = match import.kind {
+                ImportKind::Namespace => (0, None),
+                ImportKind::Named(name) => (1, Some(name)),
+                ImportKind::Default => (2, None),
+                ImportKind::Star => (3, None),
+                ImportKind::Effect => (4, None),
+            };
+            let local = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            imports.extend([kind, strings.add(&import.from), local, imported]);
+            imports.extend(target(targets.targets[id.index()]));
+            imports.push(u32::from(import.type_only));
+            imports.extend(optional_token(facts, import.local_span));
+            imports.extend(optional_token(facts, import.imported_span));
+        }
+        let before = exports.len();
+        exported(facts, &mut strings, exports);
+        errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
+        let tag = facts.build_tag.as_ref().and_then(|tag| match tag {
+            BuildTag::Is(tag) => Some(strings.add(tag)),
+            // The mark is part of the name on the other side, so it needs a string of its own.
+            BuildTag::Not(tag) => Some(strings.add_owned(format!("!{tag}"))),
+            BuildTag::Other => None,
+        });
+        let count = ((exports.len() - before) / 8) as u32;
+        heads.extend([file.0, outcome, listed, facts.imports.len() as u32, count, facts.errors.len() as u32]);
+        heads.push(tag.map_or(0, |tag| tag + 1));
+    }
+    let [files, decls, imports, exports, errors] = rows.map(Uint32Array::from);
+    ModuleColumns { strings: strings.list, files, decls, imports, exports, errors }
+}
+
+/// The written receiver type of each Go method.
+fn methods(facts: &FileFacts) -> impl Iterator<Item = (u32, &str)> {
+    facts.decls.iter().filter_map(|(id, decl)| {
+        let receiver = facts.signatures[decl.signature?].receiver?;
+        let crate::engine::facts::Term::Name(name) = facts.terms[receiver] else { return None };
+        Some((id.index() as u32, facts.text(facts.uses[name].name)))
+    })
+}
+
+fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
+    let signature = &facts.signatures[id];
+    [u32::from(signature.min_args) + 1, signature.max_args.map_or(0, |most| u32::from(most) + 1)]
+}
+
+fn exported<'g>(facts: &'g FileFacts, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+    if facts.language.family() == Family::Go {
+        // Every package-level name and method can be reached from other files of the package.
+        let shared = |decl: &Decl| {
+            let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);
+            let field = decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::METHOD);
+            !hidden && !field && !decl.flags.has(Flags::SIGNATURE) && decl.narrows.is_none()
+        };
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| shared(decl)) {
+            rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+        }
+        return;
+    }
+    for (_, export) in facts.exports.iter() {
+        let name = export.name.map_or(0, |name| strings.add(facts.text(name)) + 1);
+        let (kind, decl, from, imported) = match &export.target {
+            ExportTarget::Local(name) => (1, 0, 0, strings.add(facts.text(*name)) + 1),
+            ExportTarget::Declared(decl) => (0, decl.index() as u32 + 1, 0, 0),
+            ExportTarget::From { from, imported } => {
+                (2, 0, strings.add(from) + 1, strings.add(facts.text(*imported)) + 1)
+            }
+            ExportTarget::Namespace { from } => (3, 0, strings.add(from) + 1, 0),
+            ExportTarget::Star { from } => (4, 0, strings.add(from) + 1, 0),
+        };
+        rows.extend([kind, name, decl, from, imported, 0, 0, u32::from(export.type_only)]);
+    }
+}
+
+pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
+    let mut edges = Vec::with_capacity(graph.edges.len() * 10);
+    for edge in &graph.edges {
+        edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
+        edges.push(edge.label as u32);
+        let site = edge.site.and_then(|(file, span)| Some((file, token(generation.facts(file)?, span))));
+        let (file, at) = site.map_or((0, [0; 4]), |(file, at)| (file.0, at));
+        edges.push(file);
+        edges.extend(at);
+    }
+    let mut calls = Vec::with_capacity(graph.outer_calls.len() * 14);
+    for call in &graph.outer_calls {
+        let Some(facts) = generation.facts(call.file) else { continue };
+        let (span, unnamed) = match call.origin {
+            Origin::Module => (Span { start: 0, end: facts.lines.len() }, 0),
+            Origin::Anonymous(span) => (span, 1),
+        };
+        let (line, column) = facts.lines.line_and_column(span.start);
+        let (end_line, end_column) = facts.lines.line_and_column(span.end);
+        calls.extend([call.file.0, line, column, span.start, end_line, end_column, span.end, unnamed]);
+        calls.extend([call.to.file.0, call.to.decl.index() as u32]);
+        calls.extend(token(facts, call.at));
+    }
+    GraphColumns { edges: edges.into(), calls: calls.into() }
+}
+
+pub(super) fn references(generation: &Generation, found: &References) -> EngineReferences {
+    let mut sites = Vec::with_capacity(found.sites.len() * 7);
+    for site in &found.sites {
+        let Some(facts) = generation.facts(site.file) else { continue };
+        let each = &facts.uses[site.at];
+        sites.push(site.file.0);
+        sites.extend(token(facts, each.span));
+        sites.extend([site.how as u32, place(each.place)]);
+    }
+    let mut doubts = Vec::with_capacity(found.doubts.len() * 6);
+    for doubt in &found.doubts {
+        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| token(facts, facts.uses[at].span));
+        doubts.extend([doubt.kind.code(), doubt.file.0]);
+        doubts.extend(at.unwrap_or_default());
+    }
+    let twins = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]);
+    EngineReferences { sites: sites.into(), doubts: doubts.into(), twins: twins.collect::<Vec<_>>().into() }
+}
+
+/// 1 and 2 for the two names an import can have, 3 for a name in an export clause, 0 for everything else.
+fn place(place: Place) -> u32 {
+    match place {
+        Place::Import(_) => 1,
+        Place::ImportAlias(_) => 2,
+        Place::ReExport(_) | Place::ExportAlias(_) => 3,
+        _ => 0,
+    }
+}
+
+/// The names of the labels, in the order of [`EdgeLabel`].
+#[napi]
+pub fn engine_edge_labels() -> Vec<String> {
+    use EdgeLabel::*;
+    let label = |label| match label {
+        Calls => "calls",
+        Uses => "uses",
+        Instantiates => "instantiates",
+        MemberOf => "member_of",
+        Extends => "extends",
+        Implements => "implements",
+    };
+    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements];
+    all.map(|each| label(each).to_string()).to_vec()
+}

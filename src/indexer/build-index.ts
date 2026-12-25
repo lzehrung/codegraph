@@ -63,6 +63,8 @@ import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
+import { buildWithEngine } from "../engine/build.js";
+import { selectedEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
 import { pythonPackagingInputs, setPythonResolutionFiles } from "../util/resolution/python.js";
@@ -2691,9 +2693,30 @@ function buildIndexFromFileListShared(
 ): Promise<ProjectIndex> {
   return runWithProbeCache(() =>
     runWithProjectScanDiscovery(helperOpts.discoveryContext, () =>
-      buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts),
+      buildIndexWithSelectedEngine(projectRoot, rawFiles, opts, helperOpts),
     ),
   );
+}
+
+/** The files of the Rust engine's languages go there when it is selected; this module indexes all others. */
+async function buildIndexWithSelectedEngine(
+  projectRoot: string,
+  rawFiles: readonly string[],
+  opts: BuildOptions | undefined,
+  helperOpts: BuildIndexHelperOptions,
+): Promise<ProjectIndex> {
+  const engine = selectedEngine();
+  if (!engine) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
+  const { paths } = helperOpts.discoveryContext;
+  await paths.initializeIdentity(projectRoot);
+  const files = Array.from(new Set(normalizeIndexedFileInputs(projectRoot, paths, rawFiles, "Index file")));
+  const confinedRoot = helperOpts.confineReads ? await paths.physical(projectRoot) : undefined;
+  const readSource = (file: string): Promise<string> =>
+    confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, "utf8");
+  const built = await buildWithEngine(engine, projectRoot, files, opts, readSource);
+  if (!built) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
+  const rest = await buildIndexFromFileListInProbeCache(projectRoot, built.remaining, opts, helperOpts);
+  return built.complete(rest);
 }
 
 async function buildIndexFromFileListInProbeCache(

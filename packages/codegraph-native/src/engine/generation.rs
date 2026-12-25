@@ -6,8 +6,8 @@ use std::sync::{Arc, OnceLock};
 use super::facts::{lower, FileFacts, Language, LowerError};
 use super::name::hash_of;
 use super::parallel;
-use super::resolve::{resolve_file, FileResults};
-use super::tables::{ChangedKeys, Contribution, FileId, FileState, Manifest, PathRules, Row, Tables};
+use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
+use super::tables::{ChangedKeys, Contribution, FileId, FileState, Manifest, PathRules, Row, Tables, UnitId};
 
 /// What became of a file's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +21,17 @@ pub(crate) enum Outcome {
     /// The text could not be loaded.
     NoText,
     Failed(LowerError),
+}
+
+impl Outcome {
+    /// 0 for a file that was read, 1 for a failure, 2 for everything this engine does not index.
+    pub(crate) fn code(self) -> u32 {
+        match self {
+            Self::Read => 0,
+            Self::NoText | Self::Failed(_) => 1,
+            Self::Foreign | Self::Gone | Self::Manifest => 2,
+        }
+    }
 }
 
 /// One file of one generation.
@@ -59,9 +70,13 @@ pub(crate) struct Generation {
     /// The listed files in the project's order, which is the order of every answer.
     listed: Vec<FileId>,
     tables: Tables,
-    /// Filled when somebody asks. A reader of an old generation fills it from the old tables.
-    results: Vec<OnceLock<Arc<FileResults>>>,
+    /// Filled when somebody asks. A reader of an old generation fills them from the old tables.
+    imports: Lazy<ImportResults>,
+    results: Lazy<FileResults>,
 }
+
+/// One value per file, worked out on the first request.
+type Lazy<T> = Vec<OnceLock<Arc<T>>>;
 
 /// What an update did, for tests and reports.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,7 +90,8 @@ pub(crate) struct UpdateStats {
 
 impl Generation {
     pub(crate) fn empty(rules: PathRules) -> Self {
-        Self { number: 0, files: Vec::new(), listed: Vec::new(), tables: Tables::new(rules), results: Vec::new() }
+        let (imports, results) = (Vec::new(), Vec::new());
+        Self { number: 0, files: Vec::new(), listed: Vec::new(), tables: Tables::new(rules), imports, results }
     }
 
     /// The generation after `changes`. This one stays as it is, also for files nobody has asked about yet.
@@ -97,8 +113,19 @@ impl Generation {
         }
         let (tables, changed) = self.tables.with(states);
         stats.changed_keys = changed.len() as u32;
-        let results = (0..files.len()).map(|index| self.carry_over(index, &files, &changed, &mut stats)).collect();
-        (Self { number: self.number + 1, files, listed, tables, results }, stats)
+        let same_facts = |index: usize| match (self.files.get(index).map(|old| &old.facts), &files[index].facts) {
+            (Some(Some(old)), Some(new)) => Arc::ptr_eq(old, new),
+            _ => false,
+        };
+        let imports =
+            carry_over(&self.imports, files.len(), |index, old| same_facts(index) && !touched(&old.reads, &changed));
+        let results = carry_over(&self.results, files.len(), |index, old| {
+            let holds = same_facts(index) && !touched(&old.reads, &changed);
+            stats.kept_results += u32::from(holds);
+            stats.dropped_results += u32::from(!holds);
+            holds
+        });
+        (Self { number: self.number + 1, files, listed, tables, imports, results }, stats)
     }
 
     fn build(&self, rules: &PathRules, change: &Change) -> (SourceFile, Contribution) {
@@ -143,29 +170,6 @@ impl Generation {
         (file, rows)
     }
 
-    /// The result of the last generation if nothing it was made from has changed.
-    fn carry_over(
-        &self,
-        index: usize,
-        files: &[SourceFile],
-        changed: &ChangedKeys,
-        stats: &mut UpdateStats,
-    ) -> OnceLock<Arc<FileResults>> {
-        let Some((old, results)) = self.files.get(index).zip(self.results.get(index).and_then(OnceLock::get)) else {
-            return OnceLock::new();
-        };
-        let same_facts = match (&old.facts, &files[index].facts) {
-            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-            _ => false,
-        };
-        if same_facts && !results.reads.iter().any(|key| changed.contains(key)) {
-            stats.kept_results += 1;
-            return OnceLock::from(results.clone());
-        }
-        stats.dropped_results += 1;
-        OnceLock::new()
-    }
-
     pub(crate) fn file(&self, id: FileId) -> &SourceFile {
         &self.files[id.index()]
     }
@@ -186,8 +190,22 @@ impl Generation {
     /// The results of one file, worked out on the first request.
     pub(crate) fn results(&self, id: FileId) -> Option<&Arc<FileResults>> {
         let facts = self.facts(id)?;
-        let path = &self.file(id).path;
-        Some(self.results[id.index()].get_or_init(|| Arc::new(resolve_file(id, path, facts, &self.tables))))
+        Some(self.results[id.index()].get_or_init(|| Arc::new(resolve_file(id, facts, &self.tables))))
+    }
+
+    /// Where the imports of one file lead.
+    pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
+        let facts = self.facts(id)?;
+        Some(self.imports[id.index()].get_or_init(|| Arc::new(resolve_imports(id, facts, &self.tables))))
+    }
+
+    pub(crate) fn is_resolved(&self, id: FileId) -> bool {
+        self.results.get(id.index()).is_some_and(|results| results.get().is_some())
+    }
+
+    /// The Go package or ECMAScript module a file belongs to.
+    pub(crate) fn unit(&self, id: FileId) -> Option<UnitId> {
+        self.tables.unit(id)
     }
 
     /// Works out the results of every file, for answers that need all of them.
@@ -201,9 +219,25 @@ impl Generation {
         }
     }
 
-    /// Whether both generations hold the very same result, not an equal one.
-    pub(crate) fn shares_results(&self, other: &Self, id: FileId) -> bool {
-        let of = |generation: &Self| generation.results.get(id.index()).and_then(OnceLock::get).cloned();
-        of(self).zip(of(other)).is_some_and(|(left, right)| Arc::ptr_eq(&left, &right))
+    /// The files whose module index is not the very same as in `other`.
+    pub(crate) fn changed_modules<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = FileId> + 'a {
+        let facts = |generation: &'a Self, id: FileId| generation.files.get(id.index())?.facts.as_ref();
+        let same = move |id: FileId| {
+            let same_facts =
+                facts(self, id).zip(facts(other, id)).is_some_and(|(left, right)| Arc::ptr_eq(left, right));
+            same_facts
+                && self.imports(id).zip(other.imports(id)).is_some_and(|(left, right)| left.targets == right.targets)
+        };
+        self.listed.iter().copied().filter(move |id| !same(*id))
     }
+}
+
+fn touched(reads: &[super::tables::KeyHash], changed: &ChangedKeys) -> bool {
+    !changed.is_empty() && reads.iter().any(|key| changed.contains(key))
+}
+
+/// The values of the last generation that still hold.
+fn carry_over<T>(old: &Lazy<T>, len: usize, mut holds: impl FnMut(usize, &T) -> bool) -> Lazy<T> {
+    let keep = |index: usize| old.get(index).and_then(OnceLock::get).filter(|value| holds(index, value)).cloned();
+    (0..len).map(keep).map(|value| value.map_or_else(OnceLock::new, OnceLock::from)).collect()
 }
