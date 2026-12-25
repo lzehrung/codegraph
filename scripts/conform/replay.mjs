@@ -49,7 +49,12 @@ async function importEngine() {
         input.verifyConfig ? parent.index.resolverConfigInputs?.signature : undefined,
         input.verifyResolver ? manifest.resolverEnvironmentFingerprint : undefined,
       );
-      return snapshot?.index ?? null;
+      if (snapshot) return snapshot.index;
+      // The Rust engine keeps what it knows beside the snapshot, which is no index of its own then.
+      if (process.env.CODEGRAPH_ENGINE !== "rust") return null;
+      const report = { timings: {} };
+      const index = await api.buildProjectIndexIncremental(root, { ...options, report });
+      return report.files.parsed ? null : index;
     },
     async buildDiscoveredProjectIndex(root, options, plan) {
       const discoveryContext = discovery.createProjectDiscoveryContext(root);
