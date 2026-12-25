@@ -34,7 +34,8 @@ pub(crate) struct Edge {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Origin {
     Module,
-    Anonymous(Span),
+    /// The range of the function, and whether it is an arrow function.
+    Anonymous(Span, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +101,12 @@ impl<'g> FileGraph<'g> {
             let from = Declared { file: self.file, decl: id };
             let owner = match owners.get(&id) {
                 Some(owner) => Declared::of_symbol(self.generation, *owner),
-                None if decl.flags.has(Flags::METHOD) => self.enclosing_type(facts, decl.scope),
+                None if [Flags::METHOD, Flags::STRUCTURAL, Flags::CALLABLE]
+                    .iter()
+                    .any(|flag| decl.flags.has(*flag)) =>
+                {
+                    self.enclosing_type(facts, decl.scope)
+                }
                 None => None,
             };
             if let Some(owner) = owner {
@@ -144,7 +150,8 @@ impl<'g> FileGraph<'g> {
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
         let Some(caller) = caller else {
             if label == Some(EdgeLabel::Calls) {
-                let origin = facts.unnamed_function(each.scope).map_or(Origin::Module, Origin::Anonymous);
+                let function = facts.unnamed_function(each.scope);
+                let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.is_arrow));
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
             }
             return;

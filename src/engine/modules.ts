@@ -9,15 +9,26 @@ import type { EngineModuleColumns } from "./contracts.js";
 export type EngineModule = {
   module: ModuleIndex;
   declarations: (SymbolDef | undefined)[];
+  /** The declarations that hold a function although the index lists them as variables. */
+  callables: SymbolDef[];
   edges: Edge[];
 };
 
+const FILE_WORDS = 8;
 const DECL_WORDS = 12;
 const IMPORT_WORDS = 15;
 const EXPORT_WORDS = 8;
 
 /** The bits of `Flags` in `engine/facts` that the index shows. */
-const FLAG = { member: 2, local: 8, typeParameter: 16, signature: 512, unlisted: 8192 } as const;
+const FLAG = {
+  member: 1 << 1,
+  local: 1 << 3,
+  typeParameter: 1 << 4,
+  signature: 1 << 9,
+  structural: 1 << 10,
+  callable: 1 << 12,
+  unlisted: 1 << 13,
+} as const;
 
 /** By the number of a `DeclKind`. Interfaces, enums and namespaces are types to the index. */
 const KINDS: readonly SymbolKind[] = [
@@ -50,10 +61,11 @@ export function decodeModules(
   let importAt = 0;
   let exportAt = 0;
   let errorAt = 0;
-  for (let at = 0; at < files.length; at += 7) {
+  for (let at = 0; at < files.length; at += FILE_WORDS) {
     const number = files[at]!;
     const file = pathOf(number);
     const failed = files[at + 1] === 1;
+    const isEcma = files[at + 7] === 1;
     const module: ModuleIndex = { file, exports: [], imports: [], locals: [], parseErrorRanges: [] };
     if (failed) module.parserDegraded = true;
     else {
@@ -61,22 +73,39 @@ export function decodeModules(
       module.docstringsChecked = true;
     }
     const declarations: (SymbolDef | undefined)[] = [];
+    const callables: SymbolDef[] = [];
     for (const end = declAt + files[at + 2]! * DECL_WORDS; declAt < end; declAt += DECL_WORDS) {
       const flags = columns.decls[declAt + 3]!;
-      const def = decodeDeclaration(columns.decls, declAt, strings, file, flags);
+      const def = decodeDeclaration(columns.decls, declAt, strings, file, isEcma);
       declarations[columns.decls[declAt]!] = def;
-      if (!(flags & FLAG.unlisted)) module.locals.push(def);
+      if (flags & FLAG.unlisted) continue;
+      module.locals.push(def);
+      if (flags & FLAG.callable) callables.push(def);
     }
     const edges: Edge[] = [];
+    const loaded = new Set<string>();
+    const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
+      // Several names from one module are one dependency.
+      const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}`;
+      if (isEcma && loaded.size === loaded.add(key).size) return;
+      edges.push(importEdge(file, raw, target, typeOnly));
+    };
     for (const end = importAt + files[at + 3]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
-      const target = decodeTarget(columns.imports, importAt + 4, strings[columns.imports[importAt + 1]!]!, pathOf);
-      const binding = decodeImport(columns.imports, importAt, strings, target);
+      const from = strings[columns.imports[importAt + 1]!]!;
+      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf);
+      const binding = isEcma
+        ? decodeEcmaImport(columns.imports, importAt, strings, target)
+        : decodeImport(columns.imports, importAt, strings, target);
       if (binding) module.imports.push(binding);
-      edges.push(importEdge(file, strings[columns.imports[importAt + 1]!]!, target));
+      addEdge(from, target, columns.imports[importAt + 6] === 1);
     }
     for (const end = exportAt + files[at + 4]! * EXPORT_WORDS; exportAt < end; exportAt += EXPORT_WORDS) {
-      const entry = decodeExport(columns.exports, exportAt, strings, declarations);
+      const entry = decodeExport(columns.exports, exportAt, strings, declarations, pathOf);
       if (entry) module.exports.push(entry);
+      const from = columns.exports[exportAt + 3]!;
+      if (!from || columns.exports[exportAt + 2]) continue;
+      const raw = strings[from - 1]!;
+      addEdge(raw, decodeTarget(columns.exports, exportAt + 5, raw, pathOf), columns.exports[exportAt + 7] === 1);
     }
     for (const end = errorAt + files[at + 5]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
@@ -84,7 +113,7 @@ export function decodeModules(
     }
     const tag = files[at + 6]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
-    add(number, { module, declarations, edges });
+    add(number, { module, declarations, callables, edges });
   }
 }
 
@@ -93,17 +122,21 @@ function decodeDeclaration(
   at: number,
   strings: readonly string[],
   file: string,
-  flags: number,
+  isEcma: boolean,
 ): SymbolDef {
+  const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
   const kind = KINDS[words[at + 2]!]!;
   const range = readToken(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   if (kind === SymbolKind.Function) {
-    def.callable = decodeCallable(words, at, strings, def);
+    def.callable = isEcma ? decodeEcmaCallable(words, at, strings, def) : decodeCallable(words, at, strings, def);
     def.complexity = 1;
   }
-  if (flags & FLAG.member && flags & FLAG.signature) def.isMember = true;
+  if (kind === SymbolKind.Class) def.complexity = 1;
+  // The index marks the members of an ECMAScript type, but among Go's only the methods of an interface.
+  if (flags & FLAG.member && (isEcma || flags & FLAG.signature)) def.isMember = true;
+  if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.local) def.functionScoped = true;
   const doc = words[at + 11]!;
@@ -117,15 +150,30 @@ function decodeCallable(
   strings: readonly string[],
   { file, localName, range }: SymbolDef,
 ): CallableIdentity {
-  const least = words[at + 8]!;
-  const most = words[at + 9]!;
   const owner = words[at + 10]!;
   return {
     kind: owner ? "instance-method" : "function",
-    arity: least ? { minArgs: least - 1, maxArgs: most ? most - 1 : null } : null,
+    arity: decodeArity(words, at),
     owner: owner ? strings[owner - 1]! : "",
     key: `${file}\0${localName}\0${range.start.index}\0${range.end.index}`,
   };
+}
+
+function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] {
+  const least = words[at + 8]!;
+  const most = words[at + 9]!;
+  return least ? { minArgs: least - 1, maxArgs: most ? most - 1 : null } : null;
+}
+
+function decodeEcmaCallable(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  { file, localName }: SymbolDef,
+): CallableIdentity {
+  const owner = strings[words[at + 10]! - 1]!;
+  const role = words[at + 3]! & FLAG.signature ? "signature" : "implementation";
+  return { kind: "function", arity: decodeArity(words, at), owner, key: `${file}\0${owner}\0${localName}`, role };
 }
 
 type ImportTarget = string | { external: string };
@@ -157,9 +205,39 @@ function decodeImport(
   }
 }
 
-function importEdge(from: string, raw: string, target: ImportTarget): Edge {
-  if (typeof target === "string") return { from, to: { type: "file", path: target }, raw };
-  return { from, to: { type: "external", name: target.external }, raw };
+function decodeEcmaImport(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  resolved: ImportTarget,
+): ImportBinding | null {
+  const from = strings[words[at + 1]!]!;
+  const local = words[at + 2]! && strings[words[at + 2]! - 1]!;
+  if (!local) return null;
+  const localRange = readToken(words, at + 7);
+  const typeOnly = words[at + 6] === 1;
+  if (words[at] === 0) return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  if (words[at] === 2) return { kind: "default", local, from, localRange, resolved, typeOnly };
+  const imported = strings[words[at + 3]! - 1]!;
+  const importedRange = readToken(words, at + 11);
+  const isAlias = importedRange.start.index !== localRange.start.index;
+  return {
+    kind: "named",
+    local,
+    imported,
+    from,
+    ...(isAlias ? { explicitAlias: true } : {}),
+    importedRange,
+    localRange,
+    resolved,
+    typeOnly,
+  };
+}
+
+function importEdge(from: string, raw: string, target: ImportTarget, typeOnly: boolean): Edge {
+  const rest = typeOnly ? { raw, typeOnly } : { raw };
+  if (typeof target === "string") return { from, to: { type: "file", path: target }, ...rest };
+  return { from, to: { type: "external", name: target.external }, ...rest };
 }
 
 function decodeExport(
@@ -167,9 +245,26 @@ function decodeExport(
   at: number,
   strings: readonly string[],
   declarations: readonly (SymbolDef | undefined)[],
+  pathOf: (file: number) => string,
 ): ExportEntry | null {
-  const target = declarations[words[at + 2]! - 1];
-  const name = words[at + 1]!;
-  if (words[at] !== 0 || !target || !name) return null;
-  return { type: "local", exportedAs: strings[name - 1]!, target };
+  const exportedAs = strings[words[at + 1]! - 1] ?? "";
+  if (words[at] === 0) {
+    const target = declarations[words[at + 2]! - 1];
+    return target && exportedAs ? { type: "local", exportedAs, target } : null;
+  }
+  const moduleSpecifier = strings[words[at + 3]! - 1]!;
+  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf);
+  const fromModule = typeof resolved === "string" ? resolved : moduleSpecifier;
+  const typeOnly = words[at + 7] === 1;
+  const forwards = words[at + 2] ? { forwardsImportBinding: true } : {};
+  switch (words[at]) {
+    case 2: {
+      const sourceSpecifier = strings[words[at + 4]! - 1]!;
+      return { type: "reexport", exportedAs, fromModule, moduleSpecifier, sourceSpecifier, typeOnly, ...forwards };
+    }
+    case 3:
+      return { type: "namespaceReexport", exportedAs, fromModule, moduleSpecifier, ...forwards };
+    default:
+      return { type: "exportStar", fromModule, moduleSpecifier, sourceSpecifier: moduleSpecifier, typeOnly };
+  }
 }

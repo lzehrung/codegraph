@@ -48,12 +48,18 @@ fn look_up(
     let mut opened = None;
     let mut at = Some(wanted.scope);
     while let Some(scope) = at {
-        let mut candidate = bindings.get(&(scope, name)).copied();
-        while let Some(id) = candidate {
-            if binds(family, &facts.decls[id], wanted) {
+        let first = bindings.get(&(scope, name)).copied();
+        let candidates = std::iter::successors(first, |id| facts.decls[*id].next);
+        let mut found = None;
+        for id in candidates.filter(|id| binds(family, &facts.decls[*id], wanted)) {
+            // Overloads stand before the implementation they belong to.
+            if !facts.decls[id].flags.has(Flags::SIGNATURE) {
                 return (Lexical::Local(id), opened);
             }
-            candidate = facts.decls[id].next;
+            found = found.or(Some(id));
+        }
+        if let Some(id) = found {
+            return (Lexical::Local(id), opened);
         }
         if facts.scopes[scope].opening.is_some() {
             opened = opened.or(Some(scope));
@@ -67,6 +73,6 @@ fn look_up(
 fn binds(family: Family, decl: &Decl, wanted: &Use) -> bool {
     match family {
         Family::Go => decl.visible_from <= wanted.span.start,
-        Family::Ecma => ecma::names_kind(wanted.usage, decl.kind, decl.flags),
+        Family::Ecma => names_kind(wanted.usage, decl.kind),
     }
 }

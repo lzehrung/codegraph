@@ -72,7 +72,21 @@ impl<'g> Ty<'g> {
     pub(crate) fn awaited(self) -> Self {
         match self {
             Self::Promised(ty) => ty.as_ref().clone(),
+            Self::Outside(Origin::Carrier) => Self::Unknown,
             other => other,
+        }
+    }
+
+    /// Whether both are certainly one type.
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Named { symbol: left, .. }, Self::Named { symbol: right, .. }) => left == right,
+            (Self::Inline(left), Self::Inline(right)) => left == right,
+            (Self::TypeName(left), Self::TypeName(right))
+            | (Self::Pointer(left), Self::Pointer(right))
+            | (Self::Sequence(left), Self::Sequence(right))
+            | (Self::Promised(left), Self::Promised(right)) => left.is_same(right),
+            _ => false,
         }
     }
 

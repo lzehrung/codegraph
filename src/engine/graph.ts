@@ -27,6 +27,7 @@ export function engineGraphUnits(
     if (!owned) continue;
     const { file } = owned.module;
     const unit: FileUnit = { file, fileKey, edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [] };
+    for (const def of view.files.get(number)!.callables) patchNode(unit, defNodeId(def), { callable: true });
     units.set(fileKey, unit);
     byNumber.set(number, unit);
   }
@@ -35,6 +36,13 @@ export function engineGraphUnits(
   addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf);
   addOuterCalls(columns.calls, byNumber, idOf);
   return units;
+}
+
+type NodePatch = NonNullable<FileUnit["nodePatches"]> extends Map<string, infer Patch> ? Patch : never;
+
+function patchNode(unit: FileUnit, id: string, patch: NodePatch): void {
+  const patches = (unit.nodePatches ??= new Map());
+  patches.set(id, { ...patches.get(id), ...patch });
 }
 
 /** Node ids of declarations, each built once. */
@@ -67,12 +75,13 @@ function addEdges(
     unit.edgeLabel.push(label);
     unit.edgeSite.push(words[at + 6] ? { file: unit.file, range: readToken(words, at + 6) } : undefined);
     if (label !== "member_of") continue;
-    const member = view.files.get(words[at]!)?.declarations[words[at + 1]!];
-    const arity = member?.isMember ? undefined : member?.callable?.arity;
-    if (!arity) continue;
-    // The number of written parameters, a variadic one included. A method of an interface has none in the graph.
+    const { arity, kind, role } = view.files.get(words[at]!)?.declarations[words[at + 1]!]?.callable ?? {};
+    // Go relates no methods through its interfaces here, so theirs have no arity in the graph.
+    if (!arity || (kind === "function" && !role)) continue;
+    // The number of written parameters, a variadic one included.
     const memberArity = arity.maxArgs ?? arity.minArgs + 1;
-    (unit.nodePatches ??= new Map()).set(from, { memberArity });
+    const target = words[at + 5] === 1 ? { implementationTarget: true as const } : {};
+    patchNode(unit, from, { memberArity, ...target });
   }
 }
 
@@ -90,9 +99,9 @@ function addOuterCalls(
       start: { line: words[at + 1]!, column: words[at + 2]!, index: words[at + 3]! },
       end: { line: words[at + 4]!, column: words[at + 5]!, index: words[at + 6]! },
     };
-    const unnamed = words[at + 7] === 1;
+    const unnamed = words[at + 7]!;
     const origin: CallerContextOrigin = unnamed
-      ? { kind: "anonymous", file: unit.file, range, syntax: "function" }
+      ? { kind: "anonymous", file: unit.file, range, syntax: unnamed === 2 ? "arrow" : "function" }
       : { kind: "module", file: unit.file, range };
     const contextId = `\0caller-context:${fileIdentityKey(unit.file)}:${range.start.index}:${range.end.index}`;
     (unit.callerContexts ??= new Map()).set(contextId, origin);

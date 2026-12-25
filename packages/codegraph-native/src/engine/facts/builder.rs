@@ -39,6 +39,7 @@ impl<'s> Builder<'s> {
             parent: None,
             span: Span { start: 0, end: lines.len() },
             kind: ScopeKind::Module,
+            is_arrow: false,
             decl: None,
             opening: None,
         });
@@ -114,8 +115,15 @@ impl<'s> Builder<'s> {
         Id::new(0)
     }
 
+    /// The scope of the innermost function around the current place, or of the module.
+    pub(crate) fn function_scope(&self) -> ScopeId {
+        let mut scopes = self.facts.scopes_from(self.scope);
+        scopes.find(|(_, each)| each.kind == ScopeKind::Function).map_or(Self::module_scope(), |(id, _)| id)
+    }
+
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
-        self.scope = self.facts.scopes.push(Scope { parent: Some(self.scope), span, kind, decl: None, opening: None });
+        let parent = Some(self.scope);
+        self.scope = self.facts.scopes.push(Scope { parent, span, kind, is_arrow: false, decl: None, opening: None });
         self.scope
     }
 
@@ -140,6 +148,14 @@ impl<'s> Builder<'s> {
         self.containers.pop();
     }
 
+    /// The path of a declaration, or a new one for a type without a name.
+    pub(crate) fn path_or_unnamed(&mut self, decl: Option<DeclId>) -> TypePath {
+        match decl {
+            Some(decl) => self.facts.decls[decl].path,
+            None => self.unnamed_path(),
+        }
+    }
+
     /// A path for a type without a name, which only its own file can mention.
     pub(crate) fn unnamed_path(&mut self) -> TypePath {
         let path = hash_of((self.container(), "unnamed"));
@@ -149,7 +165,7 @@ impl<'s> Builder<'s> {
     fn numbered(&mut self, path: TypePath) -> u64 {
         let count = self.path_counts.entry(path).or_default();
         *count += 1;
-        hash_of((path, *count))
+        numbered_path(path, *count)
     }
 
     /// Declares the name written at `node` in the current scope and records the token.

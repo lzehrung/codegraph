@@ -14,7 +14,7 @@ mod ty;
 
 use std::cell::{Cell, RefCell};
 
-use super::facts::{DeclId, Family, FileFacts, Flags, ImportId, Lexical, Place, TermId, UseId};
+use super::facts::{DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Place, TermId, Usage, UseId};
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
 use go_imports::GoImports;
@@ -86,6 +86,8 @@ pub(crate) struct FileResults {
 pub(crate) struct ImportResults {
     /// By import.
     pub targets: Box<[ImportTarget]>,
+    /// By export, for those that name another module.
+    pub exports: Box<[Option<ImportTarget>]>,
     pub reads: Box<[KeyHash]>,
 }
 
@@ -116,7 +118,13 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, tables: &Tables) -> 
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, tables: &Tables) -> ImportResults {
     let resolver = Resolver::new(file, facts, tables);
     let targets = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
-    ImportResults { targets, reads: resolver.reader.into_reads() }
+    let exports = facts.exports.iter().map(|(_, export)| match &export.target {
+        ExportTarget::Local(_) => None,
+        ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
+            Some(resolver.ecma_module(file, from).file())
+        }
+    });
+    ImportResults { targets, exports: exports.collect(), reads: resolver.reader.into_reads() }
 }
 
 impl<'g> Resolver<'g> {
@@ -158,17 +166,16 @@ impl<'g> Resolver<'g> {
                 _ => Resolution::NotAReference,
             },
             Place::Bare => self.bare(id, name),
-            Place::Member(of) => self.member(&self.eval(self.own(of)), name, self.file),
+            Place::Member(of) => self.member(&self.eval(self.own(of)), name, each.usage, self.file),
             Place::Key(of) => match self.family() {
                 Family::Go => self.go_key(id, name, of),
-                Family::Ecma => self.member(&self.eval(self.own(of)), name, self.file),
+                Family::Ecma => self.ecma_member(&self.eval_value(self.own(of)), name, each.usage),
             },
             Place::Import(import) | Place::ImportAlias(import) => match self.family() {
                 Family::Go => self.go_package(self.own_go_imports().target(import)),
-                Family::Ecma => self.ecma_import(import),
+                Family::Ecma => self.ecma_import(import, each.usage),
             },
-            Place::ExportAlias(_) => Resolution::NotAReference,
-            Place::ReExport(export) => self.ecma_reexport(export),
+            Place::ExportAlias(export) | Place::ReExport(export) => self.ecma_exported(export),
         }
     }
 
@@ -183,11 +190,17 @@ impl<'g> Resolver<'g> {
     /// The identity under which a declaration of this file is known.
     fn declared(&self, id: DeclId) -> Resolution {
         let decl = &self.facts.decls[id];
-        match decl.narrows {
-            Some(meant) => self.declared(meant),
-            None if decl.flags.has(Flags::LOCAL) => Resolution::Local(id),
-            None => Resolution::Target(Symbol { file: self.file, stable: decl.stable }),
+        if let Some(meant) = decl.narrows {
+            return self.declared(meant);
         }
+        if decl.flags.has(Flags::LOCAL) {
+            return Resolution::Local(id);
+        }
+        // An overload stands for the implementation behind it.
+        let whole = |id: &DeclId| !self.facts.decls[*id].flags.has(Flags::SIGNATURE);
+        let meant = if decl.flags.has(Flags::SIGNATURE) { self.facts.namesakes(id).find(whole) } else { None };
+        let stable = self.facts.decls[meant.unwrap_or(id)].stable;
+        Resolution::Target(Symbol { file: self.file, stable })
     }
 
     /// A declaration that a lookup found. One inside a function keeps its local identity.
@@ -197,20 +210,21 @@ impl<'g> Resolver<'g> {
     }
 
     fn bare(&self, id: UseId, name: Name) -> Resolution {
+        let usage = self.facts.uses[id].usage;
         match (self.facts.uses[id].lexical, self.family()) {
             (Lexical::Local(decl), _) => self.declared(decl),
             (Lexical::Import(import), Family::Go) => self.go_package(self.own_go_imports().target(import)),
-            (Lexical::Import(import), Family::Ecma) => self.ecma_import(import),
+            (Lexical::Import(import), Family::Ecma) => self.ecma_import(import, usage),
             (Lexical::Free, Family::Go) => self.go_outer(self.file, name),
-            (Lexical::Free, Family::Ecma) => self.ecma_global(name),
+            (Lexical::Free, Family::Ecma) => self.ecma_global(name, usage),
         }
     }
 
     /// The member of a receiver, as code in the file `from` writes it.
-    fn member(&self, receiver: &Ty<'g>, name: Name, from: FileId) -> Resolution {
+    fn member(&self, receiver: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
         match self.family() {
             Family::Go => self.go_member(receiver, name, from),
-            Family::Ecma => self.ecma_member(receiver, name),
+            Family::Ecma => self.ecma_member(receiver, name, usage),
         }
     }
 

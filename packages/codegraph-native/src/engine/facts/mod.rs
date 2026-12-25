@@ -15,6 +15,7 @@ use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use digest::Digest;
+pub(crate) use ecma::names_kind;
 pub(crate) use lower::{lower, LowerError};
 
 pub(crate) type NameId = Id<NameText>;
@@ -80,6 +81,11 @@ pub(crate) struct NameText {
 /// declaration of one type (a merged interface, the receiver of a Go method) has the same path.
 pub(crate) type TypePath = u64;
 
+/// The identity of the `nth` declaration with one path, counted from 1.
+fn numbered_path(path: TypePath, nth: u32) -> u64 {
+    crate::engine::name::hash_of((path, nth))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScopeKind {
     /// A whole file.
@@ -96,6 +102,8 @@ pub(crate) struct Scope {
     pub parent: Option<ScopeId>,
     pub span: Span,
     pub kind: ScopeKind,
+    /// Written with `=>`, which callers of the graph are told about functions without a name.
+    pub is_arrow: bool,
     /// The function or class this is the body of; nothing for a function literal.
     pub decl: Option<DeclId>,
     /// Names this scope gets from elsewhere. Only resolving can tell which.
@@ -148,11 +156,14 @@ impl Flags {
     pub(crate) const SIGNATURE: Self = Self(1 << 9);
     /// A property written in an object type or an interface.
     pub(crate) const STRUCTURAL: Self = Self(1 << 10);
+    /// Written `#name`, which every method of the class can use on any instance.
     pub(crate) const PRIVATE: Self = Self(1 << 11);
     /// Holds a function although it is declared as a variable.
     pub(crate) const CALLABLE: Self = Self(1 << 12);
     /// Declared in a type without a name. Its uses find it, but no index lists it.
     pub(crate) const UNLISTED: Self = Self(1 << 13);
+    /// A method that says that another one stands behind it: `abstract`, `override`.
+    pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -197,7 +208,8 @@ pub(crate) struct Decl {
     pub container: TypePath,
     /// The path of this declaration, the container of what is declared inside it.
     pub path: TypePath,
-    /// The path made unique within the file. It survives every edit that does not rename, move or duplicate the name.
+    /// The path made unique within the file ([`FileFacts::namesakes`]). It survives every edit that does not rename,
+    /// move or duplicate the name.
     pub stable: u64,
     /// A bare name sees the declaration only from this offset on.
     pub visible_from: u32,
@@ -246,6 +258,8 @@ pub(crate) enum Usage {
     Type,
     /// The written base of a class or interface.
     Base,
+    /// Named in an import or export clause, which takes whatever has the name, type or value.
+    Either,
 }
 
 /// What the scopes of the file itself say about a bare name.
@@ -408,7 +422,6 @@ pub(crate) struct Import {
 pub(crate) enum ExportTarget {
     /// A name of this module, declared or imported.
     Local(NameId),
-    Declared(DeclId),
     From {
         from: Box<str>,
         imported: NameId,
@@ -488,6 +501,13 @@ impl FileFacts {
         Some(self.by_stable[at].1)
     }
 
+    /// All declarations of the file with the name and container of this one, itself included, that other files can
+    /// name: overloads, a merged interface, a type and a value of one name.
+    pub(crate) fn namesakes(&self, id: DeclId) -> impl Iterator<Item = DeclId> + use<'_> {
+        let path = self.decls[id].path;
+        (1..).map_while(move |nth| self.decl_with_stable(numbered_path(path, nth)))
+    }
+
     /// The uses whose token covers `offset`, the role a reader means first.
     pub(crate) fn uses_at(&self, offset: u32) -> impl Iterator<Item = UseId> + use<'_> {
         let uses = self.uses.as_slice();
@@ -501,10 +521,9 @@ impl FileFacts {
         self.scopes_from(scope).find_map(|(_, each)| each.decl.filter(|_| each.kind == ScopeKind::Function))
     }
 
-    /// The outermost function without a name around a scope that no named function contains.
-    pub(crate) fn unnamed_function(&self, scope: ScopeId) -> Option<Span> {
-        let functions = self.scopes_from(scope).filter(|(_, each)| each.kind == ScopeKind::Function);
-        functions.last().map(|(_, each)| each.span)
+    /// The innermost function around a scope, which has no name if [`Self::enclosing_function`] finds nothing.
+    pub(crate) fn unnamed_function(&self, scope: ScopeId) -> Option<&Scope> {
+        self.scopes_from(scope).map(|(_, each)| each).find(|each| each.kind == ScopeKind::Function)
     }
 
     /// A scope and those around it, from the inside out.

@@ -1,4 +1,5 @@
 use super::{Declared, How};
+use crate::engine::facts::UseId;
 use crate::engine::generation::Generation;
 use crate::engine::resolve::{Reason, Resolution};
 use crate::engine::tables::FileId;
@@ -15,11 +16,15 @@ pub(crate) enum Answer {
 }
 
 /// What the identifier at a 1-based line and column refers to. A token with two roles answers for the one a reader
-/// means, which is the first: an embedded Go field leads to its type.
+/// means, which is the first that has an answer: an embedded Go field leads to its type.
 pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer {
     let Some(facts) = generation.facts(file) else { return Answer::Nothing };
-    let at = facts.lines.offset(line, column).and_then(|offset| facts.uses_at(offset).next());
-    let Some((id, results)) = at.zip(generation.results(file)) else { return Answer::Nothing };
+    let Some((offset, results)) = facts.lines.offset(line, column).zip(generation.results(file)) else {
+        return Answer::Nothing;
+    };
+    let is_open = |id: &UseId| matches!(results.uses[id.index()], Resolution::Unresolved(_) | Resolution::Ambiguous(_));
+    let answered = facts.uses_at(offset).find(|id| !is_open(id));
+    let Some(id) = answered.or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
     let resolution = results.uses[id.index()];
     match resolution {
         Resolution::Module(_) => Answer::Module,

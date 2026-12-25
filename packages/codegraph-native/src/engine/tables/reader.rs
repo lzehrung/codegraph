@@ -8,7 +8,7 @@ use super::{
 };
 use crate::engine::facts::{
     BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, Language, Lexical, List, Place, Signature, SignatureId,
-    Term, TermId, TypePath, Typing, UseId,
+    Term, TermId, TypePath, Typing, Usage, UseId,
 };
 use crate::engine::name::{HashedSet, Name};
 
@@ -257,6 +257,7 @@ pub(crate) struct WrittenName<'g> {
     pub name: Name,
     /// The term before the dot.
     pub of: Option<Written<'g>>,
+    pub usage: Usage,
     pub bound: Bound,
 }
 
@@ -296,6 +297,7 @@ impl<'g> Written<'g> {
         WrittenName {
             name: self.facts.name(each.name),
             of: if let Place::Member(of) = each.place { Some(self.at(of)) } else { None },
+            usage: each.usage,
             bound: if inside || each.place == Place::Unplaced { Bound::Inside } else { Bound::Outer },
         }
     }

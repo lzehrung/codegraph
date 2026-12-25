@@ -72,8 +72,8 @@ impl<'g> Resolver<'g> {
     fn name_type(&self, at: Written<'g>, id: UseId) -> Ty<'g> {
         let name = at.name(id);
         // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
-        let outside = name.of.map(|of| self.eval_value(of)).filter(|of| matches!(of, Ty::Outside(_)));
-        if let Some(outside) = outside {
+        let receiver = name.of.map(|of| self.eval_value(of));
+        if let Some(outside @ Ty::Outside(_)) = receiver {
             return outside;
         }
         let resolution = if at.file() == self.file {
@@ -84,14 +84,19 @@ impl<'g> Resolver<'g> {
         } else {
             match (name.of, name.bound) {
                 (_, Bound::Inside) => Resolution::Unresolved(Reason::Unsupported),
-                (Some(of), Bound::Outer) => self.member(&self.eval(of), name.name, at.file()),
-                (None, Bound::Outer) => self.outer(at.file(), name.name),
+                (Some(of), Bound::Outer) => self.member(&self.eval(of), name.name, name.usage, at.file()),
+                (None, Bound::Outer) => self.outer(at.file(), name.name, name.usage),
             }
         };
-        if resolution == Resolution::External && self.family() == Family::Go {
-            return Ty::Outside(self.go_origin_of(at.file(), name.name));
+        match (resolution, self.family()) {
+            (Resolution::External, Family::Go) => Ty::Outside(self.go_origin_of(at.file(), name.name)),
+            // An outside member can hand out what its receiver holds: `stores.pop()`.
+            (Resolution::External, Family::Ecma) if receiver.is_some_and(|of| of.touches_project()) => {
+                Ty::Outside(Origin::Carrier)
+            }
+            (Resolution::External, Family::Ecma) => Ty::Outside(Origin::Open),
+            _ => self.type_of(resolution),
         }
-        self.type_of(resolution)
     }
 
     /// The declaration that only narrows the type of the one the name means.
@@ -103,10 +108,10 @@ impl<'g> Resolver<'g> {
     }
 
     /// A bare name at module level of any file of the family.
-    pub(super) fn outer(&self, file: FileId, name: Name) -> Resolution {
+    pub(super) fn outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
         match self.family() {
             Family::Go => self.go_outer(file, name),
-            Family::Ecma => self.ecma_outer(file, name),
+            Family::Ecma => self.ecma_outer(file, name, usage),
         }
     }
 
@@ -132,10 +137,15 @@ impl<'g> Resolver<'g> {
             |written: Option<(Written<'g>, bool)>| written.map_or(Ty::Unknown, |(term, _)| self.eval_value(term));
         match item.kind() {
             DeclKind::Label => Ty::Unknown,
-            DeclKind::Function => item.signature().map_or(Ty::Unknown, |id| Ty::Function(item.place(), id)),
-            DeclKind::Variable => match item.signature() {
-                Some(id) => Ty::Function(item.place(), id),
-                None => written(item.typing()),
+            // An accessor has the type of a field. Any other function has only its signature.
+            DeclKind::Function => match (item.typing(), item.signature()) {
+                (None, Some(id)) => Ty::Function(item.place(), id),
+                (typing, _) => written(typing),
+            },
+            DeclKind::Variable => match (item.typing(), self.family()) {
+                // `const Alias = Class` holds the class itself.
+                (Some((value, false)), Family::Ecma) => self.eval(value),
+                (typing, _) => written(typing),
             },
             // The members of a type parameter are those of its constraint.
             _ if item.flags().has(Flags::TYPE_PARAMETER) || item.flags().has(Flags::ALIAS) => {
@@ -229,19 +239,24 @@ impl<'g> Resolver<'g> {
         let ty = self.eval(at.at(base));
         let outside =
             matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
-        if outside && at.list(args).any(|argument| self.eval_value(argument).touches_project()) {
-            return Ty::Outside(Origin::Carrier);
+        let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
+        if !outside || !args.iter().any(Ty::touches_project) {
+            return ty;
         }
-        ty
+        match (self.family(), at.at(base).term()) {
+            (Family::Ecma, Term::Name(id)) => self.ecma_applied(at.name(*id).name, &args),
+            _ => Ty::Outside(Origin::Carrier),
+        }
     }
 
     /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
         let mut parts = at.list(list).map(|part| self.eval_value(part)).filter(|part| !matches!(part, Ty::Plain));
-        match (parts.next(), parts.next()) {
-            (None, _) => Ty::Plain,
-            (Some(only), None) => only,
-            _ => Ty::Unknown,
+        let Some(first) = parts.next() else { return Ty::Plain };
+        if parts.all(|part| part.is_same(&first)) {
+            first
+        } else {
+            Ty::Unknown
         }
     }
 

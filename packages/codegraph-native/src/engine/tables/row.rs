@@ -64,7 +64,6 @@ pub(crate) enum ImportKindRow {
 pub(crate) enum ExportRow {
     /// The name under which the module itself knows it.
     Local(Name),
-    Declared(u64),
     From(Box<str>, Name),
     Namespace(Box<str>),
 }
@@ -227,7 +226,6 @@ impl Rows<'_> {
         for (_, export) in facts.exports.iter() {
             let target = match &export.target {
                 ExportTarget::Local(name) => ExportRow::Local(facts.name(*name)),
-                ExportTarget::Declared(decl) => ExportRow::Declared(facts.decls[*decl].stable),
                 ExportTarget::From { from, imported } => ExportRow::From(from.clone(), facts.name(*imported)),
                 ExportTarget::Namespace { from } => ExportRow::Namespace(from.clone()),
                 ExportTarget::Star { from } => {

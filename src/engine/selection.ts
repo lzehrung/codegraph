@@ -6,7 +6,7 @@ import type { EngineBinding } from "./contracts.js";
 const ENGINE_LAYOUT = 1;
 
 /** The languages the Rust engine can own. */
-const ENGINE_LANGUAGES: ReadonlySet<string> = new Set(["go"]);
+const ENGINE_LANGUAGES: ReadonlySet<string> = new Set(["go", "js", "ts", "tsx"]);
 
 /** Whether the Rust engine is selected. The switch is internal, off by default, and read only here. */
 export function rustEngineSelected(): boolean {
