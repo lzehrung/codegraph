@@ -12,6 +12,17 @@ export type EngineModule = {
   /** The declarations that hold a function although the index lists them as variables. */
   callables: SymbolDef[];
   edges: Edge[];
+  /** Why the file has no symbols. */
+  failure?: string;
+};
+
+/** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
+export const FAILURES: Readonly<Record<number, string>> = {
+  2: "The file could not be read",
+  3: "The parser failed on the file",
+  4: "The source nests too deeply to be read",
+  5: "The source is too large to be read",
+  6: "The Rust engine failed on the file",
 };
 
 const FILE_WORDS = 8;
@@ -41,6 +52,14 @@ const KINDS: readonly SymbolKind[] = [
   SymbolKind.Variable,
 ];
 
+/** A range as line, column and index of both ends. */
+export function readRange(words: Uint32Array, at: number): Range {
+  return {
+    start: { line: words[at]!, column: words[at + 1]!, index: words[at + 2]! },
+    end: { line: words[at + 3]!, column: words[at + 4]!, index: words[at + 5]! },
+  };
+}
+
 /** A token as line, column, index and length. */
 export function readToken(words: Uint32Array, at: number): Range {
   const line = words[at]!;
@@ -64,10 +83,10 @@ export function decodeModules(
   for (let at = 0; at < files.length; at += FILE_WORDS) {
     const number = files[at]!;
     const file = pathOf(number);
-    const failed = files[at + 1] === 1;
+    const failure = FAILURES[files[at + 1]!];
     const isEcma = files[at + 7] === 1;
     const module: ModuleIndex = { file, exports: [], imports: [], locals: [], parseErrorRanges: [] };
-    if (failed) module.parserDegraded = true;
+    if (failure) module.parserDegraded = true;
     else {
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
@@ -113,7 +132,7 @@ export function decodeModules(
     }
     const tag = files[at + 6]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
-    add(number, { module, declarations, callables, edges });
+    add(number, { module, declarations, callables, edges, ...(failure ? { failure } : {}) });
   }
 }
 

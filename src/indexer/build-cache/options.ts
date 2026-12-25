@@ -59,7 +59,8 @@ type LanguageDefinitionFingerprintDescriptor = {
   };
 };
 
-let cachedImplementationFingerprint: string | undefined;
+/** By whether the Rust engine is selected, because what one engine stored is no state of the other one. */
+const implementationFingerprints = new Map<boolean, string>();
 
 function languageDefinitionFingerprintDescriptor(
   definition: LanguageDefinition,
@@ -180,14 +181,18 @@ export function getImplementationFingerprintForEpoch(languageBehaviorEpoch: numb
 }
 
 export function getImplementationFingerprint(): string {
-  cachedImplementationFingerprint ??= getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
-  // What one engine stored is no state of the other one.
-  if (rustEngineSelected()) return `${cachedImplementationFingerprint}-rust`;
-  return cachedImplementationFingerprint;
+  const isRust = rustEngineSelected();
+  let fingerprint = implementationFingerprints.get(isRust);
+  if (fingerprint === undefined) {
+    fingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
+    if (isRust) fingerprint = crypto.createHash("sha256").update(`rust\0${fingerprint}`).digest("hex");
+    implementationFingerprints.set(isRust, fingerprint);
+  }
+  return fingerprint;
 }
 
 export function clearImplementationFingerprintCache(): void {
-  cachedImplementationFingerprint = undefined;
+  implementationFingerprints.clear();
 }
 
 function normalizeManifestBuildOptions(opts?: ManifestBuildOptions): ManifestBuildOptions {

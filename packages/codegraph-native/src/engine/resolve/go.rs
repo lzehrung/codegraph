@@ -5,7 +5,7 @@ use super::go_imports::GoTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, DeclKind, Term};
-use crate::engine::tables::Candidates;
+use crate::engine::tables::{directory_of, Candidates};
 
 /// Something that stands between a type and a claim about its members, the worse one last.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,8 +70,15 @@ impl<'g> Resolver<'g> {
         self.choose(unit, found).or(is_open.then_some(Resolution::Unresolved(Reason::Unsupported)))
     }
 
+    /// Whether a declaration of the package could be missing here.
     fn is_incomplete(&self, unit: UnitId) -> bool {
-        self.reader.unit_files(unit).any(|(_, readable, _)| !readable)
+        let files: Vec<_> = self.reader.unit_files(unit).collect();
+        files.iter().any(|(_, readable, _)| !readable) || files.first().is_some_and(|(file, ..)| self.has_unread(*file))
+    }
+
+    /// Whether a file next to this one could not be read, so that it could declare anything in the same package.
+    fn has_unread(&self, file: FileId) -> bool {
+        self.reader.has_unread(directory_of(self.reader.path_of(file)).unwrap_or_default())
     }
 
     /// What a use means. Two declarations are both right when no build contains both; then a use in the file of one, or
@@ -146,7 +153,7 @@ impl<'g> Resolver<'g> {
         if let Some(&known) = self.members.borrow().get(&asked) {
             return known;
         }
-        let found = self.bounded(Resolution::Unresolved(Reason::Cycle), || self.go_promoted(start, name, from));
+        let found = self.bounded(Resolution::Unresolved(Reason::TooFar), || self.go_promoted(start, name, from));
         self.members.borrow_mut().insert(asked, found);
         found
     }
@@ -177,9 +184,10 @@ impl<'g> Resolver<'g> {
                 if found.len() > known {
                     continue;
                 }
-                // A method stands outside its type, so any name in the package that no rule took could be one.
+                // A method stands outside its type, so whatever nobody understood in the package could be one.
                 let is_open = |unit| self.reader.names(unit, Meaning::VALUE, name).is_open;
-                if direct.is_open || file.and_then(|file| self.unit_of(file)).is_some_and(is_open) {
+                let may_miss = |file| self.unit_of(file).is_some_and(is_open) || self.has_unread(file);
+                if direct.is_open || file.is_some_and(may_miss) {
                     gap_here = Gap::Unknown;
                 }
                 for base in self.bases(key) {

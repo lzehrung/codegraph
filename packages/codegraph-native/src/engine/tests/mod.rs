@@ -4,5 +4,6 @@ mod accounting;
 mod ecma;
 mod fit;
 mod go;
+mod limits;
 mod support;
 mod updates;

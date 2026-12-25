@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tree_sitter::{Node, Parser};
 
-use crate::engine::facts::testing::{lower_ecma, names_of, parts, Builder, ROOT_PATH};
+use crate::engine::facts::testing::{lower_ecma, names_of, parts, Builder, Tokens, ROOT_PATH};
 use crate::engine::facts::{
     Base, BaseKind, DeclKind, Family, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place,
     ScopeKind, Signature, Term, TermId, Typing, Usage,
@@ -22,11 +22,11 @@ use crate::parser_pool::parse_source;
 fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
     let parser = language_for_id(grammar).unwrap();
     let tree = parse_source(source, grammar, &parser).unwrap();
-    let names = Box::leak(names_of(&parser, Family::Ecma));
-    let mut builder = Builder::new(Language::TypeScript, names, source);
+    let tokens = Tokens::of_tree(tree.root_node(), source, &names_of(&parser, Family::Ecma)).unwrap();
+    let mut builder = Builder::new(Language::TypeScript, source);
     rules(tree.root_node(), &mut builder);
-    builder.account(tree.root_node());
-    builder.finish().unwrap()
+    builder.account(tokens);
+    builder.finish()
 }
 
 struct Project {
@@ -346,16 +346,17 @@ fn code_ranges(source: &str) -> Vec<tree_sitter::Range> {
 fn a_vue_component_is_one_module_made_of_several_ranges() {
     let mut parser = Parser::new();
     parser.set_language(&language_for_id("ts").unwrap()).unwrap();
-    let names = Box::leak(names_of(&language_for_id("ts").unwrap(), Family::Ecma));
-    let mut builder = Builder::new(Language::TypeScript, names, COMPONENT);
+    let names = names_of(&language_for_id("ts").unwrap(), Family::Ecma);
+    let mut builder = Builder::new(Language::TypeScript, COMPONENT);
     for range in code_ranges(COMPONENT) {
         // The parser skips the text around the range, so every position is one of the whole file.
         parser.set_included_ranges(&[range]).unwrap();
         let tree = parser.parse(COMPONENT, None).unwrap();
+        let tokens = Tokens::of_tree(tree.root_node(), COMPONENT, &names).unwrap();
         lower_ecma(tree.root_node(), &mut builder);
-        builder.account(tree.root_node());
+        builder.account(tokens);
     }
-    let component = builder.finish().unwrap();
+    let component = builder.finish();
     let columns: Vec<_> =
         component.uses.iter().map(|(_, each)| component.lines.line_and_column(each.span.start)).collect();
     assert_eq!(columns, [(1, 14), (1, 26), (1, 32), (3, 10), (4, 7)]);

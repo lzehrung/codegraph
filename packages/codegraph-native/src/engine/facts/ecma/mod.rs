@@ -64,6 +64,15 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ecma.mark_published();
 }
 
+/// Whether a text without a tree imports or exports anything, so that its other names are its own.
+pub(super) fn is_written_as_module(source: &str) -> bool {
+    let is_one = |line: &str| {
+        let rest = line.strip_prefix("import").or_else(|| line.strip_prefix("export"));
+        rest.is_some_and(|rest| rest.starts_with([' ', '{', '*', '"', '\'']))
+    };
+    source.lines().any(is_one)
+}
+
 struct Ecma<'b, 's> {
     b: &'b mut Builder<'s>,
     receiver: Receiver,

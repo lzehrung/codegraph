@@ -1,0 +1,237 @@
+/**
+ * Where the Rust engine meets the rest of the product: which files it takes, what an index shows of them, and what
+ * happens to an index or a file that somebody changed. Today's engine is the measure wherever both can answer.
+ */
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { engineFileOf, engineViewOf } from "../src/engine/view.js";
+import {
+  buildGraphDelta,
+  buildProjectIndex,
+  buildSymbolGraphDetailed,
+  findReferences,
+  goToDefinition,
+  type BuildOptions,
+  type BuildReport,
+  type ProjectIndex,
+  type SymbolDef,
+} from "../src/index.js";
+import { normalizePath } from "../src/util/paths.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
+
+const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
+const ENGINES = ["", "rust"] as const;
+type Engine = (typeof ENGINES)[number];
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const project = async (files: Readonly<Record<string, string>>): Promise<string> =>
+  await createTempProjectRoot(
+    "cg-rust-boundary-",
+    Object.entries(files).map(([file, contents]) => ({ path: file, contents })),
+  );
+
+async function build(root: string, engine: Engine, opts: BuildOptions = BUILD): Promise<ProjectIndex> {
+  vi.stubEnv("CODEGRAPH_ENGINE", engine);
+  return await buildProjectIndex(root, opts);
+}
+
+const at = (root: string, file: string): string => normalizePath(path.join(root, file));
+const shown = (root: string, value: unknown): unknown =>
+  JSON.parse(JSON.stringify(value).replaceAll(normalizePath(root), ""));
+
+function declared(index: ProjectIndex, name: string): SymbolDef {
+  const found = [...index.byFile.values()].flatMap(({ locals }) => locals).find(({ localName }) => localName === name);
+  if (!found) throw new Error(`${name} is not declared`);
+  return found;
+}
+
+/** Whether the list of uses is complete, then every use as `file:line:column`. */
+async function uses(root: string, index: ProjectIndex, name: string): Promise<string[]> {
+  const found = await findReferences(index, { def: declared(index, name) });
+  if (found.status !== "ok") return [found.reason];
+  const places = found.references.map(({ file, range: { start } }) => {
+    return `${normalizePath(path.relative(root, file))}:${start.line}:${start.column}`;
+  });
+  return [found.referenceCoverage.state, ...places.sort()];
+}
+
+const API = "export function send(): void {}\nsend();\n";
+const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
+const SCRIPT = 'import { send } from "./api";\nsend();\n';
+
+describe("the files of the Rust engine", () => {
+  it.each([
+    ["App.vue", `<script lang="ts">\n${SCRIPT}</script>\n`],
+    ["App.svelte", `<script lang="ts">\n${SCRIPT}</script>\n`],
+    ["App.astro", `---\n${SCRIPT}---\n`],
+  ])("do not include one half of a family: %s", async (component, text) => {
+    const root = await project({ "api.ts": API, "main.go": GO, [component]: text });
+    const [today, rust] = [await build(root, ""), await build(root, "rust")];
+    expect(engineFileOf(rust, at(root, "main.go"))).toBeDefined();
+    expect(engineFileOf(rust, at(root, "api.ts"))).toBeUndefined();
+    expect(await uses(root, rust, "send")).toEqual(await uses(root, today, "send"));
+    expect(await uses(root, rust, "run")).toEqual(["complete", "main.go:3:6", "main.go:5:15"]);
+  });
+
+  it("include scripts again once the last component is gone", async () => {
+    const root = await project({ "api.ts": API, "page.ts": SCRIPT, "App.vue": `<script>\n${SCRIPT}</script>\n` });
+    expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
+    await fsp.rm(path.join(root, "App.vue"));
+    const index = await build(root, "rust");
+    expect(engineFileOf(index, at(root, "api.ts"))).toBeDefined();
+    expect(await uses(root, index, "send")).toEqual([
+      "complete",
+      "api.ts:1:17",
+      "api.ts:2:1",
+      "page.ts:1:10",
+      "page.ts:2:1",
+    ]);
+  });
+
+  it("do not include a project whose options send imports elsewhere", async () => {
+    const root = await project({ "api.ts": API });
+    const index = await build(root, "rust", { ...BUILD, graph: { resolutionHints: ["."] } });
+    expect(engineViewOf(index)).toBeUndefined();
+  });
+});
+
+describe("an index with files of the Rust engine", () => {
+  const FILES = {
+    "api.ts": `${API}export class Mail {\n  open(): void {}\n}\nexport const limit = 3;\n`,
+    "again.ts": 'export { send as post } from "./api";\nexport * as all from "./api";\n',
+    "page.ts":
+      'import { send, limit, Mail } from "./api";\nimport { post, all } from "./again";\n\n' +
+      "export function show(): number {\n  send();\n  post();\n  all.send();\n  new Mail().open();\n  return limit;\n}\n",
+    "alone.ts": "function quiet(): void {}\nquiet();\n",
+    "notes.py": "def note():\n    pass\n\nnote()\n",
+  };
+
+  it("reports the graph edges that an edit adds and removes", async () => {
+    const reports = [];
+    for (const engine of ENGINES) {
+      const root = await project(FILES);
+      const opts: BuildOptions = { ...BUILD, cache: "disk" };
+      await build(root, engine, opts);
+      const steps: unknown[] = [];
+      const step = async (file: string, text: string | undefined): Promise<void> => {
+        if (text === undefined) await fsp.rm(path.join(root, file));
+        else await fsp.writeFile(path.join(root, file), text);
+        steps.push(shown(root, await buildGraphDelta(root, opts)));
+      };
+      await step("alone.ts", 'import { send } from "./api";\nsend();\n');
+      await step("alone.ts", "function quiet(): void {}\n// moved\nquiet();\n");
+      await step("again.ts", undefined);
+      await step("notes.py", "def other():\n    pass\n");
+      reports.push(steps);
+    }
+    const [today, rust] = reports;
+    expect(rust).toEqual(today);
+    const edge = { from: "alone.ts", to: { type: "file", path: "api.ts" }, raw: "./api" };
+    expect(rust!.slice(0, 2)).toMatchObject([{ added: [edge] }, { removed: [edge] }]);
+  });
+
+  it.each([
+    ["the imported part", { scope: "imported" }],
+    ["members only", { membersOnly: true }],
+  ] as const)("draws %s of its graph as today", async (_, narrow) => {
+    const root = await project(FILES);
+    const draw = async (engine: Engine): Promise<unknown> => {
+      const { nodes, edges } = await buildSymbolGraphDetailed(await build(root, engine), narrow);
+      // The nodes of a file and the edges of an import stand in another order.
+      return shown(root, [[...nodes.keys()].sort(), edges.map((edge) => JSON.stringify(edge)).sort()]);
+    };
+    expect(await draw("rust")).toEqual(await draw(""));
+  });
+
+  it("draws a graph of some files, and a bounded one, as parts of the whole", async () => {
+    const root = await project(FILES);
+    const index = await build(root, "rust");
+    const { edges } = await buildSymbolGraphDetailed(index);
+    const page = at(root, "page.ts");
+    const some = await buildSymbolGraphDetailed(index, { files: new Set([page]) });
+    expect(some.edges).toEqual(edges.filter(({ from }) => from.startsWith(page)));
+    const bounded = await buildSymbolGraphDetailed(index, { maxEdges: 3 });
+    expect(bounded).toMatchObject({
+      truncated: true,
+      limits: { edges: 3 },
+      omittedCounts: { edges: edges.length - 3 },
+    });
+    expect(bounded.edges).toEqual(edges.slice(0, 3));
+  });
+
+  it("is answered from its own maps once somebody exchanged a module", async () => {
+    const root = await project(FILES);
+    const index = await build(root, "rust");
+    const file = at(root, "page.ts");
+    expect(await goToDefinition(index, { file, line: 5, column: 3 })).toMatchObject({ status: "ok" });
+    const [key, module] = [...index.byFile].find(([, each]) => each.file === at(root, "api.ts"))!;
+    index.byFile.set(key, { ...module, exports: [], locals: [] });
+    expect(engineViewOf(index)).toBeUndefined();
+    expect(await goToDefinition(index, { file, line: 5, column: 3 })).toMatchObject({ status: "not_found" });
+    index.byFile.set(key, module);
+    expect(engineViewOf(index)).toBeDefined();
+  });
+
+  it("does not join its places with a text that changed", async () => {
+    const root = await project(FILES);
+    const index = await build(root, "rust");
+    const request = { def: declared(index, "send") };
+    const lines = async (): Promise<(string | undefined)[]> => {
+      const found = await findReferences(index, request, { context: "line", lines: 0 });
+      return found.status === "ok" ? found.references.map(({ context }) => context) : [];
+    };
+    expect(await lines()).toContain("  all.send();");
+    const next = await build(root, "rust");
+    await fsp.writeFile(path.join(root, "page.ts"), `// moved\n${FILES["page.ts"]}`);
+    await expect(findReferences(next, { def: declared(next, "send") }, { context: "line" })).rejects.toThrow(/changed/);
+    // Without the text there is nothing to join, and the index still answers for what it was built from.
+    expect(await uses(root, next, "send")).toContain("page.ts:7:7");
+  });
+
+  it("says that a file could not be read, and claims nothing about it", async () => {
+    const deep = `import { send } from "./api";\nsend();\nlet x = ${"(".repeat(600)}send${")".repeat(600)};\n`;
+    const root = await project({ ...FILES, "deep.ts": deep });
+    for (const engine of ENGINES) {
+      const report: BuildReport = { timings: {} };
+      const index = await build(root, engine, { ...BUILD, report });
+      const place = { file: at(root, "deep.ts"), line: 2, column: 1 };
+      expect(await goToDefinition(index, place)).toMatchObject({
+        status: "not_found",
+        reason: expect.stringMatching(/^Syntax tree unavailable: /) as string,
+      });
+      const found = await findReferences(index, { def: declared(index, "send") });
+      expect(found).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "partial", reasons: ["parser_degraded"], affectedFiles: [at(root, "deep.ts")] },
+      });
+      const others = await findReferences(index, { def: declared(index, "quiet") });
+      expect(others, "a name that only its own file can use").toMatchObject({
+        referenceCoverage: { state: "complete" },
+      });
+    }
+  });
+
+  it("places calls over several lines and after every kind of line break as today", async () => {
+    const root = await project({
+      "api.ts": API,
+      "calls.ts":
+        'import * as api from "./api";\r\nfunction start(): void {\r\n  const grin = "\u{1F600}"; api\r\n    .send();\r\n}\rstart();\n' +
+        "[1].forEach(() => {\n  api.\n    send();\n});\n",
+      "main.go": GO.replaceAll("\n", "\r\n"),
+    });
+    const draw = async (engine: Engine): Promise<unknown> => {
+      const index = await build(root, engine);
+      const { edges, callerContextCalls } = await buildSymbolGraphDetailed(index);
+      const calls = edges.filter(({ label }) => label === "calls");
+      const locals = [...index.byFile.values()].flatMap((module) => module.locals);
+      return shown(root, [calls, callerContextCalls, locals.map(({ localName, range }) => [localName, range])]);
+    };
+    const rust = await draw("rust");
+    expect(rust).toEqual(await draw(""));
+    expect(JSON.stringify(rust)).toContain('"start":{"line":3,"column":22,"index":78},"end":{"line":4,"column":10');
+  });
+});

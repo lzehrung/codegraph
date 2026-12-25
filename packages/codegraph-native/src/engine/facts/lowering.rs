@@ -1,4 +1,4 @@
-//! What every lowering shares: one guarded way down the tree, on which nothing gets a role without a rule.
+//! What every lowering shares: one way down the tree, on which nothing gets a role without a rule.
 
 use tree_sitter::Node;
 
@@ -25,14 +25,7 @@ pub(super) trait Lowering<'s>: Sized {
             }
             return Builder::unknown();
         }
-        self.guarded(|lowering| lowering.read(node))
-    }
-
-    /// Goes one level down, unless the source nests too deeply to read on.
-    fn guarded(&mut self, read: impl FnOnce(&mut Self) -> TermId) -> TermId {
-        let term = if self.builder().deeper() { read(self) } else { Builder::unknown() };
-        self.builder().shallower();
-        term
+        self.read(node)
     }
 
     fn children(&mut self, node: Node) {

@@ -17,7 +17,7 @@ pub(crate) enum Row {
         flags: Flags,
         ty: TypeKey,
     },
-    /// A name that no rule took stands where a declaration could.
+    /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
@@ -32,8 +32,8 @@ pub(crate) enum Row {
         readable: bool,
         build_tag: Option<BuildTag>,
     },
-    /// A file of a Go package that other packages can import; nothing when the file could not be read.
-    GoFile(Option<(UnitId, Name)>),
+    /// A file of a Go package that other packages can import.
+    GoFile(UnitId, Name),
     File {
         language: Option<Language>,
     },
@@ -103,8 +103,7 @@ struct Rows<'a> {
 }
 
 impl Row {
-    /// What a listed file contributes. `facts` is nothing for a file of another engine and for one that could not be
-    /// read; the second makes its unit incomplete.
+    /// What a listed file contributes. `facts` is nothing for a file of another engine and for one without a text.
     pub(crate) fn of_file(
         rules: &PathRules,
         file: FileId,
@@ -118,10 +117,12 @@ impl Row {
         ];
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let Some(facts) = facts else {
-            if language == Some(Language::Go) {
-                // Its package clause is unknown, so every package of the directory may miss declarations.
-                rows.push((Key::Directory(directory).into(), Row::GoFile(None)));
-            }
+            // It could belong to any package of its directory, or be a script whose names are global.
+            let place = language.map(|language| match language.family() {
+                Family::Go => directory,
+                Family::Ecma => rules.key(&rules.root),
+            });
+            rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));
@@ -135,13 +136,19 @@ impl Row {
         contribution.open_names();
         contribution.bases();
         contribution.imports_and_exports();
-        if let (Some(package), false) = (package, path.ends_with("_test.go")) {
-            contribution.push(Key::Directory(directory), Row::GoFile(Some((unit, package))));
+        match package {
+            Some(package) if !path.ends_with("_test.go") => {
+                contribution.push(Key::Directory(directory), Row::GoFile(unit, package));
+            }
+            None if facts.language.family() == Family::Go && facts.uses.len() > 0 => {
+                contribution.push(Key::Unread(directory), Row::Open);
+            }
+            _ => {}
         }
         Contribution::new(contribution.rows)
     }
 
-    pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: &str) -> Contribution {
+    pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
         if let Some(manifest) = Manifest::parse(path, text) {
@@ -151,6 +158,8 @@ impl Row {
                 Manifest::GoModule(_) => push(Key::GoModule(directory)),
                 Manifest::GoWork(_) => push(Key::GoWork(directory)),
                 Manifest::ModuleNames(names) => names.iter().for_each(|name| push(Key::ModuleName(Name::new(name)))),
+                Manifest::Unread if path.ends_with("go.work") => push(Key::GoWork(directory)),
+                Manifest::Unread => push(Key::GoModule(directory)),
             }
         }
         Contribution::new(rows)
@@ -167,6 +176,7 @@ impl Rows<'_> {
     }
 
     fn unit_rows(&mut self, package: Option<Name>) {
+        // The text of an opaque file is one error.
         let readable = self.facts.errors.is_empty();
         let build_tag = self.facts.build_tag.clone();
         self.push(Key::Unit(self.file), Row::Unit { unit: self.unit, package });

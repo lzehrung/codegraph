@@ -1,0 +1,162 @@
+//! What the engine cannot read is a gap that answers name, never proof that something is missing.
+
+use super::support::{ask, describe, everything, file_id, uses_of, Fixture, UNREAD};
+use crate::engine::answers::{definition, graph, Answer, Extent, Purpose};
+use crate::engine::facts::testing::with_broken_rule;
+use crate::engine::facts::{lower, Language, LowerError};
+use crate::engine::generation::Outcome;
+
+const KIT: &str = "export function run() {}\nexport function walk() {}\n";
+
+fn nested(opening: &str, closing: &str, depth: usize) -> String {
+    format!("{}{}", opening.repeat(depth), closing.repeat(depth))
+}
+
+#[test]
+fn one_limit_holds_for_every_way_to_nest() {
+    let cases = [
+        (Language::Go, format!("package a\n\ntype S []S\n\nvar V = S{}\n", nested("{", "}", 540))),
+        (Language::Go, format!("package a\n\nfunc f() {}\n", nested("{", "}", 540))),
+        (Language::Go, format!("package a\n\nvar V {}int\n", "[]".repeat(540))),
+        (Language::TypeScript, format!("const {} = value", nested("[", "]", 540))),
+        (Language::TypeScript, format!("const value = {}", nested("[", "]", 540))),
+        (Language::TypeScript, format!("const value = {}1{}", "{a:".repeat(540), "}".repeat(540))),
+        (Language::TypeScript, format!("let value: {}string{}", "Array<".repeat(540), ">".repeat(540))),
+        (Language::TypeScript, format!("value{}", ".next()".repeat(540))),
+        (Language::Tsx, format!("const value = {}{}", "<a>".repeat(540), "</a>".repeat(540))),
+    ];
+    for (language, source) in cases {
+        let (facts, problem) = lower(language, &source);
+        assert_eq!((problem, facts.is_opaque), (Some(LowerError::TooDeep), true), "{}", &source[..40]);
+        // The same form at a depth that people write.
+        let shallow = source.replace(&"{".repeat(540), "{{{").replace(&"}".repeat(540), "}}}");
+        assert!(shallow == source || lower(language, &shallow).1.is_none());
+    }
+    let large = format!("{KIT}// {}", "x".repeat(8 * 1024 * 1024));
+    assert_eq!(lower(Language::TypeScript, &large).1, Some(LowerError::TooLarge));
+}
+
+/// Three files nobody can read, each for its own reason.
+fn unreadable() -> [(&'static str, String, Outcome); 3] {
+    let deep = format!("import {{ run }} from './kit'\nrun()\nconst x = {}\n", nested("[", "]", 540));
+    let large = format!("import {{ run }} from './kit'\nrun()\n// {}", "x".repeat(8 * 1024 * 1024));
+    [
+        ("deep", deep, Outcome::Failed(LowerError::TooDeep)),
+        ("large", large, Outcome::Failed(LowerError::TooLarge)),
+        ("gone", UNREAD.into(), Outcome::NoText),
+    ]
+}
+
+#[test]
+fn a_file_that_nobody_can_read_keeps_lists_open() {
+    for (name, text, outcome) in unreadable() {
+        let now = Fixture::new(&[("kit.ts", KIT), ("user.ts", &text)]).now();
+        let used = |quote: &str| uses_of(&now, "kit.ts", KIT, quote, Purpose::Read);
+        let user = file_id(&now, "user.ts");
+        assert_eq!(definition(&now, user, 2, 1), Answer::Unavailable(outcome), "{name}");
+        assert_eq!(used("|run").len(), 1, "{name}");
+        assert!(used("|run")[0].starts_with("UnreadableFile user.ts"), "{name}");
+        // The words of a text are known even if nothing else is, so a list without them stays complete.
+        assert_eq!(used("|walk").is_empty(), outcome != Outcome::NoText, "{name}");
+        assert!(graph(&now, &[user], Extent::All, 1).edges.is_empty());
+    }
+}
+
+#[test]
+fn a_name_from_a_file_that_nobody_can_read_is_not_declared_outside() {
+    let user = "import { stop } from './user'\nstop()\nlet shared: Shared\nlet page: Page\n";
+    for (name, text, _) in unreadable() {
+        let script = text.replace("import { run } from './kit'", "interface Shared { run(): void }");
+        let now = Fixture::new(&[("main.ts", user), ("user.ts", &script)]).now();
+        assert_eq!(ask(&now, "main.ts", user, "|stop()"), ["Unresolved(UnknownName)"], "{name}");
+        let shared = &ask(&now, "main.ts", user, "|Shared")[0];
+        assert!(shared.starts_with("Unresolved"), "{name}: {shared}");
+        // Only a file without any text could declare every name.
+        let page = if name == "gone" { "Unresolved(IncompleteUnit)" } else { "External" };
+        assert_eq!(ask(&now, "main.ts", user, "|Page"), [page], "{name}");
+    }
+}
+
+/// `Store` gets `Close` from `base`, unless a file of the package declares a nearer one.
+#[test]
+fn an_unreadable_file_of_a_package_can_hide_a_promoted_method() {
+    let store = "package store\n\ntype base struct{}\n\nfunc (b base) Close() {}\n\nfunc (b base) Open() {}\n\ntype Store struct{ base }\n\nfunc use(s Store) {\n\ts.Close()\n\ts.Open()\n}\n";
+    let asked = |extra: &str| {
+        let now = Fixture::new(&[("store/store.go", store), ("store/extra.go", extra)]).now();
+        ["s.|Close", "s.|Open"].map(|quote| ask(&now, "store/store.go", store, quote).join(" "))
+    };
+    let (close, open) = ("store/store.go:5:15 Close", "store/store.go:7:15 Open");
+    assert_eq!(asked("package store\n"), [close, open]);
+    let hidden = "Unresolved(MayBeHidden)";
+    let deep = format!("// Package store.\npackage store\n\nvar deep = []any{}\n\n", nested("{", "}", 540));
+    assert_eq!(asked(&format!("{deep}func (s Store) Close() {{}}\n")), [hidden, open]);
+    // The words of a file count for its own package only.
+    let other = deep.replace("package store", "package other");
+    assert_eq!(asked(&format!("{other}func (s Store) Close() {{}}\n")), [close, open]);
+    assert_eq!(asked(UNREAD), [hidden, hidden]);
+    assert_eq!(asked("func (s Store) Close() {}\n"), [hidden, hidden]);
+}
+
+#[test]
+fn a_manifest_that_nobody_can_read_leaves_imports_open() {
+    let main =
+        "package main\n\nimport (\n\t\"example.com/lib\"\n\t\"fmt\"\n)\n\nfunc main() { fmt.Println(lib.F()) }\n";
+    let lib = ("lib/lib.go", "package lib\n\nfunc F() {}\n");
+    let asked = |manifests: &[(&str, &str)]| {
+        let files: Vec<_> = [("app/main.go", main), lib].into_iter().chain(manifests.iter().copied()).collect();
+        ask(&Fixture::new(&files).now(), "app/main.go", main, "|lib.F").join(" ")
+    };
+    let work = "use ./app\nuse ./lib\n";
+    let modules = [("app/go.mod", "module example.com/app"), ("lib/go.mod", "module example.com/lib")];
+    assert_eq!(asked(&modules), "External");
+    assert_eq!(asked(&[("go.work", work), modules[0], modules[1]]), "package");
+    assert_eq!(asked(&[("go.work", UNREAD), modules[0], modules[1]]), "Unresolved(MissingModule)");
+    assert_eq!(asked(&[("go.work", work), modules[0], ("lib/go.mod", UNREAD)]), "Unresolved(MissingModule)");
+}
+
+#[test]
+fn a_defect_costs_one_file_and_not_the_project() {
+    let user = "import { run } from './kit'\nrun()\nlabel: for (;;) {}\n";
+    let files = [("kit.ts", KIT), ("user.ts", user), ("other.ts", "import { walk } from './kit'\nwalk()\n")];
+    let whole = Fixture::new(&files);
+    let mut project = whole.clone();
+    // The rule breaks in the update that brings the label, and works again for the next one.
+    project.edit("user.ts", Some("run()"));
+    project.write("user.ts", Some(user));
+    let now = with_broken_rule("labeled_statement", || project.start().finish().0);
+    let broken = file_id(&now, "user.ts");
+    assert_eq!(now.file(broken).outcome, Outcome::Failed(LowerError::Failed));
+    assert_eq!(uses_of(&now, "kit.ts", KIT, "|run", Purpose::Read), ["UnreadableFile user.ts:1:10 run"]);
+    assert_eq!(uses_of(&now, "kit.ts", KIT, "|walk", Purpose::Read).len(), 2);
+    assert_eq!(everything(&project.edit("user.ts", Some(user))), everything(&whole.now()));
+}
+
+/// Eighty files that pass a name on, one after the other, are more than anybody follows. A circle ends as well.
+#[test]
+fn a_way_that_is_too_long_ends_in_a_named_doubt() {
+    let user = "import { f } from './0'\nf()\n";
+    let chain = |length: usize| {
+        let mut files: Vec<_> =
+            (0..length).map(|at| (format!("{at}.ts"), format!("export * from './{}'\n", at + 1))).collect();
+        files.push((format!("{length}.ts"), "export function f() {}\n".into()));
+        files.push(("user.ts".into(), user.into()));
+        let files: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        let now = Fixture::new(&files).now();
+        let last = format!("{length}.ts");
+        let doubts = uses_of(&now, &last, "export function f() {}\n", "|f()", Purpose::Read);
+        (ask(&now, "user.ts", user, "|f()").join(" "), doubts)
+    };
+    assert_eq!(chain(20).0, "20.ts:1:17 f");
+    let (target, doubts) = chain(80);
+    assert_eq!(target, "Unresolved(TooFar)");
+    assert!(doubts.iter().any(|doubt| doubt == "OpenUse(TooFar) user.ts:2:1 f"), "{doubts:?}");
+}
+
+#[test]
+fn a_module_of_another_language_is_not_searched_by_the_rules_of_this_one() {
+    let user = "import { x } from './util.go'\nx()\n";
+    let now = Fixture::new(&[("test.ts", user), ("util.go", "package util\n\nfunc x() {}\n")]).now();
+    assert_eq!(ask(&now, "test.ts", user, "|x()"), ["Unresolved(Unsupported)"]);
+    let results = now.results(file_id(&now, "test.ts")).unwrap();
+    assert!(!results.uses.iter().any(|each| describe(&now, file_id(&now, "test.ts"), *each).contains("util.go:")));
+}

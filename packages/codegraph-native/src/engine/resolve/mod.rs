@@ -62,8 +62,8 @@ pub(crate) enum Reason {
     MayBeHidden,
     /// A literal key that is a field name or an expression, depending on an unknown type.
     KeyOrName,
-    /// The answer depends on itself.
-    Cycle,
+    /// The way to the declaration is too long, or leads back to where it started.
+    TooFar,
     /// The lowering has no rule for the form.
     Unsupported,
 }
@@ -159,7 +159,7 @@ impl<'g> Resolver<'g> {
             return known;
         }
         // Whoever comes back here while the answer is being worked out must not run in a circle.
-        self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::Cycle));
+        self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::TooFar));
         let resolution = self.look_up(id);
         self.uses.borrow_mut()[id.index()] = Some(resolution);
         resolution

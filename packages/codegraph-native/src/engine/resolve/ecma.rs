@@ -69,7 +69,7 @@ impl<'g> Resolver<'g> {
             return None;
         }
         if seen.len() >= MAX_STEPS as usize {
-            return Some(Resolution::Unresolved(Reason::Cycle));
+            return Some(Resolution::Unresolved(Reason::TooFar));
         }
         seen.push((file, name));
         let mut own = None;
@@ -137,9 +137,16 @@ impl<'g> Resolver<'g> {
         if found.iter().any(|each| each.symbol.file != found[0].symbol.file) {
             return Resolution::Ambiguous(Reason::SeveralMembers);
         }
-        // Only a project that was read as a whole proves that the platform declares the name.
-        let missing = if is_open { Resolution::Unresolved(Reason::Unsupported) } else { Resolution::External };
-        self.meant(&found).unwrap_or(missing)
+        self.meant(&found).unwrap_or_else(|| {
+            // Only a project that was read as a whole proves that the platform declares the name.
+            if is_open {
+                Resolution::Unresolved(Reason::Unsupported)
+            } else if self.reader.has_unread(&self.reader.rules().root) {
+                Resolution::Unresolved(Reason::IncompleteUnit)
+            } else {
+                Resolution::External
+            }
+        })
     }
 
     /// The one that stands for all declarations of a name: the implementation behind overloads, or else the first.
@@ -189,8 +196,11 @@ impl<'g> Resolver<'g> {
         seen: &mut Vec<TypeKey>,
     ) -> Resolution {
         let missing = Resolution::Unresolved(Reason::NoSuchMember);
-        if seen.contains(&key) || seen.len() >= MAX_STEPS as usize {
+        if seen.contains(&key) {
             return missing;
+        }
+        if seen.len() >= MAX_STEPS as usize {
+            return Resolution::Unresolved(Reason::TooFar);
         }
         seen.push(key);
         let own = self.reader.members(members(key), meaning, name);

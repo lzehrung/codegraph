@@ -1,30 +1,17 @@
-/**
- * Builds the files the Rust engine owns and joins them with the rest of a project index.
- *
- * A build works on its own copies from the first file to the finished index. Only then does its generation become the
- * newest of its owner, so a build that fails, is given up or overlaps another one leaves the earlier state as it was.
- */
+/** Indexes the files that the Rust engine owns, for the build of a project index. */
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { buildGraphAdjacency } from "../graphs/adjacency.js";
-import { buildReferenceCandidateIndex } from "../indexer/reference-candidates.js";
-import type {
-  BuildOptions,
-  BuildReport,
-  ModuleIndex,
-  ProjectIndex,
-  ProjectIndexManifestEntry,
-} from "../indexer/types.js";
-import type { Edge } from "../types.js";
+import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
 import { mapLimit } from "../util/concurrency.js";
+import { isMissingPathError } from "../util/errors.js";
 import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { parseJsonName } from "../util/project-files/parsers.js";
 import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
-import type { EngineBinding, EngineGeneration, EngineListedFile, EngineManifest } from "./contracts.js";
+import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
-import { engineLanguageOf } from "./selection.js";
+import type { EngineSelection } from "./selection.js";
 import { attachEngineView, type EngineView } from "./view.js";
 
 const READ_CONCURRENCY = 32;
@@ -32,48 +19,56 @@ const READ_CONCURRENCY = 32;
 /** The newest finished state of one owner, such as an agent session. It lives as long as the owner keeps it. */
 export type EngineHistory = { newest?: EngineView };
 
-export type EngineBuild = {
-  /** The files another engine must index. */
-  remaining: string[];
-  /** The owned files as the project manifest lists them, with the state of the disk before they were read. */
-  manifestEntries: ReadonlyMap<string, ProjectIndexManifestEntry>;
-  /** Adds the owned files to the finished index of the remaining ones. */
-  complete(index: ProjectIndex): ProjectIndex;
+export type EngineBuildInput = {
+  selection: EngineSelection;
+  projectRoot: string;
+  /** Every file of the project, also those of the other engine, as the build lists them. */
+  files: readonly string[];
+  /** What names the content of an owned file, or undefined when nothing does. */
+  signatureOf: (file: string) => string | undefined;
+  /** Whether a text is the content that the signature of the file names. */
+  isSigned: (file: string, text: string) => boolean;
+  /** The text of a file, or null for one that cannot be read. */
+  readSource: (file: string) => Promise<string | null>;
+  opts: BuildOptions | undefined;
+  history: EngineHistory | undefined;
 };
 
-export async function buildWithEngine(
-  engine: EngineBinding,
-  projectRoot: string,
-  files: readonly string[],
-  opts: BuildOptions | undefined,
-  readSource: (file: string) => Promise<string>,
-  history: EngineHistory | undefined,
-): Promise<EngineBuild | undefined> {
+export type EngineBuild = {
+  /** What the engine made of each owned file, by its listed spelling. */
+  rows: ReadonlyMap<string, EngineModule>;
+  /** The files whose text this build had to read. */
+  read: ReadonlySet<string>;
+  /**
+   * Lets a finished index answer from this build, and the next build of the owner start from it. Until somebody calls
+   * it the build leaves no trace.
+   */
+  publish(index: ProjectIndex): void;
+};
+
+export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
+  const { selection, projectRoot, files, signatureOf, isSigned, readSource, opts, history } = input;
+  const { engine, languages } = selection;
   const root = normalizePath(path.resolve(projectRoot));
-  const listed = files.map((file) => ({
-    file: normalizePath(file),
-    language: engineLanguageOf(file, opts?.languageExtensions),
-  }));
-  if (!listed.some(({ language }) => language)) return undefined;
+  // path-identity: spelling -- The selection was made for the spellings of this listing.
+  const listed = files.map((file) => ({ file, language: languages.get(file) }));
   const clock = stepClock(opts?.report);
   const base = history?.newest;
   const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());
-  const [signed, ...manifests] = await Promise.all([
-    signFiles(listed),
-    readGoManifests(root, listed),
-    readModuleNames(root, listed),
-  ]);
-  clock("engine-signatures");
-  const update = origin.update(signed);
-  const texts = await mapLimit([...update.stale()], READ_CONCURRENCY, async (at) => {
-    try {
-      return await readSource(listed[at]!.file);
-    } catch {
-      return null;
-    }
-  });
+  const manifests = await Promise.all([readGoManifests(root, listed), readModuleNames(root, listed)]);
+  clock("engine-manifests");
+  const update = origin.update(
+    listed.map(({ file, language }) => {
+      const signature = language ? signatureOf(file) : undefined;
+      return { path: file, ...(language ? { language } : {}), ...(signature ? { signature } : {}) };
+    }),
+  );
+  const stale = Array.from(update.stale(), (at) => listed[at]!.file);
+  const texts = await mapLimit(stale, READ_CONCURRENCY, readSource);
   clock("engine-read");
-  const generation = update.finish(texts, manifests.flat(), opts?.threads ?? 0);
+  // Only a later update asks what the signatures vouch for, so a build without an owner saves the work.
+  const signed = texts.map((text, at) => !!history && text !== null && isSigned(stale[at]!, text));
+  const generation = update.finish(texts, signed, manifests.flat(), opts?.threads ?? 0);
   clock("engine-commit");
   if (opts?.report) {
     const { factsUs, tablesUs } = generation.work();
@@ -82,39 +77,19 @@ export async function buildWithEngine(
   }
   const view = createView(engine, generation, listed);
   clock("engine-modules");
-  const owned = signed.filter(({ language }) => language);
-  const manifestEntries = new Map(owned.map(({ path: file, signature }) => [file, { sig: signature }]));
   return {
-    remaining: listed.filter(({ language }) => !language).map(({ file }) => file),
-    manifestEntries,
-    complete: (index) => {
-      clock("engine-others");
-      const completed = joinIndex(index, listed, view, manifestEntries);
-      attachEngineView(completed, view);
+    // path-identity: spelling -- Whoever asks for a row has the spelling of the same listing.
+    rows: new Map(Array.from(view.files.values(), (row) => [row.module.file, row])),
+    read: new Set(stale),
+    publish: (index) => {
+      attachEngineView(index, view);
       // Another build may have finished in between. Its state is as good a start for the next one.
       if (history && history.newest === base) history.newest = view;
-      clock("engine-join");
-      return completed;
     },
   };
 }
 
 type ListedFile = { file: string; language: string | undefined };
-
-/** Only owned files need a signature: the engine never reads the others. */
-async function signFiles(listed: readonly ListedFile[]): Promise<EngineListedFile[]> {
-  return await mapLimit([...listed], READ_CONCURRENCY, async ({ file, language }) => {
-    if (!language) return { path: file, signature: "" };
-    try {
-      // The first two parts are the manifest's form of a signature. The change time also tells an edit that put the old
-      // modification time back.
-      const { mtimeMs, ctimeMs, size } = await fsp.stat(file);
-      return { path: file, language, signature: `${mtimeMs}:${size}:${ctimeMs}` };
-    } catch {
-      return { path: file, language, signature: "0:0" };
-    }
-  });
-}
 
 /** The directories of the files in some languages and those around them, up to the project root. */
 function directoriesOf(
@@ -135,12 +110,15 @@ function directoriesOf(
 }
 
 async function readEach(name: string, directories: Iterable<string>): Promise<EngineManifest[]> {
-  const texts = await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
+  const read = await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
     const file = `${directory}/${name}`;
-    const text = await fsp.readFile(file, "utf8").catch(() => null);
-    return text === null ? null : { path: file, text };
+    try {
+      return { path: file, text: await fsp.readFile(file, "utf8") };
+    } catch (error) {
+      return isMissingPathError(error) ? undefined : { path: file };
+    }
   });
-  return texts.filter((entry) => entry !== null);
+  return read.filter((entry) => entry !== undefined);
 }
 
 /** The Go manifests that the directories of the project's files lead through, and those a workspace names. */
@@ -148,7 +126,8 @@ async function readGoManifests(root: string, listed: readonly ListedFile[]): Pro
   const directories = directoriesOf(root, listed, (language) => language === "go");
   const workspaces = await readEach(GO_WORKSPACE_MANIFEST, directories);
   for (const workspace of workspaces) {
-    for (const used of parseGoWorkModuleRoots(workspace.path, workspace.text)) directories.add(normalizePath(used));
+    const roots = parseGoWorkModuleRoots(workspace.path, workspace.text ?? "");
+    for (const used of roots) directories.add(normalizePath(used));
   }
   return [...workspaces, ...(await readEach(GO_MODULE_MANIFEST, directories))];
 }
@@ -164,7 +143,7 @@ async function readModuleNames(root: string, listed: readonly ListedFile[]): Pro
     return { path: `${directory}/tsconfig.json`, text: starts.filter(Boolean).join("\n") };
   });
   return [
-    ...packages.map(({ path: file, text }) => ({ path: file, text: parseJsonName(text) ?? "" })),
+    ...packages.map(({ path: file, text }) => ({ path: file, text: parseJsonName(text ?? "") ?? "" })),
     ...configs.filter(({ text }) => text),
   ];
 }
@@ -186,50 +165,6 @@ function createView(binding: EngineBinding, generation: EngineGeneration, listed
     (number, decoded) => files.set(number, decoded),
   );
   return { binding, generation, files, numbers };
-}
-
-/** One index with the modules of both engines, in the order of the project's file list. */
-function joinIndex(
-  index: ProjectIndex,
-  listed: readonly ListedFile[],
-  view: EngineView,
-  manifestEntries: ReadonlyMap<string, ProjectIndexManifestEntry>,
-): ProjectIndex {
-  const modules = new Map<string, ModuleIndex>();
-  const edgesOf = new Map<string, Edge[]>();
-  for (const edge of index.graph.edges) {
-    const edges = edgesOf.get(edge.from);
-    if (edges) edges.push(edge);
-    else edgesOf.set(edge.from, [edge]);
-  }
-  const nodes = new Set<string>();
-  const edges: Edge[] = [];
-  for (const { file } of listed) {
-    nodes.add(file);
-    const key = fileIdentityKey(file);
-    const number = view.numbers.get(key);
-    const owned = number === undefined ? undefined : view.files.get(number);
-    const module = owned?.module ?? index.byFile.get(key);
-    if (module) modules.set(key, module);
-    edges.push(...(owned?.edges ?? edgesOf.get(file) ?? []));
-    edgesOf.delete(file);
-  }
-  // Files the other engine added itself, such as an imported JSON file.
-  for (const [key, module] of index.byFile) if (!modules.has(key)) modules.set(key, module);
-  for (const rest of edgesOf.values()) edges.push(...rest);
-  for (const node of index.graph.nodes) nodes.add(node);
-  const graph = { nodes, edges };
-  // The identity names the other engine's part alone, so nothing stored on disk may be read or written under it.
-  const { projectSnapshotIdentity: _, ...rest } = index;
-  return {
-    ...rest,
-    manifestEntries: new Map([...(index.manifestEntries ?? []), ...manifestEntries]),
-    graph,
-    graphAdjacency: buildGraphAdjacency(graph),
-    modules,
-    byFile: modules,
-    referenceCandidates: buildReferenceCandidateIndex(modules),
-  };
 }
 
 /** Adds the time since the last call to the build report as a named step. */

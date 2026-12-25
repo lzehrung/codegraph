@@ -1,7 +1,7 @@
 //! An update must give what a fresh build gives, redo little, and leave older generations alone.
 
 use super::support::{ask, everything, Fixture};
-use crate::engine::update::{Listing, Update, UpdateError};
+use crate::engine::update::{Listing, Reading, Update, UpdateError};
 
 const WORK: &str = "go 1.22\n\nuse ./app\nuse ./lib\n";
 const APP: &str =
@@ -359,15 +359,34 @@ fn an_update_that_cannot_finish_leaves_its_base_alone() {
     project.write("lib/lib.go", Some(&LIB.replace("New", "Make")));
     let started = project.start();
     assert_eq!(started.texts.len(), 1);
-    let wrong = [vec![], vec![Some(LIB.to_string()), None]];
+    let text = started.texts[0].clone();
+    let wrong = [vec![], vec![text.clone(), text]];
     for texts in wrong {
         assert_eq!(started.update.finish(texts, Vec::new(), 1).err(), Some(UpdateError::WrongTexts));
     }
-    let listing = Listing { path: "/p/lib/lib.go".into(), language: None, signature: "".into() };
+    let listing = Listing { path: "/p/lib/lib.go".into(), language: None, signature: None };
     let twice = Update::new(&base, vec![listing.clone(), listing]);
     assert_eq!(twice.finish(Vec::new(), Vec::new(), 1).err(), Some(UpdateError::Repeated));
     assert_eq!(everything(&base), before);
     assert_eq!(everything(&started.finish().0), everything(&project.fresh()));
+}
+
+/// The signature is taken before the text is read. A file that changes in between must not pass for what it was when it
+/// changes back.
+#[test]
+fn a_text_that_is_not_what_its_signature_names_is_read_again() {
+    let mut project = workspace();
+    let edited = LIB.replace("New", "Make");
+    project.write("lib/lib.go", Some(&edited));
+    let mut started = project.start();
+    started.texts[0] = Reading { text: Some(LIB.to_string()), is_signed: false };
+    let (raced, _) = project.take_over(&started);
+    assert_ne!(everything(&raced), everything(&project.fresh()));
+    // Nothing is written in between, and still the file is read again.
+    assert_eq!(everything(&project.build()), everything(&project.fresh()));
+    assert_eq!(project.last.lowered, 1);
+    project.build();
+    assert_eq!(project.last.lowered, 0);
 }
 
 /// Numbers of deleted files are not dragged along for ever, and generations that use them keep working.

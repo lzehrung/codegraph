@@ -13,8 +13,8 @@ import type {
   SymbolDef,
 } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import type { EngineReferences } from "./contracts.js";
-import { readToken } from "./modules.js";
+import type { EngineDefinition, EngineReferences } from "./contracts.js";
+import { FAILURES, readToken } from "./modules.js";
 import { declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
 
 const SITE_WORDS = 7;
@@ -46,7 +46,7 @@ const OPEN_REASONS: readonly string[] = [
   "The imported module was not found",
   "An outside type could have a nearer member of this name",
   "The key is a field or an expression, depending on an unknown type",
-  "The answer depends on itself",
+  "The way to the declaration is too long, or leads back to where it started",
   "The syntax around the name is not supported",
 ];
 
@@ -70,8 +70,7 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   const answer = view.generation.definition(number, request.line, request.column);
   const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
   if (!definition) {
-    const reason = answer.kind === 4 ? OPEN_REASONS[answer.reason] : NOT_FOUND[answer.kind];
-    return { status: "not_found", reason: reason ?? "Could not resolve definition" };
+    return { status: "not_found", reason: notFoundReason(answer) };
   }
   const { resolution, confidence } = PROVENANCE[answer.how]!;
   return okGoToResult(index, definition, {
@@ -79,6 +78,12 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
     resolution: resolution!,
     confidence: confidence!,
   });
+}
+
+function notFoundReason({ kind, reason }: EngineDefinition): string {
+  // Nothing follows about a name in a file that nobody could read.
+  if (kind === 5) return `Syntax tree unavailable: ${FAILURES[reason]}`;
+  return (kind === 4 ? OPEN_REASONS[reason] : NOT_FOUND[kind]) ?? "Could not resolve definition";
 }
 
 export type EngineReferencesRequest = { file: string; line: number; column: number } | { def: SymbolDef };

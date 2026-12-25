@@ -91,6 +91,16 @@ fn build_tag(root: Node, builder: &Builder) -> Option<BuildTag> {
     found
 }
 
+/// The name in the package clause of a text without a tree. Only comments can stand before the clause.
+pub(super) fn written_package(source: &str) -> Option<&str> {
+    let mut rest = source.trim_start_matches('\u{feff}').trim_start();
+    while rest.starts_with("//") || rest.starts_with("/*") {
+        let end = if rest.starts_with("//") { "\n" } else { "*/" };
+        rest = rest.split_once(end)?.1.trim_start();
+    }
+    rest.strip_prefix("package")?.split_whitespace().next()
+}
+
 impl<'s> Lowering<'s> for Go<'_, 's> {
     fn builder(&mut self) -> &mut Builder<'s> {
         self.b
@@ -247,7 +257,7 @@ impl Go<'_, '_> {
         };
         let params = read(self, "parameters");
         let results = read(self, "result");
-        let count = params.terms.len() as u16;
+        let count = count(params.terms.len()).unwrap_or(u16::MAX);
         let signature = Signature {
             receiver: None,
             params: self.b.list(&params.terms),

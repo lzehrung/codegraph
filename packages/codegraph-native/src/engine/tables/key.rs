@@ -84,6 +84,8 @@ pub(crate) enum Key {
     UnitFiles(UnitId),
     /// The Go files directly in a directory.
     Directory(PathKey),
+    /// Files whose declarations nobody knows, by the place whose names they could add to.
+    Unread(PathKey),
     Path(PathKey),
     GoModule(PathKey),
     GoWork(PathKey),

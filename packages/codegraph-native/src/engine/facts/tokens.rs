@@ -1,8 +1,8 @@
 //! Accounts for every name in a text, whatever the language rules made of it.
 //!
 //! The rules say what a name is used for. This walk does not know them: it goes over every token of the tree and over
-//! the text that the parser could not place, and each name that no rule took becomes a use without a place. So a form
-//! that nobody thought of is an open question about the names in it, never a silent gap.
+//! the text that the parser could not place, and each name that no rule takes later becomes a use without a place. So a
+//! form that nobody thought of is an open question about the names in it, never a silent gap.
 
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -12,6 +12,10 @@ use tree_sitter::Node;
 use super::builder::{parts, Builder};
 use super::spelling::{canonical, starts_word, words};
 use super::*;
+
+/// The nesting the TypeScript side accepts too (`DEFAULT_MAX_PROJECTED_DEPTH`). The rules follow the nesting of the
+/// source, and terms and shapes nest no deeper than the source does, so this bounds the stack of all of them.
+const MAX_DEPTH: u32 = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH;
 
 /// Tokens with a kind of their own that spell no name. Every other named token is taken for one.
 const NOT_NAMES: [&str; 33] = [
@@ -102,101 +106,123 @@ pub(super) fn quoted(node: Node) -> Option<Range<usize>> {
     (is_whole && node.end_byte() >= node.start_byte() + 2).then(|| node.start_byte() + 1..node.end_byte() - 1)
 }
 
-struct Open {
-    span: Span,
-    name: NameId,
+/// The names of a text, found before any rule reads it.
+pub(crate) struct Tokens {
+    /// In source order.
+    names: Vec<Range<usize>>,
+    /// The outermost ranges that the parser could not read.
+    errors: Vec<Range<usize>>,
 }
 
-struct Account<'b, 's> {
-    builder: &'b mut Builder<'s>,
-    /// The first recorded use that does not stand before the current token.
-    next: usize,
-    open: Vec<Open>,
-}
+impl Tokens {
+    /// Goes over the whole tree without recursion, and refuses one that is too deep for the rules.
+    pub(crate) fn of_tree(root: Node, source: &str, name_kinds: &[bool]) -> Result<Self, LowerError> {
+        let mut walk = Walk { source, name_kinds, found: Self { names: Vec::new(), errors: Vec::new() } };
+        walk.run(root)?;
+        Ok(walk.found)
+    }
 
-impl Builder<'_> {
-    /// Adds the names without a role to the uses, and the ranges that the parser could not read to the errors.
-    pub(crate) fn account(&mut self, root: Node) {
-        debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
-        let mut account = Account { builder: self, next: 0, open: Vec::new() };
-        account.walk(root);
-        let open = account.open;
-        if !open.is_empty() {
-            add_uses(&mut self.facts, open);
-        }
+    /// Takes every word for a name, because nothing is known about the syntax.
+    pub(super) fn of_text(source: &str) -> Self {
+        Self { names: words(source).collect(), errors: std::iter::once(0..source.len()).collect() }
     }
 }
 
-impl<'s> Account<'_, 's> {
-    fn walk(&mut self, root: Node) {
+struct Walk<'s> {
+    source: &'s str,
+    /// By kind number of the grammar, whether a token of the kind can be a name.
+    name_kinds: &'s [bool],
+    found: Tokens,
+}
+
+impl Walk<'_> {
+    fn run(&mut self, root: Node) -> Result<(), LowerError> {
         let mut cursor = root.walk();
+        let mut depth = 0;
         // Bytes that some token covers, and the end of the broken range around the current one.
         let (mut covered, mut broken) = (root.start_byte(), 0);
         loop {
             let node = cursor.node();
             if node.is_error() || node.is_missing() {
                 if node.start_byte() >= broken {
-                    let span = self.span(node.byte_range());
-                    self.builder.facts.errors.push(span);
+                    self.found.errors.push(node.byte_range());
                 }
                 broken = broken.max(node.end_byte());
             }
             let name = quoted(node).filter(|_| is_name_string(node));
             if name.is_none() && cursor.goto_first_child() {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return Err(LowerError::TooDeep);
+                }
                 continue;
             }
             self.text(covered..node.start_byte());
             match name {
-                Some(name) => self.name(name),
+                Some(name) => self.found.names.push(name),
                 None => self.token(node, node.start_byte() < broken),
             }
             covered = covered.max(node.end_byte());
             while !cursor.goto_next_sibling() {
                 if !cursor.goto_parent() {
-                    return self.text(covered..root.end_byte());
+                    self.text(covered..root.end_byte());
+                    return Ok(());
                 }
+                depth -= 1;
             }
         }
     }
 
     fn token(&mut self, node: Node, is_broken: bool) {
-        let is_name = self.builder.name_kinds.get(usize::from(node.kind_id())).is_some_and(|is_name| *is_name);
+        let is_name = self.name_kinds.get(usize::from(node.kind_id())).is_some_and(|is_name| *is_name);
         if node.is_error() || is_broken && !node.is_named() {
             // Even a keyword can be a name here, because the parser had to guess.
             return self.text(node.byte_range());
         }
         // `undefined` in a type is a type of the language.
         let is_literal = || node.kind() == "undefined" && node.parent().is_some_and(|up| up.kind() == "literal_type");
-        if is_name && self.builder.text(node).starts_with(starts_word) && !is_literal() {
-            self.name(node.byte_range());
+        if is_name && self.source[node.byte_range()].starts_with(starts_word) && !is_literal() {
+            self.found.names.push(node.byte_range());
         }
     }
 
     /// Takes every word in text that belongs to no token.
     fn text(&mut self, range: Range<usize>) {
-        let source: &'s str = self.builder.source;
-        let text = source.get(range.clone()).unwrap_or_default();
+        let text = self.source.get(range.clone()).unwrap_or_default();
         if !text.trim().is_empty() {
-            for word in words(text) {
-                self.name(range.start + word.start..range.start + word.end);
+            self.found.names.extend(words(text).map(|word| range.start + word.start..range.start + word.end));
+        }
+    }
+}
+
+struct Open {
+    span: Span,
+    name: NameId,
+}
+
+impl Builder<'_> {
+    /// Adds the names that no rule took to the uses, and what the parser could not read to the errors.
+    pub(crate) fn account(&mut self, tokens: Tokens) {
+        debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
+        for error in tokens.errors {
+            let span = self.byte_span(&error);
+            self.facts.errors.push(span);
+        }
+        let mut open = Vec::new();
+        // The first recorded use that does not stand before the current name.
+        let mut next = 0;
+        for range in tokens.names {
+            let span = self.byte_span(&range);
+            let uses = self.facts.uses.as_slice();
+            while uses.get(next).is_some_and(|each| each.span.start < span.start) {
+                next += 1;
+            }
+            if uses.get(next).is_none_or(|each| each.span.start != span.start) {
+                open.push(Open { span, name: self.name(&canonical(&self.source[range])) });
             }
         }
-    }
-
-    fn span(&self, range: Range<usize>) -> Span {
-        Span { start: self.builder.offsets.at(range.start), end: self.builder.offsets.at(range.end) }
-    }
-
-    /// Notes a name unless a rule took it.
-    fn name(&mut self, range: Range<usize>) {
-        let span = self.span(range.clone());
-        let uses = self.builder.facts.uses.as_slice();
-        while uses.get(self.next).is_some_and(|each| each.span.start < span.start) {
-            self.next += 1;
-        }
-        if uses.get(self.next).is_none_or(|each| each.span.start != span.start) {
-            let name = self.builder.name(&canonical(&self.builder.source[range]));
-            self.open.push(Open { span, name });
+        if !open.is_empty() {
+            add_uses(&mut self.facts, open);
         }
     }
 }

@@ -5,7 +5,9 @@ import { isFileSystemErrorCode, isMissingPathError } from "../util/errors.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 import { detectSFCFramework } from "../languages/sfc.js";
+import { engineHoldsSource } from "../engine/view.js";
 import type { NativeSyntaxTree } from "../native/contracts.js";
+import type { FileSignature } from "./build-cache/module-cache.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import type { ByteToStringIndexMap } from "../native/byte-index.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
@@ -341,6 +343,20 @@ function sourceMatchesGitSignature(source: string, gitSig: string): boolean {
   return convertible && gitBlobId(source.replaceAll("\r\n", "\n"), blobId.length) === blobId;
 }
 
+/** What names the content of a file in its signature: nothing in one that consists of time and size. */
+export function contentIdentity(signature: FileSignature | undefined): string | undefined {
+  return signature?.gitSig ?? signature?.contentHash;
+}
+
+/** Whether `source` is the content that `signature` names. */
+export function sourceMatchesSignature(source: string, signature: FileSignature | undefined): boolean {
+  const { gitSig, contentHash } = signature ?? {};
+  if (gitSig) return sourceMatchesGitSignature(source, gitSig);
+  if (!contentHash) return false;
+  const algorithm = contentHash.length === 64 ? "sha256" : "sha1";
+  return createHash(algorithm).update(source).digest("hex") === contentHash;
+}
+
 /** The SHA-1 of the bytes that ends a strict filesystem signature. */
 const STRICT_SIGNATURE_HASH = /:([0-9a-f]{40})$/;
 
@@ -373,7 +389,9 @@ function recordQuerySource(
   if (identity && identity.fingerprint !== fingerprint) markQuerySourceStale(index, cache, fileKey, file);
   // Every later read of this generation has the same fingerprint, so the first decides the proof.
   if (!identity && peekIndexedModule(index, fileKey)) {
-    const proven = readMatchesIndexedContent(index, fileKey, source);
+    const engineHolds = engineHoldsSource(index, file, source);
+    if (engineHolds === false) markQuerySourceStale(index, cache, fileKey, file);
+    const proven = engineHolds ?? readMatchesIndexedContent(index, fileKey, source);
     cache.sourceIdentities.set(fileKey, { signature, fingerprint, stale: false, proven });
   }
   return fingerprint;

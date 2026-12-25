@@ -1,8 +1,9 @@
 /**
  * Connects a project index with the generation it was built from.
  *
- * The connection is a weak map on purpose. A caller that copies, filters or edits an index gets an object the engine
- * knows nothing about, and the TypeScript engine answers from the maps that the caller made.
+ * The connection is a weak map on purpose. A caller that copies or filters an index gets an object the engine knows
+ * nothing about, and the TypeScript engine answers from the maps that the caller made. The same holds for an index whose
+ * modules somebody exchanged: the engine answers for the index as it was published, or not at all.
  */
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
@@ -18,27 +19,41 @@ export type EngineView = {
   numbers: ReadonlyMap<string, number>;
 };
 
-const views = new WeakMap<ProjectIndex, EngineView>();
+/** With the modules of the index when it was published, those of the other engine included. */
+const views = new WeakMap<ProjectIndex, { view: EngineView; modules: readonly ModuleIndex[] }>();
 
 export function attachEngineView(index: ProjectIndex, view: EngineView): void {
-  views.set(index, view);
+  views.set(index, { view, modules: [...index.byFile.values()] });
 }
 
+/** The view of an index that still holds the modules it was published with. */
 export function engineViewOf(index: ProjectIndex): EngineView | undefined {
-  return views.get(index);
+  const attached = views.get(index);
+  if (!attached || index.byFile.size !== attached.modules.length) return undefined;
+  let at = 0;
+  // Every question comes here, so this compares objects in their order instead of looking up each path.
+  for (const module of index.byFile.values()) if (module !== attached.modules[at++]) return undefined;
+  return attached.view;
 }
 
-/** A file of `index` that the engine answers for, as long as the index still holds the module the engine made. */
+/** A file of an index that the engine answers for. */
 export type EngineFile = { view: EngineView; number: number; module: ModuleIndex };
 
 export function engineFileOf(index: ProjectIndex, file: string): EngineFile | undefined {
-  const view = views.get(index);
-  if (!view) return undefined;
-  const key = fileIdentityKey(file);
-  const number = view.numbers.get(key);
-  if (number === undefined) return undefined;
-  const module = view.files.get(number)?.module;
-  return module && index.byFile.get(key) === module ? { view, number, module } : undefined;
+  const view = engineViewOf(index);
+  const number = view?.numbers.get(fileIdentityKey(file));
+  if (!view || number === undefined) return undefined;
+  return { view, number, module: view.files.get(number)!.module };
+}
+
+/**
+ * Whether `source` is the text that the engine's positions in a file belong to, or undefined for a file that the engine
+ * does not own. A query that reads the file again must not join them with another text.
+ */
+export function engineHoldsSource(index: ProjectIndex, file: string, source: string): boolean | undefined {
+  const attached = views.get(index);
+  const number = attached?.view.numbers.get(fileIdentityKey(file));
+  return number === undefined ? undefined : attached!.view.generation.holds(number, source);
 }
 
 export function declarationAt(view: EngineView, file: number, decl: number): SymbolDef | undefined {

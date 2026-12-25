@@ -27,7 +27,8 @@ pub(crate) struct Edge {
     pub from: Declared,
     pub to: Declared,
     pub label: EdgeLabel,
-    pub site: Option<(FileId, Span)>,
+    /// Where the file of `from` writes it.
+    pub site: Option<Span>,
 }
 
 /// Where a call stands that no named function contains.
@@ -52,11 +53,19 @@ pub(crate) struct Graph {
     pub outer_calls: Vec<OuterCall>,
 }
 
+/// Which edges a caller wants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Extent {
+    All,
+    /// Without the bare names that a function takes from its imports, and without calls outside any named function.
+    Members,
+}
+
 /// The edges that start in `files`, file by file. What members of related types mean to each other is left to the
 /// pass over the finished graph, which also sees the files of other engines.
-pub(crate) fn graph(generation: &Generation, files: &[FileId], threads: usize) -> Graph {
+pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
     let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
-        let mut part = FileGraph { generation, file: *file, graph: Graph::default(), seen: HashSet::new() };
+        let mut part = FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashSet::new() };
         part.collect();
         part.graph
     });
@@ -71,6 +80,7 @@ pub(crate) fn graph(generation: &Generation, files: &[FileId], threads: usize) -
 struct FileGraph<'g> {
     generation: &'g Generation,
     file: FileId,
+    extent: Extent,
     graph: Graph,
     /// Relations that are recorded once per pair, wherever and how often they are written.
     seen: HashSet<(Declared, Declared, EdgeLabel)>,
@@ -91,7 +101,7 @@ impl<'g> FileGraph<'g> {
 
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>) {
         if site.is_some() || self.seen.insert((from, to, label)) {
-            self.graph.edges.push(Edge { from, to, label, site: site.map(|span| (self.file, span)) });
+            self.graph.edges.push(Edge { from, to, label, site });
         }
     }
 
@@ -150,7 +160,7 @@ impl<'g> FileGraph<'g> {
         // `package.Name` is one site.
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
         let Some(caller) = caller else {
-            if label == Some(EdgeLabel::Calls) {
+            if label == Some(EdgeLabel::Calls) && self.extent == Extent::All {
                 let function = facts.unnamed_function(each.scope);
                 let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.is_arrow));
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
@@ -161,8 +171,9 @@ impl<'g> FileGraph<'g> {
             self.push(caller, target, label, Some(at));
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
-        let imported = qualifier.is_some() || matches!(each.lexical, Lexical::Import(_)) && each.place == Place::Bare;
-        if imported && target.file != self.file {
+        let is_alias = matches!(each.lexical, Lexical::Import(_)) && each.place == Place::Bare;
+        let is_wanted = qualifier.is_some() || is_alias && self.extent == Extent::All;
+        if is_wanted && target.file != self.file {
             self.push(caller, target, EdgeLabel::Uses, None);
         }
     }

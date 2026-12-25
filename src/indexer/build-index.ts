@@ -64,7 +64,7 @@ import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
 import { buildWithEngine, type EngineHistory } from "../engine/build.js";
-import { rustEngineSelected, selectedEngine } from "../engine/selection.js";
+import { rustEngineSelected, selectEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
 import { pythonPackagingInputs, setPythonResolutionFiles } from "../util/resolution/python.js";
@@ -274,7 +274,7 @@ import {
   recordDeclarationNameChanges,
 } from "./public-surface.js";
 import type { DeclarationNameChanges } from "./public-surface-types.js";
-import { parsedCacheMaxEntries, setParsedCacheEntry } from "./parsed-cache.js";
+import { contentIdentity, parsedCacheMaxEntries, setParsedCacheEntry, sourceMatchesSignature } from "./parsed-cache.js";
 
 type IndexedFileModuleResult = {
   module: ModuleIndex;
@@ -1463,11 +1463,7 @@ type BuildIndexHelperOptions = {
   graphDelta?: GraphDeltaJournal;
   deltaSelection?: readonly string[];
   sourceListing?: IndexSourceListing;
-  /**
-   * Files that the Rust engine indexes beside this build. The manifest lists them, because it stands for the whole
-   * project, but the snapshot of this build alone would not.
-   */
-  engineFiles?: ReadonlyMap<string, ProjectIndexManifestEntry>;
+  /** What the owner of the builds keeps from one to the next. */
   engineHistory?: EngineHistory;
 };
 
@@ -2700,35 +2696,9 @@ function buildIndexFromFileListShared(
 ): Promise<ProjectIndex> {
   return runWithProbeCache(() =>
     runWithProjectScanDiscovery(helperOpts.discoveryContext, () =>
-      buildIndexWithSelectedEngine(projectRoot, rawFiles, opts, helperOpts),
+      buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts),
     ),
   );
-}
-
-/** The files of the Rust engine's languages go there when it is selected; this module indexes all others. */
-async function buildIndexWithSelectedEngine(
-  projectRoot: string,
-  rawFiles: readonly string[],
-  opts: BuildOptions | undefined,
-  helperOpts: BuildIndexHelperOptions,
-): Promise<ProjectIndex> {
-  const engine = selectedEngine();
-  if (!engine) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
-  const { onSourceFiles, engineHistory, ...restOpts } = helperOpts;
-  const { paths } = helperOpts.discoveryContext;
-  await paths.initializeIdentity(projectRoot);
-  const files = Array.from(new Set(normalizeIndexedFileInputs(projectRoot, paths, rawFiles, "Index file")));
-  const confinedRoot = helperOpts.confineReads ? await paths.physical(projectRoot) : undefined;
-  const readSource = (file: string): Promise<string> =>
-    confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, "utf8");
-  const built = await buildWithEngine(engine, projectRoot, files, opts, readSource, engineHistory);
-  if (!built) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
-  onSourceFiles?.(files, !!helperOpts.symlinks?.length);
-  const rest = await buildIndexFromFileListInProbeCache(projectRoot, built.remaining, opts, {
-    ...restOpts,
-    engineFiles: built.manifestEntries,
-  });
-  return built.complete(rest);
 }
 
 async function buildIndexFromFileListInProbeCache(
@@ -2764,6 +2734,11 @@ async function buildIndexFromFileListInProbeCache(
   }
   const fileReport = initFileReport(report);
   if (fileReport) fileReport.total = normalizedFiles.length;
+  // The Rust engine indexes its files beside the others. It compares contents itself, so no module row, cached edge or
+  // worker of this build is about them. Everything after the per-file work is the same for both.
+  const engineSelection = selectEngine(normalizedFiles, opts);
+  // path-identity: spelling -- The selection and every caller use the spellings of the one listing.
+  const isEngineFile = (file: string): boolean => !!engineSelection?.languages.has(file);
   const manifestStart = performance.now();
   let publicationManifest = helperOpts.publicationManifest;
   if (useManifest && publicationManifest === undefined) {
@@ -2819,7 +2794,8 @@ async function buildIndexFromFileListInProbeCache(
   let knownEdgeTargetExistence: ReadonlyMap<string, boolean> | undefined;
   if (manifest && !rebuildResolvedModules) {
     const edgeTargetPaths: string[] = [];
-    for (const entry of Object.values(manifestFiles)) {
+    for (const [file, entry] of Object.entries(manifestFiles)) {
+      if (isEngineFile(file)) continue;
       for (const edge of entry.edges) {
         if (edge.to.type === "file") edgeTargetPaths.push(edge.to.path);
       }
@@ -2840,7 +2816,7 @@ async function buildIndexFromFileListInProbeCache(
     resolverEnvironmentMatchesManifest &&
     graphOptionsEqual(manifest.graphOptions, graphOptions)
       ? new Map<string, ManifestFileEntry>(
-          Object.entries(manifestFiles).filter(([file]) => !staleCachedEdgeFiles.has(file)),
+          Object.entries(manifestFiles).filter(([file]) => !staleCachedEdgeFiles.has(file) && !isEngineFile(file)),
         )
       : undefined;
   const manifestEntries = shouldWriteManifest ? new Map<string, ManifestFileEntry>() : undefined;
@@ -3028,8 +3004,10 @@ async function buildIndexFromFileListInProbeCache(
   // Cache lookup determines the work a full build will actually parse. Complete that cheap phase
   // before starting Piscina, so a warm build does not bootstrap workers and partial hits bound
   // the pool to real parse misses rather than the input file list.
-  const cacheProbes = new Map<string, ModuleCacheProbe>(
-    await mapLimit(normalizedFiles, conc, async (file) => {
+  const probed = await mapLimit(
+    normalizedFiles,
+    conc,
+    async (file): Promise<readonly [string, ModuleCacheProbe] | undefined> => {
       try {
         let sigInfo = fileSignatures.get(file);
         if (!sigInfo) {
@@ -3050,6 +3028,7 @@ async function buildIndexFromFileListInProbeCache(
           const initialManifestEntry = toManifestFileEntry({ ...sigInfo, edges: [] });
           if (initialManifestEntry) manifestEntries.set(file, initialManifestEntry);
         }
+        if (isEngineFile(file)) return undefined;
         const cacheSig = cacheEnabled
           ? await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint, scopeManifests)
           : sigInfo.cacheSig;
@@ -3088,13 +3067,40 @@ async function buildIndexFromFileListInProbeCache(
       } finally {
         reportFileCacheCheck();
       }
-    }),
+    },
   );
+  const cacheProbes = new Map<string, ModuleCacheProbe>(probed.filter((entry) => entry !== undefined));
   if (timings) {
     const cacheProbeMs = Math.round(performance.now() - cacheProbeStart);
     timings.cacheProbeMs = cacheProbeMs;
     recordBuildTimingStep(timings, { name: "cache-probe", ms: cacheProbeMs });
   }
+  const engineBuild = engineSelection
+    ? await buildWithEngine({
+        selection: engineSelection,
+        projectRoot,
+        files: normalizedFiles,
+        // path-identity: spelling -- The signatures were taken under the spellings of this listing.
+        signatureOf: (file) => contentIdentity(fileSignatures.get(file)),
+        // path-identity: spelling -- See above.
+        isSigned: (file, text) => sourceMatchesSignature(text, fileSignatures.get(file)),
+        readSource: async (file) => {
+          // path-identity: spelling -- A confined read stored its text under the listed spelling.
+          const trusted = trustedSources?.get(file);
+          if (trusted !== undefined) return trusted;
+          try {
+            return confinedRoot
+              ? await readConfinedUtf8File(confinedRoot, projectRoot, file)
+              : await fsp.readFile(file, "utf8");
+          } catch (error) {
+            if (isConfinedFileReadError(error)) throw error;
+            return null;
+          }
+        },
+        opts,
+        history: helperOpts.engineHistory,
+      })
+    : undefined;
   const tsconfigMatchPathByDirectory = new Map<string, Promise<MatchPathFn | undefined>>();
   const loadMatchPathForFile = (file: string): Promise<MatchPathFn | undefined> => {
     const directory = path.dirname(file);
@@ -3200,6 +3206,9 @@ async function buildIndexFromFileListInProbeCache(
           else previousUnavailable.push(file);
         } else cacheMissesByState.added.push(file);
       }
+      // With a manifest, the stored entries tell which files are new. Without one, nothing says which files of the Rust
+      // engine the cached modules of the others have seen, so all of them can satisfy an unresolved import.
+      if (engineSelection && !manifest) pushAll(cacheMissesByState.added, [...engineSelection.languages.keys()]);
       const recoverJsonFiles = new Set<string>();
       for (const [file, { mod }] of cachedModules) {
         const coveredByManifest = !!manifest && Object.hasOwn(manifestFiles, file);
@@ -3232,9 +3241,12 @@ async function buildIndexFromFileListInProbeCache(
         ),
         previousUnavailable,
         signatures: new Map(
-          Array.from(cacheProbes, ([file, probe]) =>
-            "error" in probe ? null : ([file, probe.sigInfo] as const),
-          ).filter((entry): entry is readonly [string, FileSignature] => entry !== null),
+          normalizedFiles.flatMap((file) => {
+            const probe = cacheProbes.get(file);
+            if (probe) return "error" in probe ? [] : [[file, probe.sigInfo] as const];
+            const signature = isEngineFile(file) ? fileSignatures.get(file) : undefined;
+            return signature ? [[file, signature] as const] : [];
+          }),
         ),
         cargoManifests: resolverEnvironment?.cargoManifests,
         manifestFiles: manifest ? manifestFiles : null,
@@ -3404,7 +3416,7 @@ async function buildIndexFromFileListInProbeCache(
       buildStartedAt = performance.now();
       emitIndexLifecycleProgress(opts, "start", "build", totalFiles);
     };
-    if (cacheMisses.length) ensureBuildProgressStarted();
+    if (cacheMisses.length || engineBuild?.read.size) ensureBuildProgressStarted();
     const reusableJsonCandidateFiles = new Set<string>();
     const manifestRootMatchesProject =
       !!manifest && fileIdentityKey(manifest.projectRoot) === fileIdentityKey(projectRoot);
@@ -3412,6 +3424,20 @@ async function buildIndexFromFileListInProbeCache(
     const fileResults = await mapLimit(normalizedFiles, parseConcurrency, async (file) => {
       try {
         const cacheProbe = cacheProbes.get(file);
+        const engineRow = cacheProbe ? undefined : engineBuild?.rows.get(file);
+        if (engineRow) {
+          const { module, edges, failure } = engineRow;
+          if (fileReport) {
+            const count = engineBuild!.read.has(file) ? "parsed" : "cached";
+            fileReport[count] = (fileReport[count] ?? 0) + 1;
+          }
+          if (failure) {
+            recordFileFailure(report, file, failure);
+            logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, failure);
+          }
+          onFileEdges?.(file, { ...fileSignatures.get(file)!, edges });
+          return [file, module, edges, undefined] as const;
+        }
         if (!cacheProbe) throw new Error(`Missing module cache probe for ${file}`);
         if ("error" in cacheProbe) throw cacheProbe.error;
         const { sigInfo } = cacheProbe;
@@ -3622,7 +3648,7 @@ async function buildIndexFromFileListInProbeCache(
     let jsonCandidates: JsonCandidateRecord[] | undefined;
     if (cacheEnabled && !staleRowRemovalFailed) {
       const candidateInputs = fileResults
-        .filter(([file]) => !reusableJsonCandidateFiles.has(fileIdentityKey(file)))
+        .filter(([file]) => !reusableJsonCandidateFiles.has(fileIdentityKey(file)) && !isEngineFile(file))
         .map(([file, module, edges]) => ({ file, module, edges }));
       const replacedFiles = new Set(candidateInputs.map(({ file }) => file));
       if (canRetireDeletedFiles) {
@@ -3756,10 +3782,6 @@ async function buildIndexFromFileListInProbeCache(
     ensureJsonModules(modules);
     expandStarImports(modules, opts);
     if (manifestEntries) {
-      for (const [file, entry] of helperOpts.engineFiles ?? []) {
-        // path-identity: spelling -- Both engines take the spelling of the one project listing.
-        manifestEntries.set(file, { ...entry, edges: [] });
-      }
       for (const [file, signature] of fileSignatures) {
         if (manifestEntries.has(file)) continue;
         manifestEntries.set(file, {
@@ -3770,6 +3792,7 @@ async function buildIndexFromFileListInProbeCache(
       }
       // The next incremental build reads each file's public surface to decide which importers to extract again.
       for (const [file, entry] of manifestEntries) {
+        if (isEngineFile(file)) continue;
         const key = fileIdentityKey(file);
         const mod = modules.get(key);
         const surface = mod ? publicSurfaceSignature(file, mod, projectRoot, opts?.languageExtensions) : undefined;
@@ -3851,7 +3874,8 @@ async function buildIndexFromFileListInProbeCache(
       const finalizeMs = discoveredInsideFinalize ? Math.max(0, elapsed - discoveryMs) : elapsed;
       recordBuildTimingStep(timings, { name: "finalize", ms: finalizeMs });
     }
-    if (manifestEntries && publicationId && manifestWritten && !helperOpts.engineFiles) {
+    // An index that is loaded again has no engine behind it, so the files of the Rust engine must be read again.
+    if (manifestEntries && publicationId && manifestWritten && !engineBuild) {
       await timeIndexBuildPhase({
         opts,
         timings,
@@ -3883,6 +3907,7 @@ async function buildIndexFromFileListInProbeCache(
       const progressStartedAt = opts?.progressStartedAt ?? buildStartedAt;
       emitIndexLifecycleProgress(opts, "complete", "build", index.byFile.size, performance.now() - progressStartedAt);
     }
+    engineBuild?.publish(index);
     return index;
   } finally {
     setJvmFileFactsReader(undefined);

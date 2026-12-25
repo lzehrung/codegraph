@@ -11,12 +11,12 @@ use std::sync::Arc;
 use napi::bindgen_prelude::{Error, Result, Uint32Array};
 use napi_derive::napi;
 
-use super::answers::{self, Answer, Declared, Purpose};
+use super::answers::{self, Answer, Declared, Extent, Purpose};
 use super::arena::Id;
 use super::facts::Language;
 use super::generation::{Generation, UpdateStats};
 use super::tables::{FileId, PathRules};
-use super::update::{Listing, Update, UpdateError};
+use super::update::{Listing, Reading, Update, UpdateError};
 use columns::{GraphColumns, ModuleColumns};
 
 /// A listed file: its absolute path with forward slashes, the language id if this engine owns it, and what
@@ -25,14 +25,14 @@ use columns::{GraphColumns, ModuleColumns};
 pub struct EngineFile {
     pub path: String,
     pub language: Option<String>,
-    pub signature: String,
+    pub signature: Option<String>,
 }
 
-/// A `go.mod` or `go.work` with its text.
+/// A manifest with its text, or without one if it exists and could not be read.
 #[napi(object)]
 pub struct EngineManifest {
     pub path: String,
-    pub text: String,
+    pub text: Option<String>,
 }
 
 /// What an update did.
@@ -47,7 +47,7 @@ pub struct EngineWork {
 }
 
 /// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
-/// question whose number is in `reason`.
+/// question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`.
 #[napi(object)]
 pub struct EngineDefinition {
     pub kind: u32,
@@ -90,16 +90,18 @@ impl EngineUpdate {
     }
 
     /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
-    /// not be read.
+    /// not be read. `signed` says of each text whether it is the content that the signature of the file names.
     #[napi]
     pub fn finish(
         &self,
         texts: Vec<Option<String>>,
+        signed: Vec<bool>,
         manifests: Vec<EngineManifest>,
         threads: u32,
     ) -> Result<EngineGeneration> {
         let manifests = manifests.into_iter().map(|each| (Arc::from(each.path), each.text)).collect();
-        let finished = guarded(|| self.update.finish(texts, manifests, threads as usize))?;
+        let readings = texts.into_iter().zip(signed).map(|(text, is_signed)| Reading { text, is_signed }).collect();
+        let finished = guarded(|| self.update.finish(readings, manifests, threads as usize))?;
         let (generation, work) = finished.map_err(|error| {
             Error::from_reason(match error {
                 UpdateError::WrongTexts => "The Rust engine needs one text for each file it asked for.",
@@ -134,7 +136,7 @@ impl EngineGeneration {
         let listing = files.into_iter().map(|file| Listing {
             path: file.path.into(),
             language: file.language.as_deref().and_then(Language::from_id),
-            signature: file.signature.into(),
+            signature: file.signature.map(Arc::from),
         });
         let listing = listing.collect();
         Ok(EngineUpdate { update: guarded(|| Update::new(&self.generation, listing))? })
@@ -159,11 +161,18 @@ impl EngineGeneration {
         guarded(|| columns::modules(&self.generation, files.iter().map(|file| FileId(*file))))
     }
 
-    /// The edges that start in these files.
+    /// The edges that start in these files. Without `members_only` they include the names that functions import.
     #[napi]
-    pub fn graph(&self, files: Uint32Array) -> Result<GraphColumns> {
+    pub fn graph(&self, files: Uint32Array, members_only: bool) -> Result<GraphColumns> {
         let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
-        guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, self.threads)))
+        let extent = if members_only { Extent::Members } else { Extent::All };
+        guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, extent, self.threads)))
+    }
+
+    /// Whether a text is the one that the positions of the file belong to.
+    #[napi]
+    pub fn holds(&self, file: u32, text: String) -> Result<bool> {
+        guarded(|| self.generation.holds(FileId(file), &text))
     }
 
     #[napi]
@@ -178,6 +187,7 @@ impl EngineGeneration {
             Answer::External => EngineDefinition { kind: 2, ..none },
             Answer::Nothing => none,
             Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
+            Answer::Unavailable(outcome) => EngineDefinition { kind: 5, reason: outcome.code(), ..none },
         })
     }
 

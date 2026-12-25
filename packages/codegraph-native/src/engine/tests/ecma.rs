@@ -61,7 +61,7 @@ fn re_exports_are_followed_by_file_and_name() {
     assert_eq!(ask(&now, "user.ts", user, "|Y()"), ["a.ts:2:17 Z"]);
     // Two different functions arrive under one name, and a chain can be longer than anybody writes.
     assert_eq!(ask(&now, "user.ts", user, "|run()"), ["Ambiguous(SeveralMembers)"]);
-    assert_eq!(ask(&now, "user.ts", user, "|f()"), ["Unresolved(Cycle)"]);
+    assert_eq!(ask(&now, "user.ts", user, "|f()"), ["Unresolved(TooFar)"]);
 }
 
 #[test]

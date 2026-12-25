@@ -6,10 +6,9 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
-import { buildWithEngine, type EngineBuild, type EngineHistory } from "../src/engine/build.js";
+import type { EngineHistory } from "../src/engine/build.js";
 import type { EngineGeneration, EngineUpdate } from "../src/engine/contracts.js";
-import { selectedEngine } from "../src/engine/selection.js";
-import { buildProjectIndex, buildProjectIndexFromFiles, goToDefinition, type BuildOptions } from "../src/index.js";
+import { buildProjectIndex, goToDefinition, type BuildOptions } from "../src/index.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
@@ -59,7 +58,8 @@ async function answers(index: ProjectIndex): Promise<string[]> {
 const freshAnswers = async (): Promise<string[]> =>
   await answers(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
 
-type Step = "update" | "stale" | "finish" | "files" | "modules" | "between";
+/** The calls of the engine that an update makes, then the first file of the index and its last message. */
+type Step = "update" | "stale" | "finish" | "files" | "modules" | "file" | "complete";
 
 /** The same generation, except that the update made from it breaks at `step`. */
 function breaking(generation: EngineGeneration, step: Step): EngineGeneration {
@@ -102,8 +102,18 @@ function breaking(generation: EngineGeneration, step: Step): EngineGeneration {
   });
 }
 
+/** Runs `then` after the engine has read the text of a file. A signature is taken from bytes, not from a text. */
+function onEngineRead(file: string, then: (text: string) => Promise<void>): { mockRestore(): void } {
+  const { readFile } = fsp;
+  return vi.spyOn(fsp, "readFile").mockImplementation(async (...args) => {
+    const text = await readFile(...args);
+    if (typeof text === "string" && String(args[0]).endsWith(`/${file}`)) await then(text);
+    return text;
+  });
+}
+
 describe("an update of the Rust engine", () => {
-  it.each<Step>(["update", "stale", "finish", "files", "modules", "between"])(
+  it.each<Step>(["update", "stale", "finish", "files", "modules", "file", "complete"])(
     "leaves the earlier state as it was when it breaks at %s",
     async (step) => {
       const engineHistory: EngineHistory = {};
@@ -114,11 +124,11 @@ describe("an update of the Rust engine", () => {
 
       engineHistory.newest = { ...newest, generation: breaking(newest.generation, step) };
       const { newest: breakable } = engineHistory;
-      const onSourceFiles = (): void => {
-        // The files of the Rust engine are done here, and those of the other engine are not.
-        if (step === "between") throw new Error("broken at between");
+      const onProgress: BuildOptions["onProgress"] = ({ phase, message }) => {
+        if (step === "file" && message.startsWith("Indexed ")) throw new Error("broken at file");
+        if (step === "complete" && phase === "complete") throw new Error("broken at complete");
       };
-      const broken = buildDiscoveredProjectIndex(root, BUILD, { engineHistory, onSourceFiles });
+      const broken = buildDiscoveredProjectIndex(root, { ...BUILD, onProgress }, { engineHistory });
       await expect(broken).rejects.toThrow(`broken at ${step}`);
       expect(engineHistory.newest).toBe(breakable);
       expect(await answers(old)).toEqual(before);
@@ -131,50 +141,62 @@ describe("an update of the Rust engine", () => {
     },
   );
 
-  it("keeps two builds apart that overlap, and one that nobody finishes", async () => {
-    const engine = selectedEngine()!;
-    const files = ["lib.ts", "user.ts"].map((file) => normalizePath(path.join(root, file)));
-    const history: EngineHistory = {};
-    const read = async (file: string): Promise<string> => await fsp.readFile(file, "utf8");
-    const rest = await buildProjectIndexFromFiles(root, [], { ...BUILD, cache: "off" });
-    const start = async (listed: string[], readSource = read): Promise<EngineBuild> =>
-      (await buildWithEngine(engine, root, listed, BUILD, readSource, history))!;
-    const first = (await start(files)).complete(rest);
-    const newest = history.newest;
+  it("keeps two builds apart that overlap", async () => {
+    const engineHistory: EngineHistory = {};
+    const build = async (): Promise<ProjectIndex> => await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
+    const first = await build();
+    const newest = engineHistory.newest;
 
-    // One build has its listing and waits for a text while another one starts, adds a file and finishes.
-    await write("lib.ts", LIB.replace("walk", "crawl"));
+    // One build has read a text and waits, while another one starts, sees a new file and finishes.
     let open = (): void => {};
     const gate = new Promise<void>((resolve) => (open = resolve));
-    const held = start(files, async (file) => {
+    let reach = (): void => {};
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const reading = onEngineRead("lib.ts", async (text) => {
+      if (!text.includes("crawl")) return;
+      reach();
       await gate;
-      return LIB.replace("walk", "crawl") + `// ${path.basename(file)}\n`;
     });
-    const added = normalizePath(path.join(root, "added.ts"));
+    await write("lib.ts", LIB.replace("walk", "crawl"));
+    const held = build();
+    await reached;
     await write("added.ts", "export function added(): void {}\n");
     await write("lib.ts", `// moved\n${LIB}`);
-    const given = await start([added, ...files]);
-    expect(history.newest, "nothing is published before a build is complete").toBe(newest);
-    const second = given.complete(rest);
-    const published = history.newest;
+    const second = await build();
+    const published = engineHistory.newest;
     expect(published).not.toBe(newest);
     open();
-    const third = (await held).complete(rest);
-    expect(history.newest, "a build that started earlier does not replace a newer state").toBe(published);
+    const third = await held;
+    reading.mockRestore();
+    expect(engineHistory.newest, "a build that started earlier does not replace a newer state").toBe(published);
 
     const names = (index: ProjectIndex): string[] =>
       [...index.byFile.values()].flatMap(({ locals }) => locals.map(({ localName }) => localName));
-    expect(names(first)).toEqual(["run", "walk"]);
-    expect(names(second)).toEqual(["added", "run", "walk"]);
-    expect(names(third)).toEqual(["run", "crawl"]);
+    expect(names(first)).toEqual(["run", "walk", "note"]);
+    expect(names(second)).toEqual(["added", "run", "walk", "note"]);
+    expect(names(third)).toEqual(["run", "crawl", "note"]);
     const lines = async (index: ProjectIndex): Promise<string[]> => (await answers(index)).slice(-2);
     expect(await lines(first)).toEqual(["2:1 1:17", "3:1 2:17"]);
     expect(await lines(second)).toEqual(["2:1 2:17", "3:1 3:17"]);
     expect(await lines(third)).toEqual(["2:1 1:17", "3:1 none"]);
+    expect(await answers(await build())).toEqual(await answers(second));
+  });
 
-    await write("lib.ts", LIB);
-    await start(files);
-    expect(history.newest, "a build that nobody finishes leaves no trace").toBe(published);
+  it("reads a file again that changed between its signature and its text", async () => {
+    const engineHistory: EngineHistory = {};
+    const build = async (): Promise<ProjectIndex> => await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
+    await build();
+    const listed = `// listed\n${LIB}`;
+    await write("lib.ts", listed);
+    const { readFile } = fsp;
+    const reading = vi.spyOn(fsp, "readFile").mockImplementation(async (...args) => {
+      if (typeof args[1] === "string" && String(args[0]).endsWith("/lib.ts")) await write("lib.ts", LIB);
+      return await readFile(...args);
+    });
+    expect((await answers(await build())).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
+    reading.mockRestore();
+    await write("lib.ts", listed);
+    expect(await answers(await build())).toEqual(await freshAnswers());
   });
 
   it("serves a session whose build was given up", async () => {

@@ -5,7 +5,7 @@ use super::{Declared, How};
 use crate::engine::facts::{
     is_inner, Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
 };
-use crate::engine::generation::{Generation, Outcome};
+use crate::engine::generation::Generation;
 use crate::engine::name::Name;
 use crate::engine::parallel;
 use crate::engine::resolve::{ImportTarget, Reason, Resolution};
@@ -21,7 +21,7 @@ pub(crate) struct Site {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum DoubtKind {
-    /// A listed file has no facts, so nobody knows what it says.
+    /// Nobody could read a file, and it contains the name or may contain it.
     UnreadableFile,
     /// The name stands in text the parser could not read.
     SyntaxError,
@@ -120,8 +120,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     if !one_file {
         let unreadable = |file: &&FileId| {
             let each = generation.file(**file);
-            let same_family = each.language.is_some_and(|language| language.family() == family);
-            same_family && matches!(each.outcome, Outcome::Failed(_) | Outcome::NoText)
+            each.language.is_some_and(|language| language.family() == family) && each.facts.is_none()
         };
         let doubt = |file: &FileId| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None };
         found.doubts.extend(generation.listed().iter().filter(unreadable).map(doubt));
@@ -201,7 +200,12 @@ impl Search<'_> {
     fn collect(&self, file: FileId, found: &mut References) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         let spelled = |each: &Use| facts.name(each.name);
-        for (id, each) in facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each))) {
+        let mut named = facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each)));
+        if facts.is_opaque {
+            let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
+            return found.doubts.extend(first);
+        }
+        for (id, each) in named {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
                 if facts.decls[decl].flags.has(Flags::AUGMENTS) {

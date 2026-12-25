@@ -10,9 +10,6 @@ use super::{docs, lexical};
 use crate::engine::name::{hash_of, HashedMap};
 use crate::engine::text::Utf16Offsets;
 
-/// The nesting the TypeScript side accepts too (`DEFAULT_MAX_PROJECTED_DEPTH`).
-const MAX_DEPTH: u32 = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH;
-
 /// The path of everything declared directly in a file or package.
 pub(crate) const ROOT_PATH: TypePath = 0;
 
@@ -21,9 +18,7 @@ pub(crate) const GLOBAL_PATH: TypePath = 4;
 
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
-    pub(super) offsets: Utf16Offsets<'s>,
-    /// By kind number of the grammar, whether a token of the kind can be a name.
-    pub(super) name_kinds: &'static [bool],
+    offsets: Utf16Offsets<'s>,
     pub facts: FileFacts,
     names: HashedMap<Name, NameId>,
     /// The first declaration of a name in a scope; the others follow through `Decl::next`.
@@ -33,12 +28,10 @@ pub(crate) struct Builder<'s> {
     scope: ScopeId,
     /// Paths of the named declarations around the current place.
     containers: Vec<TypePath>,
-    depth: u32,
-    too_deep: bool,
 }
 
 impl<'s> Builder<'s> {
-    pub(crate) fn new(language: Language, name_kinds: &'static [bool], source: &'s str) -> Self {
+    pub(crate) fn new(language: Language, source: &'s str) -> Self {
         let offsets = Utf16Offsets::new(source);
         let lines = LineStarts::new(source, &offsets);
         let mut scopes = Arena::default();
@@ -56,7 +49,6 @@ impl<'s> Builder<'s> {
         Self {
             source,
             offsets,
-            name_kinds,
             facts: FileFacts {
                 language,
                 lines,
@@ -74,6 +66,7 @@ impl<'s> Builder<'s> {
                 package: None,
                 build_tag: None,
                 is_module: false,
+                is_opaque: false,
                 by_stable: Vec::new(),
             },
             names: HashedMap::default(),
@@ -82,8 +75,6 @@ impl<'s> Builder<'s> {
             path_counts: HashedMap::default(),
             scope,
             containers: Vec::new(),
-            depth: 0,
-            too_deep: false,
         }
     }
 
@@ -97,18 +88,11 @@ impl<'s> Builder<'s> {
     }
 
     pub(crate) fn span(&self, node: Node) -> Span {
-        Span { start: self.offsets.at(node.start_byte()), end: self.offsets.at(node.end_byte()) }
+        self.byte_span(&node.byte_range())
     }
 
-    /// Runs `visit` one level deeper, or notes that the source nests too deeply to read on.
-    pub(crate) fn deeper(&mut self) -> bool {
-        self.depth += 1;
-        self.too_deep |= self.depth > MAX_DEPTH;
-        !self.too_deep
-    }
-
-    pub(crate) fn shallower(&mut self) {
-        self.depth -= 1;
+    pub(super) fn byte_span(&self, range: &std::ops::Range<usize>) -> Span {
+        Span { start: self.offsets.at(range.start), end: self.offsets.at(range.end) }
     }
 
     pub(crate) fn name(&mut self, text: &str) -> NameId {
@@ -266,7 +250,7 @@ impl<'s> Builder<'s> {
     /// The range and the one spelling of the name at `node`, which can also be written as a string.
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
         let range = quoted(node).unwrap_or(node.byte_range());
-        let span = Span { start: self.offsets.at(range.start), end: self.offsets.at(range.end) };
+        let span = self.byte_span(&range);
         let name = canonical(&self.source[range]);
         (span, self.name(&name))
     }
@@ -308,10 +292,7 @@ impl<'s> Builder<'s> {
         id
     }
 
-    pub(crate) fn finish(mut self) -> Result<FileFacts, LowerError> {
-        if self.too_deep {
-            return Err(LowerError::TooDeep);
-        }
+    pub(crate) fn finish(mut self) -> FileFacts {
         lexical::link(&mut self.facts, &self.bindings, &self.import_bindings);
         let in_tables = |decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
@@ -327,7 +308,7 @@ impl<'s> Builder<'s> {
         self.facts.terms.shrink();
         self.facts.lists.shrink_to_fit();
         self.facts.signatures.shrink();
-        Ok(self.facts)
+        self.facts
     }
 }
 

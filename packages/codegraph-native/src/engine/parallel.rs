@@ -4,7 +4,8 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-/// Lowering follows the nesting of the source, so a worker gets room for the deepest nesting that is accepted.
+/// Lowering follows the nesting of the source, so a worker gets room for the deepest nesting that is accepted. The
+/// caller's own stack may be much smaller.
 const STACK_BYTES: usize = 16 * 1024 * 1024;
 
 /// Below this many files per worker, starting another thread costs more than it saves.
@@ -31,8 +32,8 @@ pub(crate) fn map<T: Sync, R: Send>(items: &[T], threads: usize, work: impl Fn(&
     let mut results = thread::scope(|scope| {
         let spawn = |_| thread::Builder::new().stack_size(STACK_BYTES).spawn_scoped(scope, run).ok();
         let workers: Vec<_> = (0..threads.max(1)).filter_map(spawn).collect();
-        // Without a single worker the caller's own thread does the work.
-        let mut results = if workers.is_empty() { run() } else { Vec::with_capacity(items.len()) };
+        assert!(!workers.is_empty(), "no thread could be started");
+        let mut results = Vec::with_capacity(items.len());
         for worker in workers {
             match worker.join() {
                 Ok(done) => results.extend(done),

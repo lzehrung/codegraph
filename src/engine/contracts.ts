@@ -5,8 +5,10 @@
  * number is valid for one generation of its file. Tables cross as rows of 32-bit words, whose layout is described at
  * the Rust types of the same names.
  */
-export type EngineListedFile = { path: string; language?: string; signature: string };
-export type EngineManifest = { path: string; text: string };
+/** A file with the language of the engine it belongs to, and what names its content. */
+export type EngineListedFile = { path: string; language?: string; signature?: string };
+/** A manifest without a text exists and could not be read. */
+export type EngineManifest = { path: string; text?: string };
 
 /** What it took to make a generation. */
 export type EngineWork = {
@@ -41,8 +43,10 @@ export type EngineGeneration = {
   work(): EngineWork;
   files(): Uint32Array;
   modules(files: Uint32Array): EngineModuleColumns;
-  /** The edges that start in these files. */
-  graph(files: Uint32Array): EngineGraphColumns;
+  /** The edges that start in these files. `membersOnly` leaves out what functions take from imports by a bare name. */
+  graph(files: Uint32Array, membersOnly: boolean): EngineGraphColumns;
+  /** Whether a text is the one that the positions of the file belong to. */
+  holds(file: number, text: string): boolean;
   definition(file: number, line: number, column: number): EngineDefinition;
   references(file: number, decl: number, rename: boolean): EngineReferences;
 };
@@ -51,8 +55,11 @@ export type EngineGeneration = {
 export type EngineUpdate = {
   /** The positions of the files whose text `finish` needs. */
   stale(): Uint32Array;
-  /** Makes the next generation from one text for each stale file, or null for one that could not be read. */
-  finish(texts: (string | null)[], manifests: EngineManifest[], threads: number): EngineGeneration;
+  /**
+   * Makes the next generation from one text for each stale file, or null for one that could not be read. `signed` says
+   * whether each text is the content that the signature of its file names. The file is read again next time otherwise.
+   */
+  finish(texts: (string | null)[], signed: boolean[], manifests: EngineManifest[], threads: number): EngineGeneration;
 };
 
 /** What an addon with the engine exports beside the parser functions. */

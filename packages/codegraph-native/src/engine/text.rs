@@ -59,7 +59,8 @@ impl<'s> Utf16Offsets<'s> {
     }
 }
 
-/// The UTF-16 offset at which each line starts. Only `\n` ends a line, as in the editor protocol and tree-sitter rows.
+/// The UTF-16 offset at which each line starts. `\n`, `\r\n` and a lone `\r` end a line, as they do for the TypeScript
+/// side (`collectLineStartOffsets`) and in editors.
 #[derive(Debug, Default)]
 pub(crate) struct LineStarts {
     starts: Box<[u32]>,
@@ -68,8 +69,10 @@ pub(crate) struct LineStarts {
 
 impl LineStarts {
     pub(crate) fn new(source: &str, offsets: &Utf16Offsets) -> Self {
-        let newlines = source.bytes().enumerate().filter(|(_, byte)| *byte == b'\n').map(|(at, _)| offsets.at(at + 1));
-        Self { starts: std::iter::once(0).chain(newlines).collect(), len: offsets.at(source.len()) }
+        let bytes = source.as_bytes();
+        let ends_line = |at: &usize| bytes[*at] == b'\n' || bytes[*at] == b'\r' && bytes.get(at + 1) != Some(&b'\n');
+        let starts = (0..bytes.len()).filter(ends_line).map(|at| offsets.at(at + 1));
+        Self { starts: std::iter::once(0).chain(starts).collect(), len: offsets.at(source.len()) }
     }
 
     /// The length of the text, which is also the offset of its end.
@@ -106,6 +109,16 @@ mod tests {
         assert_eq!(lines.line_and_column(at("cd")), (2, 1));
         assert_eq!(lines.offset(2, 2), Some(at("cd") + 1));
         assert_eq!((lines.offset(1, 8), lines.offset(3, 1), lines.offset(0, 1)), (None, None, None));
+    }
+
+    #[test]
+    fn a_lone_carriage_return_ends_a_line() {
+        let source = "const x = '\u{1d11e}';\rconst y = x;\r\n\ny";
+        let offsets = Utf16Offsets::new(source);
+        let lines = LineStarts::new(source, &offsets);
+        let at = |needle: &str| lines.line_and_column(offsets.at(source.find(needle).unwrap()));
+        assert_eq!((at("y ="), at("\ny")), ((2, 7), (3, 1)));
+        assert_eq!(lines.offset(4, 1), Some(offsets.at(source.len() - 1)));
     }
 
     #[test]

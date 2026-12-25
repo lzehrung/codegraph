@@ -19,7 +19,7 @@ use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::GLOBAL_PATH;
 pub(crate) use ecma::WHOLE;
-pub(crate) use lower::{lower, LowerError};
+pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
@@ -29,31 +29,48 @@ pub(crate) mod testing {
 
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
-    pub(crate) use super::tokens::names_of;
+    pub(crate) use super::tokens::{names_of, Tokens};
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Defect {
+        Missing,
+        Panics,
+    }
 
     thread_local! {
-        static REMOVED: RefCell<Option<String>> = const { RefCell::new(None) };
+        static DEFECT: RefCell<Option<(String, Defect)>> = const { RefCell::new(None) };
+    }
+
+    fn with_defect<T>(kind: &str, defect: Defect, work: impl FnOnce() -> T) -> T {
+        DEFECT.set(Some((kind.to_string(), defect)));
+        let result = work();
+        DEFECT.set(None);
+        result
     }
 
     /// Runs `work` as if no rule existed for the node kind.
     pub(crate) fn without_rule<T>(kind: &str, work: impl FnOnce() -> T) -> T {
-        REMOVED.set(Some(kind.to_string()));
-        let result = work();
-        REMOVED.set(None);
-        result
+        with_defect(kind, Defect::Missing, work)
     }
 
-    /// Gives a worker the missing rule of the thread that started it.
+    /// Runs `work` with a rule for the node kind that panics.
+    pub(crate) fn with_broken_rule<T>(kind: &str, work: impl FnOnce() -> T) -> T {
+        with_defect(kind, Defect::Panics, work)
+    }
+
+    /// Gives a worker the defect of the thread that started it.
     pub(crate) fn in_worker<T>(work: impl Fn() -> T) -> impl Fn() -> T {
-        let removed = REMOVED.with_borrow(Option::clone);
+        let defect = DEFECT.with_borrow(Option::clone);
         move || {
-            REMOVED.set(removed.clone());
+            DEFECT.set(defect.clone());
             work()
         }
     }
 
     pub(super) fn is_removed(kind: &str) -> bool {
-        REMOVED.with_borrow(|removed| removed.as_deref() == Some(kind))
+        let defect = DEFECT.with_borrow(|defect| defect.as_ref().filter(|(of, _)| of == kind).map(|(_, how)| *how));
+        assert!(defect != Some(Defect::Panics), "the rule for {kind} is broken");
+        defect.is_some()
     }
 }
 
@@ -638,6 +655,8 @@ pub(crate) struct FileFacts {
     pub build_tag: Option<BuildTag>,
     /// Whether the file is a module rather than a script whose declarations are global.
     pub is_module: bool,
+    /// Whether nothing but the words of the text is known ([`lower`] says why).
+    pub is_opaque: bool,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
@@ -646,6 +665,11 @@ pub(crate) struct FileFacts {
 /// its signature is used wherever the function is.
 pub(crate) fn is_inner(decl: &Decl) -> bool {
     decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
+}
+
+/// The number of arguments or parameters, or nothing for more than anybody counts.
+fn count(items: usize) -> Option<u16> {
+    u16::try_from(items).ok()
 }
 
 impl FileFacts {

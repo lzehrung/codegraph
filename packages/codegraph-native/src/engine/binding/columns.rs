@@ -1,5 +1,5 @@
 //! Tables as they cross into JavaScript: rows of 32-bit words and one list of strings, so that a project takes a
-//! handful of calls instead of one per object. `src/engine/columns.ts` reads the same layout.
+//! handful of calls instead of one per object. The files in `src/engine` read the same layout.
 
 use std::collections::HashMap;
 
@@ -34,10 +34,12 @@ pub struct ModuleColumns {
     pub errors: Uint32Array,
 }
 
-/// `edges`: [from file, from declaration, to file, to declaration, label, site file, line, column, index, length], with
-/// a line of 0 when the edge has no site. Then a 1 in place of the site file marks a method that others stand behind.
-/// `calls`: [file, start line, column, index, end line, column, index, origin, to file, to declaration, line, column,
-/// index, length] for calls outside any named function. The origin is the module, a function or an arrow function.
+/// `edges`: [from file, from declaration, to file, to declaration, label, overridable, range of the site], with a line of
+/// 0 when the edge has no site. A 1 for overridable marks a method that others stand behind.
+/// `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
+/// function. The origin is the module, a function or an arrow function.
+///
+/// A range is [line, column, index] of its start and then of its end.
 #[napi(object)]
 pub struct GraphColumns {
     pub edges: Uint32Array,
@@ -75,6 +77,12 @@ impl<'g> Strings<'g> {
 fn token(facts: &FileFacts, span: Span) -> [u32; 4] {
     let (line, column) = facts.lines.line_and_column(span.start);
     [line, column, span.start, span.end - span.start]
+}
+
+/// Both ends, because `module.\n name` spans lines.
+fn range(facts: &FileFacts, span: Span) -> [u32; 6] {
+    let [(line, column), (end_line, end_column)] = [span.start, span.end].map(|at| facts.lines.line_and_column(at));
+    [line, column, span.start, end_line, end_column, span.end]
 }
 
 fn optional_token(facts: &FileFacts, span: Option<Span>) -> [u32; 4] {
@@ -242,28 +250,25 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
 }
 
 pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
-    let mut edges = Vec::with_capacity(graph.edges.len() * 10);
+    let mut edges = Vec::with_capacity(graph.edges.len() * 12);
     for edge in &graph.edges {
         edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
-        edges.push(edge.label as u32);
-        let site = edge.site.and_then(|(file, span)| Some((file, token(generation.facts(file)?, span))));
         let is_overridable = edge.from.get(generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
-        let (file, at) = site.map_or((u32::from(is_overridable), [0; 4]), |(file, at)| (file.0, at));
-        edges.push(file);
-        edges.extend(at);
+        edges.extend([edge.label as u32, u32::from(is_overridable)]);
+        let site = edge.site.zip(generation.facts(edge.from.file)).map(|(span, facts)| range(facts, span));
+        edges.extend(site.unwrap_or_default());
     }
-    let mut calls = Vec::with_capacity(graph.outer_calls.len() * 14);
+    let mut calls = Vec::with_capacity(graph.outer_calls.len() * 16);
     for call in &graph.outer_calls {
         let Some(facts) = generation.facts(call.file) else { continue };
-        let (span, unnamed) = match call.origin {
+        let (span, origin) = match call.origin {
             Origin::Module => (Span { start: 0, end: facts.lines.len() }, 0),
             Origin::Anonymous(span, is_arrow) => (span, 1 + u32::from(is_arrow)),
         };
-        let (line, column) = facts.lines.line_and_column(span.start);
-        let (end_line, end_column) = facts.lines.line_and_column(span.end);
-        calls.extend([call.file.0, line, column, span.start, end_line, end_column, span.end, unnamed]);
-        calls.extend([call.to.file.0, call.to.decl.index() as u32]);
-        calls.extend(token(facts, call.at));
+        calls.push(call.file.0);
+        calls.extend(range(facts, span));
+        calls.extend([origin, call.to.file.0, call.to.decl.index() as u32]);
+        calls.extend(range(facts, call.at));
     }
     GraphColumns { edges: edges.into(), calls: calls.into() }
 }
@@ -300,7 +305,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    1
+    2
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

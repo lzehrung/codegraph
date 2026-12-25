@@ -2,18 +2,18 @@
 import type { FileUnit } from "../graphs/symbol-graph-detailed/file-units.js";
 import { defNodeId, type CallerContextOrigin } from "../graphs/symbol-graph.js";
 import type { ProjectIndex } from "../indexer/types.js";
-import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { readToken } from "./modules.js";
-import { engineFileOf, engineViewOf, type EngineView } from "./view.js";
+import { readRange } from "./modules.js";
+import { engineViewOf, type EngineView } from "./view.js";
 
-const EDGE_WORDS = 10;
-const CALL_WORDS = 14;
+const EDGE_WORDS = 12;
+const CALL_WORDS = 16;
 
 /** Units by file key for the owned files among `fileKeys`, or for all of them. */
 export function engineGraphUnits(
   index: ProjectIndex,
   fileKeys: ReadonlySet<string> | undefined,
+  membersOnly: boolean,
 ): ReadonlyMap<string, FileUnit> | undefined {
   const view = engineViewOf(index);
   if (!view) return undefined;
@@ -21,16 +21,13 @@ export function engineGraphUnits(
   const byNumber = new Map<number, FileUnit>();
   for (const [fileKey, number] of view.numbers) {
     if (fileKeys && !fileKeys.has(fileKey)) continue;
-    // A module that somebody replaced since the build is not the one the engine knows.
-    const owned = engineFileOf(index, view.files.get(number)!.module.file);
-    if (!owned) continue;
-    const { file } = owned.module;
-    const unit: FileUnit = { file, fileKey, edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [] };
-    for (const def of view.files.get(number)!.callables) patchNode(unit, defNodeId(def), { callable: true });
+    const { module, callables } = view.files.get(number)!;
+    const unit: FileUnit = { file: module.file, fileKey, edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [] };
+    for (const def of callables) patchNode(unit, defNodeId(def), { callable: true });
     units.set(fileKey, unit);
     byNumber.set(number, unit);
   }
-  const columns = view.generation.graph(Uint32Array.from(byNumber.keys()));
+  const columns = view.generation.graph(Uint32Array.from(byNumber.keys()), membersOnly);
   const idOf = nodeIds(view);
   addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf);
   addOuterCalls(columns.calls, byNumber, idOf);
@@ -72,7 +69,7 @@ function addEdges(
     unit.edgeFrom.push(from);
     unit.edgeTo.push(to);
     unit.edgeLabel.push(label);
-    unit.edgeSite.push(words[at + 6] ? { file: unit.file, range: readToken(words, at + 6) } : undefined);
+    unit.edgeSite.push(words[at + 6] ? { file: unit.file, range: readRange(words, at + 6) } : undefined);
     if (label !== "member_of") continue;
     const { arity, kind, role } = view.files.get(words[at]!)?.declarations[words[at + 1]!]?.callable ?? {};
     // Go relates no methods through its interfaces here, so theirs have no arity in the graph.
@@ -94,10 +91,7 @@ function addOuterCalls(
     const unit = units.get(words[at]!);
     const to = idOf(words[at + 8]!, words[at + 9]!);
     if (!unit || to === undefined) continue;
-    const range: Range = {
-      start: { line: words[at + 1]!, column: words[at + 2]!, index: words[at + 3]! },
-      end: { line: words[at + 4]!, column: words[at + 5]!, index: words[at + 6]! },
-    };
+    const range = readRange(words, at + 1);
     const unnamed = words[at + 7]!;
     const origin: CallerContextOrigin = unnamed
       ? { kind: "anonymous", file: unit.file, range, syntax: unnamed === 2 ? "arrow" : "function" }
@@ -107,6 +101,6 @@ function addOuterCalls(
     unit.edgeFrom.push(contextId);
     unit.edgeTo.push(to);
     unit.edgeLabel.push("calls");
-    unit.edgeSite.push({ file: unit.file, range: readToken(words, at + 10) });
+    unit.edgeSite.push({ file: unit.file, range: readRange(words, at + 10) });
   }
 }

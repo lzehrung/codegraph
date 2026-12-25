@@ -11,7 +11,7 @@ use super::generation::Generation;
 use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{definition, Answer};
-pub(crate) use graph::{graph, EdgeLabel, Graph, Origin};
+pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use references::{references, Purpose, References};
 
 /// A declaration of one generation.

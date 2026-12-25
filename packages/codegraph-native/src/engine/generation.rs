@@ -4,13 +4,11 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use super::facts::{lower, FileFacts, Language, LowerError};
+use super::facts::{lower, words_of, FileFacts, Language, LowerError};
 use super::name::{hash_of, HashedMap};
 use super::parallel;
 use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
-use super::tables::{
-    ChangedKeys, Contribution, FileId, FileState, Manifest, PathKey, PathRules, Reader, Row, Tables, UnitId,
-};
+use super::tables::{ChangedKeys, Contribution, FileId, FileState, PathKey, PathRules, Reader, Row, Tables, UnitId};
 
 /// What became of a file's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,16 +21,18 @@ pub(crate) enum Outcome {
     Manifest,
     /// The text could not be loaded.
     NoText,
+    /// There is a text, but nobody could read more than its words.
     Failed(LowerError),
 }
 
 impl Outcome {
-    /// 0 for a file that was read, 1 for a failure, 2 for everything this engine does not index.
+    /// 0 for a file that was read, 1 for everything this engine does not index, and then one number for each failure.
     pub(crate) fn code(self) -> u32 {
         match self {
             Self::Read => 0,
-            Self::NoText | Self::Failed(_) => 1,
-            Self::Foreign | Self::Gone | Self::Manifest => 2,
+            Self::Foreign | Self::Gone | Self::Manifest => 1,
+            Self::NoText => 2,
+            Self::Failed(error) => 3 + error as u32,
         }
     }
 }
@@ -43,19 +43,19 @@ pub(crate) struct SourceFile {
     pub path: Arc<str>,
     pub language: Option<Language>,
     /// What TypeScript uses to see whether the text on disk changed.
-    pub signature: Arc<str>,
+    pub signature: Option<Arc<str>>,
     pub outcome: Outcome,
     pub facts: Option<Arc<FileFacts>>,
     text: u64,
 }
 
-/// A file to put into the next generation.
+/// A file to put into the next generation. One without a language is a manifest, unless it is foreign or gone.
 #[derive(Debug)]
 pub(crate) struct Change {
     pub file: FileId,
     pub path: Arc<str>,
     pub language: Option<Language>,
-    pub signature: Arc<str>,
+    pub signature: Option<Arc<str>>,
     pub kind: ChangeKind,
 }
 
@@ -128,7 +128,9 @@ impl Generation {
         let mut files = self.files.clone();
         let mut states = Vec::with_capacity(built.len());
         for (change, (file, rows)) in changes.iter().zip(built) {
-            stats.lowered += u32::from(file.outcome == Outcome::Read);
+            let old = files.get(change.file.index()).and_then(|old: &SourceFile| old.facts.as_ref());
+            let is_new = |facts: &Arc<FileFacts>| old.is_none_or(|old| !Arc::ptr_eq(old, facts));
+            stats.lowered += u32::from(file.facts.as_ref().is_some_and(is_new));
             states.push((change.file, FileState { path: file.path.clone(), rows }));
             if change.file.index() == files.len() {
                 files.push(file);
@@ -165,9 +167,9 @@ impl Generation {
 
     /// The file that a listing describes just as this generation has it. Another spelling of the path is a difference,
     /// because answers show it and rows stand in path order.
-    pub(crate) fn known(&self, path: &str, language: Option<Language>, signature: &str) -> Option<&SourceFile> {
+    pub(crate) fn known(&self, path: &str, language: Option<Language>, signature: Option<&str>) -> Option<&SourceFile> {
         let file = self.file(*self.numbers.get(&self.rules().key(path))?);
-        let is_same = *file.path == *path && *file.signature == *signature && file.language == language;
+        let is_same = *file.path == *path && file.signature.as_deref() == signature && file.language == language;
         (is_same && file.outcome != Outcome::Gone).then_some(file)
     }
 
@@ -197,36 +199,52 @@ impl Generation {
             text: 0,
         };
         let text = match &change.kind {
-            ChangeKind::Text(text) => text,
+            ChangeKind::Text(text) => Some(text.as_str()),
+            ChangeKind::NoText => None,
             ChangeKind::Gone => return (file, Contribution::default()),
             ChangeKind::Foreign => {
                 file.outcome = Outcome::Foreign;
                 return (file, Row::of_file(rules, change.file, &change.path, None, None));
             }
-            ChangeKind::NoText => {
-                file.outcome = Outcome::NoText;
-                return (file, Row::of_file(rules, change.file, &change.path, change.language, None));
-            }
         };
-        if Manifest::is_one(&change.path) {
+        let Some(language) = change.language else {
             file.outcome = Outcome::Manifest;
             return (file, Row::of_manifest(rules, &change.path, text));
-        }
+        };
+        let rows_of = |facts: Option<&FileFacts>| Row::of_file(rules, change.file, &change.path, Some(language), facts);
+        let Some(text) = text else {
+            file.outcome = Outcome::NoText;
+            return (file, rows_of(None));
+        };
         file.text = hash_of(text);
         let old = self.files.get(change.file.index());
-        let same = old.filter(|old| old.text == file.text && old.language == file.language && old.facts.is_some());
-        if let Some(same) = same {
-            // A new time stamp on the same text. The facts, and with them every result, stay the same objects.
-            file.facts = same.facts.clone();
-            file.outcome = Outcome::Read;
-        } else if let Some(language) = change.language {
-            // A bug in one lowering must cost one file, not the project.
-            let lowered = catch_unwind(AssertUnwindSafe(|| lower(language, text))).unwrap_or(Err(LowerError::Failed));
-            file.outcome = lowered.as_ref().map_or_else(|error| Outcome::Failed(*error), |_| Outcome::Read);
-            file.facts = lowered.ok().map(Arc::new);
+        if let Some(same) = old.filter(|old| old.text == file.text && old.language == file.language) {
+            if let Some(facts) = &same.facts {
+                // A new time stamp on the same text. The facts, and with them every result, stay the same objects.
+                file.outcome = same.outcome;
+                file.facts = Some(facts.clone());
+                return (file, rows_of(Some(facts)));
+            }
         }
-        let rows = Row::of_file(rules, change.file, &change.path, change.language, file.facts.as_deref());
+        // A bug in one lowering must cost one file, not the project.
+        let lowered = catch_unwind(AssertUnwindSafe(|| {
+            let (facts, problem) = lower(language, text);
+            let rows = rows_of(Some(&facts));
+            (facts, problem, rows)
+        }));
+        let (facts, problem, rows) = lowered.unwrap_or_else(|_| {
+            let facts = words_of(language, text);
+            let rows = rows_of(Some(&facts));
+            (facts, Some(LowerError::Failed), rows)
+        });
+        file.outcome = problem.map_or(Outcome::Read, Outcome::Failed);
+        file.facts = Some(Arc::new(facts));
         (file, rows)
+    }
+
+    /// Whether a text is the one that the facts of the file were read from.
+    pub(crate) fn holds(&self, id: FileId, text: &str) -> bool {
+        self.file(id).facts.is_some() && self.file(id).text == hash_of(text)
     }
 
     pub(crate) fn file(&self, id: FileId) -> &SourceFile {

@@ -98,8 +98,7 @@ impl Go<'_, '_> {
             let value = if spread { argument.named_child(0).unwrap_or(argument) } else { argument };
             args.push(self.node(value));
         }
-        let count = (!spread).then_some(args.len() as u16);
-        self.b.set_usage(named, Usage::Call(count));
+        self.b.set_usage(named, Usage::Call(count(args.len()).filter(|_| !spread)));
         let builtin = node.child_by_field_name("function").map_or("", |function| self.b.text(function));
         if let ("make" | "new", Some(ty)) = (builtin, args.first()) {
             self.b.set_usage(*ty, Usage::Construct(None));
@@ -109,13 +108,6 @@ impl Go<'_, '_> {
 
     /// The body of a composite literal of type `of`. A nested body may leave out its own type.
     fn literal(&mut self, body: Node, of: TermId) {
-        self.guarded(|go| {
-            go.elements(body, of);
-            Builder::unknown()
-        });
-    }
-
-    fn elements(&mut self, body: Node, of: TermId) {
         for element in parts(body) {
             if element.kind() == "keyed_element" {
                 if let Some(key) = element.child_by_field_name("key") {

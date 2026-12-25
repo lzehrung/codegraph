@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::builtins::go_origin;
 use super::ty::{Module, Origin};
 use super::*;
-use crate::engine::tables::{directory_of, join, GoModule, ImportKindRow, ImportRow};
+use crate::engine::tables::{directory_of, join, GoModule, ImportKindRow, ImportRow, Manifest};
 
 /// One import of one file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +56,24 @@ impl GoImports<'_> {
     }
 }
 
+/// The modules that the imports of a directory can reach, each with its root directory.
+#[derive(Default)]
+struct GoModules<'g> {
+    found: Vec<(&'g str, &'g GoModule)>,
+    /// A manifest on the way could not be read, so an import that leads nowhere may still lead into the project.
+    is_open: bool,
+}
+
+impl<'g> GoModules<'g> {
+    fn add(&mut self, root: &'g str, manifest: Option<&'g Manifest>) {
+        match manifest {
+            Some(Manifest::GoModule(module)) => self.found.push((root, module)),
+            Some(_) => self.is_open = true,
+            None => {}
+        }
+    }
+}
+
 /// The package names that `path` can have by the conventions of the module system: `x/v2` and `gopkg.in/x.v2` are `x`,
 /// and a repository called `go-x` or `x-go` often declares `x`.
 fn guessed_names(path: &str) -> impl Iterator<Item = Name> + use<'_> {
@@ -84,29 +102,30 @@ impl<'g> Resolver<'g> {
         imports
     }
 
-    /// The modules an import from `directory` can reach, each with its root directory: those of the nearest workspace,
-    /// or else the nearest module.
-    fn go_modules(&self, directory: &'g str) -> Vec<(&'g str, &'g GoModule)> {
+    /// The modules of the nearest workspace, or else the nearest module.
+    fn go_modules(&self, directory: &'g str) -> GoModules<'g> {
         let upwards = || self.reader.rules().upwards(directory);
-        let workspace = upwards().find_map(|each| self.reader.go_work(each));
-        let mut modules: Vec<_> = workspace
-            .into_iter()
-            .flat_map(|work| &work.uses)
-            .filter_map(|root| Some((root.as_ref(), self.reader.go_module(root)?)))
-            .collect();
-        if modules.is_empty() {
-            modules.extend(upwards().find_map(|each| Some((each, self.reader.go_module(each)?))));
+        let mut modules = GoModules::default();
+        match upwards().find_map(|each| self.reader.go_work(each)) {
+            Some(Manifest::GoWork(work)) => {
+                work.uses.iter().for_each(|root| modules.add(root, self.reader.go_module(root)));
+            }
+            unread => modules.is_open = unread.is_some(),
+        }
+        if modules.found.is_empty() {
+            let nearest = upwards().find_map(|each| Some((each, self.reader.go_module(each)?)));
+            nearest.into_iter().for_each(|(root, module)| modules.add(root, Some(module)));
         }
         modules
     }
 
-    fn go_target(&self, directory: &str, modules: &[(&str, &GoModule)], path: &str) -> GoTarget {
+    fn go_target(&self, directory: &str, modules: &GoModules, path: &str) -> GoTarget {
         let below = |prefix: &str| match path.strip_prefix(prefix)? {
             "" => Some("."),
             rest => rest.strip_prefix('/'),
         };
-        let mut inside = false;
-        for (root, module) in modules {
+        let mut inside = modules.is_open;
+        for (root, module) in &modules.found {
             let own = below(&module.path).map(|rest| join(root, rest));
             inside |= own.is_some();
             let replaced = module.replacements.iter().filter_map(|(from, to)| Some(join(to, below(from)?)));
@@ -118,7 +137,7 @@ impl<'g> Resolver<'g> {
             }
         }
         let relative = path.starts_with('.');
-        if relative || modules.is_empty() {
+        if relative || modules.found.is_empty() {
             let at = join(if relative { directory } else { &self.reader.rules().root }, path);
             // The layout from before modules also lets a relative path name a file.
             let file = || if relative { self.go_package_of(&format!("{at}.go")) } else { None };
@@ -134,30 +153,25 @@ impl<'g> Resolver<'g> {
     }
 
     fn go_package_of(&self, path: &str) -> Option<GoTarget> {
-        let directory = self.reader.rules().key(directory_of(path)?);
         let (file, _) = self.reader.file_at(path)?;
-        let (_, package) = self.reader.go_files(directory).find(|(each, _)| *each == file)?;
-        package.map(|(unit, name)| GoTarget::Package(unit, name, file))
+        let (_, unit, name) = self.reader.go_files(directory_of(path)?).find(|(each, ..)| *each == file)?;
+        Some(GoTarget::Package(unit, name, file))
     }
 
     /// The package in a directory, with its first file. A directory can hold stray files of another package, such as an
     /// ignored generator, so the clause that most files agree on wins.
     fn go_package_at(&self, directory: &str) -> Option<GoTarget> {
-        let mut packages: Vec<(GoTarget, u32)> = Vec::new();
-        for (file, package) in self.reader.go_files(self.reader.rules().key(directory)) {
-            let package = package.map_or(GoTarget::Missing, |(unit, name)| GoTarget::Package(unit, name, file));
-            let is_same = |known: &GoTarget| match (*known, package) {
-                (GoTarget::Package(known, ..), GoTarget::Package(unit, ..)) => known == unit,
-                (known, other) => known == other,
-            };
-            match packages.iter_mut().find(|(known, _)| is_same(known)) {
-                Some((_, votes)) => *votes += 1,
-                None => packages.push((package, 1)),
+        let mut packages: Vec<(UnitId, Name, FileId, u32)> = Vec::new();
+        for (file, unit, name) in self.reader.go_files(directory) {
+            match packages.iter_mut().find(|(known, ..)| *known == unit) {
+                Some((.., votes)) => *votes += 1,
+                None => packages.push((unit, name, file, 1)),
             }
         }
-        // A file that nobody could read has no say, and of equals the first wins.
-        let votes = |(package, votes): &(GoTarget, u32)| if *package == GoTarget::Missing { 0 } else { *votes };
-        packages.into_iter().rev().max_by_key(votes).map(|(package, _)| package)
+        // Of equals the first wins.
+        let best = packages.into_iter().rev().max_by_key(|(.., votes)| *votes);
+        let package = best.map(|(unit, name, file, _)| GoTarget::Package(unit, name, file));
+        package.or_else(|| self.reader.has_unread(directory).then_some(GoTarget::Missing))
     }
 
     pub(super) fn go_package(&self, target: GoTarget) -> Resolution {

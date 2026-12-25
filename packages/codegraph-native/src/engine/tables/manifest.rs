@@ -9,6 +9,8 @@ pub(crate) enum Manifest {
     GoWork(GoWork),
     /// Package names and path mappings, which TypeScript has already read from the JSON, one per line.
     ModuleNames(Vec<Box<str>>),
+    /// There is a Go manifest, and nobody knows what it says.
+    Unread,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,15 +27,12 @@ pub(crate) struct GoWork {
 }
 
 impl Manifest {
-    /// Whether the engine reads manifests of this name at all.
-    pub(crate) fn is_one(path: &str) -> bool {
-        matches!(path.rsplit('/').next(), Some("go.mod" | "go.work" | "package.json" | "tsconfig.json"))
-    }
-
-    pub(crate) fn parse(path: &str, text: &str) -> Option<Self> {
+    pub(crate) fn parse(path: &str, text: Option<&str>) -> Option<Self> {
         let directory = directory_of(path)?;
+        let name = path.rsplit('/').next()?;
+        let Some(text) = text else { return matches!(name, "go.mod" | "go.work").then_some(Self::Unread) };
         let text = text.trim_start_matches('\u{feff}');
-        match path.rsplit('/').next()? {
+        match name {
             "go.mod" => go_module(directory, text).map(Self::GoModule),
             "go.work" => Some(Self::GoWork(go_work(directory, text))),
             "package.json" | "tsconfig.json" => Some(Self::ModuleNames(text.lines().map(Into::into).collect())),
@@ -102,7 +101,7 @@ mod tests {
         let module =
             "module example.com/app // the app\n\nreplace (\n\texample.com/x v1.0.0 => ../x\n\tb => c v1.2.3\n)\n";
         assert_eq!(
-            Manifest::parse("/work/app/go.mod", module),
+            Manifest::parse("/work/app/go.mod", Some(module)),
             Some(Manifest::GoModule(GoModule {
                 path: "example.com/app".into(),
                 replacements: vec![("example.com/x".into(), "/work/x".into())],
@@ -110,7 +109,8 @@ mod tests {
         );
         let work = "go 1.22\nuse ./one\nuse (\n  ./two // second\n  \"three\"\n)\n";
         let uses = ["/work/one", "/work/two", "/work/three"].map(Into::into).to_vec();
-        assert_eq!(Manifest::parse("/work/go.work", work), Some(Manifest::GoWork(GoWork { uses })));
-        assert_eq!(Manifest::parse("/work/go.mod", "go 1.22\n"), None);
+        assert_eq!(Manifest::parse("/work/go.work", Some(work)), Some(Manifest::GoWork(GoWork { uses })));
+        assert_eq!(Manifest::parse("/work/go.mod", Some("go 1.22\n")), None);
+        assert_eq!(Manifest::parse("/work/go.mod", None), Some(Manifest::Unread));
     }
 }

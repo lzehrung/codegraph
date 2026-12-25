@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::engine::answers::{graph, references, Declared, EdgeLabel, Purpose};
+use crate::engine::answers::{graph, references, Declared, EdgeLabel, Extent, Purpose};
 use crate::engine::facts::{Language, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
 use crate::engine::resolve::{ImportTarget, Module, Resolution};
-use crate::engine::tables::{FileId, Manifest, PathRules};
-use crate::engine::update::{Listing, Update};
+use crate::engine::tables::{FileId, PathRules};
+use crate::engine::update::{Listing, Reading, Update};
 
 /// Runs `work` with the stack that the engine gives its own workers, but without its optimizations.
 pub(super) fn on_deep_stack(work: impl FnOnce() + Send + 'static) {
@@ -33,11 +33,18 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
     }
 }
 
+fn is_manifest(path: &str) -> bool {
+    ["go.mod", "go.work", "package.json", "tsconfig.json"].iter().any(|name| path.ends_with(&format!("/{name}")))
+}
+
+/// What stands on the disk in place of a text that cannot be read.
+pub(super) const UNREAD: &str = "\0unread";
+
 /// An update that has all its texts.
 pub(super) struct Started {
     pub update: Update,
-    pub texts: Vec<Option<String>>,
-    manifests: Vec<(Arc<str>, String)>,
+    pub texts: Vec<Reading>,
+    manifests: Vec<(Arc<str>, Option<String>)>,
 }
 
 impl Started {
@@ -84,22 +91,31 @@ impl Fixture {
         self.edit(to, Some(&text))
     }
 
-    fn build(&mut self) -> Arc<Generation> {
-        (self.now, self.last) = self.start().finish();
-        self.now.clone()
+    /// Makes the next generation from the files as they are.
+    pub(super) fn build(&mut self) -> Arc<Generation> {
+        self.take_over(&self.start());
+        self.now()
+    }
+
+    /// Continues from the generation that an update makes.
+    pub(super) fn take_over(&mut self, started: &Started) -> (Arc<Generation>, UpdateStats) {
+        (self.now, self.last) = started.finish();
+        (self.now(), self.last)
     }
 
     /// An update from the newest generation to the files as they are now. Nothing changes until somebody takes it over.
     pub(super) fn start(&self) -> Started {
-        let (manifests, sources): (Vec<_>, Vec<_>) = self.files.iter().partition(|(path, _)| Manifest::is_one(path));
+        let (manifests, sources): (Vec<_>, Vec<_>) = self.files.iter().partition(|(path, _)| is_manifest(path));
         let listing = sources.iter().map(|(path, text)| Listing {
             path: path.as_str().into(),
             language: language_of(path),
-            signature: text.as_str().into(),
+            signature: language_of(path).map(|_| text.as_str().into()),
         });
         let update = Update::new(&self.now, listing.collect());
-        let texts = update.stale().iter().map(|index| Some(sources[*index].1.clone())).collect();
-        let manifests = manifests.into_iter().map(|(path, text)| (path.as_str().into(), text.clone())).collect();
+        let read = |text: &String| (text != UNREAD).then(|| text.clone());
+        let reading = |index: &usize| Reading { text: read(sources[*index].1), is_signed: true };
+        let texts = update.stale().iter().map(reading).collect();
+        let manifests = manifests.into_iter().map(|(path, text)| (path.as_str().into(), read(text))).collect();
         Started { update, texts, manifests }
     }
 
@@ -186,7 +202,7 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
             lines.push(format!("{} used {sites:?} doubts {doubts:?} twins {twins:?}", at(target)));
         }
     }
-    let graph = graph(generation, generation.listed(), 1);
+    let graph = graph(generation, generation.listed(), Extent::All, 1);
     let edge = |from: Declared, to: Declared, label: EdgeLabel| format!("{} {label:?} {}", at(from), at(to));
     lines.extend(graph.edges.iter().map(|each| edge(each.from, each.to, each.label)));
     lines.extend(

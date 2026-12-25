@@ -15,7 +15,7 @@ impl Ecma<'_, '_> {
                 let class = self.field(node, "constructor").unwrap_or(Builder::unknown());
                 let applied = self.applied(node, class);
                 let (args, spread) = self.arguments(node);
-                self.b.set_usage(class, Usage::Construct((!spread).then_some(args.len() as u16)));
+                self.b.set_usage(class, Usage::Construct(count(args.len()).filter(|_| !spread)));
                 Term::Construct(applied)
             }
             "arrow_function" => Term::Function(self.callable(node, None, self.receiver)),
@@ -176,7 +176,7 @@ impl Ecma<'_, '_> {
             }
         }
         let (args, spread) = self.arguments(node);
-        self.b.set_usage(callee, Usage::Call((!spread).then_some(args.len() as u16)));
+        self.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !spread)));
         let args = self.b.list(&args);
         self.b.term(Term::Call { callee: applied, args })
     }
@@ -227,9 +227,7 @@ impl Ecma<'_, '_> {
 
     /// Reads a value that stands where a value of the type `expected` belongs.
     pub(super) fn in_context(&mut self, node: Node, expected: TermId) -> TermId {
-        let is_deep = !self.b.deeper();
-        let term = match node.kind() {
-            _ if is_deep => Builder::unknown(),
+        match node.kind() {
             "object" => self.object(node, expected),
             "array" => {
                 let expected = self.b.term(Term::Element { of: expected, part: Part::Value });
@@ -239,9 +237,7 @@ impl Ecma<'_, '_> {
                 self.b.term(Term::Sequence(element))
             }
             _ => self.node(node),
-        };
-        self.b.shallower();
-        term
+        }
     }
 
     fn object(&mut self, node: Node, expected: TermId) -> TermId {

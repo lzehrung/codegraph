@@ -613,13 +613,12 @@ async function buildDetailedGraph(
       return reading;
     });
   } else {
-    const wholeGraph = !membersOnly && scopeMode === "all";
-    const engineUnits = wholeGraph ? engineGraphUnits(index, unitInputs.optionFileKeys) : undefined;
+    const engineUnits = engineGraphUnits(index, unitInputs.optionFileKeys, membersOnly);
     for (const indexedModule of index.byFile.values()) {
       debug?.beginFile(indexedModule.file);
       const engineUnit = engineUnits?.get(fileIdentityKey(indexedModule.file));
       if (engineUnit) {
-        assembly.replay(engineUnit);
+        if (isInGraphScope(unitInputs, indexedModule)) assembly.replay(engineUnit);
         continue;
       }
       const reused = hooks?.reuse?.(indexedModule);
@@ -1089,6 +1088,16 @@ async function buildFileUnit(
   return unit;
 }
 
+/** A graph of imported code covers the files that declare a function or class and import something or are imported. */
+function isInGraphScope(
+  { scopeMode, importedByOthers }: FileUnitInputs,
+  { file, locals, imports }: ModuleIndex,
+): boolean {
+  if (scopeMode !== "imported") return true;
+  const hasFuncOrClass = locals.some((local) => local.kind === SymbolKind.Function || local.kind === SymbolKind.Class);
+  return hasFuncOrClass && (importedByOthers.has(fileIdentityKey(file)) || !!imports.length);
+}
+
 async function runFileUnit(
   inputs: FileUnitInputs,
   indexedModule: ModuleIndex,
@@ -1099,13 +1108,7 @@ async function runFileUnit(
   const file = moduleEntry.file;
   if (inputs.optionFileKeys && !inputs.optionFileKeys.has(fileIdentityKey(file))) return undefined;
   assertQuerySourceForIndex(index, file);
-  if (inputs.scopeMode === "imported") {
-    const hasFuncOrClass = moduleEntry.locals.some(
-      (local) => local.kind === SymbolKind.Function || local.kind === SymbolKind.Class,
-    );
-    const isImportedOrImports = inputs.importedByOthers.has(fileIdentityKey(file)) || !!moduleEntry.imports.length;
-    if (!(hasFuncOrClass && isImportedOrImports)) return undefined;
-  }
+  if (!isInGraphScope(inputs, moduleEntry)) return undefined;
   const unit = new FileUnitWriter(file, assembly);
   try {
     await runFilePasses(inputs, moduleEntry, unit);

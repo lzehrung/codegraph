@@ -3,8 +3,7 @@
 use std::cell::RefCell;
 
 use super::{
-    Contribution, ExportRow, FileId, GoModule, GoWork, ImportRow, Key, KeyHash, Manifest, PathKey, PathRules, Row,
-    Symbol, Tables, TypeKey, UnitId,
+    Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, PathRules, Row, Symbol, Tables, TypeKey, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
@@ -166,15 +165,18 @@ impl<'g> Reader<'g> {
         })
     }
 
-    /// The importable Go files of a directory; the package is missing for a file nobody could read.
-    pub(crate) fn go_files(
-        &self,
-        directory: PathKey,
-    ) -> impl Iterator<Item = (FileId, Option<(UnitId, Name)>)> + use<'g> {
-        self.rows(Key::Directory(directory)).filter_map(|(file, row)| match row {
-            Row::GoFile(package) => Some((file, *package)),
+    /// The importable Go files of a directory, each with its package.
+    pub(crate) fn go_files(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name)> + use<'g> {
+        self.rows(Key::Directory(self.rules().key(directory))).filter_map(|(file, row)| match row {
+            Row::GoFile(unit, package) => Some((file, *unit, *package)),
             _ => None,
         })
+    }
+
+    /// Whether a file that nobody could read may add to the names of a place: a Go directory, or the root of the project
+    /// for global names.
+    pub(crate) fn has_unread(&self, place: &str) -> bool {
+        self.rows(Key::Unread(self.rules().key(place))).next().is_some()
     }
 
     /// The listed file at a path, and its language if this engine owns it.
@@ -185,22 +187,17 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn go_module(&self, directory: &str) -> Option<&'g GoModule> {
-        self.rows(Key::GoModule(self.rules().key(directory))).find_map(|(_, row)| match row {
-            Row::Manifest(manifest) => match manifest.as_ref() {
-                Manifest::GoModule(module) => Some(module),
-                _ => None,
-            },
-            _ => None,
-        })
+    pub(crate) fn go_module(&self, directory: &str) -> Option<&'g Manifest> {
+        self.manifest(Key::GoModule(self.rules().key(directory)))
     }
 
-    pub(crate) fn go_work(&self, directory: &str) -> Option<&'g GoWork> {
-        self.rows(Key::GoWork(self.rules().key(directory))).find_map(|(_, row)| match row {
-            Row::Manifest(manifest) => match manifest.as_ref() {
-                Manifest::GoWork(work) => Some(work),
-                _ => None,
-            },
+    pub(crate) fn go_work(&self, directory: &str) -> Option<&'g Manifest> {
+        self.manifest(Key::GoWork(self.rules().key(directory)))
+    }
+
+    fn manifest(&self, key: Key) -> Option<&'g Manifest> {
+        self.rows(key).find_map(|(_, row)| match row {
+            Row::Manifest(manifest) => Some(manifest.as_ref()),
             _ => None,
         })
     }

@@ -156,7 +156,8 @@ fn every_name_in_a_text_is_accounted_for() {
             let text = std::fs::read_to_string(path).unwrap();
             let grammar = language_for_id(language.id()).unwrap();
             let tree = parse_source(&text, language.id(), &grammar).unwrap();
-            let facts = lower(language, &text).unwrap();
+            let (facts, problem) = lower(language, &text);
+            assert_eq!(problem, None, "{}", path.display());
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
             let byte = |at: u32| bytes.get(at as usize).copied().unwrap_or(text.len());

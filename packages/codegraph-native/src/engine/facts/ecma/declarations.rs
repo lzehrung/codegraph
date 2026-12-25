@@ -5,13 +5,6 @@ use super::*;
 impl Ecma<'_, '_> {
     /// Takes `source` apart. Without a binding the pattern assigns to names that exist.
     pub(super) fn pattern(&mut self, node: Node, source: TermId, binding: Option<Binding>) {
-        if self.b.deeper() {
-            self.take_apart(node, source, binding);
-        }
-        self.b.shallower();
-    }
-
-    fn take_apart(&mut self, node: Node, source: TermId, binding: Option<Binding>) {
         match node.kind() {
             // Old scripts call a parameter `undefined`.
             "identifier" | "undefined" => self.pattern_name(node, source, binding),
@@ -194,7 +187,7 @@ impl Ecma<'_, '_> {
         let value = node.child_by_field_name("value");
         let is_rest = pattern.kind() == "rest_pattern";
         let is_optional = value.is_some() || matches!(node.kind(), "optional_parameter" | "assignment_pattern");
-        signature.max_args = if is_rest { None } else { signature.max_args.map(|most| most + 1) };
+        signature.max_args = if is_rest { None } else { signature.max_args.map(|most| most.saturating_add(1)) };
         // Whatever stands before a required parameter must be passed as well.
         if let (false, false, Some(count)) = (is_rest, is_optional, signature.max_args) {
             signature.min_args = count;
