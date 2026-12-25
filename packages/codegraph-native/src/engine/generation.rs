@@ -269,9 +269,7 @@ impl Generation {
         let mut news = News::default();
         for index in 0..next.files.len() {
             let file = FileId(index as u32);
-            let old = self.imports.get(index).and_then(OnceLock::get);
-            let is_same = old.zip(next.imports[index].get()).is_some_and(|(was, is)| Arc::ptr_eq(was, is));
-            if !is_same {
+            if !is_kept(&self.imports, &next.imports, index) {
                 let [was, is] = [self, next].map(|each| (each.facts(file), each.passes(file)));
                 news.note(was, is);
             }
@@ -288,8 +286,10 @@ impl Generation {
             if file.language.is_none() && old.is_none_or(|old| old.language.is_none()) {
                 continue;
             }
-            let has_leads = |facts: &FileFacts| !facts.rules().renames_imports || next.imports[index].get().is_some();
-            let has_additions = |facts: &FileFacts| facts.additions.is_empty() || next.results[index].get().is_some();
+            let has_leads =
+                |facts: &FileFacts| !facts.rules().renames_imports || is_kept(&self.imports, &next.imports, index);
+            let has_additions =
+                |facts: &FileFacts| facts.additions.is_empty() || is_kept(&self.results, &next.results, index);
             let is_same = file.has_facts_of(old)
                 && old.is_some_and(|old| old.is_utf8 == file.is_utf8)
                 && file.facts.as_ref().is_some_and(|facts| has_leads(facts) && has_additions(facts));
@@ -516,7 +516,7 @@ impl Modules for Generation {
         const NOTHING: &Passes = &Passes::NOTHING;
         let known = self.imports.get(module.index()).and_then(OnceLock::get);
         // Most modules pass on nothing, which their facts tell without a look at where their imports lead.
-        let is_needed = || self.facts(module).is_some_and(FileFacts::passes_on);
+        let is_needed = || self.facts(module).is_some_and(|facts| facts.passes_on);
         let leads = known.or_else(|| if is_needed() { self.imports(module) } else { None });
         leads.map_or(NOTHING, |leads| &leads.passes)
     }
@@ -539,6 +539,12 @@ fn touched(reads: &[KeyHash], changed: &ChangedKeys) -> bool {
     }
     let mut reads = reads.iter().inspect(|_| count(Work::ReadsCompared, 1));
     reads.any(|key| changed.contains(key))
+}
+
+/// Whether a value was taken over. One that is merely there can have been worked out anew since.
+fn is_kept<T>(old: &Lazy<T>, new: &Lazy<T>, index: usize) -> bool {
+    let [was, is] = [old, new].map(|values| values.get(index).and_then(OnceLock::get));
+    was.zip(is).is_some_and(|(was, is)| Arc::ptr_eq(was, is))
 }
 
 /// The values of the last generation that still hold.

@@ -169,12 +169,16 @@ impl<'g> Resolver<'g> {
                     taken => self.by_value(taken.unwrap_or(asked), rest, meaning, seen),
                 },
             };
-            match (found, next) {
-                (Some(Resolution::Unresolved(_)) | None, Some(_)) => found = next,
-                (Some(known), Some(next)) if known != next && !matches!(next, Resolution::Unresolved(_)) => {
-                    return Some(Resolution::Ambiguous(Reason::SeveralMembers));
+            found = match (found, next) {
+                (known, None) => known,
+                // The places have no order, so neither may the reasons.
+                (Some(Resolution::Unresolved(known)), Some(Resolution::Unresolved(next))) => {
+                    Some(Resolution::Unresolved(known.max(next)))
                 }
-                _ => {}
+                (Some(Resolution::Unresolved(_)) | None, next) => next,
+                (known, Some(Resolution::Unresolved(_))) => known,
+                (known, next) if known == next => known,
+                _ => return Some(Resolution::Ambiguous(Reason::SeveralMembers)),
             }
         }
         found

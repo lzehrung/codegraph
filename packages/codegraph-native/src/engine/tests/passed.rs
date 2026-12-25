@@ -1,8 +1,9 @@
 //! Names that modules pass on: where they come from, and who hears of an edit on their way.
 
-use super::support::{ask, everything, uses_of, Fixture};
+use super::support::{ask, everything, file_id, uses_of, Fixture};
 use super::updates::{texts, try_edits};
-use crate::engine::answers::Purpose;
+use crate::engine::answers::{references, Declared, DoubtKind, Purpose};
+use crate::engine::arena::Id;
 
 const USER: &str = "import { x } from './index'\nx()\n";
 const X: &str = "export function x() {}\n";
@@ -98,6 +99,35 @@ fn a_circle_of_modules_has_one_answer() {
     assert_eq!(meant(&round), nothing);
 }
 
+/// Why nobody knows a name does not depend on who asked before, although a walk through a circle then finds its ends in
+/// another order.
+#[test]
+fn a_circle_has_one_doubt_whoever_asks_first() {
+    let user = |from: &str| format!("import {{ x }} from './{from}'\nx()\n");
+    let users = [("one.ts", user("p")), ("two.ts", user("r"))];
+    let clause = |from: &str| format!("export {{ x }} from './{from}'\n");
+    let (q, s, lost, open) = (clause("r"), clause("p"), clause("missing"), clause("open"));
+    let files = [
+        ("p.ts", "export * from './q'\nexport * from './lost'\n"),
+        ("q.ts", &q),
+        ("r.ts", "export * from './s'\nexport * from './far'\n"),
+        ("s.ts", &s),
+        ("lost.ts", &lost),
+        ("far.ts", &open),
+        ("open.ts", "export * from './gone'\n"),
+        (users[0].0, &users[0].1),
+        (users[1].0, &users[1].1),
+    ];
+    let asked = |order: [usize; 2]| {
+        let now = Fixture::new(&files).now();
+        let mut found = order.map(|at| (at, ask(&now, users[at].0, &users[at].1, "|x()")));
+        found.sort();
+        found
+    };
+    assert_eq!(asked([0, 1]), asked([1, 0]));
+    assert_eq!(asked([0, 1])[0].1, ["Unresolved(MissingModule)"]);
+}
+
 /// Nothing of an earlier state may hold a name in a circle after the declaration is gone.
 #[test]
 fn a_name_that_disappears_is_gone_from_every_circle() {
@@ -169,6 +199,28 @@ fn an_edit_far_away_is_news_only_for_those_who_take_the_name() {
     assert_eq!(edit("more.ts", "export const more = 1\nexport const why = 2\n"), 2);
     // Whatever the middle takes by name is read where it is declared, by the clause and by the user.
     assert_eq!(edit("end.ts", "export function y() {}\n"), 3);
+}
+
+/// Where an import leads can change without an edit of its file. Whoever asks for the uses of a declaration has to hear of
+/// that, also if something else already looked at the import.
+#[test]
+fn a_module_that_appears_is_known_to_those_who_ask_for_uses() {
+    let (kit, user) = ("export function run() {}\n", "import { all } from './index'\nconsole.log(all)\n");
+    let mut project = Fixture::new(&[
+        ("index.ts", "export * from './near'\nexport * as all from './kit'\n"),
+        ("near.ts", X),
+        ("user.ts", user),
+        ("x.ts", USER),
+    ]);
+    everything(&project.now());
+    for text in [Some(kit), None, Some(kit)] {
+        project.edit("kit.ts", text);
+        assert_eq!(everything(&project.now()), everything(&project.fresh()), "{text:?}");
+    }
+    let run = Declared { file: file_id(&project.now(), "kit.ts"), decl: Id::new(0) };
+    let found = references(&project.now(), run, Purpose::Rename, 1);
+    let kinds: Vec<_> = found.obstacles.iter().map(|doubt| doubt.kind).collect();
+    assert_eq!(kinds, [DoubtKind::HandedOn], "a function that somebody can reach through `all`");
 }
 
 /// What a script module gives by the value that it exports goes through clauses and stars like a name.

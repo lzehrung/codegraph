@@ -237,7 +237,7 @@ stored_fields! {
     Export { name, target, type_only }
     FileFacts {
         language, lines, names, scopes, decls, uses, terms, lists, signatures, bases, imports, exports, additions,
-        errors, documented, package, build_tag, is_module, is_opaque, by_stable
+        errors, documented, package, build_tag, is_module, is_opaque, passes_on, by_stable
     }
 }
 

@@ -670,6 +670,8 @@ pub(crate) struct FileFacts {
     pub is_module: bool,
     /// Whether nothing but the words of the text is known ([`lower`] says why).
     pub is_opaque: bool,
+    /// Whether others can take something from the file that comes from elsewhere.
+    pub passes_on: bool,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
@@ -718,17 +720,6 @@ impl FileFacts {
         let path = path_of(container, name);
         let on_side = move |path| (1..).map_while(move |nth| self.decl_with_stable(numbered_path(path, nth)));
         on_side(path).chain(on_side(of_name(path)))
-    }
-
-    /// Whether others can take something from the file that comes from elsewhere.
-    pub(crate) fn passes_on(&self) -> bool {
-        let is_imported = |name| self.imports.iter().any(|(_, import)| import.local == Some(name));
-        self.bases.iter().any(|base| base.of == EXPORTS_PATH)
-            || self.exports.iter().any(|(_, export)| match export.target {
-                ExportTarget::Star { .. } | ExportTarget::From { .. } => true,
-                ExportTarget::Local(name) => is_imported(name),
-                _ => false,
-            })
     }
 
     /// The first declaration with a path, if other files can lead to it.

@@ -1,6 +1,9 @@
 //! The shared half of every lowering: names, scopes, declarations, uses and terms are created here, so a language
 //! module only decides which syntax means which fact.
 
+use std::cell::LazyCell;
+use std::collections::HashSet;
+
 use tree_sitter::Node;
 
 use super::docs::Docs;
@@ -77,6 +80,7 @@ impl<'s> Builder<'s> {
                 build_tag: None,
                 is_module: language.rules().sharing != Sharing::Scripts,
                 is_opaque: false,
+                passes_on: false,
                 by_stable: Vec::new(),
             },
             names: HashedMap::default(),
@@ -370,6 +374,7 @@ impl<'s> Builder<'s> {
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
         find_implementations(&mut self.facts);
         self.facts.additions.sort_unstable_by_key(|(_, path)| *path);
+        self.facts.passes_on = passes_on(&self.facts);
         self.facts.names.shrink();
         self.facts.scopes.shrink();
         self.facts.decls.shrink();
@@ -379,6 +384,19 @@ impl<'s> Builder<'s> {
         self.facts.signatures.shrink();
         self.facts
     }
+}
+
+/// Whether others can take something from the file that comes from elsewhere.
+fn passes_on(facts: &FileFacts) -> bool {
+    let imported =
+        LazyCell::new(|| facts.imports.iter().filter_map(|(_, import)| import.local).collect::<HashSet<_>>());
+    let mut exports = facts.exports.iter().map(|(_, export)| &export.target);
+    facts.bases.iter().any(|base| base.of == EXPORTS_PATH)
+        || exports.any(|target| match target {
+            ExportTarget::Star { .. } | ExportTarget::From { .. } => true,
+            ExportTarget::Local(name) => imported.contains(name),
+            _ => false,
+        })
 }
 
 /// Leads every overload that other files can name to the implementation it belongs to, once, because a generated file
