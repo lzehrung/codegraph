@@ -2,14 +2,16 @@
 
 use super::{Rules, Sharing};
 use crate::engine::answers;
-use crate::engine::facts::go;
+use crate::engine::facts::{go, Kind};
 use crate::engine::resolve::{ImportTarget, Origin, Reason, Resolution, Ty};
 use crate::engine::tables::go_condition::conditions_of;
 
 pub(super) static RULES: Rules = Rules {
     lower: go::lower,
     skim: go::skim,
-    not_names: &go::NOT_NAMES,
+    kinds: &[(Kind::NO_NAME, &go::NOT_NAMES), (Kind::OF_PARENT, &["identifier", "type_identifier"])],
+    // No string is a name.
+    quoted: |_| None,
     has_type_names: false,
     applies_types: true,
     sharing: Sharing::Package,

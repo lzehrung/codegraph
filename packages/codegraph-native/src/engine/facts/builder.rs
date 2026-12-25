@@ -6,7 +6,6 @@ use tree_sitter::Node;
 use super::docs::Docs;
 use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
-use super::tokens::quoted;
 use super::*;
 use crate::engine::name::{hash_of, HashedMap};
 use crate::engine::rules::Sharing;
@@ -301,7 +300,7 @@ impl<'s> Builder<'s> {
 
     /// The range and the one spelling of the name at `node`, which can also be written as a string.
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
-        let range = quoted(node).unwrap_or(node.byte_range());
+        let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
         let span = self.byte_span(&range);
         let name = canonical(&self.source[range]);
         (span, self.name(&name))
@@ -309,7 +308,7 @@ impl<'s> Builder<'s> {
 
     /// The range of the name at `node`, without the quotes of a string.
     fn spelled_range(&self, node: Node) -> Span {
-        self.byte_span(&quoted(node).unwrap_or(node.byte_range()))
+        self.byte_span(&(self.facts.rules().quoted)(node).unwrap_or(node.byte_range()))
     }
 
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {

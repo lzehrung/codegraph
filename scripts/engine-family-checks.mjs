@@ -4,7 +4,8 @@
  *
  * Shared code asks a named question of `rules/mod.rs` instead, which every language family answers in a file of its own.
  * A file belongs to a family if a directory or the file has a name of the family as its first word: `facts/go/types.rs`,
- * `resolve/go_imports.rs`. All others are shared, apart from the lists of what exists and the tests.
+ * `resolve/go_imports.rs`. All others are shared, apart from the lists of what exists and the tests. The kinds of nodes
+ * that a grammar has are a language in disguise, so shared code that builds facts must not name them either.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +22,9 @@ const OTHER_NAMES =
   "astro cpp csharp ecmascript golang java javascript jsdoc jsx jvm kotlin php python ruby rust svelte swift typescript vue zig";
 const SOURCE_FILE =
   /\.(?:astro|c|cc|cjs|cpp|cs|cts|go|h|hpp|java|jsx?|kts?|mjs|mts|php|py|rb|rs|svelte|swift|tsx?|vue|zig)\b/;
+
+/** What a kind or a field of a node is called in every grammar: `type_identifier`. */
+const NODE_KIND = /^"(?:[a-z]+(?:_[a-z]+)+|identifier|string)"$/;
 
 /** The names, strings and marks of a Rust text, without comments and without what only tests compile. */
 function tokensOf(text) {
@@ -80,9 +84,10 @@ function isOwned(file, names) {
 }
 
 /** Whether the token at a position tells languages apart. */
-function isCheck(tokens, at, names) {
+function isCheck(tokens, at, names, buildsFacts) {
   const { text } = tokens[at];
   const isString = /^b?r?#*"/.test(text);
+  if (buildsFacts && NODE_KIND.test(text)) return true;
   if (!isString && !/^[A-Za-z_]/.test(text)) return false;
   // `mod go;` only says that the file exists.
   if (tokens[at - 1]?.text === "mod" && tokens[at + 1]?.text === ";") return false;
@@ -112,7 +117,7 @@ function findSites(root) {
   return shared.sort().flatMap((file) => {
     const text = fs.readFileSync(path.join(engine, file), "utf8");
     const tokens = tokensOf(text);
-    const checks = tokens.filter((_, at) => isCheck(tokens, at, names));
+    const checks = tokens.filter((_, at) => isCheck(tokens, at, names, file.startsWith("facts/")));
     const lines = text.split(/\r?\n/);
     return [...new Set(checks.map(({ line }) => line))].map((line) => ({ file, line, code: lines[line - 1].trim() }));
   });

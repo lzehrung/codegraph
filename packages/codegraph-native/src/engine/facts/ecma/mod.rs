@@ -8,12 +8,12 @@ mod loads;
 mod types;
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use tree_sitter::Node;
 
 use super::builder::{first_part, parts, parts_of, Builder};
 use super::lowering::Lowering;
-use super::tokens::quoted;
 use super::*;
 
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
@@ -116,6 +116,18 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
             builder.facts.documented.push((name, is_parameter));
         }
     }
+}
+
+/// The bytes between the quotes of a string without holes, or nothing for another node.
+pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
+    let is_whole = match node.kind() {
+        "string" => true,
+        "template_string" | "template_literal_type" => {
+            parts(node).iter().all(|part| matches!(part.kind(), "string_fragment" | "escape_sequence"))
+        }
+        _ => false,
+    };
+    (is_whole && node.end_byte() >= node.start_byte() + 2).then(|| node.start_byte() + 1..node.end_byte() - 1)
 }
 
 /// Whether a token stands where it is a name, and a string where a name can stand: `object["name"]`, `{ "name": value }`,

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use tree_sitter::Node;
 
-use super::builder::{parts, Builder};
+use super::builder::Builder;
 use super::docs::{Docs, Run};
 use super::spelling::{canonical, starts_word, words};
 use super::*;
@@ -25,30 +25,32 @@ pub(crate) struct Kind(u8);
 impl Kind {
     /// A token of the kind can be a name.
     const NAME: Self = Self(1);
-    const STRING: Self = Self(1 << 1);
+    /// A string, which spells a name in some places.
+    pub(crate) const STRING: Self = Self(1 << 1);
     const COMMENT: Self = Self(1 << 2);
     /// A name whose documentation stands before the node around it.
-    const OF_PARENT: Self = Self(1 << 3);
+    pub(crate) const OF_PARENT: Self = Self(1 << 3);
     /// A part of a statement, before which the documentation stands.
-    const DECLARATOR: Self = Self(1 << 4);
+    pub(crate) const DECLARATOR: Self = Self(1 << 4);
     /// A statement around the documented one.
-    const EXPORT: Self = Self(1 << 5);
+    pub(crate) const EXPORT: Self = Self(1 << 5);
+    /// A token with a kind of its own that spells no name.
+    pub(crate) const NO_NAME: Self = Self(1 << 6);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
 
     fn of(kind: &str, is_named: bool, rules: &Rules) -> Self {
-        let own = match kind {
-            "string" | "template_string" | "template_literal_type" => Self::STRING,
-            "identifier" | "type_identifier" | "property_identifier" => Self::OF_PARENT,
-            "variable_declarator" => Self::DECLARATOR,
-            "export_statement" => Self::EXPORT,
-            _ if kind.contains("comment") => Self::COMMENT,
-            _ => Self::default(),
-        };
-        let is_name = is_named && !rules.not_names.contains(&kind);
-        Self(own.0 | if is_name { Self::NAME.0 } else { 0 })
+        let listed = rules.kinds.iter().filter(|(_, kinds)| kinds.contains(&kind));
+        let mut own = listed.fold(Self::default(), |all, (each, _)| Self(all.0 | each.0));
+        if kind.contains("comment") {
+            own.0 |= Self::COMMENT.0;
+        }
+        if is_named && !own.has(Self::NO_NAME) {
+            own.0 |= Self::NAME.0;
+        }
+        own
     }
 }
 
@@ -62,18 +64,6 @@ pub(crate) fn kinds_of(grammar: &tree_sitter::Language, rules: &Rules) -> Box<[K
 pub(super) fn known_kinds(language: Language, grammar: &tree_sitter::Language) -> &'static [Kind] {
     static KINDS: [OnceLock<Box<[Kind]>>; 4] = [const { OnceLock::new() }; 4];
     KINDS[language as usize].get_or_init(|| kinds_of(grammar, language.rules()))
-}
-
-/// The bytes between the quotes of a string without holes, or nothing for another node.
-pub(super) fn quoted(node: Node) -> Option<Range<usize>> {
-    let is_whole = match node.kind() {
-        "string" => true,
-        "template_string" | "template_literal_type" => {
-            parts(node).iter().all(|part| matches!(part.kind(), "string_fragment" | "escape_sequence"))
-        }
-        _ => false,
-    };
-    (is_whole && node.end_byte() >= node.start_byte() + 2).then(|| node.start_byte() + 1..node.end_byte() - 1)
 }
 
 /// What a walk over a text finds before any rule reads it.
@@ -138,7 +128,8 @@ impl<'t> Walk<'_, 't> {
                 }
                 broken = broken.max(node.end_byte());
             }
-            let name = if kind.has(Kind::STRING) { quoted(node).filter(|_| self.is_name(node)) } else { None };
+            let name =
+                if kind.has(Kind::STRING) { (self.rules.quoted)(node).filter(|_| self.is_name(node)) } else { None };
             if name.is_none() && cursor.goto_first_child() {
                 self.around.push(Level { node, kind, before, run: None, row: None });
                 if self.around.len() > MAX_DEPTH {

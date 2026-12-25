@@ -9,10 +9,12 @@
 mod ecma;
 mod go;
 
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 use super::answers::{Declared, DoubtKind, Purpose};
-use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, List, TermId, Usage, UseId};
+use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::Name;
 use super::resolve::{self, ImportTarget, Resolution, Resolver, Ty};
@@ -48,8 +50,10 @@ pub(crate) struct Rules {
     pub lower: fn(Node, &mut Builder),
     /// Takes from a text that nobody can parse what still says where its names belong.
     pub skim: fn(&str, &mut Builder),
-    /// Which kinds of named tokens spell no name? Every other one is taken for a name.
-    pub not_names: &'static [&'static str],
+    /// Which kinds of nodes matter before any rule reads the tree? Every named token that is not listed is a name.
+    pub kinds: &'static [(Kind, &'static [&'static str])],
+    /// What stands between the quotes of a string without holes? Nothing for any other node.
+    pub quoted: fn(Node) -> Option<Range<usize>>,
     /// Do types have names of their own, so that a value of the same spelling is something else?
     pub has_type_names: bool,
     /// Do type arguments take the place of the type parameters in a declaration?

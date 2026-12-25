@@ -89,7 +89,7 @@ impl Go<'_, '_> {
     fn call(&mut self, node: Node) -> Term {
         let mut callee = self.field(node, "function").unwrap_or(Builder::unknown());
         let named = callee;
-        callee = self.applied(node, callee);
+        callee = self.applied(node.child_by_field_name("type_arguments"), callee);
         let mut args = Vec::new();
         let mut spread = false;
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {

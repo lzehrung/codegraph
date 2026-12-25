@@ -28,6 +28,7 @@ pub(crate) use language::{Family, Language, JSON_GRAMMAR};
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
 pub(crate) use stored::Stored;
+pub(crate) use tokens::Kind;
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
@@ -679,10 +680,9 @@ pub(crate) fn is_inner(decl: &Decl) -> bool {
     decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
 }
 
-/// What a string literal says.
-pub(crate) fn literal(node: tree_sitter::Node, source: &str) -> Box<str> {
-    let inside = tokens::quoted(node).unwrap_or(node.byte_range());
-    spelling::canonical(&source[inside]).into()
+/// What a text between quotes says.
+pub(crate) fn unquoted(text: &str) -> Box<str> {
+    spelling::canonical(&text[1..text.len() - 1]).into()
 }
 
 /// The number of arguments or parameters, or nothing for more than anybody counts.

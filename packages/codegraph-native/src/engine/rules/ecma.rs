@@ -2,13 +2,20 @@
 
 use super::{Rules, Sharing};
 use crate::engine::answers;
-use crate::engine::facts::ecma;
+use crate::engine::facts::{ecma, Kind};
 use crate::engine::resolve;
 
 pub(super) static RULES: Rules = Rules {
     lower: ecma::lower,
     skim: ecma::skim,
-    not_names: &ecma::NOT_NAMES,
+    kinds: &[
+        (Kind::NO_NAME, &ecma::NOT_NAMES),
+        (Kind::STRING, &["string", "template_string", "template_literal_type"]),
+        (Kind::OF_PARENT, &["identifier", "type_identifier", "property_identifier"]),
+        (Kind::DECLARATOR, &["variable_declarator"]),
+        (Kind::EXPORT, &["export_statement"]),
+    ],
+    quoted: ecma::quoted,
     has_type_names: true,
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,

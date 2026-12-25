@@ -41,7 +41,7 @@ impl Go<'_, '_> {
             "qualified_type" => self.qualified(node),
             "generic_type" => {
                 let base = self.field(node, "type").unwrap_or(Builder::unknown());
-                self.applied(node, base)
+                self.applied(node.child_by_field_name("type_arguments"), base)
             }
             "pointer_type" => {
                 let inner = self.content(node);
@@ -137,7 +137,7 @@ impl Go<'_, '_> {
     fn embedded(&mut self, node: Node) -> TermId {
         if node.kind() == "generic_type" {
             let base = node.child_by_field_name("type").map(|base| self.embedded(base));
-            return self.applied(node, base.unwrap_or(Builder::unknown()));
+            return self.applied(node.child_by_field_name("type_arguments"), base.unwrap_or(Builder::unknown()));
         }
         // Both roles come from this one rule, so the token cannot be left with half of them.
         let term = match node.kind() {

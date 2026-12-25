@@ -76,6 +76,14 @@ describe("family checks in the shared code of the Rust engine", () => {
     });
   });
 
+  it("finds the node kinds of a grammar where shared code builds facts", () => {
+    const check = 'let is_name = node.kind() == "type_identifier";\n';
+    const other = 'let path = hash_of((container, "unnamed"));\n';
+    withEngine({ "facts/tokens.rs": check + other, "facts/go/types.rs": check, "binding/columns.rs": check }, (run) => {
+      expect(String(run().stdout)).toBe(`facts/tokens.rs:1: ${check}`);
+    });
+  });
+
   it("leaves the files of a family, the lists and the tests alone", () => {
     const check = "let is_same = family == Family::Go;\n";
     const owned = ["facts/go/types.rs", "resolve/ecma_modules.rs", "rules/elm.rs", "rules/mod.rs", "tests/go.rs"];
