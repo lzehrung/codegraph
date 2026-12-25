@@ -18,7 +18,7 @@ mod store;
 pub(crate) use condition::{are_opposite, conditions_of, missing};
 pub(crate) use key::{FileId, Key, KeyHash, Symbol, TypeKey, UnitId};
 pub(crate) use manifest::{GoModule, Manifest};
-pub(crate) use node_manifest::{best_match, mapped_places, Config, Package};
+pub(crate) use node_manifest::{best_match, mapped_places, Config, Mappings, Package};
 pub(crate) use paths::{directory_of, join, PathKey, PathRules};
 pub(crate) use reader::{Candidates, Found, FoundBase, Item, Reader, Written};
 pub(crate) use row::{Contribution, ExportRow, ImportRow, Row};

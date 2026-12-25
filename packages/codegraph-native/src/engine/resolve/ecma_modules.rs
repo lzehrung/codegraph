@@ -4,7 +4,7 @@ use super::ty::Module;
 use super::*;
 use crate::engine::facts::Language;
 use crate::engine::name::hash_of;
-use crate::engine::tables::{best_match, directory_of, join, mapped_places, Config, Manifest, Package};
+use crate::engine::tables::{best_match, directory_of, join, mapped_places, Config, Manifest, Mappings, Package};
 
 /// What an import may leave out, in the order TypeScript code tries it (`JS_RESOLUTION_EXTENSIONS`).
 const EXTENSIONS: [&str; 18] = [
@@ -82,10 +82,10 @@ pub(crate) fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
 struct Settings<'g> {
     base: Option<String>,
     /// The mappings, and the directory that they count from without a `base`.
-    paths: Option<(&'g [(Box<str>, Vec<Box<str>>)], &'g str)>,
+    paths: Option<(&'g Mappings, &'g str)>,
     conditions: &'g [Box<str>],
     /// Mappings of a base that a nearer config replaces as a whole.
-    replaced: Vec<&'g [(Box<str>, Vec<Box<str>>)]>,
+    replaced: Vec<&'g Mappings>,
     /// A config is there and cannot be read, so a mapping can lead any name anywhere.
     is_open: bool,
     /// The configs taken in so far.
@@ -129,7 +129,7 @@ impl<'g> Resolver<'g> {
     /// A name that is no path. It leads outside if nothing in the project can answer to it.
     fn named_module(&self, directory: &str, name: &str, by_require: bool) -> EcmaTarget {
         let settings = self.settings(directory);
-        let table = settings.paths.map_or(&[][..], |(table, _)| table);
+        let table = settings.paths.map_or(&[][..], |(table, _)| table.as_slice());
         let mapping = best_match(table.iter().map(|(pattern, places)| (pattern.as_ref(), places)), name);
         let base = settings.base.as_deref();
         let found = match (mapping, settings.paths) {

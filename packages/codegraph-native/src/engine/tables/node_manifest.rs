@@ -17,6 +17,9 @@ pub(crate) struct Package {
     pub linked: Vec<Box<str>>,
 }
 
+/// Patterns of module names, each with the places to look at.
+pub(crate) type Mappings = Vec<(Box<str>, Vec<Box<str>>)>;
+
 /// The compiler options that place modules, as one file writes them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Config {
@@ -25,8 +28,8 @@ pub(crate) struct Config {
     pub extends: Vec<Box<str>>,
     /// `baseUrl`
     pub base: Option<Box<str>>,
-    /// `paths`: patterns with the places to look at.
-    pub paths: Option<Vec<(Box<str>, Vec<Box<str>>)>>,
+    /// `paths`
+    pub paths: Option<Mappings>,
     /// `customConditions`: more conditions that hold for the `exports` of packages.
     pub conditions: Option<Vec<Box<str>>>,
 }
