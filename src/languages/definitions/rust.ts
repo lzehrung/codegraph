@@ -14,6 +14,8 @@ export const RUST_DEF: LanguageDefinition = {
   extensions: [".rs"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
+  // `r#name` is the raw form of an identifier.
+  identifierValidation: { writtenPattern: /^(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*$/u },
   structure: {
     blocks: [
       {

@@ -2078,21 +2078,22 @@ describe("PHP trait composition", () => {
           "Child.php": "<?php\nnamespace App;\nclass Child extends Main {}\n",
           "Consumer.php": expose("new Main(17)"),
         });
-        const check = async (expression: string, coverage: "complete" | "partial", safe: boolean) => {
+        const check = async (expression: string, coverage: "complete" | "partial") => {
           await writeFiles(root, { "Consumer.php": expose(expression) });
           const { index, cold } = await warmMatchingCold(warm, root);
           const answer = await probeAnswers(root, await snapshotOf(root, index), query);
           expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), query));
           expect(answer.references).toEqual([{ coverage, sites: ["Main.php:3:54"] }]);
-          expect(answer.renames).toEqual([{ safe, sites: ["Main.php:3:54"] }]);
+          // A property rename is unsafe even when its reference list is complete.
+          expect(answer.renames).toEqual([{ safe: false, sites: ["Main.php:3:54"] }]);
         };
-        await check("new Main(17)", "complete", true);
-        await check("new \\App\\oThEr(prom: 17)", "complete", true);
-        await check("new Child(prom: 17)", "partial", false);
-        await check("new Main(prom: 17)", "partial", false);
+        await check("new Main(17)", "complete");
+        await check("new \\App\\oThEr(prom: 17)", "complete");
+        await check("new Child(prom: 17)", "partial");
+        await check("new Main(prom: 17)", "partial");
         closeDiskCacheDatabase(root);
-        await check("new Main(prom: 17)", "partial", false);
-        await check("new Other(prom: 17)", "complete", true);
+        await check("new Main(prom: 17)", "partial");
+        await check("new Other(prom: 17)", "complete");
       } finally {
         closeDiskCacheDatabase(root);
         await rm(root, { recursive: true, force: true });

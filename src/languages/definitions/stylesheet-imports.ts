@@ -17,4 +17,8 @@ export const SCSS_IMPACT_DEFINITIONS: ImpactDefinitionShapes = {
   ],
 };
 
-export const SCSS_IDENTIFIER_VALIDATION: IdentifierValidation = { pattern: SCSS_IDENTIFIER_PATTERN };
+export const SCSS_IDENTIFIER_VALIDATION: IdentifierValidation = {
+  pattern: SCSS_IDENTIFIER_PATTERN,
+  // A declared name may also be a custom-property style `--name`.
+  writtenPattern: /^\$?--[A-Za-z0-9_\u0080-\uFFFF-]*$/u,
+};

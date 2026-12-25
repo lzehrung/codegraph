@@ -22,6 +22,7 @@ export const PHP_DEF: LanguageDefinition = {
   extensions: [".php", ".phtml", ".php4", ".php8"],
   bloomAlternateKey: foldPhpIdentifierCase,
   usesQueryDrivenLocals: true,
+  identifierValidation: { sigil: "$" },
   structure: {
     blocks: [
       {

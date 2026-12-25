@@ -73,9 +73,16 @@ export type {
 
 /** Identifier spelling accepted by rename, including any member-only private prefix. */
 export type IdentifierValidation = Readonly<{
-  pattern: RegExp;
+  /** Absent means the default Unicode identifier. */
+  pattern?: RegExp;
   privatePrefix?: string;
   reservedPrivateNames?: Readonly<Record<string, true>>;
+  /** A prefix of a declared name (PHP `$`) that a new name may omit and an edit keeps only where the token has it. */
+  sigil?: string;
+  /** A wider spelling a declared name may have; it does not widen the new names a rename accepts. */
+  writtenPattern?: RegExp;
+  /** The spelling of a function or method name where it is wider than `pattern` (Ruby `ready?`, `save!`). */
+  callablePattern?: RegExp;
 }>;
 
 /** Syntax shapes that impact analysis can classify as definitions. */

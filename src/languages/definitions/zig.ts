@@ -58,6 +58,8 @@ export const ZIG_DEF: LanguageDefinition = {
   extensions: [".zig"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
+  // `@"name"` is the escaped form of an identifier.
+  identifierValidation: { writtenPattern: /^(?:[_\p{ID_Start}][_\p{ID_Continue}]*|@"(?:[^"\\]|\\.)*")$/u },
   structure: {
     blocks: [
       {

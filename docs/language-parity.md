@@ -353,6 +353,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - `implementations` covers interface or trait members and declared abstract or virtual overrides with proven implementers; ambiguous overloads are rejected.
 - A Java or Kotlin member that both a parent class and an implemented interface declare has no unique declaration: `goToDefinition` of a call through the subclass is `not_found`. TypeScript opens the interface's declaration.
 - Rename preview and refactor plans are not compiler-grade: `rename.safe` stays false for unsupported dispatch, unresolved external symbols, ambiguous scopes, stale evidence, conflicts, and omissions.
+- `previewRename` reports `unsupported_syntax` when a declared or edited name is not a plain or escaped identifier of its language, such as a C++ operator or destructor, a Swift operator, or a quoted, numeric, or computed member name. A plain name that the language calls implicitly (Kotlin `operator fun plus`, Python `__add__`, PHP `__toString`) can still be reported safe.
 - In Java, Kotlin, TypeScript, and TSX, `findReferences` reports `strategy_unavailable` when an indexed inheritance or implementation chain declares the same method name. This includes anonymous classes, Kotlin object expressions and companion objects, and TypeScript object literals with a visible named type.
 - The check compares names, not signatures or visibility. `previewRename` stays unsafe unless it already has proven edits for every related declaration with that name. An unresolved default import in TypeScript can also make a method on the subclass unsafe.
 - The TypeScript check does not follow a chain into JavaScript. It does not infer structural or unannotated types, or follow mixin calls, intersection type aliases, function-valued property signatures, or object literals returned under a `Promise` type. The Kotlin check does not follow base types through type aliases.
@@ -426,6 +427,8 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ## PHP
 
+- `previewRename` of a variable or property accepts the new name with or without `$` and writes `$` where the old token has it.
+- `previewRename` of a property, instance or static, is always unsafe, because its uses cannot all be proven.
 - `previewRename` blocks `#[\Override]` without a matching indexed base member and an unmarked `count` for the built-in `\Countable`. An unmarked method of another outside type may still be reported safe.
 - Namespace names and ordinary variable uses are not symbols; a function declared inside another function is file-local.
 - Class, function, and method names match ASCII-case-insensitively; variables, properties, enum cases, and constants are case-sensitive.

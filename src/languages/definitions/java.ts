@@ -15,6 +15,8 @@ export const JAVA_DEF: LanguageDefinition = {
   },
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
+  // Java identifiers also take currency and connector characters, such as `$`.
+  identifierValidation: { writtenPattern: /^[\p{ID_Start}\p{Sc}\p{Pc}][\p{ID_Continue}\p{Sc}]*$/u },
   structure: {
     blocks: [
       {

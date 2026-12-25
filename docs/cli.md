@@ -969,7 +969,7 @@ An `unaccounted_occurrence` unsafe site points at the token that needs checking,
 | `--include-filenames`   | Suggest renames for matching exported class/interface/type filenames (suggestion only). | off       |
 | `--max-edits <1-10000>` | Cap returned edits.                                                                     | unlimited |
 
-Private JS/TS members must keep `#`. Check `safe`: limited or conflicting previews set `safe: false`.
+Private JS/TS members must keep `#`. A PHP variable accepts the new name with or without `$`; a PHP property rename is always unsafe. Check `safe`: limited or conflicting previews set `safe: false`.
 
 #### `refactor-plan`
 
