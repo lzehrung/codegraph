@@ -7,6 +7,7 @@
 
 pub(crate) mod go_condition;
 pub(crate) mod go_manifest;
+mod index;
 mod json;
 mod key;
 mod manifest;
@@ -16,6 +17,7 @@ mod reader;
 mod row;
 mod store;
 
+pub(crate) use index::{FileIndex, Moves};
 pub(crate) use key::{FileId, Key, KeyHash, Symbol, TypeKey, UnitId};
 pub(crate) use manifest::{Manifest, ManifestName};
 pub(crate) use node_manifest::{best_match, mapped_places, Config, Mappings, Package};
