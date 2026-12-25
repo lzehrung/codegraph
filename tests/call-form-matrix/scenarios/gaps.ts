@@ -511,7 +511,7 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
     ],
   },
   "php/rename-target": {
-    frequency: "rare",
+    frequency: "usual",
     reason: "A name taken in another letter case, a reserved word or a built-in function is accepted.",
     failures: [
       "wrong: rename fn to FETCH: says safe",

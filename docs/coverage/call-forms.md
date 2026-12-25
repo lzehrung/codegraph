@@ -288,6 +288,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `js/rename-target` (usual): A reserved word is accepted as a new name, and so is a name a local captures.
 - `python/rename-target` (usual): A reserved word is accepted as a new name, and so is a name a nearer local captures.
 - `php/build-variants` (usual): Renaming one of two conditional definitions is called safe.
+- `php/rename-target` (usual): A name taken in another letter case, a reserved word or a built-in function is accepted.
 - `go/rename-target` (usual): A reserved word, `init` or a name a local captures is accepted as a new name.
 - `java/unread-text` (usual): A method named in a string (reflection) is missed, yet the list is called complete and the rename safe.
 - `java/rename-target` (usual): The reserved word `int` is accepted as a new name.
@@ -318,7 +319,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `python/neighbour-import` (rare): `from app.util import` opens `util.py` although the package `util/` wins, and the rename of the package function is called safe.
 - `python/build-variants` (rare): Renaming either `TYPE_CHECKING` variant is called safe while the other branch keeps the old name.
 - `php/neighbour-import` (rare): An unqualified built-in call in a namespace opens a same-named function of another namespace.
-- `php/rename-target` (rare): A name taken in another letter case, a reserved word or a built-in function is accepted.
 - `java/local-from-outer` (rare): The references of a local list the call of the method with the same name.
 - `java/type-and-value` (rare): An enum constant named like a class is merged with it: renaming the class renames the constant.
 - `java/parameter-names` (rare): A parameter named like its type claims the type annotation: renaming the parameter renames the type there.
