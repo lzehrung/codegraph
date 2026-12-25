@@ -77,7 +77,7 @@ impl Ecma<'_, '_> {
         self.pattern(name, source, Some(Binding { flags: Flags::default(), scope }));
         let is_single = name.kind() == "identifier";
         // What the value declares belongs to the variable, so its identity does not depend on what stands before.
-        self.b.enter_container(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });
+        self.b.enter_value(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });
         let written = self.field(node, "type");
         let value = self.first_value(node, is_single.then_some(decl), written);
         self.b.leave_container();
@@ -124,7 +124,7 @@ impl Ecma<'_, '_> {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[scope].decl = decl;
         self.b.facts.scopes[scope].is_arrow = node.kind() == "arrow_function";
-        self.b.enter_container(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
+        self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
         self.type_parameters(node);
         let mut signature = Signature { max_args: Some(0), ..Signature::default() };
         let mut params = Vec::new();
@@ -260,8 +260,11 @@ impl Ecma<'_, '_> {
         let scope = self.b.enter(ScopeKind::Type, self.b.span(body));
         self.b.facts.scopes[scope].decl = decl;
         self.b.enter_container(path);
+        // Elsewhere the word is a mistake, and the member is an ordinary one.
+        let can_be_static = body.kind() == "class_body";
         for part in parts(body) {
-            let receiver = Receiver { class: Some(path), base, is_static: has_token(part, "static") };
+            let is_static = can_be_static && has_token(part, "static");
+            let receiver = Receiver { class: Some(path), base, is_static };
             match part.kind() {
                 "method_definition" | "method_signature" | "abstract_method_signature" => self.method(part, receiver),
                 "public_field_definition" | "field_definition" | "property_signature" => {

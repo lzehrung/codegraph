@@ -132,8 +132,14 @@ impl<'s> Builder<'s> {
         self.containers.last().copied().unwrap_or(ROOT_PATH)
     }
 
-    pub(crate) fn enter_container(&mut self, path: TypePath) {
+    /// Everything declared from here on belongs to a path, as a value does to its variable.
+    pub(crate) fn enter_value(&mut self, path: TypePath) {
         self.containers.push(path);
+    }
+
+    /// [`Self::enter_value`] for a scope that was just entered and is the body of what has the path.
+    pub(crate) fn enter_container(&mut self, path: TypePath) {
+        self.enter_value(path);
         let scope = &mut self.facts.scopes[self.scope];
         if matches!(scope.kind, ScopeKind::Type | ScopeKind::Head | ScopeKind::Namespace) {
             scope.container = path;

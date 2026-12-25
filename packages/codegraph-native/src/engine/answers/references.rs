@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::contracts::contract;
 use super::{Declared, How};
 use crate::engine::facts::{
-    is_inner, Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
+    is_inner, Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
@@ -89,6 +89,8 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         if purpose == Purpose::Rename {
             let at_target = |kind| Doubt { kind, file: target.file, at: None };
             found.doubts.extend(is_renamed_back.then(|| at_target(DoubtKind::Linked)));
+            let is_fixed = decls.iter().any(|decl| is_fixed(decl, facts.text(decl.name)));
+            found.doubts.extend(is_fixed.then(|| at_target(DoubtKind::Linked)));
             // Merged declarations of one type have one contract.
             let is_member = |each: &&Declared| each.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
             if let Some(member) = targets.iter().find(is_member) {
@@ -123,6 +125,13 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         found.doubts.extend(generation.listed().iter().filter(unreadable).map(doubt));
     }
     found
+}
+
+/// Whether the language itself calls a member by its name: `constructor() {}`, and `new (): Shape` in a type.
+fn is_fixed(decl: &Decl, name: &str) -> bool {
+    // The grammar takes `new` for a property when the parameters stand in the next line.
+    let is_signature = decl.flags.has(Flags::SIGNATURE) || decl.flags.has(Flags::STRUCTURAL);
+    decl.flags.has(Flags::METHOD) && name == "constructor" || name == "new" && is_signature
 }
 
 /// The doubt about a member that no use connects with the renamed one.
@@ -216,7 +225,7 @@ impl Search<'_> {
         for (id, each) in named {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
-                if facts.decls[decl].flags.has(Flags::AUGMENTS) {
+                if self.is_rival(file, facts, &facts.decls[decl]) {
                     found.doubts.push(doubt(DoubtKind::Linked));
                 }
             }
@@ -237,6 +246,11 @@ impl Search<'_> {
             }
             if meant.is_some() || is_shared {
                 let is_renamed = self.purpose == Purpose::Read || self.takes_new_name(facts, each);
+                // `export { name as name }`: whoever takes the name from here keeps it, although it is spelled the same.
+                let is_kept = matches!(each.place, Place::ExportAlias(_)) && facts.name(each.name) == self.name;
+                if meant.is_some() && !is_renamed && is_kept {
+                    found.doubts.push(doubt(DoubtKind::Linked));
+                }
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {
                     found.sites.push(Site { file, at: id, how: How::of(self.generation, file, id, reached) });
@@ -257,6 +271,15 @@ impl Search<'_> {
                 _ => DoubtKind::OpenUse(reason),
             }));
         }
+    }
+
+    /// Whether another declaration can be one thing with the renamed one although nothing connects the two for certain.
+    fn is_rival(&self, file: FileId, facts: &FileFacts, decl: &Decl) -> bool {
+        // Scripts with one global name are one thing if they run in one program, and nothing says whether they do.
+        let is_global = !facts.is_module && facts.scopes[decl.scope].kind == ScopeKind::Module;
+        let can_be_one = self.is_global && is_global && file != self.target.file;
+        let is_rival = can_be_one && self.unlike.iter().any(|own| own.meaning.overlaps(decl.meaning));
+        decl.flags.has(Flags::AUGMENTS) || is_rival && self.purpose == Purpose::Rename
     }
 
     /// Whether a use changes with the name of the declaration. One that goes through an alias keeps its spelling, also

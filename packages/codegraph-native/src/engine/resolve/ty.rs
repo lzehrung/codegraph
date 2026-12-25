@@ -112,6 +112,11 @@ impl<'g> Ty<'g> {
         }
     }
 
+    /// Whether an ECMAScript type has only members that nothing in the project declares.
+    pub(super) fn is_of_platform(&self) -> bool {
+        matches!(self, Self::Outside(_) | Self::Plain | Self::Sequence(_) | Self::Map(..) | Self::Promised(_))
+    }
+
     /// Whether the type mentions, or may mention, a declaration of the project.
     pub(crate) fn touches_project(&self) -> bool {
         match self {

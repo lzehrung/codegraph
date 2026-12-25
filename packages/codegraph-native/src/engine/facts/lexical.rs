@@ -20,7 +20,8 @@ pub(super) fn link(facts: &mut FileFacts, bindings: &Bindings, imports: &HashedM
     for chain in bindings.values() {
         shorten(facts, chain.first);
     }
-    let linker = Linker { facts, bindings, imports, open: open_names(facts), labels: labels(facts) };
+    let linker =
+        Linker { facts, bindings, imports, open: open_names(facts), labels: labels(facts), parts: parts(facts) };
     let found: Vec<_> = facts.uses.iter().map(|(_, each)| linker.answer(each)).collect();
     for ((lexical, opened), each) in found.into_iter().zip(facts.uses.as_mut_slice()) {
         each.lexical = lexical;
@@ -71,6 +72,8 @@ struct Linker<'f> {
     open: HashSet<(ScopeId, Name)>,
     /// Labels have a namespace of their own that spans the whole function, also before the label.
     labels: HashMap<(ScopeId, NameId), DeclId>,
+    /// What a bare name in any block of an enum or a namespace can reach, by the path of both and the name.
+    parts: HashMap<(TypePath, Name), Vec<DeclId>>,
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
@@ -92,6 +95,20 @@ fn labels(facts: &FileFacts) -> HashMap<(ScopeId, NameId), DeclId> {
         labels.entry((function_scope(facts, decl.scope), decl.name)).or_insert(id);
     }
     labels
+}
+
+fn parts(facts: &FileFacts) -> HashMap<(TypePath, Name), Vec<DeclId>> {
+    let mut parts = HashMap::<_, Vec<_>>::new();
+    for (id, decl) in facts.decls.iter() {
+        if has_parts(facts, &facts.scopes[decl.scope]) {
+            parts.entry((decl.container, facts.name(decl.name))).or_default().push(id);
+        }
+    }
+    parts
+}
+
+fn has_parts(facts: &FileFacts, scope: &Scope) -> bool {
+    scope.kind == ScopeKind::Namespace || scope.decl.is_some_and(|decl| facts.decls[decl].kind == DeclKind::Enum)
 }
 
 fn function_scope(facts: &FileFacts, mut scope: ScopeId) -> ScopeId {
@@ -131,7 +148,8 @@ impl Linker<'_> {
                 }
                 found = found.or(Some(id));
             }
-            if let Some(id) = found {
+            let elsewhere = || self.in_other_part(&facts.scopes[scope], name, wanted);
+            if let Some(id) = found.or_else(elsewhere) {
                 return (Lexical::Local(id), opened);
             }
             if facts.scopes[scope].opening.is_some() {
@@ -148,6 +166,17 @@ impl Linker<'_> {
             }
         }
         (Lexical::Free, opened)
+    }
+}
+
+impl Linker<'_> {
+    fn in_other_part(&self, scope: &Scope, name: Name, wanted: &Use) -> Option<DeclId> {
+        if self.parts.is_empty() || !has_parts(self.facts, scope) {
+            return None;
+        }
+        let candidates = self.parts.get(&(scope.container, name)).into_iter().flatten().copied();
+        let family = self.facts.language.family();
+        candidates.map(|id| self.facts.meant(id)).find(|id| binds(family, &self.facts.decls[*id], wanted))
     }
 }
 

@@ -124,3 +124,64 @@ async function use(near: Near) {
     assert_eq!(at("this.copy().|kind"), ["main.ts:1:14 kind"]);
     assert_eq!(at("near.later()).|kind"), ["Unresolved(UnknownReceiver)"]);
 }
+
+/// A bare name reaches what other parts of the same enum or namespace declare.
+#[test]
+fn a_bare_name_sees_every_part_of_its_enum_or_namespace() {
+    let source = "enum Mode { Light, Heavy = Light }
+enum Mode { Both = Heavy }
+namespace Kit { export const size = 1 }
+namespace Kit { export const twice = size * 2 }
+const size = 3
+use(size)
+";
+    let now = Fixture::new(&[("main.ts", source), ("other.ts", "export {}\n")]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote);
+    assert_eq!(at("Heavy = |Light"), ["main.ts:1:13 Light"]);
+    assert_eq!(at("Both = |Heavy"), ["main.ts:1:20 Heavy"]);
+    assert_eq!(at("twice = |size"), ["main.ts:3:30 size"]);
+    assert_eq!(at("use(|size"), ["main.ts:5:7 size"]);
+}
+
+/// Only a type of the platform proves that a member is declared outside.
+#[test]
+fn a_base_class_that_is_a_value_leaves_its_members_open() {
+    let source = "export const Mixin = (Base: new () => { run(): number }) =>
+  class extends Base { go() { return super.run() + this.run() } }
+class List extends Array<string> { all() { return this.join() } }
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote);
+    assert_eq!(at("super.|run"), ["Unresolved(UnknownReceiver)"]);
+    assert_eq!(at("this.|run"), ["Unresolved(UnknownReceiver)"]);
+    assert_eq!(at("this.|join"), ["External"]);
+}
+
+/// Names that no list of uses can show to be free to change.
+#[test]
+fn a_rename_is_in_doubt_when_something_else_holds_the_name() {
+    let shape = "export class Shape { constructor(readonly side: number) {} }
+interface Factory { new
+  (): Shape }
+export interface Sink<in Value = never, out Kept extends string = 'x'> { put(value: Value): Kept }
+";
+    let files = [
+        ("shape.ts", shape),
+        ("service.ts", "export function value() {}\n"),
+        ("alias.ts", "export { value as value } from './service'\n"),
+        ("one.js", "const helper = 1\n"),
+        ("two.js", "let helper\nhelper = 2\n"),
+    ];
+    let now = Fixture::new(&files).now();
+    let is_open = |file: &str, quote: &str| {
+        let source = files.iter().find(|(path, _)| *path == file).unwrap().1;
+        uses_of(&now, file, source, quote, Purpose::Rename).iter().any(|line| line.starts_with("Linked"))
+    };
+    assert!(is_open("shape.ts", "|constructor"));
+    assert!(is_open("shape.ts", "|new"));
+    assert!(!is_open("shape.ts", "|side"));
+    assert!(is_open("service.ts", "|value"));
+    assert!(is_open("one.js", "|helper"));
+    assert_eq!(ask(&now, "shape.ts", shape, "<|in"), ["Unresolved(Unsupported)"]);
+    assert_eq!(ask(&now, "shape.ts", shape, "put(value: |Value"), ["shape.ts:4:26 Value"]);
+}
