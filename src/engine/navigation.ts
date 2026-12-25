@@ -56,6 +56,9 @@ const OPEN_REASONS: readonly string[] = [
   "The syntax around the name is not supported",
 ];
 
+/** The kind of a doubt about another declaration. */
+const LINKED = 3;
+
 /** The kinds of a doubt below 16; from 16 on it is an open use with a reason. */
 const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
   "parser_degraded",
@@ -288,7 +291,8 @@ function readCoverage(
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
     affected.set(fileIdentityKey(file), file);
     const range = readRange(doubts, at + 2);
-    if (range.start.line) unaccounted ??= { file, range };
+    // A declaration that may belong to this one is no occurrence to look at. Every other doubt is about one.
+    if (kind !== LINKED && range.start.line) unaccounted ??= { file, range };
   }
   if (truncated) reasons.add("truncated");
   if (!reasons.size) return undefined;
