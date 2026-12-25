@@ -99,6 +99,9 @@ pub(crate) enum Purpose {
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
+    if !is_inner(&facts.decls[target.decl]) {
+        generation.mentions_with(threads);
+    }
     found.twins = (facts.rules().twins)(generation, target, purpose);
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
     let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();

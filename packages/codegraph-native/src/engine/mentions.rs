@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::facts::{ExportTarget, Family, FileFacts, ImportKind, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
+use super::parallel;
 use super::resolve::{Addition, FileResults, ImportResults, ImportTarget};
 use super::tables::{FileId, FileIndex, KeyHash, Moves, Symbol};
 use super::work::{count, Work};
@@ -179,11 +180,10 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
     }
 }
 
-/// The index after some files changed, from what each of them was and is.
-fn updated(mut index: FileIndex, files: impl Iterator<Item = (FileId, Option<Source>, Option<Source>)>) -> FileIndex {
+/// The index after some files changed, from the sorted keys that each of them had and has.
+fn updated(mut index: FileIndex, files: impl IntoIterator<Item = (FileId, Vec<KeyHash>, Vec<KeyHash>)>) -> FileIndex {
     let mut moves = Moves::default();
     for (file, was, is) in files {
-        let [was, is] = [was, is].map(|source| source.map_or_else(Vec::new, |source| source.keys()));
         for (keys, others, joins) in [(&was, &is, false), (&is, &was, true)] {
             for key in keys.iter().filter(|key| others.binary_search(key).is_err()) {
                 index.turn(*key, file, joins, &mut moves);
@@ -240,13 +240,20 @@ impl Mentions {
     pub(crate) fn new(
         outdated: Option<&Outdated>,
         listed: &[FileId],
-        source: impl Fn(FileId) -> Option<Source>,
+        source: impl Fn(FileId) -> Option<Source> + Sync,
+        threads: usize,
     ) -> Self {
+        let keys = |source: Option<&Source>| source.map_or_else(Vec::new, Source::keys);
         let index = match outdated {
-            Some(Outdated { index, files }) => {
-                updated(index.clone(), files.iter().map(|(file, was)| (*file, was.clone(), source(*file))))
+            Some(Outdated { index, files }) => updated(
+                index.clone(),
+                files.iter().map(|(file, was)| (*file, keys(was.as_ref()), keys(source(*file).as_ref()))),
+            ),
+            None => {
+                let threads = parallel::threads_for(listed.len(), threads);
+                let all = parallel::map(listed, threads, |file| (*file, Vec::new(), keys(source(*file).as_ref())));
+                updated(FileIndex::default(), all)
             }
-            None => updated(FileIndex::default(), listed.iter().map(|file| (*file, None, source(*file)))),
         };
         let last = listed.iter().map(|file| file.index() + 1).max().unwrap_or(0);
         let mut places = vec![0; last];

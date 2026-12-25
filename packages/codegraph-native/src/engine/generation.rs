@@ -312,7 +312,13 @@ impl Generation {
 
     /// Which files have to do with a name or a module.
     pub(crate) fn mentions(&self) -> &Mentions {
-        self.mentions.get_or_init(|| Mentions::new(self.outdated.as_ref(), &self.listed, |file| self.source(file)))
+        self.mentions_with(1)
+    }
+
+    /// The same, with so many threads if nobody asked before.
+    pub(crate) fn mentions_with(&self, threads: usize) -> &Mentions {
+        let source = |file| self.source(file);
+        self.mentions.get_or_init(|| Mentions::new(self.outdated.as_ref(), &self.listed, source, threads))
     }
 
     pub(crate) fn rules(&self) -> &PathRules {
