@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { requireRegularInput } from "../shared/projects.mjs";
 
 export const ORACLE_FILE = ".codegraph-go-truth.go";
 export const ANSWER_LIMIT = 16 * 1024 * 1024;
@@ -20,11 +21,6 @@ const ROLES = new Set([
 ]);
 const NEGATIVES = new Set(["builtin", "external-field", "external-package", "package-clause", "blank", "nonbinding"]);
 const SELF = new Set(["def", "switch", "label-def"]);
-
-export function requireRegularInput(file) {
-  const stat = fs.lstatSync(file);
-  if (!stat.isFile() || stat.nlink !== 1) throw new Error("The answer tree contains a link or special file.");
-}
 
 export function sourceFiles(root) {
   const files = new Set();

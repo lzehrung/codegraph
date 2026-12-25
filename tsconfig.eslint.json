@@ -5,5 +5,13 @@
     "noEmit": true
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["node_modules", "dist", "docs", "tests/.tmp/**", "tests/samples/**"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "docs",
+    "tests/.tmp/**",
+    "tests/samples/**",
+    "tests/accuracy/*/cases/**",
+    "tests/accuracy/*/repros/**"
+  ]
 }
