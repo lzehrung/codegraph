@@ -24,7 +24,7 @@ function load(name: string) {
   const { id, root, files } = cases.get(name)!;
   const data = decodeAnswers(gunzipSync(readFileSync(path.join(ANSWERS, `${id}.json.gz`))).toString("utf8"));
   const texts = new Map<string, string>(
-    files.map((file) => [file, readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n")]),
+    files.map((file: string) => [file, readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n")]),
   );
   return { id, root, files, data, texts };
 }
