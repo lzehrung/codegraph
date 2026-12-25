@@ -154,21 +154,24 @@ impl<'g> Reader<'g> {
         Contribution::unit_of(self.rows(Key::Unit(file)))
     }
 
-    /// The readable files of a unit, whether each is free of syntax errors, and their build constraints.
-    pub(crate) fn unit_files(
-        &self,
-        unit: UnitId,
-    ) -> impl Iterator<Item = (FileId, bool, Option<&'g BuildTag>)> + use<'g> {
-        self.rows(Key::UnitFiles(unit)).filter_map(|(file, row)| match row {
-            Row::UnitFile { readable, build_tag } => Some((file, *readable, build_tag.as_ref())),
+    /// What must hold for a Go file to be built.
+    pub(crate) fn conditions(&self, file: FileId) -> &'g [BuildTag] {
+        let conditions = self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
+            Row::Conditions(conditions) => Some(conditions.as_ref()),
             _ => None,
-        })
+        });
+        conditions.unwrap_or_default()
     }
 
-    /// The importable Go files of a directory, each with its package.
-    pub(crate) fn go_files(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name)> + use<'g> {
+    /// Whether the parser could not read some of the text of a Go package.
+    pub(crate) fn is_damaged(&self, unit: UnitId) -> bool {
+        self.rows(Key::Damaged(unit)).next().is_some()
+    }
+
+    /// The importable Go files of a directory, each with its package and whether only some builds have it.
+    pub(crate) fn go_files(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name, bool)> + use<'g> {
         self.rows(Key::Directory(self.rules().key(directory))).filter_map(|(file, row)| match row {
-            Row::GoFile(unit, package) => Some((file, *unit, *package)),
+            Row::GoFile { unit, package, is_conditional } => Some((file, *unit, *package, *is_conditional)),
             _ => None,
         })
     }

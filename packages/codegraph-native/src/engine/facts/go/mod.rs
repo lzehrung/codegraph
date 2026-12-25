@@ -62,33 +62,24 @@ pub(super) fn is_exported(name: &str) -> bool {
     name.chars().next().is_some_and(char::is_uppercase)
 }
 
-/// The constraint of the file when it is one plain tag. Two files with opposite tags are never built together, which
-/// is the only case where two declarations of one name in one package are both right.
+/// The constraint of the file, which stands in the comments before everything else.
 fn build_tag(root: Node, builder: &Builder) -> Option<BuildTag> {
-    let mut found = None;
     let mut cursor = root.walk();
-    for child in root.children(&mut cursor) {
-        if child.kind() != "comment" {
-            break;
-        }
-        let text = builder.text(child).trim_end();
-        let legacy = text.strip_prefix("//").is_some_and(|rest| rest.trim_start().starts_with("+build"));
-        let Some(constraint) = text.strip_prefix("//go:build") else {
-            if legacy {
-                return Some(BuildTag::Other);
-            }
-            continue;
-        };
-        let constraint = constraint.trim();
-        let (negated, tag) = constraint.strip_prefix('!').map_or((false, constraint), |tag| (true, tag));
-        let plain = !tag.is_empty() && tag.chars().all(|each| each.is_alphanumeric() || matches!(each, '_' | '.'));
-        found = match (found, plain) {
-            (None, true) if negated => Some(BuildTag::Not(tag.into())),
-            (None, true) => Some(BuildTag::Is(tag.into())),
-            _ => Some(BuildTag::Other),
-        };
-    }
-    found
+    let comments = root.children(&mut cursor).take_while(|child| child.kind() == "comment");
+    let is_constraint = |text: &&str| {
+        let is_legacy = || text.strip_prefix("//").is_some_and(|rest| rest.trim_start().starts_with("+build"));
+        text.starts_with("//go:build") || is_legacy()
+    };
+    let lines: Vec<_> = comments.map(|comment| builder.text(comment).trim_end()).filter(is_constraint).collect();
+    let written = lines.first()?;
+    let constraint = written.strip_prefix("//go:build").filter(|_| lines.len() == 1).unwrap_or_default().trim();
+    let (negated, tag) = constraint.strip_prefix('!').map_or((false, constraint), |tag| (true, tag));
+    let is_one = !tag.is_empty() && tag.chars().all(|each| each.is_alphanumeric() || matches!(each, '_' | '.'));
+    Some(match (is_one, negated) {
+        (true, true) => BuildTag::Not(tag.into()),
+        (true, false) => BuildTag::Is(tag.into()),
+        (false, _) => BuildTag::Other(lines.join("\n").into()),
+    })
 }
 
 /// The name in the package clause of a text without a tree. Only comments can stand before the clause.

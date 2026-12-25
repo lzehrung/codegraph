@@ -155,29 +155,34 @@ impl<'g> Resolver<'g> {
 
     fn go_package_of(&self, path: &str) -> Option<GoTarget> {
         let (file, _) = self.reader.file_at(path)?;
-        let (_, unit, name) = self.reader.go_files(directory_of(path)?).find(|(each, ..)| *each == file)?;
+        let (_, unit, name, _) = self.reader.go_files(directory_of(path)?).find(|(each, ..)| *each == file)?;
         Some(GoTarget::Package(unit, name, file))
     }
 
     /// The package in a directory, with its first file. A directory can hold stray files of another package, such as an
-    /// ignored generator, so the clause that most files agree on wins.
+    /// ignored generator, so the files that every build has decide, and then the clause that most files agree on.
     fn go_package_at(&self, directory: &str) -> Option<GoTarget> {
-        let mut packages: Vec<(UnitId, Name, FileId, u32)> = Vec::new();
-        for (file, unit, name) in self.reader.go_files(directory) {
-            match packages.iter_mut().find(|(known, ..)| *known == unit) {
-                Some((.., votes)) => *votes += 1,
-                None => packages.push((unit, name, file, 1)),
-            }
+        let mut packages: Vec<(UnitId, Name, FileId, (u32, u32))> = Vec::new();
+        for (file, unit, name, is_conditional) in self.reader.go_files(directory) {
+            let at = packages.iter().position(|(known, ..)| *known == unit).unwrap_or_else(|| {
+                packages.push((unit, name, file, (0, 0)));
+                packages.len() - 1
+            });
+            let (.., votes) = &mut packages[at];
+            *votes = (votes.0 + u32::from(!is_conditional), votes.1 + 1);
         }
-        // Of equals the first wins.
-        let best = packages.into_iter().rev().max_by_key(|(.., votes)| *votes);
-        let package = best.map(|(unit, name, file, _)| GoTarget::Package(unit, name, file));
-        package.or_else(|| self.reader.has_unread(directory).then_some(GoTarget::Missing))
+        let most = packages.iter().map(|(.., votes)| *votes).max();
+        let mut best = packages.into_iter().filter(|(.., votes)| Some(*votes) == most);
+        match (best.next(), best.next()) {
+            (Some((unit, name, file, _)), None) => Some(GoTarget::Package(unit, name, file)),
+            (Some(_), Some(_)) => Some(GoTarget::Missing),
+            _ => self.reader.has_unread(directory).then_some(GoTarget::Missing),
+        }
     }
 
     pub(super) fn go_package(&self, target: GoTarget) -> Resolution {
         match target {
-            GoTarget::Package(unit, ..) => Resolution::Module(Module::Package(unit)),
+            GoTarget::Package(unit, _, file) => Resolution::Module(Module::Package(unit, file)),
             GoTarget::Outside(_) => Resolution::External,
             GoTarget::Missing => Resolution::Unresolved(Reason::MissingModule),
         }

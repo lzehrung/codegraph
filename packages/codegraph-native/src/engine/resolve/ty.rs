@@ -8,7 +8,8 @@ use crate::engine::tables::{FileId, Symbol, TypeKey, UnitId, Written};
 /// Something an import can bind as a whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Module {
-    Package(UnitId),
+    /// A Go package and one of its files.
+    Package(UnitId, FileId),
     File(FileId),
     /// The object whose members are the names that every ECMAScript file sees.
     Globals,

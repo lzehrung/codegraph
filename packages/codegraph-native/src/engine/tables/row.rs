@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
+use super::{conditions_of, directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
     BaseShape, BuildTag, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning,
     Place, ScopeKind, TypePath, Usage, GLOBAL_PATH,
@@ -28,12 +28,14 @@ pub(crate) enum Row {
         unit: UnitId,
         package: Option<Name>,
     },
-    UnitFile {
-        readable: bool,
-        build_tag: Option<BuildTag>,
-    },
+    /// What must hold for a Go file to be built. Files that every build has do not say so.
+    Conditions(Arc<[BuildTag]>),
     /// A file of a Go package that other packages can import.
-    GoFile(UnitId, Name),
+    GoFile {
+        unit: UnitId,
+        package: Name,
+        is_conditional: bool,
+    },
     File {
         language: Option<Language>,
     },
@@ -87,6 +89,7 @@ struct Rows<'a> {
     file: FileId,
     facts: &'a FileFacts,
     unit: UnitId,
+    conditions: Vec<BuildTag>,
     rows: Vec<(KeyHash, Row)>,
 }
 
@@ -118,7 +121,9 @@ impl Row {
             Family::Go => UnitId::package(directory, package.unwrap_or(Name::new(""))),
             Family::Ecma => UnitId::file(file),
         };
-        let mut contribution = Rows { file, facts, unit, rows };
+        let is_go = facts.language.family() == Family::Go;
+        let conditions = if is_go { conditions_of(path, facts.build_tag.as_ref()) } else { Vec::new() };
+        let mut contribution = Rows { file, facts, unit, conditions, rows };
         contribution.unit_rows(package);
         contribution.declarations();
         contribution.open_names();
@@ -126,9 +131,10 @@ impl Row {
         contribution.imports_and_exports();
         match package {
             Some(package) if !path.ends_with("_test.go") => {
-                contribution.push(Key::Directory(directory), Row::GoFile(unit, package));
+                let is_conditional = !contribution.conditions.is_empty();
+                contribution.push(Key::Directory(directory), Row::GoFile { unit, package, is_conditional });
             }
-            None if facts.language.family() == Family::Go && facts.uses.len() > 0 => {
+            None if is_go && facts.uses.len() > 0 => {
                 contribution.push(Key::Unread(directory), Row::Open);
             }
             _ => {}
@@ -167,11 +173,14 @@ impl Rows<'_> {
     }
 
     fn unit_rows(&mut self, package: Option<Name>) {
-        // The text of an opaque file is one error.
-        let readable = self.facts.errors.is_empty();
-        let build_tag = self.facts.build_tag.clone();
         self.push(Key::Unit(self.file), Row::Unit { unit: self.unit, package });
-        self.push(Key::UnitFiles(self.unit), Row::UnitFile { readable, build_tag });
+        if !self.conditions.is_empty() {
+            self.push(Key::Unit(self.file), Row::Conditions(self.conditions.as_slice().into()));
+        }
+        // The text of an opaque file is one error.
+        if package.is_some() && !self.facts.errors.is_empty() {
+            self.push(Key::Damaged(self.unit), Row::Open);
+        }
     }
 
     /// The key under which others find a name declared in a scope of this kind with this container.
@@ -208,6 +217,7 @@ impl Rows<'_> {
         // one is a mistake, and nobody knows which is meant. More rows than that would only slow down every lookup.
         let most = if facts.language.family() == Family::Ecma { 1 } else { 2 };
         let mut counts = HashedMap::<KeyHash, u8>::default();
+        let conditional = if self.conditions.is_empty() { Flags::default() } else { Flags::CONDITIONAL };
         for (id, decl) in facts.decls.iter() {
             let local = decl.flags.has(Flags::LOCAL);
             let member = decl.flags.has(Flags::MEMBER);
@@ -224,7 +234,8 @@ impl Rows<'_> {
                     *count += 1;
                     let meant = &facts.decls[facts.meant(id)];
                     let ty = self.type_key(meant.path);
-                    self.rows.push((key, Row::Decl { stable: meant.stable, kind: meant.kind, flags: meant.flags, ty }));
+                    let flags = meant.flags | conditional;
+                    self.rows.push((key, Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty }));
                 }
             }
             let symbol = Symbol { file: self.file, stable: decl.stable };

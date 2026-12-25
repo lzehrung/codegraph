@@ -95,6 +95,12 @@ fn an_unreadable_file_of_a_package_can_hide_a_promoted_method() {
     assert_eq!(asked(&format!("{other}func (s Store) Close() {{}}\n")), [close, open]);
     assert_eq!(asked(UNREAD), [hidden, hidden]);
     assert_eq!(asked("func (s Store) Close() {}\n"), [hidden, hidden]);
+    // It could also declare a name that nobody else does.
+    let user = "package store\n\nfunc use() { other() }\n";
+    let other =
+        |extra: &str| ask(&Fixture::new(&[("use.go", user), ("extra.go", extra)]).now(), "use.go", user, "|other");
+    assert_eq!(other("package store\n"), ["Unresolved(UnknownName)"]);
+    assert_eq!(other(UNREAD), ["Unresolved(IncompleteUnit)"]);
 }
 
 #[test]

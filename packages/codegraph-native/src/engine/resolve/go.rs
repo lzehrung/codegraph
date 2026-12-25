@@ -4,8 +4,8 @@ use super::builtins::is_go_builtin;
 use super::go_imports::GoTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, DeclKind, Term};
-use crate::engine::tables::{directory_of, Candidates};
+use crate::engine::facts::{BaseKind, BuildTag, DeclKind, Term};
+use crate::engine::tables::{are_opposite, directory_of, missing, Candidates};
 
 /// Something that stands between a type and a claim about its members, the worse one last.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,38 +44,47 @@ impl<'g> Resolver<'g> {
             return self.go_package(target);
         }
         let Some(unit) = self.unit_of(file) else { return Resolution::Unresolved(Reason::IncompleteUnit) };
-        if let Some(found) = self.go_package_name(unit, name, Some(unit)) {
+        let is_builtin = is_go_builtin(name);
+        let is_needed = || !is_builtin && imports.dotted().next().is_none() && !self.is_incomplete(unit, file);
+        if let Some(found) = self.go_package_name(unit, name, file, is_needed) {
             return found;
         }
         let mut hidden = false;
         for target in imports.dotted() {
             match target {
                 GoTarget::Package(target, ..) => {
-                    if let Some(found) = self.go_package_name(target, name, Some(unit)) {
+                    if let Some(found) = self.go_package_name(target, name, file, || false) {
                         return found;
                     }
                 }
                 _ => hidden = true,
             }
         }
-        if is_go_builtin(name) {
+        if is_builtin {
             return Resolution::External;
         }
-        let incomplete = hidden || self.is_incomplete(unit);
+        let incomplete = hidden || self.is_incomplete(unit, file);
         Resolution::Unresolved(if incomplete { Reason::IncompleteUnit } else { Reason::UnknownName })
     }
 
-    /// A name of a package as code in the package `from` can use it: another one only shows its upper-case names.
-    fn go_package_name(&self, unit: UnitId, name: Name, from: Option<UnitId>) -> Option<Resolution> {
+    /// A name of a package as the file `from` can use it: another package only shows its upper-case names.
+    /// `is_needed` says whether the name would mean nothing without a declaration there.
+    fn go_package_name(
+        &self,
+        unit: UnitId,
+        name: Name,
+        from: FileId,
+        is_needed: impl FnOnce() -> bool,
+    ) -> Option<Resolution> {
         let Candidates { mut found, is_open } = self.reader.names(unit, Meaning::VALUE, name);
-        found.retain(|each| each.flags.has(Flags::EXPORTED) || from == Some(unit));
-        self.choose(unit, found).or(is_open.then_some(Resolution::Unresolved(Reason::Unsupported)))
+        found.retain(|each| each.flags.has(Flags::EXPORTED) || self.unit_of(from) == Some(unit));
+        let chosen = self.choose(&found, |_| is_needed());
+        chosen.or(is_open.then_some(Resolution::Unresolved(Reason::Unsupported)))
     }
 
-    /// Whether a declaration of the package could be missing here.
-    fn is_incomplete(&self, unit: UnitId) -> bool {
-        let files: Vec<_> = self.reader.unit_files(unit).collect();
-        files.iter().any(|(_, readable, _)| !readable) || files.first().is_some_and(|(file, ..)| self.has_unread(*file))
+    /// Whether a declaration of the package could be missing here. `file` is one of its files.
+    fn is_incomplete(&self, unit: UnitId, file: FileId) -> bool {
+        self.reader.is_damaged(unit) || self.has_unread(file)
     }
 
     /// Whether a file next to this one could not be read, so that it could declare anything in the same package.
@@ -83,32 +92,42 @@ impl<'g> Resolver<'g> {
         self.reader.has_unread(directory_of(self.reader.path_of(file)).unwrap_or_default())
     }
 
-    /// What a use means. Two declarations are both right when no build contains both; then a use in the file of one, or
-    /// in a file of its build, means that one, and any other use means each in its own build.
-    fn choose(&self, unit: UnitId, found: Vec<Found>) -> Option<Resolution> {
-        let target = |found: &Found| Some(self.found(found));
+    /// What a use in this file means.
+    ///
+    /// Not every build has every declaration. One is certain if whatever it takes is true wherever this file is built, or
+    /// if `is_needed` says of what is missing that the name would mean nothing without it. Two are both right if each
+    /// build has one of them.
+    fn choose(&self, found: &[Found], is_needed: impl FnOnce(&[&BuildTag]) -> bool) -> Option<Resolution> {
+        match found {
+            [] => return None,
+            [only] if !only.flags.has(Flags::CONDITIONAL) => return Some(self.found(only)),
+            _ => {}
+        }
         if let Some(own) = found.iter().find(|each| each.symbol.file == self.file) {
-            return target(own);
+            return Some(self.found(own));
         }
-        let own = self.facts.build_tag.as_ref();
-        if let (None, [only]) = (own, &found[..]) {
-            return target(only);
+        let given: Vec<_> = self.reader.conditions(self.file).iter().collect();
+        let mut certain = Vec::new();
+        let mut possible = Vec::new();
+        for each in found {
+            let wanted = self.reader.conditions(each.symbol.file);
+            if wanted.iter().any(|one| given.iter().any(|other| one.excludes(other))) {
+                continue;
+            }
+            match missing(wanted, &given) {
+                open if open.is_empty() => certain.push(each),
+                open => possible.push((each, open)),
+            }
         }
-        let files: Vec<_> = self.reader.unit_files(unit).collect();
-        let tag = |file: FileId| files.iter().find(|(each, ..)| *each == file).and_then(|(.., tag)| *tag);
-        // Even a single declaration is out of reach when no build has it together with this file.
-        let excluded =
-            |found: &Found| matches!((own, tag(found.symbol.file)), (Some(own), Some(tag)) if own.excludes(tag));
-        let possible: Vec<_> = found.iter().filter(|each| !excluded(each)).collect();
-        match possible[..] {
-            [] => None,
-            [only] => target(only),
-            [first, second] => match (tag(first.symbol.file), tag(second.symbol.file)) {
-                (Some(left), Some(right)) if left.excludes(right) => {
-                    self.several([first, second].into_iter().map(|each| each.symbol))
-                }
-                _ => Some(Resolution::Ambiguous(Reason::BuildVariants)),
-            },
+        match (&certain[..], &possible[..]) {
+            ([], []) => None,
+            // A build with one of the others as well would declare the name twice.
+            ([only], _) => Some(self.found(only)),
+            // Code that is no test is also built without the tests, so it never needs one.
+            ([], [(only, open)]) if !open.contains(&&BuildTag::Test) && is_needed(open) => Some(self.found(only)),
+            ([], [(first, left), (second, right)]) if are_opposite(left, right) => {
+                self.several([first.symbol, second.symbol].into_iter())
+            }
             _ => Some(Resolution::Ambiguous(Reason::BuildVariants)),
         }
     }
@@ -126,10 +145,10 @@ impl<'g> Resolver<'g> {
                 }
                 ty => self.go_member(ty, name, from),
             },
-            Ty::Module(Module::Package(unit)) => {
-                self.go_package_name(*unit, name, self.unit_of(from)).unwrap_or_else(|| {
-                    let incomplete = self.is_incomplete(*unit);
-                    Resolution::Unresolved(if incomplete { Reason::IncompleteUnit } else { Reason::NoSuchMember })
+            Ty::Module(Module::Package(unit, file)) => {
+                let is_incomplete = || self.is_incomplete(*unit, *file);
+                self.go_package_name(*unit, name, from, || !is_incomplete()).unwrap_or_else(|| {
+                    Resolution::Unresolved(if is_incomplete() { Reason::IncompleteUnit } else { Reason::NoSuchMember })
                 })
             }
             _ => match Level::of(receiver, true) {
@@ -153,7 +172,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn go_member_of(&self, start: Level, name: Name, from: Option<UnitId>) -> Resolution {
-        let asked = (start.key, name, from);
+        let asked = (start.key, start.file, name, from);
         if let Some(&known) = self.members.borrow().get(&asked) {
             return known;
         }
@@ -206,13 +225,13 @@ impl<'g> Resolver<'g> {
                         (Some(next), _) if base.kind == BaseKind::Embeds => deeper.push(next),
                         (Some(next), _) => level.push(next),
                         (None, Ty::Outside(_)) => gap_here = gap_here.max(Gap::Outside),
-                        (None, Ty::Unknown | Ty::Parameter { .. }) => gap_here = Gap::Unknown,
+                        (None, Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_)) => gap_here = Gap::Unknown,
                         _ => {}
                     }
                 }
             }
             if !found.is_empty() {
-                return self.go_promoted_choice(found, gap);
+                return self.go_promoted_choice(&found, gap, start);
             }
             gap = gap.max(gap_here);
             level = deeper;
@@ -225,13 +244,24 @@ impl<'g> Resolver<'g> {
     }
 
     /// `gap` lies between the type and the level of the findings, so it could hold a nearer member of the name.
-    fn go_promoted_choice(&self, found: Vec<Found>, gap: Gap) -> Resolution {
+    fn go_promoted_choice(&self, found: &[Found], gap: Gap, start: Level) -> Resolution {
         if gap != Gap::None {
             return Resolution::Unresolved(Reason::MayBeHidden);
         }
         let owners_agree = found.iter().all(|each| each.symbol.stable == found[0].symbol.stable);
-        let unit = self.unit_of(found[0].symbol.file).unwrap_or(self.unit);
-        let choice = if owners_agree { self.choose(unit, found) } else { None };
+        let file = start.file.unwrap_or(found[0].symbol.file);
+        let is_needed = |open: &[&BuildTag]| {
+            let mut bases = self.reader.bases(start.key).peekable();
+            // Without the member, the name could only mean one that the type promotes.
+            if bases.peek().is_none() {
+                return self.unit_of(file).is_some_and(|unit| !self.is_incomplete(unit, file));
+            }
+            // The type is there, and so is whatever takes no more than its declaration. What it promotes stands in the
+            // declaration as well, so another file has another one, for another build.
+            let of_type = self.reader.conditions(file);
+            open.iter().all(|part| of_type.contains(part)) && bases.all(|base| base.written.file() == file)
+        };
+        let choice = if owners_agree { self.choose(found, is_needed) } else { None };
         choice.unwrap_or(Resolution::Ambiguous(Reason::SeveralMembers))
     }
 

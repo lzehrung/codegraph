@@ -107,7 +107,7 @@ pub(crate) struct Resolver<'g> {
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
-    /// By type, name and the unit that asks, because a unit may not see every member.
+    /// By type and its file, name and the unit that asks, because a unit may not see every member.
     members: RefCell<HashedMap<GoMember, Resolution>>,
     sets: RefCell<Vec<Box<[Symbol]>>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
@@ -116,7 +116,7 @@ pub(crate) struct Resolver<'g> {
     depth: Cell<u32>,
 }
 
-type GoMember = (TypeKey, Name, Option<UnitId>);
+type GoMember = (TypeKey, Option<FileId>, Name, Option<UnitId>);
 
 /// How far a chain of types, aliases and re-exports is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;

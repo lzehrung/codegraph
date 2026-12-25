@@ -42,7 +42,7 @@ const OPEN_REASONS: readonly string[] = [
   "The type of the receiver is not known",
   "The type has no such member",
   "Several members have this name",
-  "The name is declared for more than one build",
+  "The name can mean something else in another build",
   "A file that could declare the name was not read",
   "The imported module was not found",
   "An outside type could have a nearer member of this name",

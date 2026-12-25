@@ -76,12 +76,12 @@ pub(crate) enum Key {
     /// The `export * from` clauses of a file.
     Stars(FileId),
     Imports(FileId),
-    /// The unit a file belongs to.
+    /// The unit a file belongs to, and the conditions for building the file.
     Unit(FileId),
     /// The path of a file as it is spelled.
     Location(FileId),
-    /// The files of a unit, and whether all of them could be read.
-    UnitFiles(UnitId),
+    /// The files of a Go package with text that the parser could not read.
+    Damaged(UnitId),
     /// The Go files directly in a directory.
     Directory(PathKey),
     /// Files whose declarations nobody knows, by the place whose names they could add to.

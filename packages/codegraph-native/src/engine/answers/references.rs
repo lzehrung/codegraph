@@ -10,7 +10,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Resolution};
-use crate::engine::tables::FileId;
+use crate::engine::tables::{are_opposite, conditions_of, missing, FileId};
 
 /// One use of the declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -360,15 +360,20 @@ fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Vec<Dec
         let others = same_name.into_iter().chain(same_token).filter(|other| *other != target.decl);
         return others.map(|other| Declared { decl: other, ..target }).collect();
     }
-    let Some(tag) = facts.build_tag.as_ref().filter(|_| !decl.flags.has(Flags::LOCAL)) else { return Vec::new() };
+    let conditions =
+        |file: FileId, facts: &FileFacts| conditions_of(&generation.file(file).path, facts.build_tag.as_ref());
+    let own = conditions(target.file, facts);
+    if own.is_empty() || decl.flags.has(Flags::LOCAL) {
+        return Vec::new();
+    }
     let unit = generation.unit(target.file);
     let others = generation.listed().iter().filter(|file| **file != target.file && generation.unit(**file) == unit);
     let twin = others.filter_map(|&file| {
         let other = generation.facts(file)?;
-        if !other.build_tag.as_ref()?.excludes(tag) {
-            return None;
-        }
-        Some(Declared { file, decl: other.decl_with_stable(decl.stable)? })
+        let theirs = conditions(file, other);
+        let open = missing(&own, &theirs.iter().collect::<Vec<_>>());
+        let is_twin = are_opposite(&open, &missing(&theirs, &own.iter().collect::<Vec<_>>()));
+        is_twin.then_some(Declared { file, decl: other.decl_with_stable(decl.stable)? })
     });
     twin.collect()
 }

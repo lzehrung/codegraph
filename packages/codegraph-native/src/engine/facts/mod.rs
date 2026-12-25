@@ -306,6 +306,8 @@ impl Flags {
     pub(crate) const SIGNATURE: Self = Self(1 << 9);
     /// A property written in an object type or an interface.
     pub(crate) const STRUCTURAL: Self = Self(1 << 10);
+    /// Declared in a Go file that not every build has. Only the tables know, because the path decides as well.
+    pub(crate) const CONDITIONAL: Self = Self(1 << 11);
     /// Holds a function although it is declared as a variable.
     pub(crate) const CALLABLE: Self = Self(1 << 12);
     /// Declared in a type without a name. Its uses find it, but no index lists it.
@@ -645,12 +647,15 @@ pub(crate) struct Export {
     pub type_only: bool,
 }
 
-/// The single leading build constraint of a Go file. Anything more complex is `Other`.
+/// Something that must hold for a Go file to be in a build. Two files with equal conditions are always built together.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum BuildTag {
     Is(Box<str>),
     Not(Box<str>),
-    Other,
+    /// A constraint that is no single tag, as it is written.
+    Other(Box<str>),
+    /// The package is built for its tests, which only a file name asks for.
+    Test,
 }
 
 impl BuildTag {

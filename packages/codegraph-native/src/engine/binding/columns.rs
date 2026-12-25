@@ -153,7 +153,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             BuildTag::Is(tag) => Some(strings.add(tag)),
             // The mark is part of the name on the other side, so it needs a string of its own.
             BuildTag::Not(tag) => Some(strings.add_owned(format!("!{tag}"))),
-            BuildTag::Other => None,
+            BuildTag::Other(_) | BuildTag::Test => None,
         });
         let count = ((exports.len() - before) / 8) as u32;
         heads.extend([file.0, outcome, listed, facts.imports.len() as u32, count, facts.errors.len() as u32]);

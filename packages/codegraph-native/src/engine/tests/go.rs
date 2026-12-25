@@ -23,6 +23,17 @@ fn a_name_means_one_declaration_in_each_build() {
     assert_eq!(uses_of(&now, "fast.go", one, "|Code()", Purpose::Read), ["use.go:4:7 Code"]);
 }
 
+/// What the nearer type has depends on the build, so a member that is further away does not have to be the one.
+#[test]
+fn an_embedded_type_that_is_another_one_in_each_build_can_hide_a_member() {
+    let job = "package kit\n\ntype Job struct {\n\tImpl\n\tbase\n}\n\ntype base struct{ deep }\n\ntype deep struct{}\n\nfunc (deep) Run() {}\n\nfunc use(j Job) { j.Run() }\n";
+    let variant = |tag: &str, name: &str| {
+        format!("//go:build {tag}\n\npackage kit\n\ntype Impl = {name}\n\ntype {name} struct{{}}\n\nfunc ({name}) Run() {{}}\n")
+    };
+    let now = Fixture::new(&[("job.go", job), ("a.go", &variant("fast", "one")), ("b.go", &variant("!fast", "two"))]);
+    assert_eq!(ask(&now.now(), "job.go", job, "j.|Run"), ["Unresolved(MayBeHidden)"]);
+}
+
 /// A build that has the file of the use can never have the only declaration of the name.
 #[test]
 fn a_declaration_of_another_build_is_out_of_reach() {
@@ -33,6 +44,121 @@ fn a_declaration_of_another_build_is_out_of_reach() {
     assert_eq!(ask(&new, "main.go", main, "|F()"), ["Unresolved(UnknownName)"]);
     let back = project.edit("def.go", Some("//go:build fast\n\npackage kit\n\nfunc F() {}\n"));
     assert_eq!(ask(&back, "main.go", main, "|F()"), ["def.go:5:6 F"]);
+}
+
+/// `len` means the declaration in some builds and the language's own function in the others, so neither is the answer, and
+/// a new name for the declaration would leave the call behind in one of them.
+#[test]
+fn a_name_that_only_some_builds_declare_has_no_certain_target() {
+    let user = "package p\n\nfunc Count(ids []int) int { return len(ids) }\n";
+    let own = "package p\n\nfunc len(ids []int) int { return 3 }\n";
+    let tagged = |tag: &str, text: &str| format!("//go:build {tag}\n\n{text}");
+    let open = "OpenUse(BuildVariants)";
+    for (path, conditional, using) in [
+        ("len_windows.go", own.to_string(), user.to_string()),
+        ("len.go", tagged("slow", own), user.to_string()),
+        ("len.go", tagged("slow", own), tagged("!slow && !bench", user)),
+        ("len.go", tagged("slow || bench", own), tagged("!slow && !bench", user)),
+        ("len_test.go", own.to_string(), user.to_string()),
+    ] {
+        let now = Fixture::new(&[("use.go", &using), (path, &conditional)]).now();
+        assert_eq!(ask(&now, "use.go", &using, "|len(ids)"), ["Ambiguous(BuildVariants)"], "{path}");
+        let uses = uses_of(&now, path, &conditional, "|len", Purpose::Read);
+        assert!(uses.len() == 1 && uses[0].starts_with(open), "{path} {uses:?}");
+    }
+    // Every build with the file of the call has the declaration.
+    for (path, using, declaring, conditional) in [
+        ("use_windows_amd64.go", user.to_string(), "len_windows.go", own.to_string()),
+        ("use_windows.go", user.to_string(), "len.go", tagged("windows", own)),
+        ("use.go", tagged("a || b", user), "len.go", tagged("a || b", own)),
+        ("use_test.go", user.to_string(), "len_test.go", own.to_string()),
+        ("use_test.go", user.to_string(), "len.go", own.to_string()),
+    ] {
+        let now = Fixture::new(&[(path, &using), (declaring, &conditional)]).now();
+        let line = if conditional.starts_with("//") { 5 } else { 3 };
+        assert_eq!(ask(&now, path, &using, "|len(ids)"), [format!("{declaring}:{line}:6 len")], "{path}");
+        let uses = uses_of(&now, declaring, &conditional, "|len", Purpose::Rename);
+        assert!(uses.len() == 1 && uses[0].starts_with(path), "{path} {uses:?}");
+    }
+}
+
+/// Declarations for two platforms have nothing to do with each other, unlike those for a tag and its opposite.
+#[test]
+fn a_declaration_for_another_platform_is_no_twin() {
+    let text = "package p\n\nfunc open() {}\n\nfunc use() { open() }\n";
+    let now = Fixture::new(&[("open_linux.go", text), ("open_windows.go", text)]).now();
+    assert_eq!(uses_of(&now, "open_linux.go", text, "|open() {}", Purpose::Rename), ["open_linux.go:5:14 open"]);
+}
+
+/// A program that compiles in a build declares every name there. So a name that nothing else could mean is certain.
+#[test]
+fn a_name_that_nothing_else_could_mean_is_certain_in_every_build() {
+    let kit = "//go:build !tiny\n\npackage kit\n\ntype Coder struct{ Size int }\n\nfunc (Coder) Code() {}\n\nvar Main = Coder{}\n";
+    let main =
+        "package main\n\nimport \"example.com/app/kit\"\n\nfunc main() {\n\tkit.Main.Code()\n\t_ = kit.Main.Size\n}\n";
+    let mut project = Fixture::new(&[("go.mod", MODULE), ("kit/kit.go", kit), ("main.go", main)]);
+    let shown = |now: &_| {
+        ["kit.|Main.Code", "Main.|Code", "Main.|Size"].map(|quote| ask(now, "main.go", main, quote).join(" "))
+    };
+    let certain = ["kit/kit.go:9:5 Main", "kit/kit.go:7:14 Code", "kit/kit.go:5:20 Size"];
+    assert_eq!(shown(&project.now()), certain);
+    // Another file could declare the name for the other builds.
+    let inside = "package kit\n\nvar _ = Main\n";
+    project.edit("kit/use.go", Some(inside));
+    let in_kit = |now: &_| ask(now, "kit/use.go", inside, "|Main").join(" ");
+    assert_eq!(in_kit(&project.now()), certain[0]);
+    let damaged = project.edit("kit/tiny.go", Some("package kit\n\nfunc broken( {\n"));
+    assert_eq!([shown(&damaged)[0].clone(), in_kit(&damaged)], ["Ambiguous(BuildVariants)"; 2]);
+    // The type is another one there, which gets the method from what it embeds.
+    let other = "//go:build tiny\n\npackage kit\n\ntype Coder struct{ base }\n\ntype base struct{ Size int }\n\nfunc (base) Code() {}\n\nvar Main = Coder{}\n";
+    let twins = project.edit("kit/tiny.go", Some(other));
+    assert_eq!(shown(&twins)[1..], ["Ambiguous(BuildVariants)"; 2]);
+    // A type is there with everything that its own declaration brings along, also from what it embeds.
+    let coder = "//go:build !tiny\n\npackage kit\n\ntype Sized interface{ Size() }\n\ntype Coder interface {\n\tSized\n\tCode()\n}\n\nvar Main Coder\n";
+    let mut project = Fixture::new(&[("go.mod", MODULE), ("kit/kit.go", coder), ("main.go", main)]);
+    assert_eq!(shown(&project.now()), ["kit/kit.go:12:5 Main", "kit/kit.go:9:2 Code", "kit/kit.go:5:23 Size"]);
+    // In the other build it has nothing of that, although the name of the type is the same.
+    let other = "//go:build tiny\n\npackage kit\n\ntype Coder struct{}\n\nvar Main = &Coder{}\n";
+    assert_eq!(shown(&project.edit("kit/tiny.go", Some(other)))[1..], ["Ambiguous(BuildVariants)"; 2]);
+    // Nor is a method certain that only one platform adds to a type of every build, if the type embeds another one.
+    let file = "package kit\n\ntype base struct{}\n\nfunc (base) Close() {}\n\ntype File struct{ base }\n\nfunc use(f File) { f.Close() }\n";
+    let windows = "package kit\n\nfunc (File) Close() {}\n";
+    let close = |file: &str, other: &str| {
+        let files = [("file.go", file), ("file_windows.go", windows), ("other.go", other)];
+        ask(&Fixture::new(&files).now(), "file.go", file, "f.|Close").join(" ")
+    };
+    let alone = file.replace("struct{ base }", "struct{}");
+    assert_eq!(close(file, "package kit\n"), "Ambiguous(BuildVariants)");
+    assert_eq!(close(&alone, "package kit\n"), "file_windows.go:3:13 Close");
+    assert_eq!(close(&alone, "package kit\n\nfunc broken( {\n"), "Ambiguous(BuildVariants)");
+    // Nor is a name that a dot import could bring along, or that one brings along in some builds.
+    let own = ("open_windows.go", "package kit\n\nfunc Open() {}\n", "example.com/other/dsl");
+    let imported = ("dsl/open_windows.go", "package dsl\n\nfunc Open() {}\n", "example.com/app/dsl");
+    for (path, text, from) in [own, imported] {
+        let user = format!("package kit\n\nimport . \"{from}\"\n\nfunc use() {{ Open() }}\n");
+        let now = Fixture::new(&[("go.mod", MODULE), ("use.go", &user), (path, text)]).now();
+        assert_eq!(ask(&now, "use.go", &user, "|Open()"), ["Ambiguous(BuildVariants)"], "{path}");
+    }
+    // Production code does not get its names from the tests, and nobody else declares this one.
+    let user = "package kit\n\nfunc use() { helper() }\n";
+    let files = [("use.go", user), ("use_test.go", "package kit\n\nfunc helper() {}\n")];
+    assert_eq!(ask(&Fixture::new(&files).now(), "use.go", user, "|helper"), ["Ambiguous(BuildVariants)"]);
+}
+
+/// A directory can hold programs of its own beside the package, which only run by themselves.
+#[test]
+fn files_that_every_build_has_decide_what_an_import_means() {
+    let main = "package main\n\nimport kit \"example.com/app/lib\"\n\nfunc main() { kit.F() }\n";
+    let program = "//go:build ignore\n\npackage main\n\nfunc F() {}\n\nfunc main() {}\n";
+    let target = |files: &[(&str, &str)]| {
+        let all: Vec<_> = [("go.mod", MODULE), ("main.go", main)].iter().chain(files).copied().collect();
+        ask(&Fixture::new(&all).now(), "main.go", main, "kit.|F").join(" ")
+    };
+    let library = ("lib/b.go", "package lib\n\nfunc F() {}\n");
+    assert_eq!(target(&[("lib/a.go", program), library]), "lib/b.go:3:6 F");
+    assert_eq!(target(&[("lib/a.go", program), library, ("lib/c.go", program)]), "lib/b.go:3:6 F");
+    // Two packages that nothing sets apart.
+    assert_eq!(target(&[("lib/a.go", "package other\n\nfunc F() {}\n"), library]), "Unresolved(UnknownReceiver)");
 }
 
 #[test]

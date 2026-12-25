@@ -55,6 +55,21 @@ fn a_signature_edit_redoes_the_readers_of_that_signature_only() {
     assert_eq!(everything(&new), everything(&project.fresh()));
 }
 
+/// Names of the language are the most common ones. Looking for them in the package must not lead to all of its files.
+#[test]
+fn a_new_file_redoes_only_the_files_that_could_name_something_in_it() {
+    let files = [("a.go", "package kit\n\nvar A int = len(\"\")\n"), ("b.go", "package kit\n\nvar B = other\n")];
+    let mut project = Fixture::new(&files);
+    everything(&project.now());
+    project.edit("c.go", Some("package kit\n\nvar C int\n"));
+    assert_eq!(project.last.dropped_results, 0);
+    // Nobody can read the whole file, and whatever else it declares could be `other`.
+    let new = project.edit("d.go", Some("package kit\n\nvar D = (\n"));
+    assert_eq!(project.last.dropped_results, 1);
+    assert_eq!(ask(&new, "b.go", files[1].1, "|other"), ["Unresolved(IncompleteUnit)"]);
+    assert_eq!(everything(&new), everything(&project.fresh()));
+}
+
 #[test]
 fn manifests_and_missing_files_are_read_like_any_other_entry() {
     let mut project = workspace();

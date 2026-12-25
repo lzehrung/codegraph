@@ -160,7 +160,7 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
             each.collect::<Vec<_>>().join(" + ")
         }
         Resolution::Module(Module::File(file)) => format!("module {}", &generation.file(file).path["/p/".len()..]),
-        Resolution::Module(Module::Package(_)) => "package".into(),
+        Resolution::Module(Module::Package(..)) => "package".into(),
         other => format!("{other:?}"),
     }
 }
