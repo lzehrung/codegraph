@@ -10,9 +10,7 @@ impl Go<'_, '_> {
         let term = match node.kind() {
             "identifier" => return self.identifier(node),
             "selector_expression" => return self.selector(node),
-            "parenthesized_expression" => {
-                return self.only_child(node);
-            }
+            "parenthesized_expression" => return self.content(node),
             "call_expression" => self.call(node),
             "composite_literal" => {
                 let ty = self.field(node, "type").unwrap_or(Builder::unknown());
@@ -58,23 +56,24 @@ impl Go<'_, '_> {
             "unary_expression" => return self.unary(node),
             "binary_expression" => return self.binary(node),
             "interpreted_string_literal" | "raw_string_literal" => Term::Literal(Literal::String),
-            "int_literal" | "float_literal" | "imaginary_literal" | "rune_literal" | "iota" => {
-                Term::Literal(Literal::Number)
-            }
-            "true" | "false" => Term::Literal(Literal::Bool),
-            "nil" => Term::Literal(Literal::Nothing),
-            // Reached only through a form this module does not know, such as a syntax error.
-            "field_identifier" | "package_identifier" => {
-                return self.b.name_term(node, Place::Unplaced, Usage::Read);
-            }
+            "int_literal" | "float_literal" | "imaginary_literal" | "rune_literal" => Term::Literal(Literal::Number),
+            // The language only predeclares these names, so a program can declare them again.
+            "iota" => self.predeclared(node, Literal::Number),
+            "true" | "false" => self.predeclared(node, Literal::Bool),
+            "nil" => self.predeclared(node, Literal::Nothing),
             _ => return self.written_type(node),
         };
         self.b.term(term)
     }
 
+    fn predeclared(&mut self, node: Node, literal: Literal) -> Term {
+        self.b.add_use(node, Place::Bare, Usage::Read);
+        Term::Literal(literal)
+    }
+
     fn identifier(&mut self, node: Node) -> TermId {
         if self.b.text(node) == "_" {
-            self.b.add_use(node, Place::NoReference, Usage::Write);
+            self.b.add_use(node, Place::Excluded(Exclusion::Blank), Usage::Write);
             return Builder::unknown();
         }
         self.b.name_term(node, Place::Bare, Usage::Read)
@@ -110,6 +109,13 @@ impl Go<'_, '_> {
 
     /// The body of a composite literal of type `of`. A nested body may leave out its own type.
     fn literal(&mut self, body: Node, of: TermId) {
+        self.guarded(|go| {
+            go.elements(body, of);
+            Builder::unknown()
+        });
+    }
+
+    fn elements(&mut self, body: Node, of: TermId) {
         for element in parts(body) {
             if element.kind() == "keyed_element" {
                 if let Some(key) = element.child_by_field_name("key") {

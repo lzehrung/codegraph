@@ -13,7 +13,8 @@ impl Ecma<'_, '_> {
 
     fn take_apart(&mut self, node: Node, source: TermId, binding: Option<Binding>) {
         match node.kind() {
-            "identifier" => self.pattern_name(node, source, binding),
+            // Old scripts call a parameter `undefined`.
+            "identifier" | "undefined" => self.pattern_name(node, source, binding),
             "shorthand_property_identifier_pattern" => {
                 let value = self.b.term(Term::Unknown);
                 self.pattern_name(node, value, binding);
@@ -77,7 +78,7 @@ impl Ecma<'_, '_> {
     }
 
     pub(super) fn variable(&mut self, node: Node, scope: ScopeId) {
-        let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
+        let Some(name) = node.child_by_field_name("name") else { return };
         let decl = DeclId::new(self.b.facts.decls.len());
         let source = self.b.term(Term::Unknown);
         self.pattern(name, source, Some(Binding { flags: Flags::default(), scope }));
@@ -118,7 +119,7 @@ impl Ecma<'_, '_> {
     }
 
     pub(super) fn function(&mut self, node: Node) {
-        let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
+        let Some(name) = node.child_by_field_name("name") else { return };
         let flags = if node.kind() == "function_signature" { Flags::SIGNATURE } else { Flags::default() };
         let decl = self.b.declare(name, DeclKind::Function, flags);
         self.callable(node, Some(decl), Receiver::default());
@@ -174,7 +175,7 @@ impl Ecma<'_, '_> {
         let is_wrapped = matches!(node.kind(), "required_parameter" | "optional_parameter");
         let pattern = if is_wrapped { node.child_by_field_name("pattern") } else { Some(node) };
         let Some(pattern) = pattern.filter(|pattern| pattern.kind() != "this") else {
-            self.children(node);
+            self.field(node, "type");
             return None;
         };
         let scope = self.b.scope();
@@ -326,6 +327,9 @@ impl Ecma<'_, '_> {
     }
 
     fn member_field(&mut self, node: Node, receiver: Receiver) {
+        for decorator in parts_of(node, "decorator") {
+            self.node(decorator);
+        }
         let decl = self.member(node, DeclKind::Variable, receiver);
         let written = self.field(node, "type");
         let outer = std::mem::replace(&mut self.receiver, receiver);

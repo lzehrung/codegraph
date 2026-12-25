@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclKind, Digest, ExportTarget, Family, FileFacts, Flags, ImportKind, Language,
+    BaseKind, BuildTag, DeclKind, Digest, ExportTarget, Family, FileFacts, Flags, ImportKind, Language, Meaning, Place,
+    ScopeKind, TypePath, Usage, GLOBAL_PATH,
 };
-use crate::engine::name::{HashedMap, Name};
+use crate::engine::name::{HashedMap, HashedSet, Name};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
@@ -16,6 +17,8 @@ pub(crate) enum Row {
         flags: Flags,
         ty: TypeKey,
     },
+    /// A name that no rule took stands where a declaration could.
+    Open,
     /// Stands for the written types behind the declaration, which a reader may then look at.
     Item(Digest),
     /// The `nth` base written for the type.
@@ -56,6 +59,7 @@ pub(crate) enum ImportKindRow {
     Namespace,
     Named(Name),
     Default,
+    Whole,
     Star,
     Effect,
     Dynamic,
@@ -130,6 +134,7 @@ impl Row {
         let mut contribution = Rows { file, facts, unit, rows };
         contribution.unit_rows(package);
         contribution.declarations();
+        contribution.open_names();
         contribution.bases();
         contribution.imports_and_exports();
         if let (Some(package), false) = (package, path.ends_with("_test.go")) {
@@ -166,11 +171,36 @@ impl Rows<'_> {
         self.push(Key::UnitFiles(self.unit), Row::UnitFile { readable, build_tag });
     }
 
+    /// The key under which others find a name declared in a scope of this kind with this container.
+    fn key_of(&self, scope: ScopeKind, container: TypePath, meaning: Meaning, name: Name) -> Key {
+        // The top-level names of a script are visible in every file.
+        let is_own = self.facts.language.family() == Family::Go || self.facts.is_module;
+        match scope {
+            ScopeKind::Module if is_own => Key::Name(self.unit, meaning, name),
+            ScopeKind::Module => Key::Name(UnitId::global(), meaning, name),
+            _ if container == GLOBAL_PATH => Key::Name(UnitId::global(), meaning, name),
+            // The names of a namespace are reached through it, like members.
+            _ => Key::Member(TypeKey::new(self.unit, container), meaning, name),
+        }
+    }
+
+    fn open_names(&mut self) {
+        let facts = self.facts;
+        let mut keys = HashedSet::default();
+        for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
+            // What stands inside a function stays there.
+            let mut around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
+            let outer = around.find(|scope| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Head));
+            let Some(scope) = outer.filter(|scope| scope.kind != ScopeKind::Function) else { continue };
+            for meaning in Usage::Either.meaning(facts.language.family()).each() {
+                keys.insert(KeyHash::from(self.key_of(scope.kind, scope.container, meaning, facts.name(each.name))));
+            }
+        }
+        self.rows.extend(keys.into_iter().map(|key| (key, Row::Open)));
+    }
+
     fn declarations(&mut self) {
         let facts = self.facts;
-        // The top-level names of a script are visible in every file.
-        let shared = facts.language.family() == Family::Go || facts.is_module;
-        let names = if shared { self.unit } else { UnitId::global() };
         for (id, decl) in facts.decls.iter() {
             let local = decl.flags.has(Flags::LOCAL);
             let member = decl.flags.has(Flags::MEMBER);
@@ -180,14 +210,11 @@ impl Rows<'_> {
             let name = facts.name(decl.name);
             let stable = decl.stable;
             let ty = TypeKey::new(self.unit, decl.path);
-            let container = TypeKey::new(self.unit, decl.container);
-            let in_module = !member && decl.scope == crate::engine::arena::Id::new(0);
+            // A Go method stands at the top of its file and still belongs to its type.
+            let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             for meaning in decl.meaning.each() {
                 let row = Row::Decl { stable, kind: decl.kind, flags: decl.flags, ty };
-                // The names of a namespace are reached through it, like members.
-                let key =
-                    if in_module { Key::Name(names, meaning, name) } else { Key::Member(container, meaning, name) };
-                self.push(key, row);
+                self.push(self.key_of(scope, decl.container, meaning, name), row);
             }
             self.push(Key::Item(Symbol { file: self.file, stable }), Row::Item(facts.item_digest(id)));
         }
@@ -210,6 +237,7 @@ impl Rows<'_> {
                 ImportKind::Namespace => ImportKindRow::Namespace,
                 ImportKind::Named(name) => ImportKindRow::Named(facts.name(name)),
                 ImportKind::Default => ImportKindRow::Default,
+                ImportKind::Whole => ImportKindRow::Whole,
                 ImportKind::Star => ImportKindRow::Star,
                 ImportKind::Effect => ImportKindRow::Effect,
                 ImportKind::Dynamic => ImportKindRow::Dynamic,

@@ -5,21 +5,63 @@ mod declarations;
 mod expressions;
 mod types;
 
+use std::collections::HashSet;
+
 use tree_sitter::Node;
 
 use super::builder::{first_part, parts, parts_of, Builder};
+use super::lowering::Lowering;
+use super::tokens::quoted;
 use super::*;
+
+/// The name under which a module exports the value of `export = value`.
+pub(crate) const WHOLE: &str = "export=";
+
+/// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
+const TRANSPARENT: [&str; 36] = [
+    "adding_type_annotation",
+    "augmented_assignment_expression",
+    "break_statement",
+    "continue_statement",
+    "decorator",
+    "do_statement",
+    "else_clause",
+    "expression_statement",
+    "finally_clause",
+    "flow_maybe_type",
+    "if_statement",
+    "index_type_query",
+    "intersection_type",
+    "jsx_element",
+    "jsx_expression",
+    "omitting_type_annotation",
+    "opting_type_annotation",
+    "program",
+    "rest_type",
+    "return_statement",
+    "spread_element",
+    "switch_case",
+    "switch_default",
+    "switch_statement",
+    "template_literal_type",
+    "template_substitution",
+    "template_type",
+    "throw_statement",
+    "try_statement",
+    "type_arguments",
+    "unary_expression",
+    "update_expression",
+    "while_statement",
+    "yield_expression",
+    "computed_property_name",
+    "optional_type",
+];
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let receiver = Receiver::default();
     let mut ecma = Ecma { b: builder, receiver, class: None, conditional: None, publishes: false };
     ecma.children(root);
-    if ecma.publishes {
-        let decls = ecma.b.facts.decls.as_mut_slice();
-        for decl in decls.iter_mut().filter(|decl| decl.scope == Builder::module_scope()) {
-            decl.flags |= Flags::EXPORTED;
-        }
-    }
+    ecma.mark_published();
 }
 
 struct Ecma<'b, 's> {
@@ -55,13 +97,13 @@ fn has_token(node: Node, kind: &str) -> bool {
     found
 }
 
-/// The token that spells a property name, or nothing for a computed or a numeric one.
+/// The token that spells a property name, or nothing for one that is worked out or a number.
 fn key_name(node: Node) -> Option<Node> {
     match node.kind() {
-        "string" => {
-            node.named_child(0).filter(|text| text.kind() == "string_fragment" && node.named_child_count() == 1)
-        }
-        "computed_property_name" | "number" => None,
+        // `["name"]` is the same as `"name"`.
+        "computed_property_name" => first_part(node).filter(|key| quoted(*key).is_some()),
+        "string" | "template_string" => quoted(node).map(|_| node),
+        "number" => None,
         _ => Some(node),
     }
 }
@@ -76,27 +118,9 @@ fn holds_types_only(body: Node) -> bool {
     })
 }
 
-impl Ecma<'_, '_> {
-    /// Reads any node. Expressions and types return their term; everything else returns the unknown term.
-    fn node(&mut self, node: Node) -> TermId {
-        let term = if self.b.deeper() { self.read(node) } else { Builder::unknown() };
-        self.b.shallower();
-        term
-    }
-
-    fn children(&mut self, node: Node) {
-        for child in parts(node) {
-            self.node(child);
-        }
-    }
-
-    /// Reads the one part that brackets or a prefix stand around.
-    fn content(&mut self, node: Node) -> TermId {
-        first_part(node).map_or(Builder::unknown(), |inner| self.node(inner))
-    }
-
-    fn field(&mut self, node: Node, field: &str) -> Option<TermId> {
-        node.child_by_field_name(field).map(|child| self.node(child))
+impl<'s> Lowering<'s> for Ecma<'_, 's> {
+    fn builder(&mut self) -> &mut Builder<'s> {
+        self.b
     }
 
     fn read(&mut self, node: Node) -> TermId {
@@ -115,7 +139,7 @@ impl Ecma<'_, '_> {
             "statement_identifier" => {
                 self.b.add_use(node, Place::Label, Usage::Read);
             }
-            "lexical_declaration" | "variable_declaration" => {
+            "lexical_declaration" | "variable_declaration" | "using_declaration" => {
                 let hoisted = node.kind() == "variable_declaration";
                 let scope = if hoisted { self.b.function_scope() } else { self.b.scope() };
                 for declarator in parts(node) {
@@ -130,13 +154,31 @@ impl Ecma<'_, '_> {
             "ambient_declaration" => {
                 let names = parts(node).into_iter().find(|part| part.kind() == "statement_block");
                 match names.filter(|_| has_token(node, "global")) {
-                    Some(names) => self.names_in(node, Some(names), None),
+                    Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None),
                     None => self.children(node),
                 }
             }
+            kind if TRANSPARENT.contains(&kind) => self.children(node),
             _ => return self.expression(node),
         }
         Builder::unknown()
+    }
+}
+
+impl Ecma<'_, '_> {
+    /// Marks what a clause exports, which can stand before the declaration, and everything if `module.exports` is set.
+    fn mark_published(&mut self) {
+        let names = self.b.facts.exports.iter().filter_map(|(_, export)| match export.target {
+            ExportTarget::Local(name) => Some(name),
+            _ => None,
+        });
+        let names: HashSet<_> = names.collect();
+        let decls = self.b.facts.decls.as_mut_slice().iter_mut();
+        for decl in decls.filter(|decl| decl.scope == Builder::module_scope()) {
+            if self.publishes || names.contains(&decl.name) {
+                decl.flags |= Flags::EXPORTED;
+            }
+        }
     }
 
     fn scoped(&mut self, node: Node) {
@@ -182,7 +224,15 @@ impl Ecma<'_, '_> {
 
     fn import(&mut self, node: Node) {
         self.b.facts.is_module = true;
-        let Some(source) = node.child_by_field_name("source") else { return self.children(node) };
+        let clause = parts(node).into_iter().find(|part| part.kind() == "import_require_clause");
+        if let Some((clause, name)) = clause.zip(clause.and_then(first_part)) {
+            // `import name = require("./other")`
+            if let Some(source) = clause.child_by_field_name("source") {
+                self.bind(&self.string(source), ImportKind::Whole, None, name, false);
+            }
+            return;
+        }
+        let Some(source) = node.child_by_field_name("source") else { return };
         let from = self.string(source);
         let type_only = has_token(node, "type");
         let count = self.b.facts.imports.len();
@@ -197,7 +247,7 @@ impl Ecma<'_, '_> {
                 _ => {
                     for each in parts(part) {
                         let Some(name) = each.child_by_field_name("name").and_then(key_name) else { continue };
-                        let kind = ImportKind::Named(self.b.name(self.b.text(name)));
+                        let kind = ImportKind::Named(self.b.spelled(name).1);
                         let local = each.child_by_field_name("alias").unwrap_or(name);
                         self.bind(&from, kind, Some(name), local, type_only || has_token(each, "type"));
                     }
@@ -207,6 +257,20 @@ impl Ecma<'_, '_> {
         if self.b.facts.imports.len() == count {
             self.load(from, ImportKind::Effect);
         }
+        for options in parts(node).into_iter().filter(|part| part.kind() == "import_attribute") {
+            self.exclude(options, Exclusion::LoaderOption);
+        }
+    }
+
+    /// Leaves out every name inside `node`.
+    fn exclude(&mut self, node: Node, why: Exclusion) {
+        for part in parts(node) {
+            if part.named_child_count() > 0 {
+                self.exclude(part, why);
+            } else if part.kind().ends_with("identifier") {
+                self.b.add_use(part, Place::Excluded(why), Usage::Read);
+            }
+        }
     }
 
     /// An import that binds nothing here.
@@ -215,13 +279,14 @@ impl Ecma<'_, '_> {
     }
 
     fn bind(&mut self, from: &str, kind: ImportKind, imported: Option<Node>, local: Node, type_only: bool) {
-        let name = self.b.name(self.b.text(local));
+        let (local_span, name) = self.b.spelled(local);
+        let imported_span = imported.map(|name| self.b.spelled(name).0);
         let id = self.b.import(Import {
             from: from.into(),
             kind,
             local: Some(name),
-            local_span: Some(self.b.span(local)),
-            imported_span: imported.map(|name| self.b.span(name)),
+            local_span: Some(local_span),
+            imported_span,
             type_only,
         });
         if let Some(name) = imported {
@@ -257,11 +322,15 @@ impl Ecma<'_, '_> {
                     names_itself = true;
                 }
                 ("string", _) => {}
-                ("identifier", _) if is_default => {
-                    let name = self.b.name(self.b.text(part));
+                ("import_attribute", _) => self.exclude(part, Exclusion::LoaderOption),
+                // `export default name` and `export = name`, which hands out one value in place of names.
+                ("identifier", _) if is_default || has_token(node, "=") => {
+                    let name = self.b.spelled(part).1;
                     self.b.add_use(part, Place::Bare, Usage::Either);
-                    self.publish_as("default", ExportTarget::Local(name), type_only);
+                    self.publish_as(if is_default { "default" } else { WHOLE }, ExportTarget::Local(name), type_only);
                 }
+                // `export as namespace Name` declares a name for scripts.
+                ("identifier", _) => {}
                 _ => self.export_declared(part, is_default),
             }
         }
@@ -274,7 +343,7 @@ impl Ecma<'_, '_> {
     fn export_name(&mut self, node: Node, from: Option<&str>, type_only: bool) {
         let Some(name) = node.child_by_field_name("name").and_then(key_name) else { return };
         let alias = node.child_by_field_name("alias").and_then(key_name);
-        let known = self.b.name(self.b.text(name));
+        let known = self.b.spelled(name).1;
         let target = match from {
             Some(from) => ExportTarget::From { from: from.into(), imported: known },
             None => ExportTarget::Local(known),
@@ -288,7 +357,8 @@ impl Ecma<'_, '_> {
     }
 
     fn publish(&mut self, name: Node, target: ExportTarget, type_only: bool) -> ExportId {
-        self.publish_as(self.b.text(name), target, type_only)
+        let name = Some(self.b.spelled(name).1);
+        self.b.facts.exports.push(Export { name, target, type_only })
     }
 
     fn publish_as(&mut self, name: &str, target: ExportTarget, type_only: bool) -> ExportId {
@@ -305,7 +375,6 @@ impl Ecma<'_, '_> {
             if decl.scope != Builder::module_scope() || decl.flags.has(Flags::MEMBER) {
                 continue;
             }
-            decl.flags |= Flags::EXPORTED;
             let name = decl.name;
             let public = if is_default { self.b.name("default") } else { name };
             let target = ExportTarget::Local(name);

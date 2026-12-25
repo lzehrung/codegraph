@@ -10,6 +10,8 @@ use crate::engine::tables::{FileId, Symbol, TypeKey, UnitId, Written};
 pub(crate) enum Module {
     Package(UnitId),
     File(FileId),
+    /// The object whose members are the names that every ECMAScript file sees.
+    Globals,
 }
 
 /// What an outside type or function can hand back.
@@ -52,6 +54,8 @@ pub(crate) enum Ty<'g> {
     Results(Written<'g>, SignatureId),
     /// `Promise<T>`
     Promised(Rc<Ty<'g>>),
+    /// Another type in each build.
+    PerBuild(Rc<[Ty<'g>]>),
 }
 
 impl<'g> Ty<'g> {
@@ -81,8 +85,11 @@ impl<'g> Ty<'g> {
     /// Whether both are certainly one type.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Named { symbol: left, .. }, Self::Named { symbol: right, .. }) => left == right,
+            // One type can have a declaration for each build.
+            (Self::Named { key: left, .. }, Self::Named { key: right, .. }) => left == right,
             (Self::Inline(left), Self::Inline(right)) => left == right,
+            (Self::Outside(left), Self::Outside(right)) => left == right,
+            (Self::Plain, Self::Plain) => true,
             (Self::TypeName(left), Self::TypeName(right))
             | (Self::Pointer(left), Self::Pointer(right))
             | (Self::Sequence(left), Self::Sequence(right))

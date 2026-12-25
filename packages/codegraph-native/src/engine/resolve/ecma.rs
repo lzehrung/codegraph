@@ -5,8 +5,8 @@
 use super::ecma_modules::EcmaTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, DeclKind, ExportId, ImportKind};
-use crate::engine::tables::{ExportRow, ImportKindRow};
+use crate::engine::facts::{BaseKind, DeclKind, ExportId, ImportKind, WHOLE};
+use crate::engine::tables::{Candidates, ExportRow, ImportKindRow};
 
 impl<'g> Resolver<'g> {
     pub(super) fn ecma_import(&self, import: ImportId, usage: Usage) -> Resolution {
@@ -15,6 +15,7 @@ impl<'g> Resolver<'g> {
             ImportKind::Namespace => ImportKindRow::Namespace,
             ImportKind::Named(name) => ImportKindRow::Named(self.facts.name(name)),
             ImportKind::Default => ImportKindRow::Default,
+            ImportKind::Whole => ImportKindRow::Whole,
             ImportKind::Star => ImportKindRow::Star,
             ImportKind::Effect => ImportKindRow::Effect,
             ImportKind::Dynamic => ImportKindRow::Dynamic,
@@ -34,6 +35,10 @@ impl<'g> Resolver<'g> {
             ImportKindRow::Namespace => target.module(),
             ImportKindRow::Named(name) => self.export_of(target, name, meaning, seen),
             ImportKindRow::Default => self.export_of(target, Name::new("default"), meaning, seen),
+            ImportKindRow::Whole => match self.export_of(target, Name::new(WHOLE), meaning, seen) {
+                Resolution::Unresolved(Reason::UnknownName) => target.module(),
+                found => found,
+            },
             ImportKindRow::Star | ImportKindRow::Effect | ImportKindRow::Dynamic => Resolution::NotAReference,
         }
     }
@@ -106,12 +111,15 @@ impl<'g> Resolver<'g> {
 
     fn module_name(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Vec<FileId>) -> Resolution {
         if let Some(unit) = self.unit_of(file) {
-            let own: Vec<_> = self.reader.names(unit, meaning, name).collect();
-            if let Some(found) = self.meant(&own) {
+            let own = self.reader.names(unit, meaning, name);
+            if let Some(found) = self.meant(&own.found) {
                 return found;
             }
             if let Some(import) = self.reader.binding(unit, name) {
                 return self.imported(self.ecma_module(file, &import.from), import.kind, meaning, seen);
+            }
+            if own.is_open {
+                return Resolution::Unresolved(Reason::Unsupported);
             }
         }
         self.global_name(name, meaning)
@@ -124,11 +132,13 @@ impl<'g> Resolver<'g> {
     /// A name that no module declares: one of a script file, which every file sees, or of the platform. Which of several
     /// scripts belongs to the program of a file is written in configuration that nothing here reads.
     fn global_name(&self, name: Name, meaning: Meaning) -> Resolution {
-        let found: Vec<_> = self.reader.names(UnitId::global(), meaning, name).collect();
+        let Candidates { found, is_open } = self.reader.names(UnitId::global(), meaning, name);
         if found.iter().any(|each| each.symbol.file != found[0].symbol.file) {
             return Resolution::Ambiguous(Reason::SeveralMembers);
         }
-        self.meant(&found).unwrap_or(Resolution::External)
+        // Only a project that was read as a whole proves that the platform declares the name.
+        let missing = if is_open { Resolution::Unresolved(Reason::Unsupported) } else { Resolution::External };
+        self.meant(&found).unwrap_or(missing)
     }
 
     /// The one that stands for all declarations of a name: the implementation behind overloads, or else the first.
@@ -147,6 +157,7 @@ impl<'g> Resolver<'g> {
                 Ty::Module(Module::File(file)) => {
                     self.export_of(EcmaTarget::File(*file), name, meaning, &mut Vec::new())
                 }
+                Ty::Module(Module::Globals) => self.global_name(name, meaning),
                 Ty::TypeName(ty) => match ty.as_ref() {
                     Ty::Named { key, .. } | Ty::Inline(key) => member(*key, TypeKey::of_name),
                     Ty::Unknown => Resolution::Unresolved(Reason::UnknownReceiver),
@@ -181,9 +192,12 @@ impl<'g> Resolver<'g> {
             return missing;
         }
         seen.push(key);
-        let own: Vec<_> = self.reader.members(members(key), meaning, name).collect();
-        if let Some(found) = self.meant(&own) {
+        let own = self.reader.members(members(key), meaning, name);
+        if let Some(found) = self.meant(&own.found) {
             return found;
+        }
+        if own.is_open {
+            return Resolution::Unresolved(Reason::Unsupported);
         }
         let mut open = missing;
         for base in self.reader.bases(key).filter(|base| base.kind == BaseKind::Extends) {
@@ -201,9 +215,31 @@ impl<'g> Resolver<'g> {
         open
     }
 
-    /// What applying an outside generic type to arguments gives: `Promise<T>` and the array types are understood.
-    pub(super) fn ecma_applied(&self, name: Name, args: &[Ty<'g>]) -> Ty<'g> {
+    /// What applying an outside generic type to types of the project gives: `Promise<T>` and the array types are
+    /// understood, and a class of the platform has members of its own. Everything else can pass on members of its
+    /// arguments, so nothing is known: `Pick<T, K>`, or a type from a package.
+    pub(super) fn ecma_applied(&self, file: FileId, name: Name, args: &[Ty<'g>]) -> Ty<'g> {
+        const PASS_ON: [&str; 14] = [
+            "Awaited",
+            "ConstructorParameters",
+            "Exclude",
+            "Extract",
+            "InstanceType",
+            "NoInfer",
+            "Omit",
+            "OmitThisParameter",
+            "Parameters",
+            "Pick",
+            "Record",
+            "ReturnType",
+            "ThisParameterType",
+            "ThisType",
+        ];
         let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name);
+        let is_imported = self.unit_of(file).is_none_or(|unit| self.reader.binding(unit, name).is_some());
+        if is_imported || is(&PASS_ON) {
+            return Ty::Unknown;
+        }
         let first = args.first().cloned().unwrap_or(Ty::Unknown);
         if is(&["Promise", "PromiseLike"]) {
             Ty::Promised(std::rc::Rc::new(first))

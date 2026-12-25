@@ -9,7 +9,13 @@ impl Go<'_, '_> {
         let kind = if ty.kind() == "interface_type" { DeclKind::Interface } else { DeclKind::Type };
         let whole = self.b.span(node);
         let start = self.b.span(name).start;
-        let Some(decl) = self.declare(name, kind, flags) else { return };
+        let Some(decl) = self.declare(name, kind, flags) else {
+            // `type _ = Type` declares nothing and still uses the type.
+            self.b.enter(ScopeKind::Head, whole);
+            self.type_parameters(node);
+            self.node(ty);
+            return self.b.leave();
+        };
         if self.b.facts.decls[decl].flags.has(Flags::LOCAL) {
             self.b.facts.decls[decl].visible_from = start;
         }
@@ -38,7 +44,7 @@ impl Go<'_, '_> {
                 self.applied(node, base)
             }
             "pointer_type" => {
-                let inner = self.only_child(node);
+                let inner = self.content(node);
                 self.b.term(Term::Pointer(inner))
             }
             "slice_type" | "array_type" | "implicit_length_array_type" => {
@@ -65,19 +71,10 @@ impl Go<'_, '_> {
                 let path = self.b.unnamed_path();
                 self.members(node, path, None)
             }
-            // A constraint with one element is that type; a union has no members of its own.
-            "type_elem" | "type_constraint" | "parenthesized_type" if node.named_child_count() == 1 => {
-                self.only_child(node)
-            }
-            _ => {
-                self.children(node);
-                Builder::unknown()
-            }
+            // Brackets, or a constraint with one element, which is that type; a union has no members of its own.
+            kind if TRANSPARENT.contains(&kind) => self.content(node),
+            _ => Builder::unknown(),
         }
-    }
-
-    pub(super) fn only_child(&mut self, node: Node) -> TermId {
-        first_part(node).map_or(Builder::unknown(), |child| self.node(child))
     }
 
     fn qualified(&mut self, node: Node) -> TermId {
@@ -87,13 +84,6 @@ impl Go<'_, '_> {
             Some(name) => self.b.name_term(name, Place::Member(package), Usage::Type),
             None => package,
         }
-    }
-
-    pub(super) fn applied(&mut self, node: Node, base: TermId) -> TermId {
-        let Some(arguments) = node.child_by_field_name("type_arguments") else { return base };
-        let args: Vec<_> = parts(arguments).into_iter().map(|argument| self.node(argument)).collect();
-        let args = self.b.list(&args);
-        self.b.term(Term::Applied { base, args })
     }
 
     fn members(&mut self, node: Node, path: TypePath, decl: Option<DeclId>) -> TermId {
@@ -124,7 +114,7 @@ impl Go<'_, '_> {
 
     fn fields(&mut self, node: Node, path: TypePath) {
         let names = parts_of(node, "name");
-        let Some(ty) = node.child_by_field_name("type") else { return self.children(node) };
+        let Some(ty) = node.child_by_field_name("type") else { return };
         if names.is_empty() {
             let term = self.embedded(ty);
             let at = Some(self.b.span(ty));
@@ -147,7 +137,12 @@ impl Go<'_, '_> {
             let base = node.child_by_field_name("type").map(|base| self.embedded(base));
             return self.applied(node, base.unwrap_or(Builder::unknown()));
         }
-        let term = self.node(node);
+        // Both roles come from this one rule, so the token cannot be left with half of them.
+        let term = match node.kind() {
+            "type_identifier" => self.b.name_term(node, Place::Bare, Usage::Type),
+            "qualified_type" => self.qualified(node),
+            _ => return self.node(node),
+        };
         let name = node.child_by_field_name("name").unwrap_or(node);
         if matches!(name.kind(), "type_identifier") {
             let flags = Flags::MEMBER | Flags::EMBEDDED | Flags::UNLISTED;
@@ -160,7 +155,7 @@ impl Go<'_, '_> {
 
     fn interface_method(&mut self, node: Node) {
         let whole = self.b.span(node);
-        let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
+        let Some(name) = node.child_by_field_name("name") else { return };
         let flags = Flags::MEMBER | Flags::METHOD | Flags::SIGNATURE;
         let decl = self.declare(name, DeclKind::Function, flags);
         self.b.enter(ScopeKind::Function, whole);

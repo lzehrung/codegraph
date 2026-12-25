@@ -6,8 +6,41 @@ mod types;
 
 use tree_sitter::Node;
 
-use super::builder::{first_part, parts, parts_of, Builder, ROOT_PATH};
+use super::builder::{parts, parts_of, Builder, ROOT_PATH};
+use super::lowering::Lowering;
 use super::*;
+
+/// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
+const TRANSPARENT: [&str; 28] = [
+    "break_statement",
+    "continue_statement",
+    "dec_statement",
+    "defer_statement",
+    "expression_list",
+    "expression_statement",
+    "for_clause",
+    "go_statement",
+    "goto_statement",
+    "import_declaration",
+    "import_spec_list",
+    "inc_statement",
+    "literal_element",
+    "negated_type",
+    "parenthesized_type",
+    "return_statement",
+    "select_statement",
+    "send_statement",
+    "source_file",
+    "statement_list",
+    "type_arguments",
+    "type_constraint",
+    "type_declaration",
+    "type_elem",
+    "type_instantiation_expression",
+    "var_declaration",
+    "var_spec_list",
+    "variadic_argument",
+];
 
 pub(super) fn lower(root: Node, builder: &mut Builder) {
     builder.facts.build_tag = build_tag(root, builder);
@@ -58,22 +91,9 @@ fn build_tag(root: Node, builder: &Builder) -> Option<BuildTag> {
     found
 }
 
-impl Go<'_, '_> {
-    /// Reads any node. Expressions and types return their term; everything else returns the unknown term.
-    fn node(&mut self, node: Node) -> TermId {
-        let term = if self.b.deeper() { self.read(node) } else { Builder::unknown() };
-        self.b.shallower();
-        term
-    }
-
-    fn children(&mut self, node: Node) {
-        for child in parts(node) {
-            self.node(child);
-        }
-    }
-
-    fn field(&mut self, node: Node, field: &str) -> Option<TermId> {
-        node.child_by_field_name(field).map(|child| self.node(child))
+impl<'s> Lowering<'s> for Go<'_, 's> {
+    fn builder(&mut self) -> &mut Builder<'s> {
+        self.b
     }
 
     fn read(&mut self, node: Node) -> TermId {
@@ -87,14 +107,17 @@ impl Go<'_, '_> {
             }
             "type_spec" => self.type_declaration(node, Flags::default()),
             "type_alias" => self.type_declaration(node, Flags::ALIAS),
+            kind if TRANSPARENT.contains(&kind) && node.named_child_count() != 1 => self.children(node),
             _ => return self.expression(node),
         }
         Builder::unknown()
     }
+}
 
+impl Go<'_, '_> {
     fn package(&mut self, node: Node) {
         for name in parts(node) {
-            let id = self.b.add_use(name, Place::NoReference, Usage::Read);
+            let id = self.b.add_use(name, Place::Excluded(Exclusion::PackageClause), Usage::Read);
             self.b.facts.package = Some(self.b.facts.uses[id].name);
         }
     }
@@ -121,7 +144,7 @@ impl Go<'_, '_> {
         match (alias, written) {
             (Some(name), _) => self.b.add_use(name, Place::ImportAlias(id), Usage::Write),
             (None, Some(blank)) if kind == ImportKind::Effect => {
-                self.b.add_use(blank, Place::NoReference, Usage::Write)
+                self.b.add_use(blank, Place::Excluded(Exclusion::Blank), Usage::Write)
             }
             _ => return,
         };
@@ -131,7 +154,7 @@ impl Go<'_, '_> {
     fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> Option<DeclId> {
         let text = self.b.text(node);
         if text == "_" {
-            self.b.add_use(node, Place::NoReference, Usage::Write);
+            self.b.add_use(node, Place::Excluded(Exclusion::Blank), Usage::Write);
             return None;
         }
         let exported = if is_exported(text) { Flags::EXPORTED } else { Flags::default() };

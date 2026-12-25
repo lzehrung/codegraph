@@ -1,10 +1,8 @@
 //! Every use of a declaration, and every place that keeps the list from being called complete.
 
 use super::contracts::contract;
-use super::{is_type, Declared, How};
-use crate::engine::facts::{
-    Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Usage, Use, UseId,
-};
+use super::{Declared, How};
+use crate::engine::facts::{Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::name::Name;
 use crate::engine::parallel;
@@ -74,21 +72,24 @@ pub(crate) enum Purpose {
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
-    let decl = &facts.decls[target.decl];
     found.twins = twins(generation, target);
+    // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
+    let targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
+    let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
     let family = facts.language.family();
-    // A member of a type that a function writes in its signature is used wherever the function is.
-    let one_file = decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER);
-    let name = facts.name(decl.name);
+    let one_file = decls.iter().all(|decl| is_inner(decl));
+    let name = facts.name(facts.decls[target.decl].name);
     let mut known_as = vec![name];
     if family == Family::Ecma && !one_file {
         let is_renamed_back = spellings(generation, &mut known_as);
-        found.doubts.extend(unfollowed_imports(generation, target.file, decl));
+        found.doubts.extend(unfollowed_imports(generation, target.file, &decls));
         if purpose == Purpose::Rename {
             let at_target = |kind| Doubt { kind, file: target.file, at: None };
             found.doubts.extend(is_renamed_back.then(|| at_target(DoubtKind::Linked)));
-            if decl.flags.has(Flags::MEMBER) {
-                let contract = contract(generation, target);
+            // Merged declarations of one type have one contract.
+            let is_member = |each: &&Declared| each.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
+            if let Some(member) = targets.iter().find(is_member) {
+                let contract = contract(generation, *member);
                 found.doubts.extend(contract.is_open.then(|| at_target(DoubtKind::Linked)));
                 found.doubts.extend(contract.members.iter().filter_map(|member| linked(generation, *member)));
             }
@@ -96,8 +97,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     }
     let mentions = |file: &FileId| {
         let other = generation.facts(*file);
-        other
-            .is_some_and(|other| other.language.family() == family && known_as.iter().any(|name| other.mentions(*name)))
+        other.is_some_and(|other| other.language.family() == family && known_as.iter().any(|name| other.spells(*name)))
     };
     let files: Vec<_> = match one_file {
         true => vec![target.file],
@@ -110,7 +110,8 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
             generation.results(*file);
         });
     }
-    let search = Search { generation, purpose, decl, name, known_as, target };
+    let is_global = family == Family::Ecma && !facts.is_module && !one_file;
+    let search = Search { generation, purpose, decls, name, known_as, target, is_global };
     for file in files {
         search.collect(file, &mut found);
     }
@@ -134,8 +135,8 @@ fn linked(generation: &Generation, member: Declared) -> Option<Doubt> {
 }
 
 /// Files that load the module of an exported declaration as a value, from which its names can be taken unseen.
-fn unfollowed_imports(generation: &Generation, module: FileId, decl: &Decl) -> Vec<Doubt> {
-    if !decl.flags.has(Flags::EXPORTED) {
+fn unfollowed_imports(generation: &Generation, module: FileId, decls: &[&Decl]) -> Vec<Doubt> {
+    if !decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED)) {
         return Vec::new();
     }
     let loads = |file: &&FileId| {
@@ -185,10 +186,13 @@ fn spellings(generation: &Generation, names: &mut Vec<Name>) -> bool {
 struct Search<'g> {
     generation: &'g Generation,
     purpose: Purpose,
-    decl: &'g Decl,
+    /// The declaration and everything that belongs to the same name.
+    decls: Vec<&'g Decl>,
     name: Name,
     known_as: Vec<Name>,
     target: Declared,
+    /// Declared at the top of a script, for every file.
+    is_global: bool,
 }
 
 impl Search<'_> {
@@ -201,6 +205,12 @@ impl Search<'_> {
                 if facts.decls[decl].flags.has(Flags::AUGMENTS) {
                     found.doubts.push(doubt(DoubtKind::Linked));
                 }
+            }
+            // The parser guessed what stands here, so whatever a rule made of it is a guess as well.
+            let is_broken = facts.errors.iter().any(|error| error.overlaps(each.span));
+            let is_near = |decl: &&Decl| !is_inner(decl) || self.is_in_scope(decl, file, facts, each);
+            if is_broken && self.decls.iter().any(is_near) {
+                found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
             let mut meant = None;
             let mut is_shared = false;
@@ -225,12 +235,10 @@ impl Search<'_> {
             let (Resolution::Ambiguous(reason) | Resolution::Unresolved(reason)) = results.uses[id.index()] else {
                 continue;
             };
-            if !self.could_mean(facts.language.family(), each) {
+            if is_broken || self.decls.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
-            let broken = facts.errors.iter().any(|error| error.overlaps(each.span));
             found.doubts.push(doubt(match reason {
-                _ if broken => DoubtKind::SyntaxError,
                 Reason::MissingModule => DoubtKind::UnresolvedImport,
                 _ => DoubtKind::OpenUse(reason),
             }));
@@ -248,24 +256,42 @@ impl Search<'_> {
         !is_alias && facts.name(each.name) == self.name
     }
 
-    /// Whether an identifier without a target could be the declaration, by where it stands. A member is never reached
-    /// by a bare name, and a local is found by its scope or not at all.
-    fn could_mean(&self, family: Family, each: &Use) -> bool {
-        let Decl { kind, flags, .. } = self.decl;
-        let is_member = flags.has(Flags::MEMBER);
-        let is_other = !self.decl.meaning.overlaps(each.usage.meaning(family));
-        if is_other || flags.has(Flags::LOCAL) && !is_member {
+    /// Whether the place of a name without a target proves that the declaration is not meant. Only proof keeps the name
+    /// from being a doubt.
+    fn is_ruled_out(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
+        let is_member = decl.flags.has(Flags::MEMBER);
+        let has_no_role = each.place == Place::Unplaced;
+        if is_inner(decl) {
+            // The scopes of its own file find an inner declaration, unless a name in them is not understood.
+            let is_open = has_no_role || each.lexical == Lexical::Unsure;
+            return !is_open || !self.is_in_scope(decl, file, facts, each);
+        }
+        if has_no_role {
             return false;
         }
+        let family = facts.language.family();
+        if !decl.meaning.overlaps(each.usage.meaning(family)) {
+            return true;
+        }
         match (each.place, family) {
-            (Place::Member(_), Family::Go) if is_member => each.usage != Usage::Type || is_type(*kind),
-            // Whatever stands before the dot can be a module as a whole, from `await import("./other")`.
-            (Place::Member(_), Family::Ecma) => is_member || flags.has(Flags::EXPORTED),
-            (Place::Key(_), Family::Ecma) => is_member,
-            (Place::Member(_) | Place::Bare, _) => !is_member,
-            _ => true,
+            // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
+            // object. In Go it is a value or a package.
+            (Place::Member(_), Family::Ecma) => !is_member && !decl.flags.has(Flags::EXPORTED) && !self.is_global,
+            (Place::Key(_), Family::Ecma) => !is_member,
+            (Place::Bare, _) => is_member,
+            _ => false,
         }
     }
+
+    fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
+        file == self.target.file && facts.scopes[decl.scope].span.contains(each.span)
+    }
+}
+
+/// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in
+/// its signature is used wherever the function is.
+fn is_inner(decl: &Decl) -> bool {
+    decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
 }
 
 /// `{ name }` and an embedded field are one token with two meanings, so a new name for one renames the other. A preview

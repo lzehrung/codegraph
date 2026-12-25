@@ -28,6 +28,30 @@ pub(crate) struct Found {
     pub ty: TypeKey,
 }
 
+/// Every declaration under one key.
+#[derive(Debug, Default)]
+pub(crate) struct Candidates {
+    pub found: Vec<Found>,
+    /// A name that no rule took may be one more, so nothing follows from an empty list.
+    pub is_open: bool,
+}
+
+impl<'r> FromIterator<(FileId, &'r Row)> for Candidates {
+    fn from_iter<T: IntoIterator<Item = (FileId, &'r Row)>>(rows: T) -> Self {
+        let mut candidates = Self::default();
+        for (file, row) in rows {
+            match *row {
+                Row::Decl { stable, kind, flags, ty } => {
+                    candidates.found.push(Found { symbol: Symbol { file, stable }, kind, flags, ty });
+                }
+                Row::Open => candidates.is_open = true,
+                _ => {}
+            }
+        }
+        candidates
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct FoundBase<'g> {
     pub kind: BaseKind,
@@ -61,16 +85,9 @@ impl<'g> Reader<'g> {
         self.tables.rows(key)
     }
 
-    fn found(file: FileId, row: &Row) -> Option<Found> {
-        match *row {
-            Row::Decl { stable, kind, flags, ty } => Some(Found { symbol: Symbol { file, stable }, kind, flags, ty }),
-            _ => None,
-        }
-    }
-
     /// The declarations of a unit with this name and the one meaning.
-    pub(crate) fn names(&self, unit: UnitId, meaning: Meaning, name: Name) -> impl Iterator<Item = Found> + use<'g> {
-        self.rows(Key::Name(unit, meaning, name)).filter_map(|(file, row)| Self::found(file, row))
+    pub(crate) fn names(&self, unit: UnitId, meaning: Meaning, name: Name) -> Candidates {
+        self.rows(Key::Name(unit, meaning, name)).collect()
     }
 
     /// The ECMAScript import that binds the name in a module.
@@ -81,8 +98,8 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn members(&self, ty: TypeKey, meaning: Meaning, name: Name) -> impl Iterator<Item = Found> + use<'g> {
-        self.rows(Key::Member(ty, meaning, name)).filter_map(|(file, row)| Self::found(file, row))
+    pub(crate) fn members(&self, ty: TypeKey, meaning: Meaning, name: Name) -> Candidates {
+        self.rows(Key::Member(ty, meaning, name)).collect()
     }
 
     pub(crate) fn bases(&self, ty: TypeKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
@@ -303,7 +320,7 @@ impl<'g> Written<'g> {
             name: self.facts.name(each.name),
             of: if let Place::Member(of) = each.place { Some(self.at(of)) } else { None },
             usage: each.usage,
-            bound: if inside || each.place == Place::Unplaced { Bound::Inside } else { Bound::Outer },
+            bound: if inside || each.lexical == Lexical::Unsure { Bound::Inside } else { Bound::Outer },
         }
     }
 }

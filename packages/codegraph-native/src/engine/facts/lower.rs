@@ -1,6 +1,7 @@
 //! The one way from a source text to its facts.
 
 use super::builder::Builder;
+use super::tokens::name_kinds;
 use super::{ecma, go, Family, FileFacts, Language};
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -18,10 +19,11 @@ pub(crate) enum LowerError {
 pub(crate) fn lower(language: Language, source: &str) -> Result<FileFacts, LowerError> {
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
     let tree = parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse)?;
-    let mut builder = Builder::new(language, source);
+    let mut builder = Builder::new(language, name_kinds(language, &grammar), source);
     match language.family() {
         Family::Go => go::lower(tree.root_node(), &mut builder),
         Family::Ecma => ecma::lower(tree.root_node(), &mut builder),
     }
-    builder.finish(tree.root_node())
+    builder.account(tree.root_node());
+    builder.finish()
 }

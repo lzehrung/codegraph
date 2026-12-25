@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use super::builtins::is_global_object;
 use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::{DeclKind, List, Part, SignatureId, Term};
@@ -87,7 +88,11 @@ impl<'g> Resolver<'g> {
                 (None, Bound::Outer) => self.outer(at.file(), name.name, name.usage),
             }
         };
+        let is_free = || self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
         match (resolution, self.family()) {
+            (Resolution::External, Family::Ecma) if name.of.is_none() && is_global_object(name.name) && is_free() => {
+                Ty::Module(Module::Globals)
+            }
             (Resolution::External, Family::Go) => Ty::Outside(self.go_origin_of(at.file(), name.name)),
             // An outside member can hand out what its receiver holds: `stores.pop()`.
             (Resolution::External, Family::Ecma) if receiver.is_some_and(|of| of.touches_project()) => {
@@ -118,6 +123,11 @@ impl<'g> Resolver<'g> {
         match resolution {
             Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
             Resolution::Target(symbol) => self.item_of(symbol).map_or(Ty::Unknown, |item| self.type_of_item(item)),
+            Resolution::Several(set) => {
+                let symbols = self.sets.borrow()[set as usize].clone();
+                let types: Rc<[_]> = symbols.iter().map(|symbol| self.type_of(Resolution::Target(*symbol))).collect();
+                self.common(types.iter().cloned()).unwrap_or(Ty::PerBuild(types))
+            }
             Resolution::Module(module) => Ty::Module(module),
             Resolution::External => Ty::Outside(Origin::Closed),
             _ => Ty::Unknown,
@@ -258,20 +268,40 @@ impl<'g> Resolver<'g> {
             return ty;
         }
         match (self.family(), at.at(base).term()) {
-            (Family::Ecma, Term::Name(id)) => self.ecma_applied(at.name(*id).name, &args),
+            (Family::Ecma, Term::Name(id)) => match at.name(*id) {
+                name if name.of.is_none() => self.ecma_applied(at.file(), name.name, &args),
+                _ => Ty::Unknown,
+            },
             _ => Ty::Outside(Origin::Carrier),
         }
     }
 
     /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
-        let mut parts = at.list(list).map(|part| self.eval_value(part)).filter(|part| !matches!(part, Ty::Plain));
-        let Some(first) = parts.next() else { return Ty::Plain };
-        if parts.all(|part| part.is_same(&first)) {
-            first
-        } else {
-            Ty::Unknown
+        let parts = at.list(list).map(|part| self.eval_value(part)).filter(|part| !matches!(part, Ty::Plain));
+        let mut parts = parts.peekable();
+        if parts.peek().is_none() {
+            return Ty::Plain;
         }
+        self.common(parts).unwrap_or(Ty::Unknown)
+    }
+
+    /// The one type that all of them are.
+    fn common(&self, mut types: impl Iterator<Item = Ty<'g>>) -> Option<Ty<'g>> {
+        let first = types.next()?;
+        types.all(|other| self.is_same(&first, &other)).then_some(first)
+    }
+
+    /// Whether both certainly have the same members, or for functions, whether their results do.
+    fn is_same(&self, left: &Ty<'g>, right: &Ty<'g>) -> bool {
+        let (Ty::Function(left, one, _), Ty::Function(right, other, _)) = (left, right) else {
+            return left.is_same(right);
+        };
+        let results = |place: &Written<'g>, id| -> Vec<_> {
+            place.list(place.signature(id).results).map(|result| self.eval_value(result)).collect()
+        };
+        let (left, right) = (results(left, *one), results(right, *other));
+        left.len() == right.len() && left.iter().zip(&right).all(|(left, right)| self.is_same(left, right))
     }
 
     fn this(&self, at: Written<'g>, class: u64, instance: bool) -> Ty<'g> {

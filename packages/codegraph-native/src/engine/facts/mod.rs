@@ -10,18 +10,51 @@ mod ecma;
 mod go;
 mod lexical;
 mod lower;
+mod lowering;
+mod spelling;
+mod tokens;
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
+pub(crate) use builder::GLOBAL_PATH;
 pub(crate) use digest::Digest;
+pub(crate) use ecma::WHOLE;
 pub(crate) use lower::{lower, LowerError};
 
-/// For tests that lower a language of their own.
+/// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
 pub(crate) mod testing {
+    use std::cell::RefCell;
+
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
+    pub(crate) use super::tokens::names_of;
+
+    thread_local! {
+        static REMOVED: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Runs `work` as if no rule existed for the node kind.
+    pub(crate) fn without_rule<T>(kind: &str, work: impl FnOnce() -> T) -> T {
+        REMOVED.set(Some(kind.to_string()));
+        let result = work();
+        REMOVED.set(None);
+        result
+    }
+
+    /// Gives a worker the missing rule of the thread that started it.
+    pub(crate) fn in_worker<T>(work: impl Fn() -> T) -> impl Fn() -> T {
+        let removed = REMOVED.with_borrow(Option::clone);
+        move || {
+            REMOVED.set(removed.clone());
+            work()
+        }
+    }
+
+    pub(super) fn is_removed(kind: &str) -> bool {
+        REMOVED.with_borrow(|removed| removed.as_deref() == Some(kind))
+    }
 }
 
 pub(crate) type NameId = Id<NameText>;
@@ -130,6 +163,8 @@ pub(crate) struct Scope {
     pub parent: Option<ScopeId>,
     pub span: Span,
     pub kind: ScopeKind,
+    /// The path that names declared directly in this scope have in front.
+    pub container: TypePath,
     /// Written with `=>`, which callers of the graph are told about functions without a name.
     pub is_arrow: bool,
     /// The function or class this is the body of; nothing for a function literal.
@@ -314,11 +349,24 @@ pub(crate) enum Place {
     ExportAlias(ExportId),
     /// The name an `export ... from` takes from the other file.
     ReExport(ExportId),
-    /// It never names a declaration: a package clause, a blank.
-    NoReference,
     Label,
-    /// The lowering has no rule for this form, so resolving cannot place it either.
+    /// It names no declaration, and a rule knows why.
+    Excluded(Exclusion),
+    /// No rule took the name, so it can be a use or a declaration of anything.
     Unplaced,
+}
+
+/// Why a name is no reference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Exclusion {
+    /// `_` takes a value and names nothing.
+    Blank,
+    /// The name in a package clause belongs to the package, not to a declaration.
+    PackageClause,
+    /// It only describes: the key of an index signature, an element of a tuple type.
+    Description,
+    /// It is addressed to the loader, not to code: `with { type: "json" }`.
+    LoaderOption,
 }
 
 /// What an identifier is used for.
@@ -356,6 +404,8 @@ pub(crate) enum Lexical {
     Local(DeclId),
     /// The name in scope is an import's.
     Import(ImportId),
+    /// A name that no rule took stands in a scope nearer than any declaration, and could be one.
+    Unsure,
 }
 
 /// One role of one identifier token. A token with two roles is two uses with the same span, the one a reader means
@@ -485,6 +535,8 @@ pub(crate) enum ImportKind {
     Namespace,
     Named(NameId),
     Default,
+    /// `import name = require("./other")`: the value that the module exports as a whole, or else all of its names.
+    Whole,
     /// Every exported name becomes a bare name here.
     Star,
     /// Nothing is bound.
@@ -550,7 +602,7 @@ pub(crate) struct FileFacts {
     pub names: Arena<NameText>,
     pub scopes: Arena<Scope>,
     pub decls: Arena<Decl>,
-    /// Every identifier of the file, in source order.
+    /// Every name in the file, in source order.
     pub uses: Arena<Use>,
     pub terms: Arena<Term>,
     pub lists: Vec<TermId>,
@@ -643,8 +695,8 @@ impl FileFacts {
         })
     }
 
-    /// Whether the spelling occurs in the file at all.
-    pub(crate) fn mentions(&self, name: Name) -> bool {
+    /// Whether a name with this spelling occurs in the file, in whatever role.
+    pub(crate) fn spells(&self, name: Name) -> bool {
         self.names.as_slice().iter().any(|text| text.name == name)
     }
 }

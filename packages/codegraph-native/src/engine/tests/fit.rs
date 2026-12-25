@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use tree_sitter::{Node, Parser};
 
-use crate::engine::facts::testing::{lower_ecma, parts, Builder, ROOT_PATH};
+use crate::engine::facts::testing::{lower_ecma, names_of, parts, Builder, ROOT_PATH};
 use crate::engine::facts::{
-    Base, BaseKind, DeclKind, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place, ScopeKind,
-    Signature, Term, TermId, Typing, Usage,
+    Base, BaseKind, DeclKind, Family, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place,
+    ScopeKind, Signature, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
 use crate::engine::resolve::{resolve_file, Resolution};
@@ -20,10 +20,13 @@ use crate::parser_pool::parse_source;
 
 /// The facts of one file by the rules of a test. The tree is gone when this returns.
 fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
-    let tree = parse_source(source, grammar, &language_for_id(grammar).unwrap()).unwrap();
-    let mut builder = Builder::new(Language::TypeScript, source);
+    let parser = language_for_id(grammar).unwrap();
+    let tree = parse_source(source, grammar, &parser).unwrap();
+    let names = Box::leak(names_of(&parser, Family::Ecma));
+    let mut builder = Builder::new(Language::TypeScript, names, source);
     rules(tree.root_node(), &mut builder);
-    builder.finish(tree.root_node()).unwrap()
+    builder.account(tree.root_node());
+    builder.finish().unwrap()
 }
 
 struct Project {
@@ -283,11 +286,12 @@ fn cpp(node: Node, b: &mut Builder) {
 /// C++ lookup of a bare name behind an include: the names of the header, then what the header opens.
 fn included_name(reader: &Reader, header: FileId, name: Name) -> Option<Found> {
     let unit = reader.unit(header)?;
-    let declared = |name| reader.names(unit, Meaning::VALUE, name).next();
+    let declared = |name| reader.names(unit, Meaning::VALUE, name).found.first().copied();
     let opened = || {
         reader.bases(TypeKey::new(unit, ROOT_PATH)).find_map(|base| {
             let Term::Name(namespace) = *base.written.term() else { return None };
-            reader.members(declared(base.written.name(namespace).name)?.ty, Meaning::VALUE, name).next()
+            let space = declared(base.written.name(namespace).name)?;
+            reader.members(space.ty, Meaning::VALUE, name).found.first().copied()
         })
     };
     declared(name).or_else(opened)
@@ -301,7 +305,7 @@ fn a_header_with_using_namespace_opens_it_for_whoever_includes_the_header() {
     let reader = Reader::new(&project.tables);
     let point = included_name(&reader, header, Name::new("Point")).unwrap();
     assert_eq!(project.show(0, Resolution::Target(point.symbol)), "geo.hpp:1");
-    assert!(reader.members(point.ty, Meaning::VALUE, Name::new("norm")).next().is_some());
+    assert!(!reader.members(point.ty, Meaning::VALUE, Name::new("norm")).found.is_empty());
     let reads = reader.into_reads();
     // Without the directive the name is gone, and the includer hears of it although it never mentions the namespace.
     let changed = project.put("geo.hpp", lower_with("cpp", HEADER.split('\n').next().unwrap(), cpp));
@@ -342,16 +346,16 @@ fn code_ranges(source: &str) -> Vec<tree_sitter::Range> {
 fn a_vue_component_is_one_module_made_of_several_ranges() {
     let mut parser = Parser::new();
     parser.set_language(&language_for_id("ts").unwrap()).unwrap();
-    let mut builder = Builder::new(Language::TypeScript, COMPONENT);
-    let mut last = None;
+    let names = Box::leak(names_of(&language_for_id("ts").unwrap(), Family::Ecma));
+    let mut builder = Builder::new(Language::TypeScript, names, COMPONENT);
     for range in code_ranges(COMPONENT) {
         // The parser skips the text around the range, so every position is one of the whole file.
         parser.set_included_ranges(&[range]).unwrap();
         let tree = parser.parse(COMPONENT, None).unwrap();
         lower_ecma(tree.root_node(), &mut builder);
-        last = Some(tree);
+        builder.account(tree.root_node());
     }
-    let component = builder.finish(last.unwrap().root_node()).unwrap();
+    let component = builder.finish().unwrap();
     let columns: Vec<_> =
         component.uses.iter().map(|(_, each)| component.lines.line_and_column(each.span.start)).collect();
     assert_eq!(columns, [(1, 14), (1, 26), (1, 32), (3, 10), (4, 7)]);

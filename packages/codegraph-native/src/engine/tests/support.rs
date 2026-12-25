@@ -10,13 +10,18 @@ use crate::engine::project::{Listing, Project};
 use crate::engine::resolve::{ImportTarget, Module, Resolution};
 use crate::engine::tables::{FileId, Manifest, PathRules};
 
+/// Runs `work` with the stack that the engine gives its own workers, but without its optimizations.
+pub(super) fn on_deep_stack(work: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(work).unwrap().join().unwrap();
+}
+
 pub(super) struct Fixture {
     project: Project,
     files: BTreeMap<String, String>,
     pub last: UpdateStats,
 }
 
-fn language_of(path: &str) -> Option<Language> {
+pub(super) fn language_of(path: &str) -> Option<Language> {
     match path.rsplit('.').next()? {
         "go" => Some(Language::Go),
         "ts" | "mts" | "cts" => Some(Language::TypeScript),
@@ -79,7 +84,7 @@ pub(super) fn file_id(generation: &Generation, path: &str) -> FileId {
     *found.unwrap_or_else(|| panic!("{path} is not listed"))
 }
 
-fn place(generation: &Generation, file: FileId, offset: u32, name: &str) -> String {
+pub(super) fn place(generation: &Generation, file: FileId, offset: u32, name: &str) -> String {
     let facts = generation.facts(file).unwrap();
     let (line, column) = facts.lines.line_and_column(offset);
     format!("{}:{line}:{column} {name}", &generation.file(file).path["/p/".len()..])

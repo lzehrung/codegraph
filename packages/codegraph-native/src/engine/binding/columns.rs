@@ -125,7 +125,8 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let (kind, imported) = match import.kind {
                 ImportKind::Namespace => (0, None),
                 ImportKind::Named(name) => (1, Some(name)),
-                ImportKind::Default => (2, None),
+                // TypeScript's engine shows the whole of a module as its default export too.
+                ImportKind::Default | ImportKind::Whole => (2, None),
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
             };

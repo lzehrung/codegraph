@@ -6,6 +6,8 @@ impl Ecma<'_, '_> {
     pub(super) fn expression(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
             "identifier" => return self.b.name_term(node, Place::Bare, Usage::Read),
+            // `#name in value`
+            "private_property_identifier" => return self.private_name(node, Builder::unknown()),
             "member_expression" | "nested_identifier" => return self.member_access(node),
             "subscript_expression" => return self.subscript(node),
             "call_expression" => return self.call(node),
@@ -48,12 +50,35 @@ impl Ecma<'_, '_> {
                 _ => return Builder::unknown(),
             },
             "string" | "template_string" => {
-                self.children(node);
+                for hole in parts(node).into_iter().filter(|part| part.kind() == "template_substitution") {
+                    self.node(hole);
+                }
                 Term::Literal(Literal::String)
             }
             "number" => Term::Literal(Literal::Number),
             "true" | "false" => Term::Literal(Literal::Bool),
-            "null" | "undefined" => Term::Literal(Literal::Nothing),
+            "undefined" => {
+                self.b.add_use(node, Place::Bare, Usage::Read);
+                Term::Literal(Literal::Nothing)
+            }
+            "null" => Term::Literal(Literal::Nothing),
+            "sequence_expression" => {
+                let values: Vec<_> = parts(node).into_iter().map(|part| self.node(part)).collect();
+                return values.last().copied().unwrap_or(Builder::unknown());
+            }
+            // `<Type>value`
+            "type_assertion" => {
+                let ty = parts(node).first().map(|arguments| self.content(*arguments));
+                for value in parts(node).into_iter().skip(1) {
+                    self.node(value);
+                }
+                Term::Cast(ty.unwrap_or(Builder::unknown()))
+            }
+            // `make<Type>`, whose first part has a field name for some kinds only.
+            "instantiation_expression" => {
+                let base = self.content(node);
+                return self.applied(node, base);
+            }
             "regex" => Term::Literal(Literal::Other),
             "jsx_opening_element" | "jsx_self_closing_element" | "jsx_closing_element" => return self.element(node),
             "jsx_attribute" => {
@@ -67,10 +92,6 @@ impl Ecma<'_, '_> {
                 }
                 return Builder::unknown();
             }
-            // Reached only through a form this module does not know, such as a syntax error.
-            "property_identifier" | "private_property_identifier" | "shorthand_property_identifier" => {
-                return self.b.name_term(node, Place::Unplaced, Usage::Read);
-            }
             _ => return self.written_type(node),
         };
         self.b.term(term)
@@ -78,18 +99,37 @@ impl Ecma<'_, '_> {
 
     fn member_access(&mut self, node: Node) -> TermId {
         let object = node.child_by_field_name("object");
-        let mut of = object.map_or(Builder::unknown(), |object| self.node(object));
+        let of = object.map_or(Builder::unknown(), |object| self.node(object));
+        if object.is_some_and(|object| matches!(object.kind(), "as_expression" | "satisfies_expression")) {
+            return self.longer_type(node, of);
+        }
         let mut name = node.child_by_field_name("property");
         // Behind `typeof` the parser library finds the field of the inner access first.
         if name.map(|name| name.start_byte()) < object.map(|object| object.end_byte()) {
             name = parts_of(node, "property").pop();
         }
         let Some(name) = name else { return of };
-        if let ("private_property_identifier", Some(class)) = (name.kind(), self.class) {
-            // Only the class around the code can declare the name, whatever stands before the dot.
-            of = self.b.term(Term::This { class, instance: true });
+        if name.kind() == "private_property_identifier" {
+            return self.private_name(name, of);
         }
         self.b.name_term(name, Place::Member(of), Usage::Read)
+    }
+
+    /// Only the class around the code can declare `#name`, whatever stands before the dot.
+    fn private_name(&mut self, name: Node, of: TermId) -> TermId {
+        let of = self.class.map_or(of, |class| self.b.term(Term::This { class, instance: true }));
+        self.b.name_term(name, Place::Member(of), Usage::Read)
+    }
+
+    /// `value as space.Type`, whose last dot the parser library takes for one behind the whole conversion.
+    fn longer_type(&mut self, node: Node, converted: TermId) -> TermId {
+        let name = node.child_by_field_name("property");
+        let Some((name, Term::Cast(space))) = name.map(|name| (name, self.b.facts.terms[converted])) else {
+            return Builder::unknown();
+        };
+        self.b.set_usage(space, Usage::Qualifier);
+        let ty = self.b.name_term(name, Place::Member(space), Usage::Type);
+        self.b.term(Term::Cast(ty))
     }
 
     /// The name of a function expression is known inside it only.
@@ -117,8 +157,8 @@ impl Ecma<'_, '_> {
     fn subscript(&mut self, node: Node) -> TermId {
         let of = self.field(node, "object").unwrap_or(Builder::unknown());
         let Some(index) = node.child_by_field_name("index") else { return of };
-        if let Some(name) = key_name(index).filter(|_| index.kind() == "string") {
-            return self.b.name_term(name, Place::Member(of), Usage::Read);
+        if quoted(index).is_some() {
+            return self.b.name_term(index, Place::Member(of), Usage::Read);
         }
         self.node(index);
         self.b.term(Term::Element { of, part: Part::Value })

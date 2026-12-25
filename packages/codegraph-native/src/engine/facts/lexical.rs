@@ -2,6 +2,8 @@
 //!
 //! Runs after the whole file is read, because in most languages a use can stand before its declaration.
 
+use std::collections::HashSet;
+
 use super::*;
 use crate::engine::name::HashedMap;
 
@@ -10,16 +12,32 @@ pub(super) fn link(
     bindings: &HashedMap<(ScopeId, Name), DeclId>,
     imports: &HashedMap<Name, ImportId>,
 ) {
+    let open = open_names(facts);
     for index in 0..facts.uses.len() {
         let id = UseId::new(index);
         let (lexical, opened) = match facts.uses[id].place {
-            Place::Bare => look_up(facts, bindings, imports, &facts.uses[id]),
+            Place::Bare => look_up(facts, bindings, imports, &open, &facts.uses[id]),
             Place::Label => (label(facts, &facts.uses[id]).map_or(Lexical::Free, Lexical::Local), None),
             _ => continue,
         };
         facts.uses[id].lexical = lexical;
         facts.uses[id].opened = opened;
     }
+}
+
+/// The names that no rule took, under each scope that they could be declared in: from the one around them up to the one
+/// that a hoisted declaration would go to.
+fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
+    let mut open = HashSet::new();
+    for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
+        for (id, scope) in facts.scopes_from(each.scope) {
+            open.insert((id, facts.name(each.name)));
+            if !matches!(scope.kind, ScopeKind::Block | ScopeKind::Head) {
+                break;
+            }
+        }
+    }
+    open
 }
 
 /// Labels have a namespace of their own that spans the whole function, also before the label.
@@ -41,6 +59,7 @@ fn look_up(
     facts: &FileFacts,
     bindings: &HashedMap<(ScopeId, Name), DeclId>,
     imports: &HashedMap<Name, ImportId>,
+    open: &HashSet<(ScopeId, Name)>,
     wanted: &Use,
 ) -> (Lexical, Option<ScopeId>) {
     let name = facts.name(wanted.name);
@@ -65,9 +84,14 @@ fn look_up(
             opened = opened.or(Some(scope));
         }
         at = facts.scopes[scope].parent;
+        let import = imports.get(&name).filter(|_| at.is_none());
+        match import {
+            Some(&import) => return (Lexical::Import(import), opened),
+            None if !open.is_empty() && open.contains(&(scope, name)) => return (Lexical::Unsure, opened),
+            None => {}
+        }
     }
-    let import = imports.get(&name).map_or(Lexical::Free, |&id| Lexical::Import(id));
-    (import, opened)
+    (Lexical::Free, opened)
 }
 
 fn binds(family: Family, decl: &Decl, wanted: &Use) -> bool {

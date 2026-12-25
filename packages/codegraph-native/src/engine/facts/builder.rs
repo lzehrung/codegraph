@@ -3,6 +3,8 @@
 
 use tree_sitter::Node;
 
+use super::spelling::canonical;
+use super::tokens::quoted;
 use super::*;
 use super::{docs, lexical};
 use crate::engine::name::{hash_of, HashedMap};
@@ -14,9 +16,14 @@ const MAX_DEPTH: u32 = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH;
 /// The path of everything declared directly in a file or package.
 pub(crate) const ROOT_PATH: TypePath = 0;
 
+/// The path of what a module declares for every file: `declare global {}`.
+pub(crate) const GLOBAL_PATH: TypePath = 2;
+
 pub(crate) struct Builder<'s> {
-    source: &'s str,
-    offsets: Utf16Offsets<'s>,
+    pub(super) source: &'s str,
+    pub(super) offsets: Utf16Offsets<'s>,
+    /// By kind number of the grammar, whether a token of the kind can be a name.
+    pub(super) name_kinds: &'static [bool],
     pub facts: FileFacts,
     names: HashedMap<Name, NameId>,
     /// The first declaration of a name in a scope; the others follow through `Decl::next`.
@@ -31,7 +38,7 @@ pub(crate) struct Builder<'s> {
 }
 
 impl<'s> Builder<'s> {
-    pub(crate) fn new(language: Language, source: &'s str) -> Self {
+    pub(crate) fn new(language: Language, name_kinds: &'static [bool], source: &'s str) -> Self {
         let offsets = Utf16Offsets::new(source);
         let lines = LineStarts::new(source, &offsets);
         let mut scopes = Arena::default();
@@ -39,6 +46,7 @@ impl<'s> Builder<'s> {
             parent: None,
             span: Span { start: 0, end: lines.len() },
             kind: ScopeKind::Module,
+            container: ROOT_PATH,
             is_arrow: false,
             decl: None,
             opening: None,
@@ -48,6 +56,7 @@ impl<'s> Builder<'s> {
         Self {
             source,
             offsets,
+            name_kinds,
             facts: FileFacts {
                 language,
                 lines,
@@ -123,8 +132,9 @@ impl<'s> Builder<'s> {
     }
 
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
-        let parent = Some(self.scope);
-        self.scope = self.facts.scopes.push(Scope { parent, span, kind, is_arrow: false, decl: None, opening: None });
+        let (parent, container) = (Some(self.scope), self.container());
+        let scope = Scope { parent, span, kind, container, is_arrow: false, decl: None, opening: None };
+        self.scope = self.facts.scopes.push(scope);
         self.scope
     }
 
@@ -138,6 +148,10 @@ impl<'s> Builder<'s> {
 
     pub(crate) fn enter_container(&mut self, path: TypePath) {
         self.containers.push(path);
+        let scope = &mut self.facts.scopes[self.scope];
+        if matches!(scope.kind, ScopeKind::Type | ScopeKind::Head | ScopeKind::Namespace) {
+            scope.container = path;
+        }
     }
 
     pub(crate) fn leave_container(&mut self) {
@@ -177,9 +191,13 @@ impl<'s> Builder<'s> {
         scope: ScopeId,
         container: TypePath,
     ) -> DeclId {
-        let name = self.name(self.text(node));
+        let (span, name) = self.spelled(node);
         if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
             flags |= Flags::LOCAL;
+        }
+        if self.facts.scopes[scope].kind == ScopeKind::Namespace {
+            // Whoever reaches the namespace can go on to the name.
+            flags |= Flags::EXPORTED;
         }
         let has_values = matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type);
         let side = if has_values { of_values } else { of_name };
@@ -189,7 +207,7 @@ impl<'s> Builder<'s> {
         let stable = self.numbered(if is_inner { hash_of((path, "inner")) } else { path });
         let decl = self.facts.decls.push(Decl {
             name,
-            span: self.span(node),
+            span,
             doc: docs::leading_doc(node, self.source),
             kind,
             meaning: kind.meaning(self.facts.language.family()),
@@ -245,17 +263,17 @@ impl<'s> Builder<'s> {
         scopes.any(|(_, each)| matches!(each.kind, ScopeKind::Function | ScopeKind::Block))
     }
 
+    /// The range and the one spelling of the name at `node`, which can also be written as a string.
+    pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
+        let range = quoted(node).unwrap_or(node.byte_range());
+        let span = Span { start: self.offsets.at(range.start), end: self.offsets.at(range.end) };
+        let name = canonical(&self.source[range]);
+        (span, self.name(&name))
+    }
+
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {
-        let name = self.name(self.text(node));
-        self.facts.uses.push(Use {
-            name,
-            span: self.span(node),
-            scope: self.scope,
-            place,
-            usage,
-            lexical: Lexical::Free,
-            opened: None,
-        })
+        let (span, name) = self.spelled(node);
+        self.facts.uses.push(Use { name, span, scope: self.scope, place, usage, lexical: Lexical::Free, opened: None })
     }
 
     /// Records the use and gives the term that stands for whatever it resolves to.
@@ -290,14 +308,10 @@ impl<'s> Builder<'s> {
         id
     }
 
-    pub(crate) fn finish(mut self, root: Node) -> Result<FileFacts, LowerError> {
+    pub(crate) fn finish(mut self) -> Result<FileFacts, LowerError> {
         if self.too_deep {
             return Err(LowerError::TooDeep);
         }
-        if root.has_error() {
-            self.collect_errors(root);
-        }
-        debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
         lexical::link(&mut self.facts, &self.bindings, &self.import_bindings);
         let in_tables = |decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
@@ -314,18 +328,6 @@ impl<'s> Builder<'s> {
         self.facts.lists.shrink_to_fit();
         self.facts.signatures.shrink();
         Ok(self.facts)
-    }
-
-    fn collect_errors(&mut self, node: Node) {
-        if node.is_error() || node.is_missing() {
-            let span = self.span(node);
-            self.facts.errors.push(span);
-            return;
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor).filter(|child| child.has_error() || child.is_missing()) {
-            self.collect_errors(child);
-        }
     }
 }
 

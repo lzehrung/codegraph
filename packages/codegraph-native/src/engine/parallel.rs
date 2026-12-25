@@ -25,6 +25,9 @@ pub(crate) fn map<T: Sync, R: Send>(items: &[T], threads: usize, work: impl Fn(&
         Some((index, work(items.get(index)?)))
     };
     let run = || std::iter::from_fn(take).collect::<Vec<_>>();
+    #[cfg(test)]
+    let run = super::facts::testing::in_worker(run);
+    let run = &run;
     let mut results = thread::scope(|scope| {
         let spawn = |_| thread::Builder::new().stack_size(STACK_BYTES).spawn_scoped(scope, run).ok();
         let workers: Vec<_> = (0..threads.max(1)).filter_map(spawn).collect();

@@ -5,7 +5,7 @@ use super::*;
 impl Ecma<'_, '_> {
     /// An interface or a type alias. An object type behind an alias has the alias as its container, like an interface.
     pub(super) fn named_type(&mut self, node: Node) {
-        let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
+        let Some(name) = node.child_by_field_name("name") else { return };
         let whole = self.b.span(node);
         let is_alias = node.kind() == "type_alias_declaration";
         let (kind, flags) =
@@ -36,7 +36,7 @@ impl Ecma<'_, '_> {
     }
 
     pub(super) fn enumeration(&mut self, node: Node) {
-        let Some(name) = node.child_by_field_name("name") else { return self.children(node) };
+        let Some(name) = node.child_by_field_name("name") else { return };
         let decl = self.b.declare(name, DeclKind::Enum, Flags::default());
         let Some(body) = node.child_by_field_name("body") else { return };
         let scope = self.b.enter(ScopeKind::Type, self.b.span(body));
@@ -63,13 +63,13 @@ impl Ecma<'_, '_> {
         if let Some(decl) = decl.filter(|_| body.is_none_or(holds_types_only)) {
             self.b.facts.decls[decl].meaning = Meaning::NAMESPACE;
         }
-        self.names_in(node, body, decl);
+        let path = self.b.path_or_unnamed(decl);
+        self.names_in(node, body, path, decl);
     }
 
     /// Reads the body of the namespace `node`. Without a declaration it adds to one that stands in another module.
-    pub(super) fn names_in(&mut self, node: Node, body: Option<Node>, decl: Option<DeclId>) {
+    pub(super) fn names_in(&mut self, node: Node, body: Option<Node>, path: TypePath, decl: Option<DeclId>) {
         let Some(body) = body else { return };
-        let path = self.b.path_or_unnamed(decl);
         let first = self.b.facts.decls.len();
         self.b.enter(ScopeKind::Namespace, self.b.span(node));
         self.b.enter_container(path);
@@ -153,9 +153,18 @@ impl Ecma<'_, '_> {
             }
             // The name in `[key: string]` only describes the key.
             "index_signature" => {
-                let name = node.child_by_field_name("name");
-                for part in parts(node).into_iter().filter(|part| Some(*part) != name) {
-                    self.node(part);
+                self.described(node, "name");
+                return Builder::unknown();
+            }
+            "tuple_type" => {
+                for part in parts(node) {
+                    match part.kind() {
+                        // `[start: number]`
+                        "required_parameter" | "optional_parameter" => self.described(part, "name"),
+                        _ => {
+                            self.node(part);
+                        }
+                    }
                 }
                 return Builder::unknown();
             }
@@ -174,8 +183,8 @@ impl Ecma<'_, '_> {
                 let of = parts.first().map_or(Builder::unknown(), |of| self.node(*of));
                 let of = self.b.term(Term::Cast(of));
                 let index = parts.get(1).copied();
-                let name = index.filter(|index| index.kind() == "literal_type").and_then(first_part).and_then(key_name);
-                if let Some(name) = name.filter(|name| name.kind() == "string_fragment") {
+                let name = index.filter(|index| index.kind() == "literal_type").and_then(first_part);
+                if let Some(name) = name.or(index).filter(|name| quoted(*name).is_some()) {
                     return self.b.name_term(name, Place::Member(of), Usage::Read);
                 }
                 if let Some(index) = index {
@@ -183,13 +192,21 @@ impl Ecma<'_, '_> {
                 }
                 return Builder::unknown();
             }
-            // A form without a rule still has names in it, which must be found.
-            _ => {
-                self.children(node);
-                return Builder::unknown();
-            }
+            _ => return Builder::unknown(),
         };
         self.b.term(term)
+    }
+
+    /// Reads a form in which the name in `field` only describes a part of a type.
+    fn described(&mut self, node: Node, field: &str) {
+        let name = node.child_by_field_name(field);
+        for part in parts(node) {
+            if Some(part) != name {
+                self.node(part);
+            } else if part.kind() == "identifier" {
+                self.b.add_use(part, Place::Excluded(Exclusion::Description), Usage::Read);
+            }
+        }
     }
 
     /// What stands before the dot in a written type.
@@ -202,13 +219,6 @@ impl Ecma<'_, '_> {
         };
         let of = self.qualifier(object);
         self.b.name_term(name, Place::Member(of), Usage::Qualifier)
-    }
-
-    pub(super) fn applied(&mut self, node: Node, base: TermId) -> TermId {
-        let Some(arguments) = node.child_by_field_name("type_arguments") else { return base };
-        let args: Vec<_> = parts(arguments).into_iter().map(|argument| self.node(argument)).collect();
-        let args = self.b.list(&args);
-        self.b.term(Term::Applied { base, args })
     }
 
     pub(super) fn this(&mut self) -> TermId {

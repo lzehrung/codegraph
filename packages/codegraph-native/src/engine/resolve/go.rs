@@ -5,6 +5,7 @@ use super::go_imports::GoTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, DeclKind, Term};
+use crate::engine::tables::Candidates;
 
 /// Something that stands between a type and a claim about its members, the worse one last.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -13,6 +14,26 @@ enum Gap {
     /// It embeds a type from outside the project.
     Outside,
     Unknown,
+}
+
+/// A type whose members are looked through.
+#[derive(Clone, Copy)]
+struct Level {
+    key: TypeKey,
+    /// Where a named type is declared.
+    file: Option<FileId>,
+    /// Whether its methods count, not only its fields.
+    methods: bool,
+}
+
+impl Level {
+    fn of(ty: &Ty, methods: bool) -> Option<Self> {
+        match *ty {
+            Ty::Named { symbol, key, .. } => Some(Self { key, file: Some(symbol.file), methods }),
+            Ty::Inline(key) => Some(Self { key, file: None, methods }),
+            _ => None,
+        }
+    }
 }
 
 impl<'g> Resolver<'g> {
@@ -45,15 +66,16 @@ impl<'g> Resolver<'g> {
     }
 
     fn go_package_name(&self, unit: UnitId, name: Name) -> Option<Resolution> {
-        self.choose(unit, self.reader.names(unit, Meaning::VALUE, name).collect())
+        let Candidates { found, is_open } = self.reader.names(unit, Meaning::VALUE, name);
+        self.choose(unit, found).or(is_open.then_some(Resolution::Unresolved(Reason::Unsupported)))
     }
 
     fn is_incomplete(&self, unit: UnitId) -> bool {
         self.reader.unit_files(unit).any(|(_, readable, _)| !readable)
     }
 
-    /// The one declaration a use means. Several are right only when no build contains two of them; then a use in a file
-    /// of the same build takes its own, and any other use takes the one in the first file.
+    /// What a use means. Two declarations are both right when no build contains both; then a use in the file of one, or
+    /// in a file of its build, means that one, and any other use means each in its own build.
     fn choose(&self, unit: UnitId, found: Vec<Found>) -> Option<Resolution> {
         let target = |found: &Found| Some(self.found(found));
         if let [only] = &found[..] {
@@ -72,7 +94,9 @@ impl<'g> Resolver<'g> {
             [] => None,
             [only] => target(only),
             [first, second] => match (tag(first.symbol.file), tag(second.symbol.file)) {
-                (Some(left), Some(right)) if left.excludes(right) => target(first),
+                (Some(left), Some(right)) if left.excludes(right) => {
+                    self.several([first, second].into_iter().map(|each| each.symbol))
+                }
                 _ => Some(Resolution::Ambiguous(Reason::BuildVariants)),
             },
             _ => Some(Resolution::Ambiguous(Reason::BuildVariants)),
@@ -84,6 +108,7 @@ impl<'g> Resolver<'g> {
             Ty::Unknown | Ty::Results(..) => Resolution::Unresolved(Reason::UnknownReceiver),
             Ty::Outside(_) => Resolution::External,
             Ty::TypeName(ty) => self.go_member(ty, name, from),
+            Ty::PerBuild(types) => self.each_build(types.iter().map(|ty| self.go_member(ty, name, from))),
             // One pointer is followed, and an interface has no members behind one.
             Ty::Pointer(ty) => match ty.as_ref() {
                 Ty::Pointer(_) | Ty::Named { kind: DeclKind::Interface, .. } => {
@@ -95,25 +120,41 @@ impl<'g> Resolver<'g> {
                 let incomplete = self.is_incomplete(*unit);
                 Resolution::Unresolved(if incomplete { Reason::IncompleteUnit } else { Reason::NoSuchMember })
             }),
-            Ty::Named { key, .. } | Ty::Inline(key) => self.go_member_of(*key, name, self.unit_of(from)),
-            _ => Resolution::Unresolved(Reason::NoSuchMember),
+            _ => match Level::of(receiver, true) {
+                Some(start) => self.go_member_of(start, name, self.unit_of(from)),
+                None => Resolution::Unresolved(Reason::NoSuchMember),
+            },
         }
     }
 
-    fn go_member_of(&self, key: TypeKey, name: Name, from: Option<UnitId>) -> Resolution {
-        if let Some(&known) = self.members.borrow().get(&(key, name, from)) {
+    /// What a use means in every build, as long as each has an answer.
+    fn each_build(&self, results: impl Iterator<Item = Resolution>) -> Resolution {
+        let mut symbols = Vec::new();
+        for result in results {
+            match result {
+                Resolution::Target(symbol) => symbols.push(symbol),
+                Resolution::Several(set) => symbols.extend_from_slice(&self.sets.borrow()[set as usize]),
+                other => return other,
+            }
+        }
+        self.several(symbols.into_iter()).unwrap_or(Resolution::Unresolved(Reason::NoSuchMember))
+    }
+
+    fn go_member_of(&self, start: Level, name: Name, from: Option<UnitId>) -> Resolution {
+        let asked = (start.key, name, from);
+        if let Some(&known) = self.members.borrow().get(&asked) {
             return known;
         }
-        let found = self.bounded(Resolution::Unresolved(Reason::Cycle), || self.go_promoted(key, name, from));
-        self.members.borrow_mut().insert((key, name, from), found);
+        let found = self.bounded(Resolution::Unresolved(Reason::Cycle), || self.go_promoted(start, name, from));
+        self.members.borrow_mut().insert(asked, found);
         found
     }
 
     /// Fields and methods level by level: a member of the type itself hides one that an embedded type promotes.
-    fn go_promoted(&self, start: TypeKey, name: Name, from: Option<UnitId>) -> Resolution {
+    fn go_promoted(&self, start: Level, name: Name, from: Option<UnitId>) -> Resolution {
         // Another package's lower-case name is a different name, even if it is spelled the same.
         let visible = |each: &Found| each.flags.has(Flags::EXPORTED) || self.unit_of(each.symbol.file) == from;
-        let mut level = vec![(start, true)];
+        let mut level = vec![start];
         let mut seen = Vec::new();
         let mut gap = Gap::None;
         while !level.is_empty() {
@@ -122,7 +163,7 @@ impl<'g> Resolver<'g> {
             let mut gap_here = Gap::None;
             // The level grows while it is walked, because a type under another name is no further away.
             let mut at = 0;
-            while let Some(&(key, methods)) = level.get(at) {
+            while let Some(&Level { key, file, methods }) = level.get(at) {
                 at += 1;
                 if seen.contains(&key) {
                     continue;
@@ -130,20 +171,29 @@ impl<'g> Resolver<'g> {
                 seen.push(key);
                 let known = found.len();
                 let direct = self.reader.members(key, Meaning::VALUE, name);
-                let direct = direct.filter(|each| methods || each.kind != DeclKind::Function);
-                found.extend(direct.filter(visible));
+                let of_kind = direct.found.into_iter().filter(|each| methods || each.kind != DeclKind::Function);
+                found.extend(of_kind.filter(visible));
                 if found.len() > known {
                     continue;
                 }
+                // A method stands outside its type, so any name in the package that no rule took could be one.
+                let is_open = |unit| self.reader.names(unit, Meaning::VALUE, name).is_open;
+                if direct.is_open || file.and_then(|file| self.unit_of(file)).is_some_and(is_open) {
+                    gap_here = Gap::Unknown;
+                }
                 for base in self.reader.bases(key) {
-                    match (base.kind, self.eval_value(base.written).dereferenced()) {
-                        (BaseKind::Embeds, Ty::Named { key, .. } | Ty::Inline(key)) => deeper.push((key, true)),
-                        (BaseKind::Same, Ty::Named { key, .. }) => level.push((key, methods)),
-                        // A new type takes over the fields; only an interface brings its methods along.
-                        (_, Ty::Named { key, kind, .. }) => level.push((key, kind == DeclKind::Interface)),
-                        (_, Ty::Inline(key)) => level.push((key, true)),
-                        (_, Ty::Outside(_)) => gap_here = gap_here.max(Gap::Outside),
-                        (_, Ty::Unknown) => gap_here = Gap::Unknown,
+                    let ty = self.eval_value(base.written).dereferenced();
+                    // A new type takes over the fields; only an interface brings its methods along.
+                    let keeps_methods = match (base.kind, &ty) {
+                        (BaseKind::Same, _) => methods,
+                        (BaseKind::Defines, Ty::Named { kind, .. }) => *kind == DeclKind::Interface,
+                        _ => true,
+                    };
+                    match (Level::of(&ty, keeps_methods), &ty) {
+                        (Some(next), _) if base.kind == BaseKind::Embeds => deeper.push(next),
+                        (Some(next), _) => level.push(next),
+                        (None, Ty::Outside(_)) => gap_here = gap_here.max(Gap::Outside),
+                        (None, Ty::Unknown) => gap_here = Gap::Unknown,
                         _ => {}
                     }
                 }
@@ -175,13 +225,12 @@ impl<'g> Resolver<'g> {
     /// `T{name: value}`: a field if `T` is a struct, an ordinary expression if it is a map or a sequence.
     pub(super) fn go_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
         let written = self.eval_value(self.own(of)).dereferenced();
-        let (key, structure) = match &written {
-            Ty::Named { key, .. } => (Some(*key), self.structure(written.clone()).dereferenced()),
-            Ty::Inline(key) => (Some(*key), written.clone()),
-            other => (None, other.clone()),
+        let structure = match &written {
+            Ty::Named { .. } => self.structure(written.clone()).dereferenced(),
+            other => other.clone(),
         };
-        match (structure, key) {
-            (Ty::Inline(_), Some(key)) => self.go_member_of(key, name, Some(self.unit)),
+        match (structure, &written) {
+            (Ty::Inline(_), _) => self.go_member(&written, name, self.file),
             (Ty::Map(..) | Ty::Sequence(_) | Ty::Plain, _) => self.bare(id, name),
             (other, _) => {
                 let as_name = self.bare(id, name);
@@ -206,10 +255,7 @@ impl<'g> Resolver<'g> {
         let owned = self.facts.decls.iter().filter_map(|(id, decl)| {
             let receiver = self.facts.signatures[decl.signature?].receiver?;
             let Term::Name(owner) = self.facts.terms[receiver] else { return None };
-            match self.resolve(owner) {
-                Resolution::Target(owner) => Some((id, owner)),
-                _ => None,
-            }
+            Some((id, self.first_target(self.resolve(owner))?))
         });
         owned.collect()
     }

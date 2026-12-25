@@ -82,6 +82,10 @@ impl<T> Arena<T> {
         self.0.iter().enumerate().map(|(index, item)| (Id::new(index), item))
     }
 
+    pub(crate) fn into_iter(self) -> impl Iterator<Item = T> {
+        self.0.into_iter()
+    }
+
     pub(crate) fn shrink(&mut self) {
         self.0.shrink_to_fit();
     }

@@ -30,7 +30,7 @@ pub(crate) enum Resolution {
     Local(DeclId),
     Target(Symbol),
     /// Several declarations, by their number in [`FileResults::sets`], and the token stands for each of them: for a type
-    /// and a value in an import clause. A reader must take all of them or none.
+    /// and a value in an import clause, or for one declaration in each build. A reader must take all of them or none.
     Several(u32),
     /// A whole file or package.
     Module(Module),
@@ -171,7 +171,7 @@ impl<'g> Resolver<'g> {
         let name = self.facts.name(each.name);
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
-            Place::NoReference => Resolution::NotAReference,
+            Place::Excluded(_) => Resolution::NotAReference,
             Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
             Place::Label => match each.lexical {
                 Lexical::Local(decl) => Resolution::Local(decl),
@@ -266,6 +266,15 @@ impl<'g> Resolver<'g> {
         Some(Resolution::Several(set as u32))
     }
 
+    /// The declaration that a reader is shown for a result.
+    fn first_target(&self, resolution: Resolution) -> Option<Symbol> {
+        match resolution {
+            Resolution::Target(symbol) => Some(symbol),
+            Resolution::Several(set) => self.sets.borrow()[set as usize].first().copied(),
+            _ => None,
+        }
+    }
+
     fn bare(&self, id: UseId, name: Name) -> Resolution {
         let usage = self.facts.uses[id].usage;
         if let Some(found) = self.opened(id, name) {
@@ -275,6 +284,7 @@ impl<'g> Resolver<'g> {
             (Lexical::Local(decl), _) => self.declared(decl),
             (Lexical::Import(import), Family::Go) => self.go_package(self.own_go_imports().target(import)),
             (Lexical::Import(import), Family::Ecma) => self.ecma_import(import, usage),
+            (Lexical::Unsure, _) => Resolution::Unresolved(Reason::Unsupported),
             (Lexical::Free, Family::Go) => self.go_outer(self.file, name),
             (Lexical::Free, Family::Ecma) => self.ecma_global(name, usage),
         }
