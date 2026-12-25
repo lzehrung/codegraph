@@ -76,7 +76,7 @@ function request(project) {
 // The interpreter that judges ignores the variables and packages of this user.
 const command = (script) => ["-E", "-s", "-B", fileURLToPath(new URL(script, import.meta.url))];
 const MOST_CHECKS = 8;
-const FILES_PER_CHECK = 12;
+const FILES_PER_CHECK = 6;
 const OPTIONS = { encoding: "utf8", windowsHide: true, maxBuffer: 1024 * 1024 * 1024 };
 
 /** The answers of the judge for one project. */

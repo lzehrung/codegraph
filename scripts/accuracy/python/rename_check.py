@@ -7,9 +7,7 @@ check, or equivalent. Files are parsed and type-checked. Only the programs of ou
 
 import ast
 from collections import Counter, defaultdict
-from contextlib import redirect_stderr
 import copy
-import io
 import json
 import os
 from pathlib import Path
@@ -19,7 +17,6 @@ import symtable
 import sys
 
 from mypy.build import build
-from mypy.dmypy_server import Server, process_start_options
 from mypy.main import process_options
 
 from collect import Families, analyze, module_names, named_strings
@@ -32,73 +29,29 @@ FORMATTED = re.compile(r"%\((\w+)\)|\{(\w+)[}!:.\[]")
 
 
 class TypeCheck:
-    """mypy's errors after a change.
-
-    The server that mypy has for editors checks only what a change reaches, which takes a fraction of a second. It can
-    also crash, or keep errors of a change that was taken back, so a full run has to confirm what it finds.
-    """
+    """mypy's errors after a change. Its incremental server is faster, but it crashes on untyped code and keeps errors
+    of a change that was taken back, so each check is a full run."""
 
     def __init__(self, texts, modules, paths, roots):
         self.texts, self.paths, self.roots = texts, paths, roots
         self.sources = sources_for(modules, paths)
         self.changed = set()
-        self.before = Counter(self.full_run())
-        # The server cannot check a file again in which mypy misses the type of an empty container.
-        self.fragile = {file for file, _, code, _ in self.before if code == "var-annotated"}
-        self.start()
-
-    def start(self):
-        # Every source is listed, so there are no imports to follow.
-        flags = [*flags_for("linux"), "--follow-imports=skip"]
-        options = with_roots(process_start_options(flags, allow_sources=False), self.roots)
-        self.server = Server(options, "no-status-file")
-        self.known = Counter(self.update({}))
+        self.before = Counter(self.errors({}))
 
     def write(self, texts):
         """Replaces these files. The files of the last call get their own text back."""
-        for file in self.changed | set(texts):
+        for file in self.changed | texts.keys():
             Path(self.paths[file]).write_text(texts.get(file, self.texts[file]), encoding="utf-8", newline="\n")
         self.changed = set(texts)
 
-    def update(self, texts):
+    def errors(self, texts):
         self.write(texts)
-        with redirect_stderr(io.StringIO()):
-            result = self.server.check(self.sources, False, False, 80)
-        if "error" in result:
-            raise RuntimeError(result["error"])
-        return parse_errors(result["out"].splitlines(), self.paths)
-
-    def full_run(self):
         _, options = process_options([*flags_for("linux"), "--no-incremental"], require_targets=False)
         return parse_errors(build(self.sources, with_roots(options, self.roots)).errors, self.paths)
 
     def added(self, texts, name, renamed):
-        """The errors that the renamed program has and the original does not."""
-
-        def new(errors, known):
-            after = Counter((*error[:3], error[3].replace(renamed, name)) for error in errors)
-            return sorted((after - known).elements())
-
-        if self.fragile & texts.keys():
-            self.write(texts)
-            found = new(self.full_run(), self.before)
-            self.write({})
-            return found
-        try:
-            suspects = new(self.update(texts), self.known)
-        except (Exception, SystemExit):  # Whatever stops the server, the full run answers.
-            suspects = None
-        if suspects == []:
-            return []
-        found = new(self.full_run(), self.before)
-        if suspects is None:
-            self.fragile |= texts.keys()
-            self.start()
-        elif not found:
-            self.known |= Counter(suspects)
-        elif new(self.update({}), self.known):
-            self.start()
-        return found
+        after = Counter((*error[:3], error[3].replace(renamed, name)) for error in self.errors(texts))
+        return sorted((after - self.before).elements())
 
 
 class Change:
@@ -209,9 +162,11 @@ class RenameCheck:
         broken, doubts = self.compare(name, edited, after)
         self.check_family(name, edited, broken, doubts)
         self.check_strings(name, edited, changes, broken, doubts)
-        # mypy sees the same program after a rename inside one function if every name kept its meaning.
-        for file, line, _, message in [] if self.is_local(edited) else self.types.added(texts, name, renamed):
-            broken.append(["mypy", f"{file}:{line}: {message}"])
+        # mypy has seconds of work and nothing to add if something is broken already, or if every name kept its meaning
+        # and only one function sees the renamed one: that is the same program.
+        if not broken and not self.is_local(edited):
+            for file, line, _, message in self.types.added(texts, name, renamed):
+                broken.append(["mypy", f"{file}:{line}: {message}"])
         if self.program:
             self.types.write(texts)
             result = self.run()
