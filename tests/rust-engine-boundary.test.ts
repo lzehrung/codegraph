@@ -18,6 +18,7 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
+import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -310,6 +311,37 @@ describe("an index with files of the Rust engine", () => {
       visits.push(...walks.map(({ mock }) => mock.calls.length));
     }
     expect(visits).toEqual([0, 0, 0, 0]);
+  });
+
+  it("says through which module a member of a namespace came, and its name there", async () => {
+    const root = await project({
+      "lib.ts": "export function send(): void {}\n",
+      "barrel.ts": 'export { send as run } from "./lib";\nexport * from "./lib";\n',
+      "main.ts":
+        'import * as api from "./barrel";\nimport * as lib from "./lib";\napi.run();\napi.send();\nlib.send();\n',
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const { index } = await session.loadProject();
+    const handlers = createCodegraphMcpHandlers({ root, session });
+    const from = at(root, "barrel.ts");
+    for (const [line, via] of [
+      [3, { exportedName: "run", importedFrom: from }],
+      [4, { exportedName: "send", importedFrom: from }],
+      [5, undefined],
+    ] as const) {
+      const place = { file: "main.ts", line, column: 5 };
+      const found = await goToDefinition(index, { ...place, file: at(root, "main.ts") });
+      expect(found).toMatchObject({ status: "ok", definition: { localName: "send" } });
+      expect(found.status === "ok" && found.via, `line ${line}`).toEqual(via);
+      const told = await handlers.goto(place);
+      expect(told.status === "ok" && told.via?.exportedName, `line ${line}`).toBe(via?.exportedName);
+    }
+    const found = await findReferences(index, { def: declared(index, "send") });
+    const members = found.status === "ok" ? found.references.map(({ via }) => via?.namespaceMember) : [];
+    expect(members.filter((name) => name)).toEqual(["run", "send", "send"]);
+    handlers.dispose();
+    session.invalidate();
   });
 
   it("does not join its places with a text that changed", async () => {
