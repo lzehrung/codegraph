@@ -5,12 +5,14 @@ import type { EngineBinding } from "./contracts.js";
 /** The languages the Rust engine can own. */
 const ENGINE_LANGUAGES: ReadonlySet<string> = new Set(["go"]);
 
-/**
- * The Rust engine when it is selected, or undefined for the TypeScript engine. This is the only place that reads the
- * switch. It is internal, off by default, and needs an addon that contains the engine.
- */
+/** Whether the Rust engine is selected. The switch is internal, off by default, and read only here. */
+export function rustEngineSelected(): boolean {
+  return process.env.CODEGRAPH_ENGINE === "rust";
+}
+
+/** The Rust engine when it is selected, or undefined for the TypeScript engine. */
 export function selectedEngine(): EngineBinding | undefined {
-  if (process.env.CODEGRAPH_ENGINE !== "rust") return undefined;
+  if (!rustEngineSelected()) return undefined;
   const state = loadBinding();
   if (!state.loaded) return undefined;
   const { EngineProject, engineEdgeLabels } = state.binding;

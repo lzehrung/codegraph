@@ -4,7 +4,13 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { buildGraphAdjacency } from "../graphs/adjacency.js";
 import { buildReferenceCandidateIndex } from "../indexer/reference-candidates.js";
-import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
+import type {
+  BuildOptions,
+  BuildReport,
+  ModuleIndex,
+  ProjectIndex,
+  ProjectIndexManifestEntry,
+} from "../indexer/types.js";
 import type { Edge } from "../types.js";
 import { mapLimit } from "../util/concurrency.js";
 import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
@@ -23,6 +29,8 @@ const retained = new Map<string, Retained>();
 export type EngineBuild = {
   /** The files another engine must index. */
   remaining: string[];
+  /** The owned files as the project manifest lists them, with the state of the disk before they were read. */
+  manifestEntries: ReadonlyMap<string, ProjectIndexManifestEntry>;
   /** Adds the owned files to the finished index of the remaining ones. */
   complete(index: ProjectIndex): ProjectIndex;
 };
@@ -59,10 +67,13 @@ export async function buildWithEngine(
   const view = createView(engine, generation, listed, state.view);
   clock("engine-modules");
   state.view = view;
+  const owned = signed.filter(({ language }) => language);
+  const manifestEntries = new Map(owned.map(({ path: file, signature }) => [file, { sig: signature }]));
   return {
     remaining: listed.filter(({ language }) => !language).map(({ file }) => file),
+    manifestEntries,
     complete: (index) => {
-      const completed = joinIndex(index, listed, view);
+      const completed = joinIndex(index, listed, view, manifestEntries);
       attachEngineView(completed, view);
       clock("engine-join");
       return completed;
@@ -88,10 +99,12 @@ async function signFiles(listed: readonly ListedFile[]): Promise<EngineListedFil
   return await mapLimit([...listed], READ_CONCURRENCY, async ({ file, language }) => {
     if (!language) return { path: file, signature: "" };
     try {
+      // The first two parts are the manifest's form of a signature. The change time also tells an edit that put the old
+      // modification time back.
       const { mtimeMs, ctimeMs, size } = await fsp.stat(file);
-      return { path: file, language, signature: `${mtimeMs}:${ctimeMs}:${size}` };
+      return { path: file, language, signature: `${mtimeMs}:${size}:${ctimeMs}` };
     } catch {
-      return { path: file, language, signature: "missing" };
+      return { path: file, language, signature: "0:0" };
     }
   });
 }
@@ -154,7 +167,12 @@ function createView(
 }
 
 /** One index with the modules of both engines, in the order of the project's file list. */
-function joinIndex(index: ProjectIndex, listed: readonly ListedFile[], view: EngineView): ProjectIndex {
+function joinIndex(
+  index: ProjectIndex,
+  listed: readonly ListedFile[],
+  view: EngineView,
+  manifestEntries: ReadonlyMap<string, ProjectIndexManifestEntry>,
+): ProjectIndex {
   const modules = new Map<string, ModuleIndex>();
   const edgesOf = new Map<string, Edge[]>();
   for (const edge of index.graph.edges) {
@@ -179,8 +197,11 @@ function joinIndex(index: ProjectIndex, listed: readonly ListedFile[], view: Eng
   for (const rest of edgesOf.values()) edges.push(...rest);
   for (const node of index.graph.nodes) nodes.add(node);
   const graph = { nodes, edges };
+  // The identity names the other engine's part alone, so nothing stored on disk may be read or written under it.
+  const { projectSnapshotIdentity: _, ...rest } = index;
   return {
-    ...index,
+    ...rest,
+    manifestEntries: new Map([...(index.manifestEntries ?? []), ...manifestEntries]),
     graph,
     graphAdjacency: buildGraphAdjacency(graph),
     modules,

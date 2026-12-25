@@ -64,7 +64,7 @@ import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
 import { buildWithEngine } from "../engine/build.js";
-import { selectedEngine } from "../engine/selection.js";
+import { rustEngineSelected, selectedEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
 import { pythonPackagingInputs, setPythonResolutionFiles } from "../util/resolution/python.js";
@@ -1463,6 +1463,11 @@ type BuildIndexHelperOptions = {
   graphDelta?: GraphDeltaJournal;
   deltaSelection?: readonly string[];
   sourceListing?: IndexSourceListing;
+  /**
+   * Files that the Rust engine indexes beside this build. The manifest lists them, because it stands for the whole
+   * project, but the snapshot of this build alone would not.
+   */
+  engineFiles?: ReadonlyMap<string, ProjectIndexManifestEntry>;
 };
 
 type IndexBuildRunState = {
@@ -2707,6 +2712,7 @@ async function buildIndexWithSelectedEngine(
 ): Promise<ProjectIndex> {
   const engine = selectedEngine();
   if (!engine) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
+  const { onSourceFiles, ...restOpts } = helperOpts;
   const { paths } = helperOpts.discoveryContext;
   await paths.initializeIdentity(projectRoot);
   const files = Array.from(new Set(normalizeIndexedFileInputs(projectRoot, paths, rawFiles, "Index file")));
@@ -2715,7 +2721,11 @@ async function buildIndexWithSelectedEngine(
     confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, "utf8");
   const built = await buildWithEngine(engine, projectRoot, files, opts, readSource);
   if (!built) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
-  const rest = await buildIndexFromFileListInProbeCache(projectRoot, built.remaining, opts, helperOpts);
+  onSourceFiles?.(files, !!helperOpts.symlinks?.length);
+  const rest = await buildIndexFromFileListInProbeCache(projectRoot, built.remaining, opts, {
+    ...restOpts,
+    engineFiles: built.manifestEntries,
+  });
   return built.complete(rest);
 }
 
@@ -3744,6 +3754,7 @@ async function buildIndexFromFileListInProbeCache(
     ensureJsonModules(modules);
     expandStarImports(modules, opts);
     if (manifestEntries) {
+      for (const [file, entry] of helperOpts.engineFiles ?? []) manifestEntries.set(file, { ...entry, edges: [] });
       for (const [file, signature] of fileSignatures) {
         if (manifestEntries.has(file)) continue;
         manifestEntries.set(file, {
@@ -3835,7 +3846,7 @@ async function buildIndexFromFileListInProbeCache(
       const finalizeMs = discoveredInsideFinalize ? Math.max(0, elapsed - discoveryMs) : elapsed;
       recordBuildTimingStep(timings, { name: "finalize", ms: finalizeMs });
     }
-    if (manifestEntries && publicationId && manifestWritten) {
+    if (manifestEntries && publicationId && manifestWritten && !helperOpts.engineFiles) {
       await timeIndexBuildPhase({
         opts,
         timings,
@@ -4263,6 +4274,8 @@ async function buildProjectIndexIncrementalInProbeCache(
         ignoreExistingManifest: true,
       });
     }
+    // The Rust engine finds what changed in its own files, and the others still take their module rows from the cache.
+    if (rustEngineSelected()) return await buildProjectIndexWithManifestOptions(projectRoot, opts, discoveryHelpers);
     startCheckProgress();
     const manifestStart = performance.now();
     const manifest = graphDelta
