@@ -168,8 +168,9 @@ pub(crate) struct ImportResults {
     pub other_exports: Box<[(ExportId, ImportTarget)]>,
     /// What the file declares for other modules, by the declarations at the top of each `declare module`.
     pub additions: Box<[(DeclId, Addition)]>,
-    /// What the imports without a target stand for. A file there can be one that nobody listed.
-    pub sought: Box<[Box<str>]>,
+    /// The paths that stand for no listed file, or for one behind better places. A file there can be one that nobody
+    /// lists. The number says how many of the files that a path stands for were looked for in vain.
+    pub sought: Box<[(Box<str>, usize)]>,
     pub reads: Box<[KeyHash]>,
 }
 
@@ -226,8 +227,8 @@ pub(crate) struct Resolver<'g> {
     /// The number of each set by its hash.
     set_numbers: RefCell<HashedMap<u64, u32>>,
     imports: RefCell<Vec<(UseId, ImportId)>>,
-    /// The paths where modules without a target were looked for.
-    sought: RefCell<Vec<Box<str>>>,
+    /// See [`ImportResults::sought`].
+    sought: RefCell<Vec<(Box<str>, usize)>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,

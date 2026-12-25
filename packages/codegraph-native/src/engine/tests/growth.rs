@@ -405,7 +405,7 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
         [1, 1, 1, 2],
         [1, 1, 1, 2],
         // Only the importer looks for the module again, under every path that it could have.
-        [0, 0, 1, 78],
+        [0, 0, 1, 80],
         [0, 0, 0, 0],
     ];
     assert_eq!(costs, expected);

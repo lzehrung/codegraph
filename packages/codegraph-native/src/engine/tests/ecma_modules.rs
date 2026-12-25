@@ -26,6 +26,66 @@ fn a_path_stands_for_a_file_and_then_for_a_folder() {
     assert_eq!(at("./kit.mjs", &[folder, script, file]), "app/kit.mts");
     assert_eq!(at("./kit.js", &[folder, script]), "Unresolved(MissingModule)");
     assert_eq!(at("../app", &[("app/index.ts", RUN)]), "app/index.ts");
+    // The manifest in a folder names another file than the index.
+    let main = |manifest| [folder, ("app/kit/main.ts", RUN), ("app/kit/package.json", manifest)];
+    assert_eq!(at("./kit", &main(r#"{ "main": "./main" }"#)), "app/kit/main.ts");
+    assert_eq!(at("./kit", &main(r#"{ "main": "./none.js" }"#)), "app/kit/index.ts");
+    assert_eq!(at("./kit", &main(r#"{ "main": "." }"#)), "app/kit/index.ts");
+    assert_eq!(at("./kit", &main(UNREAD)), "Unresolved(MissingModule)");
+    // One that nobody lists can stand before the listed one, but not a description of the script that is there.
+    let ignored = |others: &[(&str, &str)]| at("../ignored/kit", others);
+    let index = ("ignored/kit/index.ts", RUN);
+    assert_eq!(ignored(&[index]), "Unresolved(Unsupported)");
+    let near = |others: &[(&str, &str)]| {
+        let files = [&[("web/user.js", "import { run } from '../app/kit'\nrun()\n")], others].concat();
+        ask(&Fixture::new(&files).now(), "web/user.js", files[0].1, "|run()").join(", ")
+    };
+    assert_eq!(near(&[("app/kit.js", RUN)]), "app/kit.js:1:17 run");
+}
+
+/// A package can have a file for each way of loading. The importing file and the config of the compiler say which way an
+/// `import` is compiled to. Where neither does, both files count.
+#[test]
+fn a_package_has_a_file_for_each_way_of_loading() {
+    let kit = r#"{ "name": "kit", "type": "module", "exports": { "import": "./esm.mjs", "require": "./cjs.cjs" } }"#;
+    let host = r#"{ "name": "kit", "exports": { "node": "./cjs.cjs", "import": "./esm.mjs" } }"#;
+    let old = r#"{ "name": "kit", "main": "./cjs.cjs", "exports": "./esm.mjs" }"#;
+    let (esm, cjs) = ("kit/esm.mts:1:17 run", "kit/cjs.cts:1:17 run");
+    let both = |first: &str, second: &str| format!("{first} + {second}");
+    let clause = "import { run } from 'kit'\nrun()\n";
+    let call = "async function go() { const kit = await import('kit'); kit.run() }\n";
+    let at = |kit: &str, path: &str, user: &str, options: &str, own: &str| {
+        let config = format!("{{ \"compilerOptions\": {{ {options} }} }}");
+        let files = [
+            ("kit/package.json", kit),
+            ("kit/esm.mts", RUN),
+            ("kit/cjs.cts", RUN),
+            ("node_modules", "/p/kit"),
+            ("tsconfig.json", &config),
+            ("app/package.json", own),
+            (path, user),
+        ];
+        ask(&Fixture::new(&files).now(), path, user, "|run()").join(", ")
+    };
+    let (node, bundler, commonjs) =
+        (r#""module": "NodeNext""#, r#""moduleResolution": "bundler""#, r#""module": "commonjs""#);
+    for options in ["", node, bundler] {
+        assert_eq!(at(kit, "app/user.cts", clause, options, "{}"), cjs, "{options}");
+        assert_eq!(at(kit, "app/user.mts", clause, options, "{}"), esm, "{options}");
+        assert_eq!(at(kit, "app/user.ts", clause, options, r#"{ "type": "module" }"#), esm, "{options}");
+    }
+    assert_eq!(at(kit, "app/user.ts", clause, node, "{}"), cjs);
+    assert_eq!(at(kit, "app/user.ts", clause, bundler, "{}"), esm);
+    assert_eq!(at(kit, "app/user.ts", clause, "", "{}"), both(esm, cjs));
+    assert_eq!(at(kit, "app/user.ts", clause, node, UNREAD), both(esm, cjs));
+    assert_eq!(at(kit, "app/user.cts", call, node, "{}"), esm);
+    assert_eq!(at(kit, "app/user.cts", call, "", "{}"), both(esm, cjs));
+    // A bundler asks for `node` only when it builds for a server.
+    assert_eq!(at(host, "app/user.mts", clause, node, "{}"), both(cjs, esm));
+    assert_eq!(at(host, "app/user.mts", clause, bundler, "{}"), both(esm, cjs));
+    // The old way of the compiler knows no `exports`, and a program follows them.
+    assert_eq!(at(old, "app/user.ts", clause, commonjs, "{}"), both(cjs, esm));
+    assert_eq!(at(old, "app/user.ts", clause, node, "{}"), esm);
 }
 
 #[test]
@@ -35,8 +95,11 @@ fn a_mapping_of_the_compiler_leads_into_the_project() {
         let own = [("src/kit/run.ts", RUN), ("lib/run.ts", RUN), ("app/tsconfig.json", config)];
         meant(&[&own[..], others].concat(), user, "|run()")
     };
-    let mapped = r#"{ "compilerOptions": { "baseUrl": "..", "paths": { "@/*": ["none/*", "src/*"] } } }"#;
+    let mapped = r#"{ "compilerOptions": { "baseUrl": "..", "paths": { "@/*": ["ignored/*", "src/*"] } } }"#;
     assert_eq!(with(mapped, &[]), "src/kit/run.ts:1:17 run");
+    // A file at an earlier place counts, also one that nobody lists.
+    assert_eq!(with(mapped, &[("ignored/kit/run.ts", RUN)]), "Unresolved(Unsupported)");
+    assert_eq!(with(mapped, &[("ignored/kit/run/index.js", RUN)]), "Unresolved(Unsupported)");
     // Without a base the places count from the config, and the longest text before the star wins.
     let nearest = r#"{ "compilerOptions": { "paths": { "@/*": ["../src/*"], "@/kit/*": ["../lib/*"], } } } // end"#;
     assert_eq!(with(nearest, &[]), "lib/run.ts:1:17 run");
@@ -61,7 +124,8 @@ fn a_mapping_of_the_compiler_leads_into_the_project() {
 fn a_package_leads_where_its_manifest_says() {
     let with = |manifest: &str, from: &str, others: &[(&str, &str)]| {
         let own = [("kit/package.json", manifest), ("kit/src/run.ts", RUN), ("kit/main.ts", RUN), ("kit/old.ts", RUN)];
-        meant(&[&own[..], others].concat(), &format!("import {{ run }} from '{from}'\nrun()\n"), "|run()")
+        let user = ("app/package.json", r#"{ "type": "module" }"#);
+        meant(&[&own[..], &[user], others].concat(), &format!("import {{ run }} from '{from}'\nrun()\n"), "|run()")
     };
     let linked = ("node_modules", "/p/kit");
     let exports = r#"{ "name": "@a/kit", "main": "./old.js", "exports": {
@@ -109,7 +173,7 @@ fn an_import_can_lead_every_build_to_another_file() {
     let both = "app/node.js:1:17 run + app/web.js:1:17 run";
     let twice = "SharedToken app/user.js";
     let user = "import * as kit from '#kit'\nkit.run()\n";
-    let map = |map: &str| format!("{{ \"name\": \"app\", \"imports\": {{ \"#kit\": {map} }} }}");
+    let map = |map: &str| format!("{{ \"type\": \"module\", \"imports\": {{ \"#kit\": {map} }} }}");
     let with = |text: &str, user: &str| uses(&[("app/package.json", &map(text))], user);
     for text in [
         r#"{ "browser": "./web.js", "default": "./node.js" }"#,
@@ -123,7 +187,8 @@ fn an_import_can_lead_every_build_to_another_file() {
         }
     }
     // Whoever uses the module as a value can need each name of both files by its key.
-    let (_, node_list, web_list) = with(r#"{ "browser": "./web.js", "default": "./node.js" }"#, &format!("{user}use(kit)\n"));
+    let (_, node_list, web_list) =
+        with(r#"{ "browser": "./web.js", "default": "./node.js" }"#, &format!("{user}use(kit)\n"));
     assert!(node_list.contains("HandedOn app/user.js") && web_list.contains("HandedOn app/user.js"));
     // The other way of loading, a file that is not there and the same file twice are no other builds.
     let one = ("app/node.js:1:17 run".to_string(), "app/user.js:2:5 run".to_string(), String::new());
@@ -140,7 +205,10 @@ fn an_import_can_lead_every_build_to_another_file() {
     let only = "import { only } from '#kit'\nonly()\n";
     let files = [("app/package.json", map(r#"{ "browser": "./web.js", "default": "./node.js" }"#))];
     let files = [("app/web.js", web), ("app/node.js", node), ("app/user.js", only), (files[0].0, files[0].1.as_str())];
-    assert_eq!(uses_of(&Fixture::new(&files).now(), "app/node.js", node, "|only", Purpose::Rename), ["app/user.js:1:10 only", "app/user.js:2:1 only"]);
+    assert_eq!(
+        uses_of(&Fixture::new(&files).now(), "app/node.js", node, "|only", Purpose::Rename),
+        ["app/user.js:1:10 only", "app/user.js:2:1 only"]
+    );
     // Bundlers for browsers read an older field, and a program runs the script beside a declaration file.
     let user = "import * as kit from './node'\nkit.run()\n";
     let browser = ("app/package.json", r#"{ "browser": { "./node": "./web" } }"#);
@@ -151,8 +219,9 @@ fn an_import_can_lead_every_build_to_another_file() {
 
 #[test]
 fn a_package_can_import_itself_and_differ_by_the_way_it_is_loaded() {
-    let manifest = r#"{ "name": "app", "exports": { ".": { "require": "./old.js", "default": "./new.js" } } }"#;
-    let files = [("app/package.json", manifest), ("app/old.js", "exports.run = 1\n"), ("app/new.js", RUN)];
+    let exports = r#""name": "app", "exports": { ".": { "require": "./old.js", "default": "./new.js" } }"#;
+    let manifest = format!("{{ \"type\": \"module\", {exports} }}");
+    let files = [("app/package.json", manifest.as_str()), ("app/old.js", "exports.run = 1\n"), ("app/new.js", RUN)];
     assert_eq!(meant(&files, "import { run } from 'app'\nrun()\n", "|run()"), "app/new.js:1:17 run");
     assert_eq!(meant(&files, "const { run } = require('app')\nrun()\n", "|run()"), "app/old.js:1:9 run");
 }
@@ -207,6 +276,34 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
     assert_eq!(at(inner, "run"), "Unresolved(Unsupported)");
     // Which of two values the module has depends on the way through the program.
     assert_eq!(at("module.exports = { run: 1 }\nmodule.exports = go()\n", "run"), "Unresolved(UnknownReceiver)");
+}
+
+/// A `require` that the file declares loads whatever it was written for.
+#[test]
+fn a_loader_of_the_file_itself_leads_nowhere() {
+    let lib = [("app/lib.js", "exports.run = function () {}\n")];
+    let at = |user: &str| meant(&lib, user, "|run()");
+    let load = "const kit = require('./lib')\nkit.run()\n";
+    let run = "app/lib.js:1:9 run";
+    for own in [
+        format!("function go(require) {{ {load} }}\n"),
+        format!("function go() {{ const require = make(); {load} }}\n"),
+        format!("const require = createRequire('/elsewhere')\n{load}"),
+        format!("{load}function require() {{}}\n"),
+        "function go() { const { run } = require('./lib'); run()\nfunction require() {} }\n".to_string(),
+        format!("define('app', function (require) {{ return (require) => {{ {load} }} }})\n"),
+    ] {
+        assert!(at(&own).contains("Un") || at(&own).contains("Ambiguous"), "{own} {}", at(&own));
+    }
+    for same in [
+        format!("const require = createRequire(import.meta.url)\n{load}"),
+        format!("const require = Module.createRequire(__filename)\n{load}"),
+        format!("define(function (require, exports) {{ {load} }})\n"),
+        format!("function other(require) {{}}\n{load}"),
+        format!("{load}function other(require) {{ require() }}\n"),
+    ] {
+        assert_eq!(at(&same), run, "{same}");
+    }
 }
 
 /// Everything that a file can export unseen keeps the lists of its names open.

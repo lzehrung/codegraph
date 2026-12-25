@@ -1,5 +1,6 @@
 /** Indexes the files that the Rust engine owns, for the build of a project index. */
 import { isUtf8 } from "node:buffer";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
@@ -114,7 +115,8 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const staleAt = update.stale();
   const finished = update.finish(texts, signed, utf8, manifests, threads);
   clock("engine-commit");
-  // Discovery leaves out data files and what the project ignores, and an import can lead to one all the same.
+  // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
+  // of a listed file that it would find later.
   const unlisted = await existingFiles(projectRoot, finished.sought());
   const generation = unlisted.length ? finished.beside(unlisted) : finished;
   clock("engine-unlisted");
@@ -191,7 +193,20 @@ function directoriesOf(root: string, listed: readonly ListedFile[], manifests: M
 
 /** The files among some paths that a build may look at. */
 async function existingFiles(projectRoot: string, paths: string[]): Promise<string[]> {
-  const found = await mapLimit(paths, READ_CONCURRENCY, async (file) =>
+  const inDirectories = new Map<string, string[]>();
+  for (const file of paths) {
+    const directory = path.posix.dirname(file);
+    const known = inDirectories.get(directory);
+    if (known) known.push(file);
+    else inDirectories.set(directory, [file]);
+  }
+  // One import can ask for twenty files, and hardly any is there. Its directory tells that at once.
+  const named = await mapLimit([...inDirectories], READ_CONCURRENCY, async ([directory, files]) => {
+    const names = await readdir(directory).catch(() => []);
+    const present = new Set(names.map((name) => fileIdentityKey(`${directory}/${name}`)));
+    return files.filter((file) => present.has(fileIdentityKey(file)));
+  });
+  const found = await mapLimit(named.flat(), READ_CONCURRENCY, async (file) =>
     (await fileExists(file)) ? confineResolvedPath(projectRoot, file) : null,
   );
   return found.filter((file) => file !== null);

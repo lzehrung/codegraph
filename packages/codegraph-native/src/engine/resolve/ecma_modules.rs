@@ -1,8 +1,10 @@
 //! Which file an ECMAScript specifier means: a path beside the file, a mapping of the compiler, or a package.
 
+use std::ops::Range;
+
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::{Family, Import, Language};
+use crate::engine::facts::{Family, Import, ImportKind, Language};
 use crate::engine::name::hash_of;
 use crate::engine::tables::{
     best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package,
@@ -26,10 +28,6 @@ const WRITTEN: [(&str, &[&str]); 8] = [
     (".cjs", &[".cts", ".d.cts", ".cjs"]),
 ];
 
-/// The conditions in the `exports` of a package that hold where nobody asks for another build, beside those that always
-/// do.
-const USUAL: [&str; 5] = ["types", "node", "node-addons", "module-sync", "module"];
-
 /// A declaration file describes the script beside it, which is what a program runs.
 const DECLARED: [(&str, &[&str]); 3] = [(".d.ts", &[".js", ".jsx"]), (".d.mts", &[".mjs"]), (".d.cts", &[".cjs"])];
 
@@ -39,6 +37,39 @@ const CODE: [&str; 13] =
 
 /// How many configs one of them can take in. Ordinary ones take in two or three.
 const MAX_CONFIGS: u32 = 64;
+
+/// How a file takes in a module. A package can have another file for each way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Loading {
+    /// `import` and `export` clauses, which some files compile to `require`.
+    Clause,
+    /// `import()`
+    Call,
+    /// `require`
+    Require,
+}
+
+impl Loading {
+    pub(super) fn of(kind: ImportKind<Name>, by_require: bool) -> Self {
+        match kind {
+            _ if by_require => Self::Require,
+            ImportKind::Dynamic => Self::Call,
+            _ => Self::Clause,
+        }
+    }
+}
+
+/// How the compiler finds packages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Host {
+    /// Like Node, which looks at the kind of the importing file.
+    Node,
+    Bundler,
+    /// Like old versions of Node, without `exports`.
+    Old,
+    /// No config says it.
+    Unknown,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EcmaTarget {
@@ -114,14 +145,38 @@ fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
         .chain(index.into_iter().flatten())
 }
 
+/// The [`candidates`] that stand beside the path, before those in a folder of its name. The path itself is the first of
+/// them, but without an end it is hardly ever a module.
+fn beside(base: &str) -> Range<usize> {
+    let written = WRITTEN.iter().find(|(extension, _)| base.ends_with(extension));
+    written.map_or(usize::from(!has_end(base))..1 + EXTENSIONS.len(), |(_, tried)| 0..tried.len())
+}
+
+fn has_end(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|name| name.contains('.'))
+}
+
 /// The paths by which a manifest can name a file: as it is, without its end, and the folder that it stands for.
 fn names_of(path: &str) -> impl Iterator<Item = &str> {
     let stem = path.strip_suffix(".js");
     [Some(path), stem, stem.and_then(|stem| stem.strip_suffix("/index"))].into_iter().flatten()
 }
 
-pub(crate) fn files_behind(path: &str) -> Vec<String> {
-    candidates(path).collect()
+/// The first files that a path can stand for, up to the one that is there. A declaration file before a script only
+/// describes it.
+pub(crate) fn files_behind(path: &str, count: usize) -> Vec<String> {
+    let found = candidates(path).nth(count);
+    let is_described =
+        |path: &str| found.as_deref().is_some_and(|found| described_by(path).any(|script| script == found));
+    let first = beside(path).start;
+    candidates(path).take(count).skip(first).filter(|path| !is_described(path)).collect()
+}
+
+/// The scripts that a declaration file can describe.
+fn described_by(path: &str) -> impl Iterator<Item = String> + use<'_> {
+    let known = DECLARED.iter().find_map(|(end, scripts)| Some((path.strip_suffix(end)?, *scripts)));
+    let (stem, scripts) = known.unwrap_or_default();
+    scripts.iter().map(move |end| format!("{stem}{end}"))
 }
 
 /// The compiler options that hold for a file.
@@ -131,12 +186,26 @@ struct Settings<'g> {
     /// The mappings, and the directory that they count from without a `base`.
     paths: Option<(&'g Mappings, &'g str)>,
     conditions: &'g [Box<str>],
+    module: Option<&'g str>,
+    resolution: Option<&'g str>,
     /// Mappings of a base that a nearer config replaces as a whole.
     replaced: Vec<&'g Mappings>,
     /// A config is there and cannot be read, so a mapping can lead any name anywhere.
     is_open: bool,
     /// The configs taken in so far.
     count: u32,
+}
+
+impl Settings<'_> {
+    fn host(&self) -> Host {
+        match (self.resolution, self.module) {
+            _ if self.is_open => Host::Unknown,
+            (Some("node16" | "nodenext"), _) | (None, Some("node16" | "node18" | "node20" | "nodenext")) => Host::Node,
+            (Some("bundler"), _) | (None, Some("preserve")) => Host::Bundler,
+            (Some("node" | "node10" | "classic"), _) | (None, Some("commonjs")) => Host::Old,
+            _ => Host::Unknown,
+        }
+    }
 }
 
 /// What is kept while one file is resolved.
@@ -151,32 +220,33 @@ pub(crate) struct Memory {
 impl<'g> Resolver<'g> {
     pub(crate) fn ecma_import_target(&self, id: ImportId) -> Lead<ImportTarget> {
         let Import { from, by_require, .. } = &self.facts.imports[id];
-        self.ecma_lead(self.file, from, *by_require).map(EcmaTarget::file)
+        let kind = self.facts.imports[id].kind.shared(self.facts);
+        self.ecma_lead(self.file, from, Loading::of(kind, *by_require)).map(EcmaTarget::file)
     }
 
     pub(crate) fn ecma_export_target(&self, from: &str) -> Lead<ImportTarget> {
-        self.ecma_lead(self.file, from, false).map(EcmaTarget::file)
+        self.ecma_lead(self.file, from, Loading::Clause).map(EcmaTarget::file)
     }
 
-    /// `by_require` tells how the import is written, because a package can have another file for each way.
-    pub(super) fn ecma_lead(&self, from: FileId, specifier: &str, by_require: bool) -> Lead<EcmaTarget> {
-        let key = (from, hash_of((specifier, by_require)));
+    /// Where a specifier leads that a file writes.
+    ///
+    /// A file counts only if nothing that is tried before it can be there: neither one that the project lists nor one that
+    /// nobody lists, which is what [`ImportResults::sought`] is for.
+    pub(super) fn ecma_lead(&self, from: FileId, specifier: &str, loading: Loading) -> Lead<EcmaTarget> {
+        let key = (from, hash_of((specifier, loading)));
         if let Some(known) = self.memory.ecma.modules.borrow().get(&key) {
             return known.clone();
         }
-        let directory = directory_of(self.reader.path_of(from)).unwrap_or_default();
-        let sought_before = self.sought.borrow().len();
+        let importer = self.reader.path_of(from);
+        let directory = directory_of(importer).unwrap_or_default();
         let mut places = Places::default();
         let otherwise = if specifier.starts_with(['.', '/']) {
             self.file_behind(&join(directory, specifier), true, &mut places);
             EcmaTarget::Missing
         } else {
-            self.named_module(directory, specifier, by_require, &mut places)
+            self.named_module(importer, specifier, loading, &mut places)
         };
         let lead = places.lead(otherwise);
-        if lead.target != EcmaTarget::Missing {
-            self.sought.borrow_mut().truncate(sought_before);
-        }
         let Memory { modules, has_versions } = &self.memory.ecma;
         has_versions.set(has_versions.get() || lead.others.is_some());
         modules.borrow_mut().insert(key, lead.clone());
@@ -185,23 +255,54 @@ impl<'g> Resolver<'g> {
 
     /// Adds the file that a path stands for, and those that other builds have in its place. False for none.
     fn file_behind(&self, path: &str, is_usual: bool, places: &mut Places) -> bool {
-        let found = candidates(path).find_map(|path| Some((self.reader.file_at(&path)?, path)));
-        let Some(((file, language), path)) = found else {
-            self.sought.borrow_mut().push(path.into());
-            return false;
+        let end = beside(path).end;
+        if self.first_file(path, 0..end, is_usual, places) {
+            return true;
+        }
+        // The manifest in a folder says which file stands for it.
+        let main = match self.reader.manifest(&format!("{path}/package.json")) {
+            Some(Manifest::Package(package)) => self.main_file(package, is_usual, places),
+            Some(_) => {
+                places.add(EcmaTarget::Missing, is_usual);
+                true
+            }
+            None => false,
         };
+        main || self.first_file(path, end..usize::MAX, is_usual, places)
+    }
+
+    /// Adds the files that a package names for itself. A manifest in a folder that one of them names counts for nothing.
+    fn main_file(&self, package: &Package, is_usual: bool, places: &mut Places) -> bool {
+        let mut add =
+            |entry: &str, is_usual| self.first_file(&join(&package.directory, entry), 0..usize::MAX, is_usual, places);
+        let is_there = package.entries.iter().fold(false, |is_there, entry| add(entry, is_usual) || is_there);
+        package.bundled.iter().fold(is_there, |is_there, entry| add(entry, false) || is_there)
+    }
+
+    /// Adds the first file among some of those that a path can stand for.
+    fn first_file(&self, path: &str, among: Range<usize>, is_usual: bool, places: &mut Places) -> bool {
+        let tried = candidates(path).enumerate().skip(among.start).take(among.len());
+        let found = tried.filter_map(|(at, path)| Some((at, self.reader.file_at(&path)?, path))).next();
+        let first = found.as_ref().map_or(among.end, |(at, ..)| *at);
+        if first > among.start.max(beside(path).start) {
+            self.sought.borrow_mut().push((path.into(), first));
+        }
+        let Some((_, (mut file, mut language), path)) = found else { return false };
+        let mut scripts = described_by(&path).filter_map(|script| self.reader.file_at(&script));
+        let script = scripts.find(|(_, language)| language.is_some());
+        // Nobody reads this declaration file, and the script that it describes is there.
+        if let (None, Some(described)) = (language, script) {
+            (file, language) = described;
+        }
         let target = match language.map(Language::family) {
             Some(Family::Ecma) => EcmaTarget::File(file),
             None if !CODE.iter().any(|end| path.ends_with(end)) => EcmaTarget::Data(file),
             _ => EcmaTarget::Foreign(file),
         };
         places.add(target, is_usual);
-        let described = DECLARED.iter().find_map(|(end, scripts)| Some((path.strip_suffix(end)?, *scripts)));
-        let (stem, scripts) = described.unwrap_or_default();
-        let scripts = scripts.iter().find_map(|end| self.reader.file_at(&format!("{stem}{end}")));
         let replaced = names_of(&path).flat_map(|name| self.reader.replaced(name));
         let replaced = replaced.filter_map(|path| candidates(path).find_map(|path| self.reader.file_at(&path)));
-        for (other, language) in scripts.into_iter().chain(replaced) {
+        for (other, language) in script.into_iter().chain(replaced) {
             if language.is_some() {
                 places.add(EcmaTarget::File(other), false);
             }
@@ -210,8 +311,10 @@ impl<'g> Resolver<'g> {
     }
 
     /// Adds the places of a name that is no path. Without any it leads outside if nothing in the project can answer to it.
-    fn named_module(&self, directory: &str, name: &str, by_require: bool, places: &mut Places) -> EcmaTarget {
+    fn named_module(&self, importer: &str, name: &str, loading: Loading, places: &mut Places) -> EcmaTarget {
+        let directory = directory_of(importer).unwrap_or_default();
         let settings = self.settings(directory);
+        let host = settings.host();
         let table = settings.paths.map_or(&[][..], |(table, _)| table.as_slice());
         let mapping = best_match(table.iter().map(|(pattern, places)| (pattern.as_ref(), places)), name);
         let base = settings.base.as_deref();
@@ -225,18 +328,22 @@ impl<'g> Resolver<'g> {
         if is_found {
             return EcmaTarget::Missing;
         }
-        let (written, other) = if by_require { ("require", "import") } else { ("import", "require") };
-        let state = |condition: &str| {
-            let is_asked = || settings.conditions.iter().any(|own| **own == *condition);
-            match condition {
-                "default" => Condition::Always,
-                _ if condition == written => Condition::Always,
-                _ if condition == other => Condition::Never,
-                _ if USUAL.contains(&condition) || is_asked() => Condition::Usually,
-                _ => Condition::Sometimes,
-            }
+        let by_require = OnceCell::new();
+        let by_require = || *by_require.get_or_init(|| self.is_required(importer, loading, host));
+        let state = |condition: &str| match (condition, host) {
+            ("default", _) => Condition::Always,
+            ("import" | "require", _) => match by_require() {
+                Some(by_require) if by_require == (condition == "require") => Condition::Always,
+                Some(_) => Condition::Never,
+                None if condition == "import" => Condition::Usually,
+                None => Condition::Sometimes,
+            },
+            // These are the compiler's own. Every other one is for some build.
+            ("types", _) | ("node", Host::Node | Host::Old | Host::Unknown) => Condition::Usually,
+            _ if settings.conditions.iter().any(|own| **own == *condition) => Condition::Usually,
+            _ => Condition::Sometimes,
         };
-        let found = self.package_file(directory, name, &state, places);
+        let found = self.package_file(directory, name, (&state, host), places);
         // A config says that such a name is the project's own, and the file is not there. A mapping that another config
         // replaces counts for nothing, but shows that the name is no package.
         let is_mapped = |table: &[(Box<str>, _)]| {
@@ -248,6 +355,30 @@ impl<'g> Resolver<'g> {
             EcmaTarget::Missing
         } else {
             found
+        }
+    }
+
+    /// Whether an import takes what a package has for `require`, or nothing if the build decides.
+    fn is_required(&self, importer: &str, loading: Loading, host: Host) -> Option<bool> {
+        let ends = |ends: [&str; 2]| ends.iter().any(|end| importer.ends_with(end));
+        let is_module = || {
+            let mut around = self.reader.rules().upwards(directory_of(importer).unwrap_or_default());
+            match around.find_map(|at| self.reader.manifest(&format!("{at}/package.json"))) {
+                Some(Manifest::Package(package)) => Some(package.has_modules),
+                Some(_) => None,
+                None => Some(false),
+            }
+        };
+        match (loading, host) {
+            (Loading::Require, _) => Some(true),
+            (Loading::Call, Host::Node) => Some(false),
+            _ if ends([".mjs", ".mts"]) => Some(false),
+            (Loading::Clause, _) if ends([".cjs", ".cts"]) => Some(true),
+            (Loading::Call, _) if ends([".cjs", ".cts"]) => None,
+            (Loading::Clause, Host::Node) => is_module().map(|is_module| !is_module),
+            (_, Host::Bundler) => Some(false),
+            // Without a word from a config, a tool can compile a clause to `require`, except in a package of modules.
+            _ => is_module().filter(|is_module| *is_module).map(|_| false),
         }
     }
 
@@ -284,6 +415,8 @@ impl<'g> Resolver<'g> {
         if let Some(conditions) = &config.conditions {
             settings.conditions = conditions;
         }
+        settings.module = config.module.as_deref().or(settings.module);
+        settings.resolution = config.resolution.as_deref().or(settings.resolution);
     }
 
     /// The config behind `extends`: a path, or a file of an installed package.
@@ -309,7 +442,7 @@ impl<'g> Resolver<'g> {
         &self,
         directory: &str,
         name: &str,
-        state: &dyn Fn(&str) -> Condition,
+        (state, host): (&dyn Fn(&str) -> Condition, Host),
         places: &mut Places,
     ) -> EcmaTarget {
         let own =
@@ -317,6 +450,7 @@ impl<'g> Resolver<'g> {
         let own = if let Some(Manifest::Package(own)) = own { Some(own) } else { None };
         let mut inside = |package: &Package, map: &Json, key: &str| {
             mapped_places(map, key, &state, &mut |place, is_usual| {
+                let is_usual = is_usual && (host != Host::Old || key.starts_with('#'));
                 if place.starts_with('.') {
                     return self.file_behind(&join(&package.directory, place), is_usual, places);
                 }
@@ -325,7 +459,7 @@ impl<'g> Resolver<'g> {
                 }
                 // Only `imports` can lead to another package.
                 let mut elsewhere = Places::default();
-                let otherwise = self.package_file(directory, place, state, &mut elsewhere);
+                let otherwise = self.package_file(directory, place, (state, host), &mut elsewhere);
                 let lead = elsewhere.lead(otherwise);
                 let is_there = lead.target != EcmaTarget::Missing;
                 lead.each().filter(|_| is_there).for_each(|target| places.add(target, is_usual));
@@ -351,19 +485,14 @@ impl<'g> Resolver<'g> {
         };
         if let Some(map) = &meant.exports {
             inside(meant, map, &format!(".{part}"));
-            return EcmaTarget::Missing;
+            if host != Host::Old {
+                return EcmaTarget::Missing;
+            }
         }
-        let mut add = |entry: &str, is_usual| self.file_behind(&join(&meant.directory, entry), is_usual, places);
         if !part.is_empty() {
-            add(&part[1..], true);
-            return EcmaTarget::Missing;
-        }
-        let is_there = meant.entries.iter().fold(false, |is_there, entry| add(entry, true) || is_there);
-        if !is_there {
-            add("index", true);
-        }
-        for entry in &meant.bundled {
-            add(entry, false);
+            self.file_behind(&join(&meant.directory, &part[1..]), true, places);
+        } else if !self.main_file(meant, true, places) {
+            self.first_file(&join(&meant.directory, "index"), 0..usize::MAX, true, places);
         }
         EcmaTarget::Missing
     }

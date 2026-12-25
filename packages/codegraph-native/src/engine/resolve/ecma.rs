@@ -4,7 +4,7 @@
 
 use std::sync::LazyLock;
 
-use super::ecma_modules::EcmaTarget;
+use super::ecma_modules::{EcmaTarget, Loading};
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, Decl, DeclKind, ExportId, ImportKind, EXPORTS_PATH, WHOLE};
@@ -29,7 +29,8 @@ impl<'g> Resolver<'g> {
             return Resolution::Ambiguous(Reason::SeveralMembers);
         }
         let kind = each.kind.shared(self.facts);
-        let taken = |meaning| self.imported(self.file, &each.from, each.by_require, kind, meaning, &mut Vec::new());
+        let loading = Loading::of(kind, each.by_require);
+        let taken = |meaning| self.imported(self.file, &each.from, loading, kind, meaning, &mut Vec::new());
         self.each_meaning(usage, taken)
     }
 
@@ -39,12 +40,12 @@ impl<'g> Resolver<'g> {
         &self,
         file: FileId,
         from: &str,
-        by_require: bool,
+        loading: Loading,
         kind: ImportKind<Name>,
         meaning: Meaning,
         seen: &mut Seen,
     ) -> Resolution {
-        let lead = self.ecma_lead(file, from, by_require);
+        let lead = self.ecma_lead(file, from, loading);
         if lead.others.is_none() {
             return self.taken(lead.target, kind, meaning, seen);
         }
@@ -86,7 +87,7 @@ impl<'g> Resolver<'g> {
             let import = self.reader.binding(unit, name.name)?;
             (&import.from, import.kind, import.by_require)
         };
-        let lead = self.ecma_lead(at.file(), from, by_require);
+        let lead = self.ecma_lead(at.file(), from, Loading::of(kind, by_require));
         lead.others.is_some().then(|| self.versions(&lead, kind))
     }
 
@@ -130,7 +131,7 @@ impl<'g> Resolver<'g> {
 
     /// The module that `export * as name from` hands out. A name for another one in each build is not followed.
     fn namespace(&self, file: FileId, from: &str) -> Resolution {
-        let lead = self.ecma_lead(file, from, false);
+        let lead = self.ecma_lead(file, from, Loading::Clause);
         match lead.others {
             Some(_) => Resolution::Ambiguous(Reason::BuildVariants),
             None => lead.target.module(),
@@ -138,7 +139,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn addition(&self, module: &str, decl: &Decl) -> Addition {
-        let module = match self.ecma_lead(self.file, module, false) {
+        let module = match self.ecma_lead(self.file, module, Loading::Clause) {
             Lead { others: Some(_), .. } => return Addition::Open,
             Lead { target: EcmaTarget::Outside | EcmaTarget::Data(_), .. } => return Addition::Outside,
             Lead { target: EcmaTarget::Foreign(_) | EcmaTarget::Missing, .. } => return Addition::Open,
@@ -168,7 +169,8 @@ impl<'g> Resolver<'g> {
     fn passed_on(&self, file: FileId, from: &str, name: Name, meaning: Meaning, seen: &mut Seen) -> Resolution {
         let is_whole = name == Name::new(WHOLE);
         let kind = if is_whole { ImportKind::Whole } else { ImportKind::Named(name) };
-        self.imported(file, from, is_whole, kind, meaning, seen)
+        // Only `module.exports = require("./other")` takes the one value of a module.
+        self.imported(file, from, if is_whole { Loading::Require } else { Loading::Clause }, kind, meaning, seen)
     }
 
     /// A name of the one value that a module exports in place of names: a property of it, or the value itself for
@@ -192,7 +194,7 @@ impl<'g> Resolver<'g> {
     /// The type of `require("./other")` and of `import("./other")`.
     pub(super) fn loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
         let (from, by_require) = at.load(import);
-        let lead = self.ecma_lead(at.file(), from, by_require);
+        let lead = self.ecma_lead(at.file(), from, if by_require { Loading::Require } else { Loading::Call });
         let ty = self.versions(&lead, if by_require { ImportKind::Whole } else { ImportKind::Namespace });
         if by_require {
             ty
@@ -238,7 +240,7 @@ impl<'g> Resolver<'g> {
         };
         let mut found = None;
         for from in self.reader.stars(file) {
-            let lead = self.ecma_lead(file, from, false);
+            let lead = self.ecma_lead(file, from, Loading::Clause);
             let next = if lead.others.is_none() {
                 behind(lead.target, seen)
             } else {
@@ -274,7 +276,8 @@ impl<'g> Resolver<'g> {
                 return found;
             }
             if let Some(import) = self.reader.binding(unit, name) {
-                return self.imported(file, &import.from, import.by_require, import.kind, meaning, seen);
+                let loading = Loading::of(import.kind, import.by_require);
+                return self.imported(file, &import.from, loading, import.kind, meaning, seen);
             }
             if own.is_open {
                 return Resolution::Unresolved(Reason::Unsupported);

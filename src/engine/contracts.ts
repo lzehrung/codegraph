@@ -60,7 +60,7 @@ export type EngineGeneration = {
   work(): EngineWork;
   files(): Uint32Array;
   path(file: number): string;
-  /** The paths where imports without a target look for one, best first for each import. */
+  /** The paths of files that nobody lists and that an import would take before the one it leads to. */
   sought(): string[];
   /** The same state with files that nobody lists, some of those that were sought. Imports can lead to them. */
   beside(paths: string[]): EngineGeneration;

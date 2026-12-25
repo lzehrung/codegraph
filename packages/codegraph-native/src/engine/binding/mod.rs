@@ -212,7 +212,7 @@ impl EngineGeneration {
         self.generation.file(FileId(file)).path.to_string()
     }
 
-    /// The paths where imports without a target look for one, best first for each import.
+    /// The paths of files that nobody lists and that an import would take before the one it leads to, if they were there.
     #[napi]
     pub fn sought(&self) -> Result<Vec<String>> {
         guarded(|| self.generation.sought())

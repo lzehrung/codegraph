@@ -1,14 +1,16 @@
 //! What the manifests of Node packages say about where a module name leads: `package.json`, and the options of the
 //! TypeScript compiler.
 
-use super::json::Json;
 use super::join;
+use super::json::Json;
 
 /// What a `package.json` says. Two texts that agree on this lead every import to the same place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Package {
     pub directory: Box<str>,
     pub name: Option<Box<str>>,
+    /// Whether its scripts are modules, unless their names say something else: `"type": "module"`.
+    pub has_modules: bool,
     /// The files that stand for the whole package if it has no `exports`: its types before its code.
     pub entries: Vec<Box<str>>,
     /// The files that bundlers take in place of `main`.
@@ -38,6 +40,9 @@ pub(crate) struct Config {
     pub paths: Option<Mappings>,
     /// `customConditions`: more conditions that hold for the `exports` of packages.
     pub conditions: Option<Vec<Box<str>>>,
+    /// `module` and `moduleResolution`, in small letters.
+    pub module: Option<Box<str>>,
+    pub resolution: Option<Box<str>>,
 }
 
 impl Package {
@@ -55,6 +60,7 @@ impl Package {
         Some(Self {
             directory: directory.into(),
             name: text("name"),
+            has_modules: json.get("type").and_then(Json::text) == Some("module"),
             entries: ["types", "typings", "main"].into_iter().filter_map(text).collect(),
             bundled: ["module", "browser"].into_iter().filter_map(text).collect(),
             replaced,
@@ -72,12 +78,15 @@ impl Config {
         let option = |key: &str| options.and_then(|options| options.get(key));
         let paths = option("paths")
             .map(|paths| paths.entries().iter().map(|(pattern, targets)| (pattern.clone(), targets.texts())).collect());
+        let word = |key: &str| option(key).and_then(Json::text).map(|word| word.to_lowercase().into());
         Some(Self {
             directory: directory.into(),
             extends: json.get("extends").map(Json::texts).unwrap_or_default(),
             base: option("baseUrl").and_then(Json::text).map(Into::into),
             paths,
             conditions: option("customConditions").map(Json::texts),
+            module: word("module"),
+            resolution: word("moduleResolution"),
         })
     }
 }
@@ -179,7 +188,9 @@ mod tests {
         let config = Config::parse("/p", text).unwrap();
         assert_eq!(config.extends, ["./base".into()]);
         assert_eq!(config.paths, Some(vec![("@/*".into(), vec!["src/*".into()])]));
-        assert_eq!((config.base, config.conditions), (None, None));
+        assert_eq!((config.base, config.conditions, config.module), (None, None, None));
+        let nodes = Config::parse("/p", r#"{ "compilerOptions": { "module": "NodeNext" } }"#).unwrap();
+        assert_eq!((nodes.module.as_deref(), nodes.resolution), (Some("nodenext"), None));
         assert_eq!(Config::parse("/p", "\n").unwrap().paths, None);
     }
 

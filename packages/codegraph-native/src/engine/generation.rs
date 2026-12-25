@@ -372,8 +372,9 @@ impl Generation {
     pub(crate) fn sought(&self) -> Vec<String> {
         let imports = self.listed.iter().filter_map(|file| Some((self.facts(*file)?.rules(), self.imports(*file)?)));
         let mut known = HashedSet::default();
-        let paths =
-            imports.flat_map(|(rules, imports)| imports.sought.iter().flat_map(|path| (rules.files_behind)(path)));
+        let paths = imports.flat_map(|(rules, imports)| {
+            imports.sought.iter().flat_map(|(path, count)| (rules.files_behind)(path, *count))
+        });
         paths.filter(|path| known.insert(self.rules().key(path))).collect()
     }
 
