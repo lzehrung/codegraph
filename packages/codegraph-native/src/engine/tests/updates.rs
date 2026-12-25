@@ -207,7 +207,45 @@ fn every_sequence_of_typescript_edits_equals_a_fresh_build() {
         ("web/more.ts", texts([None, Some(GLOBALS), Some("interface Shared { size: number }\n"), None])),
         ("web/other.ts", texts([None, Some(RUN), Some(PARTS), Some("import('./base')\n")])),
         ("web/index.js", texts([None, Some("export const Base = 1\n"), None, None])),
-        ("package.json", texts([None, Some("kit\n"), Some("other\n@app\n"), Some("")])),
+        (
+            "package.json",
+            texts([
+                None,
+                Some(r#"{ "name": "app", "exports": "./web/base.ts" }"#),
+                Some(r##"{ "imports": { "#base": "./web/base.ts" } }"##),
+                Some("{"),
+            ]),
+        ),
+        ("node_modules", texts([None, Some("/p"), Some(""), Some("/p/web")])),
+        (
+            "tsconfig.json",
+            texts([
+                None,
+                Some(r#"{ "extends": "./tsconfig.base.json" }"#),
+                Some(r#"{ "compilerOptions": { "paths": { "@/*": ["./web/*", "./far/*"] } } }"#),
+                Some("{"),
+            ]),
+        ),
+        (
+            "tsconfig.base.json",
+            texts([None, Some(r#"{ "compilerOptions": { "baseUrl": "web" } }"#), Some("{}"), Some("[")]),
+        ),
+        ("far/more.ts", texts([None, Some("export class Base {}\n"), Some("module.exports = { Base: 1 }\n"), Some("")])),
+        ("web/mapped.ts", texts([
+            Some("import { Base } from '@/more'\nimport { Base as Item } from 'base'\nnew Base(new Item())\n"),
+            Some("import { Base } from 'app'\nimport { Item } from '#base'\nnew Base(new Item())\n"),
+            Some("import { Item } from './index'\ndeclare module './index' { interface Item { more: 1 } }\nlet item: Item\nitem.more\n"),
+            None,
+        ])),
+        // Files that nobody lists come and go with those that import them.
+        ("web/base.json", texts([None, Some("{}"), Some("[]"), None])),
+        ("ignored/base.ts", texts([None, Some(PARTS), Some("export {}\n"), None])),
+        ("web/beside.ts", texts([
+            Some("import { Base } from './base'\nimport more from '../ignored/base'\nnew Base(more)\n"),
+            Some("import data from './base.json'\nimport { Base } from '../ignored/base'\nnew Base(data)\n"),
+            Some("export * from '../ignored/base'\n"),
+            None,
+        ])),
         ("web/page.ts", texts([Some(PAGE), Some(&format!("\n{PAGE}")), Some(&PAGE.replace("extends Base", "")), None])),
     ];
     try_edits(project, &variants);

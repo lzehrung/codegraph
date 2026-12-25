@@ -1,0 +1,350 @@
+//! Modules as values: `require`, `import()`, and what a module exports without a clause that names it.
+//!
+//! Only what the syntax proves counts. Everything else leaves the names of the module open: a computed export, a value
+//! that is set twice, the object of all exports in the hands of other code.
+
+use super::*;
+
+/// What stands on the left of an assignment that exports something.
+enum Published<'t> {
+    /// `module.exports = value`, with both tokens.
+    Whole(Node<'t>, Node<'t>),
+    /// `exports.name = value`, with the object before the dot.
+    Name(Node<'t>, TermId),
+}
+
+impl Ecma<'_, '_> {
+    /// The specifier of `require("./other")` or `import("./other")`, and whether it is `require`.
+    fn loaded(&self, node: Node) -> Option<(Box<str>, bool)> {
+        let function = node.child_by_field_name("function").filter(|_| node.kind() == "call_expression")?;
+        let by_require = match self.b.text(function) {
+            "require" => true,
+            "import" => false,
+            _ => return None,
+        };
+        let first = node.child_by_field_name("arguments").and_then(first_part)?;
+        quoted(first).map(|_| (self.string(first), by_require))
+    }
+
+    /// `require("./other")` and `require("./other").name`: the specifier, the call, and the name.
+    fn required<'t>(&self, node: Node<'t>) -> Option<(Box<str>, Node<'t>, Option<Node<'t>>)> {
+        let is_read = node.kind() == "member_expression";
+        let call = if is_read { node.child_by_field_name("object")? } else { node };
+        let name = if is_read { Some(node.child_by_field_name("property")?) } else { None };
+        let (from, by_require) = self.loaded(call)?;
+        (by_require && name.is_none_or(|name| name.kind() == "property_identifier")).then_some((from, call, name))
+    }
+
+    /// The module that a call loads, for its term.
+    pub(super) fn load_of(&mut self, node: Node) -> Option<ImportId> {
+        let (from, by_require) = self.loaded(node)?;
+        self.note_module(by_require);
+        let form = Form { by_require, ..Form::clause(false) };
+        Some(self.load(from, ImportKind::Dynamic, form))
+    }
+
+    /// The written type around an `import()`: `import("./other").Name`, `typeof import("./other")`.
+    pub(super) fn type_around(node: Node) -> Option<Node> {
+        const TYPES: [&str; 9] = [
+            "as_expression",
+            "constraint",
+            "implements_clause",
+            "index_type_query",
+            "mapped_type_clause",
+            "satisfies_expression",
+            "type_alias_declaration",
+            "type_arguments",
+            "type_query",
+        ];
+        let mut inner = node;
+        let mut around = node.parent()?;
+        while around.kind() == "member_expression" {
+            (inner, around) = (around, around.parent()?);
+        }
+        let kind = around.kind();
+        let is_type = kind.ends_with("_type") || kind.ends_with("type_annotation") || TYPES.contains(&kind);
+        // `import("./other") as Type`
+        let is_value = kind.ends_with("s_expression") && first_part(around) == Some(inner);
+        (is_type && !is_value).then_some(around)
+    }
+
+    /// A JavaScript file with a CommonJS statement at its top is a module, whose names are its own. One that only looks
+    /// for `module` in a condition can be a script as well.
+    fn note_module(&mut self, by_require: bool) {
+        let is_top = self.is_statement && self.b.scope() == Builder::module_scope();
+        self.b.facts.is_module |= by_require && is_top && self.b.facts.language == Language::JavaScript;
+    }
+
+    /// `const kit = require("./kit")`, `const { a: b } = require("./kit")` and `const a = require("./kit").a` bind a name
+    /// like an import does. False for a declaration of any other form.
+    pub(super) fn bind_required(&mut self, node: Node, scope: ScopeId) -> bool {
+        let field = |name| node.child_by_field_name(name);
+        let (Some(pattern), Some(value), None) = (field("name"), field("value"), field("type")) else { return false };
+        let Some((from, call, name)) = self.required(value) else { return false };
+        let form = Form::require(scope);
+        match (pattern.kind(), name) {
+            ("identifier", None) => {
+                self.bind(&from, ImportKind::Whole, None, pattern, form);
+            }
+            ("identifier", Some(name)) => {
+                let kind = ImportKind::Named(self.b.spelled(name).1);
+                let import = self.bind(&from, kind, None, pattern, form);
+                self.b.facts.imports[import].imported_span = Some(self.b.span(name));
+                self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
+                self.b.add_use(name, Place::Import(import), Usage::Either);
+            }
+            ("object_pattern", None) => {
+                let source = self.b.term(Term::Unknown);
+                let mut known = None;
+                for part in parts(pattern) {
+                    let taken = match part.kind() {
+                        "shorthand_property_identifier_pattern" => Some((part, part)),
+                        "pair_pattern" => {
+                            let local = part.child_by_field_name("value").filter(|value| value.kind() == "identifier");
+                            part.child_by_field_name("key").and_then(key_name).zip(local)
+                        }
+                        _ => None,
+                    };
+                    if let Some((name, local)) = taken {
+                        let kind = ImportKind::Named(self.b.spelled(name).1);
+                        known = Some(self.bind(&from, kind, Some(name), local, form));
+                    } else {
+                        self.pattern(part, source, Some(Binding { flags: Flags::default(), scope }));
+                    }
+                }
+                let import = known.unwrap_or_else(|| self.load(from, ImportKind::Dynamic, form));
+                self.b.facts.terms[source] = Term::Loaded(import);
+            }
+            _ => return false,
+        }
+        self.note_module(true);
+        if name.is_none() {
+            self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
+        }
+        true
+    }
+
+    /// Whether the node is the object that holds the exports of the module: `exports` or `module.exports`.
+    pub(super) fn is_exports(&self, node: Node) -> bool {
+        let is_free = |node: Node, name: &str| {
+            node.kind() == "identifier" && self.b.text(node) == name && !self.b.is_declared(name)
+        };
+        let object = node.child_by_field_name("object").filter(|_| node.kind() == "member_expression");
+        match object.zip(node.child_by_field_name("property")) {
+            Some((object, name)) => is_free(object, "module") && self.b.text(name) == "exports",
+            None => is_free(node, "exports"),
+        }
+    }
+
+    /// Reads that object where code goes on to one of its names.
+    pub(super) fn exports_object(&mut self, node: Node) -> TermId {
+        let object = node.child_by_field_name("object");
+        self.b.add_use(object.unwrap_or(node), Place::Bare, Usage::Read);
+        if object.is_some() {
+            let name = node.child_by_field_name("property");
+            self.b.add_name(name, Place::Excluded(Exclusion::LoaderOption), Usage::Read);
+        }
+        self.b.term(Term::Exports)
+    }
+
+    fn published<'t>(&mut self, left: Node<'t>) -> Option<Published<'t>> {
+        let object = left.child_by_field_name("object")?;
+        if self.is_exports(left) {
+            self.b.add_use(object, Place::Bare, Usage::Read);
+            return left.child_by_field_name("property").map(|exports| Published::Whole(object, exports));
+        }
+        if !self.is_exports(object) {
+            return None;
+        }
+        let object = self.exports_object(object);
+        let name = match left.kind() {
+            "member_expression" => left.child_by_field_name("property"),
+            _ => left.child_by_field_name("index").filter(|index| quoted(*index).is_some()),
+        };
+        name.map(|name| Published::Name(name, object))
+    }
+
+    pub(super) fn assignment(&mut self, node: Node) -> TermId {
+        let field = |name| node.child_by_field_name(name);
+        let (Some(left), Some(right)) = (field("left"), field("right")) else { return Builder::unknown() };
+        if self.used_variable(node, left, right) {
+            return Builder::unknown();
+        }
+        let start = self.b.facts.uses.len();
+        let Some(published) = self.published(left) else {
+            if self.b.facts.uses.len() > start {
+                // `exports[key] = value`
+                self.publishes = true;
+                self.field(left, "index");
+            } else {
+                // `exports = module.exports = value` keeps the two names for one object.
+                self.publishes |= self.is_exports(left) && right.kind() != "assignment_expression";
+                self.pattern(left, Builder::unknown(), None);
+            }
+            return self.node(right);
+        };
+        self.note_module(true);
+        // `exports.a = exports.b = value`
+        let mut value = right;
+        while let Some(inner) = value.child_by_field_name("right").filter(|_| value.kind() == "assignment_expression") {
+            value = inner;
+        }
+        let (token, name) = match published {
+            Published::Whole(module, _) => (module, None),
+            // Compilers write `exports.name = void 0` ahead of the value.
+            Published::Name(name, object) if value.kind() == "unary_expression" && has_token(value, "void") => {
+                self.b.add_use(name, Place::Member(object), Usage::Write);
+                return self.node(right);
+            }
+            Published::Name(name, _) => (name, Some(self.string(name))),
+        };
+        self.wholes += u32::from(name.is_none());
+        let export = self.publish_as(name.as_deref().unwrap_or(WHOLE), ExportTarget::Open, false);
+        let load = self.required(value).filter(|_| value == right);
+        if load.is_some() || value.kind() == "identifier" {
+            self.exported_token(&published, export);
+            let Some((from, call, name)) = load else {
+                self.b.facts.exports[export].target = ExportTarget::Local(self.b.spelled(value).1);
+                self.exporting.push((export, self.b.scope()));
+                return self.node(right);
+            };
+            let imported = match name {
+                Some(name) => self.b.spelled(name).1,
+                None => self.b.name(WHOLE),
+            };
+            self.b.facts.exports[export].target = ExportTarget::From { from, imported };
+            self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
+            self.b.add_name(name, Place::ReExport(export), Usage::Either);
+            return Builder::unknown();
+        }
+        if name.is_none() && value.kind() == "object" {
+            self.exported_token(&published, export);
+            let first = self.b.facts.decls.len();
+            let nothing = self.b.term(Term::Literal(Literal::Nothing));
+            let is_direct = value == right;
+            let term = if is_direct { self.object(value, nothing, Some(EXPORTS_PATH)) } else { self.node(right) };
+            // The names of the object are what the module exports.
+            self.b.facts.exports[export].name = None;
+            self.publish_members(first);
+            return term;
+        }
+        let class = class_name(right);
+        if class.is_some() {
+            self.exported_token(&published, export);
+        }
+        let decl = self.declare_exported(class.unwrap_or(token), name.as_deref().unwrap_or("exports"), export, right);
+        if class.is_none() && name.is_none() {
+            self.exported_token(&published, export);
+        }
+        self.exported_value(decl, right)
+    }
+
+    /// Reads the token behind the dot of an export that is declared elsewhere.
+    fn exported_token(&mut self, published: &Published, export: ExportId) {
+        match published {
+            Published::Whole(_, exports) => {
+                self.b.add_use(*exports, Place::Excluded(Exclusion::LoaderOption), Usage::Read)
+            }
+            Published::Name(name, _) => self.b.add_use(*name, Place::ExportAlias(export), Usage::Either),
+        };
+    }
+
+    /// Exports the members of `module.exports = { name, other: value }`. What `name` stands for is itself the export.
+    fn publish_members(&mut self, first: usize) {
+        for index in first..self.b.facts.decls.len() {
+            let own = Id::new(index);
+            let Decl { name, span, container, flags, typing, .. } = self.b.facts.decls[own];
+            if container != EXPORTS_PATH || !flags.has(Flags::MEMBER) {
+                continue;
+            }
+            self.b.facts.decls[own].flags |= Flags::EXPORTED;
+            let stands_for = match typing {
+                Typing::Value(term) => {
+                    matches!(self.b.facts.terms[term], Term::Name(id) if self.b.facts.uses[id].span == span)
+                }
+                _ => false,
+            };
+            let target = if stands_for { ExportTarget::Local(name) } else { ExportTarget::Own(own) };
+            let export = self.b.facts.exports.push(Export { name: Some(name), target, type_only: false });
+            self.exporting.push((export, self.b.scope()));
+        }
+    }
+
+    /// Declares a value that nothing but its export gives a name, at the name of a class expression or the token of the
+    /// export.
+    fn declare_exported(&mut self, at: Node, name: &str, export: ExportId, value: Node) -> DeclId {
+        let kind = match value.kind() {
+            "function_expression" | "generator_function" | "arrow_function" => DeclKind::Function,
+            "class" => DeclKind::Class,
+            _ => DeclKind::Variable,
+        };
+        let name = if class_name(value).is_some() { self.b.spelled(at).1 } else { self.b.name(name) };
+        let (scope, flags) = (Builder::module_scope(), Flags::MEMBER | Flags::EXPORTED);
+        let decl = self.b.declare_at(at, name, kind, flags, scope, EXPORTS_PATH);
+        self.b.facts.exports[export].target = ExportTarget::Own(decl);
+        decl
+    }
+
+    fn exported_value(&mut self, decl: DeclId, value: Node) -> TermId {
+        if self.b.facts.decls[decl].kind == DeclKind::Class {
+            return self.class(value, Some(decl));
+        }
+        let term = self.value_of(value, Some(decl), None);
+        let decl = &mut self.b.facts.decls[decl];
+        match self.b.facts.terms[term] {
+            Term::Function(signature) if decl.kind == DeclKind::Function => decl.signature = Some(signature),
+            _ => decl.typing = Typing::Value(term),
+        }
+        term
+    }
+
+    /// `export default value` and `export = value` for a value without a name. It is declared where the statement starts.
+    pub(super) fn export_value(&mut self, statement: Node, name: &str, value: Node) {
+        let Some(export) = statement.child(0) else { return };
+        let at = if export.kind() == "decorator" { first_token(statement, "export").unwrap_or(export) } else { export };
+        let export = self.publish_as(name, ExportTarget::Open, false);
+        let decl = self.declare_exported(class_name(value).unwrap_or(at), name, export, value);
+        self.exported_value(decl, value);
+    }
+
+    /// Settles what only the whole file tells about its exports.
+    pub(super) fn settle_exports(&mut self) {
+        for (export, scope) in std::mem::take(&mut self.exporting) {
+            // `module.exports = local` inside a function. A property of that name at least declares itself.
+            if let ExportTarget::Local(name) = self.b.facts.exports[export].target {
+                if self.b.is_inner_name(scope, name) {
+                    self.b.facts.exports[export].target = ExportTarget::Open;
+                }
+            }
+        }
+        let whole = self.b.name(WHOLE);
+        let exports = self.b.facts.exports.as_mut_slice();
+        if self.wholes > 1 {
+            // Which of them counts depends on the way through the program.
+            self.publishes = true;
+            let wholes = exports.iter_mut().filter(|export| export.name == Some(whole));
+            wholes.for_each(|export| export.target = ExportTarget::Open);
+        }
+        let named = exports.iter().find(|export| export.name == Some(whole)).map(|export| &export.target);
+        let Some(&ExportTarget::Local(name)) = named else { return };
+        // `module.exports = run; module.exports.fast = value` adds a member to the function.
+        let is_meant =
+            |decl: &Decl| decl.name == name && decl.scope == Builder::module_scope() && decl.kind == DeclKind::Function;
+        let path = self.b.facts.decls.iter().find(|(_, decl)| is_meant(decl)).map(|(_, decl)| decl.path);
+        if let Some(of) = path.filter(|_| self.b.facts.exports.len() > 1) {
+            let term = self.b.term(Term::Exports);
+            self.b.facts.bases.push(Base { of, kind: BaseKind::Extends, term, at: None });
+        }
+    }
+}
+
+/// The name of a class expression.
+fn class_name(value: Node) -> Option<Node> {
+    value.child_by_field_name("name").filter(|_| value.kind() == "class")
+}
+
+fn first_token<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    let mut cursor = node.walk();
+    let found = node.children(&mut cursor).find(|child| child.kind() == kind);
+    found
+}

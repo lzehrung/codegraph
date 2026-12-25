@@ -38,6 +38,7 @@ const NOT_FOUND: Readonly<Record<number, string>> = {
   1: "The name stands for a module",
   2: "Declared outside the project",
   3: "No name to resolve at position",
+  6: "The name stands for a file without code",
 };
 
 /** By the number of a `Reason` in `engine/resolve`. */
@@ -98,6 +99,15 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   if (!owned) return undefined;
   const { view, number } = owned;
   const answer = view.generation.definition(number, request.line, request.column);
+  if (answer.kind === 6) {
+    // The index gives JSON one value, which it exports by default.
+    const data = index.byFile.get(fileIdentityKey(view.generation.path(answer.file)));
+    const value = data?.exports.find((entry) => entry.type === "local" && entry.exportedAs === "default");
+    if (value?.type === "local") {
+      const via = { importedFrom: value.target.file, exportedName: "default" };
+      return okGoToResult(index, value.target, { via, resolution: "import", confidence: "high" });
+    }
+  }
   const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
   if (!definition) {
     return { status: "not_found", reason: notFoundReason(answer) };

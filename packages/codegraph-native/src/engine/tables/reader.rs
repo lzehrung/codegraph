@@ -3,12 +3,13 @@
 use std::cell::RefCell;
 
 use super::{
-    Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, PathRules, Row, Symbol, Tables, TypeKey, UnitId,
+    row::ANY_PACKAGE, Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, Package, PathRules, Row,
+    Symbol, Tables, TypeKey, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, Language, List, Meaning, NameShape, Signature, SignatureId,
-    Term, TermId, TypePath, Typing, UseId, Words,
+    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, Language, List, Meaning, NameShape, Signature,
+    SignatureId, Term, TermId, TypePath, Typing, UseId, Words,
 };
 use crate::engine::name::{HashedSet, Name};
 
@@ -205,8 +206,37 @@ impl<'g> Reader<'g> {
         })
     }
 
-    /// Whether a module of the project itself could be behind an import path that names no file: one of its packages or
-    /// Go modules, or a path mapping.
+    pub(crate) fn config(&self, path: &str) -> Option<&'g Manifest> {
+        self.manifest(Key::Config(self.rules().key(path)))
+    }
+
+    /// The `package.json` directly in a directory.
+    pub(crate) fn package(&self, directory: &str) -> Option<&'g Manifest> {
+        self.manifest(Key::Package(self.rules().key(directory)))
+    }
+
+    /// The packages of the project with a name, by path.
+    pub(crate) fn packages(&self, name: &str) -> impl Iterator<Item = &'g Package> + use<'g> {
+        self.rows(Key::PackageName(Name::new(name))).filter_map(|(_, row)| match row {
+            Row::Manifest(manifest) => match manifest.as_ref() {
+                Manifest::Package(package) => Some(package),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// Whether some `package.json` can have any name, because nobody could read it.
+    pub(crate) fn has_unread_package(&self) -> bool {
+        self.rows(Key::PackageName(Name::new(ANY_PACKAGE))).next().is_some()
+    }
+
+    /// Whether the package in a directory can be imported by its name from other packages.
+    pub(crate) fn is_linked(&self, directory: &str) -> bool {
+        self.rows(Key::Linked(self.rules().key(directory))).next().is_some()
+    }
+
+    /// Whether a Go module of the project itself could be behind an import path that names no file.
     pub(crate) fn may_lead_inside(&self, path: &str) -> bool {
         let ends = path.match_indices('/').map(|(end, _)| end).chain([path.len()]);
         ends.map(|end| Name::new(&path[..end])).any(|start| self.rows(Key::ModuleName(start)).next().is_some())
@@ -313,6 +343,17 @@ impl<'g> Written<'g> {
         match self.source {
             Source::Own(facts) => &facts.signatures[id],
             Source::Carried(words) => &words.signatures[id],
+        }
+    }
+
+    /// The specifier of a loaded module, and whether it is loaded by `require`.
+    pub(crate) fn load(&self, id: ImportId) -> (&'g str, bool) {
+        match self.source {
+            Source::Own(facts) => (&facts.imports[id].from, facts.imports[id].by_require),
+            Source::Carried(words) => {
+                let load = &words.loads[Id::new(id.index())];
+                (&load.from, load.by_require)
+            }
         }
     }
 

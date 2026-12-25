@@ -18,6 +18,7 @@ import {
   goToDefinition,
   type BuildOptions,
   type FindReferencesResult,
+  type ModuleIndex,
   type ProjectIndex,
   type Range,
   type SymbolDef,
@@ -463,6 +464,103 @@ describe("the Rust engine behind its switch", () => {
     expect(await target(restored)).toEqual(first);
     const earlier = published.find(({ step }) => step === "workspace back")!;
     expect(await everythingOwned(restored)).toEqual(earlier.owned);
+  });
+
+  it("follows imports through manifests, and to files that discovery leaves out", async () => {
+    const mapping = (folder: string): string =>
+      `{ "compilerOptions": { "paths": { "@/*": ["./${folder}/*"] } } } // end`;
+    const kit = (name: string, folder: string): string =>
+      JSON.stringify({ name, exports: { "./*": `./${folder}/*.ts` } });
+    const tool = "export function tool() {}\n";
+    const added: Record<string, string> = {
+      "package.json": '{ "workspaces": ["kit"] }',
+      "kit/package.json": kit("@app/kit", "src"),
+      "kit/src/part.ts": "export function part() {}\n",
+      "kit/old/part.ts": "export const part = () => {};\n",
+      "site/tsconfig.json": mapping("src"),
+      "site/src/tool.ts": tool,
+      "site/next/tool.ts": tool,
+      "site/data.json": '{ "size": 1 }',
+      "site/page.ts":
+        'import { tool } from "@/tool";\nimport { part } from "@app/kit/part";\nimport data from "./data.json";\ntool(data.size, part);\n',
+      "site/menu.js": 'angular.module("site").controller("Menu", ["store", function Menu(store) {}]);\n',
+      "site/store.js": 'angular.module("site").factory("store", function store() {});\n',
+    };
+    for (const [file, text] of Object.entries(added)) {
+      files.set(file, text);
+      await fsp.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await fsp.writeFile(path.join(root, file), text);
+    }
+    const leads = async (state: State): Promise<string[]> => {
+      expect(await everything(state), "updated equals fresh").toEqual(await fresh());
+      return [await ask(state, "site/page.ts", "|tool(data"), await ask(state, "site/page.ts", ", |part)")];
+    };
+    const edges = ({ index }: State): string[] =>
+      index.graph.edges
+        .filter(({ from }) => from.includes("/site/"))
+        .map(({ from, to }) => `${path.basename(from)} ${to.type === "file" ? path.basename(to.path) : to.name}`);
+    const first = await load();
+    expect(await leads(first)).toEqual(["site/src/tool.ts:1:17 tool", "kit/src/part.ts:1:17 part"]);
+    const [toTool, toPart, toData, toStore] = [
+      "page.ts tool.ts",
+      "page.ts part.ts",
+      "page.ts data.json",
+      "menu.js store.js",
+    ];
+    expect(edges(first)).toEqual([toTool, toPart, toData, toStore]);
+    expect([...first.index.modules.keys()].some((file) => file.endsWith("/site/data.json"))).toBe(true);
+    // JSON has one value and no declaration, and its keys are none of the code's names.
+    expect(await ask(first, "site/page.ts", "import |data")).toBe("site/data.json:1:1 default");
+    expect(await ask(first, "site/page.ts", "tool(|data")).toBe("site/data.json:1:1 default");
+    expect(await ask(first, "site/page.ts", "data.|size")).toBe("none");
+
+    const mapped = await edit("site/tsconfig.json", mapping("next"));
+    expect(await leads(mapped)).toEqual(["site/next/tool.ts:1:17 tool", "kit/src/part.ts:1:17 part"]);
+    const exported = await edit("kit/package.json", kit("@app/kit", "old"));
+    expect(await leads(exported)).toEqual(["site/next/tool.ts:1:17 tool", "kit/old/part.ts:1:14 part"]);
+    const renamed = await edit("kit/package.json", kit("@app/other", "old"));
+    expect(await leads(renamed)).toEqual(["site/next/tool.ts:1:17 tool", "none"]);
+    const without = await edit("site/next/tool.ts", undefined);
+    expect(await leads(without)).toEqual(["none", "none"]);
+    expect(edges(without)).toEqual(["page.ts @/tool", "page.ts @app/kit/part", toData, toStore]);
+    const again = await edit("site/tsconfig.json", mapping("src"));
+    expect(await leads(again)).toEqual(["site/src/tool.ts:1:17 tool", "none"]);
+  });
+
+  it("shows what modules pass on by the words of the index", async () => {
+    const added: Record<string, string> = {
+      "old/job.js": "class Job {}\nmodule.exports = Job;\nmodule.exports.run = function () {};\n",
+      "old/user.js": 'const Job = require("./job");\nconst { run } = require("./job");\nnew Job();\nrun();\n',
+      "old/types.ts":
+        "interface Shape {}\nexport interface Plain extends Shape {}\ninterface Part {}\ninterface Part extends Shape {}\nexport { Shape as Form, Part };\n",
+    };
+    for (const [file, text] of Object.entries(added)) {
+      files.set(file, text);
+      await fsp.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await fsp.writeFile(path.join(root, file), text);
+    }
+    const { index } = await load();
+    const module = (file: string): ModuleIndex => index.byFile.get(fileIdentityKey(path.join(root, file)))!;
+    const exported = (file: string): string[] =>
+      module(file).exports.map((entry) =>
+        entry.type === "local" ? `${entry.exportedAs} is ${entry.target.localName}` : entry.type,
+      );
+    expect(exported("old/job.js")).toEqual(["default is Job", "run is run"]);
+    // A type that is exported where it is declared needs no entry.
+    expect(exported("old/types.ts")).toEqual(["Form is Shape", "Part is Part"]);
+    expect(module("old/user.js").imports.map(({ kind }) => kind)).toEqual(["namespace", "named"]);
+
+    const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+    const place = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
+    const edges = graph.edges.filter(({ from }) => from.includes("/old/"));
+    expect(edges.map(({ from, label, to }) => `${place(from)} ${label} ${place(to)}`).sort()).toEqual([
+      // The part of a type that writes the clause, and not the first one.
+      `types.ts::Part::${added["old/types.ts"]!.lastIndexOf("Part extends")} extends types.ts::Shape::10`,
+      "types.ts::Plain::36 extends types.ts::Shape::10",
+      "user.js::Job::import default job.js::Job::6",
+      "user.js::Job::import run job.js::run::50",
+      "user.js::run::import run job.js::run::50",
+    ]);
   });
 
   it("gives the same answers after closing and reopening", async () => {

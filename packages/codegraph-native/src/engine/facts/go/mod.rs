@@ -146,6 +146,9 @@ impl Go<'_, '_> {
             local_span: alias.map(|name| self.b.span(name)),
             imported_span: None,
             type_only: false,
+            by_require: false,
+            scope: Builder::module_scope(),
+            is_rebound: false,
         });
         match (alias, written) {
             (Some(name), _) => self.b.add_use(name, Place::ImportAlias(id), Usage::Write),

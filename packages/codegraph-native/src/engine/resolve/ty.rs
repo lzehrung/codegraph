@@ -86,14 +86,6 @@ impl<'g> Ty<'g> {
         }
     }
 
-    pub(crate) fn awaited(self) -> Self {
-        match self {
-            Self::Promised(ty) => ty.as_ref().clone(),
-            Self::Outside(Origin::Carrier) => Self::Unknown,
-            other => other,
-        }
-    }
-
     /// A type written in a generic declaration, for these arguments of the declaration.
     pub(crate) fn with(&self, args: &Rc<[Self]>) -> Self {
         let inner = |ty: &Rc<Self>| Rc::new(ty.with(args));

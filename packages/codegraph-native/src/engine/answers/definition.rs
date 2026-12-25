@@ -1,5 +1,5 @@
 use super::{Declared, How, Through};
-use crate::engine::facts::{ExportTarget, FileFacts, ImportKind, Place, UseId};
+use crate::engine::facts::{ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::FileId;
@@ -9,6 +9,8 @@ pub(crate) enum Answer<'g> {
     Found(Declared, How, Option<Taken<'g>>),
     /// The place names a whole file or package.
     Module,
+    /// The name stands for all that a file without code holds, such as JSON.
+    Data(FileId),
     External,
     /// There is no identifier, or one that never names anything.
     Nothing,
@@ -67,7 +69,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     let Some(id) = answered.or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
     match results.uses[id.index()] {
         Resolution::Module(_) => Answer::Module,
-        Resolution::External => Answer::External,
+        Resolution::External => data_behind(generation, file, facts, id).map_or(Answer::External, Answer::Data),
         Resolution::NotAReference => Answer::Nothing,
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
             results.open(id).map_or(Answer::Nothing, Answer::Open)
@@ -76,5 +78,18 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
             Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id))
         }
+    }
+}
+
+/// The file without code whose content an import binds to a name.
+fn data_behind(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId) -> Option<FileId> {
+    let import = match (facts.uses[id].place, facts.uses[id].lexical) {
+        (Place::Import(import) | Place::ImportAlias(import), _) | (Place::Bare, Lexical::Import(import)) => import,
+        _ => return None,
+    };
+    let is_all = matches!(facts.imports[import].kind, ImportKind::Default | ImportKind::Namespace | ImportKind::Whole);
+    match generation.imports(file)?.targets[import.index()] {
+        ImportTarget::File(data) if is_all && generation.facts(data).is_none() => Some(data),
+        _ => None,
     }
 }

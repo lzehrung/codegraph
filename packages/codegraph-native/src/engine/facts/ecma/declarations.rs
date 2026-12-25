@@ -71,35 +71,65 @@ impl Ecma<'_, '_> {
     }
 
     pub(super) fn variable(&mut self, node: Node, scope: ScopeId) {
-        let Some(name) = node.child_by_field_name("name") else { return };
+        let field = |name| node.child_by_field_name(name);
+        let Some(name) = field("name") else { return };
+        if !self.bind_required(node, scope) {
+            self.variable_of(name, field("type"), field("value"), scope);
+        }
+    }
+
+    fn variable_of(&mut self, name: Node, written: Option<Node>, value: Option<Node>, scope: ScopeId) {
         let decl = DeclId::new(self.b.facts.decls.len());
         let source = self.b.term(Term::Unknown);
         self.pattern(name, source, Some(Binding { flags: Flags::default(), scope }));
         let is_single = name.kind() == "identifier";
         // What the value declares belongs to the variable, so its identity does not depend on what stands before.
         self.b.enter_value(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });
-        let written = self.field(node, "type");
-        let value = self.first_value(node, is_single.then_some(decl), written);
+        let written = written.map(|written| self.node(written));
+        let value = value.map(|value| self.value_of(value, is_single.then_some(decl), written));
         self.b.leave_container();
         self.b.facts.terms[source] = self.typed(written, value);
     }
 
+    /// `using file = open()`, which the TypeScript grammar reads as an assignment that starts with the word. Those behind
+    /// a comma declare a name as well. False for an ordinary assignment.
+    pub(super) fn used_variable(&mut self, node: Node, left: Node, right: Node) -> bool {
+        let list = node.parent().filter(|around| around.kind() == "sequence_expression");
+        let mut first = list.and_then(first_part).unwrap_or(node);
+        while let Some(inner) = first_part(first).filter(|_| first.kind() == "await_expression") {
+            first = inner;
+        }
+        let is_using = first.child(0).is_some_and(|word| word.kind() == "using");
+        if is_using {
+            self.variable_of(left, None, Some(right), self.b.scope());
+        }
+        is_using
+    }
+
     /// Reads the value that a declaration starts with. A function without a name goes by the name of the declaration.
     fn first_value(&mut self, node: Node, decl: Option<DeclId>, written: Option<TermId>) -> Option<TermId> {
-        let value = node.child_by_field_name("value")?;
+        node.child_by_field_name("value").map(|value| self.value_of(value, decl, written))
+    }
+
+    /// Reads the value that a declaration holds from the start.
+    pub(super) fn value_of(&mut self, value: Node, decl: Option<DeclId>, written: Option<TermId>) -> TermId {
         let receiver = match value.kind() {
             "arrow_function" => Some(self.receiver),
             "function_expression" | "generator_function" => Some(Receiver::default()),
             _ => None,
         };
         if let (Some(receiver), Some(decl)) = (receiver, decl) {
-            self.b.facts.decls[decl].flags |= Flags::CALLABLE;
+            if self.b.facts.decls[decl].kind == DeclKind::Variable {
+                self.b.facts.decls[decl].flags |= Flags::CALLABLE;
+            }
             if value.child_by_field_name("name").is_none() {
                 let signature = self.callable(value, Some(decl), receiver);
-                return Some(self.b.term(Term::Function(signature)));
+                return self.b.term(Term::Function(signature));
             }
         }
-        Some(self.in_context(value, written.unwrap_or(Builder::unknown())))
+        // Without a written type nothing asks for the keys of a literal, so they only name its own properties.
+        let expected = written.unwrap_or_else(|| self.b.term(Term::Literal(Literal::Nothing)));
+        self.in_context(value, expected)
     }
 
     /// The term of something with a written type, a value, both or neither.
@@ -197,8 +227,9 @@ impl Ecma<'_, '_> {
         Some(written.unwrap_or(Builder::unknown()))
     }
 
-    /// A class declaration or expression. The term means the class itself, as its static `this` does.
-    pub(super) fn class(&mut self, node: Node) -> TermId {
+    /// A class declaration or expression, which `owner` declares if it is exported as a value. The term means the class
+    /// itself, as its static `this` does.
+    pub(super) fn class(&mut self, node: Node, owner: Option<DeclId>) -> TermId {
         let whole = self.b.span(node);
         for decorator in parts_of(node, "decorator") {
             self.node(decorator);
@@ -208,7 +239,10 @@ impl Ecma<'_, '_> {
             self.b.enter(ScopeKind::Block, whole);
         }
         let name = node.child_by_field_name("name");
-        let decl = name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default()));
+        if let (Some(owner), Some(_)) = (owner, name) {
+            self.b.bind_in(self.b.scope(), owner);
+        }
+        let decl = owner.or_else(|| name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default())));
         let path = self.b.path_or_unnamed(decl);
         self.b.enter(ScopeKind::Head, whole);
         self.b.enter_container(path);
@@ -231,9 +265,15 @@ impl Ecma<'_, '_> {
             }
         }
         if let Some(body) = node.child_by_field_name("body") {
-            let outer = self.class.replace(path);
+            let private = parts(body).into_iter().filter_map(|part| {
+                let name = part.child_by_field_name("name").or_else(|| part.child_by_field_name("property"))?;
+                (name.kind() == "private_property_identifier").then(|| self.b.spelled(name).1)
+            });
+            let private: Vec<_> = private.collect();
+            let names = private.into_iter().map(|name| self.b.facts.name(name)).collect();
+            self.classes.push((path, names));
             self.members(body, path, decl, base);
-            self.class = outer;
+            self.classes.pop();
         }
         self.b.leave_container();
         self.b.leave();
@@ -245,7 +285,10 @@ impl Ecma<'_, '_> {
 
     fn base(&mut self, node: Node, of: TypePath, kind: BaseKind) -> TermId {
         let term = self.node(node);
-        let at = Some(self.b.span(node));
+        // Type arguments are no part of what is extended.
+        let written =
+            Some(node).filter(|node| node.kind() == "generic_type").and_then(|node| node.child_by_field_name("name"));
+        let at = Some(self.b.span(written.unwrap_or(node)));
         self.b.facts.bases.push(Base { of, kind, term, at });
         term
     }
@@ -262,13 +305,19 @@ impl Ecma<'_, '_> {
         self.b.enter_container(path);
         // Elsewhere the word is a mistake, and the member is an ordinary one.
         let can_be_static = body.kind() == "class_body";
-        for part in parts(body) {
+        let mut rest = parts(body).into_iter().peekable();
+        while let Some(part) = rest.next() {
             let is_static = can_be_static && has_token(part, "static");
             let receiver = Receiver { class: Some(path), base, is_static };
             match part.kind() {
-                "method_definition" | "method_signature" | "abstract_method_signature" => self.method(part, receiver),
+                "method_definition" | "method_signature" | "abstract_method_signature" => {
+                    self.method(part, part, receiver)
+                }
                 "public_field_definition" | "field_definition" | "property_signature" => {
-                    self.member_field(part, receiver)
+                    match rest.next_if(|next| goes_on(part, *next)) {
+                        Some(callable) => self.method(part, callable, receiver),
+                        None => self.member_field(part, receiver),
+                    }
                 }
                 "call_signature" | "construct_signature" => {
                     self.callable(part, None, receiver);
@@ -301,11 +350,19 @@ impl Ecma<'_, '_> {
         Some(self.b.declare_in(name, kind, Flags::MEMBER, self.b.scope(), container))
     }
 
-    pub(super) fn method(&mut self, node: Node, receiver: Receiver) {
-        let decl = self.member(node, DeclKind::Function, receiver);
+    /// A method. `named` holds its name, which is `node` itself unless the name stands on a line of its own.
+    pub(super) fn method(&mut self, named: Node, node: Node, receiver: Receiver) {
+        if named != node {
+            for decorator in parts_of(named, "decorator") {
+                self.node(decorator);
+            }
+        }
+        let decl = self.member(named, DeclKind::Function, receiver);
         let signature = self.callable(node, decl, receiver);
         let Some(decl) = decl else { return };
-        let is_overridable = node.kind() == "abstract_method_signature" || has_token(node, "override_modifier");
+        let is_overridable = node.kind() == "abstract_method_signature"
+            || has_token(named, "override_modifier")
+            || has_token(named, "abstract");
         let flags = &mut self.b.facts.decls[decl].flags;
         *flags |= Flags::METHOD;
         if node.child_by_field_name("body").is_none() {
@@ -340,4 +397,17 @@ impl Ecma<'_, '_> {
             decl.flags |= Flags::STRUCTURAL;
         }
     }
+}
+
+/// Whether `next` is the rest of the method that `field` names. The parser library ends a member behind a name that stands
+/// alone on its line, although the parameters follow on the next one.
+fn goes_on(field: Node, next: Node) -> bool {
+    let is_headless = next.kind() == "call_signature"
+        || next.child_by_field_name("name").is_some_and(|name| name.byte_range().is_empty());
+    let is_plain = ["type", "value"].iter().all(|part| field.child_by_field_name(part).is_none());
+    let mut between = field.next_sibling().filter(|_| is_headless && is_plain);
+    while let Some(comment) = between.filter(Node::is_extra) {
+        between = comment.next_sibling();
+    }
+    between == Some(next)
 }

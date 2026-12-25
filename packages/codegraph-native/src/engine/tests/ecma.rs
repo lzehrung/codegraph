@@ -1,7 +1,8 @@
 //! TypeScript forms where one spelling is more than one thing.
 
-use super::support::{ask, uses_of, Fixture};
+use super::support::{ask, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::Purpose;
+use crate::engine::facts::DeclKind;
 
 #[test]
 fn a_type_and_a_value_of_one_name_have_their_own_uses() {
@@ -143,15 +144,18 @@ use(size)
 
 /// Only a type of the platform proves that a member is declared outside.
 #[test]
-fn a_base_class_that_is_a_value_leaves_its_members_open() {
-    let source = "export const Mixin = (Base: new () => { run(): number }) =>
+fn a_base_class_can_be_a_value() {
+    let source = "export const Mixin = (Base: new () => { run(): number }, Other: any) =>
   class extends Base { go() { return super.run() + this.run() } }
+class Open extends make(1) { go() { return super.run() + this.run() } }
+function make(it) { return it }
 class List extends Array<string> { all() { return this.join() } }
 ";
     let now = Fixture::new(&[("main.ts", source)]).now();
     let at = |quote: &str| ask(&now, "main.ts", source, quote);
-    assert_eq!(at("super.|run"), ["Unresolved(UnknownReceiver)"]);
-    assert_eq!(at("this.|run"), ["Unresolved(UnknownReceiver)"]);
+    assert_eq!(at("super.|run"), ["main.ts:1:41 run"]);
+    assert_eq!(at("this.|run"), ["main.ts:1:41 run"]);
+    assert_eq!(at("make(1) { go() { return super.|run"), ["Unresolved(UnknownReceiver)"]);
     assert_eq!(at("this.|join"), ["External"]);
 }
 
@@ -174,11 +178,11 @@ fn a_module_that_exports_one_value_is_followed_from_both_ends() {
     assert_eq!(ask(&Fixture::new(&files).now(), "user.ts", user, "|go()"), ["lib.ts:1:10 run"]);
     assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "user.ts:1:8 go", "user.ts:2:1 go"]);
     assert_eq!(uses(&files, Purpose::Rename), ["lib.ts:2:10 run"]);
-    // What these forms take depends on the options of the compiler.
-    for open in ["import go from './lib'\ngo()\n", "import * as go from './lib'\ngo()\n"] {
-        files[1].1 = open;
-        assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "UnresolvedImport user.ts"], "{open}");
-    }
+    files[1].1 = "import go from './lib'\ngo()\n";
+    assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "user.ts:1:8 go", "user.ts:2:1 go"]);
+    // What this form takes depends on the options of the compiler.
+    files[1].1 = "import * as go from './lib'\ngo()\n";
+    assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "UnresolvedImport user.ts"]);
 }
 
 /// Behind a star that leads nowhere could be the same name, and then the module exports neither.
@@ -261,5 +265,157 @@ fn a_key_is_never_a_variable() {
     let now = Fixture::new(&[("main.ts", source)]).now();
     for purpose in [Purpose::Read, Purpose::Rename] {
         assert_eq!(uses_of(&now, "main.ts", source, "const |size", purpose), ["main.ts:4:10 size"]);
+    }
+}
+
+/// The parser library reads `await load<T>()` like `(await load)<T>()`, and `!load<T>()` in the same way.
+#[test]
+fn an_operator_before_a_call_with_type_arguments_applies_to_the_call() {
+    let source = "interface Box { open(): Box; size: number }
+declare const kit: { load<T>(name: string): Promise<Box>; make<T>(): Box }
+async function go() {
+  (await kit.load<string>('a')).size
+  const box = await kit.load<string>('b')
+  box.size
+  const next = await kit.make<string>().open()
+  next.size
+  const no = !kit.make<string>()
+  no.size
+  const sum = 1 + kit.make<string>().size
+}
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    for quote in ["('a')).|size", "box.|size", "next.|size", "().|size"] {
+        assert_eq!(at(quote), "main.ts:1:30 size", "{quote}");
+    }
+    assert_eq!(at("no.|size"), "External");
+    assert_eq!(at("await kit.|load"), "main.ts:2:22 load");
+}
+
+/// The parser library ends a member behind a name that stands alone on its line.
+#[test]
+fn a_name_on_a_line_of_its_own_belongs_to_the_parameters_behind_it() {
+    let source = "interface Box {
+  open // now
+  <T>(): Box
+  size
+  (unit: string): number
+  plain;
+  <T>(): string
+}
+abstract class Shelf {
+  first
+  <T>(): Box { return this.first() }
+  last = 1
+}
+declare const box: Box
+box.open<string>().size('m')
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    assert_eq!(at("box.|open"), "main.ts:2:3 open");
+    assert_eq!(at("().|size"), "main.ts:4:3 size");
+    assert_eq!(at("this.|first"), "main.ts:10:3 first");
+    let facts = now.facts(file_id(&now, "main.ts")).unwrap();
+    let kind = |name: &str| facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == name).unwrap().1.kind;
+    assert_eq!(["open", "size", "first"].map(kind), [DeclKind::Function; 3]);
+    assert_eq!(["plain", "last"].map(kind), [DeclKind::Variable; 2]);
+}
+
+/// A name with `#` belongs to the innermost class around it that declares it, however it is spelled.
+#[test]
+fn a_private_name_is_found_in_the_classes_around_it() {
+    let source = "class Outer {
+  #run() { return 1 }
+  #size = 1
+  make() {
+    return class Inner {
+      #size = 2
+      go(it) { return it.#r\\u0075n() + it.#size }
+    }
+  }
+}
+"
+    .replace("\\\\", "\\");
+    let now = Fixture::new(&[("main.ts", &source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", &source, quote).join(", ");
+    assert_eq!(at("return it.|#r"), "main.ts:2:3 #run");
+    assert_eq!(at("+ it.|#size"), "main.ts:6:7 #size");
+}
+
+/// A literal that no type asks for only declares its keys. One with a type names the properties of the type first.
+#[test]
+fn the_keys_of_a_literal_are_its_own_unless_a_type_asks_for_them() {
+    let source = "const own = { run() {}, size: { deep: 1 }, list: [{ item: 1 }] }
+const typed: Proxy = { run() {}, size: 1 }
+send({ run() {} })
+interface Job { run(): void }
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    assert_eq!(at("own = { |run"), "main.ts:1:15 run");
+    assert_eq!((at("|deep"), at("|item")), ("main.ts:1:33 deep".into(), "main.ts:1:53 item".into()));
+    assert_eq!(at("Proxy = { |run"), "External, main.ts:2:24 run");
+    let uses = uses_of(&now, "main.ts", source, "Job { |run", Purpose::Read);
+    assert_eq!(uses, ["OpenUse(UnknownReceiver) main.ts:3:8 run"]);
+}
+
+/// What the signature of an overload takes from other modules, the function takes.
+#[test]
+fn an_overload_takes_types_for_its_function() {
+    let user = "import { Box } from './kit'\nexport function open(box: Box): void\nexport function open(box: any) {}\n";
+    let now = Fixture::new(&[("kit.ts", "export interface Box {}\n"), ("user.ts", user)]).now();
+    let edges = everything(&now).into_iter().filter(|line| line.contains(" Uses ")).collect::<Vec<_>>();
+    assert_eq!(edges, ["user.ts:3:17 open Uses kit.ts:1:18 Box"]);
+}
+
+#[test]
+fn a_value_of_several_types_at_once_has_the_members_of_all() {
+    let lib = "export type Open = { get(): 1; shared: 1 }\nexport type Both = Open & { take(): 2; shared: 2 }\n";
+    let user = "import type { Both, Open } from './lib'\nimport type { Far } from 'far'\nimport type { Gone } from './gone'\ninterface Wide extends Both { own: 1 }\nfunction use(a: Both, b: Wide, c: Open & Far, d: Open & Gone) {\n  a.get(); a.take(); a.shared; a.none\n  b.take; c.get; c.far; d.get\n}\n";
+    let now = Fixture::new(&[("lib.ts", lib), ("user.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "user.ts", user, quote);
+    assert_eq!(at("a.|get"), ["lib.ts:1:22 get"]);
+    assert_eq!(at("a.|take"), ["lib.ts:2:29 take"]);
+    assert_eq!(at("a.|shared"), ["lib.ts:1:32 shared + lib.ts:2:40 shared"]);
+    assert_eq!(at("a.|none"), ["Unresolved(NoSuchMember)"]);
+    assert_eq!(at("b.|take"), ["lib.ts:2:29 take"]);
+    // Nothing of the project is in a type from outside, and nobody knows what is in one that is missing.
+    assert_eq!([at("c.|get"), at("c.|far")], [["lib.ts:1:22 get"], ["External"]]);
+    assert_eq!(at("d.|get"), ["Unresolved(UnknownReceiver)"]);
+    // Whoever renames one of the two has to rename the other.
+    let doubted = uses_of(&now, "lib.ts", lib, "|shared: 2", Purpose::Rename);
+    assert!(doubted.iter().any(|line| line.starts_with("SharedToken user.ts")), "{doubted:?}");
+}
+
+#[test]
+fn whoever_waits_for_a_type_that_is_a_promise_gets_what_it_holds() {
+    let lib = "import { Job } from 'far'\nexport interface Answer { text: 1 }\nexport type Reply = { text: 2 } & Promise<Answer>\nexport interface Call extends Promise<Answer> { text: 3 }\nexport class Task extends Job { text = 4 }\nexport interface Own { then(next: (answer: Answer) => void): void; text: 5 }\n";
+    let user = "import type { Answer, Call, Own, Reply, Task } from './lib'\nasync function go(a: Reply, b: Call, c: Task, d: Own, e: Answer) {\n  a.text; (await a).text; (await b).text; (await c).text; (await d).text; (await e).text\n}\n";
+    let now = Fixture::new(&[("lib.ts", lib), ("user.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "user.ts", user, quote);
+    assert_eq!(at("a.|text"), ["lib.ts:3:23 text"]);
+    for held in ["(await a).|text", "(await b).|text", "(await e).|text"] {
+        assert_eq!(at(held), ["lib.ts:2:27 text"], "{held}");
+    }
+    // Nobody knows what a class from outside is, or what a type of its own making hands on.
+    for unknown in ["(await c).|text", "(await d).|text"] {
+        assert_eq!(at(unknown), ["Unresolved(UnknownReceiver)"], "{unknown}");
+    }
+}
+
+#[test]
+fn a_used_resource_is_declared_in_its_block() {
+    let source = "class File { size = 1 }\nfunction open(): File { return new File() }\nasync function go() {\n  { using one = open(), two = open(); one.size; two.size }\n  { await using one = open(), six = open(); one.size + 1; six.size }\n  one = 2\n}\n";
+    for name in ["main.ts", "main.tsx", "main.mts"] {
+        let now = Fixture::new(&[(name, source), ("other.ts", "export {}\n")]).now();
+        let at = |quote: &str| ask(&now, name, source, quote).join(" ").replace(&format!("{name}:"), "");
+        assert_eq!(at("|one.size;"), "4:11 one");
+        assert_eq!(at("|two.size"), "4:25 two");
+        assert_eq!(at("one.|size;"), "1:14 size");
+        assert_eq!(at("|one.size + 1"), "5:17 one");
+        assert_eq!(at("|six.size"), "5:31 six");
+        assert_eq!(at("|one = 2"), "External");
     }
 }

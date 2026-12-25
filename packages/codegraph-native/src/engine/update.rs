@@ -116,7 +116,8 @@ impl Update {
         }
         for file in self.base.files_left().filter(|file| !present.contains(file)) {
             let path = self.base.file(file).path.clone();
-            changes.push(Change { file, path, language: None, signature: None, kind: ChangeKind::Gone, is_utf8: true });
+            let kind = ChangeKind::Gone;
+            changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         }
         // New numbers must arrive in order.
         changes.sort_by_key(|change| change.file);

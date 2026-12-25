@@ -47,8 +47,9 @@ pub struct EngineWork {
 }
 
 /// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
-/// question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`. If
-/// the asked file takes the name from a module, `from` is the file of that plus one, and `exported` the name there.
+/// question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
+/// that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
+/// that plus one, and `exported` the name there.
 #[napi(object)]
 pub struct EngineDefinition {
     pub kind: u32,
@@ -171,6 +172,25 @@ impl EngineGeneration {
         self.generation.listed().iter().map(|file| file.0).collect::<Vec<_>>().into()
     }
 
+    /// The path of a file by its number.
+    #[napi]
+    pub fn path(&self, file: u32) -> String {
+        self.generation.file(FileId(file)).path.to_string()
+    }
+
+    /// The paths where imports without a target look for one, best first for each import.
+    #[napi]
+    pub fn sought(&self) -> Result<Vec<String>> {
+        guarded(|| self.generation.sought())
+    }
+
+    /// The same state with files that nobody lists, some of those that were sought. Imports can lead to them.
+    #[napi]
+    pub fn beside(&self, paths: Vec<String>) -> Result<EngineGeneration> {
+        let generation = guarded(|| self.generation.beside(paths, self.threads))?;
+        Ok(EngineGeneration { generation: Arc::new(generation), work: self.work, threads: self.threads })
+    }
+
     /// The contents of the module index of these files.
     #[napi]
     pub fn modules(&self, files: Uint32Array) -> Result<ModuleColumns> {
@@ -206,6 +226,7 @@ impl EngineGeneration {
                 ..none
             },
             Answer::Module => EngineDefinition { kind: 1, ..none },
+            Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
             Answer::External => EngineDefinition { kind: 2, ..none },
             Answer::Nothing => none,
             Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },

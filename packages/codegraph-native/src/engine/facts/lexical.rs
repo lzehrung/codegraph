@@ -16,14 +16,21 @@ pub(super) struct Chain {
 
 pub(super) type Bindings = HashedMap<(ScopeId, Name), Chain>;
 
-pub(super) fn link(facts: &mut FileFacts, bindings: &Bindings, imports: &HashedMap<Name, ImportId>) {
+pub(super) type ImportBindings = HashedMap<(ScopeId, Name), ImportId>;
+
+pub(super) fn link(facts: &mut FileFacts, bindings: &Bindings, imports: &ImportBindings) {
     for chain in bindings.values() {
         shorten(facts, chain.first);
     }
-    let linker =
-        Linker { facts, bindings, imports, open: open_names(facts), labels: labels(facts), parts: parts(facts) };
+    let has_inner_imports = facts.imports.iter().any(|(_, import)| facts.scopes[import.scope].parent.is_some());
+    let (open, labels, parts) = (open_names(facts), labels(facts), parts(facts));
+    let linker = Linker { facts, bindings, imports, has_inner_imports, open, labels, parts };
     let found: Vec<_> = facts.uses.iter().map(|(_, each)| linker.answer(each)).collect();
     for ((lexical, opened), each) in found.into_iter().zip(facts.uses.as_mut_slice()) {
+        if let (Lexical::Import(import), Usage::Write) = (lexical, each.usage) {
+            // The name of an `import` is fixed, whatever a program tries.
+            facts.imports[import].is_rebound = facts.imports[import].by_require;
+        }
         each.lexical = lexical;
         each.opened = opened;
     }
@@ -66,7 +73,8 @@ fn shorten(facts: &mut FileFacts, first: DeclId) {
 struct Linker<'f> {
     facts: &'f FileFacts,
     bindings: &'f Bindings,
-    imports: &'f HashedMap<Name, ImportId>,
+    imports: &'f ImportBindings,
+    has_inner_imports: bool,
     /// The names that no rule took, under each scope that they could be declared in: from the one around them up to
     /// the one that a hoisted declaration would go to.
     open: HashSet<(ScopeId, Name)>,
@@ -158,7 +166,8 @@ impl Linker<'_> {
                 opened = opened.or(Some(scope));
             }
             at = facts.scopes[scope].parent;
-            let import = self.imports.get(&name).filter(|_| at.is_none());
+            let can_import = at.is_none() || self.has_inner_imports;
+            let import = if can_import { self.imports.get(&(scope, name)) } else { None };
             match import {
                 Some(&import) => return (Lexical::Import(import), opened),
                 None if !self.open.is_empty() && self.open.contains(&(scope, name)) => {

@@ -9,9 +9,10 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId,
+    BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId, Usage,
+    WHOLE,
 };
-use crate::engine::name::HashedMap;
+use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
@@ -125,10 +126,10 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         }
         for (id, import) in facts.imports.iter() {
             let (kind, imported) = match import.kind {
-                ImportKind::Namespace => (0, None),
+                // The index has no word of its own for a module that is loaded as a whole.
+                ImportKind::Namespace | ImportKind::Whole => (0, None),
                 ImportKind::Named(name) => (1, Some(name)),
-                // TypeScript's engine shows the whole of a module as its default export too.
-                ImportKind::Default | ImportKind::Whole => (2, None),
+                ImportKind::Default => (2, None),
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
             };
@@ -151,7 +152,9 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         });
         let count = ((exports.len() - before) / 8) as u32;
         heads.extend([file.0, outcome, listed, facts.imports.len() as u32, count, facts.errors.len() as u32]);
-        heads.extend([tag.map_or(0, |tag| tag + 1), facts.language.family() as u32]);
+        let is_ecma = facts.language.family() == Family::Ecma;
+        let has_angular = is_ecma && facts.names.iter().any(|(_, text)| &*text.text == "angular");
+        heads.extend([tag.map_or(0, |tag| tag + 1), u32::from(is_ecma) | u32::from(has_angular) << 1]);
     }
     let [files, decls, imports, exports, errors] = rows.map(Uint32Array::from);
     ModuleColumns { strings: strings.list, files, decls, imports, exports, errors }
@@ -200,7 +203,8 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         return;
     }
     let mut declared: HashedMap<_, u32> = HashedMap::default();
-    for (id, decl) in facts.decls.iter().filter(|(_, decl)| decl.scope.index() == 0) {
+    let is_own = |decl: &Decl| decl.scope.index() == 0 && !decl.flags.has(Flags::MEMBER);
+    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_own(decl)) {
         let known = declared.entry(facts.name(decl.name)).or_insert(id.index() as u32);
         let other = &facts.decls[Id::new(*known as usize)];
         // The implementation stands after its overloads, and a value comes before a type of the same name.
@@ -209,13 +213,25 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
             *known = id.index() as u32;
         }
     }
+    let in_clauses = facts.uses.iter().filter(|(_, each)| each.usage == Usage::Either);
+    let in_clauses: HashedSet<_> = in_clauses.map(|(_, each)| facts.name(each.name)).collect();
     for (id, export) in facts.exports.iter() {
-        let name = export.name.map_or(0, |name| strings.add(facts.text(name)) + 1);
+        // To other files the one value of a module is its default, however the module hands it out.
+        let shown = |name| if facts.text(name) == WHOLE { "default" } else { facts.text(name) };
+        let name = export.name.map_or(0, |name| strings.add(shown(name)) + 1);
         let mut lead = leads.exports[id.index()];
         let (kind, decl, from, imported) = match &export.target {
+            ExportTarget::Open => continue,
+            ExportTarget::Own(decl) => (0, decl.index() as u32 + 1, 0, 0),
             ExportTarget::Local(own) => match declared.get(&facts.name(*own)) {
-                // The index lists exported values, and finds a type by its name.
-                Some(decl) if is_type_only(&facts.decls[Id::new(*decl as usize)]) => continue,
+                // The index finds a type by its name where that is what others see and no clause exports it.
+                Some(decl)
+                    if is_type_only(&facts.decls[Id::new(*decl as usize)])
+                        && export.name.is_some_and(|name| facts.name(name) == facts.name(*own))
+                        && !in_clauses.contains(&facts.name(*own)) =>
+                {
+                    continue;
+                }
                 Some(decl) => (0, decl + 1, 0, 0),
                 None => {
                     // An import that the module passes on. A name that is neither has no entry.
@@ -314,7 +330,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    4
+    5
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

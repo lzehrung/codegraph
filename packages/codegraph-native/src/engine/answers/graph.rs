@@ -135,11 +135,14 @@ impl<'g> FileGraph<'g> {
         let mut owners = HashMap::new();
         if !facts.bases.is_empty() {
             for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_type(decl.kind)) {
-                owners.entry(decl.path).or_insert((id, decl));
+                owners.entry(decl.path).or_insert_with(Vec::new).push((id, decl));
             }
         }
         for base in &facts.bases {
-            let (Some(&(owner, decl)), Some(at)) = (owners.get(&base.of), base.at) else { continue };
+            let (Some(parts), Some(at)) = (owners.get(&base.of), base.at) else { continue };
+            // A type can have several parts, and the clause belongs to the one that it stands in.
+            let part = parts.iter().rev().find(|(_, decl)| decl.span.start < at.start);
+            let Some(&(owner, decl)) = part.or(parts.first()) else { continue };
             let Term::Name(name) = named(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, *name).next();
             let Some(target) = target else { continue };
@@ -159,7 +162,9 @@ impl<'g> FileGraph<'g> {
             // It is no node.
             return;
         }
-        let caller = facts.enclosing_function(each.scope).map(|decl| Declared { file: self.file, decl });
+        // The types in the signature of an overload are taken by the function that it belongs to.
+        let caller = facts.enclosing_function(each.scope).map(|decl| facts.meant(decl));
+        let caller = caller.map(|decl| Declared { file: self.file, decl });
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
         let is_go = facts.language.family() == Family::Go;
         let label = match each.usage {
