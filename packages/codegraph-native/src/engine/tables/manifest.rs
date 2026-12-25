@@ -7,6 +7,8 @@ use super::{directory_of, join};
 pub(crate) enum Manifest {
     GoModule(GoModule),
     GoWork(GoWork),
+    /// Package names and path mappings, which TypeScript has already read from the JSON, one per line.
+    ModuleNames(Vec<Box<str>>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +27,7 @@ pub(crate) struct GoWork {
 impl Manifest {
     /// Whether the engine reads manifests of this name at all.
     pub(crate) fn is_one(path: &str) -> bool {
-        matches!(path.rsplit('/').next(), Some("go.mod" | "go.work"))
+        matches!(path.rsplit('/').next(), Some("go.mod" | "go.work" | "package.json" | "tsconfig.json"))
     }
 
     pub(crate) fn parse(path: &str, text: &str) -> Option<Self> {
@@ -34,6 +36,7 @@ impl Manifest {
         match path.rsplit('/').next()? {
             "go.mod" => go_module(directory, text).map(Self::GoModule),
             "go.work" => Some(Self::GoWork(go_work(directory, text))),
+            "package.json" | "tsconfig.json" => Some(Self::ModuleNames(text.lines().map(Into::into).collect())),
             _ => None,
         }
     }

@@ -29,6 +29,8 @@ impl Ecma<'_, '_> {
             "await_expression" => Term::Await(self.content(node)),
             "assignment_expression" => {
                 if let Some(left) = node.child_by_field_name("left") {
+                    let target = self.b.text(left);
+                    self.publishes |= target.starts_with("module.exports") || target.starts_with("exports.");
                     self.pattern(left, Builder::unknown(), None);
                 }
                 return self.field(node, "right").unwrap_or(Builder::unknown());
@@ -125,13 +127,14 @@ impl Ecma<'_, '_> {
     fn call(&mut self, node: Node) -> TermId {
         let function = node.child_by_field_name("function");
         let callee = function.map_or(Builder::unknown(), |function| self.node(function));
-        if function.is_some_and(|function| function.kind() == "import") {
-            let first = node.child_by_field_name("arguments").and_then(|arguments| arguments.named_child(0));
+        let mut applied = self.applied(node, callee);
+        if function.is_some_and(|function| matches!(self.b.text(function), "import" | "require")) {
+            let first = node.child_by_field_name("arguments").and_then(first_part);
             if let Some(from) = first.filter(|first| first.kind() == "string") {
-                self.load(self.string(from));
+                self.load(self.string(from), ImportKind::Dynamic);
+                applied = Builder::unknown();
             }
         }
-        let applied = self.applied(node, callee);
         let (args, spread) = self.arguments(node);
         self.b.set_usage(callee, Usage::Call((!spread).then_some(args.len() as u16)));
         let args = self.b.list(&args);

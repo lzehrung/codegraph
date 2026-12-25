@@ -59,6 +59,9 @@ const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
   "strategy_unavailable",
 ];
 
+/** The kind of a doubt about a declaration that must change its name with the requested one. */
+const LINKED_DOUBT = 3;
+
 /** The engine's answer, or undefined when another engine must answer. */
 export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoToResult | undefined {
   const owned = engineFileOf(index, request.file);
@@ -119,6 +122,8 @@ type EngineReferencesOptions = {
   maxReferences?: number;
   /** Takes each other declaration that must change its name together with the requested one. */
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
+  /** Whether the caller already plans to rename a declaration. */
+  includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
 };
 
 /** The engine's reference list with its coverage, or undefined when another engine must answer. */
@@ -126,7 +131,7 @@ export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,
   mode: "all" | "usages" | "rename",
-  { maxReferences, includeCounterpart }: EngineReferencesOptions = {},
+  { maxReferences, includeCounterpart, includesInheritedDeclaration }: EngineReferencesOptions = {},
 ): FindReferencesResult | undefined {
   const target = requestedTarget(index, request);
   if (target === undefined) return undefined;
@@ -150,7 +155,7 @@ export function engineReferences(
     definition: target.definition,
     references: truncated ? sites.slice(0, maxReferences) : sites,
     provenance: target.provenance,
-    referenceCoverage: readCoverage(view, found, truncated),
+    referenceCoverage: readCoverage(view, found, truncated, includesInheritedDeclaration),
   };
 }
 
@@ -189,13 +194,23 @@ function importAt(imports: readonly ImportBinding[], index: number): ImportBindi
   });
 }
 
-function readCoverage(view: EngineView, { doubts }: EngineReferences, truncated: boolean): ReferenceCoverage {
+function readCoverage(
+  view: EngineView,
+  { doubts }: EngineReferences,
+  truncated: boolean,
+  isPlanned: ((definition: SymbolDef) => boolean) | undefined,
+): ReferenceCoverage {
   const reasons = new Set<ReferenceCoverageReason>();
   const affected = new Map<string, string>();
   let unaccounted: ReferenceCoverage["unaccountedOccurrence"];
   for (let at = 0; at < doubts.length; at += DOUBT_WORDS) {
-    const { file } = view.files.get(doubts[at + 1]!)!.module;
+    const { module, declarations } = view.files.get(doubts[at + 1]!)!;
+    const { file } = module;
     const kind = doubts[at]!;
+    if (kind === LINKED_DOUBT && isPlanned) {
+      const linked = declarations.find((each) => each?.range.start.index === doubts[at + 4]);
+      if (linked && isPlanned(linked)) continue;
+    }
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
     affected.set(fileIdentityKey(file), file);
     if (kind >= 16) unaccounted ??= { file, range: readToken(doubts, at + 2) };

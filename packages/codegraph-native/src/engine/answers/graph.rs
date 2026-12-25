@@ -175,7 +175,7 @@ fn qualifier<'f>(facts: &'f FileFacts, results: &FileResults, each: &Use) -> Opt
 }
 
 /// The name a written base reduces to: `*pkg.Base[T]` is `Base`.
-fn named(facts: &FileFacts, term: crate::engine::facts::TermId) -> &Term {
+pub(super) fn named(facts: &FileFacts, term: crate::engine::facts::TermId) -> &Term {
     match &facts.terms[term] {
         Term::Pointer(inner) | Term::Applied { base: inner, .. } => named(facts, *inner),
         other => other,

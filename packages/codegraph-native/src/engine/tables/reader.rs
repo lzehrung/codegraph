@@ -164,7 +164,7 @@ impl<'g> Reader<'g> {
         self.rows(Key::GoModule(self.rules().key(directory))).find_map(|(_, row)| match row {
             Row::Manifest(manifest) => match manifest.as_ref() {
                 Manifest::GoModule(module) => Some(module),
-                Manifest::GoWork(_) => None,
+                _ => None,
             },
             _ => None,
         })
@@ -174,10 +174,15 @@ impl<'g> Reader<'g> {
         self.rows(Key::GoWork(self.rules().key(directory))).find_map(|(_, row)| match row {
             Row::Manifest(manifest) => match manifest.as_ref() {
                 Manifest::GoWork(work) => Some(work),
-                Manifest::GoModule(_) => None,
+                _ => None,
             },
             _ => None,
         })
+    }
+
+    /// Whether the project itself is behind specifiers that start with `name`.
+    pub(crate) fn is_module_name(&self, name: &str) -> bool {
+        self.rows(Key::ModuleName(Name::new(name))).next().is_some()
     }
 }
 

@@ -74,6 +74,8 @@ pub(crate) enum Key {
     Path(PathKey),
     GoModule(PathKey),
     GoWork(PathKey),
+    /// The start of an ECMAScript specifier that leads into the project without a relative path.
+    ModuleName(Name),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

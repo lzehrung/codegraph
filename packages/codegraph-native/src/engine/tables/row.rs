@@ -58,6 +58,7 @@ pub(crate) enum ImportKindRow {
     Default,
     Star,
     Effect,
+    Dynamic,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,11 +146,13 @@ impl Row {
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
         if let Some(manifest) = Manifest::parse(path, text) {
-            let key = match manifest {
-                Manifest::GoModule(_) => Key::GoModule(directory),
-                Manifest::GoWork(_) => Key::GoWork(directory),
-            };
-            rows.push((key.into(), Row::Manifest(Arc::new(manifest))));
+            let manifest = Arc::new(manifest);
+            let mut push = |key: Key| rows.push((key.into(), Row::Manifest(manifest.clone())));
+            match manifest.as_ref() {
+                Manifest::GoModule(_) => push(Key::GoModule(directory)),
+                Manifest::GoWork(_) => push(Key::GoWork(directory)),
+                Manifest::ModuleNames(names) => names.iter().for_each(|name| push(Key::ModuleName(Name::new(name)))),
+            }
         }
         Contribution::new(rows)
     }
@@ -213,6 +216,7 @@ impl Rows<'_> {
                 ImportKind::Default => ImportKindRow::Default,
                 ImportKind::Star => ImportKindRow::Star,
                 ImportKind::Effect => ImportKindRow::Effect,
+                ImportKind::Dynamic => ImportKindRow::Dynamic,
             };
             let local = import.local.map(|name| facts.name(name));
             let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local }));

@@ -1,6 +1,7 @@
 //! Answers, read from the results of a generation. Nothing here looks up a name: whatever a rule decides, it decided
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
+mod contracts;
 mod definition;
 mod graph;
 mod references;

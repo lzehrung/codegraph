@@ -121,7 +121,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
                 ImportKind::Named(name) => (1, Some(name)),
                 ImportKind::Default => (2, None),
                 ImportKind::Star => (3, None),
-                ImportKind::Effect => (4, None),
+                ImportKind::Effect | ImportKind::Dynamic => (4, None),
             };
             let local = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);

@@ -64,11 +64,13 @@ fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
 }
 
 impl<'g> Resolver<'g> {
-    /// Only relative specifiers lead into the project here. A `paths` entry of a `tsconfig.json` and the packages of a
-    /// workspace would be further manifests.
+    /// Only relative specifiers are followed here. One that starts with a package of the project or with a path mapping
+    /// is not claimed to lead outside.
     pub(super) fn ecma_module(&self, from: FileId, specifier: &str) -> EcmaTarget {
         if !specifier.starts_with(['.', '/']) {
-            return EcmaTarget::Outside;
+            let ends = specifier.match_indices('/').map(|(end, _)| end).chain([specifier.len()]);
+            let is_own = ends.map(|end| &specifier[..end]).any(|start| self.reader.is_module_name(start));
+            return if is_own { EcmaTarget::Missing } else { EcmaTarget::Outside };
         }
         let directory = directory_of(self.reader.path_of(from)).unwrap_or_default();
         let base = join(directory, specifier);

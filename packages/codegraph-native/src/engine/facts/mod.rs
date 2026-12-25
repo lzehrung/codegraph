@@ -407,6 +407,8 @@ pub(crate) enum ImportKind {
     Star,
     /// Nothing is bound.
     Effect,
+    /// The module is a value, from `require("x")` or `import("x")`, and nothing follows where the value goes.
+    Dynamic,
 }
 
 #[derive(Debug)]

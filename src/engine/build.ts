@@ -14,6 +14,8 @@ import type {
 import type { Edge } from "../types.js";
 import { mapLimit } from "../util/concurrency.js";
 import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
+import { parseJsonName } from "../util/project-files/parsers.js";
+import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
 import type { EngineBinding, EngineGeneration, EngineListedFile, EngineManifest, EngineProject } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
@@ -51,7 +53,11 @@ export async function buildWithEngine(
   const clock = stepClock(opts?.report);
   const state = (opts?.cache ?? "off") === "off" ? newProject(engine, root) : retainedProject(engine, root);
   const { project } = state;
-  const [signed, manifests] = await Promise.all([signFiles(listed), readGoManifests(root, listed)]);
+  const [signed, ...manifests] = await Promise.all([
+    signFiles(listed),
+    readGoManifests(root, listed),
+    readModuleNames(root, listed),
+  ]);
   clock("engine-signatures");
   const stale = project.stage(signed);
   const texts = await mapLimit(stale, READ_CONCURRENCY, async (at) => {
@@ -62,7 +68,7 @@ export async function buildWithEngine(
     }
   });
   clock("engine-read");
-  const generation = project.commit(stale, texts, manifests, opts?.threads ?? 0);
+  const generation = project.commit(stale, texts, manifests.flat(), opts?.threads ?? 0);
   clock("engine-commit");
   const view = createView(engine, generation, listed, state.view);
   clock("engine-modules");
@@ -110,30 +116,57 @@ async function signFiles(listed: readonly ListedFile[]): Promise<EngineListedFil
   });
 }
 
-/** The Go manifests that the directories of the project's files lead through, and those a workspace names. */
-async function readGoManifests(root: string, listed: readonly ListedFile[]): Promise<EngineManifest[]> {
+/** The directories of the files in some languages and those around them, up to the project root. */
+function directoriesOf(
+  root: string,
+  listed: readonly ListedFile[],
+  includes: (language: string) => boolean,
+): Set<string> {
   const directories = new Set<string>();
   for (const { file, language } of listed) {
-    if (language !== "go") continue;
+    if (!language || !includes(language)) continue;
     let directory = path.posix.dirname(file);
     while (directory.length >= root.length && !directories.has(directory)) {
       directories.add(directory);
       directory = path.posix.dirname(directory);
     }
   }
-  const read = async (name: string, among: Iterable<string>): Promise<EngineManifest[]> => {
-    const texts = await mapLimit([...among], READ_CONCURRENCY, async (directory) => {
-      const file = `${directory}/${name}`;
-      const text = await fsp.readFile(file, "utf8").catch(() => null);
-      return text === null ? null : { path: file, text };
-    });
-    return texts.filter((entry) => entry !== null);
-  };
-  const workspaces = await read(GO_WORKSPACE_MANIFEST, directories);
+  return directories;
+}
+
+async function readEach(name: string, directories: Iterable<string>): Promise<EngineManifest[]> {
+  const texts = await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
+    const file = `${directory}/${name}`;
+    const text = await fsp.readFile(file, "utf8").catch(() => null);
+    return text === null ? null : { path: file, text };
+  });
+  return texts.filter((entry) => entry !== null);
+}
+
+/** The Go manifests that the directories of the project's files lead through, and those a workspace names. */
+async function readGoManifests(root: string, listed: readonly ListedFile[]): Promise<EngineManifest[]> {
+  const directories = directoriesOf(root, listed, (language) => language === "go");
+  const workspaces = await readEach(GO_WORKSPACE_MANIFEST, directories);
   for (const workspace of workspaces) {
     for (const used of parseGoWorkModuleRoots(workspace.path, workspace.text)) directories.add(normalizePath(used));
   }
-  return [...workspaces, ...(await read(GO_MODULE_MANIFEST, directories))];
+  return [...workspaces, ...(await readEach(GO_MODULE_MANIFEST, directories))];
+}
+
+/** The package names and path mappings that lead into the project without a relative path, one per line. */
+async function readModuleNames(root: string, listed: readonly ListedFile[]): Promise<EngineManifest[]> {
+  const directories = directoriesOf(root, listed, (language) => language !== "go");
+  const packages = await readEach("package.json", directories);
+  const configs = await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
+    const inputs = await loadTsconfigResolutionInputsFor(`${directory}/index.ts`, root);
+    // `@app/*` is known by what stands before the star.
+    const starts = Object.keys(inputs?.paths ?? {}).map((pattern) => pattern.replace(/\/?\*.*$/, ""));
+    return { path: `${directory}/tsconfig.json`, text: starts.filter(Boolean).join("\n") };
+  });
+  return [
+    ...packages.map(({ path: file, text }) => ({ path: file, text: parseJsonName(text) ?? "" })),
+    ...configs.filter(({ text }) => text),
+  ];
 }
 
 /** Decodes what changed since the previous view and takes over the module objects of everything else. */

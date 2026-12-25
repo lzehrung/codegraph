@@ -227,8 +227,9 @@ impl Ecma<'_, '_> {
             match clause.kind() {
                 "implements_clause" => self.bases(clause, path, BaseKind::Implements),
                 "extends_clause" => {
-                    if let Some(value) = clause.child_by_field_name("value") {
-                        base = Some(self.base(value, path, BaseKind::Extends));
+                    for value in parts_of(clause, "value") {
+                        let term = self.base(value, path, BaseKind::Extends);
+                        base = base.or(Some(term));
                     }
                     for arguments in parts_of(clause, "type_arguments") {
                         self.children(arguments);

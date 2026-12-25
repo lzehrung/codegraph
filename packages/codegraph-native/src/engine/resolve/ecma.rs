@@ -23,6 +23,7 @@ impl<'g> Resolver<'g> {
             ImportKind::Default => ImportKindRow::Default,
             ImportKind::Star => ImportKindRow::Star,
             ImportKind::Effect => ImportKindRow::Effect,
+            ImportKind::Dynamic => ImportKindRow::Dynamic,
         };
         self.imported(self.ecma_module(self.file, &each.from), kind, usage, &mut Vec::new())
     }
@@ -32,7 +33,7 @@ impl<'g> Resolver<'g> {
             ImportKindRow::Namespace => target.module(),
             ImportKindRow::Named(name) => self.export_of(target, name, usage, seen),
             ImportKindRow::Default => self.export_of(target, Name::new("default"), usage, seen),
-            ImportKindRow::Star | ImportKindRow::Effect => Resolution::NotAReference,
+            ImportKindRow::Star | ImportKindRow::Effect | ImportKindRow::Dynamic => Resolution::NotAReference,
         }
     }
 

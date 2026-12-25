@@ -11,7 +11,15 @@ use super::builder::{first_part, parts, parts_of, Builder};
 use super::*;
 
 pub(super) fn lower(root: Node, builder: &mut Builder) {
-    Ecma { b: builder, receiver: Receiver::default(), class: None, conditional: None }.children(root);
+    let receiver = Receiver::default();
+    let mut ecma = Ecma { b: builder, receiver, class: None, conditional: None, publishes: false };
+    ecma.children(root);
+    if ecma.publishes {
+        let decls = ecma.b.facts.decls.as_mut_slice();
+        for decl in decls.iter_mut().filter(|decl| decl.scope == Builder::module_scope()) {
+            decl.flags |= Flags::EXPORTED;
+        }
+    }
 }
 
 /// Whether a use can mean a declaration of this kind. Types and values have separate names.
@@ -30,6 +38,8 @@ struct Ecma<'b, 's> {
     class: Option<TypePath>,
     /// The conditional type around the current place, which `infer` declares into.
     conditional: Option<(ScopeId, TypePath)>,
+    /// Whether the file assigns to `module.exports`, whose contents nothing here follows.
+    publishes: bool,
 }
 
 /// What `this` and `super` stand for at the current place.
@@ -195,13 +205,12 @@ impl Ecma<'_, '_> {
             }
         }
         if self.b.facts.imports.len() == count {
-            self.load(from);
+            self.load(from, ImportKind::Effect);
         }
     }
 
     /// An import that binds nothing here.
-    fn load(&mut self, from: Box<str>) {
-        let kind = ImportKind::Effect;
+    fn load(&mut self, from: Box<str>, kind: ImportKind) {
         self.b.import(Import { from, kind, local: None, local_span: None, imported_span: None, type_only: false });
     }
 
