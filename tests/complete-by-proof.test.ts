@@ -610,4 +610,108 @@ describe("reference coverage accounts for same-name tokens", () => {
       expect(cached.preview).toEqual(cold.preview);
     }
   });
+
+  describe("script that no parser reads", () => {
+    const api = [
+      "export function send() { return 1; }",
+      "function hidden() { return send(); }",
+      "export class Repo { save() { return hidden(); } }",
+      "export const repo = new Repo();",
+      "",
+    ].join("\n");
+    const base = { "api.ts": api, "other.ts": "export const other = 1;\n" };
+    const named = 'import { send, repo } from "./api";';
+    const doubtsOf = async (root: string, index: ProjectIndex) => {
+      const snapshot = await snapshotOf(root, index);
+      const states: Record<string, string> = {};
+      for (const [line, token] of [
+        [1, "send"],
+        [2, "hidden"],
+        [3, "save"],
+      ] as const) {
+        const target = await requestAt(root, { file: "api.ts", line, token });
+        const refs = await findReferences(index, target);
+        if (refs.status !== "ok") throw new Error(refs.reason);
+        const { state, reasons, affectedFiles } = refs.referenceCoverage;
+        const preview = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: symbolId(refs.definition),
+          newName: "renamed",
+        });
+        expect(preview.safe, token).toBe(state === "complete");
+        states[token] =
+          state === "complete"
+            ? state
+            : `${reasons?.join()} ${affectedFiles?.map((file) => path.basename(file)).join()}`;
+      }
+      return states;
+    };
+
+    it.each([
+      ["Astro front matter", "a.astro", `---\n${named}\nsend();\n---\n<p>{repo.save()}</p>\n`],
+      ["an Astro script", "a.astro", `<p/>\n<script>\n${named}\nsend(); repo.save();\n</script>\n`],
+      ["MDX", "a.mdx", `${named}\n\n{send()} {repo.save()}\n`],
+      ["an HTML module script", "a.html", `<script type="module">\n${named}\nsend(); repo.save();\n</script>\n`],
+      ["an HTML handler", "a.html", '<script src="./api.ts"></script>\n<b onclick="send(); repo.save()">b</b>\n'],
+      ["Handlebars", "a.hbs", `<script type="module">\n${named}\nsend(); repo.save();\n</script>\n`],
+    ])("doubts a list whose name %s spells", async (_label, file, source) => {
+      const root = await roots.create("cg-proof-script-");
+      await writeFiles(root, { ...base, [file]: source });
+      const doubt = `strategy_unavailable ${file}`;
+      expect(await doubtsOf(root, await buildProjectIndex(root, options))).toEqual({
+        send: doubt,
+        hidden: "complete",
+        save: doubt,
+      });
+    });
+
+    it("follows a re-export, and a member through another module", async () => {
+      const root = await roots.create("cg-proof-script-");
+      await writeFiles(root, {
+        ...base,
+        "index.ts": 'export * from "./api";\n',
+        "made.ts": 'import { Repo } from "./api";\nexport const made = new Repo();\n',
+        "a.astro": '---\nimport { send as go } from "./index";\ngo();\n---\n',
+        "b.mdx": 'import { made } from "./made";\n\n{made.save()}\n',
+      });
+      expect(await doubtsOf(root, await buildProjectIndex(root, options))).toEqual({
+        send: "strategy_unavailable a.astro",
+        hidden: "complete",
+        save: "strategy_unavailable b.mdx",
+      });
+    });
+
+    it("keeps a list complete where the file cannot reach the declaration", async () => {
+      const root = await roots.create("cg-proof-script-");
+      await writeFiles(root, {
+        ...base,
+        "prose.mdx": "Please send and save hidden mail.\n",
+        "other.mdx": 'import { other } from "./other";\n\nPlease send and save {other}\n',
+        "use.astro": '---\nimport { send } from "./decoy";\nsend();\n---\n',
+        "decoy.ts": "export function send() { return 2; }\n",
+        "Use.vue": '<script>\nimport { send } from "./api";\nsend();\n</script>\n',
+        "use.py": "send = save = 1\n",
+        "page.html": '<p>send, save, hidden</p><a href="other.html">next</a>\n',
+        "notes.md": "See [the module](./api.ts) to send and save.\n",
+      });
+      expect(await doubtsOf(root, await buildProjectIndex(root, options))).toEqual({
+        send: "complete",
+        hidden: "complete",
+        save: "complete",
+      });
+    });
+
+    it.each(warmBuildsWith(options))("matches cold after a script use comes and goes: $name", async (warm) => {
+      const root = await roots.create("cg-proof-script-");
+      const use = { "a.astro": `---\n${named}\nsend();\nrepo.save();\n---\n` };
+      await writeFiles(root, { ...base, "a.astro": "<p/>\n" });
+      await warm.build(root, { timings: {} });
+      for (const files of [use, { "a.astro": "<p/>\n" }, use]) {
+        await writeFiles(root, files);
+        const cold = await doubtsOf(root, await buildProjectIndex(root, options));
+        expect(cold.send).toBe(files === use ? "strategy_unavailable a.astro" : "complete");
+        expect(await doubtsOf(root, await warm.build(root, { timings: {} }))).toEqual(cold);
+      }
+    });
+  });
 });

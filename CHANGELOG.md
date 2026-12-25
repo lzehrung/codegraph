@@ -9,6 +9,46 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.12.0] - 2026-12-25
+
+### Changed
+
+- Indexing uses at most 4 native worker threads. It no longer grows the pool to 8 in the middle of a large build, which cost much memory for little time. The library option `nativeThreads` still sets any other count.
+- One-shot CLI commands are faster. On Windows, `--version` and `--help` take less than a third of the time, and `goto`, `symbols`, `search` and `status` on an indexed project take about half. Standalone installs now start the same bundled CLI as the npm package. The CLI keeps its compiled code in `<user cache>/codegraph/compile-cache`, about 2 MB for each installed version and Node version, and keeps at most eight, removing only folders that it or Node named there. `NODE_DISABLE_COMPILE_CACHE=1` turns this off, and `NODE_COMPILE_CACHE` moves it. On Windows, one-shot commands exit without the former 100 ms wait on Node 22, 24.20 and later, and 26.7 and later. A session now notices an edit that lands while it loads.
+- Swift projects start faster. In paired fresh-process measurements, compiling the Swift extraction queries took 50 ms instead of 173 ms.
+
+### Fixed
+
+- C field navigation, references, and rename previews now follow the receiver's declared struct or union, including typedefs, project headers, and the type in `offsetof`. A function-pointer call names its field instead of a same-named free function. Unproven macro arguments can make a field rename unsafe.
+- C++ inherited member lookup now resolves unqualified base names where the derived class declares them, including bases in namespaces reopened across headers and source files and classes nested in another class (`Outer::Base`). A base that is a class nested in another class (`struct D : Host::Base`) resolves the same way. Rename previews also flag virtual base methods with project overrides declared without a body.
+- Mark member rename previews unsafe when an override or implementation may depend on a supertype outside the project, and identify the supertype at the declaration without changing the proposed edits.
+- Go rename previews refuse names that would make a field, embedded field, or method collide with another member of the same type. Peers with provably exclusive build tags no longer cause these conflicts.
+- Go `value, err := read()` now assigns an `err` that its block already declares, including parameters and named results, so go-to-definition, references, rename preview, and the detailed graph treat it as one variable. A name received by a `select` clause (`case v := <-ch:`) is now an indexed local. Go and Kotlin locals start after their declaration, so `compute := compute(x)` and `val name = name ?: return` read the outer name. A Go import path now names a package directory rather than a same-named file, so `path/filepath` no longer matches a project `path.go`, and `./pkg` no longer matches `pkg.go` or a vendored package.
+- Resolve Kotlin companion constants used as arguments without binding a sibling's constant. Kotlin variadic parameters and C# nullable structs no longer resolve to members of their element or wrapped type, and nested receivers do not borrow inaccessible outer instance members.
+- Python absolute imports no longer mistake siblings inside the importing package for top-level modules. Navigation, references, rename preview, and dependency graphs keep following imports reached through existing roots, and cached results update when package initializers are added or removed.
+- Python star imports honor static `__all__` lists and otherwise exclude underscore-prefixed names unless the export list is dynamic. Explicit imports can still name a declaration outside the list. Package initializers expose the submodules they directly load unless later bindings shadow them. `findReferences` and `previewRename` include uses through an alias of the file's own module.
+- Python member navigation and the detailed graph now follow attribute types, including access through `self.repo.save()`. References and rename previews include matching uses. When a receiver's type comes from assignments rather than an annotation, reference coverage is partial and rename previews are unsafe.
+- Rename previews are now unsafe when a name is not a plain identifier, such as a C++ operator or destructor or a quoted TypeScript member, whose uses the preview does not edit. PHP variable renames keep the `$` and accept the new name with or without it, PHP property renames are now always unsafe, and Ruby `?` and `!` names are accepted as new method names.
+- Ruby constant lookup now follows the written class and module nesting across indexed files, even without `require`. Superclasses, inherited calls, references and rename previews use the same declarations instead of picking a same-named constant from another scope.
+- Rust inline modules and function blocks no longer leak their imports and items into other scopes. Go-to-definition, references, rename previews, and detailed call edges use the visible binding, including private parent names brought into test modules by `use super::*`. References and rename previews include proven `crate::` paths in macro bodies and leave unplaced candidates partial or unsafe.
+- Keep Java loop variables, Kotlin loop and `when` variables and catch parameters, C# `using` and `fixed` variables, and C++ condition, initializer, and catch variables from hiding same-named declarations after their statement.
+- JavaScript and TypeScript `let` and `const` variables of a plain `for` loop now belong to that loop. Two loops in one function no longer share one variable, and code after a loop, also at module level, no longer resolves to the loop variable, so renames of the outer name include those uses.
+- The detailed graph no longer records a call to an inherited TypeScript method when a property signature on the receiver hides that method.
+- Report partial reference coverage when an indexed same-name token cannot be accounted for. `refs` and `rename-preview` point to the token without adding it as a reference or suggesting an edit there.
+- Follow scoped Kotlin and C# extension calls on proven receiver types and Java static members reached through a value. C# also recognizes a value name that doubles as its type qualifier. References and rename previews no longer silently omit these resolved uses.
+- Zig go-to-definition, references, and rename now follow function parameters through their signatures and bodies without treating same-named method calls and field selectors as parameter uses.
+
+### Internal
+
+- Delete code that no entry point reaches, options that no caller sets, the reader for version 10 project snapshots (written by 2.3.x, whose implementation fingerprint no later build accepts) and a second copy of the cached-module path rewrite. The call-compatibility and callable-arity scanners now share one walk over strings, comments and delimiters. Answers, output, public declarations and cache upgrades are unchanged.
+- Record the questions and answers of the language tests as portable engine cases, and ask the recorded engine about every other name in the same projects. Replays check another engine against the one reviewed recording that `tests/conform/baseline.json` names, for all languages or one language family. Engines that are broken on purpose show that the cases catch wrong answers.
+- The test of syntax tree memory accepts the exit wait that Node releases before 24.20 need. It stopped a release that runs on Node 24.10.
+- Add a sealed Go compiler answer set and scorer for definition, reference, and rename comparisons between engines.
+- The answer ledger confirms a repeatable query error, such as the rename of a parameter, in batches and caches it. It ran each one in a fresh process on every replay, so a comparison with thousands of parameters took over an hour.
+- The answer ledger shortens long reference and edit lists in `ledger.json`. A change that touched thousands of heavily used declarations failed to write its report.
+- The answer ledger also shortens long reference site lists in `ledger.json`. The first version shortened only the edit lists, so a very large comparison still failed to write its report.
+- Add a TypeScript compiler answer set and scorer for definition, reference, and rename comparisons between engines, with the answer format, scoring loop, and reports shared with the Go set.
+
 ## [3.11.0] - 2026-12-23
 
 ### Changed
@@ -1393,7 +1433,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.11.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.12.0...HEAD
+[3.12.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.0
 [3.11.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.11.0
 [3.10.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.1
 [3.10.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.0

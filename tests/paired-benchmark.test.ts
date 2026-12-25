@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { nativeWorkerThreadLimit } from "../src/indexer/build-workers.js";
 import { comparePairedSamples, summarizeSamples } from "../scripts/benchmarks/paired-statistics.mjs";
 import {
   assertSameWorkload,
@@ -214,16 +213,6 @@ describe("paired real-project benchmark statistics", () => {
     expect(plan("auto", 3)).toStrictEqual({ nativeThreads: 3, discovery });
     expect(plan(7, "auto")).toStrictEqual({ threads: 7, discovery });
     expect(plan(1, 1)).toStrictEqual({ threads: 1, nativeThreads: 1, discovery });
-  });
-
-  it("gives native pool sizing the freedom that pinned worker counts take away", () => {
-    const corpus = { touchExtension: ".ts", comment: "//" };
-    const automatic = createPairedPlan(corpus, { threads: "auto", nativeThreads: "auto" }).buildOptions;
-    const pinned = createPairedPlan(corpus, { threads: 1, nativeThreads: 1 }).buildOptions;
-    // With the main thread saturated, a large automatic pool is held to its four starting workers.
-    // Any pinned count keeps the full ceiling, so the default settings never exercise that sizing.
-    expect(nativeWorkerThreadLimit(8, 1_000, automatic, 0.98)).toBe(4);
-    expect(nativeWorkerThreadLimit(8, 1_000, pinned, 0.98)).toBe(8);
   });
 
   describe("command line", () => {

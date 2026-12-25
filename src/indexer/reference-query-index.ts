@@ -70,6 +70,7 @@ function pushDistinct<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 export type ReferenceModuleEntry = {
   readonly file: FileId;
   readonly key: string;
+  readonly module: ModuleIndex;
   readonly support: LanguageSupport | undefined;
   readonly globalNameReferences: boolean;
 };
@@ -88,7 +89,7 @@ export const referenceModuleTable = perIndexCache((index): ReferenceModuleTable 
   const entries = Array.from(index.byFile.values(), (module): ReferenceModuleEntry => {
     const support = supportForFileWithoutHeaderSample(module.file, index.languageExtensions);
     const globalNameReferences = !!(support && referenceRulesFor(support.id).globalNameStrategy);
-    return { file: module.file, key: fileIdentityKey(module.file), support, globalNameReferences };
+    return { file: module.file, key: fileIdentityKey(module.file), module, support, globalNameReferences };
   });
   entries.sort((left, right) => compareStrings(left.file, right.file));
   const rankByKey = new Map<string, number>();

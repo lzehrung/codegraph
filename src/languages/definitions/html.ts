@@ -21,6 +21,7 @@ export const HTML_DEF: LanguageDefinition = {
   id: "html",
   extensions: [".html", ".htm", ".xhtml"],
   impactDefinitionTypes: HTML_IMPACT_DEFINITIONS,
+  unreadScriptFamily: "js",
   structure: {
     blocks: [
       {

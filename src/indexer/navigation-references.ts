@@ -139,6 +139,7 @@ import type {
 } from "./name-resolution-types.js";
 import { scopeNodesFor } from "./scope-nodes.js";
 import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
+import { findUnreadScriptUse, unreadScriptCoverage } from "./unread-script.js";
 
 const EXPORT_FROM_PATTERN = new RegExp(String.raw`\bexport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*(["'])([^"']+)\2`, "gu");
 const NAMESPACE_EXPORT_PATTERN = new RegExp(
@@ -804,6 +805,8 @@ export async function findUnprovenNamedOccurrenceFile(
     !definition.isMember &&
     originModule &&
     referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
+  const unread = fileLocal ? undefined : findUnreadScriptUse(index, definition);
+  if (unread) return unreadScriptCoverage(unread);
   for (const { file, key, support } of referenceModuleTable(index).entries) {
     if (!support || dependencyFamilyOfLanguage(support.id) !== family) continue;
     if (fileLocal && key !== originKey) continue;

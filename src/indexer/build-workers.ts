@@ -1,5 +1,4 @@
-import { performance, type EventLoopUtilization } from "node:perf_hooks";
-import type { Piscina } from "piscina";
+import { performance } from "node:perf_hooks";
 import { isGraphOnlyLanguage } from "../document-links.js";
 import {
   supportById,
@@ -57,115 +56,16 @@ import type { BuildOptions, BuildReport, ModuleIndex, WorkerPoolReport } from ".
 export const NATIVE_WORKER_AUTO_FILE_THRESHOLD = 32;
 
 // Median cold builds, three alternating rounds, explicit pool sizes on TypeScript fixtures:
-// | parse-miss source | 2 workers | best measured |
-// | 0.5 MiB           | 2-6 workers comparable |
-// | 1.5 MiB           | 1,094 ms  | 4: 879 ms     |
-// | 2.4 MiB           | 1,420 ms  | 6: 1,020 ms   |
-// | 2.9 MiB           | 1,638 ms  | 6: 1,094 ms   |
+// | parse-miss source | 2 workers | 4 workers |
+// | 0.5 MiB           | comparable          |
+// | 1.5 MiB           | 1,094 ms  | 879 ms    |
 // Aim for roughly half a MiB per worker, while keeping at least two for parallel extraction.
 const NATIVE_WORKER_BYTES_PER_THREAD = 500 * 1024;
 
-const NATIVE_WORKER_PILOT_THREADS = 4;
-const NATIVE_WORKER_WARMUP_TASKS = 8;
-const NATIVE_WORKER_SAMPLE_TASKS = 16;
-
-export function nativeWorkerThreadLimit(
-  ceiling: number,
-  files: number,
-  opts: BuildOptions | undefined,
-  mainUtilization = 1,
-): number {
-  if (ceiling <= NATIVE_WORKER_PILOT_THREADS) return ceiling;
-  // A short build cannot recover the cost of starting new workers after the probe.
-  if (files < 2 * (NATIVE_WORKER_WARMUP_TASKS + NATIVE_WORKER_SAMPLE_TASKS)) return ceiling;
-  const explicit = hasExplicitWorkerThreadCount(opts?.threads) || hasExplicitWorkerThreadCount(opts?.nativeThreads);
-  if (explicit) return ceiling;
-  return mainUtilization >= 0.9 ? NATIVE_WORKER_PILOT_THREADS : ceiling;
-}
-
 type NativeWorkerPool = {
-  readonly maxThreads?: number;
   run(task: NativeExtractTask | { tasks: NativeExtractTask[] }): Promise<unknown>;
   destroy(): Promise<void>;
 };
-
-/**
- * Piscina grows its fixed-size pool as soon as tasks queue. Keep the trial pool and, if the
- * main thread had time to spare, open just the remaining slots in a second pool. This bounds
- * worker startup without shrinking the file pipeline or restarting already warm workers.
- */
-class AdaptiveNativeWorkerPool implements NativeWorkerPool {
-  private additional: Piscina | undefined;
-  private baseline: EventLoopUtilization | undefined;
-  private sampleAt = NATIVE_WORKER_WARMUP_TASKS;
-  private initialSubmitted = 0;
-  private additionalSubmitted = 0;
-  private destroyed = false;
-
-  constructor(
-    private readonly initial: Piscina,
-    private readonly selectLimit: (utilization: number) => number,
-    private readonly createPool: (threads: number) => Piscina,
-    private readonly report: WorkerPoolReport | undefined,
-  ) {}
-
-  get maxThreads(): number {
-    return this.initial.maxThreads + (this.additional?.maxThreads ?? 0);
-  }
-
-  run(task: NativeExtractTask | { tasks: NativeExtractTask[] }): Promise<unknown> {
-    if (this.sampleAt && !this.destroyed && this.initial.completed >= this.sampleAt) {
-      if (!this.baseline) {
-        this.baseline = performance.eventLoopUtilization();
-        this.sampleAt = this.initial.completed + NATIVE_WORKER_SAMPLE_TASKS;
-      } else {
-        this.sampleAt = 0;
-        const utilization = performance.eventLoopUtilization(this.baseline).utilization;
-        const spare = this.selectLimit(utilization) - this.initial.maxThreads;
-        if (spare > 0) {
-          try {
-            this.additional = this.createPool(spare);
-          } catch (error) {
-            if (this.report) this.report.startupError = stringifyUnknown(error);
-          }
-        }
-      }
-    }
-    const additional = this.additional;
-    if (!additional) {
-      if (this.sampleAt) this.initialSubmitted++;
-      return this.initial.run(task);
-    }
-    const initial = this.initial;
-    const initialThreads = initial.maxThreads;
-    const additionalThreads = additional.maxThreads;
-    const initialCompleted = initial.completed;
-    const additionalCompleted = additional.completed;
-    // Include running tasks, not just queued ones. Submissions refused by Piscina do not count
-    // as completed, so bound the counters by the slots and queue entries the pool can hold.
-    const initialPending = Math.min(this.initialSubmitted - initialCompleted, initialThreads + initial.queueSize);
-    const additionalPending = Math.min(
-      this.additionalSubmitted - additionalCompleted,
-      additionalThreads + additional.queueSize,
-    );
-    this.initialSubmitted = initialCompleted + initialPending;
-    this.additionalSubmitted = additionalCompleted + additionalPending;
-    if (initialPending * additionalThreads <= additionalPending * initialThreads) {
-      this.initialSubmitted++;
-      return initial.run(task);
-    }
-    this.additionalSubmitted++;
-    return additional.run(task);
-  }
-
-  async destroy(): Promise<void> {
-    // A task submitted from here on must not open a growth pool, because nothing would be left to destroy it.
-    this.destroyed = true;
-    const initial = this.initial.destroy();
-    if (this.additional) await Promise.all([initial, this.additional.destroy()]);
-    else await initial;
-  }
-}
 
 export type WorkerPoolSetupResult = {
   pool: NativeWorkerPool | null;
@@ -300,26 +200,14 @@ export async function setupWorkerPool(
         workLimit = Math.min(workLimit, workSizedThreads);
       }
       const requestedThreads = resolveNativeWorkerThreadCount(opts?.nativeThreads);
-      const ceiling = Math.min(workLimit, requestedThreads);
-      const initialThreads = nativeWorkerThreadLimit(ceiling, work.fileCount, opts);
-      const poolOptions = {
-        threads: initialThreads,
+      const threads = Math.min(workLimit, requestedThreads);
+      pool = createNativeWorkerPool({
+        threads,
         ...(handoff ? { workerData: { nativeBinding: handoff } } : {}),
         onError: (error: Error) => recordWorkerPoolError(report, error),
         logLevel: opts?.logLevel,
-      };
-      const initialPool = createNativeWorkerPool(poolOptions);
-      pool =
-        initialThreads === ceiling
-          ? initialPool
-          : new AdaptiveNativeWorkerPool(
-              initialPool,
-              (utilization) => nativeWorkerThreadLimit(ceiling, work.fileCount, opts, utilization),
-              (threads) => createNativeWorkerPool({ ...poolOptions, threads }),
-              report,
-            );
-      // The file pipeline can feed the ceiling even before every slot has been opened.
-      if (report) report.threads = ceiling;
+      });
+      if (report) report.threads = threads;
     } catch (error) {
       pool = null;
       if (report) {
@@ -340,10 +228,7 @@ export async function teardownWorkerPool(
   buildReport: BuildReport | undefined,
 ): Promise<void> {
   if (setup.pool) {
-    if (setup.report) {
-      setup.report.threads = setup.pool.maxThreads ?? setup.report.threads;
-      setup.report.wallClockMs = Math.round(performance.now() - setup.startTime);
-    }
+    if (setup.report) setup.report.wallClockMs = Math.round(performance.now() - setup.startTime);
     try {
       await setup.pool.destroy();
     } catch {

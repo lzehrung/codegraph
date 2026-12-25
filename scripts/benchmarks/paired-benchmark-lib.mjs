@@ -31,7 +31,7 @@ export function parseWorkerSetting(name, value) {
 
 /**
  * Both versions get the same build options. An automatic setting stays out of them, so each version sizes that
- * count itself; any explicit `threads` or `nativeThreads` turns off adaptive native pool sizing.
+ * count itself.
  */
 export function createPairedPlan(corpus, settings) {
   const workerOptions = {};

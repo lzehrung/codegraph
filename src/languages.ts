@@ -56,6 +56,7 @@ export type LanguageSupport = {
   impactDefinitionTypes?: LanguageDefinition["impactDefinitionTypes"];
   referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
+  unreadScriptFamily?: string;
   bloomUnprobeableIdentifiers?: boolean;
   alternateUseNames?: (declared: string) => readonly string[];
   normalizeIdentifier: (name: string) => string;
@@ -103,6 +104,7 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.referenceSpelling ? { referenceSpelling: def.referenceSpelling } : {}),
     ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
+    ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
     ...(def.bloomUnprobeableIdentifiers ? { bloomUnprobeableIdentifiers: true } : {}),
     ...(def.alternateUseNames ? { alternateUseNames: def.alternateUseNames } : {}),
     ...(def.renameMatchesNormalizedIdentifiers ? { renameMatchesNormalizedIdentifiers: true } : {}),

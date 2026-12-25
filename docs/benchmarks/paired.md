@@ -24,7 +24,7 @@ Flags:
 | `--rounds <n>`               | `6`                     | Paired rounds (minimum `5`; use an even count for balanced order).                                              |
 | `--operations <list>`        | all nine                | Run a subset, such as `search-index,search`.                                                                    |
 | `--threads <n\|auto>`        | `1`                     | File concurrency limit for both versions (`auto` enables each version's default sizing).                        |
-| `--native-threads <n\|auto>` | `1`                     | Native worker limit for both versions (`auto` enables adaptive pool sizing).                                    |
+| `--native-threads <n\|auto>` | `1`                     | Native worker limit for both versions (`auto` lets each version size its pool).                                 |
 | `--output <file.json>`       | `paired-benchmark.json` | Output path (gitignored).                                                                                       |
 | `--profile-dir <dir>`        | none                    | Capture a separate baseline V8 CPU profile per operation after timing.                                          |
 | `--profile-only`             | off                     | Skip timing and capture baseline CPU profiles only (no verdict).                                                |

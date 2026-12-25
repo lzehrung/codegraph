@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { performance } from "node:perf_hooks";
 
 import type { Piscina } from "piscina";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,7 +10,6 @@ import { buildProjectIndexFromFiles, buildProjectIndexIncremental, findReference
 import {
   emptyWorkerPoolSetup,
   NATIVE_WORKER_AUTO_FILE_THRESHOLD,
-  nativeWorkerThreadLimit,
   prepareFileContextForBuild,
   setupWorkerPool,
   shouldEnableNativeWorkers,
@@ -26,7 +24,6 @@ import {
   defaultNativeWorkerThreadCount,
   resolveNativeWorkerPath,
   resolveNativeWorkerThreadCount,
-  type NativeExtractTask,
 } from "../src/worker/native-worker-pool.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";
 
@@ -47,23 +44,11 @@ function filesIn(root: string, fileCount: number, extension = ".ts"): string[] {
   return Array.from({ length: fileCount }, (_, index) => path.join(root, `file-${index}${extension}`));
 }
 
-// A pool samples the main thread after its first tasks finish and decides on growth at a later submission. Tests pin
-// the measured utilization so the decision does not depend on how busy this machine is.
-function reportMainThreadUtilization(utilization: number): void {
-  const measured = performance.eventLoopUtilization.bind(performance);
-  vi.spyOn(performance, "eventLoopUtilization").mockImplementation((current, previous) =>
-    current ? { idle: 0, active: 0, utilization } : measured(current, previous),
-  );
-}
-
-/** Every Piscina pool opened through `createNativeWorkerPool`, in order. The `failAtCall`th call and later ones throw. */
-function trackWorkerPools(failAtCall = Number.POSITIVE_INFINITY): Piscina[] {
+/** Every Piscina pool opened through `createNativeWorkerPool`, in order. */
+function trackWorkerPools(): Piscina[] {
   const create = nativeWorkerPool.createNativeWorkerPool;
   const opened: Piscina[] = [];
-  let calls = 0;
   vi.spyOn(nativeWorkerPool, "createNativeWorkerPool").mockImplementation((options) => {
-    calls += 1;
-    if (calls >= failAtCall) throw new Error("synthetic growth pool failure");
     const pool = create(options);
     opened.push(pool);
     return pool;
@@ -73,7 +58,7 @@ function trackWorkerPools(failAtCall = Number.POSITIVE_INFINITY): Piscina[] {
 
 const CHAIN_FILES = 64;
 const CHAIN_PADDING_BYTES = 40 * 1024;
-// More than five times the 512,000 source bytes a worker is sized for: an eight-CPU host gets a six-worker ceiling.
+// More than five times the 512,000 source bytes a worker is sized for, so the work itself would allow six workers.
 const CHAIN_WORK = { fileCount: CHAIN_FILES, sourceBytes: 2_600_000 };
 
 /**
@@ -169,59 +154,14 @@ describe("native worker pool enablement", () => {
     expect(defaultNativeWorkerThreadCount(1)).toBe(1);
     expect(defaultNativeWorkerThreadCount(2)).toBe(1);
     expect(defaultNativeWorkerThreadCount(4)).toBe(3);
-    expect(defaultNativeWorkerThreadCount(8)).toBe(6);
-    expect(defaultNativeWorkerThreadCount(32)).toBe(8);
+    expect(defaultNativeWorkerThreadCount(6)).toBe(4);
+    expect(defaultNativeWorkerThreadCount(8)).toBe(4);
+    expect(defaultNativeWorkerThreadCount(32)).toBe(4);
   });
 
   it("keeps explicit native thread overrides available", () => {
     expect(resolveNativeWorkerThreadCount(24, 32)).toBe(24);
-    expect(resolveNativeWorkerThreadCount(0, 32)).toBe(8);
-  });
-});
-
-describe("native worker saturation sizing", () => {
-  it("does not add workers for a saturated main thread, but fills the ceiling with spare main-thread time", () => {
-    expect(nativeWorkerThreadLimit(8, 1_000, undefined, 0.98)).toBe(4);
-    expect(nativeWorkerThreadLimit(8, 1_000, undefined, 0.52)).toBe(8);
-  });
-
-  it("does not run the sizing probe on a small build", () => {
-    expect(nativeWorkerThreadLimit(2, 50, undefined)).toBe(2);
-    expect(nativeWorkerThreadLimit(6, 6, { useNativeWorkers: true })).toBe(6);
-  });
-
-  it("leaves explicit build concurrency and explicit native worker counts in charge", () => {
-    expect(nativeWorkerThreadLimit(8, 1_000, { threads: 2 }, 0.98)).toBe(8);
-    expect(nativeWorkerThreadLimit(8, 1_000, { nativeThreads: 8 }, 0.98)).toBe(8);
-  });
-
-  it("starts a large automatic pool at four workers before any utilization is measured", () => {
-    expect(nativeWorkerThreadLimit(8, 1_000, undefined)).toBe(4);
-    expect(nativeWorkerThreadLimit(5, 48, undefined)).toBe(4);
-  });
-
-  it.each([
-    { files: 47, expected: 8 },
-    { files: 48, expected: 4 },
-  ])("limits a $files-file build to $expected workers when the main thread is saturated", ({ files, expected }) => {
-    // The probe uses 8 warmup and 16 sample tasks, so a build needs twice that many files for added workers to have work.
-    expect(nativeWorkerThreadLimit(8, files, undefined, 0.95)).toBe(expected);
-  });
-
-  it.each([
-    { utilization: 0.9, expected: 4 },
-    { utilization: 0.8999, expected: 8 },
-  ])("allows $expected workers at $utilization main-thread utilization", ({ utilization, expected }) => {
-    expect(nativeWorkerThreadLimit(8, 1_000, undefined, utilization)).toBe(expected);
-  });
-
-  it.each([
-    { ceiling: 4, utilization: 0.95, expected: 4 },
-    { ceiling: 4, utilization: 0.5, expected: 4 },
-    { ceiling: 5, utilization: 0.95, expected: 4 },
-    { ceiling: 5, utilization: 0.5, expected: 5 },
-  ])("allows $expected workers under a ceiling of $ceiling at $utilization", ({ ceiling, utilization, expected }) => {
-    expect(nativeWorkerThreadLimit(ceiling, 1_000, undefined, utilization)).toBe(expected);
+    expect(resolveNativeWorkerThreadCount(0, 32)).toBe(4);
   });
 });
 
@@ -473,44 +413,6 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   }, 60_000);
 });
 
-describe.runIf(isNativeTreeSitterAvailable())("native worker pool shutdown", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it.each([
-    { state: "live", tearDown: false, pools: 2, slots: 6 },
-    { state: "shutting down", tearDown: true, pools: 1, slots: 4 },
-  ])("decides on growth for a task submitted to a $state pool", async ({ tearDown, pools, slots }) => {
-    vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    reportMainThreadUtilization(0.1);
-    const opened = trackWorkerPools();
-    const root = await makeProject(1);
-    const task: NativeExtractTask = { filePath: path.join(root, "file-0.ts"), languageId: "ts" };
-    // Six workers is the ceiling for this work on an eight-CPU host, and the pool starts with four of them.
-    const setup = await setupWorkerPool({}, CHAIN_WORK);
-    const pool = setup.pool;
-    if (!pool) throw new Error("Expected native workers to start.");
-    try {
-      expect(pool.maxThreads).toBe(4);
-      // Batches stay within the queue limit, as the build's own concurrency does. The first passes the warmup, one
-      // task takes the first utilization sample, and the last passes the sampling window. Each batch is submitted at
-      // once, so no submission has seen the window close yet.
-      for (const batch of [12, 1, 12, 12]) await Promise.all(Array.from({ length: batch }, () => pool.run(task)));
-      expect(opened).toHaveLength(1);
-
-      const teardown = tearDown ? teardownWorkerPool(setup, undefined) : undefined;
-      // The next submission decides on growth. A pool that is already shutting down must not open another one.
-      await Promise.allSettled([pool.run(task), teardown]);
-      expect(opened).toHaveLength(pools);
-      expect(pool.maxThreads).toBe(slots);
-    } finally {
-      await pool.destroy();
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
 describe.runIf(isNativeTreeSitterAvailable())("native worker pool errors", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -530,41 +432,30 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool errors", () =>
     expect(debug).not.toHaveBeenCalled();
   });
 
-  it("reports what both live pools raise in the build report, and only logs what destroyed pools raise", async () => {
+  it("reports what a live pool raises in the build report, and only logs what a destroyed pool raises", async () => {
     vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    reportMainThreadUtilization(0.1);
     const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
     const opened = trackWorkerPools();
-    const root = await makeProject(1);
-    const task: NativeExtractTask = { filePath: path.join(root, "file-0.ts"), languageId: "ts" };
     const setup = await setupWorkerPool({ logLevel: "debug" }, CHAIN_WORK);
-    const pool = setup.pool;
-    if (!pool) throw new Error("Expected native workers to start.");
+    if (!setup.pool) throw new Error("Expected native workers to start.");
     const report: BuildReport = { timings: {} };
     try {
-      // Thirty-seven tasks pass the warmup and the sampling window, and the next one opens the growth pool.
-      for (const batch of [12, 1, 12, 12, 1]) await Promise.all(Array.from({ length: batch }, () => pool.run(task)));
-      expect(opened.map((piscina) => piscina.maxThreads)).toEqual([4, 2]);
+      expect(opened.map((piscina) => piscina.maxThreads)).toEqual([4]);
       // Piscina rejects the tasks of a worker that fails, and raises an error on the pool only when none was waiting.
-      opened[0].emit("error", new Error("first pool lost an idle worker"));
-      opened[1].emit("error", new Error("growth pool lost an idle worker"));
+      opened[0]!.emit("error", new Error("the pool lost an idle worker"));
     } finally {
       await teardownWorkerPool(setup, report);
-      await fsp.rm(root, { recursive: true, force: true });
     }
-    expect(report.workerPool?.errors).toEqual([
-      { file: "", message: "first pool lost an idle worker" },
-      { file: "", message: "growth pool lost an idle worker" },
-    ]);
+    expect(report.workerPool?.errors).toEqual([{ file: "", message: "the pool lost an idle worker" }]);
     expect(debug).not.toHaveBeenCalled();
 
-    for (const piscina of opened) expect(() => piscina.emit("error", new Error("late result"))).not.toThrow();
-    expect(report.workerPool?.errors).toHaveLength(2);
-    expect(debug).toHaveBeenCalledTimes(opened.length);
+    expect(() => opened[0]!.emit("error", new Error("late result"))).not.toThrow();
+    expect(report.workerPool?.errors).toHaveLength(1);
+    expect(debug).toHaveBeenCalledTimes(1);
   });
 });
 
-describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () => {
+describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () => {
   const scratch: string[] = [];
   let root = "";
   let updateRoot = "";
@@ -612,12 +503,9 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () =>
       serial = { output: serializeIndex(index), references: await referencesToHelper(index) };
     }, 60_000);
 
-    // The build runs on an eight-CPU host whose main thread reports `utilization`. The pool's own sizing decision
-    // is the only thing the mocks pin, so the workers, the routing and the teardown are the real ones.
-    async function buildWithWorkers(utilization: number, failGrowth = false) {
+    it("parses on four workers and gives the output of a build without workers", async () => {
       vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-      reportMainThreadUtilization(utilization);
-      const opened = trackWorkerPools(failGrowth ? 2 : undefined);
+      const opened = trackWorkerPools();
       const report: BuildReport = { timings: {} };
       const index = await buildChain(mode, { report });
       if (mode === "warm update") {
@@ -625,10 +513,12 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () =>
         expect(report.manifest?.reused).toBe(true);
         expect(report.files?.changed).toBe(CHAIN_FILES);
       }
-      return { opened, report, index };
-    }
+      expect(opened.map((pool) => pool.maxThreads)).toEqual([4]);
+      expect(report.workerPool).toMatchObject({ enabled: true, threads: 4, tasksSubmitted: 64, tasksFailed: 0 });
+      expect(report.workerPool?.startupError).toBeUndefined();
+      expect(opened.map((pool) => pool.completed)).toEqual([64]);
+      expect(opened.map((pool) => pool.threads.length)).toEqual([0]);
 
-    async function expectSerialOutput(index: ProjectIndex): Promise<void> {
       expect(serializeIndex(index)).toEqual(serial.output);
       const references = await referencesToHelper(index);
       expect(references).toEqual(serial.references);
@@ -637,64 +527,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () =>
       expect(references.coverage).toBe("partial");
       expect(references.occurrence).toBe("file-4.ts:1:18");
       expect([...new Set(references.sites.map((site) => site.split(":")[0]))]).toEqual(["file-4.ts", "file-5.ts"]);
-    }
-
-    it("starts four of its six workers and stays there while the main thread is saturated", async () => {
-      const { opened, report, index } = await buildWithWorkers(0.95);
-      expect(opened.map((pool) => pool.maxThreads)).toEqual([4]);
-      expect(report.workerPool).toMatchObject({ enabled: true, threads: 4, tasksSubmitted: 64, tasksFailed: 0 });
-      expect(report.workerPool?.startupError).toBeUndefined();
-      expect(opened.map((pool) => pool.completed)).toEqual([64]);
-      expect(opened.map((pool) => pool.threads.length)).toEqual([0]);
-      await expectSerialOutput(index);
     });
-
-    it("opens the other two workers in a second pool once the main thread has time to spare", async () => {
-      const { opened, report, index } = await buildWithWorkers(0.5);
-      // Four to start and two more: six is the ceiling, and no later sample grows the pool again.
-      expect(opened.map((pool) => pool.maxThreads)).toEqual([4, 2]);
-      expect(report.workerPool).toMatchObject({ enabled: true, threads: 6, tasksSubmitted: 64, tasksFailed: 0 });
-      expect(report.workerPool?.startupError).toBeUndefined();
-      const completed = opened.map((pool) => pool.completed);
-      expect(completed.every((count) => count > 0)).toBe(true);
-      expect(completed.reduce((total, count) => total + count, 0)).toBe(64);
-      expect(opened.map((pool) => pool.threads.length)).toEqual([0, 0]);
-      await expectSerialOutput(index);
-    });
-
-    it("finishes on its first pool when the second pool cannot start", async () => {
-      const { opened, report, index } = await buildWithWorkers(0.5, true);
-      expect(opened.map((pool) => pool.maxThreads)).toEqual([4]);
-      // The build keeps `enabled: true` and reports the four slots of its first pool, next to the growth error.
-      expect(report.workerPool).toMatchObject({ enabled: true, threads: 4, tasksSubmitted: 64, tasksFailed: 0 });
-      expect(report.workerPool?.startupError).toContain("synthetic growth pool failure");
-      expect(opened.map((pool) => pool.completed)).toEqual([64]);
-      expect(opened.map((pool) => pool.threads.length)).toEqual([0]);
-      await expectSerialOutput(index);
-    });
-  });
-
-  it("shares a burst of tasks between the pools in proportion to their slots", async () => {
-    vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    reportMainThreadUtilization(0.1);
-    const opened = trackWorkerPools();
-    const task: NativeExtractTask = { filePath: path.join(root, "file-0.ts"), languageId: "ts" };
-    const setup = await setupWorkerPool({}, CHAIN_WORK);
-    const pool = setup.pool;
-    if (!pool) throw new Error("Expected native workers to start.");
-    try {
-      // Thirty-seven tasks finish on the four starting workers and pass the warmup and the sampling window.
-      for (const batch of [12, 1, 12, 12]) await Promise.all(Array.from({ length: batch }, () => pool.run(task)));
-      expect(opened.map((piscina) => piscina.completed)).toEqual([37]);
-      // The first task of this burst opens the growth pool of two slots. Nothing completes while a burst is being
-      // submitted, so each task goes to the pool with fewer pending tasks per slot, and a tie goes to the first pool.
-      // Of twelve tasks the pool of four slots takes eight and the pool of two slots takes four.
-      await Promise.all(Array.from({ length: 12 }, () => pool.run(task)));
-      expect(opened.map((piscina) => piscina.maxThreads)).toEqual([4, 2]);
-      expect(opened.map((piscina) => piscina.completed)).toEqual([37 + 8, 4]);
-    } finally {
-      await pool.destroy();
-    }
   });
 
   /** What a build keeps of an extraction, without the syntax tree that only a worker hands over. */
@@ -705,49 +538,33 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () =>
 
   // A build submits more tasks than its file pipeline holds: PHP import proofs and project scans each read a file
   // through the pool beside it. Piscina refused a task once the queue behind the workers was full, and the build then
-  // parsed that file itself, on a main thread that is busy already when the pool stays at four workers.
-  it.each([
-    { pool: "pool of four", utilization: 0.95, warmup: false, slots: [4] },
-    { pool: "grown pool", utilization: 0.1, warmup: true, slots: [4, 2] },
-  ])(
-    "queues a burst of extractions past what a $pool holds instead of parsing them on the main thread",
-    async ({ utilization, warmup, slots }) => {
-      vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-      reportMainThreadUtilization(utilization);
-      const opened = trackWorkerPools();
-      const files = filesIn(root, CHAIN_FILES);
-      const support = supportForFile(files[0]!);
-      if (!support) throw new Error("Expected TypeScript support.");
-      const setup = await setupWorkerPool({}, CHAIN_WORK);
-      const pool = setup.pool;
-      if (!pool) throw new Error("Expected native workers to start.");
-      try {
-        if (warmup) {
-          // Thirty-seven tasks pass the warmup and the sampling window, so the burst opens the growth pool.
-          const task: NativeExtractTask = { filePath: files[0]!, languageId: "ts" };
-          for (const batch of [12, 1, 12, 12]) await Promise.all(Array.from({ length: batch }, () => pool.run(task)));
-        }
-        const completedBefore = opened.reduce((total, piscina) => total + piscina.completed, 0);
+  // parsed that file itself, on a main thread that is busy already.
+  it("queues a burst of extractions past what the pool holds instead of parsing them on the main thread", async () => {
+    vi.spyOn(os, "availableParallelism").mockReturnValue(8);
+    const opened = trackWorkerPools();
+    const files = filesIn(root, CHAIN_FILES);
+    const support = supportForFile(files[0]!);
+    if (!support) throw new Error("Expected TypeScript support.");
+    const setup = await setupWorkerPool({}, CHAIN_WORK);
+    if (!setup.pool) throw new Error("Expected native workers to start.");
+    try {
+      // Sixty-four at once, where a pool of four workers and its queue held sixteen.
+      const prepared = await Promise.all(
+        files.map((file) => prepareFileContextForBuild(file, support, {}, setup, undefined)),
+      );
+      expect(opened.map((piscina) => piscina.maxThreads)).toEqual([4]);
+      expect(setup.report).toMatchObject({ tasksSubmitted: CHAIN_FILES, tasksFailed: 0 });
+      expect(setup.report?.errors).toBeUndefined();
+      expect(opened.map((piscina) => piscina.completed)).toEqual([CHAIN_FILES]);
 
-        // Sixty-four at once, where a pool of four workers and its queue held sixteen.
-        const prepared = await Promise.all(
-          files.map((file) => prepareFileContextForBuild(file, support, {}, setup, undefined)),
-        );
-
-        expect(opened.map((piscina) => piscina.maxThreads)).toEqual(slots);
-        expect(setup.report).toMatchObject({ tasksSubmitted: CHAIN_FILES, tasksFailed: 0 });
-        expect(setup.report?.errors).toBeUndefined();
-        expect(opened.reduce((total, piscina) => total + piscina.completed, 0) - completedBefore).toBe(CHAIN_FILES);
-
-        const serial = await Promise.all(
-          files.map((file) => prepareFileContextForBuild(file, support, {}, emptyWorkerPoolSetup(), undefined)),
-        );
-        expect(prepared.map(extractionOutcome)).toEqual(serial.map(extractionOutcome));
-      } finally {
-        await pool.destroy();
-      }
-    },
-  );
+      const serial = await Promise.all(
+        files.map((file) => prepareFileContextForBuild(file, support, {}, emptyWorkerPoolSetup(), undefined)),
+      );
+      expect(prepared.map(extractionOutcome)).toEqual(serial.map(extractionOutcome));
+    } finally {
+      await teardownWorkerPool(setup, undefined);
+    }
+  });
 });
 
 describe.runIf(isNativeTreeSitterAvailable())("native worker pool starting size", () => {
@@ -755,24 +572,19 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool starting size"
     vi.restoreAllMocks();
   });
 
-  // Six workers is the ceiling for this work on an eight-CPU host. Only automatic sizing starts below it.
+  // The work and the eight-CPU host would both allow six workers.
   it.each([
-    { setting: "an explicit build concurrency", options: { threads: 16 }, slots: 6 },
-    { setting: "an explicit native thread count", options: { nativeThreads: 6 }, slots: 6 },
-    { setting: "native workers requested without a count", options: { useNativeWorkers: true }, slots: 4 },
-    { setting: "a build concurrency of zero", options: { threads: 0 }, slots: 4 },
-    { setting: "no setting", options: {}, slots: 4 },
-  ])("starts $slots of 6 workers with $setting", async ({ options, slots }) => {
+    { setting: "an explicit build concurrency", options: { threads: 16 }, threads: 4 },
+    { setting: "an explicit native thread count", options: { nativeThreads: 6 }, threads: 6 },
+    { setting: "native workers requested without a count", options: { useNativeWorkers: true }, threads: 4 },
+    { setting: "no setting", options: {}, threads: 4 },
+  ])("starts $threads workers with $setting", async ({ options, threads }) => {
     vi.spyOn(os, "availableParallelism").mockReturnValue(8);
+    const opened = trackWorkerPools();
     const setup = await setupWorkerPool(options, CHAIN_WORK);
     const report: BuildReport = { timings: {} };
-    try {
-      // The file pipeline is sized for the ceiling whatever the pool opens at first.
-      expect(setup.report?.threads).toBe(6);
-      expect(setup.pool?.maxThreads).toBe(slots);
-    } finally {
-      await teardownWorkerPool(setup, report);
-    }
-    expect(report.workerPool).toMatchObject({ enabled: true, threads: slots });
+    await teardownWorkerPool(setup, report);
+    expect(opened.map((pool) => pool.maxThreads)).toEqual([threads]);
+    expect(report.workerPool).toMatchObject({ enabled: true, threads });
   });
 });

@@ -13,5 +13,5 @@ goto util.ts:1:14 "utility" -> ok util.ts:1:14-1:21 variable "utility" prov={"ba
 project tests/samples/astro files=7 goto=2 declarations=2 referenceTargets=2
 ref inline.ts:1:14-1:20 variable "inline" -> inline.ts:1:14-1:20 order=0
 ref util.ts:1:14-1:21 variable "utility" -> util.ts:1:14-1:21 order=0
-refs inline.ts:1:14-1:20 variable "inline" -> ok inline.ts:1:14-1:20 variable "inline" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs inline.ts:1:14-1:20 variable "inline" -> ok inline.ts:1:14-1:20 variable "inline" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["page.astro"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs util.ts:1:14-1:21 variable "utility" -> ok util.ts:1:14-1:21 variable "utility" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
