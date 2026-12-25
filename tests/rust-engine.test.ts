@@ -20,6 +20,7 @@ import {
   type Range,
   type SymbolDef,
 } from "../src/index.js";
+import { StaleQuerySourceError } from "../src/indexer/parsed-cache.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -309,6 +310,23 @@ describe("the Rust engine behind its switch", () => {
     vi.resetModules();
     session = openSession();
     expect(await everything(await load())).toEqual(before);
+  });
+
+  it("answers from its generation after a query that reads a changed file was refused", async () => {
+    const state = await load();
+    const close = declared(state, "web/client.ts", "close");
+    const bare = () => findReferences(state.index, { def: close });
+    const before = await bare();
+    expect(before).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+
+    const file = path.join(root, "web/client.ts");
+    await fsp.writeFile(file, `// changed\n${FILES["web/client.ts"]}`);
+    const withContext = findReferences(state.index, { def: close }, { context: "line" });
+    await expect(withContext).rejects.toThrow(StaleQuerySourceError);
+    expect(await bare()).toEqual(before);
+    // The same bytes again: the refusal stays with the queries that read, and no other.
+    await fsp.writeFile(file, FILES["web/client.ts"]!);
+    expect(await bare()).toEqual(before);
   });
 
   it("stays out of the way when it is not selected", async () => {
