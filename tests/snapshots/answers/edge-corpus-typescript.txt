@@ -15,6 +15,8 @@ file commonjs/widget.js language=js identifiers=6 declarations=2 syntax=availabl
 file cross-file-receivers/main.ts language=ts identifiers=56 declarations=21 syntax=available
 file cross-file-receivers/other.ts language=ts identifiers=8 declarations=7 syntax=available
 file cross-file-receivers/repo.ts language=ts identifiers=8 declarations=7 syntax=available
+file for-loop-scope/loops.ts language=ts identifiers=27 declarations=7 syntax=available
+file for-loop-scope/use.ts language=ts identifiers=6 declarations=1 syntax=available
 file forward-call-signature-asi/forward.ts language=ts identifiers=13 declarations=2 syntax=available
 file interface-prop-literal-destructure-rename/main.ts language=ts identifiers=12 declarations=4 syntax=available
 file interface-prop-literal-destructure-rename/repo.ts language=ts identifiers=4 declarations=4 syntax=available
@@ -210,6 +212,39 @@ goto cross-file-receivers/repo.ts:3:8 "x" -> ok cross-file-receivers/repo.ts:3:8
 goto cross-file-receivers/repo.ts:4:10 "make" -> ok cross-file-receivers/repo.ts:4:10-4:14 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/repo.ts:6:18 "Line" -> ok cross-file-receivers/repo.ts:6:18-6:22 type "Line" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/repo.ts:6:25 "sku" -> ok cross-file-receivers/repo.ts:6:25-6:28 variable "sku" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:12:9 "i" -> ok for-loop-scope/loops.ts:12:9-12:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:13:15 "length" -> not_found "No matching receiver member definition"
+goto for-loop-scope/loops.ts:13:5 "i" -> ok for-loop-scope/loops.ts:12:9-12:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:13:9 "items" -> ok for-loop-scope/loops.ts:3:21-3:26 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:14:5 "i" -> ok for-loop-scope/loops.ts:12:9-12:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:16:11 "push" -> not_found "No matching receiver member definition"
+goto for-loop-scope/loops.ts:16:16 "i" -> ok for-loop-scope/loops.ts:12:9-12:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:16:5 "items" -> ok for-loop-scope/loops.ts:3:21-3:26 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:18:10 "i" -> ok for-loop-scope/loops.ts:1:14-1:15 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:1:14 "i" -> ok for-loop-scope/loops.ts:1:14-1:15 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:21:10 "i" -> ok for-loop-scope/loops.ts:21:10-21:11 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:21:17 "i" -> ok for-loop-scope/loops.ts:21:10-21:11 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:21:24 "i" -> ok for-loop-scope/loops.ts:21:10-21:11 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:22:3 "sum" -> ok for-loop-scope/loops.ts:3:17-3:20 function "sum" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:22:8 "i" -> ok for-loop-scope/loops.ts:21:10-21:11 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:25:14 "copy" -> ok for-loop-scope/loops.ts:25:14-25:18 variable "copy" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:25:21 "i" -> ok for-loop-scope/loops.ts:1:14-1:15 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:3:17 "sum" -> ok for-loop-scope/loops.ts:3:17-3:20 function "sum" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:3:21 "items" -> ok for-loop-scope/loops.ts:3:21-3:26 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:5:9 "i" -> ok for-loop-scope/loops.ts:5:9-5:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:6:15 "length" -> not_found "No matching receiver member definition"
+goto for-loop-scope/loops.ts:6:5 "i" -> ok for-loop-scope/loops.ts:5:9-5:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:6:9 "items" -> ok for-loop-scope/loops.ts:3:21-3:26 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:7:5 "i" -> ok for-loop-scope/loops.ts:5:9-5:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:9:11 "push" -> not_found "No matching receiver member definition"
+goto for-loop-scope/loops.ts:9:16 "i" -> ok for-loop-scope/loops.ts:5:9-5:10 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/loops.ts:9:5 "items" -> ok for-loop-scope/loops.ts:3:21-3:26 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/use.ts:1:10 "i" -> ok for-loop-scope/loops.ts:1:14-1:15 variable "i" via={"exportedName":"i","importedFrom":"for-loop-scope/loops.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto for-loop-scope/use.ts:1:13 "sum" -> ok for-loop-scope/loops.ts:3:17-3:20 function "sum" via={"exportedName":"sum","importedFrom":"for-loop-scope/loops.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto for-loop-scope/use.ts:3:14 "total" -> ok for-loop-scope/use.ts:3:14-3:19 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto for-loop-scope/use.ts:3:22 "i" -> ok for-loop-scope/loops.ts:1:14-1:15 variable "i" via={"exportedName":"i","importedFrom":"for-loop-scope/loops.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto for-loop-scope/use.ts:3:26 "sum" -> ok for-loop-scope/loops.ts:3:17-3:20 function "sum" via={"exportedName":"sum","importedFrom":"for-loop-scope/loops.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto for-loop-scope/use.ts:3:31 "i" -> ok for-loop-scope/loops.ts:1:14-1:15 variable "i" via={"exportedName":"i","importedFrom":"for-loop-scope/loops.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto forward-call-signature-asi/forward.ts:1:18 "Handler" -> ok forward-call-signature-asi/forward.ts:1:18-1:25 type "Handler" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto forward-call-signature-asi/forward.ts:2:11 "Forward" -> ok forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto forward-call-signature-asi/forward.ts:2:19 "T0" -> ok forward-call-signature-asi/forward.ts:2:4-2:6 type "T0" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -715,6 +750,7 @@ project tests/edge-corpus/typescript/closure-parameter-shadow files=1 goto=17 de
 project tests/edge-corpus/typescript/commonjs files=6 goto=30 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/commonjs-namespace files=4 goto=17 declarations=4 referenceTargets=4
 project tests/edge-corpus/typescript/cross-file-receivers files=3 goto=72 declarations=35 referenceTargets=35
+project tests/edge-corpus/typescript/for-loop-scope files=2 goto=33 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/forward-call-signature-asi files=1 goto=13 declarations=2 referenceTargets=6
 project tests/edge-corpus/typescript/interface-prop-literal-destructure-rename files=2 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/interface-properties files=2 goto=44 declarations=20 referenceTargets=20
@@ -845,6 +881,35 @@ ref cross-file-receivers/repo.ts:6:18-6:22 type "Line" -> cross-file-receivers/m
 ref cross-file-receivers/repo.ts:6:18-6:22 type "Line" -> cross-file-receivers/repo.ts:6:18-6:22 order=2
 ref cross-file-receivers/repo.ts:6:25-6:28 variable "sku" -> cross-file-receivers/main.ts:14:25-14:28 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/repo.ts:6:25-6:28 variable "sku" -> cross-file-receivers/repo.ts:6:25-6:28 order=1
+ref for-loop-scope/loops.ts:12:9-12:10 variable "i" -> for-loop-scope/loops.ts:12:9-12:10 order=0
+ref for-loop-scope/loops.ts:12:9-12:10 variable "i" -> for-loop-scope/loops.ts:13:5-13:6 order=1
+ref for-loop-scope/loops.ts:12:9-12:10 variable "i" -> for-loop-scope/loops.ts:14:5-14:6 order=2
+ref for-loop-scope/loops.ts:12:9-12:10 variable "i" -> for-loop-scope/loops.ts:16:16-16:17 order=3
+ref for-loop-scope/loops.ts:1:14-1:15 variable "i" -> for-loop-scope/loops.ts:18:10-18:11 order=1
+ref for-loop-scope/loops.ts:1:14-1:15 variable "i" -> for-loop-scope/loops.ts:1:14-1:15 order=0
+ref for-loop-scope/loops.ts:1:14-1:15 variable "i" -> for-loop-scope/loops.ts:25:21-25:22 order=2
+ref for-loop-scope/loops.ts:1:14-1:15 variable "i" -> for-loop-scope/use.ts:1:10-1:11 order=3 via={"import":{"from":"./loops","imported":"i","importedRange":"1:10-1:11@9:10","kind":"named","local":"i","localRange":"1:10-1:11@9:10","resolved":"for-loop-scope/loops.ts","typeOnly":false},"importBinding":"imported"}
+ref for-loop-scope/loops.ts:1:14-1:15 variable "i" -> for-loop-scope/use.ts:3:22-3:23 order=4 via={"import":{"from":"./loops","imported":"i","importedRange":"1:10-1:11@9:10","kind":"named","local":"i","localRange":"1:10-1:11@9:10","resolved":"for-loop-scope/loops.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref for-loop-scope/loops.ts:1:14-1:15 variable "i" -> for-loop-scope/use.ts:3:31-3:32 order=5 via={"import":{"from":"./loops","imported":"i","importedRange":"1:10-1:11@9:10","kind":"named","local":"i","localRange":"1:10-1:11@9:10","resolved":"for-loop-scope/loops.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref for-loop-scope/loops.ts:21:10-21:11 variable "i" -> for-loop-scope/loops.ts:21:10-21:11 order=0
+ref for-loop-scope/loops.ts:21:10-21:11 variable "i" -> for-loop-scope/loops.ts:21:17-21:18 order=1
+ref for-loop-scope/loops.ts:21:10-21:11 variable "i" -> for-loop-scope/loops.ts:21:24-21:25 order=2
+ref for-loop-scope/loops.ts:21:10-21:11 variable "i" -> for-loop-scope/loops.ts:22:8-22:9 order=3
+ref for-loop-scope/loops.ts:25:14-25:18 variable "copy" -> for-loop-scope/loops.ts:25:14-25:18 order=0
+ref for-loop-scope/loops.ts:3:17-3:20 function "sum" -> for-loop-scope/loops.ts:22:3-22:6 order=1
+ref for-loop-scope/loops.ts:3:17-3:20 function "sum" -> for-loop-scope/loops.ts:3:17-3:20 order=0
+ref for-loop-scope/loops.ts:3:17-3:20 function "sum" -> for-loop-scope/use.ts:1:13-1:16 order=2 via={"import":{"from":"./loops","imported":"sum","importedRange":"1:13-1:16@12:15","kind":"named","local":"sum","localRange":"1:13-1:16@12:15","resolved":"for-loop-scope/loops.ts","typeOnly":false},"importBinding":"imported"}
+ref for-loop-scope/loops.ts:3:17-3:20 function "sum" -> for-loop-scope/use.ts:3:26-3:29 order=3 via={"import":{"from":"./loops","imported":"sum","importedRange":"1:13-1:16@12:15","kind":"named","local":"sum","localRange":"1:13-1:16@12:15","resolved":"for-loop-scope/loops.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref for-loop-scope/loops.ts:3:21-3:26 variable "items" -> for-loop-scope/loops.ts:13:9-13:14 order=3
+ref for-loop-scope/loops.ts:3:21-3:26 variable "items" -> for-loop-scope/loops.ts:16:5-16:10 order=4
+ref for-loop-scope/loops.ts:3:21-3:26 variable "items" -> for-loop-scope/loops.ts:3:21-3:26 order=0
+ref for-loop-scope/loops.ts:3:21-3:26 variable "items" -> for-loop-scope/loops.ts:6:9-6:14 order=1
+ref for-loop-scope/loops.ts:3:21-3:26 variable "items" -> for-loop-scope/loops.ts:9:5-9:10 order=2
+ref for-loop-scope/loops.ts:5:9-5:10 variable "i" -> for-loop-scope/loops.ts:5:9-5:10 order=0
+ref for-loop-scope/loops.ts:5:9-5:10 variable "i" -> for-loop-scope/loops.ts:6:5-6:6 order=1
+ref for-loop-scope/loops.ts:5:9-5:10 variable "i" -> for-loop-scope/loops.ts:7:5-7:6 order=2
+ref for-loop-scope/loops.ts:5:9-5:10 variable "i" -> for-loop-scope/loops.ts:9:16-9:17 order=3
+ref for-loop-scope/use.ts:3:14-3:19 variable "total" -> for-loop-scope/use.ts:3:14-3:19 order=0
 ref forward-call-signature-asi/forward.ts:1:18-1:25 type "Handler" -> forward-call-signature-asi/forward.ts:1:18-1:25 order=0
 ref forward-call-signature-asi/forward.ts:2:4-2:6 type "T0" -> forward-call-signature-asi/forward.ts:2:19-2:21 order=1
 ref forward-call-signature-asi/forward.ts:2:4-2:6 type "T0" -> forward-call-signature-asi/forward.ts:2:4-2:6 order=0
@@ -1365,6 +1430,14 @@ refs cross-file-receivers/repo.ts:3:8-3:9 variable "x" -> ok cross-file-receiver
 refs cross-file-receivers/repo.ts:4:10-4:14 function "make" -> ok cross-file-receivers/repo.ts:4:10-4:14 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.ts:6:18-6:22 type "Line" -> ok cross-file-receivers/repo.ts:6:18-6:22 type "Line" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.ts:6:25-6:28 variable "sku" -> ok cross-file-receivers/repo.ts:6:25-6:28 variable "sku" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/other.ts"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/loops.ts:12:9-12:10 variable "i" -> ok for-loop-scope/loops.ts:12:9-12:10 variable "i" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["for-loop-scope/use.ts"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/loops.ts:1:14-1:15 variable "i" -> ok for-loop-scope/loops.ts:1:14-1:15 variable "i" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/loops.ts:21:10-21:11 variable "i" -> ok for-loop-scope/loops.ts:21:10-21:11 variable "i" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["for-loop-scope/use.ts"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/loops.ts:25:14-25:18 variable "copy" -> ok for-loop-scope/loops.ts:25:14-25:18 variable "copy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/loops.ts:3:17-3:20 function "sum" -> ok for-loop-scope/loops.ts:3:17-3:20 function "sum" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/loops.ts:3:21-3:26 variable "items" -> ok for-loop-scope/loops.ts:3:21-3:26 variable "items" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/loops.ts:5:9-5:10 variable "i" -> ok for-loop-scope/loops.ts:5:9-5:10 variable "i" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["for-loop-scope/use.ts"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs for-loop-scope/use.ts:3:14-3:19 variable "total" -> ok for-loop-scope/use.ts:3:14-3:19 variable "total" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward-call-signature-asi/forward.ts:1:18-1:25 type "Handler" -> ok forward-call-signature-asi/forward.ts:1:18-1:25 type "Handler" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward-call-signature-asi/forward.ts:2:4-2:6 type "T0" -> ok forward-call-signature-asi/forward.ts:2:4-2:6 type "T0" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward-call-signature-asi/forward.ts:3:4-3:6 type "T1" -> ok forward-call-signature-asi/forward.ts:3:4-3:6 type "T1" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

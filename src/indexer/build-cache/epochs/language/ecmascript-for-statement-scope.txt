@@ -1,0 +1,1 @@
+The ECMAScript block-scope hook opens a scope for a for statement.
