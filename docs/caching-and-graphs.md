@@ -286,6 +286,8 @@ Sessions build the index once and keep it in memory until `invalidate()`, an `au
 - `auto` (default for MCP): rebuilds when at most 50 files and 2,000,000 bytes changed; reports `stale` otherwise.
 - `manual`: validates only the initial load and reports `unchecked` later.
 
+A check covers every listed file, and every config, manifest, and data file that the build read or looked for, also in ignored folders and outside the root. It compares size and modification time, and reads a file that kept both but was written after the build started.
+
 The scan is skipped under `manual`, within 5 seconds of the last check, for `get_file` without `includeGraphContext`, for `refresh_index`, and on Windows local roots when the file watcher has been quiet since a recent match. See [File watcher](./mcp.md#file-watcher) and [Session lifecycle](./mcp.md#session-lifecycle) for MCP behavior.
 
 ## Known limits
@@ -332,7 +334,7 @@ Star-import bindings expand fresh from each target's current exports on every bu
 - Module rows are written before the manifest is published. If a row write fails, the previous manifest and snapshot remain active.
 - If both `manifest.json` and `project-index-snapshot.json` are missing, the next project build re-extracts all files.
 - `buildProjectIndexFromFiles` protects project rows for unchanged Git content and keeps omitted rows (except files proved missing, or language-group files when peers exist outside the list).
-- The snapshot identity is a SHA-256 of signatures, resolver config, unlisted-Python bindings, C# `Using` items, scope manifests, graph options, and native/implementation fingerprints (excluding publication ID).
+- The snapshot identity is a SHA-256 of signatures, resolver config, the unlisted files that the build read or looked for, unlisted-Python bindings, C# `Using` items, scope manifests, graph options, and native/implementation fingerprints (excluding publication ID).
 
 ### Implementation notes
 
