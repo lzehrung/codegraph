@@ -286,6 +286,30 @@ describe("an index with files of the Rust engine", () => {
     expect(await goToDefinition(index, { file, line: 5, column: 3 })).toMatchObject({ status: "not_found" });
     index.byFile.set(key, module);
     expect(engineViewOf(index)).toBeDefined();
+    index.byFile.delete(key);
+    expect(engineViewOf(index)).toBeUndefined();
+    index.byFile = new Map((await build(root, "rust")).byFile);
+    expect(engineViewOf(index)).toBeUndefined();
+  });
+
+  it("does not walk its modules to answer about one of them", async () => {
+    const visits: number[] = [];
+    for (const size of [2, 40]) {
+      const others = Array.from({ length: size }, (_, id) => [`other${id}.ts`, `export const other${id} = 0;\n`]);
+      const root = await project({ ...Object.fromEntries(others), "page.ts": "const own = 1;\nexport { own };\n" });
+      const index = await build(root, "rust");
+      const place = { file: at(root, "page.ts"), line: 2, column: 10 };
+      const ask = async (): Promise<void> => {
+        expect(await goToDefinition(index, place)).toMatchObject({ definition: { localName: "own" } });
+        expect(await findReferences(index, place)).toMatchObject({ status: "ok" });
+      };
+      // The first question of an index looks for scripts that no parser reads.
+      await ask();
+      const walks = [vi.spyOn(index.byFile, "values"), vi.spyOn(index.byFile, "entries")];
+      await ask();
+      visits.push(...walks.map(({ mock }) => mock.calls.length));
+    }
+    expect(visits).toEqual([0, 0, 0, 0]);
   });
 
   it("does not join its places with a text that changed", async () => {

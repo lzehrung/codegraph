@@ -6,6 +6,7 @@
  * modules somebody exchanged: the engine answers for the index as it was published, or not at all.
  */
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "../indexer/types.js";
+import type { FileId } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineBinding, EngineGeneration } from "./contracts.js";
 import type { EngineModule } from "./modules.js";
@@ -19,30 +20,72 @@ export type EngineView = {
   numbers: ReadonlyMap<string, number>;
 };
 
-/** With the modules of the index when it was published, those of the other engine included. */
-const views = new WeakMap<ProjectIndex, { view: EngineView; modules: readonly ModuleIndex[] }>();
+type ModuleMap = ProjectIndex["byFile"];
+
+type AttachedView = {
+  view: EngineView;
+  /** The modules of the index when it was published, those of the other engine included. */
+  modules: readonly ModuleIndex[];
+  /** The map that was last seen to hold them, and how often somebody had changed it by then. */
+  seen: { map: ModuleMap; edits: number };
+};
+
+const views = new WeakMap<ProjectIndex, AttachedView>();
+
+/** How often somebody changed the map of a published index. */
+const editsOf = new WeakMap<ModuleMap, { count: number }>();
+
+/** Counts the changes of a map from here on, so that a question need not look at every module to know of one. */
+function countEdits(map: ModuleMap): void {
+  if (editsOf.has(map)) return;
+  const edits = { count: 0 };
+  editsOf.set(map, edits);
+  const counted = {
+    set: (file: FileId, module: ModuleIndex): ModuleMap => {
+      edits.count += 1;
+      return Map.prototype.set.call(map, file, module);
+    },
+    delete: (file: FileId): boolean => {
+      edits.count += 1;
+      return Map.prototype.delete.call(map, file);
+    },
+    clear: (): void => {
+      edits.count += 1;
+      Map.prototype.clear.call(map);
+    },
+  };
+  for (const [name, value] of Object.entries(counted)) {
+    Object.defineProperty(map, name, { value, configurable: true, writable: true });
+  }
+}
 
 export function attachEngineView(index: ProjectIndex, view: EngineView): void {
-  views.set(index, { view, modules: [...index.byFile.values()] });
+  const map = index.byFile;
+  countEdits(map);
+  views.set(index, { view, modules: [...map.values()], seen: { map, edits: editsOf.get(map)!.count } });
 }
 
 /** The view of an index that still holds the modules it was published with. */
 export function engineViewOf(index: ProjectIndex): EngineView | undefined {
   const attached = views.get(index);
-  if (!attached || index.byFile.size !== attached.modules.length) return undefined;
+  if (!attached) return undefined;
+  const map = index.byFile;
+  const edits = editsOf.get(map)?.count;
+  const { view, modules, seen } = attached;
+  if (map.size !== modules.length) return undefined;
+  if (map === seen.map && edits === seen.edits) return view;
   let at = 0;
-  // Every question comes here, so this compares objects in their order instead of looking up each path.
-  for (const module of index.byFile.values()) if (module !== attached.modules[at++]) return undefined;
-  return attached.view;
+  for (const module of map.values()) if (module !== modules[at++]) return undefined;
+  if (edits !== undefined) attached.seen = { map, edits };
+  return view;
 }
 
 /** A file of an index that the engine answers for. */
 export type EngineFile = { view: EngineView; number: number; module: ModuleIndex };
 
 export function engineFileOf(index: ProjectIndex, file: string): EngineFile | undefined {
-  const number = views.get(index)?.view.numbers.get(fileIdentityKey(file));
-  // `engineViewOf` walks every module, which only a question about a file of the engine has to pay.
-  const view = number === undefined ? undefined : engineViewOf(index);
+  const view = engineViewOf(index);
+  const number = view?.numbers.get(fileIdentityKey(file));
   if (!view || number === undefined) return undefined;
   return { view, number, module: view.files.get(number)!.module };
 }
