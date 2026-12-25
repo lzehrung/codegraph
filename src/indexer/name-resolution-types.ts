@@ -2,7 +2,6 @@
  * Types and small result helpers for shared bare-name lookup and its per-language policies.
  * A leaf module, so policies and member navigation can use them without a cycle.
  */
-import type { LanguageSupport } from "../languages.js";
 import type { PropertyKeyReceiver, SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import type { ParsedFileContext } from "./parse-context.js";
@@ -39,8 +38,6 @@ export type DeferredNameRequest =
       owner: SyntaxNodeLike;
       expectedKind: SymbolDef["kind"];
       jvmTypeOnly: boolean;
-      ownerDeclarationType?: string;
-      memberDeclarationType?: string;
     }
   /** A Go composite literal's type decides whether its key is a field or a value expression. */
   | { kind: "go-literal-key"; type: SyntaxNodeLike | "elided"; valueFallback: () => NameResolution | null }
@@ -127,22 +124,9 @@ export type NameLookupState = {
   closestBinding: Binding | null;
 };
 
-/** A specialized binding selector; undefined continues the generic selection. */
-export type BindingHooks = Readonly<{
-  select?: (
-    binding: Binding,
-    file: FileId,
-    currentNode: SyntaxNodeLike,
-    support: LanguageSupport,
-    source?: string,
-    tree?: SyntaxTreeLike,
-  ) => SymbolDef | null | undefined;
-}>;
-
 /** Language-specific alias keys and import lookup stages. */
 export type ImportNameHooks = ImportNameRules &
   Readonly<{
-    resolveAlias?: (use: BareNameUse, binding: ImportBinding) => NameResolution | null | undefined;
     /** A named import may name a module its target declares (Rust `use crate::module`), checked before its exports. */
     moduleNamedImports?: true;
     /** A star-only name declared in another language's file takes that language's spelling as its alias key. */
@@ -349,8 +333,6 @@ export type ReferenceHooks = Readonly<{
  * order in which hooks run. A language without special rules has an empty policy.
  */
 export type NameLookupPolicy = {
-  /** Specialized same-scope binding selection; absent keeps the generic selector. */
-  bindingResolution?: BindingHooks;
   /** Language-specific import and alias lookup; absent keeps the generic stages. */
   imports?: ImportNameHooks;
   /** The cross-module local-export, import and star arbitration; absent keeps the generic named/import stage. */

@@ -408,12 +408,9 @@ export function withoutDependencyRecording<T>(build: () => T): T {
 
 /**
  * The recorder of each recorded memo entry, by memo object and entry key. A per-index table that one builder fills
- * whole is a memo with one entry, under {@link WHOLE_TABLE}.
+ * whole is a memo with one entry.
  */
 const memoRecorders = new WeakMap<object, Map<unknown, DependencyRecorder>>();
-
-/** The entry key of a per-index table that one builder fills whole. */
-export const WHOLE_TABLE = "";
 
 function storeMemoRecorder(memo: object, key: unknown, recorder: DependencyRecorder): void {
   let entries = memoRecorders.get(memo);
@@ -447,19 +444,10 @@ export function linkMemoEntry(index: ProjectIndex, memo: object, key: unknown): 
   else current.doubt("unrecorded-memo-entry");
 }
 
-/** Computes `memo`'s entry `key` synchronously under its own recorder, linked into the current one. */
-export function computeMemoEntry<T>(index: ProjectIndex, memo: object, key: unknown, compute: () => T): T {
-  if (!isRecordingIndex(index)) return compute();
-  const frame = beginSyncMemo(index);
-  try {
-    return compute();
-  } finally {
-    endSyncMemo(frame);
-    storeMemoRecorder(memo, key, frame.recorder);
-  }
-}
-
-/** {@link computeMemoEntry} for an asynchronous entry: the recorder is complete once the entry settles. */
+/**
+ * Computes `memo`'s entry `key` under its own recorder, linked into the current one; the recorder is complete once the
+ * entry settles.
+ */
 export function computeMemoEntryAsync<T>(
   index: ProjectIndex,
   memo: object,

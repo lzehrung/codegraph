@@ -97,7 +97,6 @@ export type NativeExtractBatchResult = {
   results: NativeExtractResult[];
 };
 
-export const NATIVE_WORKER_BATCH_SIZE = 32;
 export { REQUIRED_NATIVE_EXTRACTION_VERSION } from "../native/tree-shape.js";
 
 /**

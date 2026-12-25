@@ -16,7 +16,7 @@ import {
 import { supportById } from "../../src/languages.js";
 import { resolveModuleSpecifierEdges } from "../../src/graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../../src/util/resolution/specifier-targets.js";
-import { isNativeTreeSitterAvailable, runNativeLanguageQueries } from "../../src/native/tree-sitter-native.js";
+import { getNativeQueryExecution, isNativeTreeSitterAvailable } from "../../src/native/tree-sitter-native.js";
 import { extractScssFacts } from "../../src/languages/scss/syntax.js";
 import { previewRenameInSnapshot, previewRenameWithSession } from "../../src/agent/rename-preview.js";
 import { createAgentSession } from "../../src/agent/session.js";
@@ -176,7 +176,7 @@ it.runIf(isNativeTreeSitterAvailable())("captures SCSS mixin, function, and vari
   @return $n * 2;
 }
 `;
-  const nativeQueries = runNativeLanguageQueries(source, support);
+  const nativeQueries = getNativeQueryExecution(source, support).results;
   expect(nativeQueries).not.toBeNull();
   const moduleIndex = collectLocalsAndExportsFromSource("theme.scss", source, support, [], {
     ...(nativeQueries ? { nativeQueries } : {}),
@@ -201,7 +201,7 @@ it.runIf(isNativeTreeSitterAvailable())(
   $width: t.scale(4);
 }
 `;
-    const nativeQueries = runNativeLanguageQueries(source, support);
+    const nativeQueries = getNativeQueryExecution(source, support).results;
     expect(nativeQueries).not.toBeNull();
     const moduleIndex = collectLocalsAndExportsFromSource("app.scss", source, support, [], {
       ...(nativeQueries ? { nativeQueries } : {}),

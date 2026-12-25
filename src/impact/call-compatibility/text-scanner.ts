@@ -14,78 +14,84 @@ export function findOpeningParen(source: string, startIndex: number): number {
   return source.indexOf("(", startIndex);
 }
 
-export function findSignatureOpeningParen(source: string, startIndex: number): number {
-  if (startIndex < 0 || startIndex >= source.length) {
-    return -1;
+/**
+ * The index after the string or comment that starts at `index`, or `index` when none does. An unclosed comment gives
+ * -1, and an unclosed string an index past the end of the text.
+ */
+export function skipStringOrComment(text: string, index: number): number {
+  const commentEnd = findCommentEnd(text, index);
+  if (commentEnd !== null) return commentEnd;
+  const quote = text[index];
+  if (quote !== '"' && quote !== "'" && quote !== "`") return index;
+  for (let current = index + 1; current < text.length; current += 1) {
+    if (text[current] === "\\") current += 1;
+    else if (text[current] === quote) return current + 1;
+  }
+  return text.length + 1;
+}
+
+/** Open parentheses, brackets and braces around a scan position. */
+export class DelimiterDepths {
+  private parens = 0;
+  private brackets = 0;
+  private braces = 0;
+
+  get topLevel(): boolean {
+    return !this.parens && !this.brackets && !this.braces;
   }
 
-  let quote: string | null = null;
-  let escaped = false;
+  /** Counts `char` when it is a delimiter (true); null when it closes one that was never opened. */
+  read(char: string | undefined): boolean | null {
+    switch (char) {
+      case "(":
+        this.parens += 1;
+        return true;
+      case "[":
+        this.brackets += 1;
+        return true;
+      case "{":
+        this.braces += 1;
+        return true;
+      case ")":
+        this.parens -= 1;
+        return this.parens < 0 ? null : true;
+      case "]":
+        this.brackets -= 1;
+        return this.brackets < 0 ? null : true;
+      case "}":
+        this.braces -= 1;
+        return this.braces < 0 ? null : true;
+      default:
+        return false;
+    }
+  }
+}
+
+export function findSignatureOpeningParen(source: string, startIndex: number): number {
+  if (startIndex < 0) return -1;
   let isTypeAnnotation = false;
-
   for (let index = startIndex; index < source.length; index += 1) {
+    const next = skipStringOrComment(source, index);
+    if (next < 0) return -1;
+    if (next !== index) {
+      index = next - 1;
+      continue;
+    }
     const char = source[index];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-
-    const commentEnd = findCommentEnd(source, index);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return -1;
-      }
-      index = commentEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
     if (char === "<") {
-      const closeIndex = findBalancedAngleBrackets(source, index);
-      if (closeIndex < 0) {
-        return -1;
-      }
-      index = closeIndex;
-      continue;
-    }
-    if (char === ":") {
-      isTypeAnnotation = true;
-      continue;
-    }
-    if (char === "=") {
-      if (source[index + 1] === ">") {
-        index += 1;
-        continue;
-      }
-      isTypeAnnotation = false;
-      continue;
-    }
-    if (char === "(") {
-      if (!isTypeAnnotation) {
-        return index;
-      }
+      index = findBalancedAngleBrackets(source, index);
+      if (index < 0) return -1;
+    } else if (char === ":") isTypeAnnotation = true;
+    else if (char === "=") {
+      if (source[index + 1] === ">") index += 1;
+      else isTypeAnnotation = false;
+    } else if (char === "(") {
+      if (!isTypeAnnotation) return index;
       const balanced = findBalancedParentheses(source, index);
-      if (!balanced) {
-        return -1;
-      }
+      if (!balanced) return -1;
       index = balanced.end - 1;
     }
   }
-
   return -1;
 }
 
@@ -115,271 +121,72 @@ export function findCommentEnd(source: string, index: number): number | null {
 }
 
 export function findCallOpeningParen(source: string, startIndex: number, endIndex?: number): number {
-  if (endIndex === undefined) {
-    return findOpeningParen(source, startIndex);
+  if (endIndex === undefined) return findOpeningParen(source, startIndex);
+  if (endIndex < startIndex || endIndex > source.length) return -1;
+  const skipWhitespace = (from: number): number => {
+    let at = from;
+    while (at < source.length && /\s/.test(source[at]!)) at += 1;
+    return at;
+  };
+  let index = skipWhitespace(endIndex);
+  // Type arguments touch the callee's name.
+  if (source[index] === "<" && index === endIndex) {
+    const closeIndex = findBalancedAngleBrackets(source, index);
+    if (closeIndex < 0) return -1;
+    index = skipWhitespace(closeIndex + 1);
   }
-  if (endIndex < startIndex || endIndex > source.length) {
-    return -1;
-  }
-
-  let skippedWhitespace = false;
-  for (let index = endIndex; index < source.length; index += 1) {
-    const char = source[index];
-    if (char === undefined) {
-      return -1;
-    }
-    if (/\s/.test(char)) {
-      skippedWhitespace = true;
-      continue;
-    }
-    if (char === "(") {
-      return index;
-    }
-    if (char === "<") {
-      if (skippedWhitespace) {
-        return -1;
-      }
-      const closeIndex = findBalancedAngleBrackets(source, index);
-      if (closeIndex < 0) {
-        return -1;
-      }
-      for (let afterGeneric = closeIndex + 1; afterGeneric < source.length; afterGeneric += 1) {
-        const nextChar = source[afterGeneric];
-        if (nextChar === undefined) {
-          return -1;
-        }
-        if (/\s/.test(nextChar)) {
-          continue;
-        }
-        if (nextChar === "(") {
-          return afterGeneric;
-        }
-        return -1;
-      }
-      return -1;
-    }
-    return -1;
-  }
-  return -1;
+  return source[index] === "(" ? index : -1;
 }
 
 export function findBalancedAngleBrackets(source: string, openIndex: number): number {
-  if (source[openIndex] !== "<") {
-    return -1;
-  }
-
+  if (source[openIndex] !== "<") return -1;
+  const depths = new DelimiterDepths();
   let depth = 0;
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  let braceDepth = 0;
-  let quote: string | null = null;
-  let escaped = false;
-
   for (let index = openIndex; index < source.length; index += 1) {
+    const next = skipStringOrComment(source, index);
+    if (next < 0) return -1;
+    if (next !== index) {
+      index = next - 1;
+      continue;
+    }
     const char = source[index];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-
-    const commentEnd = findCommentEnd(source, index);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return -1;
-      }
-      index = commentEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
-    if (char === "(") {
-      parenDepth += 1;
-      continue;
-    }
-    if (char === ")") {
-      parenDepth -= 1;
-      if (parenDepth < 0) {
-        return -1;
-      }
-      continue;
-    }
-    if (char === "[") {
-      bracketDepth += 1;
-      continue;
-    }
-    if (char === "]") {
-      bracketDepth -= 1;
-      if (bracketDepth < 0) {
-        return -1;
-      }
-      continue;
-    }
-    if (char === "{") {
-      braceDepth += 1;
-      continue;
-    }
-    if (char === "}") {
-      braceDepth -= 1;
-      if (braceDepth < 0) {
-        return -1;
-      }
-      continue;
-    }
-    const atTopLevel = !parenDepth && !bracketDepth && !braceDepth;
-    if (char === "<" && atTopLevel) {
-      depth += 1;
-      continue;
-    }
-    if (char === ">" && source[index - 1] !== "=" && atTopLevel) {
+    const delimiter = depths.read(char);
+    if (delimiter === null) return -1;
+    if (delimiter || !depths.topLevel) continue;
+    if (char === "<") depth += 1;
+    else if (char === ">" && source[index - 1] !== "=") {
       depth -= 1;
-      if (!depth) {
-        return index;
-      }
-      if (depth < 0) {
-        return -1;
-      }
+      if (!depth) return index;
     }
   }
-
   return -1;
 }
 
-export function findBalancedParentheses(source: string, openIndex: number): BalancedRange | null {
-  if (openIndex < 0 || source[openIndex] !== "(") {
-    return null;
-  }
-
+function findBalanced(source: string, openIndex: number, open: string, close: string): BalancedRange | null {
+  if (openIndex < 0 || source[openIndex] !== open) return null;
   let depth = 0;
-  let quote: string | null = null;
-  let escaped = false;
-
   for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
+    const next = skipStringOrComment(source, index);
+    if (next < 0) return null;
+    if (next !== index) {
+      index = next - 1;
       continue;
     }
-
-    const commentEnd = findCommentEnd(source, index);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return null;
-      }
-      index = commentEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
-    if (char === "(") {
-      depth += 1;
-      continue;
-    }
-    if (char === ")") {
+    if (source[index] === open) depth += 1;
+    else if (source[index] === close) {
       depth -= 1;
-      if (!depth) {
-        return {
-          start: openIndex,
-          end: index + 1,
-          inner: source.slice(openIndex + 1, index),
-        };
-      }
-      if (depth < 0) {
-        return null;
-      }
+      if (!depth) return { start: openIndex, end: index + 1, inner: source.slice(openIndex + 1, index) };
     }
   }
-
   return null;
 }
 
+export function findBalancedParentheses(source: string, openIndex: number): BalancedRange | null {
+  return findBalanced(source, openIndex, "(", ")");
+}
+
 export function findBalancedBraces(source: string, openIndex: number): BalancedRange | null {
-  if (openIndex < 0 || source[openIndex] !== "{") {
-    return null;
-  }
-
-  let depth = 0;
-  let quote: string | null = null;
-  let escaped = false;
-
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-
-    const commentEnd = findCommentEnd(source, index);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return null;
-      }
-      index = commentEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
-    if (char === "{") {
-      depth += 1;
-      continue;
-    }
-    if (char === "}") {
-      depth -= 1;
-      if (!depth) {
-        return {
-          start: openIndex,
-          end: index + 1,
-          inner: source.slice(openIndex + 1, index),
-        };
-      }
-      if (depth < 0) {
-        return null;
-      }
-    }
-  }
-
-  return null;
+  return findBalanced(source, openIndex, "{", "}");
 }
 
 export function hasTypeContextBeforeLessThan(text: string, index: number, groupStart: number): boolean {
@@ -393,91 +200,21 @@ export function hasTypeContextBeforeLessThan(text: string, index: number, groupS
 }
 
 export function hasOpenTypeAnnotationBefore(text: string, index: number, groupStart: number): boolean {
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  let braceDepth = 0;
-  let quote: string | null = null;
-  let escaped = false;
+  const depths = new DelimiterDepths();
   let hasTypeAnnotation = false;
-
   for (let current = groupStart; current < index; current += 1) {
+    const next = skipStringOrComment(text, current);
+    if (next < 0) return false;
+    if (next !== current) {
+      current = next - 1;
+      continue;
+    }
     const char = text[current];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-
-    const commentEnd = findCommentEnd(text, current);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return false;
-      }
-      current = commentEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
-    if (char === "(") {
-      parenDepth += 1;
-      continue;
-    }
-    if (char === ")") {
-      parenDepth -= 1;
-      if (parenDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    if (char === "[") {
-      bracketDepth += 1;
-      continue;
-    }
-    if (char === "]") {
-      bracketDepth -= 1;
-      if (bracketDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    if (char === "{") {
-      braceDepth += 1;
-      continue;
-    }
-    if (char === "}") {
-      braceDepth -= 1;
-      if (braceDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-
-    const atTopLevel = !parenDepth && !bracketDepth && !braceDepth;
-    if (!atTopLevel) {
-      continue;
-    }
-    if (char === ":") {
-      hasTypeAnnotation = true;
-      continue;
-    }
-    if (char === "=" && text[current + 1] !== ">") {
-      hasTypeAnnotation = false;
-    }
+    if (depths.read(char) === null) return false;
+    if (!depths.topLevel) continue;
+    if (char === ":") hasTypeAnnotation = true;
+    else if (char === "=" && text[current + 1] !== ">") hasTypeAnnotation = false;
   }
-
   return hasTypeAnnotation;
 }
 
@@ -575,118 +312,35 @@ export function splitTopLevelCommaGroups(
   }
 
   const groups: string[] = [];
+  const depths = new DelimiterDepths();
   let groupStart = 0;
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  let braceDepth = 0;
   let angleDepth = 0;
-  let quote: string | null = null;
-  let escaped = false;
-
   for (let index = 0; index < text.length; index += 1) {
+    let next = skipStringOrComment(text, index);
+    if (next === index && detectRegexLiterals && canStartRegexLiteral(text, index, groupStart)) {
+      next = findRegexLiteralEnd(text, index) ?? -1;
+    }
+    // An unclosed comment, regex literal or string leaves the list unreadable.
+    if (next < 0 || next > text.length) return null;
+    if (next !== index) {
+      index = next - 1;
+      continue;
+    }
     const char = text[index];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-
-    const commentEnd = findCommentEnd(text, index);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return null;
-      }
-      index = commentEnd - 1;
-      continue;
-    }
-
-    if (detectRegexLiterals && canStartRegexLiteral(text, index, groupStart)) {
-      const regexEnd = findRegexLiteralEnd(text, index);
-      if (regexEnd === null) {
-        return null;
-      }
-      if (regexEnd < 0) {
-        return null;
-      }
-      index = regexEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
-    if (char === "(") {
-      parenDepth += 1;
-      continue;
-    }
-    if (char === ")") {
-      parenDepth -= 1;
-      if (parenDepth < 0) {
-        return null;
-      }
-      continue;
-    }
-    if (char === "[") {
-      bracketDepth += 1;
-      continue;
-    }
-    if (char === "]") {
-      bracketDepth -= 1;
-      if (bracketDepth < 0) {
-        return null;
-      }
-      continue;
-    }
-    if (char === "{") {
-      braceDepth += 1;
-      continue;
-    }
-    if (char === "}") {
-      braceDepth -= 1;
-      if (braceDepth < 0) {
-        return null;
-      }
-      continue;
-    }
-    const atDelimiterTopLevel = !parenDepth && !bracketDepth && !braceDepth;
-    if (
-      char === "<" &&
-      atDelimiterTopLevel &&
-      (angleDepth || angleMode === "always" || hasTypeContextBeforeLessThan(text, index, groupStart))
-    ) {
-      angleDepth += 1;
-      continue;
-    }
-    if (char === ">" && angleDepth && text[index - 1] !== "=" && atDelimiterTopLevel) {
-      angleDepth -= 1;
-      continue;
-    }
-
-    const atTopLevel = atDelimiterTopLevel && !angleDepth;
-    if (char === "," && atTopLevel) {
+    const delimiter = depths.read(char);
+    if (delimiter === null) return null;
+    if (delimiter || !depths.topLevel) continue;
+    const opensAngle =
+      char === "<" && (angleDepth || angleMode === "always" || hasTypeContextBeforeLessThan(text, index, groupStart));
+    if (opensAngle) angleDepth += 1;
+    else if (char === ">" && angleDepth && text[index - 1] !== "=") angleDepth -= 1;
+    else if (char === "," && !angleDepth) {
       groups.push(text.slice(groupStart, index).trim());
       groupStart = index + 1;
     }
   }
-
-  if (quote || parenDepth || bracketDepth || braceDepth || angleDepth) {
-    return null;
-  }
-
+  if (!depths.topLevel || angleDepth) return null;
   groups.push(text.slice(groupStart).trim());
-  if (groups.length && groups[groups.length - 1] === "") {
-    groups.pop();
-  }
+  if (groups[groups.length - 1] === "") groups.pop();
   return groups;
 }

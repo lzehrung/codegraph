@@ -485,8 +485,7 @@ function assign(x) {
     return ["move", "reference-planning", "NameLookupPolicy.references / existing MemberLookupPolicy reference hooks"];
   if (f === "src/indexer/navigation.ts")
     return ["move", "positioned-name-lookup", "NameLookupPolicy.beforeLexical / MemberLookupPolicy.receiverResolution"];
-  if (f === "src/indexer/navigation-local.ts")
-    return ["move", "bare-binding", "NameLookupPolicy.bindingResolution / existing NameLookupPolicy stages"];
+  if (f === "src/indexer/navigation-local.ts") return ["move", "bare-binding", "existing NameLookupPolicy stages"];
   if (f === "src/indexer/name-resolution.ts" || f === "src/indexer/name-lookup-policies/implicit-self.ts")
     return ["move", "bare-name", "NameLookupPolicy.beforeLexical / onLocal / afterCrossModule"];
   if (f === "src/indexer/navigation-goto.ts") {

@@ -1670,35 +1670,6 @@
       "reason": "Not read by a detailed-graph unit: type hierarchy over a finished symbol graph."
     },
     {
-      "file": "src/indexer/unused-exports.ts",
-      "kind": "file-graph",
-      "site": "for (const edge of index.graph.edges) {",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: the unused-exports report."
-    },
-    {
-      "file": "src/indexer/unused-exports.ts",
-      "kind": "file-system",
-      "site": "await fs.lstat(manifest);",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: the unused-exports report."
-    },
-    {
-      "file": "src/indexer/unused-exports.ts",
-      "kind": "file-system",
-      "site": "contents = await fs.readFile(manifest, \"utf8\");",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: the unused-exports report."
-    },
-    {
-      "file": "src/indexer/unused-exports.ts",
-      "kind": "module-scan",
-      "site": "for (const module of index.byFile.values()) {",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: the unused-exports report.",
-      "count": 2
-    },
-    {
       "file": "src/indexer/workspace-symbols.ts",
       "kind": "module-scan",
       "site": "for (const moduleIndex of index.byFile.values()) {",

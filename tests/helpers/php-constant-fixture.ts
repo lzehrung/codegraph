@@ -1,8 +1,7 @@
 import path from "node:path";
 import { expect } from "vitest";
 import { findReferences, goToDefinition } from "../../src/indexer/navigation.js";
-import { SymbolKind, type ProjectIndex } from "../../src/indexer/types.js";
-import { findUnusedExports } from "../../src/indexer/unused-exports.js";
+import type { ProjectIndex } from "../../src/indexer/types.js";
 import { expectReferenceDoubt } from "./coverage-witness.js";
 
 /**
@@ -157,6 +156,7 @@ const CONSTANT_REFERENCES_CASES: readonly ConstantReferencesCase[] = [
   ["app.php", 3, "LIMIT", ["app.php:3", "app.php:4", "reader.php:3", "reader.php:6", "reader.php:7", "reader.php:8"]],
   ["other.php", 3, "LIMIT", ["imported.php:3", "imported.php:4", "other.php:3", "reader.php:5"]],
   ["consts.php", 2, "LIMIT", ["consts.php:2", "third.php:3"]],
+  ["consts.php", 4, "NEVER_READ", ["consts.php:4"]],
   ["consts.php", 3, "GLOBAL_LIMIT", ["consts.php:3", "reader.php:4", "reader.php:8"]],
   ["other.php", 4, "ONLY_OTHER", ["other.php:4"], "third.php:4:33"],
   // An import clause lists the imported name and its alias, and a read through the alias is a reference.
@@ -183,18 +183,7 @@ export async function expectPhpConstantReferences(index: ProjectIndex, paths: Re
   }
 }
 
-/** A used constant and one with an unresolved same-name token are withheld; the unread control is still reported. */
-export async function expectPhpConstantUnused(index: ProjectIndex): Promise<void> {
-  const unused = await findUnusedExports(index);
-  expect(
-    unused
-      .filter((candidate) => candidate.kind === SymbolKind.Variable)
-      .map((candidate) => candidate.name)
-      .sort(),
-  ).toEqual(["NEVER_READ"]);
-}
-
-/** Competing declarations leave the read unresolved with partial coverage, so none is reported unused. */
+/** Competing declarations leave the read unresolved, and each declaration's references partial. */
 export async function expectPhpCompetingConstants(index: ProjectIndex, paths: Record<string, string>): Promise<void> {
   const open = await goToDefinition(index, {
     file: paths["reader.php"]!,
@@ -217,6 +206,4 @@ export async function expectPhpCompetingConstants(index: ProjectIndex, paths: Re
     expect(result.status).toBe("ok");
     expect(result.status === "ok" ? result.referenceCoverage.state : "").toBe("partial");
   }
-  const unused = await findUnusedExports(index);
-  expect(unused.filter((candidate) => candidate.name === "LIMIT")).toEqual([]);
 }

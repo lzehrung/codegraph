@@ -127,10 +127,6 @@ function isDeclarationBody(block: SyntaxNodeLike): boolean {
   return owner === "internal_module" || owner === "module" || owner === "ambient_declaration";
 }
 
-export function typescriptCallableContainerKey(tree: SyntaxTreeLike, start: number, end: number): string {
-  return typescriptCallableContainerKeyForNode(tree.rootNode.descendantForIndex(start, end));
-}
-
 function typescriptNamespaceForDefinition(tree: SyntaxTreeLike, def: SymbolDef): SyntaxNodeLike | null {
   const start = def.range.start.index;
   if (start === undefined) return null;

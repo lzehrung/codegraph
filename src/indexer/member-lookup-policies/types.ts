@@ -1,9 +1,5 @@
 /** Types of the per-language member lookup policies in this directory. */
-import type {
-  CallResultBinding,
-  ReceiverBinding,
-  ReceiverMemberScope,
-} from "../../graphs/symbol-graph-detailed/receiver-types.js";
+import type { CallResultBinding, ReceiverMemberScope } from "../../graphs/symbol-graph-detailed/receiver-types.js";
 import type { LanguageSupport } from "../../languages.js";
 import type { CallableArity, CallableIdentity, GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
@@ -22,7 +18,6 @@ import type {
   ParseErrorRange,
   ProjectIndex,
   Reference,
-  ResolvedExport,
   SymbolDef,
   SymbolKind,
 } from "../types.js";
@@ -288,26 +283,6 @@ export type ReceiverAccessContext = {
   pythonReceiverResolutionCache?: ReceiverResolutionCache;
 };
 
-/** Receiver facts and dependencies already available to member navigation. */
-export type ReceiverResolutionContext = {
-  index: ProjectIndex;
-  object: SyntaxNodeLike;
-  source: string;
-  support: LanguageSupport;
-  resolveExpression: (expression: SyntaxNodeLike) => Promise<ResolvedExport | null>;
-  module: ModuleIndex;
-  getScopeIndex: () => ScopeIndex;
-  proof?: ReceiverBinding | null;
-  resolvedDirect?: ResolvedExport | null;
-  tree?: SyntaxTreeLike;
-};
-
-export type ResolvedReceiver = {
-  def: SymbolDef;
-  memberScope: ReceiverMemberScope;
-  runtimeTypeOnly?: true;
-};
-
 /**
  * How a constructed receiver (`new T()`, `T()`, `T.new`) names its type where the language departs from the generic
  * local, expression, and named lookup.
@@ -422,7 +397,6 @@ export type ReceiverHooks = Readonly<{
    */
   lambdaReceiverThis?: true;
   resolveAccess?: (context: ReceiverAccessContext) => Promise<GoToResult | null | undefined>;
-  resolveReceiver?: (context: ReceiverResolutionContext) => Promise<ResolvedReceiver | null | undefined>;
 }>;
 
 type OwnerMemberHidden = (useFile: string, member: SymbolDef, context: ParsedFileContext) => boolean;

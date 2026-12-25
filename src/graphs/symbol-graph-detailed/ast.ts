@@ -513,16 +513,3 @@ export function declarationMemberArity(
   }
   return positionalParameters.length;
 }
-
-export function scanForAliasUse(
-  node: SyntaxNodeLike,
-  sup: LanguageSupport,
-  source: string,
-  cb: (name: string, atNode: SyntaxNodeLike) => void,
-): void {
-  if (isIdentifierType(sup, node.type)) {
-    const name = sliceText(node, source);
-    cb(name, node);
-  }
-  for (const child of node.namedChildren) scanForAliasUse(child, sup, source, cb);
-}

@@ -21,8 +21,6 @@ import {
   closeDiskCacheDatabase,
   memoryCacheLostPayloads,
   peekCachedModule,
-  tryLoadFromCache,
-  writeToCache,
 } from "../src/indexer/build-cache/module-cache.js";
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
@@ -55,6 +53,7 @@ import {
   phpPathFallbackFixture,
   PHP_INCOMPLETE_DECLARATION_SOURCES,
 } from "./helpers/php-path-fallback-fixture.js";
+import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
 import { clearMemoryCache, loadManifest } from "../src/indexer/build-cache.js";
 import { PHP_INCOMPLETE_DECLARATION_IDENTITY } from "../src/indexer/php-namespace-symbols.js";
 const DISK_BUILD = { cache: "disk" as const };

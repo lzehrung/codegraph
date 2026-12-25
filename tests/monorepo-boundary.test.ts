@@ -14,13 +14,18 @@ import {
   resolveNearestManifestRootSync,
   type ManifestDirectoryListings,
 } from "../src/util/resolution/files.js";
-import { resolveJvmImportPath } from "../src/util/resolution/jvm.js";
+import { lookupJvmImport } from "../src/util/resolution/jvm.js";
 import { resolvePhpImportPath } from "../src/util/resolution/php.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 import { buildProjectIndex, goToDefinition } from "../src/index.js";
 
 function posix(filePath: string): string {
   return filePath.replace(/\\/g, "/");
+}
+
+/** The file a JVM import resolves to, or null. */
+async function resolveJvmImportPath(...args: Parameters<typeof lookupJvmImport>): Promise<string | null> {
+  return (await lookupJvmImport(...args)).file;
 }
 
 async function writeFile(filePath: string, contents: string): Promise<void> {

@@ -308,8 +308,7 @@ function walkMembers<Owner, Member>(
     ? foldPhpIdentifierCase(options.name)
     : (options.normalizeIdentifier?.(options.name) ?? options.name);
   const phpTraits = options.caseInsensitiveCallableNames ? model : undefined;
-  const classOnly =
-    !!options.classAncestorsOnly || (!!options.startAtAncestor && !options.caseInsensitiveCallableNames);
+  const classOnly = !!options.startAtAncestor && !options.caseInsensitiveCallableNames;
   const composing = phpTraits && (phpTraits.isTraitOwner || phpTraits.composesUnprovenTrait) ? phpTraits : undefined;
   // PHP searches the traits composed into a class, to any depth, before its parent (`splitComposedOwners`). The walk
   // stays at one inheritance depth while `level` holds composed traits, and the inherited owners wait in `deferred`.

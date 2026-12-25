@@ -61,9 +61,7 @@ export {
   GRAPH_IMPORT_OPTIONAL_CAPTURES,
   GRAPH_IMPORT_REQUIRED_CAPTURES,
   graphCapture,
-  graphImportCaptures,
   importCapture,
-  isGraphImportCapture,
 } from "./graph-captures.js";
 export type {
   GraphImportCapture,

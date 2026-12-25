@@ -172,10 +172,6 @@ export function attemptParsePreparedFileContext(context: PreparedFileContext): P
   };
 }
 
-export function tryParsePreparedFileContext(context: PreparedFileContext): ParsedFileContext | null {
-  return attemptParsePreparedFileContext(context).parsed;
-}
-
 export function parsePreparedFileContext(context: PreparedFileContext): ParsedFileContext {
   const attempt = attemptParsePreparedFileContext(context);
   if (attempt.parsed) return attempt.parsed;

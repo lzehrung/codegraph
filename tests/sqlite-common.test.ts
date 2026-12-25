@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { dedupePreservingOrder, execRows, execRowsParams, toSqliteText } from "../src/sqlite/common.js";
+import { dedupePreservingOrder, execRowsParams, toSqliteText } from "../src/sqlite/common.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import {
   ensureSqliteSchemaMetadataTable,
@@ -31,7 +31,7 @@ describe("SQLite common helpers", () => {
       db.prepare("INSERT INTO entries (name, rank) VALUES (?, ?);").run("alpha", 1);
       db.prepare("INSERT INTO entries (name, rank) VALUES (?, ?);").run("beta", 2);
 
-      expect(execRows(db, "SELECT name FROM entries ORDER BY rank;")).toEqual([["alpha"], ["beta"]]);
+      expect(execRowsParams(db, "SELECT name FROM entries ORDER BY rank;", [])).toEqual([["alpha"], ["beta"]]);
       expect(execRowsParams(db, "SELECT name FROM entries WHERE rank > ? ORDER BY rank;", [1])).toEqual([["beta"]]);
     } finally {
       db.close();
@@ -73,7 +73,7 @@ describe("SQLite common helpers", () => {
         },
       });
 
-      expect(execRows(db, "SELECT id, payload FROM cache_entries;")).toEqual([["kept", ""]]);
+      expect(execRowsParams(db, "SELECT id, payload FROM cache_entries;", [])).toEqual([["kept", ""]]);
       expect(readSqliteSchemaVersion(db, "cache_entries.schema_version")).toEqual({ status: "ok", version: 1 });
     } finally {
       db.close();
@@ -136,7 +136,7 @@ describe("SQLite common helpers", () => {
         },
       });
 
-      expect(execRows(db, "SELECT id, payload FROM cache_entries;")).toEqual([]);
+      expect(execRowsParams(db, "SELECT id, payload FROM cache_entries;", [])).toEqual([]);
       expect(readSqliteSchemaVersion(db, "cache_entries.schema_version")).toEqual({ status: "ok", version: 1 });
     } finally {
       db.close();

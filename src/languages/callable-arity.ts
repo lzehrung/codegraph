@@ -19,10 +19,11 @@
  */
 
 import {
+  DelimiterDepths,
   findBalancedParentheses,
-  findCommentEnd,
   findOpeningParen,
   findRegexLiteralEnd,
+  skipStringOrComment,
   splitTopLevelCommaGroups,
 } from "../impact/call-compatibility/text-scanner.js";
 import { isCommentNode } from "../util/ast.js";
@@ -493,191 +494,37 @@ export function getCallableArityProfile(languageId: string): CallableArityLangua
   return CALLABLE_ARITY_LANGUAGE_PROFILES[languageId as CallableArityLanguageId];
 }
 
-function hasTopLevelEquals(text: string): boolean {
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  let braceDepth = 0;
+/** Whether `matches` holds at a position outside every string, comment, delimiter pair and angle bracket. */
+function hasTopLevelMatch(text: string, matches: (index: number) => boolean, skipsRegexLiterals = false): boolean {
+  const depths = new DelimiterDepths();
   let angleDepth = 0;
-  let quote: string | null = null;
-  let escaped = false;
-
   for (let index = 0; index < text.length; index += 1) {
+    let next = skipStringOrComment(text, index);
+    if (next === index && skipsRegexLiterals && canStartRegexLiteral(text, index)) {
+      next = findRegexLiteralEnd(text, index) ?? -1;
+    }
+    if (next < 0) return false;
+    if (next !== index) {
+      index = next - 1;
+      continue;
+    }
     const char = text[index];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-
-    const commentEnd = findCommentEnd(text, index);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return false;
-      }
-      index = commentEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
-    if (char === "(") {
-      parenDepth += 1;
-      continue;
-    }
-    if (char === ")") {
-      parenDepth -= 1;
-      if (parenDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    if (char === "[") {
-      bracketDepth += 1;
-      continue;
-    }
-    if (char === "]") {
-      bracketDepth -= 1;
-      if (bracketDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    if (char === "{") {
-      braceDepth += 1;
-      continue;
-    }
-    if (char === "}") {
-      braceDepth -= 1;
-      if (braceDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    const atTopLevel = !parenDepth && !bracketDepth && !braceDepth;
-    if (char === "<" && atTopLevel) {
-      angleDepth += 1;
-      continue;
-    }
-    if (char === ">" && text[index - 1] !== "=" && atTopLevel && angleDepth) {
-      angleDepth -= 1;
-      continue;
-    }
-    if (char === "=" && text[index + 1] !== ">" && atTopLevel && !angleDepth) {
-      return true;
-    }
+    const delimiter = depths.read(char);
+    if (delimiter === null) return false;
+    if (delimiter || !depths.topLevel) continue;
+    if (char === "<") angleDepth += 1;
+    else if (char === ">" && angleDepth && text[index - 1] !== "=") angleDepth -= 1;
+    else if (!angleDepth && matches(index)) return true;
   }
-
   return false;
 }
 
+function hasTopLevelEquals(text: string): boolean {
+  return hasTopLevelMatch(text, (index) => text[index] === "=" && text[index + 1] !== ">");
+}
+
 function hasTopLevelEllipsis(text: string): boolean {
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  let braceDepth = 0;
-  let angleDepth = 0;
-  let quote: string | null = null;
-  let escaped = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
-
-    const commentEnd = findCommentEnd(text, index);
-    if (commentEnd !== null) {
-      if (commentEnd < 0) {
-        return false;
-      }
-      index = commentEnd - 1;
-      continue;
-    }
-
-    if (canStartRegexLiteral(text, index)) {
-      const regexEnd = findRegexLiteralEnd(text, index);
-      if (regexEnd === null || regexEnd < 0) {
-        return false;
-      }
-      index = regexEnd - 1;
-      continue;
-    }
-
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      continue;
-    }
-    if (char === "(") {
-      parenDepth += 1;
-      continue;
-    }
-    if (char === ")") {
-      parenDepth -= 1;
-      if (parenDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    if (char === "[") {
-      bracketDepth += 1;
-      continue;
-    }
-    if (char === "]") {
-      bracketDepth -= 1;
-      if (bracketDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    if (char === "{") {
-      braceDepth += 1;
-      continue;
-    }
-    if (char === "}") {
-      braceDepth -= 1;
-      if (braceDepth < 0) {
-        return false;
-      }
-      continue;
-    }
-    const atDelimiterTopLevel = !parenDepth && !bracketDepth && !braceDepth;
-    if (char === "<" && atDelimiterTopLevel) {
-      angleDepth += 1;
-      continue;
-    }
-    if (char === ">" && angleDepth && atDelimiterTopLevel && text[index - 1] !== "=") {
-      angleDepth -= 1;
-      continue;
-    }
-    if (!angleDepth && atDelimiterTopLevel && text.startsWith("...", index)) {
-      return true;
-    }
-  }
-
-  return false;
+  return hasTopLevelMatch(text, (index) => text.startsWith("...", index), true);
 }
 
 function canStartRegexLiteral(text: string, index: number): boolean {

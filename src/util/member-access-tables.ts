@@ -517,11 +517,6 @@ export function anonymousOwnerForm(languageId: string, nodeType: string): Anonym
   return MEMBER_ACCESS_ROWS[languageId]?.anonymousOwners?.find((form) => form.nodeType === nodeType);
 }
 
-/** Languages that emit proven receiver `calls` edges from the shared keyword table. */
-export function supportsReceiverCallEdges(languageId: string): boolean {
-  return MEMBER_ACCESS_ROWS[languageId]?.receiverKeywords !== undefined;
-}
-
 /** Languages where goto and references require proven receivers and do not fall back to a bare name. */
 export function supportsReceiverMemberNavigation(languageId: string): boolean {
   return MEMBER_ACCESS_ROWS[languageId]?.receiverKeywords !== undefined;

@@ -16,7 +16,7 @@ import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.j
 import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
-import { locateChangedSymbols } from "../../src/impact/map.js";
+import { locateChangedSymbols } from "../helpers/changed-symbols.js";
 import { analyzeImpact } from "../../src/impact/analyzer.js";
 import type { FileChange } from "../../src/impact/types.js";
 import { resolveTerraformModuleSourcePaths } from "../../src/util/resolution/terraform.js";

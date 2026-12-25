@@ -8,7 +8,6 @@ export {
   SQLITE_TRUNCATED_MARKER,
   normalizeSqliteRowLimit,
   collectBoundedRawSqlRows,
-  boundRawSqlResult,
   normalizeSqliteValue,
   type BoundRawSqlCollectOptions,
 } from "../sqlite/row-bounds.js";

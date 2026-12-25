@@ -77,7 +77,7 @@ async function materializeGitRef(
 function withReportRefs(
   report: ArchitectureDriftReport,
   root: string,
-  refs: { baseRef?: string; headRef?: string; baseRoot?: string; headRoot?: string },
+  refs: { baseRef?: string; headRef?: string; baseRoot?: string },
 ): ArchitectureDriftReport {
   const normalizedRoot = normalizePath(path.resolve(root));
   return {
@@ -90,7 +90,7 @@ function withReportRefs(
     },
     head: {
       ...report.head,
-      root: refs.headRoot ?? normalizedRoot,
+      root: normalizedRoot,
       ...(refs.headRef !== undefined ? { ref: refs.headRef } : {}),
     },
   };

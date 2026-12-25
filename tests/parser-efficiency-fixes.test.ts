@@ -24,6 +24,7 @@ import type { ProjectIndex } from "../src/indexer.js";
 import type { Edge } from "../src/types.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import type { ExportEntry } from "../src/indexer/types.js";
+import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -313,7 +314,6 @@ describe("method_definition locals", () => {
       );
 
       const index = await buildProjectIndex(root);
-      const { locateChangedSymbols } = await import("../src/impact/map.js");
 
       const libFile = path.join(root, "lib.js").replace(/\\/g, "/");
       const mod = index.byFile.get(fileIdentityKey(libFile));
@@ -345,7 +345,6 @@ describe("method_definition locals", () => {
       );
 
       const index = await buildProjectIndex(root);
-      const { locateChangedSymbols } = await import("../src/impact/map.js");
 
       const svcFile = path.join(root, "service.ts").replace(/\\/g, "/");
 
@@ -397,7 +396,6 @@ describe("method_definition locals", () => {
         await fsp.writeFile(path.join(root, consumerFile), consumerSource);
 
         const index = await buildProjectIndex(root);
-        const { locateChangedSymbols } = await import("../src/impact/map.js");
 
         const svcFile = path.join(root, file).replace(/\\/g, "/");
         const changed = await locateChangedSymbols(index, svcFile, [

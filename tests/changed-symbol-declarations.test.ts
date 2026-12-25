@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { analyzeImpactFromDiff, analyzeImpactStreaming } from "../src/impact/index.js";
-import { locateChangedSymbols } from "../src/impact/map.js";
 import { buildProjectIndex } from "../src/index.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/server.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 
 type ChangedLineTarget = {
   name: string;

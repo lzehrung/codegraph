@@ -17,12 +17,7 @@ import {
   isNativeRequiredUnavailableError,
   isNativeTreeSitterAvailable,
 } from "../native/tree-sitter-native.js";
-import type {
-  NativeExtractBatchResult,
-  NativeExtractResult,
-  NativeExtractTask,
-} from "../worker/native-extract-worker.js";
-import { NATIVE_WORKER_BATCH_SIZE } from "../worker/native-extract-worker.js";
+import type { NativeExtractResult, NativeExtractTask } from "../worker/native-extract-worker.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../native/source-limits.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import { collectProjectFileFacts } from "../util/project-file-facts.js";
@@ -176,7 +171,6 @@ export type WorkerPoolSetupResult = {
   pool: NativeWorkerPool | null;
   report: WorkerPoolReport | undefined;
   startTime: number;
-  batchSize: number;
 };
 
 export function shouldEnableNativeWorkers(opts: BuildOptions | undefined, fileCount?: number): boolean {
@@ -193,7 +187,7 @@ export function shouldEnableNativeWorkers(opts: BuildOptions | undefined, fileCo
  * caller can install its `finally` before deciding whether any worker is warranted.
  */
 export function emptyWorkerPoolSetup(): WorkerPoolSetupResult {
-  return { pool: null, report: undefined, startTime: 0, batchSize: NATIVE_WORKER_BATCH_SIZE };
+  return { pool: null, report: undefined, startTime: 0 };
 }
 
 function isSFCFile(filePath: string): boolean {
@@ -338,7 +332,6 @@ export async function setupWorkerPool(
     pool,
     report,
     startTime: pool ? performance.now() : 0,
-    batchSize: NATIVE_WORKER_BATCH_SIZE,
   };
 }
 
@@ -564,71 +557,4 @@ export async function readProjectFileFactsWithWorker(
     });
   }
   return result.projectFacts;
-}
-
-export async function prepareFileContextsForBuildBatch(
-  files: readonly { file: string; support: LanguageSupport }[],
-  opts: BuildOptions | undefined,
-  workerSetup: WorkerPoolSetupResult,
-  report: BuildReport | undefined,
-): Promise<PreparedFileContext[]> {
-  if (!workerSetup.pool || files.length === 0) {
-    const out: PreparedFileContext[] = [];
-    for (const entry of files) {
-      out.push(await prepareFileContextForBuild(entry.file, entry.support, opts, workerSetup, report));
-    }
-    return out;
-  }
-
-  const results: PreparedFileContext[] = new Array(files.length);
-  const batchable: Array<{ index: number; file: string; support: LanguageSupport; task: NativeExtractTask }> = [];
-  for (const [index, entry] of files.entries()) {
-    if (isSFCFile(entry.file) || isGraphOnlyLanguage(entry.support.id)) {
-      results[index] = await prepareFileContextForBuild(entry.file, entry.support, opts, workerSetup, report);
-      continue;
-    }
-    batchable.push({
-      index,
-      file: entry.file,
-      support: entry.support,
-      task: buildWorkerTask(entry.file, entry.support),
-    });
-  }
-
-  for (let offset = 0; offset < batchable.length; offset += workerSetup.batchSize) {
-    const slice = batchable.slice(offset, offset + workerSetup.batchSize);
-    if (workerSetup.report) workerSetup.report.tasksSubmitted += slice.length;
-    let batchResult: NativeExtractBatchResult | undefined;
-    let batchError: unknown;
-    try {
-      batchResult = (await workerSetup.pool.run({
-        tasks: slice.map((entry) => entry.task),
-      })) as NativeExtractBatchResult;
-    } catch (error) {
-      batchError = error;
-    }
-    for (const [index, entry] of slice.entries()) {
-      const result = batchResult?.results[index];
-      if (batchError !== undefined || result === undefined) {
-        const error = batchError ?? new Error("Native worker returned no result for batch task.");
-        if (isNativeRequiredUnavailableError(error) && error instanceof Error) throw error;
-        if (workerSetup.report) {
-          workerSetup.report.tasksFailed++;
-          workerSetup.report.errors ??= [];
-          if (workerSetup.report.errors.length < 20) {
-            workerSetup.report.errors.push({ file: entry.file, message: stringifyUnknown(error) });
-          }
-        }
-        const prepared = await prepareFileForIndexing(entry.file, opts?.languageExtensions, undefined, entry.support);
-        recordPreparedNativeExecutionOutcome(report, prepared);
-        results[entry.index] = prepared;
-        continue;
-      }
-      const prepared = workerResultToPrepared(result, entry.support, entry.file);
-      recordPreparedNativeExecutionOutcome(report, prepared);
-      results[entry.index] = prepared;
-    }
-  }
-
-  return results;
 }

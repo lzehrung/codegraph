@@ -6838,17 +6838,15 @@ import {
   expectPhpCompetingConstants,
   expectPhpConstantGoto,
   expectPhpConstantReferences,
-  expectPhpConstantUnused,
 } from "./helpers/php-constant-fixture.js";
 import { withPhpFiles } from "./helpers/php-project-fixture.js";
 import { expectPhpNestedManifestGraph, PHP_NESTED_MANIFEST_FILES } from "./helpers/php-composer-scope-fixture.js";
 
 nativeDescribe("PHP adapted trait and abstract-requirement native parity", () => {
-  it("agrees on cold and reopened constant reads, references, and unused exports", async () => {
+  it("agrees on cold and reopened constant reads and references", async () => {
     await withPhpFiles(PHP_CONSTANT_FILES, async (index, paths) => {
       await expectPhpConstantGoto(index, paths);
       await expectPhpConstantReferences(index, paths);
-      await expectPhpConstantUnused(index);
     });
     await withPhpFiles(PHP_COMPETING_CONSTANT_FILES, async (index, paths) => {
       await expectPhpCompetingConstants(index, paths);

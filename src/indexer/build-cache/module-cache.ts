@@ -29,7 +29,7 @@ import {
   sqliteTableColumns,
   type SqliteTableColumn,
 } from "../../util/sqlite-schema.js";
-import type { BuildOptions, BuildReport, ExportEntry, ModuleIndex, ParseErrorRange } from "../types.js";
+import type { BuildOptions, BuildReport, ExportEntry, ModuleIndex, ParseErrorRange, SymbolDef } from "../types.js";
 import { callableIdentityWithFile, isCallableIdentity } from "../callable-identity.js";
 import { isCsharpNamespaceFacts } from "../../util/csharp-tree.js";
 import { isJvmFileFacts } from "../../util/jvm-tree.js";
@@ -684,7 +684,7 @@ export function persistExportFromModule(projectRoot: string, entry: Exclude<Expo
 }
 
 /** Restores a stored re-export target; a stored module specifier stays as it is. */
-export function rehydrateExportFromModule(
+function rehydrateExportFromModule(
   entry: Exclude<ExportEntry, { type: "local" }>,
   resolveStoredPath: StoredPathResolver,
 ): void {
@@ -692,37 +692,40 @@ export function rehydrateExportFromModule(
   entry.fromModule = resolveStoredPath(entry.fromModule);
 }
 
-/** The persisted copy of a module, with its project paths relative to the root. */
-function persistedModulePaths(projectRoot: string, module: ModuleIndex): ModuleIndex {
-  const transform = (file: string): string => cacheRelativePath(projectRoot, file);
-
-  const transformedSymbol = (local: ModuleIndex["locals"][number]): ModuleIndex["locals"][number] => {
-    const file = transform(local.file);
+/** A copy of a module with every project path mapped, to the stored form or back. */
+export function transformModule(
+  root: string,
+  module: ModuleIndex,
+  toRelative: boolean,
+  mapPath: (value: string) => string,
+): ModuleIndex {
+  const symbol = (local: SymbolDef): SymbolDef => {
+    const nextFile = mapPath(local.file);
     return {
       ...local,
-      file,
-      ...(local.callable ? { callable: callableIdentityWithFile(local.callable, local.file, file) } : {}),
+      file: nextFile,
+      ...(local.callable ? { callable: callableIdentityWithFile(local.callable, local.file, nextFile) } : {}),
     };
   };
-
   return {
     ...module,
-    file: transform(module.file),
-    locals: module.locals.map(transformedSymbol),
+    file: mapPath(module.file),
+    locals: module.locals.map(symbol),
     exports: module.exports.map((entry) => {
       if (entry.type === "local") {
-        return { ...entry, target: transformedSymbol(entry.target) };
+        return { ...entry, target: symbol(entry.target) };
       }
       const copy = { ...entry };
-      persistExportFromModule(projectRoot, copy);
+      if (toRelative) persistExportFromModule(root, copy);
+      else rehydrateExportFromModule(copy, mapPath);
       return copy;
     }),
     imports: module.imports.map((binding) => ({
       ...binding,
-      ...(typeof binding.resolved === "string" ? { resolved: transform(binding.resolved) } : {}),
-      ...(binding.pythonAmbiguousFiles ? { pythonAmbiguousFiles: binding.pythonAmbiguousFiles.map(transform) } : {}),
+      ...(typeof binding.resolved === "string" ? { resolved: mapPath(binding.resolved) } : {}),
+      ...(binding.pythonAmbiguousFiles ? { pythonAmbiguousFiles: binding.pythonAmbiguousFiles.map(mapPath) } : {}),
       ...(binding.kind === "star" && binding.jvmPackageFiles
-        ? { jvmPackageFiles: binding.jvmPackageFiles.map(transform) }
+        ? { jvmPackageFiles: binding.jvmPackageFiles.map(mapPath) }
         : {}),
     })),
   };
@@ -1008,17 +1011,6 @@ export function peekCachedModule(
   }
 }
 
-export function tryLoadFromCache(
-  projectRoot: string,
-  file: string,
-  sig: string,
-  opts?: BuildOptions,
-  report?: BuildReport,
-  diskCacheAvailable = true,
-): ModuleIndex | null {
-  return loadModuleFromCache(projectRoot, file, sig, opts, report, diskCacheAvailable).mod;
-}
-
 export type PendingModuleCacheWrite = {
   file: string;
   sig: string;
@@ -1082,7 +1074,8 @@ export function writeModulesToCache(
       const now = Date.now();
       const preparedWrites: Array<{ file: string; sig: string; payload: Buffer }> = [];
       for (const write of writes) {
-        const payload = brotliCompressSync(JSON.stringify(persistedModulePaths(projectRoot, write.mod)), {
+        const stored = transformModule(projectRoot, write.mod, true, (file) => cacheRelativePath(projectRoot, file));
+        const payload = brotliCompressSync(JSON.stringify(stored), {
           params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
         });
         preparedWrites.push({
@@ -1106,16 +1099,6 @@ export function writeModulesToCache(
     }
   }
   return true;
-}
-
-export function writeToCache(
-  projectRoot: string,
-  file: string,
-  sig: string,
-  mod: ModuleIndex,
-  opts?: BuildOptions,
-): void {
-  writeModulesToCache(projectRoot, [{ file, sig, mod }], opts);
 }
 
 /**

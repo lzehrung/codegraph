@@ -138,7 +138,6 @@ describe("affected Vitest selection", () => {
         "tests/cross-consumer-agreement.test.ts",
         "tests/receiver-ownership.test.ts",
         "tests/workspace-symbols.test.ts",
-        "tests/unused-exports.test.ts",
         "tests/type-hierarchy-language-parity.test.ts",
         "tests/declaration-order-visibility.test.ts",
         "tests/reference-coverage-unresolved-uses.test.ts",

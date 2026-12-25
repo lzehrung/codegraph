@@ -206,19 +206,3 @@ export function expectedQueryIndexVersionMetadata(): Pick<
     chunkerVersion: String(QUERY_INDEX_CHUNKER_VERSION),
   };
 }
-
-export function probeQueryIndexSqliteSupport(): { enableFts5: boolean; trigram: boolean } {
-  const db = new SqliteDatabase(":memory:");
-  try {
-    const options = db.prepare("PRAGMA compile_options").all() as Array<{ compile_options?: unknown }>;
-    const enableFts5 = options.some((row) => row.compile_options === "ENABLE_FTS5");
-    db.exec("CREATE VIRTUAL TABLE probe_trigram USING fts5(text, tokenize='trigram')");
-    db.prepare("INSERT INTO probe_trigram(text) VALUES (?)").run("persistent codegraph search");
-    const row = db.prepare("SELECT count(*) AS count FROM probe_trigram WHERE probe_trigram MATCH ?").get("code") as
-      | { count?: unknown }
-      | undefined;
-    return { enableFts5, trigram: row?.count === 1 };
-  } finally {
-    db.close();
-  }
-}

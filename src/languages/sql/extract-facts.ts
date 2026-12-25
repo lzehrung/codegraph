@@ -11,7 +11,6 @@ import {
   sqlObjectLookupKey,
   SQL_OBJECT_NAME_PATTERN,
   splitTopLevelCommaSeparated,
-  sqlParenDepthAt,
   sqlMatchingParen as findMatchingParen,
   sqlQueryScopes,
   sqlSourceClauses,
@@ -671,16 +670,11 @@ function findObjectAfter(text: string, pattern: RegExp): string | null {
   return objectAt(text, match.index + match[0].length);
 }
 
-function collectObjectsAfterKeywords(
-  text: string,
-  keywords: readonly string[],
-  opts?: { topLevelOnly?: boolean },
-): string[] {
+function collectObjectsAfterKeywords(text: string, keywords: readonly string[]): string[] {
   const names: string[] = [];
   const keywordPattern = keywords.map((keyword) => keyword.replace(/\s+/g, String.raw`\s+`)).join("|");
   const re = new RegExp(String.raw`\b(?:${keywordPattern})\s+`, "gi");
   for (const match of text.matchAll(re)) {
-    if (opts?.topLevelOnly && sqlParenDepthAt(text, match.index ?? 0) > 0) continue;
     const name = objectAt(text, (match.index ?? 0) + match[0].length);
     if (name && !SQL_KEYWORDS.has(name.toLowerCase())) names.push(name);
   }

@@ -17,7 +17,6 @@ import {
   resolveSymbolTarget,
 } from "../src/indexer.js";
 import { searchCodegraph } from "../src/agent/search.js";
-import { findUnusedExports } from "../src/indexer/unused-exports.js";
 import { ensureParsedContextForIndex } from "../src/indexer/parsed-cache.js";
 import {
   __resetNativeTreeSitterBindingForTests,
@@ -799,8 +798,17 @@ describe("Swift extension headers in public symbol surfaces", () => {
         "Types.swift:Widget",
         "Types.swift:inFile",
       ]);
-      const unused = (await findUnusedExports(swiftIndex)).map((entry) => `${path.basename(entry.file)}:${entry.name}`);
-      expect(unused.sort()).toEqual(["Extension.swift:added", "Extension.swift:custom", "Types.swift:inFile"]);
+      // The other declarations have no use: each list holds only its declaration and is complete.
+      const unused: string[] = [];
+      for (const target of ["Extension.swift::added", "Extension.swift::custom", "Types.swift::inFile"]) {
+        const resolved = resolveSymbolTarget(swiftIndex, target);
+        if (resolved.status !== "exact") throw new Error(`Expected ${target}`);
+        const refs = await findReferencesById(swiftIndex, resolved.target.handle);
+        if (refs.status !== "ok") throw new Error(`Expected references of ${target}`);
+        const sites = refs.references.map((ref) => `${path.basename(ref.file)}:${ref.range.start.line}`);
+        unused.push(`${refs.referenceCoverage.state} ${sites.join(",")}`);
+      }
+      expect(unused).toEqual(["complete Extension.swift:1", "complete Extension.swift:2", "complete Types.swift:2"]);
 
       const search = await searchCodegraph({
         root: swiftRoot,

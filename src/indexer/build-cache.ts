@@ -32,9 +32,7 @@ export {
   pruneDiskModuleCache,
   removeModulesFromCache,
   settleMemoryCacheEvictions,
-  tryLoadFromCache,
   writeModulesToCache,
-  writeToCache,
   type FileSignature,
   type PendingModuleCacheWrite,
 } from "./build-cache/module-cache.js";

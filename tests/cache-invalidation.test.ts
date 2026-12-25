@@ -64,6 +64,7 @@ vi.mock("node:zlib", { spy: true });
 import { runGit } from "./helpers/git.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
 import { createTempProjectRoot, createTempRootRegistry, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
+import { tryLoadFromCache } from "./helpers/module-cache.js";
 import type { SnapshotComparableSignature } from "../src/indexer/build-cache/project-snapshot.js";
 import {
   DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME,
@@ -2810,7 +2811,7 @@ describe("Cache invalidation and strict hashing", () => {
     if (!sig) throw new Error("missing disk module cache signature");
     // Control read proves the signature/version/path wiring, so the later null is the
     // range guard rejecting the payload rather than an unrelated cache miss.
-    expect(await buildCache.tryLoadFromCache(root, normalizedFile, sig, { cache: "disk" })).not.toBeNull();
+    expect(await tryLoadFromCache(root, normalizedFile, sig, { cache: "disk" })).not.toBeNull();
 
     buildCache.closeDiskCacheDatabase(root, { cache: "disk" });
     const db = new DatabaseSync(diskCacheDbPathFor(root));
@@ -2831,7 +2832,7 @@ describe("Cache invalidation and strict hashing", () => {
       db.close();
     }
 
-    expect(await buildCache.tryLoadFromCache(root, normalizedFile, sig, { cache: "disk" })).toBeNull();
+    expect(await tryLoadFromCache(root, normalizedFile, sig, { cache: "disk" })).toBeNull();
   });
 
   it.each(["star", "named"] as const)(
@@ -2848,7 +2849,7 @@ describe("Cache invalidation and strict hashing", () => {
       await buildProjectIndexFromFiles(root, [declaration, consumer], options);
       const sig = readModuleCacheSignature(root, consumer);
       if (!sig) throw new Error("expected cached JVM importer");
-      expect(await buildCache.tryLoadFromCache(root, normalize(consumer), sig, options)).not.toBeNull();
+      expect(await tryLoadFromCache(root, normalize(consumer), sig, options)).not.toBeNull();
       buildCache.closeDiskCacheDatabase(root, options);
       const db = new DatabaseSync(diskCacheDbPathFor(root));
       try {
@@ -2867,7 +2868,7 @@ describe("Cache invalidation and strict hashing", () => {
       } finally {
         db.close();
       }
-      expect(await buildCache.tryLoadFromCache(root, normalize(consumer), sig, options)).toBeNull();
+      expect(await tryLoadFromCache(root, normalize(consumer), sig, options)).toBeNull();
       const rebuilt = await buildProjectIndexFromFiles(root, [declaration, consumer], options);
       const result = await goToDefinition(rebuilt, { file: consumer, line: 3, column: call.indexOf("select") + 1 });
       expect(result.status).toBe("ok");
@@ -2929,7 +2930,7 @@ describe("Cache invalidation and strict hashing", () => {
       const signature = readModuleCacheSignature(root, file);
       if (!signature) throw new Error("expected cached callable module");
       const normalizedFile = normalize(path.resolve(file));
-      expect(await buildCache.tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).not.toBeNull();
+      expect(await tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).not.toBeNull();
       buildCache.closeDiskCacheDatabase(root, { cache: "disk" });
       const db = new DatabaseSync(diskCacheDbPathFor(root));
       try {
@@ -2950,7 +2951,7 @@ describe("Cache invalidation and strict hashing", () => {
       } finally {
         db.close();
       }
-      expect(await buildCache.tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
+      expect(await tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
       const rebuilt = await buildProjectIndex(root, { cache: "disk", threads: 1 });
       const result = await goToDefinition(rebuilt, {
         file,
@@ -3009,7 +3010,7 @@ describe("Cache invalidation and strict hashing", () => {
     } finally {
       db.close();
     }
-    expect(await buildCache.tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
+    expect(await tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
     const rebuilt = await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const hiddenUse = await goToDefinition(rebuilt, { file: use, line: 3, column: useLine.indexOf("Hidden") + 1 });
     expect(hiddenUse.status).toBe("not_found");
@@ -3048,7 +3049,7 @@ describe("Cache invalidation and strict hashing", () => {
     } finally {
       db.close();
     }
-    expect(await buildCache.tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
+    expect(await tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
     const rebuilt = await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const member = await goToDefinition(rebuilt, { file: main, line: 4, column: useLine.lastIndexOf("hello") + 1 });
     expect(member.status === "ok" && path.basename(member.definition.file)).toBe("T.kt");

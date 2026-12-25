@@ -1733,10 +1733,3 @@ export async function resolveIncrementalFilePlan(
     await worktreeDiff;
   }
 }
-export async function resolveIncrementalFileList(
-  projectRoot: string,
-  opts: BuildOptions | undefined,
-): Promise<string[] | null> {
-  const plan = await resolveIncrementalFilePlan(projectRoot, opts);
-  return plan?.files ?? null;
-}

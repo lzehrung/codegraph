@@ -28,7 +28,6 @@ export {
   getNativeRuntimeFingerprint,
   getNativeWorkerBindingHandoff,
   getNativeTreeSitterSupportedLanguageIds,
-  isNativeBindingLoadedForLanguage,
   isNativeRequiredUnavailableError,
   isNativeTreeSitterAvailable,
 } from "./runtime.js";
@@ -36,7 +35,6 @@ export {
 export {
   getCachedNormalizedQuery,
   getNativeQueryMetadataForSupport,
-  isNativeQueryAuthoritative,
   isNativeQueryModified,
   NATIVE_QUERY_KINDS,
   normalizeNativeQueryForSupport,
@@ -51,7 +49,6 @@ export {
   getNativeDuplicateTokens,
   isNativeDuplicateTokenizationAvailable,
   getNativeSyntaxTreeExecution,
-  runNativeLanguageQueries,
 } from "./execution.js";
 
 export { getUnifiedQueryExecution } from "./js-bridge.js";
