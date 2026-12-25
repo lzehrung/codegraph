@@ -3069,6 +3069,7 @@ async function findReferencesInternal(
             candidate,
             origin,
             candidate === proofDefinition ? referenceDefinitionName : syntaxNodeForDefinition(origin, candidate),
+            candidateFiles,
             known,
             (def) => matchesReferenceDefinition(def) || !!editsDeclaration?.(def),
             resolveProofSite,

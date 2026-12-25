@@ -148,6 +148,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   referenceSpelling: true, // Query-only reference candidates; no extracted, Bloom, or persisted detailed-graph data.
   referenceRange: true, // Function-valued reference edit ranges are covered by the language behavior epoch.
   bloomProbeName: true,
+  unreadScriptFamily: true, // Query-only reference coverage.
   bloomUnprobeableIdentifiers: true,
   alternateUseNames: true,
 };

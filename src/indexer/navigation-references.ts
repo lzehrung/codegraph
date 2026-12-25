@@ -792,6 +792,7 @@ export async function findUnprovenNamedOccurrenceFile(
   definition: SymbolDef,
   origin: ParsedFileContext,
   definitionName: SyntaxNodeLike,
+  importers: readonly FileId[],
   hasReference: (file: FileId, range: Range) => boolean,
   inFamily: (definition: SymbolDef) => boolean,
   resolveDefinition: ReferenceDefinitionResolver,
@@ -804,10 +805,27 @@ export async function findUnprovenNamedOccurrenceFile(
     !definition.isMember &&
     originModule &&
     referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
-  for (const { file, key, support } of referenceModuleTable(index).entries) {
-    if (!support || dependencyFamilyOfLanguage(support.id) !== family) continue;
+  let reaching: ReadonlySet<string> | undefined;
+  for (const { file, key, support, module } of referenceModuleTable(index).entries) {
+    if (!support) continue;
+    const hidesUses = support.unreadScriptFamily === family;
+    if (!hidesUses && dependencyFamilyOfLanguage(support.id) !== family) continue;
     if (fileLocal && key !== originKey) continue;
+    if (hidesUses && !module.imports.length) continue;
     if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, names)) continue;
+    if (hidesUses) {
+      // An object can bring its members through modules that never name them.
+      reaching ??= definition.isMember
+        ? reverseReachableModules(index, [definition.file], { throughImports: true }).keys
+        : new Set(importers.map(fileIdentityKey));
+      if (!reaching.has(key)) continue;
+      return {
+        scope: "indexed_candidates",
+        state: "partial",
+        reasons: ["strategy_unavailable"],
+        affectedFiles: [file],
+      };
+    }
     try {
       const parsed = key === originKey ? origin : await ensureParsedContextForIndex(index, file);
       const { sup } = parsed;
