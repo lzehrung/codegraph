@@ -269,8 +269,7 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   const references = await findReferences(index, { file, ...sites.declaration });
   if (references.status !== "ok") throw new Error(`${language}/${decoy}: missing decoy definition`);
   expect(readPosition(references.definition.range.start)).toEqual(sites.declaration);
-  const isUnindexedZigParameterUse = language === "zig" && decoy === "parameter";
-  const expectedSites = isUnindexedZigParameterUse ? [sites.declaration] : [sites.declaration, sites.bare];
+  const expectedSites = [sites.declaration, sites.bare];
   if (legacyFallback && decoy === "function") {
     expectedSites.push(...sites.selectors.filter(({ form }) => containerFallback || form !== "call").map(readPosition));
   }
@@ -286,9 +285,7 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   if (doubt) expectReferenceDoubt(references.referenceCoverage, root, doubt);
   else expect(references.referenceCoverage.state).toBe(expectedPartial ? "partial" : "complete");
   const bare = await goToDefinition(index, { file, ...sites.bare });
-  if (!isUnindexedZigParameterUse) {
-    expect(bare.status === "ok" && readPosition(bare.definition.range.start)).toEqual(sites.declaration);
-  }
+  expect(bare.status === "ok" && readPosition(bare.definition.range.start)).toEqual(sites.declaration);
 
   const run = module?.locals.find(({ localName }) => localName === "run");
   if (!run) throw new Error(`${language}/${decoy}: missing caller`);

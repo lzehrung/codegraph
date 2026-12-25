@@ -108,9 +108,9 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Ruby       | 53    | 3          |
 | Rust       | 36    | 0          |
 | Swift      | 56    | 0          |
-| Zig        | 12    | 2          |
+| Zig        | 13    | 2          |
 
-Total: 716 cells across 15 languages, 15 known gaps.
+Total: 717 cells across 15 languages, 15 known gaps.
 
 ## Moved-declaration coverage
 

@@ -373,5 +373,28 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
     });
   }
   if (language === "java" || language === "kotlin") cells.push(...enclosingFieldCells(language));
+  if (language === "zig") {
+    cells.push({
+      id: "zig/typed-parameter-selector-decoy",
+      language,
+      callForm: "typed-parameter",
+      files: {
+        "main.zig": [
+          'const api = @import("api.zig");',
+          "pub fn run(receiver: api.Repo, save: i32) i32 {",
+          "    const result = receiver.save();",
+          "    return result + save;",
+          "}",
+          "",
+        ].join("\n"),
+        "api.zig": "pub const Repo = struct { pub fn save(_: @This()) i32 { return 1; } };\n",
+      },
+      use: { file: "main.zig", line: 3, token: "save" },
+      expected: { file: "api.zig", line: 1, token: "save" },
+      decoy: { file: "main.zig", line: 2, token: "save" },
+      decoyKind: "callable",
+      edge: { label: "calls", fromFile: "main.zig", fromName: "run", atUse: true },
+    });
+  }
   return { cells, omissions };
 }

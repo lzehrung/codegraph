@@ -364,6 +364,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Identifier equality: Python NFKC, Rust NFC, Java and C# ignore formatting characters; Kotlin and Swift remove identifier backticks but preserve case. Kotlin, Go, and JS/TS otherwise compare code points.
 - Explicit links and includes resolve to aliases (`href="page.xhtml"`, `include 'partial.phtml'`); extensionless imports do not (`import util` is not `util.pyw`).
 - Unsupported, with no grammar pinned: `.sass` (indented Sass produces an ERROR node for every rule under `arborium-scss`), Objective-C (`.m`/`.mm`), Stylus (`.styl`), Go templates (`.templ`), Zig manifests (`.zon`).
+- Zig payload captures (`|value|`) are not indexed. A capture that repeats the name of a parameter, which the Zig compiler rejects, is taken for that parameter.
 
 ## TypeScript, TSX, and JavaScript
 
@@ -827,6 +828,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 - Only `pub` file-scope declarations are exports (`export` alone is C ABI visibility); `@import("api.zig")` resolves relative to the importing file.
 - A sibling member is reached as `Self.helper()`, `@This().helper()`, or an instance; bare `helper()` has no edge and is `not_found`.
+- `goToDefinition` and `findReferences` bind named function parameters in later parameter types, the return type, and the body. Prototype parameters stay in their own signature; `_` and labels in function types do not bind. `previewRename` keeps same-named selectors and labels out of parameter edits. Relevant parse errors or a possible alternate quoted spelling leave parameter references partial and rename unsafe.
 - `Self.helper(s)` (member called through its type with an explicit receiver) has no graph edge even when go-to-definition resolves it.
 - With an unproven receiver, `goToDefinition` and `findReferences` can still match a same-named file or container declaration, and `previewRename` can include that selector. Check its receiver before applying the rename.
 

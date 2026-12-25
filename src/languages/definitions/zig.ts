@@ -1,6 +1,7 @@
 import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
+import { fieldIncludesNode } from "../../util/ast.js";
 
 const ZIG_MEMBER_INITIALIZER_TYPES = new Set([
   "struct_declaration",
@@ -25,6 +26,31 @@ export function zigConstMemberBody(name: SyntaxNodeLike): SyntaxNodeLike | undef
   if (declaration.child(0)?.type !== "const" && declaration.child(1)?.type !== "const") return undefined;
   const initializer = zigInitializer(declaration);
   return initializer && ZIG_MEMBER_INITIALIZER_TYPES.has(initializer.type) ? initializer : undefined;
+}
+
+/** The function whose signature declares this name; function types only spell labels. */
+export function zigParameterOwner(node: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  const parameter = node.parent;
+  if (parameter?.type !== "parameter" || !fieldIncludesNode(parameter, "name", node)) return undefined;
+  const owner = parameter.parent?.parent;
+  return owner?.type === "function_declaration" ? owner : undefined;
+}
+
+/** Namespace fields, tags, and labels never name a lexical parameter. */
+export function zigNonLexicalParameterName(node: SyntaxNodeLike): boolean {
+  const parent = node.parent;
+  switch (parent?.type) {
+    case "field_expression":
+      return fieldIncludesNode(parent, "member", node);
+    case "container_field":
+      return fieldIncludesNode(parent, "name", node);
+    case "block_label":
+    case "break_label":
+    case "error_set_declaration":
+      return true;
+    default:
+      return false;
+  }
 }
 
 export const ZIG_DEF: LanguageDefinition = {
@@ -83,7 +109,7 @@ export const ZIG_DEF: LanguageDefinition = {
     `,
     locals: `
       (function_declaration name: (identifier) @name)
-      (parameter (identifier) @name)
+      (function_declaration (parameters (parameter name: (identifier) @name)))
       (variable_declaration . (identifier) @name (_))
     `,
     importBindings: `
@@ -131,8 +157,10 @@ export const ZIG_DEF: LanguageDefinition = {
   },
   createsFunctionScope: nodeTypeIn(["function_declaration"]),
   createsBlockScope: nodeTypeIn(["block"]),
+  // The parameter list has no field in the grammar, so the scope walk binds the names in source order.
+  scopeDeclarationNames: (node) => !!zigParameterOwner(node),
   isDeclarationName: (node) =>
-    isNameFieldOnParent(node, ["function_declaration"]) ||
+    isNameFieldOnParent(node, ["function_declaration", "parameter"]) ||
     // No named field distinguishes the declared identifier from an initializer that is
     // itself a bare identifier (e.g. `const x = y;` puts both `x` and `y` directly under
     // `variable_declaration`); the declared name is always the first identifier child,
