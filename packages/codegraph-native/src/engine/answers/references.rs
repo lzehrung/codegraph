@@ -8,7 +8,7 @@ use super::renames::obstacles;
 use super::{Declared, How};
 use crate::engine::facts::{
     is_inner, Decl, DeclKind, Export, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
-    WHOLE,
+    EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
@@ -421,7 +421,8 @@ fn adds_up(decl: &Decl) -> bool {
 }
 
 /// `{ name }` and an embedded field are one token with two meanings, so a new name for one renames the other. A preview
-/// can spell out the variable in `{ name }`, but not the property.
+/// can spell out the variable in `{ name }`, but not the property. In `module.exports = { name }` the property is what
+/// other files import, so there it cannot spell out the variable either.
 fn names_two(facts: &FileFacts, id: UseId) -> bool {
     let uses = facts.uses.as_slice();
     let Use { span, place, .. } = uses[id.index()];
@@ -431,9 +432,13 @@ fn names_two(facts: &FileFacts, id: UseId) -> bool {
         let both_declare = matches!((each.place, place), (Place::Declaration(_), Place::Declaration(_)));
         each.span == span && !(both_declare && facts.language.family() == Family::Ecma)
     };
-    let neighbour = |index: Option<usize>| index.and_then(|index| uses.get(index)).is_some_and(is_other);
-    let is_shared = neighbour(id.index().checked_sub(1)) || neighbour(Some(id.index() + 1));
-    is_shared && (is_property || facts.language.family() == Family::Go)
+    let is_exported = |each: &Use| match each.place {
+        Place::Declaration(decl) => facts.decls[decl].container == EXPORTS_PATH,
+        _ => false,
+    };
+    let neighbours = [id.index().checked_sub(1), Some(id.index() + 1)];
+    let mut others = neighbours.into_iter().flatten().filter_map(|index| uses.get(index)).filter(|each| is_other(each));
+    others.any(|other| is_property || is_exported(other) || facts.language.family() == Family::Go)
 }
 
 /// Other declarations of the same thing: overloads and merged declarations, or those for a build that excludes this one.
