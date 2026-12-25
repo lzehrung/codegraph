@@ -83,7 +83,7 @@ function request(project) {
 
 // The interpreter that judges ignores the variables and packages of this user.
 const command = (script) => ["-E", "-s", "-B", fileURLToPath(new URL(script, import.meta.url))];
-const MOST_CHECKS = 8;
+const MOST_CHECKS = 4;
 const FILES_PER_CHECK = 6;
 const OUTPUT_LIMIT = 1024 * 1024 * 1024;
 
@@ -103,41 +103,61 @@ export function collect(project) {
 /** Starts one process that applies renames to a copy of a project, one at a time, and says what breaks. */
 function startCheck(project) {
   const child = spawn("python3", command("rename_check.py"), { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
-  const waiting = [];
+  let waiting;
   let rest = "";
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
     const lines = (rest + chunk).split("\n");
     rest = lines.pop();
-    for (const line of lines) waiting.shift().resolve(JSON.parse(line));
+    for (const line of lines) waiting.resolve(JSON.parse(line));
   });
-  child.on("close", () => {
-    for (const { reject } of waiting) reject(new Error(`The rename check of ${project.id} stopped.`));
-  });
+  const closed = new Promise((resolve) => child.on("close", resolve));
+  void closed.then(() => waiting?.reject(new Error(`The rename check of ${project.id} stopped.`)));
   const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
   send(request(project));
   return {
-    waiting,
     check(rename) {
       return new Promise((resolve, reject) => {
-        waiting.push({ resolve, reject });
+        waiting = { resolve, reject };
         send(rename);
       });
     },
-    dispose: () => child.stdin.end(),
+    end() {
+      child.stdin.end();
+      return closed;
+    },
   };
 }
 
-/** Checks renames of a project. A large project gets several processes, because each check takes up to seconds. */
+/** Checks renames of a project, in several processes if it is large, because each check takes up to seconds. */
 export function createRenameCheck(project) {
   const count = Math.min(MOST_CHECKS, Math.ceil(project.files.length / FILES_PER_CHECK));
-  const checks = Array.from({ length: count }, () => startCheck(project));
+  const idle = Array.from({ length: count }, () => ({ process: undefined }));
+  const queue = [];
+  async function work(place) {
+    while (queue.length) {
+      const { rename, resolve, reject } = queue.shift();
+      place.process ??= startCheck(project);
+      try {
+        const { last, ...answer } = await place.process.check(rename);
+        resolve(answer);
+        if (!last) continue;
+        await place.process.end();
+      } catch (error) {
+        reject(error);
+      }
+      place.process = undefined;
+    }
+    idle.push(place);
+  }
   return {
     check(at, name, next, edits) {
-      const idle = checks.reduce((a, b) => (b.waiting.length < a.waiting.length ? b : a));
-      return idle.check({ at, name, next, edits });
+      return new Promise((resolve, reject) => {
+        queue.push({ rename: { at, name, next, edits }, resolve, reject });
+        if (idle.length) void work(idle.pop());
+      });
     },
-    dispose: () => checks.forEach((each) => each.dispose()),
+    dispose: () => Promise.all(idle.map(({ process }) => process?.end())),
   };
 }
 

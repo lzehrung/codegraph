@@ -2,7 +2,8 @@
 
 The first line of standard input is the request that collect.py takes, each further line one rename as
 {"at", "name", "next", "edits"}. Each answer has a verdict: falseSafe with what is broken, unknown with what nobody can
-check, or equivalent. Files are parsed and type-checked. Only the programs of our own small cases also run.
+check, or equivalent. `last` asks for a new process, because mypy keeps memory after each run. No answer depends on the
+renames before it. Files are parsed and type-checked. Only the programs of our own small cases also run.
 """
 
 import ast
@@ -25,6 +26,8 @@ from receivers import checked_tree, flags_for, parse_errors, sources_for, with_r
 from scopes import STRING_GETTERS, Analysis, last_name
 
 SHOWN = 5
+MOST_RUNS = 12  # The CPython selection starts at 0.6 GB, and each run of mypy leaves up to 0.09 GB behind.
+MEMORY_LIMIT = 3 * 1024**3
 FORMATTED = re.compile(r"%\((\w+)\)|\{(\w+)[}!:.\[]")
 
 
@@ -36,6 +39,7 @@ class TypeCheck:
         self.texts, self.paths, self.roots = texts, paths, roots
         self.sources = sources_for(modules, paths)
         self.changed = set()
+        self.runs = 0
         self.before = Counter(self.errors({}))
 
     def write(self, texts):
@@ -46,6 +50,7 @@ class TypeCheck:
 
     def errors(self, texts):
         self.write(texts)
+        self.runs += 1
         _, options = process_options([*flags_for("linux"), "--no-incremental"], require_targets=False)
         return parse_errors(build(self.sources, with_roots(options, self.roots)).errors, self.paths)
 
@@ -304,6 +309,26 @@ class RenameCheck:
         return bool(binding and binding.scope.kind == "module")
 
 
+def memory():
+    """The bytes that this process holds, or held at most."""
+    if sys.platform != "win32":
+        import resource
+
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    from ctypes import Structure, byref, c_size_t, sizeof, windll
+    from ctypes.wintypes import DWORD, HANDLE
+
+    class Counters(Structure):
+        _fields_ = [("size", DWORD), ("faults", DWORD), ("sizes", c_size_t * 6), ("committed", c_size_t), ("peak", c_size_t)]
+
+    counters = Counters(size=sizeof(Counters))
+    windll.kernel32.GetCurrentProcess.restype = HANDLE
+    process = HANDLE(windll.kernel32.GetCurrentProcess())
+    if not windll.kernel32.K32GetProcessMemoryInfo(process, byref(counters), counters.size):
+        raise OSError("Windows does not say how much memory this process holds")
+    return counters.committed
+
+
 def main():
     request = json.loads(sys.stdin.buffer.readline())
     texts = request["files"]
@@ -311,9 +336,13 @@ def main():
     with checked_tree(texts, modules) as paths:
         checker = RenameCheck(request, lambda *_: paths)
         for line in sys.stdin.buffer:
-            print(json.dumps(checker.check(json.loads(line))), flush=True)
+            answer = checker.check(json.loads(line))
+            if memory() > MEMORY_LIMIT:
+                sys.exit(f"The rename check stops: it holds {memory() / 1024**3:.1f} GB after {checker.types.runs} runs of mypy")
+            print(json.dumps({**answer, "last": checker.types.runs > MOST_RUNS}), flush=True)
 
 
 if __name__ == "__main__":
     os.environ.pop("MYPYPATH", None)
     main()
+    os._exit(0)  # Python would take seconds to free a gigabyte object by object.

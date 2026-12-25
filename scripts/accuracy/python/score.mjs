@@ -44,7 +44,7 @@ for (const set of sets) {
         `${score.renameCounts.falseSafe} false safe, ${seconds} s`,
     );
   } finally {
-    checker.dispose();
+    await checker.dispose();
   }
 }
 writeReport(output, { version: 1, python: manifest.python, mypy: manifest.mypy, reports });

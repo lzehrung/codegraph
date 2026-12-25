@@ -39,29 +39,26 @@ function editsFor({ rename, leave, alone }, data, texts) {
 export async function proveGate(answers = ANSWERS) {
   const known = Map.groupBy(JSON.parse(fs.readFileSync(KNOWN, "utf8")), (entry) => entry.case);
   const available = new Map(projects().map((project) => [path.basename(project.dir), project]));
-  const failures = await Promise.all(
-    [...known].map(async ([id, entries]) => {
-      const project = available.get(id);
-      const data = decodeAnswers(readPacked(path.join(answers, `${project.id}.json.gz`), LIMIT));
-      const texts = new Map(data.files.map((file) => [file, fs.readFileSync(path.join(project.root, file), "utf8")]));
-      const checker = createRenameCheck(project);
-      try {
-        const wrong = [];
-        for (const entry of entries) {
-          const { at, name, next, edits } = editsFor(entry, data, texts);
-          const { verdict, broken = [] } = await checker.check(at, name, next, edits);
-          const reasons = broken.map(([kind]) => kind);
-          const expected = verdict === entry.verdict && (!entry.why || reasons.includes(entry.why));
-          if (!expected)
-            wrong.push(`${id}: ${entry.rename} is ${verdict} (${reasons}), not ${entry.verdict} (${entry.why})`);
-        }
-        return wrong;
-      } finally {
-        checker.dispose();
+  const failures = [];
+  for (const [id, entries] of known) {
+    const project = available.get(id);
+    const data = decodeAnswers(readPacked(path.join(answers, `${project.id}.json.gz`), LIMIT));
+    const texts = new Map(data.files.map((file) => [file, fs.readFileSync(path.join(project.root, file), "utf8")]));
+    const checker = createRenameCheck(project);
+    try {
+      for (const entry of entries) {
+        const { at, name, next, edits } = editsFor(entry, data, texts);
+        const { verdict, broken = [] } = await checker.check(at, name, next, edits);
+        const reasons = broken.map(([kind]) => kind);
+        const expected = verdict === entry.verdict && (!entry.why || reasons.includes(entry.why));
+        if (!expected)
+          failures.push(`${id}: ${entry.rename} is ${verdict} (${reasons}), not ${entry.verdict} (${entry.why})`);
       }
-    }),
-  );
-  return { count: [...known.values()].flat().length, failures: failures.flat() };
+    } finally {
+      await checker.dispose();
+    }
+  }
+  return { count: [...known.values()].flat().length, failures };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
