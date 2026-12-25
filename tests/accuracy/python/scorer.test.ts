@@ -140,6 +140,70 @@ describe("Python answer scorer", () => {
     expect(checked).toEqual(["shape codegraphTruthName 3"]);
   });
 
+  describe("on a project with more than 1,000 safe renames", () => {
+    /** Projects with as many declarations in each file as given, one per line. */
+    function declared(counts: Record<string, number>) {
+      const sites = Object.values(counts).flatMap((count, file) =>
+        Array.from({ length: count }, (_, i) => {
+          const at = [file, i + 1, 1];
+          return { at, name: `name${i}`, role: "write", targets: [at], alternates: [], declares: true };
+        }),
+      );
+      return { files: Object.keys(counts), sites, declarations: sites.map(({ at }) => ({ at })) };
+    }
+
+    /** The places whose rename is checked for an engine that calls the renames on some lines safe. */
+    async function checkedPlaces(
+      data: ReturnType<typeof declared>,
+      { isSafe = (_line: number) => true, sampleRenames = true } = {},
+    ) {
+      const places: string[] = [];
+      const names = new Map(data.sites.map((site) => [positionKey(site.at), site.name]));
+      const probe = {
+        definition: () => null,
+        references: () => null,
+        rename: (p: Position, next: string) => ({
+          safe: isSafe(p[1]),
+          edits: [edit(p, names.get(positionKey(p))!, next)],
+        }),
+      };
+      const check = ([file, line]: Position) => {
+        places.push(`${data.files[file]}:${line}`);
+        return Promise.resolve({ verdict: "equivalent" });
+      };
+      const { renamesChecked, renameCounts } = await scoreView(data, probe, check, { checkAll: true, sampleRenames });
+      expect(renameCounts.exact, "no count is scaled up").toBe(places.length);
+      expect(renamesChecked.checked).toBe(places.length);
+      return { places: places.sort(), of: renamesChecked.of };
+    }
+
+    it("asks two engines about the same declarations", async () => {
+      const data = declared({ "a.py": 1500, "b.py": 1500 });
+      const isSafe = (line: number) => line % 3 > 0;
+      const first = await checkedPlaces(data);
+      const second = await checkedPlaces(data, { isSafe });
+      expect(first.of).toBe(3000);
+      expect(first.places.length).toBeGreaterThan(200);
+      expect(first.places.length).toBeLessThan(400);
+      expect(second.of).toBe(2000);
+      expect(second.places).toEqual(first.places.filter((place) => isSafe(Number(place.split(":")[1]))));
+    });
+
+    it("chooses the same declarations if a file or a declaration is added", async () => {
+      const before = await checkedPlaces(declared({ "a.py": 1500, "b.py": 1500 }));
+      const after = await checkedPlaces(declared({ "_new.py": 40, "a.py": 1540, "b.py": 1500 }));
+      const isOld = (place: string) => !place.startsWith("_new.py") && Number(place.split(":")[1]) <= 1500;
+      expect(after.places.filter(isOld)).toEqual(before.places);
+      expect(after.places.length).toBeGreaterThan(before.places.length);
+    });
+
+    it("checks every rename of a smaller project, and of a large one if asked to", async () => {
+      expect((await checkedPlaces(declared({ "a.py": 1000 }))).places).toHaveLength(1000);
+      expect((await checkedPlaces(declared({ "a.py": 1001 }))).places.length).toBeLessThan(200);
+      expect((await checkedPlaces(declared({ "a.py": 1001 }), { sampleRenames: false })).places).toHaveLength(1001);
+    });
+  });
+
   it.each([
     ["Box", "Fresh"],
     ["_box", "_fresh"],

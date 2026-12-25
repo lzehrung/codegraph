@@ -48,9 +48,10 @@ function freshLike(name, pick) {
 /**
  * Scores one project. `check(declarationPosition, name, next, edits)` judges a
  * rename whose edits differ from the judge's, or every safe one with `checkAll`.
- * `renamed(name, pick)` gives a new name of the same kind.
+ * `renamed(name, pick)` gives a new name of the same kind. `sampleRenames` checks a large project on a fixed sample.
  */
-export async function scoreView(data, probe, check, { checkAll = false, renamed = freshLike } = {}) {
+export async function scoreView(data, probe, check, options = {}) {
+  const { checkAll = false, renamed = freshLike, sampleRenames = false } = options;
   const show = (p) => describePosition(data.files, p);
   const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
   const uses = usesByDeclaration(data.sites);
@@ -69,6 +70,7 @@ export async function scoreView(data, probe, check, { checkAll = false, renamed 
     key === positionKey(site.at) || includes(site.targets, key) || includes(site.alternates, key);
 
   const model = {
+    sampleRenames,
     files: data.files,
     sites: data.sites,
     definition(site, actual) {

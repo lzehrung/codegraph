@@ -8,10 +8,12 @@ import { inputDigest, textDigest } from "../shared/projects.mjs";
 import { scoreView } from "../shared/view-scorer.mjs";
 import { ANSWERS, createRenameCheck, projects, renamed } from "./projects.mjs";
 
-const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2);
+const ALL = "--all-renames";
+const sampleRenames = !process.argv.includes(ALL);
+const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2).filter((arg) => arg !== ALL);
 if (!dist || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/python/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory]",
+    "Usage: node scripts/accuracy/python/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory] [--all-renames]",
   );
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(answers, "manifest.json"), "utf8"));
@@ -35,13 +37,14 @@ for (const set of sets) {
   try {
     const input = { table: data.files, files: data.files, support: [] };
     const score = await withEngine(engine, project.root, input, (probe) =>
-      scoreView(data, probe, checker.check, { checkAll: true, renamed }),
+      scoreView(data, probe, checker.check, { checkAll: true, renamed, sampleRenames }),
     );
     reports.push({ project: set.id, commit: set.commit, ...score });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     console.log(
       `${set.id} ${JSON.stringify(score.counts)} ${score.refCounts.falseComplete} false complete, ` +
-        `${score.renameCounts.falseSafe} false safe, ${seconds} s`,
+        `${score.renameCounts.falseSafe} false safe, ` +
+        `checked ${score.renamesChecked.checked} of ${score.renamesChecked.of} safe renames, ${seconds} s`,
     );
   } finally {
     await checker.dispose();

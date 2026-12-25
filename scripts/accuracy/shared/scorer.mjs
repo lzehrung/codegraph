@@ -1,3 +1,18 @@
+import { createHash } from "node:crypto";
+
+const MOST_UNSAMPLED = 1000;
+const SAMPLE_SHARE = 11;
+
+/**
+ * Whether the rename of a declaration is in the fixed sample, about one in 11.
+ * Only its own place and name decide, so every engine is asked about the same
+ * declarations, and a new declaration changes nothing for the others.
+ */
+function inSample([file, line, column], name) {
+  const digest = createHash("sha256").update(`${file}:${line}:${column}:${name}`).digest();
+  return digest.readUInt32BE() % SAMPLE_SHARE === 0;
+}
+
 export function positionKey(position) {
   return position.join(":");
 }
@@ -29,6 +44,7 @@ export function freshName(base, spellings) {
  * model.isTarget(decl, key)        whether a reference list's declaration is an accepted one
  * model.newName(decl)              a fresh name, or null when the declaration is not renameable
  * model.checkRename(decl, key, next, preview)  promise of { verdict, record? }
+ * model.sampleRenames              whether more than 1,000 safe previews are checked on the fixed sample only
  *
  * The probe returns positions in the compiler file table, or file -1 for a
  * target outside the input. It must not use the expected answer to query.
@@ -83,12 +99,19 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
       renameCounts.failed++;
       renameFailed.push({ at: show(decl.at), name: decl.name });
     } else if (!preview.safe) renameCounts.refused++;
-    else renames.push(model.checkRename(decl, key, next, preview).then((result) => ({ decl, ...result })));
+    else {
+      const check = async () => ({ decl, ...(await model.checkRename(decl, key, next, preview)) });
+      // A check can take seconds. Those that are due in any case start while the other previews are made.
+      const isDue = !model.sampleRenames || inSample(show(decl.at), decl.name);
+      renames.push({ check, started: isDue ? check() : undefined });
+    }
   }
-  // A check can take seconds, so several of them may run at once.
-  for (const { decl, verdict, record } of await Promise.all(renames)) {
+  const isSampled = model.sampleRenames && renames.length > MOST_UNSAMPLED;
+  const due = isSampled ? renames.filter(({ started }) => started) : renames;
+  for (const { decl, verdict, record } of await Promise.all(due.map(({ check, started }) => started ?? check()))) {
     renameCounts[verdict]++;
     if (verdict === "falseSafe") falseSafe.push({ at: show(decl.at), name: decl.name, ...record });
   }
-  return { counts, refCounts, renameCounts, wrong, falseComplete, falseSafe, renameFailed };
+  const renamesChecked = { checked: due.length, of: renames.length };
+  return { counts, refCounts, renameCounts, renamesChecked, wrong, falseComplete, falseSafe, renameFailed };
 }
