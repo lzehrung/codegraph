@@ -24,10 +24,7 @@ impl Ecma<'_, '_> {
             "parenthesized_expression" | "non_null_expression" => {
                 return self.content(node);
             }
-            "as_expression" | "satisfies_expression" => {
-                let parts = parts(node);
-                return parts.first().map_or(Builder::unknown(), |value| self.converted(*value, parts.get(1).copied()));
-            }
+            "as_expression" | "satisfies_expression" => return self.converted(node, None),
             "await_expression" => Term::Await(self.content(node)),
             "assignment_expression" => {
                 if let Some(left) = node.child_by_field_name("left") {
@@ -99,11 +96,11 @@ impl Ecma<'_, '_> {
 
     fn member_access(&mut self, node: Node) -> TermId {
         let object = node.child_by_field_name("object");
-        let of = object.map_or(Builder::unknown(), |object| self.node(object));
-        if object.is_some_and(|object| matches!(object.kind(), "as_expression" | "satisfies_expression")) {
-            return self.longer_type(node, of);
-        }
         let mut name = node.child_by_field_name("property");
+        if let Some(converted) = object.filter(|of| matches!(of.kind(), "as_expression" | "satisfies_expression")) {
+            return self.converted(converted, name);
+        }
+        let of = object.map_or(Builder::unknown(), |object| self.node(object));
         // Behind `typeof` the parser library finds the field of the inner access first.
         if name.map(|name| name.start_byte()) < object.map(|object| object.end_byte()) {
             name = parts_of(node, "property").pop();
@@ -121,15 +118,28 @@ impl Ecma<'_, '_> {
         self.b.name_term(name, Place::Member(of), Usage::Read)
     }
 
-    /// `value as space.Type`, whose last dot the parser library takes for one behind the whole conversion.
-    fn longer_type(&mut self, node: Node, converted: TermId) -> TermId {
-        let name = node.child_by_field_name("property");
-        let Some((name, Term::Cast(space))) = name.map(|name| (name, self.b.facts.terms[converted])) else {
-            return Builder::unknown();
-        };
-        self.b.set_usage(space, Usage::Qualifier);
-        let ty = self.b.name_term(name, Place::Member(space), Usage::Type);
-        self.b.term(Term::Cast(ty))
+    /// `value as Type`. The parser library takes the last dot of `value as space.Type` for one behind the whole
+    /// conversion, and `longer` is the name that it leaves outside.
+    fn converted(&mut self, node: Node, longer: Option<Node>) -> TermId {
+        let parts = parts(node);
+        let Some(value) = parts.first() else { return Builder::unknown() };
+        // The type stands behind the value, and an object literal in front of it is read against the type.
+        let expected = self.b.term(Term::Unknown);
+        let value = self.in_context(*value, expected);
+        // `as const` has no type.
+        let Some(ty) = parts.get(1) else { return value };
+        let mut ty = self.node(*ty);
+        if let Some(name) = longer {
+            self.b.set_usage(ty, Usage::Qualifier);
+            ty = self.b.name_term(name, Place::Member(ty), Usage::Type);
+        }
+        self.b.facts.terms[expected] = self.b.facts.terms[ty];
+        // `satisfies` checks a value, which keeps the type that it has.
+        if node.kind() == "satisfies_expression" {
+            value
+        } else {
+            self.b.term(Term::Cast(ty))
+        }
     }
 
     /// The name of a function expression is known inside it only.
@@ -140,17 +150,6 @@ impl Ecma<'_, '_> {
         let signature = self.callable(node, decl, Receiver::default());
         self.b.leave();
         self.b.term(Term::Function(signature))
-    }
-
-    fn converted(&mut self, value: Node, ty: Option<Node>) -> TermId {
-        // The type stands behind the value, and an object literal in front of it is read against the type.
-        let expected = self.b.term(Term::Unknown);
-        let value = self.in_context(value, expected);
-        // `as const` has no type.
-        let Some(ty) = ty else { return value };
-        let ty = self.node(ty);
-        self.b.facts.terms[expected] = self.b.facts.terms[ty];
-        self.b.term(Term::Cast(ty))
     }
 
     /// `object["name"]` names a member like `object.name` does.

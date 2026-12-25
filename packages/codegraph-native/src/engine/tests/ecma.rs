@@ -184,6 +184,29 @@ export interface Sink<in Value = never, out Kept extends string = 'x'> { put(val
     assert_eq!(ask(&now, "shape.ts", shape, "put(value: |Value"), ["shape.ts:4:26 Value"]);
 }
 
+/// `satisfies` checks a value and leaves it the type that it has. `as` gives it another one.
+#[test]
+fn a_checked_value_keeps_its_own_type() {
+    let source = "interface Point { x: number }
+const own = { x: 2 } satisfies Point
+const other = { x: 2 } as Point
+use(own.x, other.x)
+";
+    let kit = "export interface Point { x: number }\nexport const x = 1\n";
+    let user = "import * as kit from './kit'\nconst own = { x: 2 } satisfies kit.Point\nconst other = { x: 2 } as kit.Point\nuse(own.x, other.x)\n";
+    let now = Fixture::new(&[("main.ts", source), ("kit.ts", kit), ("user.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote);
+    assert_eq!(at("own.|x"), ["main.ts:2:15 x"]);
+    assert_eq!(at("other.|x"), ["main.ts:1:19 x"]);
+    // The key names a property of both. The type can have several names, of which `kit` alone has another `x`.
+    assert_eq!(at("own = { |x"), ["main.ts:1:19 x", "main.ts:2:15 x"]);
+    let at = |quote: &str| ask(&now, "user.ts", user, quote);
+    assert_eq!(at("own = { |x"), ["kit.ts:1:26 x", "user.ts:2:15 x"]);
+    assert_eq!(at("other = { |x"), ["kit.ts:1:26 x", "user.ts:3:17 x"]);
+    assert_eq!((at("own.|x"), at("other.|x")), (vec!["user.ts:2:15 x".into()], vec!["kit.ts:1:26 x".into()]));
+    assert_eq!(at("satisfies kit.|Point"), ["kit.ts:1:18 Point"]);
+}
+
 /// The compiler has one symbol for a type and a value of one name, and its rename changes both.
 #[test]
 fn a_type_and_a_value_of_one_name_are_renamed_together() {

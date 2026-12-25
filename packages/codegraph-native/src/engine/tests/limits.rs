@@ -63,6 +63,16 @@ fn a_file_that_nobody_can_read_keeps_lists_open() {
 }
 
 #[test]
+fn an_escaped_name_is_a_word_of_a_file_that_nobody_can_read() {
+    for name in [r"r\u0075n", r"r\u{75}n", r"\u{72}un"] {
+        let text = format!("import {{ {name} }} from './kit'\n{name}()\nconst x = {}\n", nested("[", "]", 540));
+        let now = Fixture::new(&[("kit.ts", KIT), ("user.ts", &text)]).now();
+        assert_eq!(uses_of(&now, "kit.ts", KIT, "|run", Purpose::Read), ["UnreadableFile user.ts:1:10 run"], "{name}");
+        assert_eq!(uses_of(&now, "kit.ts", KIT, "|walk", Purpose::Read), [""; 0], "{name}");
+    }
+}
+
+#[test]
 fn a_name_from_a_file_that_nobody_can_read_is_not_declared_outside() {
     let user = "import { stop } from './user'\nstop()\nlet shared: Shared\nlet page: Page\n";
     for (name, text, _) in unreadable() {

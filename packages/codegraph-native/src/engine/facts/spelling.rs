@@ -62,10 +62,28 @@ pub(super) fn words(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> 
     let mut at = 0;
     std::iter::from_fn(move || {
         let start = at + text[at..].find(starts_word)?;
-        let end = text[start..].char_indices().skip(1).find(|(_, each)| !goes_on(*each));
-        at = end.map_or(text.len(), |(length, _)| start + length);
+        at = start + word_length(&text[start..]);
         Some(start..at)
     })
+}
+
+/// The length of the word at the start of a text. The braces of `\u{75}` belong to it.
+fn word_length(text: &str) -> usize {
+    let mut length = 0;
+    loop {
+        let rest = &text[length..];
+        let code = rest
+            .strip_prefix("\\u{")
+            .and_then(|code| Some(&code[code.find(|each: char| !each.is_ascii_hexdigit())?..]));
+        if let Some(after) = code.and_then(|code| code.strip_prefix('}')) {
+            length = text.len() - after.len();
+            continue;
+        }
+        match rest.chars().next() {
+            Some(each) if length == 0 || goes_on(each) => length += each.len_utf8(),
+            _ => return length,
+        }
+    }
 }
 
 pub(super) fn starts_word(each: char) -> bool {
@@ -73,7 +91,7 @@ pub(super) fn starts_word(each: char) -> bool {
 }
 
 fn goes_on(each: char) -> bool {
-    // The braces and digits of an escape belong to the word around it.
+    // The digits of an escape belong to the word around it.
     matches!(each, '$' | '\\' | '\u{200c}' | '\u{200d}') || unicode_ident::is_xid_continue(each)
 }
 
@@ -91,7 +109,8 @@ mod tests {
 
     #[test]
     fn words_are_found_in_text_without_syntax() {
-        let text = "run(größe, #key 12ab)";
-        assert_eq!(words(text).map(|at| &text[at]).collect::<Vec<_>>(), ["run", "größe", "#key", "ab"]);
+        let text = r"run(größe, #key 12ab) r\u{75}n+\u{72}un x\u{7 5}";
+        let found: Vec<_> = words(text).map(|at| &text[at]).collect();
+        assert_eq!(found, ["run", "größe", "#key", "ab", r"r\u{75}n", r"\u{72}un", r"x\u"]);
     }
 }
