@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { copyInput, lockFiles, withTempTree } from "./projects.mjs";
-import { positionKey, scoreView } from "./scorer.mjs";
+import { copyInput, withTempTree } from "./projects.mjs";
+import { positionKey } from "./scorer.mjs";
 
 const BUILD = { cache: "off", threads: 1, logLevel: "silent", useNativeWorkers: false };
 
@@ -17,17 +17,20 @@ export async function openEngine(dist) {
   return { ...api, ...parsed, ...preview, ...analysis };
 }
 
-export function scoreEngineView(engine, source, data, view) {
+/**
+ * Indexes a scratch copy of `files` (plus `support` files that are read but not
+ * indexed) and hands the callback a probe over positions in `table`.
+ */
+export function withEngine(engine, source, { table, files, support }, callback) {
   return withTempTree(async (root) => {
-    const files = view.files.map((i) => data.files[i]);
-    copyInput(source, root, [...files, ...lockFiles(source)]);
+    copyInput(source, root, [...files, ...support]);
     const index = await engine.buildProjectIndexFromFiles(
       root,
       files.map((file) => path.join(root, file)),
       BUILD,
     );
     const relative = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
-    const indices = new Map(data.files.map((file, i) => [file, i]));
+    const indices = new Map(table.map((file, i) => [file, i]));
     const position = (file, value) => [indices.get(relative(file)) ?? -1, value.line, value.column];
     const modules = new Map();
     const definitions = new Map();
@@ -46,7 +49,7 @@ export function scoreEngineView(engine, source, data, view) {
     }
     const contexts = new Map();
     let snapshot;
-    return scoreView(data, view, {
+    return callback({
       async definition(at) {
         const req = request(at);
         if (!req) return null;

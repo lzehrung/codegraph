@@ -1,0 +1,155 @@
+// The TypeScript verdicts over the shared scoring core: several acceptable
+// targets, unknown where the compiler sees `any` or a missing package, and
+// renames judged by their effect when the edit sets differ.
+import { describePosition, editKey, freshName, positionKey, scoreAnswers } from "../shared/scorer.mjs";
+import { usesByDeclaration } from "./answers.mjs";
+
+const includes = (positions, key) => positions.some((p) => positionKey(p) === key);
+
+function group(entries) {
+  const table = new Map();
+  for (const [key, value] of entries) {
+    let values = table.get(key);
+    if (!values) table.set(key, (values = []));
+    values.push(value);
+  }
+  return table;
+}
+
+// The edits the compiler's rename makes: the declaration, its uses and linked
+// names, less what it leaves alone, plus its `x as y` and `x: y` forms.
+function expectedEdits(record, name, next, derived) {
+  const edits = new Map([[positionKey(record.at), [record.at, "", ""]]]);
+  for (const p of [...derived, ...(record.optional ?? [])]) edits.set(positionKey(p), [p, "", ""]);
+  for (const p of record.renameDropped ?? []) edits.delete(positionKey(p));
+  for (const edit of record.renameAdded ?? []) edits.set(positionKey(edit[0]), edit);
+  return new Map(
+    [...edits.values()].map(([p, prefix, suffix]) => {
+      const end = [p[0], p[1], p[2] + name.length];
+      return [editKey(p, end, name, prefix + next + suffix), p];
+    }),
+  );
+}
+
+/**
+ * Scores one project. `check(declarationPosition, name, next, edits)` judges a
+ * rename whose edits differ from the compiler's.
+ */
+export async function scoreView(data, probe, check) {
+  const show = (p) => describePosition(data.files, p);
+  const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
+  const uses = usesByDeclaration(data.sites);
+  const records = new Map(data.declarations.map((record) => [positionKey(record.at), record]));
+  // A receiver the compiler cannot type may or may not be a use.
+  const unknownByName = group(data.sites.filter((s) => s.unknown).map((s) => [s.name, s.at]));
+  const exported = freshName("CodegraphTruthName", new Set(data.sites.map((s) => s.name)));
+  const unexported = freshName("codegraphTruthName", new Set(data.sites.map((s) => s.name)));
+  const conventions = { original: 0, binding: 0, self: 0 };
+  const missingByRole = {};
+  const unknownClaims = [];
+  const equivalent = [];
+
+  const required = (key, record) => {
+    const dropped = new Set((record?.dropped ?? []).map(positionKey));
+    const found = (uses.get(key) ?? []).filter((p) => !dropped.has(positionKey(p)));
+    return [...found, ...(record?.strings ?? [])];
+  };
+  const accepted = (site, key) =>
+    key === positionKey(site.at) || includes(site.targets, key) || includes(site.alternates, key);
+
+  const model = {
+    files: data.files,
+    sites: data.sites,
+    definition(site, actual) {
+      if (!actual) {
+        if (!site.targets.length) return site.unknown ? "refusesUnknown" : "refusesCorrectly";
+        if (site.refusalOk) return "refusesCorrectly";
+        missingByRole[site.role] = (missingByRole[site.role] ?? 0) + 1;
+        return "missing";
+      }
+      const key = positionKey(actual);
+      if (includes(site.targets, key)) {
+        if (site.imported) conventions.original++;
+        return "right";
+      }
+      if (includes(site.alternates, key)) {
+        if (key === positionKey(site.at)) conventions.self++;
+        else conventions.binding++;
+        return "right";
+      }
+      if (site.unknown) {
+        unknownClaims.push({
+          at: show(site.at),
+          name: site.name,
+          role: site.role,
+          reason: site.reason,
+          actual: show(actual),
+        });
+        return "claimsUnknown";
+      }
+      return site.targets.length ? "wrong" : "claimsNonProject";
+    },
+    expected: (site) => (site.targets.length ? site.targets.map(show) : site.reason),
+    declarations: data.declarations.map((record) => {
+      const key = positionKey(record.at);
+      const site = sites.get(key);
+      return [key, { at: record.at, name: site.name, site, record }];
+    }),
+    // The engine may answer for the declaration it resolved, such as the
+    // original behind an import binding.
+    references({ site, record }, key, target) {
+      const targetKey = positionKey(target);
+      const followed = targetKey !== key && accepted(site, targetKey);
+      const base = followed ? records.get(targetKey) : record;
+      const baseKey = followed ? targetKey : key;
+      const want = new Map(required(baseKey, base).map((p) => [positionKey(p), p]));
+      const optional = new Set([
+        key,
+        targetKey,
+        ...(base?.optional ?? []).map(positionKey),
+        // Go-to-definition and find-all-references disagree on some CommonJS
+        // uses: listing them is accepted but not required.
+        ...(base?.dropped ?? []).map(positionKey),
+        ...(unknownByName.get(site.name) ?? []).map(positionKey),
+      ]);
+      want.delete(key);
+      want.delete(targetKey);
+      return { want, optional };
+    },
+    isTarget: ({ site }, key) => accepted(site, key),
+    newName({ name }) {
+      const fresh = /^\p{Lu}/u.test(name.replace("#", "")) ? exported : unexported;
+      return name.startsWith("#") ? `#${fresh}` : fresh;
+    },
+    checkRename({ name, record }, key, next, preview) {
+      if (record.rename === "external") return { verdict: "falseSafe", record: { external: true } };
+      if (record.rename) return { verdict: "unknown" };
+      const expected = expectedEdits(record, name, next, required(key, record));
+      const extra = [];
+      for (const { start, end, before, after } of preview.edits) {
+        if (!expected.delete(editKey(start, end, before, after))) extra.push(show(start));
+      }
+      if (!expected.size && !extra.length) return { verdict: "exact" };
+      const difference = { missing: [...expected.values()].map(show), extra };
+      const { verdict, ...detail } = check(record.at, name, next, preview.edits);
+      if (verdict === "falseSafe") return { verdict, record: { ...difference, ...detail } };
+      if (verdict === "equivalent") equivalent.push({ at: show(record.at), name, ...difference });
+      return { verdict };
+    },
+  };
+  const score = await scoreAnswers(
+    model,
+    probe,
+    {
+      right: 0,
+      wrong: 0,
+      missing: 0,
+      refusesCorrectly: 0,
+      claimsNonProject: 0,
+      refusesUnknown: 0,
+      claimsUnknown: 0,
+    },
+    { exact: 0, equivalent: 0, refused: 0, unavailable: 0, unknown: 0, falseSafe: 0, failed: 0 },
+  );
+  return { ...score, conventions, missingByRole, equivalent, unknownClaims };
+}

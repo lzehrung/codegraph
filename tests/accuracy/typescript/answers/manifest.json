@@ -1,0 +1,826 @@
+{
+  "version": 1,
+  "typescript": "5.9.3",
+  "sets": [
+    {
+      "id": "accuracy-typescript-cases-navigation",
+      "source": "tests/accuracy/typescript/cases/navigation",
+      "commit": "6b0977c0d05091c84c20aedc07bda1d8264d9cb1",
+      "inputSha256": "d8ec463bc4827373f42ff445798112714a7c829dcd437c988723ab9723b5d4a4",
+      "answerSha256": "3fb78526f7d789e6d5df318a3ecda4284851b3961d84736a8267861d7ce00746",
+      "sourceFiles": 3,
+      "identifiers": 60,
+      "declarations": 27,
+      "diagnostics": {
+        "2307": 1
+      }
+    },
+    {
+      "id": "edge-corpus-typescript-closure-parameter-shadow",
+      "source": "tests/edge-corpus/typescript/closure-parameter-shadow",
+      "commit": "1d93f65d48d139c7e43799c640216bbfd61c3294",
+      "inputSha256": "7415f56ab86041cf1d70dfd888ce1864d8699a49e5fdd4e17fc858785097d332",
+      "answerSha256": "3fe26c6b16827314b92631f9e6146f2ff8c2eb3be1e8142d3c5d4c38633fd5a0",
+      "sourceFiles": 1,
+      "identifiers": 17,
+      "declarations": 9,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-commonjs",
+      "source": "tests/edge-corpus/typescript/commonjs",
+      "commit": "bc43f7f45a49674387d868f0a971988157ef12cf",
+      "inputSha256": "ce228882a4c241ccd1db2d4bcaed90b7ff425f1b97c29658543fe30066e54b6b",
+      "answerSha256": "331fc274cc5a0c90a44abd32ac7134e23a8b9d78c788058abb5a5216f7925660",
+      "sourceFiles": 6,
+      "identifiers": 30,
+      "declarations": 10,
+      "diagnostics": {
+        "2451": 2,
+        "2591": 2
+      }
+    },
+    {
+      "id": "edge-corpus-typescript-commonjs-namespace",
+      "source": "tests/edge-corpus/typescript/commonjs-namespace",
+      "commit": "cd744f467d98548254b89f9ebcf858d36b3438a3",
+      "inputSha256": "31e0afb5272cd2b77f60e8595a5f8424dea96fb06fb02f75fba4dfa0f6c9a022",
+      "answerSha256": "26a3502139e3a6be7635cb0af7dede8d1f1ee461c4046e091f963050d45dae6b",
+      "sourceFiles": 4,
+      "identifiers": 17,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-cross-file-receivers",
+      "source": "tests/edge-corpus/typescript/cross-file-receivers",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "a938160026ff9587ed39a16a85952b8d7e3be703cd40dccc1f9a49d16bc0fe2d",
+      "answerSha256": "6bac4c0edd66615a2466f9a2f94502b027077c5880bba1981858d800fb5875f9",
+      "sourceFiles": 3,
+      "identifiers": 71,
+      "declarations": 34,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-forward-call-signature-asi",
+      "source": "tests/edge-corpus/typescript/forward-call-signature-asi",
+      "commit": "51876a1dc8d3fdd39bd6d7f90defc45eeb86bc6e",
+      "inputSha256": "bc60977801848fdbd1e0a0299f1e82351024a5aae0b3b44e4c2433b6647daa97",
+      "answerSha256": "407ded0b42c044b245720cb08bde822c69261e4aa18cee7b89f66e55e82d676b",
+      "sourceFiles": 1,
+      "identifiers": 13,
+      "declarations": 6,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-interface-prop-literal-destructure-rename",
+      "source": "tests/edge-corpus/typescript/interface-prop-literal-destructure-rename",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "67d465689a1279916d84e7f781b02d660aec96a9df46edd8842c1fa75676fb48",
+      "answerSha256": "19bad220b92a8a1ca2f8737622722c44f07e838a93ba845ab1229026fe1f4a98",
+      "sourceFiles": 2,
+      "identifiers": 16,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-interface-properties",
+      "source": "tests/edge-corpus/typescript/interface-properties",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "a9bdd79dd9c724054aab6c9eaa862632fc189c48360ca45d9f7b746b6782e3c6",
+      "answerSha256": "2fdbdfe8566127d76766f889767d0615b0494564d74b1c27f6c5ef4721d931f6",
+      "sourceFiles": 2,
+      "identifiers": 44,
+      "declarations": 20,
+      "diagnostics": {
+        "7026": 2
+      }
+    },
+    {
+      "id": "edge-corpus-typescript-interface-property-implementers",
+      "source": "tests/edge-corpus/typescript/interface-property-implementers",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "72a5cc5a858096d694d7cf7819cd53805496548464a98aec40ae08b143a1d30b",
+      "answerSha256": "a6c256770b82f44eece73e3c2f934fb3ff558eaba526b92bad9b293949d0a09a",
+      "sourceFiles": 2,
+      "identifiers": 16,
+      "declarations": 6,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-interface-property-mapped-template",
+      "source": "tests/edge-corpus/typescript/interface-property-mapped-template",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "88adc9ca5ed42e88f0e87d70e84d3452a1f19f56c6ce5e9e669f8ade0823a49f",
+      "answerSha256": "6390ba71237370cb3a158a88cab270b85b599b9d7d79aedb58676aca6817e8dc",
+      "sourceFiles": 1,
+      "identifiers": 16,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-interface-property-structural-class",
+      "source": "tests/edge-corpus/typescript/interface-property-structural-class",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "d67342b8b551257e65009c6fe134028c88510e1d76f8c12cbab115c94d345018",
+      "answerSha256": "df4da4029228f82015755e3327aeb0a81d68e896ef8deeec8b9dc9b26848e5a9",
+      "sourceFiles": 2,
+      "identifiers": 8,
+      "declarations": 5,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-loop-catch-shadow",
+      "source": "tests/edge-corpus/typescript/loop-catch-shadow",
+      "commit": "023a2642e07922866ce5a0d939aafa04663fee5a",
+      "inputSha256": "90ab40aeaf6ed53ebb59965518942b80b25beccb59d7064bbceedc5428462285",
+      "answerSha256": "42eb692148b1822e2b686352d140a1880a3c18c5126ff3d78399b4f29fe5e456",
+      "sourceFiles": 2,
+      "identifiers": 23,
+      "declarations": 11,
+      "diagnostics": {
+        "2349": 1,
+        "18046": 1
+      }
+    },
+    {
+      "id": "edge-corpus-typescript-loop-catch-shadow-js",
+      "source": "tests/edge-corpus/typescript/loop-catch-shadow-js",
+      "commit": "023a2642e07922866ce5a0d939aafa04663fee5a",
+      "inputSha256": "41f473de19edaca23fe39083a3ec54b47fe02d07c2aba4f314e6834a654c229e",
+      "answerSha256": "473bf65ffb2da1fe574965912a332ecb2709bb04e54719592b96a041b1deb510",
+      "sourceFiles": 2,
+      "identifiers": 16,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-modules",
+      "source": "tests/edge-corpus/typescript/modules",
+      "commit": "1d93f65d48d139c7e43799c640216bbfd61c3294",
+      "inputSha256": "894be142a88e269f4fe0cc60eb898d0771c94c90ca94b60cd8f0a909f5a6d957",
+      "answerSha256": "bf864584156d2b8a289283ac66f971a6181786ee55e84e559df3679fd26b7c11",
+      "sourceFiles": 7,
+      "identifiers": 43,
+      "declarations": 23,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-outside-supertype",
+      "source": "tests/edge-corpus/typescript/outside-supertype",
+      "commit": "f0823625d614e59299b3dcb8356dbf2340d4fb17",
+      "inputSha256": "e4e4303b473de33da6cd02e65172d08ae04fce3e622808bcd2d059e7192fce4c",
+      "answerSha256": "8700dc8b56e6f89180cdb8181d58eb5e096219028e48f60fab16267244d4815a",
+      "sourceFiles": 1,
+      "identifiers": 3,
+      "declarations": 2,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-parameter-properties",
+      "source": "tests/edge-corpus/typescript/parameter-properties",
+      "commit": "ccd88caf377656fa21aeaefddfe0a060c0232815",
+      "inputSha256": "771865746aa25b06f4dc0905b4bdbf81909544d51ab4cbe57900e288390bd1a1",
+      "answerSha256": "0bd344488e8f2935dbb4eb153d73e4ec6f88181ae957684e34cf4d2c7ec45497",
+      "sourceFiles": 2,
+      "identifiers": 30,
+      "declarations": 15,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-private-names",
+      "source": "tests/edge-corpus/typescript/private-names",
+      "commit": "2080ca117a6fa147d6da7e3d120f1760907e8818",
+      "inputSha256": "4f4562c58bc8105bac5128f28e405749026b9551e6b989432decb35550e25d2a",
+      "answerSha256": "d7d5dd6a8655d80514ae669de2d77a28396ea2e295bb8708a67046bcf577468f",
+      "sourceFiles": 3,
+      "identifiers": 33,
+      "declarations": 22,
+      "diagnostics": {
+        "7026": 2
+      }
+    },
+    {
+      "id": "edge-corpus-typescript-receiver-guards-class-expression-override",
+      "source": "tests/edge-corpus/typescript/receiver-guards/class-expression-override",
+      "commit": "c7aa17b079a1a1c157f7c101aacd618b9b3ea70e",
+      "inputSha256": "9f690d49b455b76a69e9ff9645443d93ced3fc321e0b04bff11a07312949c958",
+      "answerSha256": "7d9a6c80fca7a342fd9ed282146b2097ce44dd798397f8cd98fc3e966a2b8db6",
+      "sourceFiles": 3,
+      "identifiers": 16,
+      "declarations": 9,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-receiver-guards-closure-param-shadows-typed-param",
+      "source": "tests/edge-corpus/typescript/receiver-guards/closure-param-shadows-typed-param",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "8d045c1b491a518327d2eda6b35a2e364da590cbb11fb05267c0aefa2f5cfc33",
+      "answerSha256": "532fa7b590b690503183331813e21338ae7db0042c2b5de176de7239b6241235",
+      "sourceFiles": 2,
+      "identifiers": 13,
+      "declarations": 7,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-receiver-guards-nested-ns-shadows-import",
+      "source": "tests/edge-corpus/typescript/receiver-guards/nested-ns-shadows-import",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "7564f6fa5c1f8b776a414a0b63333b61178e077937e1c5d58785ee4a617ea08e",
+      "answerSha256": "63b0835aa7a0be26d7effa1c62ee50d66aba7b6f4b494b494e6097fad17d542d",
+      "sourceFiles": 2,
+      "identifiers": 11,
+      "declarations": 7,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+      "source": "tests/edge-corpus/typescript/receiver-guards/param-prop-shadowed-in-ctor",
+      "commit": "ccd88caf377656fa21aeaefddfe0a060c0232815",
+      "inputSha256": "c637d5ee2704154050edb72fa68b3aa54d96528e9a672473f5a9268b4a83a9b5",
+      "answerSha256": "bca9fdeaf66ecaff7182de3739690b62b6f20e61caf9a051f05068e793376339",
+      "sourceFiles": 3,
+      "identifiers": 16,
+      "declarations": 7,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-receiver-guards-subclass-narrows-field-type",
+      "source": "tests/edge-corpus/typescript/receiver-guards/subclass-narrows-field-type",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "6600a5cde5f228ee760ddd5f378c177092968f42bfdc10d808c0814054a461b4",
+      "answerSha256": "e0041f531dd87bdd0f981b89eca39aa57331ab4e232f564e7a52a725df892cb0",
+      "sourceFiles": 4,
+      "identifiers": 20,
+      "declarations": 9,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-receiver-guards-type-param-shadows-import",
+      "source": "tests/edge-corpus/typescript/receiver-guards/type-param-shadows-import",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "bef0dc658d0e5024b95eb2ec016abc55ca1d7218112ae7e5cc4da017a885182f",
+      "answerSha256": "c9974821a593122fc90af2478429fc4cdac1945b1c84904ad8c2e7d4f174f065",
+      "sourceFiles": 2,
+      "identifiers": 14,
+      "declarations": 7,
+      "diagnostics": {
+        "2339": 1
+      }
+    },
+    {
+      "id": "edge-corpus-typescript-receiver-guards-union-field-two-owners",
+      "source": "tests/edge-corpus/typescript/receiver-guards/union-field-two-owners",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "c5b424cd12cbdee8e7cb2be7ff31ca9e7348ad7d2909de8878bc6d09accfe724",
+      "answerSha256": "14ca3868e62b3f993347cff6a2052e53f58ea52b4deb842b4d4d32ed6c3adb50",
+      "sourceFiles": 3,
+      "identifiers": 18,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-reexports-clean",
+      "source": "tests/edge-corpus/typescript/reexports-clean",
+      "commit": "bc43f7f45a49674387d868f0a971988157ef12cf",
+      "inputSha256": "abe636da918c563e6361aba155288dfce1c0269aeab4245d159d2a8b4e891c58",
+      "answerSha256": "62659a7bddb3ef97dc5ba587aadf76b78601c6064051daa93af0acbad8440efc",
+      "sourceFiles": 3,
+      "identifiers": 4,
+      "declarations": 2,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-static-argument",
+      "source": "tests/edge-corpus/typescript/static-argument",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "312958a1f70ee1489f98376d6cf72edb55d68fd504c330743592638f48863378",
+      "answerSha256": "ac71446b39b2ce8049246e9391761313a0b441692195bed2497c542cbc4f614d",
+      "sourceFiles": 1,
+      "identifiers": 15,
+      "declarations": 9,
+      "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-syntax",
+      "source": "tests/edge-corpus/typescript/syntax",
+      "commit": "cd744f467d98548254b89f9ebcf858d36b3438a3",
+      "inputSha256": "f2358c9fcb6d6da07038ab3cac4c09b69d603d36b549a215e61ca6735c611ddb",
+      "answerSha256": "3799b68d075ca3da19894ed1041c985fa18847befe1645e035b96ac909e425cb",
+      "sourceFiles": 6,
+      "identifiers": 78,
+      "declarations": 42,
+      "diagnostics": {
+        "1024": 1,
+        "2430": 1,
+        "2722": 2
+      }
+    },
+    {
+      "id": "edge-corpus-typescript-tsx",
+      "source": "tests/edge-corpus/typescript/tsx",
+      "commit": "43986d262ab83062b9e045965784ca2e5f0cd528",
+      "inputSha256": "079e06503525222f4059feddcba0e5a065c9b90fec6519757b239594886fa52e",
+      "answerSha256": "a8e744bdbe2c92f3bcc5ad8bfa1e8bdba17fdecd101b474924c7d67bd9f907c9",
+      "sourceFiles": 2,
+      "identifiers": 19,
+      "declarations": 8,
+      "diagnostics": {
+        "7026": 2
+      }
+    },
+    {
+      "id": "hono",
+      "source": "hono",
+      "commit": "f6fbaf0299c48eea9e656e03e2ffe7ac755e8823",
+      "inputSha256": "6e598dfe9d3ad9b32173392af85c0a75c18eab1e43eaf7ed4476d0e0034800ee",
+      "answerSha256": "4b593936a89627fd81e329719df4960950f82c9db77d6eef6d227cc26174331f",
+      "sourceFiles": 315,
+      "identifiers": 134813,
+      "declarations": 24741,
+      "diagnostics": {
+        "2304": 7323,
+        "2307": 44,
+        "2322": 4,
+        "2344": 4,
+        "2345": 1,
+        "2503": 2,
+        "2504": 2,
+        "2556": 1,
+        "2578": 1,
+        "2591": 38,
+        "2593": 3887,
+        "2769": 56,
+        "7006": 171,
+        "7019": 1,
+        "7031": 71,
+        "7053": 7
+      }
+    },
+    {
+      "id": "samples-benchmarks-installer-preservation",
+      "source": "tests/samples/benchmarks/installer-preservation",
+      "commit": "e3b5a803b8fbc8f1fa81a72ade8f4a87fae571d6",
+      "inputSha256": "011e3215c31ff8caf8766015f54d20ef06fe7aba86059b54605c9b73c111828a",
+      "answerSha256": "9f7f6461967fa091acb97f984db01806d536a7694404f91441e15c7ac23e03d7",
+      "sourceFiles": 5,
+      "identifiers": 127,
+      "declarations": 43,
+      "diagnostics": {
+        "2307": 2
+      }
+    },
+    {
+      "id": "samples-benchmarks-mixed-docs-source",
+      "source": "tests/samples/benchmarks/mixed-docs-source",
+      "commit": "32e42b898ceb410e06064cbfed976ff85cc3e990",
+      "inputSha256": "3584658a10f1b74f81e6fcb85422fa010603d10a5051de3d0a23ddfc153768f7",
+      "answerSha256": "3451f2e74f3225793bcf6cf90e0f24d4eea7259eb02c99f5c6632a5318cbdd52",
+      "sourceFiles": 2,
+      "identifiers": 8,
+      "declarations": 4,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-benchmarks-sql-application-review",
+      "source": "tests/samples/benchmarks/sql-application-review",
+      "commit": "32e42b898ceb410e06064cbfed976ff85cc3e990",
+      "inputSha256": "4ee1ef65f0fd1e8aa27a9f1b86f6bba141b64faf9513654167e9277fce5d52ff",
+      "answerSha256": "daf533d20a634a8402a57668cfec297ccce62acfc798df9c86e2708ee27e7ecb",
+      "sourceFiles": 1,
+      "identifiers": 5,
+      "declarations": 5,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-benchmarks-typescript-service",
+      "source": "tests/samples/benchmarks/typescript-service",
+      "commit": "32e42b898ceb410e06064cbfed976ff85cc3e990",
+      "inputSha256": "1195b08e4dfc41c5c17e4815eed61c4c0e911b736bb37be552dc104183000e7c",
+      "answerSha256": "bed660d87821828622629ce3e2f2a2ac6a206f78ed38d4b357db9f1e2f020e35",
+      "sourceFiles": 3,
+      "identifiers": 18,
+      "declarations": 9,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-chunking",
+      "source": "tests/samples/chunking",
+      "commit": "a251a4105c0a55d47432d4b666ea0c3fae7633ff",
+      "inputSha256": "d85e7f0cb1dfe427fa9b76a07c2146e92e38674acec59fb4f389a346534add37",
+      "answerSha256": "60f9ed0f67604b168567d621108e0c53f510b4a9e6f595f9dffb6b322e2b2df1",
+      "sourceFiles": 2,
+      "identifiers": 343,
+      "declarations": 93,
+      "diagnostics": {
+        "2304": 1,
+        "2307": 6,
+        "7006": 17
+      }
+    },
+    {
+      "id": "samples-complex-monorepo",
+      "source": "tests/samples/complex-monorepo",
+      "commit": "9003b609e7c7b6bf25201971a4e529fecfd044fa",
+      "inputSha256": "5ab0f9115f4c74d2fd0c0adacc965ae4d70c1009073e6d8f52a4c17c18508b9c",
+      "answerSha256": "6a03064c6c9b539e33023a24ba773ef1776d59809385e3f5aa26c8d2a226801f",
+      "sourceFiles": 11,
+      "identifiers": 71,
+      "declarations": 30,
+      "diagnostics": {
+        "1192": 2,
+        "7026": 2,
+        "7031": 1
+      }
+    },
+    {
+      "id": "samples-frameworks-angularjs-baseline",
+      "source": "tests/samples/frameworks/angularjs/baseline",
+      "commit": "c1ee9ec04b7ac899214a44108c5515f8a77800e4",
+      "inputSha256": "76effb3adb25fff04b66519886a00c3fefa16941efb7d3d34c781810f10416ec",
+      "answerSha256": "9741ab87a5fefc46f242be00590deb8703a370f16ab7296267aa283904822e02",
+      "sourceFiles": 2,
+      "identifiers": 18,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-frameworks-angularjs-bracket-access",
+      "source": "tests/samples/frameworks/angularjs/bracket-access",
+      "commit": "bdf2fc2e1ceb0e312a73e793588c0390530bc9e5",
+      "inputSha256": "0525d705c4818c6b4e0461d3a4748f1f4e28e979818002641b8f93e7f5f94c34",
+      "answerSha256": "df73b480ed4386ad1cca9bbdd18899b6d29257aabdb51ed84ff3bc766082910a",
+      "sourceFiles": 2,
+      "identifiers": 17,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-frameworks-angularjs-graph",
+      "source": "tests/samples/frameworks/angularjs/graph",
+      "commit": "c1ee9ec04b7ac899214a44108c5515f8a77800e4",
+      "inputSha256": "1597ae7582e9a74602b49519ef8563324070920d1c216840c6e378b81c769c5a",
+      "answerSha256": "27680aa1f595494ded1a0431a83505d509f468c7a39624db1eab17fb131e89c9",
+      "sourceFiles": 3,
+      "identifiers": 29,
+      "declarations": 13,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-frameworks-angularjs-graph-ts",
+      "source": "tests/samples/frameworks/angularjs/graph-ts",
+      "commit": "09f75f19f952c721f6a3950e0bbaa461f13178ba",
+      "inputSha256": "fc52d8dd0f6048d74b0879a926a08294d471cda2d69087cb87cfce0dd7426769",
+      "answerSha256": "17737e971f34fadeb16e6cf0aea80fe4db1174744630a5c81846c5d6114eed76",
+      "sourceFiles": 3,
+      "identifiers": 35,
+      "declarations": 17,
+      "diagnostics": {
+        "2304": 3,
+        "2683": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-arity-receiver",
+      "source": "tests/samples/graph-navigation-parity/arity-receiver",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "046bfb8e5eeec2bb570ba9c032dfce5dd7030b58677efb408caee208546a492f",
+      "answerSha256": "c2a0dfb79eb7c93c72caedbb2f0115fd2d06ce13512fa8851926a4625919aba7",
+      "sourceFiles": 2,
+      "identifiers": 16,
+      "declarations": 10,
+      "diagnostics": {
+        "2554": 2
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-js-function-expression-name-decoy",
+      "source": "tests/samples/graph-navigation-parity/js-function-expression-name-decoy",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "7f5d1440749f0f8cd22088e8152b6680e3cfad00d0a3f5eb1b118764ca2cd3a2",
+      "answerSha256": "366c2bf20f799154290c8de86a483ffacd56b4d7a7d847dbed841f8be415f893",
+      "sourceFiles": 1,
+      "identifiers": 8,
+      "declarations": 6,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-js-function-expressions",
+      "source": "tests/samples/graph-navigation-parity/js-function-expressions",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "659b9fc5f662456fac8ef8d4ad07d45130e19294b0b3b8be856ffcaa6fc843e9",
+      "answerSha256": "8f23d9da8e1c882f38bdd63b3cb0e993447da30ace178048c709a6a49ad9eae5",
+      "sourceFiles": 3,
+      "identifiers": 70,
+      "declarations": 36,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-ambiguous",
+      "source": "tests/samples/graph-navigation-parity/ts-ambiguous",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "83599327021eab9f61b55a021d5b8a81ca4ea7bc5a614afd6ee11d28847c55f3",
+      "answerSha256": "afeae86d4e94f30ac98a1d17571da9b77aa9edd8813481c383b5b0812886fd95",
+      "sourceFiles": 1,
+      "identifiers": 11,
+      "declarations": 7,
+      "diagnostics": {
+        "1174": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-annotated-loop-variable",
+      "source": "tests/samples/graph-navigation-parity/ts-annotated-loop-variable",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "5e7c9b2b6762424bf0709a5bae3d5b1b4aa7f1110eefaa3a4d65744269b3b486",
+      "answerSha256": "27d66574e49d6d4f05ade4b276098da88714d5e9b8f299246e1587eb9f5a5d8e",
+      "sourceFiles": 2,
+      "identifiers": 31,
+      "declarations": 11,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-fallback",
+      "source": "tests/samples/graph-navigation-parity/ts-fallback",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "886c92063a6d7ae6b1f21949578426936dfedd9698046f118ea31ce6ad19b583",
+      "answerSha256": "690e96722447dd745659b90ea00db6ad645c393133a9ebf0e6e30fbeb31b3255",
+      "sourceFiles": 2,
+      "identifiers": 16,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-generator-and-type-argument-calls",
+      "source": "tests/samples/graph-navigation-parity/ts-generator-and-type-argument-calls",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "07e646c1dc327eec0bbff92d2d67a9978d74feb15a64823b5af45c59d21b12b7",
+      "answerSha256": "79aa8f37789e35bad95e58bcda0ded553d1dc3f6f46e41efa5efdfcf06bd9d39",
+      "sourceFiles": 2,
+      "identifiers": 35,
+      "declarations": 13,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-namespace",
+      "source": "tests/samples/graph-navigation-parity/ts-namespace",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "1b80a9bc7731c4064eb1fe6a9d43f8941323f5338b912a0240254978096d0fa0",
+      "answerSha256": "8924e840ee3cbdca42df92934d13b94d38fc141c10e8083508b00bb99d978fed",
+      "sourceFiles": 1,
+      "identifiers": 25,
+      "declarations": 16,
+      "diagnostics": {
+        "2554": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-namespace-class-call",
+      "source": "tests/samples/graph-navigation-parity/ts-namespace-class-call",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "5b05eb4e88ecbc26c510088b6c7cf43bcfee804a5fee70b24651b3a356a15466",
+      "answerSha256": "a4df2bf069ec2adea3550e019fa7c18baee757abc2d6c223ae213c0e01f6ac52",
+      "sourceFiles": 1,
+      "identifiers": 15,
+      "declarations": 6,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-namespace-noncallable-member",
+      "source": "tests/samples/graph-navigation-parity/ts-namespace-noncallable-member",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "f01e95c815925b3a526e0d881e5f6ee7bcfdd80ef86045d547c8fcc67624140f",
+      "answerSha256": "dbfc8923731dd07cf7711f0460b324cf433eeff40a0806c3161de86386f00c49",
+      "sourceFiles": 1,
+      "identifiers": 11,
+      "declarations": 5,
+      "diagnostics": {
+        "2349": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-nested-namespace-reopen",
+      "source": "tests/samples/graph-navigation-parity/ts-nested-namespace-reopen",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "b536216273f7eb25fb694ed5100d93712d884b80491c547d0fb7edeb25737103",
+      "answerSha256": "bbfcdc27f7bde14847b22b033bde715cbc10bb220f25def82daedc731b5d7d50",
+      "sourceFiles": 1,
+      "identifiers": 20,
+      "declarations": 14,
+      "diagnostics": {
+        "2391": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-noncallable",
+      "source": "tests/samples/graph-navigation-parity/ts-noncallable",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "8f0316ccfdd649da7181834fffb257245ff2649628ab21437ef5615b5879bb25",
+      "answerSha256": "75e6ab31d142cf0556810347847d2ab39cf2a415066679b7b77a87da5b60b028",
+      "sourceFiles": 1,
+      "identifiers": 9,
+      "declarations": 5,
+      "diagnostics": {
+        "2349": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-receiver-forms",
+      "source": "tests/samples/graph-navigation-parity/ts-receiver-forms",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "bfd2c5ade173acc24f438e17a75bccc62832fd40314006dc321b2c2370f26745",
+      "answerSha256": "72587796a7c78ffcc739fd7708a2120ed97ae51b299b8461022b8573cd9073f2",
+      "sourceFiles": 2,
+      "identifiers": 41,
+      "declarations": 18,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-receivers",
+      "source": "tests/samples/graph-navigation-parity/ts-receivers",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "6bfdc5602b2166fe5cc03ae2232831a2c738a98b13a79a0fce33d3f22a723f32",
+      "answerSha256": "38597e861ebf350d0ebd5fa108c704e99f75f06cd4bae0e798f7d0ddecbc45c6",
+      "sourceFiles": 3,
+      "identifiers": 27,
+      "declarations": 14,
+      "diagnostics": {
+        "2339": 1,
+        "2420": 1
+      }
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-spread-calls",
+      "source": "tests/samples/graph-navigation-parity/ts-spread-calls",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "e302e9d6cac4dd7ca4129023b3fae237b24c2eaa7f1b3c1151f73112528fede3",
+      "answerSha256": "2bb00508bb5e0b3e33e477d66c16f04ac828457b92758d7af2e2ff3e86c58ca7",
+      "sourceFiles": 1,
+      "identifiers": 15,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-graph-navigation-parity-ts-typeof-import-receiver",
+      "source": "tests/samples/graph-navigation-parity/ts-typeof-import-receiver",
+      "commit": "e44c9bb926908e3b821830e5f48617ebcf4885e0",
+      "inputSha256": "bb30d41a41c14a9adf1ebcb85664d51a094e77fd00957ffa6ecd9a096904c423",
+      "answerSha256": "b72ef9e33e7dc017e62ac9e6bc6cd8f8cef36c09c70aef78f46243381fccd0e0",
+      "sourceFiles": 3,
+      "identifiers": 15,
+      "declarations": 7,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-impact-suggestions",
+      "source": "tests/samples/impact-suggestions",
+      "commit": "8337c6b01d44394894e78380a8d5fe773ece67fa",
+      "inputSha256": "2c9889730d7d9ca5f0f27c8c50dbbf2096bdbfd3d6f45616deeb0f74458cf683",
+      "answerSha256": "3b0d9319e68c0d3117aa9d4c470d7173e32e16018b63c4604937d309f5fa7c27",
+      "sourceFiles": 5,
+      "identifiers": 20,
+      "declarations": 10,
+      "diagnostics": {
+        "2304": 3,
+        "2305": 1
+      }
+    },
+    {
+      "id": "samples-javascript",
+      "source": "tests/samples/javascript",
+      "commit": "9003b609e7c7b6bf25201971a4e529fecfd044fa",
+      "inputSha256": "7a34d42608d1fb8863e9f9290be9df165f5a05f707572449e779c642c38ad597",
+      "answerSha256": "e4801e5f6c6a35a76c3f81e9f0c43ef8ea60e93f80547730a6ad4f15e907ed33",
+      "sourceFiles": 6,
+      "identifiers": 115,
+      "declarations": 37,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-json-imports",
+      "source": "tests/samples/json-imports",
+      "commit": "9003b609e7c7b6bf25201971a4e529fecfd044fa",
+      "inputSha256": "17f8b8c197799dd301c710b7b30bc8f229a6cb5b854d7e871abe6d52f479e34e",
+      "answerSha256": "b5dcac78f1c63176c5bbd3eb2008502683113271b5aaaf0fc2899dbf85900cff",
+      "sourceFiles": 1,
+      "identifiers": 10,
+      "declarations": 4,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-language-regressions",
+      "source": "tests/samples/language-regressions",
+      "commit": "bce06bcc49949d83675748a030642f8591de2f91",
+      "inputSha256": "093473d2cdd263cff02eb6f6b29d7cd9d5bd88fe311aa9c584aea38b7fa82db3",
+      "answerSha256": "210c1e1885d2fb07a954c441e041fb3cf25d6ec97c5ca582d6767d8b28964a4a",
+      "sourceFiles": 3,
+      "identifiers": 21,
+      "declarations": 6,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-monorepo",
+      "source": "tests/samples/monorepo",
+      "commit": "9003b609e7c7b6bf25201971a4e529fecfd044fa",
+      "inputSha256": "3137373ece26c99c90dd7b1ffa909edd74b5e5a640eac695047ab094c74859bd",
+      "answerSha256": "62a26cd69a63d6399816baf208de5bc4ed425877bcfc9d489fc7db7bccf06b5f",
+      "sourceFiles": 5,
+      "identifiers": 47,
+      "declarations": 23,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-pathological-circular-reexports",
+      "source": "tests/samples/pathological/circular-reexports",
+      "commit": "c61bdfe63e481b0e386dca4cbb678929966992b1",
+      "inputSha256": "7a71a67903d5899d394a3df4b6238d613d70ed6ffd89d67a69953fb0634eef00",
+      "answerSha256": "6d8f85727dc25e0c3ec9a61842226c133fb293343d03179c4b29a9838548a135",
+      "sourceFiles": 4,
+      "identifiers": 6,
+      "declarations": 3,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-pathological-deeply-nested",
+      "source": "tests/samples/pathological/deeply-nested",
+      "commit": "c61bdfe63e481b0e386dca4cbb678929966992b1",
+      "inputSha256": "f7f8a98920d7da8f47aeab19413f8b72e7a6646215825ed6559214f9c2dc394a",
+      "answerSha256": "bdb30d2fcdf2fd34365bb2c5814fa78fbade12d0c4f1b687694f4a7c62b92de1",
+      "sourceFiles": 6,
+      "identifiers": 12,
+      "declarations": 6,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-pathological-syntax-errors",
+      "source": "tests/samples/pathological/syntax-errors",
+      "commit": "c61bdfe63e481b0e386dca4cbb678929966992b1",
+      "inputSha256": "92c3ce0526862f1fc77d900e4225433f118be5d5d358abb613d8f88a40624d39",
+      "answerSha256": "e6f04aa0cd3b9d81b841b8b8deb004a4f2f7369c698a797274928051de76f7ba",
+      "sourceFiles": 1,
+      "identifiers": 2,
+      "declarations": 2,
+      "diagnostics": {}
+    },
+    {
+      "id": "samples-tsx",
+      "source": "tests/samples/tsx",
+      "commit": "155362c42f91d9202c4e80e9e74439baa9318a63",
+      "inputSha256": "464b76e5e7cd849de5ee2435a51b2d7314c1448f206244afe3214079ce5eb78f",
+      "answerSha256": "13f18a5c6f82780712ef4698bcf7c4da44266ee15e1d88a9886529e8e92604a6",
+      "sourceFiles": 8,
+      "identifiers": 48,
+      "declarations": 20,
+      "diagnostics": {
+        "2307": 1,
+        "7026": 4
+      }
+    },
+    {
+      "id": "samples-typescript",
+      "source": "tests/samples/typescript",
+      "commit": "e2923c6d5ff9a39796e85cfc19ef4ac0becb6aa7",
+      "inputSha256": "04009d62babfd5f26cfa610b7116a2f9b95d3390f6ad69e4f247bfc232c0cbc5",
+      "answerSha256": "cba3fdbbdde71359a042f962b9f4477f65f667b0dfe1a2e9038bd20c2a33daec",
+      "sourceFiles": 9,
+      "identifiers": 90,
+      "declarations": 39,
+      "diagnostics": {
+        "2305": 1,
+        "2688": 1
+      }
+    },
+    {
+      "id": "zod",
+      "source": "zod",
+      "commit": "19c40d2072288b4cafec851e9d056a72a88e5973",
+      "inputSha256": "887dc043baba2dbbc07d7e8fe2f47903ef7f6b5220b1dffe7916f1a137518b0b",
+      "answerSha256": "7b66ce6015be1bc8abe1f5e212f31e72abb96d5536440b422b8f9e1c86a50363",
+      "sourceFiles": 333,
+      "identifiers": 172592,
+      "declarations": 32170,
+      "diagnostics": {
+        "2304": 2,
+        "2307": 166,
+        "2339": 11,
+        "2591": 8,
+        "7006": 21,
+        "7053": 2,
+        "18048": 1
+      }
+    }
+  ],
+  "excluded": [
+    {
+      "id": "edge-corpus-typescript-modules",
+      "source": "tests/edge-corpus/typescript/modules/error-consumer.ts",
+      "reason": "syntax error"
+    },
+    {
+      "id": "samples-pathological-syntax-errors",
+      "source": "tests/samples/pathological/syntax-errors/partial-syntax.ts",
+      "reason": "syntax error"
+    }
+  ]
+}
