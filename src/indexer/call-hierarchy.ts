@@ -77,8 +77,10 @@ export function findCallerContexts(graph: SymbolGraph, targetId: string) {
   const matches: CallerContextMatch[] = [];
   let omittedCallsites = 0;
   for (let position = 0; position < Math.min(ordered.length, CALLER_CONTEXT_LIMITS.callerContexts); position += 1) {
-    const [origin, callsites] = ordered[position]!;
-    callsites.sort(compareRanges);
+    const [origin, ranges] = ordered[position]!;
+    ranges.sort(compareRanges);
+    // A call that the declarations of two builds answer has an edge to each of them.
+    const callsites = ranges.filter((range, at) => !at || compareRanges(ranges[at - 1]!, range));
     const limit = CALLER_CONTEXT_LIMITS.callsitesPerCallerContext;
     omittedCallsites += Math.max(0, callsites.length - limit);
     matches.push({ origin, callsites: callsites.length > limit ? callsites.slice(0, limit) : callsites });

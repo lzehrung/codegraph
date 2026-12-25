@@ -23,6 +23,7 @@ import {
   type Range,
   type SymbolDef,
 } from "../src/index.js";
+import { findCallerContexts } from "../src/indexer/call-hierarchy.js";
 import { findUsageReferences } from "../src/indexer/navigation.js";
 import { StaleQuerySourceError } from "../src/indexer/parsed-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
@@ -244,6 +245,16 @@ describe("the Rust engine behind its switch", () => {
     expect(callers("Close")).toEqual([main]);
     expect(callers("close")).toHaveLength(0);
     expect(callers("first")).toEqual([defNodeId(declared(state, "store/store.go", "Read"))]);
+  });
+
+  it("shows a call once that the declarations of two builds answer", async () => {
+    await load();
+    const state = await edit("app/current.go", "package main\n\nvar current = platform()\n");
+    const graph = await buildSymbolGraphDetailed(state.index, { logLevel: "silent" });
+    for (const file of ["app/platform_fast.go", "app/platform_slow.go"]) {
+      const { matches } = findCallerContexts(graph, defNodeId(declared(state, file, "platform")));
+      expect(matches.map(({ callsites }) => callsites.map(({ start }) => start.line))).toEqual([[3]]);
+    }
   });
 
   it("says how a use or a definition goes through an import, in both languages", async () => {
