@@ -19,14 +19,14 @@ use super::facts::{
     Base, DeclId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term, TermId,
     Usage, UseId,
 };
-use super::name::{HashedMap, Name};
+use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Rules};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
 use super::work::{count, Work};
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Resolution {
     /// A declaration that only this file can name.
     Local(DeclId),
@@ -82,7 +82,7 @@ pub(crate) enum ImportTarget {
 }
 
 /// The declarations behind one token.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub(crate) struct Set {
     /// The first is the one that a reader is shown.
     pub symbols: Box<[Symbol]>,
@@ -178,8 +178,10 @@ pub(crate) struct Resolver<'g> {
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
-    memory: Memory<'g>,
+    memory: Memory,
     sets: RefCell<Vec<Set>>,
+    /// The number of each set by its hash.
+    set_numbers: RefCell<HashedMap<u64, u32>>,
     imports: RefCell<Vec<(UseId, ImportId)>>,
     /// The paths where modules without a target were looked for.
     sought: RefCell<Vec<Box<str>>>,
@@ -250,6 +252,7 @@ impl<'g> Resolver<'g> {
             rules: facts.rules(),
             unit: reader.unit(file).unwrap_or(UnitId::file(file)),
             sets: RefCell::default(),
+            set_numbers: RefCell::default(),
             imports: RefCell::default(),
             reader,
             uses: RefCell::new(vec![None; facts.uses.len()]),
@@ -358,12 +361,11 @@ impl<'g> Resolver<'g> {
 
     /// The number of a set, which is the same for equal ones.
     fn set(&self, wanted: Set) -> u32 {
-        let mut sets = self.sets.borrow_mut();
-        let known = sets.iter().inspect(|_| count(Work::PartsCompared, 1)).position(|set| *set == wanted);
-        known.unwrap_or_else(|| {
+        *self.set_numbers.borrow_mut().entry(hash_of(&wanted)).or_insert_with(|| {
+            let mut sets = self.sets.borrow_mut();
             sets.push(wanted);
-            sets.len() - 1
-        }) as u32
+            sets.len() as u32 - 1
+        })
     }
 
     /// The declaration that a reader is shown for a result.

@@ -9,10 +9,10 @@ use crate::engine::tables::{directory_of, go_condition::Builds, Candidates};
 
 /// What is kept while one file is resolved.
 #[derive(Default)]
-pub(crate) struct Memory<'g> {
+pub(crate) struct Memory {
     /// By type and its file, name and the unit that asks, because a unit may not see every member.
     members: RefCell<HashedMap<(TypeKey, Option<FileId>, Name, Option<UnitId>), Resolution>>,
-    pub(super) imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
+    pub(super) imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports>>>,
 }
 
 /// Something that stands between a type and a claim about its members, the worse one last.

@@ -30,33 +30,44 @@ impl GoTarget {
 
 /// The imports of one file under the names they bind there.
 #[derive(Default)]
-pub(crate) struct GoImports<'g> {
-    rows: Vec<(&'g ImportRow, GoTarget)>,
+pub(crate) struct GoImports {
+    targets: Vec<GoTarget>,
+    /// The first import that binds each name.
+    named: HashedMap<Name, ImportId>,
+    dotted: Vec<ImportId>,
 }
 
-impl GoImports<'_> {
-    pub(super) fn target(&self, import: ImportId) -> GoTarget {
-        self.rows.get(import.index()).map_or(GoTarget::Missing, |(_, target)| *target)
+impl GoImports {
+    fn add(&mut self, row: &ImportRow, target: GoTarget) {
+        let id = ImportId::new(self.targets.len());
+        self.targets.push(target);
+        let mut bind = |name| {
+            self.named.entry(name).or_insert(id);
+        };
+        match (row.kind, row.local, target) {
+            (ImportKind::Star, ..) => self.dotted.push(id),
+            (ImportKind::Namespace, Some(local), _) => bind(local),
+            // Without an alias it binds the name in the package clause, which for an outside package can only be
+            // guessed from its path.
+            (ImportKind::Namespace, None, GoTarget::Package(_, package, _)) => bind(package),
+            (ImportKind::Namespace, None, _) => guessed_names(&row.from).for_each(bind),
+            _ => {}
+        }
     }
 
-    /// The package that `name` means in the file. An import without an alias binds the name in the package clause,
-    /// which for an outside package can only be guessed from its path.
+    pub(super) fn target(&self, import: ImportId) -> GoTarget {
+        self.targets.get(import.index()).copied().unwrap_or(GoTarget::Missing)
+    }
+
+    /// The package that `name` means in the file.
     pub(super) fn named(&self, name: Name) -> Option<(ImportId, GoTarget)> {
-        let mut rows = self.rows.iter().inspect(|_| count(Work::ClausesSeen, 1));
-        let at = rows.position(|(row, target)| match (row.kind, row.local, target) {
-            (ImportKind::Namespace, Some(local), _) => local == name,
-            (ImportKind::Namespace, None, GoTarget::Package(_, package, _)) => *package == name,
-            (ImportKind::Namespace, None, _) => guessed_names(&row.from).any(|guess| guess == name),
-            _ => false,
-        })?;
-        Some((ImportId::new(at), self.rows[at].1))
+        let import = *self.named.get(&name)?;
+        Some((import, self.target(import)))
     }
 
     /// Packages whose exported names are bare names in the file.
     pub(super) fn dotted(&self) -> impl Iterator<Item = (ImportId, GoTarget)> + '_ {
-        let rows = self.rows.iter().inspect(|_| count(Work::ClausesSeen, 1));
-        let dotted = rows.enumerate().filter(|(_, (row, _))| row.kind == ImportKind::Star);
-        dotted.map(|(at, (_, target))| (ImportId::new(at), *target))
+        self.dotted.iter().map(|import| (*import, self.target(*import)))
     }
 }
 
@@ -98,14 +109,15 @@ impl<'g> Resolver<'g> {
         self.go_package(self.go_imports_of(self.file).target(import))
     }
 
-    pub(super) fn go_imports_of(&self, file: FileId) -> Rc<GoImports<'g>> {
+    pub(super) fn go_imports_of(&self, file: FileId) -> Rc<GoImports> {
         if let Some(known) = self.memory.go.imports.borrow().get(&file) {
             return known.clone();
         }
         let directory = directory_of(self.reader.path_of(file)).unwrap_or_default();
         let modules = self.go_modules(directory);
-        let rows = self.reader.imports(file).map(|row| (row, self.go_target(directory, &modules, &row.from))).collect();
-        let imports = Rc::new(GoImports { rows });
+        let mut imports = GoImports::default();
+        self.reader.imports(file).for_each(|row| imports.add(row, self.go_target(directory, &modules, &row.from)));
+        let imports = Rc::new(imports);
         self.memory.go.imports.borrow_mut().insert(file, imports.clone());
         imports
     }

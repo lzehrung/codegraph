@@ -415,9 +415,15 @@ impl Generation {
     }
 }
 
+/// Whether a result comes from something that changed. Its reads are sorted, and an edit changes few keys.
 fn touched(reads: &[KeyHash], changed: &ChangedKeys) -> bool {
+    let halvings = reads.len().checked_ilog2().unwrap_or(0) as usize + 1;
+    if changed.len() * halvings < reads.len() {
+        let mut changed = changed.iter().inspect(|_| count(Work::ReadsCompared, halvings));
+        return changed.any(|key| reads.binary_search(key).is_ok());
+    }
     let mut reads = reads.iter().inspect(|_| count(Work::ReadsCompared, 1));
-    !changed.is_empty() && reads.any(|key| changed.contains(key))
+    reads.any(|key| changed.contains(key))
 }
 
 /// The values of the last generation that still hold.

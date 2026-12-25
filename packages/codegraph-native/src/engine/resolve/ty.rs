@@ -6,7 +6,7 @@ use crate::engine::facts::{DeclKind, SignatureId, TypePath};
 use crate::engine::tables::{FileId, Symbol, TypeKey, UnitId, Written};
 
 /// Something an import can bind as a whole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Module {
     /// A Go package and one of its files.
     Package(UnitId, FileId),

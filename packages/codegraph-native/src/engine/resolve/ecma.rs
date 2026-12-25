@@ -63,13 +63,16 @@ impl<'g> Resolver<'g> {
 
     /// What the declarations in each `declare module` add to.
     pub(super) fn additions(&self) -> Box<[(DeclId, Addition)]> {
-        let declared = self.facts.additions.iter().flat_map(|(import, path)| {
-            let is_added = |decl: &Decl| decl.container == *path && !decl.flags.has(Flags::MEMBER);
-            let decls = self.facts.decls.iter().inspect(|_| count(Work::PartsCompared, 1));
-            let added = decls.filter(move |(_, decl)| is_added(decl));
-            added.map(|(id, decl)| (id, self.addition(&self.facts.imports[*import].from, decl)))
+        if self.facts.additions.is_empty() {
+            return Box::default();
+        }
+        let modules: HashedMap<_, _> = self.facts.additions.iter().map(|(import, path)| (*path, *import)).collect();
+        let decls = self.facts.decls.iter().inspect(|_| count(Work::PartsCompared, 1));
+        let added = decls.filter(|(_, decl)| !decl.flags.has(Flags::MEMBER)).filter_map(|(id, decl)| {
+            let import = modules.get(&decl.container)?;
+            Some((id, self.addition(&self.facts.imports[*import].from, decl)))
         });
-        declared.collect()
+        added.collect()
     }
 
     fn addition(&self, module: &str, decl: &Decl) -> Addition {

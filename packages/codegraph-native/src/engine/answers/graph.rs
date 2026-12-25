@@ -140,9 +140,11 @@ impl<'g> FileGraph<'g> {
         for base in &facts.bases {
             let (Some(parts), Some(at)) = (owners.get(&base.of), base.at) else { continue };
             // A type can have several parts, and the clause belongs to the one that it stands in.
-            let mut parts_back = parts.iter().rev().inspect(|_| count(Work::PartsCompared, 1));
-            let part = parts_back.find(|(_, decl)| decl.span.start < at.start);
-            let Some(&(owner, decl)) = part.or(parts.first()) else { continue };
+            let before = parts.partition_point(|(_, decl)| {
+                count(Work::PartsCompared, 1);
+                decl.span.start < at.start
+            });
+            let Some(&(owner, decl)) = parts.get(before.saturating_sub(1)) else { continue };
             let Term::Name(name) = named(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, *name).next();
             let Some(target) = target else { continue };

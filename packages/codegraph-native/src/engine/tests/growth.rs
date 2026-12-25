@@ -42,7 +42,7 @@ const SHAPES: [Shape; 23] = [
             let call = |at| format!("package kit\n\nfunc F{at}() int {{ return F{}() + len(\"\") }}\n", (at + 1) % n);
             each(n, |at| (format!("f{at}.go"), call(at))).collect()
         },
-        faster: &[("build", Work::EntriesCopied)],
+        faster: &[],
     },
     Shape {
         name: "Go: packages",
@@ -95,7 +95,7 @@ const SHAPES: [Shape; 23] = [
             let package = |at| (format!("p{at}/f.go"), format!("package p{at}\n\nfunc Run() {{}}\n"));
             each(n, package).chain([main, file("go.mod", "module m\n")]).collect()
         },
-        faster: &[("resolve", Work::ClausesSeen), ("resolve again", Work::ClausesSeen)],
+        faster: &[],
     },
     Shape {
         name: "Go: one name for each build, and its users",
@@ -106,12 +106,7 @@ const SHAPES: [Shape; 23] = [
             each(n, pad).chain(each(n, user)).collect()
         },
         // Each use looks at the conditions of every declaration.
-        faster: &[
-            ("build", Work::EntriesCopied),
-            ("resolve", Work::TableReads),
-            ("resolve", Work::RowsSeen),
-            ("a new name", Work::ReadsCompared),
-        ],
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
     },
     Shape {
         name: "TypeScript: small modules",
@@ -142,7 +137,7 @@ const SHAPES: [Shape; 23] = [
             let part = |at| format!("interface B{at} {{}}\nexport interface Pad extends B{at} {{ a{at}: 1 }}\n");
             vec![file("a.ts", many(n, part)), file("b.ts", "import { Pad } from './a'\nlet pad: Pad\npad.a1\n")]
         },
-        faster: &[("resolve", Work::PartsCompared), ("resolve again", Work::PartsCompared)],
+        faster: &[],
     },
     Shape {
         name: "TypeScript: a type and a value for each name",
@@ -152,7 +147,7 @@ const SHAPES: [Shape; 23] = [
             let names = many(n, |at| format!("K{at}, "));
             vec![file("a.ts", both), file("b.ts", format!("import {{ {names} }} from './a'\nexport {{ {names} }}\n"))]
         },
-        faster: &[("resolve", Work::PartsCompared), ("resolve again", Work::PartsCompared)],
+        faster: &[],
     },
     Shape {
         name: "TypeScript: one global name, and its users",
@@ -163,7 +158,7 @@ const SHAPES: [Shape; 23] = [
             each(n, script).chain(each(n, user)).collect()
         },
         // Each use reads every declaration, although two of them settle that nobody knows which is meant.
-        faster: &[("build", Work::EntriesCopied), ("resolve", Work::RowsSeen)],
+        faster: &[("resolve", Work::RowsSeen)],
     },
     Shape {
         name: "TypeScript: importers of one module",
@@ -182,7 +177,7 @@ const SHAPES: [Shape; 23] = [
             each(n - 1, link).chain([file("f0.ts", "export function run() {}\n")]).collect()
         },
         // Each file follows the chain on its own, up to the limit of 64 modules.
-        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen), ("a new name", Work::ReadsCompared)],
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
     },
     Shape {
         name: "TypeScript: importers of a module that passes on many others",
@@ -194,7 +189,7 @@ const SHAPES: [Shape; 23] = [
             each(n, module).chain(each(n, user)).chain([index]).collect()
         },
         // Each import asks one module after the other, up to the same limit.
-        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen), ("a new name", Work::ReadsCompared)],
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
     },
     Shape {
         name: "TypeScript: two ways to every module",
@@ -255,13 +250,7 @@ const SHAPES: [Shape; 23] = [
             vec![file("more.ts", format!("export {{}}\n{more}"))]
         },
         // Each addition is sought among all declarations of its file.
-        faster: &[
-            ("build", Work::PartsCompared),
-            ("a comment", Work::PartsCompared),
-            ("a new name", Work::PartsCompared),
-            ("references", Work::PartsCompared),
-            ("rename", Work::PartsCompared),
-        ],
+        faster: &[("references", Work::PartsCompared), ("rename", Work::PartsCompared)],
     },
     Shape {
         name: "TypeScript: uses of one local name",

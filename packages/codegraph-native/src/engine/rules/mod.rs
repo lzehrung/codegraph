@@ -38,8 +38,8 @@ pub(crate) enum Sharing {
 
 /// What the lookups of each family keep while one file is resolved.
 #[derive(Default)]
-pub(crate) struct Memory<'g> {
-    pub go: resolve::go::Memory<'g>,
+pub(crate) struct Memory {
+    pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
 }
 
