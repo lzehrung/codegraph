@@ -20,6 +20,7 @@ PLAIN = {"parameter", "write", "note"}  # Bindings of one variable. A definition
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 STRING_LOOKUPS = {"getattr", "setattr", "hasattr", "delattr"}
+STRING_GETTERS = {"attrgetter", "methodcaller"}
 
 
 class Site:
@@ -793,7 +794,8 @@ class Analysis(ast.NodeVisitor):
             typed = (callee == "cast" and index == 0) or (callee == "TypeVar" and index > 0)
             (self.annotate if typed else self.visit)(arg)
         self.keywords(node, typed={"bound"} if callee == "TypeVar" else ())
-        if callee in STRING_LOOKUPS and isinstance(node.func, ast.Name) and len(node.args) > 1:
+        is_lookup = callee in STRING_LOOKUPS and isinstance(node.func, ast.Name) and len(node.args) > 1
+        if is_lookup or callee in STRING_GETTERS:
             self.lookups.append(node)
         self.annotating = annotating
 

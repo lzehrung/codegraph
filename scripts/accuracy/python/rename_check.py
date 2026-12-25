@@ -7,7 +7,9 @@ check, or equivalent. Files are parsed and type-checked. Only the programs of ou
 
 import ast
 from collections import Counter, defaultdict
+from contextlib import redirect_stderr
 import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -16,59 +18,78 @@ import subprocess
 import symtable
 import sys
 
+from mypy.build import build
 from mypy.dmypy_server import Server, process_start_options
+from mypy.main import process_options
 
 from collect import Families, analyze, module_names, named_strings
 from project import MODULE, UNCHECKED, Project
 from receivers import checked_tree, flags_for, parse_errors, sources_for, with_roots
-from scopes import Analysis
+from scopes import STRING_GETTERS, Analysis, last_name
 
 SHOWN = 5
 FORMATTED = re.compile(r"%\((\w+)\)|\{(\w+)[}!:.\[]")
 
 
 class TypeCheck:
-    """mypy's errors after a change, from the server that it has for editors: it checks only what a change reaches."""
+    """mypy's errors after a change.
+
+    The server that mypy has for editors checks only what a change reaches, which takes a fraction of a second. It can
+    also crash, or keep errors of a change that was taken back, so a full run has to confirm what it finds.
+    """
 
     def __init__(self, texts, modules, paths, roots):
         self.texts, self.paths, self.roots = texts, paths, roots
         self.sources = sources_for(modules, paths)
         self.changed = set()
+        self.before = Counter(self.full_run())
         self.start()
-        self.before = Counter(self.errors({}))
-        # An update can word an error differently from the first run. Both are errors of the program as it is.
-        touched = Counter(self.errors({file: f"{text}\n" for file, text in texts.items()}))
-        self.before |= touched | Counter(self.errors({}))
 
     def start(self):
-        options = process_start_options(flags_for("linux"), allow_sources=False)
-        self.server = Server(with_roots(options, self.roots), "no-status-file")
+        # Every source is listed, so there are no imports to follow.
+        flags = [*flags_for("linux"), "--follow-imports=skip"]
+        options = with_roots(process_start_options(flags, allow_sources=False), self.roots)
+        self.server = Server(options, "no-status-file")
+        self.known = Counter(self.update({}))
 
-    def errors(self, texts):
-        """The errors with these files replaced; the files of the last call get their own text back."""
+    def write(self, texts):
+        """Replaces these files. The files of the last call get their own text back."""
         for file in self.changed | set(texts):
             Path(self.paths[file]).write_text(texts.get(file, self.texts[file]), encoding="utf-8", newline="\n")
         self.changed = set(texts)
-        result = self.server.check(self.sources, False, False, 80)
+
+    def update(self, texts):
+        self.write(texts)
+        with redirect_stderr(io.StringIO()):
+            result = self.server.check(self.sources, False, False, 80)
         if "error" in result:
             raise RuntimeError(result["error"])
         return parse_errors(result["out"].splitlines(), self.paths)
 
-    def compare(self, texts, name, renamed):
-        after = Counter((*error[:3], error[3].replace(renamed, name)) for error in self.errors(texts))
-        return sorted((after - self.before).elements())
-
-    def is_clean(self):
-        """Whether the server forgets the errors of a change that is taken back. It misses some of them."""
-        return not Counter(self.errors({})) - self.before
+    def full_run(self):
+        _, options = process_options([*flags_for("linux"), "--no-incremental"], require_targets=False)
+        return parse_errors(build(self.sources, with_roots(options, self.roots)).errors, self.paths)
 
     def added(self, texts, name, renamed):
-        found = self.compare(texts, name, renamed)
-        if found and not self.is_clean():
+        """The errors that the renamed program has and the original does not."""
+
+        def new(errors, known):
+            after = Counter((*error[:3], error[3].replace(renamed, name)) for error in errors)
+            return sorted((after - known).elements())
+
+        try:
+            suspects = new(self.update(texts), self.known)
+        except (Exception, SystemExit):  # Whatever stops the server, the full run answers.
+            suspects = None
+        if suspects == []:
+            return []
+        found = new(self.full_run(), self.before)
+        if suspects is None:
             self.start()
-            found = self.compare(texts, name, renamed)
-            if not self.is_clean():
-                self.start()
+        elif not found:
+            self.known |= Counter(suspects)
+        elif new(self.update({}), self.known):
+            self.start()
         return found
 
 
@@ -118,10 +139,14 @@ class RenameCheck:
         self.types = TypeCheck(texts, modules, paths_of(texts, modules), request["roots"])
         self.files = sorted(self.project.files)
         self.spelled = defaultdict(set)
+        self.private = defaultdict(set)  # `_C__x`, which only the private name `__x` of a class C can mean
         self.formatted = defaultdict(list)
         for file, analysis in self.project.files.items():
             for site in analysis.sites:
                 self.spelled[site.text].add((file, site.index))
+                owner = re.match(r"_+(\w*?[^_])__\w*[^_]$", site.text)
+                if owner:
+                    self.private[owner[1]].add((file, site.index))
             for node in analysis.strings:
                 for match in FORMATTED.finditer(node.value):
                     self.formatted[match[1] or match[2]].append(f"{file}:{node.lineno}")
@@ -205,7 +230,11 @@ class RenameCheck:
         """Every identifier with the old name, and every edited one, must keep its meaning."""
         broken, doubts = [], []
         member = any(self.is_member(place) for place in edited)
-        for place in sorted(self.spelled[name] | edited):
+        classes = {site.text for site in map(self.site, edited) if site.binding and site.binding.kind == "class"}
+        if name.startswith("__"):
+            classes |= {site.scope.klass for site in map(self.site, edited)}
+        private = {place for title in classes for place in self.private[title.lstrip("_")]}
+        for place in sorted(self.spelled[name] | edited | private):
             file, index = place
             before = self.project.verdict(file, index)
             moved, _ = self.places.get(file, (None, None))
@@ -227,11 +256,14 @@ class RenameCheck:
                 broken.append([problem, f"{self.where(place)} meant {self.described(before.targets)}, now {self.described(targets)}"])
         return broken, doubts
 
+    def site(self, place):
+        return self.project.files[place[0]].sites[place[1]]
+
     def described(self, places):
         return ", ".join(sorted(map(self.where, places))[:2]) or "nothing"
 
     def is_member(self, place):
-        site = self.project.files[place[0]].sites[place[1]]
+        site = self.site(place)
         return site.kind == "attribute" or bool(site.binding and site.binding.scope.kind == "class")
 
     def check_family(self, name, edited, broken, doubts):
@@ -268,6 +300,11 @@ class RenameCheck:
         classes = {id(info) for place in edited for info, _, _ in self.relations.get(place, ())}
         for file, analysis in self.project.files.items():
             for call in analysis.lookups:
+                if last_name(call.func) in STRING_GETTERS:
+                    named = {part.value for part in call.args if isinstance(part, ast.Constant)}
+                    if any(name in str(value).split(".") for value in named):
+                        doubts.append(["string", f"{file}:{call.lineno} looks up {name} on an unknown object"])
+                    continue
                 receiver, key = call.args[:2]
                 constant = isinstance(key, ast.Constant)
                 if constant and key.value != name:
@@ -289,8 +326,8 @@ class RenameCheck:
             doubts.append(["string", f"{self.formatted[name][0]} formats a value of this name"])
 
     def is_global(self, place):
-        site = self.project.files[place[0]].sites[place[1]]
-        return bool(site.binding and site.binding.scope.kind == "module")
+        binding = self.site(place).binding
+        return bool(binding and binding.scope.kind == "module")
 
 
 def main():
