@@ -4,7 +4,11 @@ import type { NativeBinding, NativeSyntaxTree } from "../src/native/contracts.js
 import { getNativeSyntaxTreeExecution } from "../src/native/execution.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { createTreeOwner, moveSyntaxTreesOutOfTheAddon } from "../src/native/tree-shape.js";
-import { resetWindowsProcessDrainForTests, windowsProcessDrainIsRequired } from "../src/util/windows-process-drain.js";
+import {
+  resetWindowsProcessDrainForTests,
+  wakesClosedTaskHandle,
+  windowsProcessDrainIsRequired,
+} from "../src/util/windows-process-drain.js";
 
 const SOURCE = "export function add(left: number, right: number): number {\n  return left + right;\n}\n";
 
@@ -76,6 +80,7 @@ describe("syntax trees in the addon's memory", () => {
     const moved = getNativeSyntaxTreeExecution(SOURCE, support).tree!;
 
     expect(moved).toEqual(kept);
-    expect(windowsProcessDrainIsRequired()).toBe(false);
+    // The moved tree needs no wait. Using the addon still does on the Node releases with the V8 task defect.
+    expect(windowsProcessDrainIsRequired()).toBe(wakesClosedTaskHandle(process.versions.node));
   });
 });
