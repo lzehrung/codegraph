@@ -339,7 +339,7 @@ impl<'g> Resolver<'g> {
     /// Looks a name up under each meaning that its place allows. Only an import or an export clause allows more than
     /// one, and it stands for everything that is found.
     fn each_meaning(&self, usage: Usage, find: impl Fn(Meaning) -> Resolution) -> Resolution {
-        let meaning = usage.meaning(self.family());
+        let meaning = usage.meaning(self.facts.rules());
         if usage != Usage::Either {
             return find(meaning);
         }

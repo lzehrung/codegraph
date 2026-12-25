@@ -439,7 +439,7 @@ impl Search<'_> {
             return false;
         }
         let family = facts.language.family();
-        if !decl.meaning.overlaps(each.usage.meaning(family)) {
+        if !decl.meaning.overlaps(each.usage.meaning(facts.rules())) {
             return true;
         }
         let is_reachable = is_member || decl.flags.has(Flags::EXPORTED);

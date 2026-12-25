@@ -18,46 +18,6 @@ use super::*;
 /// source, and terms and shapes nest no deeper than the source does, so this bounds the stack of all of them.
 const MAX_DEPTH: usize = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH as usize;
 
-/// Tokens with a kind of their own that spell no name. Every other named token is taken for one.
-const NOT_NAMES: [&str; 33] = [
-    "accessibility_modifier",
-    "comment",
-    "debugger_statement",
-    "dot",
-    "empty_statement",
-    "escape_sequence",
-    "existential_type",
-    "fallthrough_statement",
-    "float_literal",
-    "hash_bang_line",
-    "html_character_reference",
-    "html_comment",
-    "imaginary_literal",
-    "import",
-    "int_literal",
-    "interpreted_string_literal",
-    "interpreted_string_literal_content",
-    "jsx_text",
-    "null",
-    "number",
-    "optional_chain",
-    "override_modifier",
-    "predefined_type",
-    "raw_string_literal",
-    "raw_string_literal_content",
-    "regex_flags",
-    "regex_pattern",
-    "rune_literal",
-    "string_fragment",
-    "super",
-    "template_string",
-    "this",
-    "this_type",
-];
-
-/// ECMAScript reserves these words. In Go they are names like any other, and a program can declare them again.
-const RESERVED_LITERALS: [&str; 2] = ["false", "true"];
-
 /// What the walk has to know about a kind of node, combined with `|`.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Kind(u8);
@@ -78,7 +38,7 @@ impl Kind {
         self.0 & other.0 != 0
     }
 
-    fn of(kind: &str, is_named: bool, family: Family) -> Self {
+    fn of(kind: &str, is_named: bool, rules: &Rules) -> Self {
         let own = match kind {
             "string" | "template_string" | "template_literal_type" => Self::STRING,
             "identifier" | "type_identifier" | "property_identifier" => Self::OF_PARENT,
@@ -87,22 +47,21 @@ impl Kind {
             _ if kind.contains("comment") => Self::COMMENT,
             _ => Self::default(),
         };
-        let is_reserved = family == Family::Ecma && RESERVED_LITERALS.contains(&kind);
-        let is_name = is_named && !NOT_NAMES.contains(&kind) && !is_reserved;
+        let is_name = is_named && !rules.not_names.contains(&kind);
         Self(own.0 | if is_name { Self::NAME.0 } else { 0 })
     }
 }
 
 /// The kinds of a grammar by their number.
-pub(crate) fn kinds_of(grammar: &tree_sitter::Language, family: Family) -> Box<[Kind]> {
-    let kind = |id| Kind::of(grammar.node_kind_for_id(id).unwrap_or_default(), grammar.node_kind_is_named(id), family);
+pub(crate) fn kinds_of(grammar: &tree_sitter::Language, rules: &Rules) -> Box<[Kind]> {
+    let kind = |id| Kind::of(grammar.node_kind_for_id(id).unwrap_or_default(), grammar.node_kind_is_named(id), rules);
     (0..grammar.node_kind_count() as u16).map(kind).collect()
 }
 
 /// [`kinds_of`] for a language of the engine, worked out once.
 pub(super) fn known_kinds(language: Language, grammar: &tree_sitter::Language) -> &'static [Kind] {
     static KINDS: [OnceLock<Box<[Kind]>>; 4] = [const { OnceLock::new() }; 4];
-    KINDS[language as usize].get_or_init(|| kinds_of(grammar, language.family()))
+    KINDS[language as usize].get_or_init(|| kinds_of(grammar, language.rules()))
 }
 
 /// The bytes between the quotes of a string without holes, or nothing for another node.

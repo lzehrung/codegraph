@@ -9,8 +9,8 @@ use tree_sitter::{Node, Parser};
 
 use crate::engine::facts::testing::{kinds_of, lower_ecma, parts, Builder, Tokens, ROOT_PATH};
 use crate::engine::facts::{
-    Base, BaseKind, DeclKind, Family, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place,
-    ScopeKind, Signature, Term, TermId, Typing, Usage,
+    Base, BaseKind, DeclKind, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place, ScopeKind,
+    Signature, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
 use crate::engine::resolve::{resolve_file, Resolution};
@@ -22,7 +22,7 @@ use crate::parser_pool::parse_source;
 fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
     let parser = language_for_id(grammar).unwrap();
     let tree = parse_source(source, grammar, &parser).unwrap();
-    let tokens = Tokens::of_tree(tree.root_node(), source, &kinds_of(&parser, Family::Ecma)).unwrap();
+    let tokens = Tokens::of_tree(tree.root_node(), source, &kinds_of(&parser, Language::TypeScript.rules())).unwrap();
     let mut builder = Builder::new(Language::TypeScript, source);
     builder.read_tree(tokens, |builder| rules(tree.root_node(), builder));
     builder.finish()
@@ -347,7 +347,7 @@ fn code_ranges(source: &str) -> Vec<tree_sitter::Range> {
 fn a_vue_component_is_one_module_made_of_several_ranges() {
     let mut parser = Parser::new();
     parser.set_language(&language_for_id("ts").unwrap()).unwrap();
-    let kinds = kinds_of(&language_for_id("ts").unwrap(), Family::Ecma);
+    let kinds = kinds_of(&language_for_id("ts").unwrap(), Language::TypeScript.rules());
     let mut builder = Builder::new(Language::TypeScript, COMPONENT);
     for range in code_ranges(COMPONENT) {
         // The parser skips the text around the range, so every position is one of the whole file.

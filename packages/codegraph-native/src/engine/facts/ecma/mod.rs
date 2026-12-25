@@ -57,6 +57,35 @@ const TRANSPARENT: [&str; 35] = [
     "optional_type",
 ];
 
+/// Tokens with a kind of their own that spell no name.
+pub(crate) const NOT_NAMES: [&str; 25] = [
+    "accessibility_modifier",
+    "comment",
+    "debugger_statement",
+    "empty_statement",
+    "escape_sequence",
+    "existential_type",
+    "false",
+    "hash_bang_line",
+    "html_character_reference",
+    "html_comment",
+    "import",
+    "jsx_text",
+    "null",
+    "number",
+    "optional_chain",
+    "override_modifier",
+    "predefined_type",
+    "regex_flags",
+    "regex_pattern",
+    "string_fragment",
+    "super",
+    "template_string",
+    "this",
+    "this_type",
+    "true",
+];
+
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let receiver = Receiver::default();
     let mut ecma = Ecma {
@@ -92,12 +121,17 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
 }
 
 /// Whether a text without a tree imports or exports anything, so that its other names are its own.
-pub(super) fn is_written_as_module(source: &str) -> bool {
+fn is_written_as_module(source: &str) -> bool {
     let is_one = |line: &str| {
         let rest = line.strip_prefix("import").or_else(|| line.strip_prefix("export"));
         rest.is_some_and(|rest| rest.starts_with([' ', '{', '*', '"', '\'']))
     };
     source.lines().any(is_one)
+}
+
+/// Notes whether a text without a tree is a module.
+pub(crate) fn skim(source: &str, builder: &mut Builder) {
+    builder.facts.is_module = is_written_as_module(source);
 }
 
 struct Ecma<'b, 's> {

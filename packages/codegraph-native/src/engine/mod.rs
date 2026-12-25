@@ -2,7 +2,7 @@
 //!
 //! The parts only depend downwards: `facts` knows one source text, `tables` knows facts, `resolve` sees its own facts
 //! and a table reader, `update` makes one generation from another, `answers` reads results, and only `binding` knows
-//! Node. Nothing here changes once it is made.
+//! Node. Every part may ask `rules` how languages differ. Nothing here changes once it is made.
 
 // Unit tests cannot link the Node binding, the only caller of some of this.
 #![cfg_attr(test, allow(dead_code, unused_imports))]
@@ -16,6 +16,7 @@ mod generation;
 mod name;
 mod parallel;
 mod resolve;
+mod rules;
 mod tables;
 mod text;
 mod update;

@@ -222,7 +222,7 @@ impl<'s> Builder<'s> {
             span,
             doc: self.docs.text(node.start_byte(), self.source),
             kind,
-            meaning: kind.meaning(self.facts.language.family()),
+            meaning: kind.meaning(self.facts.rules()),
             flags,
             scope,
             container,

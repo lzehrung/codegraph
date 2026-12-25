@@ -11,7 +11,7 @@ use super::*;
 pub(crate) enum Bound {
     /// To something that only its own file can explain: a name inside a function, an open name.
     Inside,
-    /// To a type parameter of a Go declaration, by its position.
+    /// To a type parameter that arguments take the place of, by its position.
     Parameter(usize),
     /// To a declaration of its own file with this stable identity.
     Here(u64),
@@ -100,8 +100,9 @@ impl FileFacts {
         BaseShape { kind: base.kind, term, words: words.unwrap_or_else(|| Carrier::new(self).words) }
     }
 
-    fn is_go_parameter(&self, id: DeclId) -> bool {
-        self.language.family() == Family::Go && self.decls[id].flags.has(Flags::TYPE_PARAMETER)
+    /// Whether an argument can take the place of the declaration in the types of another one.
+    fn is_replaced(&self, id: DeclId) -> bool {
+        self.rules().applies_types && self.decls[id].flags.has(Flags::TYPE_PARAMETER)
     }
 
     /// The position of a type parameter among those of its declaration.
@@ -117,7 +118,7 @@ impl FileFacts {
         let of = if let Place::Member(of) = each.place { Some(of) } else { None };
         let bound = match (each.place, each.lexical) {
             (Place::Member(_), _) => Bound::Outer,
-            (Place::Bare, Lexical::Local(decl)) if self.is_go_parameter(decl) => Bound::Parameter(self.position(decl)),
+            (Place::Bare, Lexical::Local(decl)) if self.is_replaced(decl) => Bound::Parameter(self.position(decl)),
             (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)
             }

@@ -226,7 +226,7 @@ impl Rows<'_> {
             let mut around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
             let outer = around.find(|scope| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Head));
             let Some(scope) = outer.filter(|scope| scope.kind != ScopeKind::Function) else { continue };
-            for meaning in Usage::Either.meaning(facts.language.family()).each() {
+            for meaning in Usage::Either.meaning(facts.rules()).each() {
                 keys.insert(KeyHash::from(self.key_of(scope.kind, scope.container, meaning, facts.name(each.name))));
             }
         }

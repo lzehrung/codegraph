@@ -5,8 +5,9 @@
 
 mod builder;
 mod docs;
-mod ecma;
-mod go;
+pub(crate) mod ecma;
+pub(crate) mod go;
+mod language;
 mod lexical;
 mod lower;
 mod lowering;
@@ -20,10 +21,12 @@ use std::sync::Arc;
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
+use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
-pub(crate) use builder::{first_part, parts, EXPORTS_PATH, GLOBAL_PATH};
+pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH};
 pub(crate) use ecma::WHOLE;
 pub(crate) use go::is_exported;
+pub(crate) use language::{Family, Language};
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
 pub(crate) use stored::Stored;
@@ -88,50 +91,6 @@ pub(crate) type TermId = Id<Term>;
 pub(crate) type SignatureId = Id<Signature>;
 pub(crate) type ImportId = Id<Import>;
 pub(crate) type ExportId = Id<Export>;
-
-/// The languages this engine owns. Each has one grammar and one lowering.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Language {
-    Go,
-    JavaScript,
-    TypeScript,
-    Tsx,
-}
-
-/// Languages whose files can refer to each other.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Family {
-    Go,
-    Ecma,
-}
-
-impl Language {
-    pub(crate) fn from_id(id: &str) -> Option<Self> {
-        match id {
-            "go" => Some(Self::Go),
-            "js" => Some(Self::JavaScript),
-            "ts" => Some(Self::TypeScript),
-            "tsx" => Some(Self::Tsx),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn id(self) -> &'static str {
-        match self {
-            Self::Go => "go",
-            Self::JavaScript => "js",
-            Self::TypeScript => "ts",
-            Self::Tsx => "tsx",
-        }
-    }
-
-    pub(crate) fn family(self) -> Family {
-        match self {
-            Self::Go => Family::Go,
-            Self::JavaScript | Self::TypeScript | Self::Tsx => Family::Ecma,
-        }
-    }
-}
 
 #[derive(Debug)]
 pub(crate) struct NameText {
@@ -236,14 +195,14 @@ pub(crate) enum DeclKind {
 
 impl DeclKind {
     /// What the name of such a declaration stands for, unless its content says otherwise.
-    pub(crate) fn meaning(self, family: Family) -> Meaning {
-        match (family, self) {
-            (Family::Go, _) => Meaning::VALUE,
-            (_, Self::Interface | Self::Type) => Meaning::TYPE,
-            (_, Self::Class) => Meaning::VALUE | Meaning::TYPE,
-            (_, Self::Enum) => Meaning::ANY,
-            (_, Self::Namespace) => Meaning::VALUE | Meaning::NAMESPACE,
-            (_, Self::Function | Self::Variable | Self::Label) => Meaning::VALUE,
+    pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
+        match self {
+            _ if !rules.has_type_names => Meaning::VALUE,
+            Self::Interface | Self::Type => Meaning::TYPE,
+            Self::Class => Meaning::VALUE | Meaning::TYPE,
+            Self::Enum => Meaning::ANY,
+            Self::Namespace => Meaning::VALUE | Meaning::NAMESPACE,
+            Self::Function | Self::Variable | Self::Label => Meaning::VALUE,
         }
     }
 }
@@ -262,15 +221,16 @@ impl Meaning {
     /// What can stand before the dot in a written type.
     pub(crate) const NAMESPACE: Self = Self(1 << 2);
     pub(crate) const ANY: Self = Self(0b111);
-    pub(crate) const NONE: Self = Self(0);
+    /// How many single meanings there are.
+    pub(crate) const COUNT: usize = 3;
+
+    /// The number of a single meaning.
+    pub(crate) fn index(self) -> usize {
+        self.0.trailing_zeros() as usize
+    }
 
     pub(crate) fn overlaps(self, other: Self) -> bool {
         self.0 & other.0 != 0
-    }
-
-    /// Whether it has every meaning of the other one.
-    pub(crate) fn covers(self, other: Self) -> bool {
-        other.0 & !self.0 == 0
     }
 
     /// Its single meanings, the value first.
@@ -438,12 +398,12 @@ pub(crate) enum Usage {
 
 impl Usage {
     /// The meanings under which a name in such a place is looked up.
-    pub(crate) fn meaning(self, family: Family) -> Meaning {
-        match (family, self) {
-            (Family::Go, _) => Meaning::VALUE,
-            (_, Self::Type) => Meaning::TYPE,
-            (_, Self::Qualifier) => Meaning::NAMESPACE,
-            (_, Self::Either) => Meaning::ANY,
+    pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
+        match self {
+            _ if !rules.has_type_names => Meaning::VALUE,
+            Self::Type => Meaning::TYPE,
+            Self::Qualifier => Meaning::NAMESPACE,
+            Self::Either => Meaning::ANY,
             _ => Meaning::VALUE,
         }
     }
@@ -731,6 +691,10 @@ fn count(items: usize) -> Option<u16> {
 }
 
 impl FileFacts {
+    pub(crate) fn rules(&self) -> &'static Rules {
+        self.language.rules()
+    }
+
     pub(crate) fn name(&self, id: NameId) -> Name {
         self.names[id].name
     }

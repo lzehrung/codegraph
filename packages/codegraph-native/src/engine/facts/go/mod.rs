@@ -42,7 +42,25 @@ const TRANSPARENT: [&str; 28] = [
     "variadic_argument",
 ];
 
-pub(super) fn lower(root: Node, builder: &mut Builder) {
+/// Tokens with a kind of their own that spell no name. `true` and `nil` are names, which a program can declare again.
+pub(crate) const NOT_NAMES: [&str; 14] = [
+    "comment",
+    "dot",
+    "empty_statement",
+    "escape_sequence",
+    "fallthrough_statement",
+    "float_literal",
+    "imaginary_literal",
+    "import",
+    "int_literal",
+    "interpreted_string_literal",
+    "interpreted_string_literal_content",
+    "raw_string_literal",
+    "raw_string_literal_content",
+    "rune_literal",
+];
+
+pub(crate) fn lower(root: Node, builder: &mut Builder) {
     builder.facts.build_tag = build_tag(root, builder);
     Go { b: builder }.children(root);
 }
@@ -88,13 +106,18 @@ fn build_tag(root: Node, builder: &Builder) -> Option<BuildTag> {
 }
 
 /// The name in the package clause of a text without a tree. Only comments can stand before the clause.
-pub(super) fn written_package(source: &str) -> Option<&str> {
+fn written_package(source: &str) -> Option<&str> {
     let mut rest = source.trim_start_matches('\u{feff}').trim_start();
     while rest.starts_with("//") || rest.starts_with("/*") {
         let end = if rest.starts_with("//") { "\n" } else { "*/" };
         rest = rest.split_once(end)?.1.trim_start();
     }
     rest.strip_prefix("package")?.split_whitespace().next()
+}
+
+/// Notes the package of a text without a tree.
+pub(crate) fn skim(source: &str, builder: &mut Builder) {
+    builder.facts.package = written_package(source).map(|name| builder.name(name));
 }
 
 impl<'s> Lowering<'s> for Go<'_, 's> {
