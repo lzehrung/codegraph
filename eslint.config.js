@@ -10,6 +10,8 @@ export default tseslint.config(
       "node_modules/**",
       "packages/codegraph-native/**",
       "tests/samples/**",
+      "tests/accuracy/*/cases/**",
+      "tests/accuracy/*/repros/**",
       "tests/languages/samples/**",
       "tests/edge-corpus/**",
       // The docs site is a separate package with its own toolchain.

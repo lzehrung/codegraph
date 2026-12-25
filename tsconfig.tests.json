@@ -28,6 +28,8 @@
     "docs",
     "tests/.tmp/**",
     "tests/samples/**",
+    "tests/accuracy/*/cases/**",
+    "tests/accuracy/*/repros/**",
     "tests/languages/samples/**",
     "tests/edge-corpus/**"
   ]

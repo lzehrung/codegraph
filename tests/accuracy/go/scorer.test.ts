@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { positionKey, scoreView } from "../../../scripts/accuracy/go/scorer.mjs";
+import { scoreView } from "../../../scripts/accuracy/go/scorer.mjs";
 import { parseAnswer, sourceFiles } from "../../../scripts/accuracy/go/schema.mjs";
+import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 
 type Position = [file: number, line: number, column: number];
 

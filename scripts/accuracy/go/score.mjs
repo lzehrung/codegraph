@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
-import { openEngine, scoreEngineView } from "./engine.mjs";
-import { ANSWERS, inputDigest, projects, withProject } from "./projects.mjs";
+import { openEngine, withEngine } from "../shared/engine.mjs";
+import { readPacked, writeReport } from "../shared/files.mjs";
+import { inputDigest } from "../shared/projects.mjs";
+import { ANSWERS, lockFiles, projects, withProject } from "./projects.mjs";
 import { ANSWER_LIMIT, parseAnswer, sourceFiles } from "./schema.mjs";
+import { scoreView } from "./scorer.mjs";
 
 const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2);
 if (!dist || !pinned || !output || extra.length) {
@@ -23,14 +25,13 @@ for (const set of sets) {
   if (!project) throw new Error(`No input project for answer set ${set.id}.`);
   await withProject(project, async (root) => {
     const files = sourceFiles(root);
-    if (inputDigest(root, files) !== set.inputSha256)
+    if (inputDigest(root, [...files, ...lockFiles(root)]) !== set.inputSha256)
       throw new Error(`Source changed for ${set.id}; regenerate the answers.`);
     for (const variant of set.variants) {
       if (!project.tags.includes(variant.tags)) throw new Error(`Unexpected build tags for ${set.id}.`);
       const tags = variant.tags ? variant.tags.split(",") : [];
       const archive = path.join(answers, `${set.id}.${variant.tags || "default"}.json.gz`);
-      const text = gunzipSync(fs.readFileSync(archive), { maxOutputLength: ANSWER_LIMIT }).toString("utf8");
-      const data = parseAnswer(text, files, tags);
+      const data = parseAnswer(readPacked(archive, ANSWER_LIMIT), files, tags);
       const views = data.tests
         ? [
             ["production", data.production],
@@ -39,7 +40,8 @@ for (const set of sets) {
         : [["production", data.production]];
       for (const [label, view] of views) {
         if (!view.files.length) continue;
-        const score = await scoreEngineView(engine, root, data, view);
+        const input = { table: data.files, files: view.files.map((i) => data.files[i]), support: lockFiles(root) };
+        const score = await withEngine(engine, root, input, (probe) => scoreView(data, view, probe));
         const record = { project: set.id, commit: set.commit, tags, view: label, ...score };
         reports.push(record);
         console.log(
@@ -50,5 +52,4 @@ for (const set of sets) {
     }
   });
 }
-const json = `${JSON.stringify({ version: 1, reports })}\n`;
-fs.writeFileSync(output, output.endsWith(".gz") ? gzipSync(json, { level: 9 }) : json);
+writeReport(output, { version: 1, reports });

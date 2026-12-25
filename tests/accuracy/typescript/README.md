@@ -1,0 +1,110 @@
+# Independent TypeScript answers
+
+The TypeScript compiler gives every identifier in these projects a verdict, and Codegraph's go-to-definition, references and rename preview are scored against it. Comparing one engine with another cannot show an answer that was always wrong; this can.
+
+## Main baseline
+
+Engine revision `1ce207c2f665ddb04be989886c6a0c78318731bf`, judged by TypeScript 5.9.3.
+
+### Go to definition
+
+| Project                            | Identifiers |  Right | Wrong | Missing | Correct refusal | Project claim for no project target | Compiler cannot say |
+| ---------------------------------- | ----------: | -----: | ----: | ------: | --------------: | ----------------------------------: | ------------------: |
+| hono `src`, with tests             |     134,813 | 79,486 |   372 |  17,048 |          15,321 |                                  13 |              22,573 |
+| zod `packages/zod/src`, with tests |     172,592 | 70,819 | 3,179 |  68,519 |           8,252 |                                   1 |              21,822 |
+| 64 small scenarios of this repo    |       2,087 |  1,546 |    44 |     144 |             113 |                                   0 |                 240 |
+
+- **Wrong** is an answer the compiler rejects. 2,894 of the 3,595 wrong answers are one choice: an `import * as ns` name answers with the module's first export. `tests/handles.test.ts` asserts that behaviour, but `docs/language-parity.md` does not document it, so it counts as wrong here.
+- **Missing** is no answer where the compiler has one: 42,759 property accesses, 16,500 declarations (such as object and type-literal properties), 12,560 other uses, 8,075 object keys, 3,288 type names, 2,218 JSX tags and 311 others. These are coverage gaps and are not grouped by cause.
+- **Compiler cannot say** covers values typed `any`, names from packages that are not installed, and similar cases. They are never counted as right or wrong.
+
+### References and renames
+
+A reference list is **false complete** when Codegraph calls it complete and it differs from the compiler's list. A rename preview is **false safe** when Codegraph calls it safe and applying it breaks or changes the program.
+
+| Project  | Complete lists | False complete | Exact renames | Harmless differences | Refused | No handle | Compiler cannot say | False safe |
+| -------- | -------------: | -------------: | ------------: | -------------------: | ------: | --------: | ------------------: | ---------: |
+| hono     |         17,397 |            106 |             0 |                    0 |  18,044 |     6,697 |                   0 |          0 |
+| zod      |         11,927 |            571 |             0 |                    0 |  18,498 |    13,672 |                   0 |          0 |
+| fixtures |            694 |             26 |           614 |                   19 |     108 |       148 |                   2 |         10 |
+
+**Rename preview never says safe on hono or zod.** A project with more than 100 test files makes every preview unsafe with `Candidate test scan exceeded the response limit`, even for a local variable (`src/agent/candidate-tests.ts`, `limit = 100`). To see what that hides, the two projects were scored again with the limit removed from a scratch copy of the engine. This is a diagnostic, not the score:
+
+| Without the limit | Exact renames | Harmless differences | Refused | No handle | Compiler cannot say | False safe |
+| ----------------- | ------------: | -------------------: | ------: | --------: | ------------------: | ---------: |
+| hono              |        15,676 |                   78 |   2,249 |     6,697 |                   7 |         34 |
+| zod               |        10,648 |                    2 |   7,406 |    13,672 |                   0 |        442 |
+
+Fixing the limit without fixing the causes below would turn 476 refusals into false safe answers.
+
+## Causes
+
+Positions are counted once per project. The rows start with the most ordinary code.
+
+| Code                                                                                | Wrong or unsupported project claim | False complete | False safe | False safe on hono and zod without the limit | Minimal project                                                         |
+| ----------------------------------------------------------------------------------- | ---------------------------------: | -------------: | ---------: | -------------------------------------------: | ----------------------------------------------------------------------- |
+| Two `for` loops use the same variable name; uses go to the other loop               |                                 56 |              2 |          0 |                                            2 | [for-loop-variable](repros/for-loop-variable)                           |
+| A value and a type share a name (`const x` and `type x = typeof x`)                 |                                  6 |            213 |          1 |                                          418 | [value-and-type-same-name](repros/value-and-type-same-name)             |
+| A member of an inline type literal goes to the enclosing or another declaration     |                                437 |            345 |          2 |                                            0 | [type-literal-member](repros/type-literal-member)                       |
+| `import * as ns` or `export * as ns` answers with the first export                  |                              2,894 |             14 |          0 |                                            0 | [namespace-name](repros/namespace-name)                                 |
+| An export renamed with `as` and used through a namespace (`z.string()`) is left out |                                  0 |             63 |          0 |                                            0 | [export-alias-through-namespace](repros/export-alias-through-namespace) |
+| The name before `as` goes to a same-named binding of the importing file             |                                 21 |              0 |          0 |                                            0 | [specifier-source-name](repros/specifier-source-name)                   |
+| A parameter name inside a function type is taken for an outer variable              |                                 21 |             14 |          0 |                                            0 | [signature-parameter-name](repros/signature-parameter-name)             |
+| A lower-case JSX tag goes to a local variable of the same name                      |                                 78 |             23 |          0 |                                           23 | [jsx-intrinsic-tag](repros/jsx-intrinsic-tag)                           |
+| `B` in `A.B` goes to another `B` in a type or `extends` clause                      |                                 89 |              8 |          0 |                                            8 | [qualified-type-name](repros/qualified-type-name)                       |
+| Overload signatures: lists miss calls and a rename changes one signature            |                                  0 |             10 |          2 |                                           14 | [overload-signatures](repros/overload-signatures)                       |
+| Declarations merged by module augmentation or a reopened namespace are split        |                                  0 |              5 |          2 |                                            6 | [merged-declarations](repros/merged-declarations)                       |
+| A CommonJS export is renamed on one side of its key                                 |                                  0 |              0 |          2 |                                            0 | [commonjs-destructured-rename](repros/commonjs-destructured-rename)     |
+| `const { a } = namespaceObject` is not counted as a use                             |                                  0 |              3 |          0 |                                            3 | [namespace-member-destructuring](repros/namespace-member-destructuring) |
+| Keys of a parameter's default object go to the function                             |                                  2 |              0 |          0 |                                            0 | [parameter-default-key](repros/parameter-default-key)                   |
+| A class expression's own name captures the variable it is assigned to               |                                  1 |              2 |          0 |                                            2 | [class-expression-name](repros/class-expression-name)                   |
+| A class inside a `namespace` captures a top-level or imported name                  |                                  2 |              1 |          1 |                                            0 | [sibling-namespace-class](repros/sibling-namespace-class)               |
+| Nested namespaces declare a function of the same name                               |                                  1 |              0 |          0 |                                            0 | [nested-namespace-member](repros/nested-namespace-member)               |
+| A function's name equals its parameter's name                                       |                                  1 |              0 |          0 |                                            0 | [function-name-and-parameter](repros/function-name-and-parameter)       |
+
+Each directory under `repros/` shows the failure on the baseline, with two exceptions that only refuse: [type-reexport-rename](repros/type-reexport-rename) (`export type { X } from` makes the preview unsafe) and [rename-test-cap](repros/rename-test-cap) (add 101 files named `t0.test.ts` to `t100.test.ts`, of any content, to see the refusal).
+
+### The ten false safe renames, applied
+
+Each preview was applied to a copy of its fixture, and the copy was type-checked before and after.
+
+| Renamed                                     | Errors before → after | What breaks                                                                     |
+| ------------------------------------------- | --------------------: | ------------------------------------------------------------------------------- |
+| `count`, CommonJS export                    |                 4 → 4 | No error (unchecked JavaScript). The importer reads a key that is not exported. |
+| `localFunction`, CommonJS export            |                 0 → 0 | No error (unchecked JavaScript). The imported function is `undefined`.          |
+| `A`, a namespace declared twice             |                 1 → 1 | No new error. Only one of the two declarations is renamed.                      |
+| `OrderLine`, a merged interface             |                 2 → 4 | `Property 'itemKey' does not exist on type 'ChildLine'`                         |
+| `B`, a reopened namespace                   |                 1 → 2 | `Property 'one' does not exist on type 'typeof B'`                              |
+| `Repo`, beside a class in another namespace |                 0 → 1 | `Cannot find name 'Repo'`                                                       |
+| `save`, a type-literal member               |                 0 → 1 | `Property 'save' does not exist`                                                |
+| `close`, a type-literal member              |                 0 → 1 | `Property 'close' does not exist`                                               |
+| `format`, first overload signature          |                 4 → 6 | `Function implementation is missing`                                            |
+| `format`, second overload signature         |                 4 → 6 | `Function implementation name must be ...`                                      |
+
+## Judge and conventions
+
+The judge is the `typescript` package this repository pins, used only as a type checker: one program per project with an explicit file list and explicit options, reading source text from disk. It runs no emit, plugin or project script, and sees no installed dependencies.
+
+- Any declaration of a merged or overloaded name is a right answer.
+- For an imported name the original declaration is right, which is what Codegraph documents (`via.importedFrom`). The import binding is also accepted. The report counts which one each answer used (`conventions`).
+- A property that forwards a value (`{ value }`, `exports.name = value`) also accepts the value's declaration.
+- References and renames are compared with the compiler's `findReferences` and `findRenameLocations`. When a preview's edits differ from the compiler's, they are applied and checked again. They are harmless if there is no new error, every name still binds as before and no property key changes.
+
+A random sample of 30 sites and up to three sites of every cause were read against the source. All 30 sample verdicts were right.
+
+## Inputs and files
+
+- `answers/`: the verdicts, 66 gzip files and `manifest.json`, 1.76 MB. Two regenerations are byte-identical. `manifest.json` records each input's commit and digest, and the compiler diagnostics of each project.
+- `main-828.json.gz` (127 kB): the baseline report, with every failure record under `reports`, the grouping by cause under `causes`, and the run without the limit under `renameWithoutTestCap`.
+- Projects: every TypeScript, TSX and JavaScript scenario under `tests/edge-corpus/typescript` and `tests/samples` (two files with syntax errors are left out), the scorer's own `cases/navigation`, and hono `f6fbaf0299c48eea9e656e03e2ffe7ac755e8823` and zod `19c40d2072288b4cafec851e9d056a72a88e5973` from `scripts/accuracy/corpus.json`.
+
+## Commands
+
+`<pinned-corpora>` holds clean checkouts of `hono` and `zod` at those commits.
+
+```sh
+node scripts/accuracy/typescript/generate.mjs <pinned-corpora>
+node scripts/accuracy/typescript/score.mjs <dist> <pinned-corpora> <report.json.gz> [project-id]
+```
+
+zod takes most of the time: about 7 minutes to generate and 7 to score. `scorer.test.ts` checks the judge and the scorer on the small project in `cases/` in seconds.

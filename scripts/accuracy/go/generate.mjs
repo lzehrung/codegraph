@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
-import { gzipSync } from "node:zlib";
 import { compileCorpus, IMAGES } from "../../maintainer/compile-corpus.mjs";
-import { ANSWERS, inputDigest, inputRevision, projects, withProject } from "./projects.mjs";
+import { packText, writeChanged } from "../shared/files.mjs";
+import { inputDigest, inputRevision, textDigest } from "../shared/projects.mjs";
+import { ANSWERS, lockFiles, projects, withProject } from "./projects.mjs";
 import { ORACLE_FILE, sourceFiles } from "./schema.mjs";
 
 const [pinned, destination = ANSWERS, ...extra] = process.argv.slice(2);
@@ -27,7 +26,7 @@ try {
         id: project.id,
         source: project.dir ?? project.id,
         commit: inputRevision(project),
-        inputSha256: inputDigest(root, files),
+        inputSha256: inputDigest(root, [...files, ...lockFiles(root)]),
         variants: [],
       };
       for (const tags of project.tags) {
@@ -44,27 +43,17 @@ try {
         const production = data.production.sites.length;
         const testView = data.tests?.sites.length ?? 0;
         entry.variants.push({ file, tags, production, testView });
-        output.set(file, gzipSync(text, { level: 9 }));
+        output.set(file, packText(text));
         console.log(`${project.id}/${name}: ${production} production sites, ${testView} test-view sites`);
       }
       sets.push(entry);
     });
   }
-  const collector = fs.readFileSync(new URL(ORACLE_FILE, import.meta.url), "utf8").replaceAll("\r\n", "\n");
-  const collectorSha256 = createHash("sha256").update(collector).digest("hex");
+  const collectorSha256 = textDigest(fs.readFileSync(new URL(ORACLE_FILE, import.meta.url), "utf8"));
   const manifest = { version: 1, image: IMAGES.go, collectorSha256, sets };
   output.set("manifest.json", Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
-  fs.mkdirSync(destination, { recursive: true });
-  let changed = 0;
-  for (const [file, bytes] of output) {
-    const target = path.join(destination, file);
-    if (fs.existsSync(target) && fs.readFileSync(target).equals(bytes)) continue;
-    fs.writeFileSync(target, bytes);
-    changed++;
-  }
-  console.log(
-    `${output.size} files (${changed} changed, ${[...output.values()].reduce((sum, bytes) => sum + bytes.length, 0)} bytes)`,
-  );
+  const { changed, bytes } = writeChanged(destination, output);
+  console.log(`${output.size} files (${changed} changed, ${bytes} bytes)`);
 } finally {
   process.off("SIGINT", stop);
   process.off("SIGTERM", stop);
