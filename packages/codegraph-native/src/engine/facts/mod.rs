@@ -1,0 +1,511 @@
+//! What one source file says, without a syntax tree and without knowledge of any other file.
+//!
+//! A language module walks the tree once and fills a [`FileFacts`]. Resolving, updates and answers only read facts, so
+//! the tree is dropped as soon as they are built, and equal text always gives equal facts.
+
+mod builder;
+mod digest;
+mod ecma;
+mod go;
+mod lexical;
+mod lower;
+
+use crate::engine::arena::{Arena, Id};
+use crate::engine::name::Name;
+use crate::engine::text::{LineStarts, Span};
+pub(crate) use digest::Digest;
+pub(crate) use lower::{lower, LowerError};
+
+pub(crate) type NameId = Id<NameText>;
+pub(crate) type ScopeId = Id<Scope>;
+pub(crate) type DeclId = Id<Decl>;
+pub(crate) type UseId = Id<Use>;
+pub(crate) type TermId = Id<Term>;
+pub(crate) type SignatureId = Id<Signature>;
+pub(crate) type ImportId = Id<Import>;
+pub(crate) type ExportId = Id<Export>;
+
+/// The languages this engine owns. Each has one grammar and one lowering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Language {
+    Go,
+    JavaScript,
+    TypeScript,
+    Tsx,
+}
+
+/// Languages whose files can refer to each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Family {
+    Go,
+    Ecma,
+}
+
+impl Language {
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "go" => Some(Self::Go),
+            "js" => Some(Self::JavaScript),
+            "ts" => Some(Self::TypeScript),
+            "tsx" => Some(Self::Tsx),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Go => "go",
+            Self::JavaScript => "js",
+            Self::TypeScript => "ts",
+            Self::Tsx => "tsx",
+        }
+    }
+
+    pub(crate) fn family(self) -> Family {
+        match self {
+            Self::Go => Family::Go,
+            Self::JavaScript | Self::TypeScript | Self::Tsx => Family::Ecma,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct NameText {
+    pub name: Name,
+    pub text: Box<str>,
+}
+
+/// The identity of a type inside its unit: the hash of its path of names. It leaves out the file, so every
+/// declaration of one type (a merged interface, the receiver of a Go method) has the same path.
+pub(crate) type TypePath = u64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScopeKind {
+    /// A whole file.
+    Module,
+    /// A function, method or function literal, with its parameters.
+    Function,
+    Block,
+    /// The body of a class. Its members are reached through a receiver, never by a bare name.
+    Type,
+}
+
+#[derive(Debug)]
+pub(crate) struct Scope {
+    pub parent: Option<ScopeId>,
+    pub span: Span,
+    pub kind: ScopeKind,
+    /// The function or class this is the body of; nothing for a function literal.
+    pub decl: Option<DeclId>,
+    /// Names this scope gets from elsewhere. Only resolving can tell which.
+    pub opening: Option<Opening>,
+}
+
+/// Why a scope binds names its own text does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code, reason = "the two languages of this phase have no open scopes; the fit tests construct them")]
+pub(crate) enum Opening {
+    /// Members of whatever type the term has are visible: a Kotlin lambda with receiver, C++ `using namespace`.
+    MembersOf(TermId),
+    /// The receiver of the parameter that this lambda is passed to, as the callee declares it.
+    ReceiverOfArgument { call: TermId, argument: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum DeclKind {
+    Function,
+    Class,
+    Interface,
+    /// Any other named type.
+    Type,
+    Enum,
+    Namespace,
+    Variable,
+    Label,
+}
+
+/// Properties of a declaration, combined with `|`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Flags(pub u32);
+
+impl Flags {
+    /// Another file can name it.
+    pub(crate) const EXPORTED: Self = Self(1);
+    /// Declared in the body of a type and reached through a receiver.
+    pub(crate) const MEMBER: Self = Self(1 << 1);
+    pub(crate) const METHOD: Self = Self(1 << 2);
+    /// Inside a function, so no other file can name it.
+    pub(crate) const LOCAL: Self = Self(1 << 3);
+    pub(crate) const TYPE_PARAMETER: Self = Self(1 << 4);
+    pub(crate) const STATIC: Self = Self(1 << 5);
+    /// A Go field that also makes the members of its type available.
+    pub(crate) const EMBEDDED: Self = Self(1 << 6);
+    /// Another name for the same type.
+    pub(crate) const ALIAS: Self = Self(1 << 7);
+    pub(crate) const PARAMETER: Self = Self(1 << 8);
+    /// A callable without a body: an overload, an abstract or an interface method.
+    pub(crate) const SIGNATURE: Self = Self(1 << 9);
+    /// A property written in an object type or an interface.
+    pub(crate) const STRUCTURAL: Self = Self(1 << 10);
+    pub(crate) const PRIVATE: Self = Self(1 << 11);
+    /// Holds a function although it is declared as a variable.
+    pub(crate) const CALLABLE: Self = Self(1 << 12);
+
+    pub(crate) fn has(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+}
+
+impl std::ops::BitOr for Flags {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl std::ops::BitOrAssign for Flags {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+}
+
+/// How a declaration gets its type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Typing {
+    Unknown,
+    /// The term is a written type.
+    Written(TermId),
+    /// The term is the expression whose value it holds.
+    Value(TermId),
+}
+
+#[derive(Debug)]
+pub(crate) struct Decl {
+    pub name: NameId,
+    /// The name token.
+    pub span: Span,
+    pub whole: Span,
+    pub kind: DeclKind,
+    pub flags: Flags,
+    pub scope: ScopeId,
+    /// The path of the named declaration around it: for a member, its type.
+    pub container: TypePath,
+    /// The path of this declaration, the container of what is declared inside it.
+    pub path: TypePath,
+    /// The path made unique within the file. It survives every edit that does not rename, move or duplicate the name.
+    pub stable: u64,
+    /// A bare name sees the declaration only from this offset on.
+    pub visible_from: u32,
+    pub typing: Typing,
+    pub signature: Option<SignatureId>,
+    /// The next declaration of the same name in the same scope.
+    pub next: Option<DeclId>,
+    /// The declaration a reader means by this one, when a branch only narrows its type (a Go type-switch clause).
+    pub narrows: Option<DeclId>,
+}
+
+/// Where an identifier stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// It is the name token of a declaration.
+    Declaration(DeclId),
+    /// It is looked up in the scopes around it.
+    Bare,
+    /// `term.name`
+    Member(TermId),
+    /// The key of a literal of the type the term names.
+    Key(TermId),
+    /// The name an import takes from the other file.
+    Import(ImportId),
+    /// The name an import binds here.
+    ImportAlias(ImportId),
+    /// The name under which something is exported, when it differs from the exported name.
+    ExportAlias(ExportId),
+    /// The name an `export ... from` takes from the other file.
+    ReExport(ExportId),
+    /// It never names a declaration: a package clause, a blank.
+    NoReference,
+    Label,
+    /// The lowering has no rule for this form, so resolving cannot place it either.
+    Unplaced,
+}
+
+/// What an identifier is used for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Usage {
+    Read,
+    Write,
+    /// Called with this many arguments; nothing when a spread hides the number.
+    Call(Option<u16>),
+    Construct(Option<u16>),
+    Type,
+    /// The written base of a class or interface.
+    Base,
+}
+
+/// What the scopes of the file itself say about a bare name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lexical {
+    Free,
+    Local(DeclId),
+    /// The name in scope is an import's.
+    Import(ImportId),
+}
+
+/// One role of one identifier token. A token with two roles is two uses with the same span, the one a reader means
+/// first.
+#[derive(Debug)]
+pub(crate) struct Use {
+    pub name: NameId,
+    pub span: Span,
+    pub scope: ScopeId,
+    pub place: Place,
+    pub usage: Usage,
+    pub lexical: Lexical,
+    /// The innermost open scope between this use and its lexical answer, which can bind the name first.
+    pub opened: Option<ScopeId>,
+}
+
+/// A run of terms in [`FileFacts::lists`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct List {
+    start: u32,
+    len: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Literal {
+    String,
+    Number,
+    Bool,
+    Nothing,
+    Other,
+}
+
+/// Which part of a collection an element term means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Part {
+    Key,
+    Value,
+}
+
+/// A written type or a value expression, reduced to what decides its members. One form serves both, because in many
+/// grammars only resolving can tell a conversion `T(x)` from a call or `[]T` from an index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Term {
+    Unknown,
+    Name(UseId),
+    /// The receiver of the class body with this path. `instance` is false in static members.
+    This {
+        class: TypePath,
+        instance: bool,
+    },
+    Literal(Literal),
+    Call {
+        callee: TermId,
+        args: List,
+        spread: bool,
+        trailing_lambda: bool,
+    },
+    /// `new T()`
+    Construct(TermId),
+    /// A value of the written type: a cast, an assertion, a composite literal.
+    Cast(TermId),
+    Element {
+        of: TermId,
+        part: Part,
+    },
+    /// One of several values: a tuple member, one of a call's results.
+    Item {
+        of: TermId,
+        index: u32,
+    },
+    Address(TermId),
+    Dereference(TermId),
+    /// The type of the first operand that has one: arithmetic, a conditional.
+    Either(TermId, TermId),
+    Await(TermId),
+    Function(SignatureId),
+    /// A type or object whose members are written in place; their container is the path.
+    Inline(TypePath),
+    Pointer(TermId),
+    Sequence(TermId),
+    /// Like a sequence, except that walking it gives elements and no positions.
+    Channel(TermId),
+    Map(TermId, TermId),
+    Nullable(TermId),
+    Union(List),
+    Applied {
+        base: TermId,
+        args: List,
+    },
+    /// `typeof value`
+    TypeOf(TermId),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Signature {
+    /// The type of the receiver, where a function is written outside it: a Go method, a function type `T.() -> R`.
+    pub receiver: Option<TermId>,
+    pub params: List,
+    pub results: List,
+    pub min_args: u16,
+    /// Nothing for a variadic function.
+    pub max_args: Option<u16>,
+}
+
+/// How a type gets members that its own body does not write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum BaseKind {
+    /// Members one level further away: an embedded field or interface.
+    Embeds,
+    Extends,
+    /// A contract. It gives the type no members.
+    Implements,
+    /// Another name for the same type.
+    Same,
+    /// A new type with the fields, but not the methods, of the written one.
+    Defines,
+}
+
+#[derive(Debug)]
+pub(crate) struct Base {
+    pub of: TypePath,
+    pub kind: BaseKind,
+    pub term: TermId,
+    /// The written base, for the edge that cites it.
+    pub at: Option<Span>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ImportKind {
+    Namespace,
+    Named(NameId),
+    Default,
+    /// Every exported name becomes a bare name here.
+    Star,
+    /// Nothing is bound.
+    Effect,
+}
+
+#[derive(Debug)]
+pub(crate) struct Import {
+    pub from: Box<str>,
+    pub kind: ImportKind,
+    /// The bound name as written; a Go import without one binds the package's own name.
+    pub local: Option<NameId>,
+    pub local_span: Option<Span>,
+    pub imported_span: Option<Span>,
+    pub type_only: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ExportTarget {
+    /// A name of this module, declared or imported.
+    Local(NameId),
+    Declared(DeclId),
+    From {
+        from: Box<str>,
+        imported: NameId,
+    },
+    Namespace {
+        from: Box<str>,
+    },
+    Star {
+        from: Box<str>,
+    },
+}
+
+#[derive(Debug)]
+pub(crate) struct Export {
+    /// The name other files use; absent for `export *`.
+    pub name: Option<NameId>,
+    pub target: ExportTarget,
+    pub type_only: bool,
+}
+
+/// The single leading build constraint of a Go file. Anything more complex is `Other`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum BuildTag {
+    Is(Box<str>),
+    Not(Box<str>),
+    Other,
+}
+
+impl BuildTag {
+    /// Whether no build can contain both files.
+    pub(crate) fn excludes(&self, other: &Self) -> bool {
+        matches!((self, other), (Self::Is(a), Self::Not(b)) | (Self::Not(a), Self::Is(b)) if a == b)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct FileFacts {
+    pub language: Language,
+    pub lines: LineStarts,
+    pub names: Arena<NameText>,
+    pub scopes: Arena<Scope>,
+    pub decls: Arena<Decl>,
+    /// Every identifier of the file, in source order.
+    pub uses: Arena<Use>,
+    pub terms: Arena<Term>,
+    pub lists: Vec<TermId>,
+    pub signatures: Arena<Signature>,
+    pub bases: Vec<Base>,
+    pub imports: Arena<Import>,
+    pub exports: Arena<Export>,
+    /// The outermost ranges the parser could not read.
+    pub errors: Vec<Span>,
+    /// The name in the package clause.
+    pub package: Option<NameId>,
+    pub build_tag: Option<BuildTag>,
+    /// Whether the file is a module rather than a script whose declarations are global.
+    pub is_module: bool,
+    /// Declarations other files can name, by their stable identity.
+    pub(super) by_stable: Vec<(u64, DeclId)>,
+}
+
+impl FileFacts {
+    pub(crate) fn name(&self, id: NameId) -> Name {
+        self.names[id].name
+    }
+
+    pub(crate) fn text(&self, id: NameId) -> &str {
+        &self.names[id].text
+    }
+
+    pub(crate) fn list(&self, list: List) -> &[TermId] {
+        &self.lists[list.start as usize..(list.start + list.len) as usize]
+    }
+
+    pub(crate) fn decl_with_stable(&self, stable: u64) -> Option<DeclId> {
+        let at = self.by_stable.binary_search_by_key(&stable, |(key, _)| *key).ok()?;
+        Some(self.by_stable[at].1)
+    }
+
+    /// The uses whose token covers `offset`, the role a reader means first.
+    pub(crate) fn uses_at(&self, offset: u32) -> impl Iterator<Item = UseId> + use<'_> {
+        let uses = self.uses.as_slice();
+        let first = uses.partition_point(|each| each.span.end <= offset);
+        let span = uses.get(first).map(|each| each.span).filter(|span| span.start <= offset);
+        (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
+    }
+
+    /// The named function or class whose body holds `scope`, or nothing at module level and in unnamed functions.
+    pub(crate) fn enclosing_decl(&self, scope: ScopeId) -> Option<DeclId> {
+        let mut at = Some(scope);
+        while let Some(id) = at {
+            if self.scopes[id].decl.is_some() {
+                return self.scopes[id].decl;
+            }
+            at = self.scopes[id].parent;
+        }
+        None
+    }
+
+    /// Whether the spelling occurs in the file at all.
+    pub(crate) fn mentions(&self, name: Name) -> bool {
+        self.names.as_slice().iter().any(|text| text.name == name)
+    }
+}

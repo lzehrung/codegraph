@@ -1,0 +1,228 @@
+//! Gives every identifier of one file its one result.
+//!
+//! The input is the file's own facts and a [`Reader`]; the output is the results and the keys that were read. Nothing
+//! else goes in or out, so two runs over equal input give equal results, and an update may keep a result whose reads
+//! did not change.
+
+mod builtins;
+mod ecma;
+mod ecma_modules;
+mod eval;
+mod go;
+mod go_imports;
+mod ty;
+
+use std::cell::{Cell, OnceCell, RefCell};
+
+use super::arena::Id;
+use super::facts::{DeclId, Family, FileFacts, Flags, ImportId, Lexical, Place, TermId, UseId};
+use super::name::{HashedMap, Name};
+use super::tables::{FileId, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
+use go_imports::GoImports;
+pub(crate) use ty::{Module, Origin, Ty};
+
+/// What an identifier refers to. Every token of a file gets exactly one per role.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Resolution {
+    /// A declaration that only this file can name.
+    Local(DeclId),
+    Target(Symbol),
+    /// A whole file or package.
+    Module(Module),
+    /// Declared outside the project, or by the language itself.
+    External,
+    /// The token never names anything.
+    NotAReference,
+    /// More than one declaration fits and nothing decides between them.
+    Ambiguous(Reason),
+    Unresolved(Reason),
+}
+
+/// Why an identifier has no target. Each reason keeps a list that could contain the identifier from being complete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Reason {
+    /// No scope, import or unit declares the name.
+    UnknownName,
+    /// Nothing is known about the type before the dot.
+    UnknownReceiver,
+    /// The type is known and does not have the member.
+    NoSuchMember,
+    SeveralMembers,
+    /// Declarations for different builds, and the use fits more than one.
+    BuildVariants,
+    /// The name is missing, but so is a file that could declare it.
+    IncompleteUnit,
+    MissingModule,
+    /// A type outside the project could have a nearer member of the name.
+    MayBeHidden,
+    /// A literal key that is a field name or an expression, depending on an unknown type.
+    KeyOrName,
+    /// The answer depends on itself.
+    Cycle,
+    /// The lowering has no rule for the form.
+    Unsupported,
+}
+
+/// Where the specifier of an import leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ImportTarget {
+    /// For a Go package, its first file in path order.
+    File(FileId),
+    Outside,
+    Missing,
+}
+
+#[derive(Debug)]
+pub(crate) struct FileResults {
+    /// By use.
+    pub uses: Box<[Resolution]>,
+    /// By import.
+    pub imports: Box<[ImportTarget]>,
+    /// The owner of each member that is declared outside the body of its type, such as a Go method.
+    pub owners: Box<[(DeclId, Symbol)]>,
+    pub reads: Box<[KeyHash]>,
+}
+
+pub(crate) struct Resolver<'g> {
+    file: FileId,
+    path: &'g str,
+    facts: &'g FileFacts,
+    unit: UnitId,
+    reader: Reader<'g>,
+    uses: RefCell<Vec<Option<Resolution>>>,
+    /// Types of terms already read, in any file. Nothing while a type is being worked out.
+    terms: RefCell<HashedMap<(FileId, TermId), Option<Ty<'g>>>>,
+    members: RefCell<HashedMap<(TypeKey, Name), Resolution>>,
+    go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
+    own_go_imports: OnceCell<std::rc::Rc<GoImports<'g>>>,
+    depth: Cell<u32>,
+}
+
+/// How far a chain of types, aliases and re-exports is followed. Ordinary code needs a handful of steps.
+const MAX_STEPS: u32 = 64;
+
+pub(crate) fn resolve_file<'g>(file: FileId, path: &'g str, facts: &'g FileFacts, tables: &'g Tables) -> FileResults {
+    let reader = Reader::new(tables);
+    let unit = reader.unit(file).unwrap_or(UnitId::file(file));
+    let resolver = Resolver {
+        file,
+        path,
+        facts,
+        unit,
+        reader,
+        uses: RefCell::new(vec![None; facts.uses.len()]),
+        terms: RefCell::default(),
+        members: RefCell::default(),
+        go_imports: RefCell::default(),
+        own_go_imports: OnceCell::new(),
+        depth: Cell::new(0),
+    };
+    let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
+    let imports = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
+    let owners = resolver.owners();
+    FileResults { uses, imports, owners, reads: resolver.reader.into_reads() }
+}
+
+impl<'g> Resolver<'g> {
+    fn resolve(&self, id: UseId) -> Resolution {
+        if let Some(known) = self.uses.borrow()[id.index()] {
+            return known;
+        }
+        // Whoever comes back here while the answer is being worked out must not run in a circle.
+        self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::Cycle));
+        let resolution = self.look_up(id);
+        self.uses.borrow_mut()[id.index()] = Some(resolution);
+        resolution
+    }
+
+    fn look_up(&self, id: UseId) -> Resolution {
+        let each = &self.facts.uses[id];
+        let name = self.facts.name(each.name);
+        match each.place {
+            Place::Declaration(decl) => self.declared(decl),
+            Place::NoReference => Resolution::NotAReference,
+            Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
+            Place::Label => match each.lexical {
+                Lexical::Local(decl) => Resolution::Local(decl),
+                _ => Resolution::NotAReference,
+            },
+            Place::Bare => self.bare(id, name),
+            Place::Member(of) => self.member(&self.eval(self.own(of)), name),
+            Place::Key(of) => match self.family() {
+                Family::Go => self.go_key(id, name, of),
+                Family::Ecma => self.member(&self.eval(self.own(of)), name),
+            },
+            Place::Import(import) | Place::ImportAlias(import) => match self.family() {
+                Family::Go => self.go_package(self.own_go_imports().target(import)),
+                Family::Ecma => self.ecma_import(import),
+            },
+            Place::ExportAlias(_) => Resolution::NotAReference,
+            Place::ReExport(export) => self.ecma_reexport(export),
+        }
+    }
+
+    fn family(&self) -> Family {
+        self.facts.language.family()
+    }
+
+    fn own(&self, term: TermId) -> Written<'g> {
+        Written::own(self.file, self.facts, term)
+    }
+
+    /// The identity under which a declaration of this file is known.
+    fn declared(&self, id: DeclId) -> Resolution {
+        let decl = &self.facts.decls[id];
+        match decl.narrows {
+            Some(meant) => self.declared(meant),
+            None if decl.flags.has(Flags::LOCAL) => Resolution::Local(id),
+            None => Resolution::Target(Symbol { file: self.file, stable: decl.stable }),
+        }
+    }
+
+    fn bare(&self, id: UseId, name: Name) -> Resolution {
+        match (self.facts.uses[id].lexical, self.family()) {
+            (Lexical::Local(decl), _) => self.declared(decl),
+            (Lexical::Import(import), Family::Go) => self.go_package(self.own_go_imports().target(import)),
+            (Lexical::Import(import), Family::Ecma) => self.ecma_import(import),
+            (Lexical::Free, Family::Go) => self.go_outer(self.file, name),
+            (Lexical::Free, Family::Ecma) => self.ecma_global(name),
+        }
+    }
+
+    fn member(&self, receiver: &Ty<'g>, name: Name) -> Resolution {
+        match self.family() {
+            Family::Go => self.go_member(receiver, name),
+            Family::Ecma => self.ecma_member(receiver, name),
+        }
+    }
+
+    fn import_target(&self, id: ImportId) -> ImportTarget {
+        match self.family() {
+            Family::Go => self.own_go_imports().target(id).file(),
+            Family::Ecma => self.ecma_module(self.file, &self.facts.imports[id].from).file(),
+        }
+    }
+
+    fn owners(&self) -> Box<[(DeclId, Symbol)]> {
+        match self.family() {
+            Family::Go => self.go_owners(),
+            Family::Ecma => Box::default(),
+        }
+    }
+
+    /// Runs `step` unless the chain that led here is already too long.
+    fn bounded<T>(&self, otherwise: T, step: impl FnOnce() -> T) -> T {
+        if self.depth.get() >= MAX_STEPS {
+            return otherwise;
+        }
+        self.depth.set(self.depth.get() + 1);
+        let result = step();
+        self.depth.set(self.depth.get() - 1);
+        result
+    }
+}
+
+/// The module scope of any file.
+pub(crate) fn module_scope() -> super::facts::ScopeId {
+    Id::new(0)
+}

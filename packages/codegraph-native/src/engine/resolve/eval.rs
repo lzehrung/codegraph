@@ -1,0 +1,246 @@
+//! Types of terms, for any file: the resolved file reads its own terms, and the written types of other files reach it
+//! through the tables.
+
+use std::rc::Rc;
+
+use super::ty::{Origin, Ty};
+use super::*;
+use crate::engine::facts::{DeclKind, List, Part, SignatureId, Term};
+use crate::engine::tables::{Bound, Item};
+
+impl<'g> Resolver<'g> {
+    pub(super) fn eval(&self, at: Written<'g>) -> Ty<'g> {
+        let key = (at.file(), at.id());
+        if let Some(known) = self.terms.borrow().get(&key) {
+            return known.clone().unwrap_or(Ty::Unknown);
+        }
+        self.terms.borrow_mut().insert(key, None);
+        let ty = self.bounded(Ty::Unknown, || self.compute(at));
+        self.terms.borrow_mut().insert(key, Some(ty.clone()));
+        ty
+    }
+
+    /// The type a value has when `at` is its written type.
+    pub(super) fn eval_value(&self, at: Written<'g>) -> Ty<'g> {
+        self.eval(at).value()
+    }
+
+    fn compute(&self, at: Written<'g>) -> Ty<'g> {
+        let part = |term| self.eval_value(at.at(term));
+        match *at.term() {
+            Term::Unknown => Ty::Unknown,
+            Term::Literal(_) => Ty::Plain,
+            Term::Name(id) => self.name_type(at, id),
+            Term::This { class, instance } => self.this(at, class, instance),
+            Term::Call { callee, args, .. } => self.call(at, callee, args),
+            Term::Construct(ty) | Term::Cast(ty) => part(ty),
+            Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
+            Term::Item { of, index } => self.item(part(of), index),
+            Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
+            Term::Dereference(of) => match self.eval(at.at(of)) {
+                Ty::TypeName(ty) => Ty::Pointer(ty).type_name(),
+                value => value.dereferenced(),
+            },
+            Term::Either(left, right) => match part(left) {
+                Ty::Unknown | Ty::Plain => part(right),
+                known => known,
+            },
+            Term::Await(of) => part(of).awaited(),
+            Term::Function(signature) => Ty::Function(at, signature),
+            Term::Inline(path) => match self.unit_of(at.file()) {
+                Some(unit) => Ty::Inline(TypeKey::new(unit, path)),
+                None => Ty::Unknown,
+            },
+            Term::Pointer(of) => Ty::Pointer(Rc::new(part(of))),
+            Term::Sequence(of) => Ty::Sequence(Rc::new(part(of))),
+            Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
+            Term::Map(key, value) => Ty::Map(Rc::new(part(key)), Rc::new(part(value))),
+            Term::Nullable(of) => part(of),
+            Term::Union(list) => self.union(at, list),
+            Term::Applied { base, args } => self.applied(at, base, args),
+            Term::TypeOf(value) => part(value),
+        }
+    }
+
+    pub(super) fn unit_of(&self, file: FileId) -> Option<UnitId> {
+        if file == self.file {
+            return Some(self.unit);
+        }
+        self.reader.unit(file)
+    }
+
+    fn name_type(&self, at: Written<'g>, id: UseId) -> Ty<'g> {
+        let name = at.name(id);
+        // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
+        let outside = name.of.map(|of| self.eval_value(of)).filter(|of| matches!(of, Ty::Outside(_)));
+        if let Some(outside) = outside {
+            return outside;
+        }
+        let resolution = if at.file() == self.file {
+            self.resolve(id)
+        } else {
+            match (name.of, name.bound) {
+                (_, Bound::Inside) => Resolution::Unresolved(Reason::Unsupported),
+                (Some(of), Bound::Outer) => self.member(&self.eval(of), name.name),
+                (None, Bound::Outer) => self.outer(at.file(), name.name),
+            }
+        };
+        if resolution == Resolution::External && self.family() == Family::Go {
+            return Ty::Outside(self.go_origin_of(at.file(), name.name));
+        }
+        self.type_of(resolution)
+    }
+
+    /// A bare name at module level of any file of the family.
+    pub(super) fn outer(&self, file: FileId, name: Name) -> Resolution {
+        match self.family() {
+            Family::Go => self.go_outer(file, name),
+            Family::Ecma => self.ecma_outer(file, name),
+        }
+    }
+
+    pub(super) fn type_of(&self, resolution: Resolution) -> Ty<'g> {
+        match resolution {
+            Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
+            Resolution::Target(symbol) => self.item_of(symbol).map_or(Ty::Unknown, |item| self.type_of_item(item)),
+            Resolution::Module(module) => Ty::Module(module),
+            Resolution::External => Ty::Outside(Origin::Closed),
+            _ => Ty::Unknown,
+        }
+    }
+
+    pub(super) fn item_of(&self, symbol: Symbol) -> Option<Item<'g>> {
+        if symbol.file == self.file {
+            return Some(Item::own(self.file, self.facts, self.facts.decl_with_stable(symbol.stable)?));
+        }
+        self.reader.item(symbol)
+    }
+
+    pub(super) fn type_of_item(&self, item: Item<'g>) -> Ty<'g> {
+        let written =
+            |written: Option<(Written<'g>, bool)>| written.map_or(Ty::Unknown, |(term, _)| self.eval_value(term));
+        match item.kind() {
+            DeclKind::Label => Ty::Unknown,
+            DeclKind::Function => item.signature().map_or(Ty::Unknown, |id| Ty::Function(item.place(), id)),
+            DeclKind::Variable => match item.signature() {
+                Some(id) => Ty::Function(item.place(), id),
+                None => written(item.typing()),
+            },
+            // The members of a type parameter are those of its constraint.
+            _ if item.flags().has(Flags::TYPE_PARAMETER) || item.flags().has(Flags::ALIAS) => {
+                written(item.typing()).type_name()
+            }
+            kind => match self.unit_of(item.file()) {
+                Some(unit) => {
+                    let symbol = Symbol { file: item.file(), stable: item.stable() };
+                    Ty::Named { symbol, key: TypeKey::new(unit, item.path()), kind }.type_name()
+                }
+                None => Ty::Unknown,
+            },
+        }
+    }
+
+    /// The written form behind a named type: `type Handlers []Handler` is a sequence.
+    pub(super) fn structure(&self, ty: Ty<'g>) -> Ty<'g> {
+        let Ty::Named { symbol, .. } = ty else { return ty };
+        let written = self.item_of(symbol).and_then(|item| item.typing());
+        let Some((term, _)) = written else { return ty };
+        self.bounded(Ty::Unknown, || self.structure(self.eval_value(term)))
+    }
+
+    fn call(&self, at: Written<'g>, callee: TermId, args: List) -> Ty<'g> {
+        if let Some(ty) = self.builtin_call(at, callee, args) {
+            return ty;
+        }
+        let called = self.eval(at.at(callee));
+        if let Ty::TypeName(ty) = called {
+            return ty.as_ref().clone();
+        }
+        match self.structure(called.dereferenced()) {
+            Ty::Function(place, id) => self.results(place, id),
+            Ty::Outside(Origin::Closed) => Ty::Outside(Origin::Closed),
+            Ty::Outside(Origin::Open) => {
+                let given = at.list(args).any(|argument| self.eval_value(argument).touches_project());
+                if given {
+                    Ty::Unknown
+                } else {
+                    Ty::Outside(Origin::Open)
+                }
+            }
+            _ => Ty::Unknown,
+        }
+    }
+
+    pub(super) fn results(&self, place: Written<'g>, id: SignatureId) -> Ty<'g> {
+        let mut results = place.list(place.signature(id).results);
+        match (results.next(), results.next()) {
+            (None, _) => Ty::Plain,
+            (Some(only), None) => self.eval_value(only),
+            _ => Ty::Results(place, id),
+        }
+    }
+
+    fn item(&self, of: Ty<'g>, index: u32) -> Ty<'g> {
+        match of {
+            Ty::Results(place, id) => {
+                let result = place.list(place.signature(id).results).nth(index as usize);
+                result.map_or(Ty::Unknown, |term| self.eval_value(term))
+            }
+            Ty::Unknown => Ty::Unknown,
+            Ty::Outside(_) => of,
+            // `value, ok := m[key]`
+            _ if index == 0 => of,
+            _ => Ty::Plain,
+        }
+    }
+
+    pub(super) fn element(&self, of: Ty<'g>, part: Part) -> Ty<'g> {
+        // `F[int]` and `T[int]` are written like an index.
+        if let Ty::TypeName(ty) = &of {
+            if !matches!(ty.as_ref(), Ty::Sequence(_) | Ty::Map(..) | Ty::Pointer(_)) {
+                let inner = self.structure(ty.as_ref().clone());
+                return if matches!(inner, Ty::Sequence(_) | Ty::Map(..)) { self.element(inner, part) } else { of };
+            }
+        }
+        match (self.structure(self.structure(of.value()).dereferenced()), part) {
+            (Ty::Sequence(_), Part::Key) => Ty::Plain,
+            (Ty::Sequence(element) | Ty::Channel(element), _) => element.as_ref().clone(),
+            (Ty::Map(key, _), Part::Key) => key.as_ref().clone(),
+            (Ty::Map(_, value), Part::Value) => value.as_ref().clone(),
+            (function @ Ty::Function(..), Part::Value) => function,
+            (outside @ Ty::Outside(Origin::Closed | Origin::Open), _) => outside,
+            (Ty::Plain, _) => Ty::Plain,
+            _ => Ty::Unknown,
+        }
+    }
+
+    fn applied(&self, at: Written<'g>, base: TermId, args: List) -> Ty<'g> {
+        let ty = self.eval(at.at(base));
+        let outside =
+            matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
+        if outside && at.list(args).any(|argument| self.eval_value(argument).touches_project()) {
+            return Ty::Outside(Origin::Carrier);
+        }
+        ty
+    }
+
+    /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
+    fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
+        let mut parts = at.list(list).map(|part| self.eval_value(part)).filter(|part| !matches!(part, Ty::Plain));
+        match (parts.next(), parts.next()) {
+            (None, _) => Ty::Plain,
+            (Some(only), None) => only,
+            _ => Ty::Unknown,
+        }
+    }
+
+    fn this(&self, at: Written<'g>, class: u64, instance: bool) -> Ty<'g> {
+        let Some(unit) = self.unit_of(at.file()) else { return Ty::Unknown };
+        let ty = Ty::Inline(TypeKey::new(unit, class));
+        if instance {
+            ty
+        } else {
+            ty.type_name()
+        }
+    }
+}

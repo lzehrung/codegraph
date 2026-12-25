@@ -1,0 +1,334 @@
+//! The shared half of every lowering: names, scopes, declarations, uses and terms are created here, so a language
+//! module only decides which syntax means which fact.
+
+use tree_sitter::Node;
+
+use super::lexical;
+use super::*;
+use crate::engine::name::{hash_of, HashedMap};
+use crate::engine::text::Utf16Offsets;
+
+/// The nesting the TypeScript side accepts too (`DEFAULT_MAX_PROJECTED_DEPTH`).
+const MAX_DEPTH: u32 = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH;
+
+/// The path of everything declared directly in a file or package.
+pub(crate) const ROOT_PATH: TypePath = 0;
+
+pub(crate) struct Builder<'s> {
+    source: &'s str,
+    offsets: Utf16Offsets<'s>,
+    pub facts: FileFacts,
+    names: HashedMap<Name, NameId>,
+    /// The first declaration of a name in a scope; the others follow through `Decl::next`.
+    bindings: HashedMap<(ScopeId, Name), DeclId>,
+    import_bindings: HashedMap<Name, ImportId>,
+    path_counts: HashedMap<TypePath, u32>,
+    scope: ScopeId,
+    /// Paths of the named declarations around the current place.
+    containers: Vec<TypePath>,
+    depth: u32,
+    too_deep: bool,
+}
+
+impl<'s> Builder<'s> {
+    pub(crate) fn new(language: Language, source: &'s str) -> Self {
+        let offsets = Utf16Offsets::new(source);
+        let lines = LineStarts::new(source, &offsets);
+        let mut scopes = Arena::default();
+        let scope = scopes.push(Scope {
+            parent: None,
+            span: Span { start: 0, end: lines.len() },
+            kind: ScopeKind::Module,
+            decl: None,
+            opening: None,
+        });
+        let mut terms = Arena::default();
+        terms.push(Term::Unknown);
+        Self {
+            source,
+            offsets,
+            facts: FileFacts {
+                language,
+                lines,
+                names: Arena::default(),
+                scopes,
+                decls: Arena::default(),
+                uses: Arena::default(),
+                terms,
+                lists: Vec::new(),
+                signatures: Arena::default(),
+                bases: Vec::new(),
+                imports: Arena::default(),
+                exports: Arena::default(),
+                errors: Vec::new(),
+                package: None,
+                build_tag: None,
+                is_module: false,
+                by_stable: Vec::new(),
+            },
+            names: HashedMap::default(),
+            bindings: HashedMap::default(),
+            import_bindings: HashedMap::default(),
+            path_counts: HashedMap::default(),
+            scope,
+            containers: Vec::new(),
+            depth: 0,
+            too_deep: false,
+        }
+    }
+
+    /// The term for "nothing is known", shared by all of them.
+    pub(crate) fn unknown() -> TermId {
+        Id::new(0)
+    }
+
+    pub(crate) fn text(&self, node: Node) -> &'s str {
+        &self.source[node.byte_range()]
+    }
+
+    pub(crate) fn span(&self, node: Node) -> Span {
+        Span { start: self.offsets.at(node.start_byte()), end: self.offsets.at(node.end_byte()) }
+    }
+
+    /// Runs `visit` one level deeper, or notes that the source nests too deeply to read on.
+    pub(crate) fn deeper(&mut self) -> bool {
+        self.depth += 1;
+        self.too_deep |= self.depth > MAX_DEPTH;
+        !self.too_deep
+    }
+
+    pub(crate) fn shallower(&mut self) {
+        self.depth -= 1;
+    }
+
+    pub(crate) fn name(&mut self, text: &str) -> NameId {
+        let name = Name::new(text);
+        *self.names.entry(name).or_insert_with(|| self.facts.names.push(NameText { name, text: text.into() }))
+    }
+
+    pub(crate) fn scope(&self) -> ScopeId {
+        self.scope
+    }
+
+    pub(crate) fn module_scope() -> ScopeId {
+        Id::new(0)
+    }
+
+    pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
+        self.scope = self.facts.scopes.push(Scope { parent: Some(self.scope), span, kind, decl: None, opening: None });
+        self.scope
+    }
+
+    pub(crate) fn leave(&mut self) {
+        self.scope = self.facts.scopes[self.scope].parent.unwrap_or(self.scope);
+    }
+
+    /// The path that `name` has as a member of the current container.
+    pub(crate) fn path_of(container: TypePath, name: Name) -> TypePath {
+        hash_of((container, name))
+    }
+
+    pub(crate) fn container(&self) -> TypePath {
+        self.containers.last().copied().unwrap_or(ROOT_PATH)
+    }
+
+    pub(crate) fn enter_container(&mut self, path: TypePath) {
+        self.containers.push(path);
+    }
+
+    pub(crate) fn leave_container(&mut self) {
+        self.containers.pop();
+    }
+
+    /// A path for a type without a name, which only its own file can mention.
+    pub(crate) fn unnamed_path(&mut self) -> TypePath {
+        let path = hash_of((self.container(), "unnamed"));
+        self.numbered(path)
+    }
+
+    fn numbered(&mut self, path: TypePath) -> u64 {
+        let count = self.path_counts.entry(path).or_default();
+        *count += 1;
+        hash_of((path, *count))
+    }
+
+    /// Declares the name written at `node` in the current scope and records the token.
+    pub(crate) fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags, whole: Span) -> DeclId {
+        self.declare_in(node, kind, flags, whole, self.scope, self.container())
+    }
+
+    pub(crate) fn declare_in(
+        &mut self,
+        node: Node,
+        kind: DeclKind,
+        mut flags: Flags,
+        whole: Span,
+        scope: ScopeId,
+        container: TypePath,
+    ) -> DeclId {
+        let name = self.name(self.text(node));
+        if self.in_function(scope) {
+            flags |= Flags::LOCAL;
+        }
+        let path = Self::path_of(container, self.facts.name(name));
+        let stable = self.numbered(path);
+        let decl = self.facts.decls.push(Decl {
+            name,
+            span: self.span(node),
+            whole,
+            kind,
+            flags,
+            scope,
+            container,
+            // Two local types may share a name in different blocks, so each keeps its own members.
+            path: if flags.has(Flags::LOCAL) { stable } else { path },
+            stable,
+            visible_from: 0,
+            typing: Typing::Unknown,
+            signature: None,
+            next: None,
+            narrows: None,
+        });
+        if !flags.has(Flags::MEMBER) && kind != DeclKind::Label {
+            self.bind(decl);
+        }
+        self.add_use(node, Place::Declaration(decl), Usage::Write);
+        decl
+    }
+
+    /// Makes a declaration visible to bare names of its scope, after the earlier ones of the same name.
+    pub(crate) fn bind(&mut self, decl: DeclId) {
+        let key = (self.facts.decls[decl].scope, self.facts.name(self.facts.decls[decl].name));
+        let Some(&first) = self.bindings.get(&key) else {
+            self.bindings.insert(key, decl);
+            return;
+        };
+        let mut last = first;
+        while let Some(next) = self.facts.decls[last].next {
+            last = next;
+        }
+        self.facts.decls[last].next = Some(decl);
+    }
+
+    /// Declares `decl` again in the current scope with a narrower type. It has no token of its own.
+    pub(crate) fn narrow(&mut self, decl: DeclId, typing: Typing) {
+        let of = &self.facts.decls[decl];
+        let again = Decl {
+            scope: self.scope,
+            visible_from: self.facts.scopes[self.scope].span.start,
+            typing,
+            next: None,
+            narrows: Some(decl),
+            ..*of
+        };
+        let id = self.facts.decls.push(again);
+        self.bind(id);
+    }
+
+    /// The first declaration of `text` directly in the current scope.
+    pub(crate) fn bound_here(&self, text: &str) -> Option<DeclId> {
+        self.bindings.get(&(self.scope, Name::new(text))).copied()
+    }
+
+    fn in_function(&self, scope: ScopeId) -> bool {
+        let mut at = Some(scope);
+        while let Some(id) = at {
+            if self.facts.scopes[id].kind == ScopeKind::Function {
+                return true;
+            }
+            at = self.facts.scopes[id].parent;
+        }
+        false
+    }
+
+    pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {
+        let name = self.name(self.text(node));
+        self.facts.uses.push(Use {
+            name,
+            span: self.span(node),
+            scope: self.scope,
+            place,
+            usage,
+            lexical: Lexical::Free,
+            opened: None,
+        })
+    }
+
+    /// Records the use and gives the term that stands for whatever it resolves to.
+    pub(crate) fn name_term(&mut self, node: Node, place: Place, usage: Usage) -> TermId {
+        let id = self.add_use(node, place, usage);
+        self.term(Term::Name(id))
+    }
+
+    pub(crate) fn term(&mut self, term: Term) -> TermId {
+        self.facts.terms.push(term)
+    }
+
+    pub(crate) fn list(&mut self, items: &[TermId]) -> List {
+        let start = self.facts.lists.len() as u32;
+        self.facts.lists.extend_from_slice(items);
+        List { start, len: items.len() as u32 }
+    }
+
+    /// Changes what the name under `term` is used for, once the syntax around it is known.
+    pub(crate) fn set_usage(&mut self, term: TermId, usage: Usage) {
+        if let Term::Name(id) = self.facts.terms[term] {
+            self.facts.uses[id].usage = usage;
+        }
+    }
+
+    pub(crate) fn import(&mut self, import: Import) -> ImportId {
+        let local = import.local.map(|name| self.facts.name(name));
+        let id = self.facts.imports.push(import);
+        if let Some(name) = local {
+            self.import_bindings.entry(name).or_insert(id);
+        }
+        id
+    }
+
+    pub(crate) fn finish(mut self, root: Node) -> Result<FileFacts, LowerError> {
+        if self.too_deep {
+            return Err(LowerError::TooDeep);
+        }
+        if root.has_error() {
+            self.collect_errors(root);
+        }
+        debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
+        lexical::link(&mut self.facts, &self.bindings, &self.import_bindings);
+        let nameable = self.facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::LOCAL));
+        self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
+        self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
+        self.facts.names.shrink();
+        self.facts.scopes.shrink();
+        self.facts.decls.shrink();
+        self.facts.uses.shrink();
+        self.facts.terms.shrink();
+        self.facts.lists.shrink_to_fit();
+        self.facts.signatures.shrink();
+        Ok(self.facts)
+    }
+
+    fn collect_errors(&mut self, node: Node) {
+        if node.is_error() || node.is_missing() {
+            let span = self.span(node);
+            self.facts.errors.push(span);
+            return;
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor).filter(|child| child.has_error() || child.is_missing()) {
+            self.collect_errors(child);
+        }
+    }
+}
+
+/// The named children that carry meaning.
+pub(crate) fn parts<'t>(node: Node<'t>) -> Vec<Node<'t>> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor).filter(|child| !child.is_extra()).collect()
+}
+
+/// The children behind one field that may repeat.
+pub(crate) fn parts_of<'t>(node: Node<'t>, field: &str) -> Vec<Node<'t>> {
+    let mut cursor = node.walk();
+    node.children_by_field_name(field, &mut cursor).filter(|child| child.is_named()).collect()
+}
