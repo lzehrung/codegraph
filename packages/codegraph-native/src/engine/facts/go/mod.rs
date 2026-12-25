@@ -58,7 +58,8 @@ struct Parameters {
     variadic: bool,
 }
 
-pub(super) fn is_exported(name: &str) -> bool {
+/// Whether other packages can see a name.
+pub(crate) fn is_exported(name: &str) -> bool {
     name.chars().next().is_some_and(char::is_uppercase)
 }
 

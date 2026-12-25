@@ -86,6 +86,10 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
     message:
       "The object that holds this name is used as a value here, so code can need the name by key or by the shape of a type.",
   },
+  9: {
+    reason: "unsupported_syntax",
+    message: "Another package uses this name, and only sees names that start with a capital letter.",
+  },
 };
 
 /** The engine's answer, or undefined when another engine must answer. */
@@ -159,6 +163,7 @@ type EngineReferencesOptions = {
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
   /** Takes everything that stands against a new name. Without any, a complete list is all that a rename has to edit. */
   refuseRename?: (obstacle: RenameObstacle) => void;
+  newName?: string;
 };
 
 /** The engine's reference list with its coverage, or undefined when another engine must answer. */
@@ -166,13 +171,14 @@ export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,
   mode: "all" | "usages" | "rename",
-  { maxReferences, includeCounterpart, refuseRename }: EngineReferencesOptions = {},
+  { maxReferences, includeCounterpart, refuseRename, newName }: EngineReferencesOptions = {},
 ): FindReferencesResult | undefined {
   const target = requestedTarget(index, request);
   if (target === undefined) return undefined;
   if (!target) return { status: "not_found", reason: "Could not resolve definition" };
   const { view } = target.owned;
-  const found = view.generation.references(target.file, target.decl, mode === "rename");
+  const nextName = mode === "rename" ? (newName ?? target.definition.localName) : undefined;
+  const found = view.generation.references(target.file, target.decl, nextName);
   const uses = readSites(view, found, target.definition, mode);
   const twins: SymbolDef[] = [];
   for (let at = 0; at < found.twins.length; at += 2) {
@@ -195,28 +201,16 @@ export function engineReferences(
   };
 }
 
-/** Puts declarations into their places among the uses of their files. Files without a use come first. */
+/** Puts declarations into their places among the uses, which stand by file and position. */
 function withDeclarations(uses: readonly Reference[], declarations: readonly SymbolDef[]): Reference[] {
-  const waiting = new Map<string, Reference[]>();
+  const sites = [...uses];
   for (const { file, range } of declarations) {
-    const others = waiting.get(file);
-    if (others) others.push({ file, range });
-    else waiting.set(file, [{ file, range }]);
+    const isBehind = (site: Reference): boolean =>
+      site.file === file ? site.range.start.index! > range.start.index! : site.file > file;
+    const next = sites.findIndex(isBehind);
+    sites.splice(next < 0 ? sites.length : next, 0, { file, range });
   }
-  // The next one of a file is the last one of its list.
-  for (const others of waiting.values()) {
-    others.sort((left, right) => left.range.start.index! - right.range.start.index!).reverse();
-  }
-  const sites: Reference[] = [];
-  for (const [at, use] of uses.entries()) {
-    const others = waiting.get(use.file) ?? [];
-    while (others.length && others.at(-1)!.range.start.index! < use.range.start.index!) sites.push(others.pop()!);
-    sites.push(use);
-    const isLast = uses[at + 1]?.file !== use.file;
-    while (isLast && others.length) sites.push(others.pop()!);
-  }
-  const alone = [...waiting.values()].reverse().flatMap((others) => others.reverse());
-  return [...alone, ...sites];
+  return sites;
 }
 
 function readSites(

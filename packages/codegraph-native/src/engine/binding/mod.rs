@@ -213,12 +213,16 @@ impl EngineGeneration {
         })
     }
 
+    /// The uses of a declaration, or everything that a new name for it has to reach.
     #[napi]
-    pub fn references(&self, file: u32, decl: u32, rename: bool) -> Result<EngineReferences> {
+    pub fn references(&self, file: u32, decl: u32, new_name: Option<String>) -> Result<EngineReferences> {
         let target = Declared { file: FileId(file), decl: Id::new(decl as usize) };
-        let purpose = if rename { Purpose::Rename } else { Purpose::Read };
+        let purpose = if new_name.is_some() { Purpose::Rename } else { Purpose::Read };
         guarded(|| {
-            columns::references(&self.generation, &answers::references(&self.generation, target, purpose, self.threads))
+            let mut found = answers::references(&self.generation, target, purpose, self.threads);
+            let hidden = new_name.and_then(|name| answers::hidden(&self.generation, target, &found.sites, &name));
+            found.obstacles.extend(hidden);
+            columns::references(&self.generation, &found)
         })
     }
 }

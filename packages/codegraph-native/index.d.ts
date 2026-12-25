@@ -17,7 +17,8 @@ export declare class EngineGeneration {
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean
   definition(file: number, line: number, column: number): EngineDefinition
-  references(file: number, decl: number, rename: boolean): EngineReferences
+  /** The uses of a declaration, or everything that a new name for it has to reach. */
+  references(file: number, decl: number, newName?: string | undefined | null): EngineReferences
 }
 
 /** One update on its way. It changes nothing that anybody else can see, however it ends. */

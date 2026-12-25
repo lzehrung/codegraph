@@ -234,7 +234,7 @@ describe("the Rust engine behind its switch", () => {
     const close = await findReferences(state.index, { def: declared(state, "store/store.go", "Close") });
     expect(close).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
     const sites = close.status === "ok" ? close.references.map(({ file, range }) => show(file, range)) : [];
-    expect(sites).toEqual(["store/store.go:7:16", "app/main.go:10:34"]);
+    expect(sites).toEqual(["app/main.go:10:34", "store/store.go:7:16"]);
 
     const { edges } = await buildSymbolGraphDetailed(state.index, { logLevel: "silent" });
     const callers = (name: string): string[] =>
@@ -246,6 +246,7 @@ describe("the Rust engine behind its switch", () => {
   });
 
   it("says how a use or a definition goes through an import, in both languages", async () => {
+    await load();
     await edit("store/a.go", "package store\n");
     await edit("app/dots.go", 'package main\n\nimport . "example.com/store"\n\nvar opened = Open("b")\n');
     await edit("web/whole.ts", 'import * as kit from "./client";\nnew kit.Client();\n');
@@ -265,9 +266,9 @@ describe("the Rust engine behind its switch", () => {
       });
     };
     expect(await uses("store/store.go", "Open")).toEqual([
-      "store/store.go:14:6",
       "app/dots.go:5:14 star example.com/store import-star",
-      "app/main.go:10:18 namespace example.com/store Open",
+      "app/main.go:10:17 namespace example.com/store Open",
+      "store/store.go:14:6",
     ]);
     // Another file of the package has the name without an import.
     expect(await uses("app/platform_fast.go", "platform")).toEqual([
@@ -290,7 +291,7 @@ describe("the Rust engine behind its switch", () => {
       "web/shop.ts:3:5 named ./barrel import",
       "web/whole.ts:2:9 namespace ./client Client",
     ]);
-    const usages = await findUsageReferences(state.index, declared(state, "web/client.ts", "Client"));
+    const usages = await findUsageReferences(state.index, { def: declared(state, "web/client.ts", "Client") });
     const lines = usages.status === "ok" && usages.references.map(({ file, range }) => show(file, range));
     expect(lines, "neither names in clauses nor the declaration").toEqual([
       "web/page.ts:3:20",
@@ -316,16 +317,18 @@ describe("the Rust engine behind its switch", () => {
   });
 
   it("lists nothing for blank functions and for type parameters that a receiver repeats", async () => {
-    const source = "package gen\n\ntype Box[T any] struct{ v T }\n\nfunc (b *Box[Q]) Get() Q { return b.v }\n\nfunc _() { load() }\n\nfunc (b *Box[Q]) _() {}\n\nfunc load() {}\n";
-    const state = await edit("store/gen/gen.go", source);
-    const module = state.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "store/gen/gen.go"))))!;
+    const source =
+      "package store\n\ntype Box[T any] struct{ v T }\n\nfunc (b *Box[Q]) Get() Q { return b.v }\n\nfunc _() { load() }\n\nfunc (b *Box[Q]) _() {}\n\nfunc load() {}\n";
+    await load();
+    const state = await edit("store/gen.go", source);
+    const module = state.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "store/gen.go"))))!;
     expect(module.locals.map(({ localName }) => localName)).toEqual(["Box", "T", "v", "b", "Get", "b", "load"]);
     expect(module.exports.map((entry) => "exportedAs" in entry && entry.exportedAs)).toEqual(["Box", "Get", "load"]);
-    expect(await ask(state, "store/gen/gen.go", "func |_()")).toBe("none");
-    expect(await ask(state, "store/gen/gen.go", "Get() |Q")).toBe("store/gen/gen.go:5:14 Q");
+    expect(await ask(state, "store/gen.go", "func |_()")).toBe("none");
+    expect(await ask(state, "store/gen.go", "Get() |Q")).toBe("store/gen.go:5:14 Q");
     const graph = await buildSymbolGraphDetailed(state.index, { logLevel: "silent" });
-    const load = defNodeId(declared(state, "store/gen/gen.go", "load"));
-    expect(graph.callerContextCalls?.filter(({ to }) => to === load)).toHaveLength(1);
+    const called = defNodeId(declared(state, "store/gen.go", "load"));
+    expect(graph.callerContextCalls?.filter(({ to }) => to === called)).toHaveLength(1);
     const isDangling = ({ from, to }: { from: string; to: string }) => !graph.nodes.has(from) || !graph.nodes.has(to);
     expect(graph.edges.filter(isDangling)).toEqual([]);
   });
@@ -348,7 +351,9 @@ describe("the Rust engine behind its switch", () => {
   });
 
   it("previews a rename of an embedded type with the field that has its name", async () => {
-    const source = "package store\n\nfunc (s *Store) close() error { return s.base.Close() }\n\nvar empty = Store{base: base{}}\n";
+    const source =
+      "package store\n\nfunc (s *Store) close() error { return s.base.Close() }\n\nvar empty = Store{base: base{}}\n";
+    await load();
     const state = await edit("store/embed.go", source);
     const preview = async (newName: string): Promise<{ safe: boolean; edits: string[]; conflicts: string[] }> => {
       const request = { root, handle: defNodeId(declared(state, "store/store.go", "base")), newName };
@@ -365,7 +370,7 @@ describe("the Rust engine behind its switch", () => {
       "store/embed.go:5:25",
       "store/store.go:10:2",
       "store/store.go:5:6",
-      "store/store.go:7:9",
+      "store/store.go:7:10",
     ];
     expect(await preview("core")).toEqual({ safe: true, edits, conflicts: [] });
     // The struct has a field of the new name, or a method.
@@ -373,8 +378,23 @@ describe("the Rust engine behind its switch", () => {
     expect(await preview("close")).toMatchObject({ safe: false, conflicts: ["name_collision store/embed.go:3"] });
   });
 
+  it("refuses a new name that other packages cannot see", async () => {
+    const state = await load();
+    const preview = async (name: string, newName: string): Promise<string[]> => {
+      const request = { root, handle: defNodeId(declared(state, "store/store.go", name)), newName };
+      const { safe, unsafeSites } = await previewRenameInSnapshot(state.snapshot, request);
+      const sites = unsafeSites.map(({ location }) => `${location.file}:${location.range.start.line}`);
+      return [safe ? "safe" : "unsafe", ...sites];
+    };
+    expect(await preview("Open", "Create")).toEqual(["safe"]);
+    expect(await preview("Open", "create")).toEqual(["unsafe", "app/main.go:10"]);
+    // Nothing outside the package uses it.
+    expect(await preview("Store", "holder")).toEqual(["safe"]);
+  });
+
   it("sees that a new name is taken where a file imports the declaration", async () => {
     const page = `${FILES["web/page.ts"]}const Customer = 1;\nconsole.log(Customer);\n`;
+    await load();
     const state = await edit("web/page.ts", page);
     const request = { root, handle: defNodeId(declared(state, "web/client.ts", "Client")), newName: "Customer" };
     const { safe, conflicts } = await previewRenameInSnapshot(state.snapshot, request);
@@ -571,9 +591,9 @@ func main() {
     expect(result).toMatchObject({ status: "ok", referenceCoverage: { state, ...doubted } });
     // The places are found all the same, and the file still leads to them.
     expect(result.status === "ok" && result.references.map(({ file, range }) => show(file, range))).toEqual([
-      "web/value.ts:1:14",
       "web/reader.ts:2:10",
       "web/reader.ts:3:1",
+      "web/value.ts:1:14",
     ]);
     expect(index.byFile.get(fileIdentityKey(reader))!.parserDegraded ?? false).toBe(state === "partial");
     expect(await goToDefinition(index, { file: reader, line: 3, column: 1 })).toMatchObject({ status: "ok" });

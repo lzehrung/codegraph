@@ -11,9 +11,9 @@
 //! | any other ECMAScript member | none: `keyof`, `Pick`, `object[key]`, mapped types and each assignment to another type can depend on the name without spelling it, and `object[key]` reaches a `private` one from everywhere |
 //! | in Go | no form works out a name, but a method can be there for an interface of another module, which nobody here knows |
 
-use super::references::{ways_out, Doubt, DoubtKind};
+use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
-use crate::engine::facts::{Decl, DeclId, DeclKind, Family, FileFacts, Flags, Meaning, ScopeKind};
+use crate::engine::facts::{is_exported, Decl, DeclId, DeclKind, Family, FileFacts, Flags, Meaning, ScopeKind};
 use crate::engine::generation::Generation;
 use crate::engine::resolve::{is_global_object, ImportTarget, Module};
 use crate::engine::tables::FileId;
@@ -35,6 +35,18 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
         decl.flags.has(Flags::EXPORTED).then_some(Module::File(target.file))
     };
     own.or_else(|| handed_on(generation, named.find_map(holder)?, threads))
+}
+
+/// The first use that would lose a Go declaration under a new name, because other packages only see names that start with
+/// a capital letter.
+pub(crate) fn hidden(generation: &Generation, target: Declared, sites: &[Site], new_name: &str) -> Option<Doubt> {
+    let is_go = generation.facts(target.file)?.language.family() == Family::Go;
+    if !is_go || !target.get(generation)?.flags.has(Flags::EXPORTED) || is_exported(new_name) {
+        return None;
+    }
+    let unit = generation.unit(target.file);
+    let outside = sites.iter().find(|site| generation.unit(site.file) != unit)?;
+    Some(Doubt { kind: DoubtKind::Hidden, file: outside.file, at: Some(outside.at) })
 }
 
 /// Why nothing proves that the uses are all that depends on the name, or nothing if something does.

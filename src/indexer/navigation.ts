@@ -957,6 +957,8 @@ type FindRenameReferencesOptions = FindReferencesOptions & {
   deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
   /** Takes what the Rust engine finds against a new name beside the uses, such as a key that is worked out. */
   refuseRename?: (obstacle: RenameObstacle) => void;
+  /** Lets the Rust engine see what the new name itself breaks. */
+  newName?: string;
 };
 
 export async function findReferences(

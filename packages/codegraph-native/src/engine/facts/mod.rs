@@ -22,6 +22,7 @@ use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::GLOBAL_PATH;
 pub(crate) use ecma::WHOLE;
+pub(crate) use go::is_exported;
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
 

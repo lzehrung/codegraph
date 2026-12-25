@@ -62,7 +62,7 @@ export type EngineGeneration = {
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean;
   definition(file: number, line: number, column: number): EngineDefinition;
-  references(file: number, decl: number, rename: boolean): EngineReferences;
+  references(file: number, decl: number, newName?: string): EngineReferences;
 };
 
 /** One update on its way. It changes nothing that anybody else can see, however it ends. */

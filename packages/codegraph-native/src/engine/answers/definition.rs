@@ -69,8 +69,9 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         Resolution::Module(_) => Answer::Module,
         Resolution::External => Answer::External,
         Resolution::NotAReference => Answer::Nothing,
-        Resolution::Ambiguous(reason) | Resolution::Unresolved(reason) => Answer::Open(reason),
-        Resolution::OneOf(_) => Answer::Open(Reason::BuildVariants),
+        Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
+            results.open(id).map_or(Answer::Nothing, Answer::Open)
+        }
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
             Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id))

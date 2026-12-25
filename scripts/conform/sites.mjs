@@ -65,6 +65,7 @@ import { family, plannedCases, projectStates, recordedGaps, siteCases, siteCount
  * @property {string} [expected]
  * @property {string} [actual]
  * @property {string} [gap] why the expected answer is known to be wrong
+ * @property {string} [key] by the contract, names the difference in the list of judged ones
  * @property {string} [error] set when a case could not be asked
  */
 

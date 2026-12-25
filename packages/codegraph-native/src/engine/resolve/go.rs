@@ -4,7 +4,7 @@ use super::builtins::is_go_builtin;
 use super::go_imports::GoTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, BuildTag, DeclKind, Term};
+use crate::engine::facts::{is_exported, BaseKind, BuildTag, DeclKind, Term};
 use crate::engine::tables::{directory_of, Builds, Candidates};
 
 /// Something that stands between a type and a claim about its members, the worse one last.
@@ -128,12 +128,9 @@ impl<'g> Resolver<'g> {
             return Some(self.found(only));
         }
         let is_needed = is_needed();
-        let undecided = || {
-            let symbols = found.iter().map(|each| each.symbol).collect();
-            match is_needed {
-                true => Resolution::OneOf(self.set(Set { symbols, rest: None })),
-                false => Resolution::Ambiguous(Reason::BuildVariants),
-            }
+        let undecided = || match is_needed {
+            true => self.at_most(found.iter().map(|each| each.symbol), Reason::BuildVariants),
+            false => Resolution::Ambiguous(Reason::BuildVariants),
         };
         // Code that is no test is also built without the tests, so it never means what they declare.
         let is_usable = |each: &&Found| is_given(&BuildTag::Test) || !conditions(each).contains(&BuildTag::Test);
@@ -148,10 +145,10 @@ impl<'g> Resolver<'g> {
         let mut each: Vec<_> = each.filter(|(_, own)| *own != 0).collect();
         let (any, twice) = each.iter().fold((0, 0), |(any, twice), (_, own)| (any | own, twice | any & own));
         let made = if is_needed { any & !twice } else { here & !twice };
-        // First what is there by default, on every platform.
+        // First what is there by default on every platform, then on some.
         let usual = here & builds.default;
         let is_usual = |own: u128| usual != 0 && usual & !own == 0;
-        each.sort_by_key(|(_, own)| !is_usual(*own));
+        each.sort_by_key(|(_, own)| (!is_usual(*own), usual & own == 0));
         if made != 0 && made & !any == 0 {
             return self.several(each.iter().filter(|(_, own)| own & made != 0).map(|(symbol, _)| *symbol), None);
         }
@@ -329,11 +326,17 @@ impl<'g> Resolver<'g> {
             (other, _) => {
                 let as_name = self.bare(id, name);
                 let is_name = !matches!(as_name, Resolution::Unresolved(_));
-                match other {
-                    Ty::Outside(_) if !is_name => Resolution::External,
+                match (other, as_name) {
+                    (Ty::Outside(_), _) if !is_name => Resolution::External,
                     // Another package can only name exported fields, so a lower-case key is an expression.
-                    Ty::Outside(_) if !self.is_exported(id) => as_name,
-                    Ty::Unknown | Ty::Parameter { .. } if !is_name => Resolution::Unresolved(Reason::UnknownReceiver),
+                    (Ty::Outside(_), _) if !self.is_exported(id) => as_name,
+                    // The field would be none of the project.
+                    (Ty::Outside(_), Resolution::Target(symbol)) => {
+                        self.at_most(std::iter::once(symbol), Reason::KeyOrName)
+                    }
+                    (Ty::Unknown | Ty::Parameter { .. }, _) if !is_name => {
+                        Resolution::Unresolved(Reason::UnknownReceiver)
+                    }
                     _ => Resolution::Ambiguous(Reason::KeyOrName),
                 }
             }
@@ -341,7 +344,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn is_exported(&self, id: UseId) -> bool {
-        self.facts.text(self.facts.uses[id].name).chars().next().is_some_and(char::is_uppercase)
+        is_exported(self.facts.text(self.facts.uses[id].name))
     }
 
     /// Methods stand outside their type, possibly in another file of the package.

@@ -13,6 +13,7 @@ use super::tables::{FileId, Symbol};
 pub(crate) use definition::{definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use references::{references, Doubt, Purpose, References};
+pub(crate) use renames::hidden;
 
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

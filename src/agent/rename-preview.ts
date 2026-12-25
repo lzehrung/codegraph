@@ -312,6 +312,7 @@ export async function previewRenameInSnapshot(
   const obstacles = new Map<string, RenameObstacle>();
   const referenceOptions = {
     maxReferences: maxEdits + 1,
+    newName,
     deferNamedOccurrenceProof(proof: NamedOccurrenceProof) {
       occurrenceProofs.push(proof);
     },

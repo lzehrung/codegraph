@@ -1,5 +1,5 @@
 use super::support::{ask, everything, file_id, uses_of, Fixture};
-use crate::engine::answers::Purpose;
+use crate::engine::answers::{graph, EdgeLabel, Extent, Purpose};
 use crate::engine::facts::Flags;
 
 const MODULE: &str = "module example.com/app\n\ngo 1.22\n";
@@ -45,6 +45,8 @@ fn the_build_without_options_comes_first() {
         // Nobody knows the platform.
         ("windows", "!windows", [one, other]),
         ("sonic && (linux || windows)", "!json && !(sonic && (linux || windows))", [other, one]),
+        // No platform has the first one by itself, and one has the other.
+        ("go1.99", "!go1.99 && windows", [other, one]),
     ] {
         assert_eq!(shown(first, second), expected.join(" + "), "{first} and {second}");
     }
@@ -160,6 +162,20 @@ func use(b kit.Box[Row], o kit.Outer) {
     assert_eq!(ask(&now, "kit/kit.go", kit, "q.|ID"), [open]);
 }
 
+/// The type of another module may be a struct, whose fields are none of ours, or a map, whose keys are expressions.
+#[test]
+fn a_key_of_an_outside_type_is_at_most_the_name_in_scope() {
+    let user = "package use\n\nimport \"example.com/other/kit\"\n\nvar Label = 1\n\nvar A = kit.Row{Label: 1, Size: 2}\n\nfunc f(Size int) { _ = kit.Row{Size: Size} }\n";
+    let own = "package own\n\ntype Row struct{ Label, Size int }\n";
+    let now = Fixture::new(&[("go.mod", MODULE), ("own/own.go", own), ("use/use.go", user)]).now();
+    assert_eq!(ask(&now, "use/use.go", user, "|Label: 1"), ["one of use/use.go:5:5 Label"]);
+    assert_eq!(ask(&now, "use/use.go", user, "|Size: 2"), ["External"]);
+    assert_eq!(ask(&now, "use/use.go", user, "|Size: Size"), ["Ambiguous(KeyOrName)"]);
+    let doubt = ["OpenUse(KeyOrName) use/use.go:7:17 Label"];
+    assert_eq!(uses_of(&now, "use/use.go", user, "|Label = 1", Purpose::Read), doubt);
+    assert_eq!(uses_of(&now, "own/own.go", own, "|Label", Purpose::Rename), [""; 0]);
+}
+
 /// Every platform that has the use has one of the declarations, and nothing else with their name is one of them.
 #[test]
 fn a_name_for_each_platform_leaves_all_lists_complete() {
@@ -199,6 +215,10 @@ fn the_graph_follows_generic_types_fields_and_dot_imports() {
         "main.go:5:6 use Calls kit/kit.go:3:25 Run",
     ];
     assert_eq!(edges.collect::<Vec<_>>(), expected);
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let embeds = graph.edges.iter().find(|edge| edge.label == EdgeLabel::Implements).and_then(|edge| edge.site);
+    let at = embeds.map(|site| &kit[site.start as usize..site.end as usize]);
+    assert_eq!(at, Some("Box"), "without the arguments");
 }
 
 /// A blank function is checked like any other and declares nothing. A receiver only repeats the parameters of its type.

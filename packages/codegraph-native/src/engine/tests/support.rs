@@ -156,7 +156,8 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
         }
         Resolution::Several(set) | Resolution::OneOf(set) => {
             let Set { symbols, rest } = &generation.results(file).unwrap().sets[set as usize];
-            let each = symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(*rest);
+            let rest = rest.filter(|_| matches!(resolution, Resolution::Several(_)));
+            let each = symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(rest);
             let shown = each.map(|each| describe(generation, file, each)).collect::<Vec<_>>().join(" + ");
             if matches!(resolution, Resolution::OneOf(_)) {
                 format!("one of {shown}")

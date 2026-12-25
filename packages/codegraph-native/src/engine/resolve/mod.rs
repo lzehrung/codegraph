@@ -35,7 +35,7 @@ pub(crate) enum Resolution {
     /// Several declarations, by their number in [`FileResults::sets`], and the token stands for each of them: for a type
     /// and a value in an import clause, or for one declaration in each build. A reader must take all of them or none.
     Several(u32),
-    /// At most one of several declarations, by their number there. It is in the hands of the build, which nobody knows.
+    /// At most one of several declarations, by their number there, and nobody knows which. The rest of the set says why.
     OneOf(u32),
     /// A whole file or package.
     Module(Module),
@@ -124,9 +124,12 @@ impl FileResults {
 
     /// Why a token can mean something that nobody found, or nothing.
     pub(crate) fn open(&self, id: UseId) -> Option<Reason> {
-        match self.undecided(id) {
+        let undecided = match self.undecided(id) {
+            Resolution::OneOf(set) => self.sets[set as usize].rest?,
+            other => other,
+        };
+        match undecided {
             Resolution::Ambiguous(reason) | Resolution::Unresolved(reason) => Some(reason),
-            Resolution::OneOf(_) => Some(Reason::BuildVariants),
             _ => None,
         }
     }
@@ -336,6 +339,12 @@ impl<'g> Resolver<'g> {
             [only] if rest.is_none() => Some(Resolution::Target(only)),
             _ => Some(Resolution::Several(self.set(Set { symbols: kept.into(), rest }))),
         }
+    }
+
+    /// The result for a token that means one of these declarations or nothing in the project.
+    fn at_most(&self, symbols: impl Iterator<Item = Symbol>, reason: Reason) -> Resolution {
+        let rest = Some(Resolution::Ambiguous(reason));
+        Resolution::OneOf(self.set(Set { symbols: symbols.collect(), rest }))
     }
 
     /// The number of a set, which is the same for equal ones.

@@ -45,6 +45,8 @@ pub(crate) enum DoubtKind {
     Documented,
     /// The module of the declaration is used as a value, which makes its names members.
     HandedOn,
+    /// Another package uses the declaration, and could not see it under the new name.
+    Hidden,
 }
 
 impl DoubtKind {
@@ -60,6 +62,7 @@ impl DoubtKind {
             Self::Member => 6,
             Self::Documented => 7,
             Self::HandedOn => 8,
+            Self::Hidden => 9,
             Self::OpenUse(reason) => 16 + reason as u32,
         }
     }
