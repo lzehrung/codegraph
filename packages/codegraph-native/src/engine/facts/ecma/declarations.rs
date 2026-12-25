@@ -324,8 +324,8 @@ impl Ecma<'_, '_> {
             self.node(decorator);
         }
         let decl = self.member(node, DeclKind::Variable, receiver);
-        let written = self.field(node, "type");
         let outer = std::mem::replace(&mut self.receiver, receiver);
+        let written = self.field(node, "type");
         let value = self.first_value(node, decl, written);
         self.receiver = outer;
         let Some(decl) = decl else { return };
