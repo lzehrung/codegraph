@@ -75,7 +75,7 @@ pub(crate) enum Purpose {
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
-    found.twins = twins(generation, target);
+    found.twins = twins(generation, target, purpose);
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
     let targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
@@ -277,8 +277,7 @@ impl Search<'_> {
     fn is_rival(&self, file: FileId, facts: &FileFacts, decl: &Decl) -> bool {
         // Scripts with one global name are one thing if they run in one program, and nothing says whether they do.
         let is_global = !facts.is_module && facts.scopes[decl.scope].kind == ScopeKind::Module;
-        let can_be_one = self.is_global && is_global && file != self.target.file;
-        let is_rival = can_be_one && self.unlike.iter().any(|own| own.meaning.overlaps(decl.meaning));
+        let is_rival = self.is_global && is_global && file != self.target.file;
         decl.flags.has(Flags::AUGMENTS) || is_rival && self.purpose == Purpose::Rename
     }
 
@@ -343,13 +342,18 @@ fn names_two(facts: &FileFacts, id: UseId) -> bool {
 }
 
 /// Other declarations of the same thing: overloads and merged declarations, or those for a build that excludes this one.
-fn twins(generation: &Generation, target: Declared) -> Vec<Declared> {
+fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Vec<Declared> {
     let Some(facts) = generation.facts(target.file) else { return Vec::new() };
     let decl = &facts.decls[target.decl];
     if facts.language.family() == Family::Ecma {
         // `constructor(private store: Store)` declares a parameter and a field with one token.
         let same_token = facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id);
-        let others = facts.namesakes(target.decl).into_iter().chain(same_token).filter(|other| *other != target.decl);
+        // `const Shape` and `type Shape` have uses of their own, and take a new name together.
+        let same_name = match purpose {
+            Purpose::Read => facts.namesakes(target.decl),
+            Purpose::Rename => facts.same_name(target.decl),
+        };
+        let others = same_name.into_iter().chain(same_token).filter(|other| *other != target.decl);
         return others.map(|other| Declared { decl: other, ..target }).collect();
     }
     let Some(tag) = facts.build_tag.as_ref().filter(|_| !decl.flags.has(Flags::LOCAL)) else { return Vec::new() };

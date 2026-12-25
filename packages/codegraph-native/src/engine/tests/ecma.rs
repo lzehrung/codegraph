@@ -20,8 +20,6 @@ fn a_type_and_a_value_of_one_name_have_their_own_uses() {
     let uses = |quote: &str, purpose| uses_of(&now, "shapes.ts", shapes, quote, purpose);
     assert_eq!(uses("interface |Shape", Purpose::Read), ["user.ts:1:15 Shape", "user.ts:2:12 Shape"]);
     assert_eq!(uses("const |Shape", Purpose::Read), ["user.ts:1:15 Shape", "user.ts:4:1 Shape"]);
-    // One import brings both, so a new name for one alone would take the other away.
-    assert_eq!(uses("const |Shape", Purpose::Rename).last().unwrap(), "SharedToken user.ts:1:15 Shape");
     // A class and the namespace that adds to it are one thing.
     assert_eq!(uses("class |Box", Purpose::Rename), uses("namespace |Box", Purpose::Rename));
     assert_eq!(uses("class |Box", Purpose::Rename), ["user.ts:1:10 Box", "user.ts:7:1 Box", "user.ts:8:1 Box"]);
@@ -184,4 +182,22 @@ export interface Sink<in Value = never, out Kept extends string = 'x'> { put(val
     assert!(is_open("one.js", "|helper"));
     assert_eq!(ask(&now, "shape.ts", shape, "<|in"), ["Unresolved(Unsupported)"]);
     assert_eq!(ask(&now, "shape.ts", shape, "put(value: |Value"), ["shape.ts:4:26 Value"]);
+}
+
+/// The compiler has one symbol for a type and a value of one name, and its rename changes both.
+#[test]
+fn a_type_and_a_value_of_one_name_are_renamed_together() {
+    let kit = "export const Shape = { unit: 1 }\nexport type Shape = typeof Shape\nfunction inner() {\n  const local = 1\n  type local = typeof local\n}\n";
+    let user = "import { Shape } from './kit'\nlet shape: Shape = Shape\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("user.ts", user)]).now();
+    let uses = |quote: &str, purpose| uses_of(&now, "kit.ts", kit, quote, purpose);
+    let (inside, clause) = ("kit.ts:2:28 Shape", "user.ts:1:10 Shape");
+    let (as_type, as_value) = ("user.ts:2:12 Shape", "user.ts:2:20 Shape");
+    assert_eq!(uses("const |Shape", Purpose::Read), [inside, clause, as_value]);
+    assert_eq!(uses("type |Shape", Purpose::Read), [clause, as_type]);
+    for quote in ["const |Shape", "type |Shape"] {
+        assert_eq!(uses(quote, Purpose::Rename), [inside, clause, as_type, as_value]);
+    }
+    assert_eq!(uses("type |local", Purpose::Read), [""; 0]);
+    assert_eq!(uses("type |local", Purpose::Rename), ["kit.ts:5:23 local"]);
 }

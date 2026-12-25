@@ -740,12 +740,12 @@ impl FileFacts {
         self.errors.get(first).is_some_and(|error| error.overlaps(at))
     }
 
-    /// The declarations of the file that are one thing with this one, itself included: overloads, a merged interface, a
-    /// class and the namespace that adds to it. A type and a value that only share the spelling are two things.
-    pub(crate) fn namesakes(&self, id: DeclId) -> Vec<DeclId> {
+    /// The declarations of the same name in the same place, itself included and whatever they mean. An ECMAScript compiler
+    /// has one symbol for them.
+    pub(crate) fn same_name(&self, id: DeclId) -> Vec<DeclId> {
         let decl = &self.decls[id];
         let is_head = |other: &Decl| self.scopes[other.scope].kind == ScopeKind::Head;
-        let mut found: Vec<_> = if decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER) {
+        if decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER) {
             let is_here = |other: &Decl| {
                 // The parts of a merged interface repeat its type parameters.
                 let is_repeated = is_head(decl) && is_head(other) && other.container == decl.container;
@@ -754,9 +754,15 @@ impl FileFacts {
             self.decls.iter().filter(|(_, other)| is_here(other)).map(|(id, _)| id).collect()
         } else {
             self.declared_in(decl.container, self.name(decl.name)).collect()
-        };
+        }
+    }
+
+    /// The declarations of the file that are one thing with this one, itself included: overloads, a merged interface, a
+    /// class and the namespace that adds to it. A type and a value that only share the spelling are two things.
+    pub(crate) fn namesakes(&self, id: DeclId) -> Vec<DeclId> {
+        let mut found = self.same_name(id);
         // Whatever shares a meaning with one of them belongs to all: a class joins an interface and a namespace.
-        let mut meaning = decl.meaning;
+        let mut meaning = self.decls[id].meaning;
         loop {
             let others = found.iter().map(|other| self.decls[*other].meaning).filter(|other| other.overlaps(meaning));
             let wider = others.fold(meaning, |all, other| all | other);
