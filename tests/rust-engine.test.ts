@@ -16,12 +16,13 @@ import {
   findReferences,
   goToDefinition,
   type BuildOptions,
+  type FindReferencesResult,
   type ProjectIndex,
   type Range,
   type SymbolDef,
 } from "../src/index.js";
 import { StaleQuerySourceError } from "../src/indexer/parsed-cache.js";
-import { normalizePath } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const BUILD: BuildOptions = { cache: "disk", threads: 2, useNativeWorkers: false, logLevel: "silent" };
@@ -385,5 +386,66 @@ func main() {
       status: "not_found",
       reason: "The imported module was not found",
     });
+  });
+
+  /** A module with a value, and a reader of it that starts with a comment made of `bytes`. */
+  async function writeReader(bytes: readonly number[]): Promise<{ value: string; reader: string }> {
+    const value = normalizePath(path.join(root, "web/value.ts"));
+    const reader = normalizePath(path.join(root, "web/reader.ts"));
+    const code = '\nimport { value } from "./value";\nvalue;\n';
+    await fsp.writeFile(value, "export const value = 1;\n");
+    await fsp.writeFile(reader, Buffer.concat([Buffer.from("// "), Buffer.from(bytes), Buffer.from(code)]));
+    return { value, reader };
+  }
+
+  async function usesOfValue(index: ProjectIndex, value: string): Promise<FindReferencesResult> {
+    return await findReferences(index, { file: value, line: 1, column: 14 });
+  }
+
+  it.each([
+    { holds: "a byte that UTF-8 never has", bytes: [0xff], state: "partial" },
+    { holds: "a character that is cut short", bytes: [0xe2, 0x82], state: "partial" },
+    { holds: "U+FFFD written in UTF-8", bytes: [0xef, 0xbf, 0xbd], state: "complete" },
+  ])("calls a list $state when a file in it holds $holds", async ({ bytes, state }) => {
+    const { value, reader } = await writeReader(bytes);
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+
+    const result = await usesOfValue(index, value);
+    const doubted = state === "partial" ? { reasons: ["parser_degraded"], affectedFiles: [reader] } : {};
+    expect(result).toMatchObject({ status: "ok", referenceCoverage: { state, ...doubted } });
+    // The places are found all the same, and the file still leads to them.
+    expect(result.status === "ok" && result.references.map(({ file, range }) => show(file, range))).toEqual([
+      "web/value.ts:1:14",
+      "web/reader.ts:2:10",
+      "web/reader.ts:3:1",
+    ]);
+    expect(index.byFile.get(fileIdentityKey(reader))!.parserDegraded ?? false).toBe(state === "partial");
+    expect(await goToDefinition(index, { file: reader, line: 3, column: 1 })).toMatchObject({ status: "ok" });
+  });
+
+  it("takes a file in UTF-16 for one that nobody read", async () => {
+    const { value, reader } = await writeReader([]);
+    const code = Buffer.from('import { value } from "./value";\nvalue;\n', "utf16le");
+    await fsp.writeFile(reader, Buffer.concat([Buffer.from([0xff, 0xfe]), code]));
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+
+    expect(await usesOfValue(index, value)).toMatchObject({
+      status: "ok",
+      referenceCoverage: { state: "partial", reasons: ["parser_degraded"], affectedFiles: [reader] },
+    });
+  });
+
+  it("looks at the bytes of a file again when they change and its text does not", async () => {
+    const { value } = await writeReader([0xff]);
+    const coverage = async (): Promise<unknown> => {
+      const result = await usesOfValue((await load()).index, value);
+      return result.status === "ok" ? result.referenceCoverage : result;
+    };
+    expect(await coverage()).toMatchObject({ state: "partial" });
+    // The character that stood for the byte, now written in the file: the same text, and this time all of it.
+    await writeReader([0xef, 0xbf, 0xbd]);
+    session.markChanged!();
+    expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+    expect(await coverage()).toMatchObject({ state: "complete" });
   });
 });

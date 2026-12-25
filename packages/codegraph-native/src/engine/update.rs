@@ -29,6 +29,8 @@ pub(crate) struct Reading {
     /// Whether this is the content that the signature names. It is not when the file changed after it was listed, and
     /// the signature must not vouch for it when the file changes back.
     pub is_signed: bool,
+    /// Whether the bytes of the file are UTF-8. Where they are not, the text holds U+FFFD in place of them.
+    pub is_utf8: bool,
 }
 
 pub(crate) struct Update {
@@ -98,22 +100,23 @@ impl Update {
             listed.push(file);
             let read = readings.next_if(|(stale, _)| **stale == index).map(|(_, reading)| reading);
             let signature = signature.filter(|_| read.as_ref().is_none_or(|reading| reading.is_signed));
+            let is_utf8 = read.as_ref().is_none_or(|reading| reading.is_utf8);
             let kind = match (language, read) {
                 (Some(_), read) => read.map(|read| read.text.map_or(ChangeKind::NoText, ChangeKind::Text)),
                 (None, _) if read_below.contains(&rules.key(&path)) => None,
                 (None, _) => self.base.known(&path, None, None).is_none().then_some(ChangeKind::Foreign),
             };
-            changes.extend(kind.map(|kind| Change { file, path, language, signature, kind }));
+            changes.extend(kind.map(|kind| Change { file, path, language, signature, kind, is_utf8 }));
         }
         for (path, text) in manifests {
             let file = number(&path);
             present.insert(file);
             let kind = text.map_or(ChangeKind::NoText, ChangeKind::Text);
-            changes.push(Change { file, path, language: None, signature: None, kind });
+            changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         }
         for file in self.base.files_left().filter(|file| !present.contains(file)) {
             let path = self.base.file(file).path.clone();
-            changes.push(Change { file, path, language: None, signature: None, kind: ChangeKind::Gone });
+            changes.push(Change { file, path, language: None, signature: None, kind: ChangeKind::Gone, is_utf8: true });
         }
         // New numbers must arrive in order.
         changes.sort_by_key(|change| change.file);

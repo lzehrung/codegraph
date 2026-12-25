@@ -113,7 +113,7 @@ impl Fixture {
         });
         let update = Update::new(&self.now, listing.collect());
         let read = |text: &String| (text != UNREAD).then(|| text.clone());
-        let reading = |index: &usize| Reading { text: read(sources[*index].1), is_signed: true };
+        let reading = |index: &usize| Reading { text: read(sources[*index].1), is_signed: true, is_utf8: true };
         let texts = update.stale().iter().map(reading).collect();
         let manifests = manifests.into_iter().map(|(path, text)| (path.as_str().into(), read(text))).collect();
         Started { update, texts, manifests }

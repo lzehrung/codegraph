@@ -44,6 +44,9 @@ impl Outcome {
     }
 }
 
+/// The code of a file that was read although its bytes are not UTF-8, beside the codes of [`Outcome`].
+const REPLACED_BYTES: u32 = 7;
+
 /// One file of one generation.
 #[derive(Clone, Debug)]
 pub(crate) struct SourceFile {
@@ -53,7 +56,19 @@ pub(crate) struct SourceFile {
     pub signature: Option<Arc<str>>,
     pub outcome: Outcome,
     pub facts: Option<Arc<FileFacts>>,
+    /// False for a file whose text holds U+FFFD in place of bytes that are no UTF-8.
+    pub is_utf8: bool,
     text: u64,
+}
+
+impl SourceFile {
+    /// What TypeScript shows of the file: the code of its outcome, or that it was read with replaced bytes.
+    pub(crate) fn code(&self) -> u32 {
+        if !self.is_utf8 && self.outcome == Outcome::Read {
+            return REPLACED_BYTES;
+        }
+        self.outcome.code()
+    }
 }
 
 /// A file to put into the next generation. One without a language is a manifest, unless it is foreign or gone.
@@ -64,6 +79,7 @@ pub(crate) struct Change {
     pub language: Option<Language>,
     pub signature: Option<Arc<str>>,
     pub kind: ChangeKind,
+    pub is_utf8: bool,
 }
 
 #[derive(Debug)]
@@ -203,6 +219,7 @@ impl Generation {
             signature: change.signature.clone(),
             outcome: Outcome::Gone,
             facts: None,
+            is_utf8: change.is_utf8,
             text: 0,
         };
         let text = match &change.kind {

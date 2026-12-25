@@ -90,17 +90,20 @@ impl EngineUpdate {
     }
 
     /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
-    /// not be read. `signed` says of each text whether it is the content that the signature of the file names.
+    /// not be read. `signed` says of each text whether it is the content that the signature of the file names, and
+    /// `utf8` whether the bytes of the file are UTF-8.
     #[napi]
     pub fn finish(
         &self,
         texts: Vec<Option<String>>,
         signed: Vec<bool>,
+        utf8: Vec<bool>,
         manifests: Vec<EngineManifest>,
         threads: u32,
     ) -> Result<EngineGeneration> {
         let manifests = manifests.into_iter().map(|each| (Arc::from(each.path), each.text)).collect();
-        let readings = texts.into_iter().zip(signed).map(|(text, is_signed)| Reading { text, is_signed }).collect();
+        let readings = texts.into_iter().zip(signed).zip(utf8);
+        let readings = readings.map(|((text, is_signed), is_utf8)| Reading { text, is_signed, is_utf8 }).collect();
         let finished = guarded(|| self.update.finish(readings, manifests, threads as usize))?;
         let (generation, work) = finished.map_err(|error| {
             Error::from_reason(match error {

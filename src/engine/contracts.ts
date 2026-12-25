@@ -58,8 +58,15 @@ export type EngineUpdate = {
   /**
    * Makes the next generation from one text for each stale file, or null for one that could not be read. `signed` says
    * whether each text is the content that the signature of its file names. The file is read again next time otherwise.
+   * `utf8` says whether the bytes of each file are UTF-8.
    */
-  finish(texts: (string | null)[], signed: boolean[], manifests: EngineManifest[], threads: number): EngineGeneration;
+  finish(
+    texts: (string | null)[],
+    signed: boolean[],
+    utf8: boolean[],
+    manifests: EngineManifest[],
+    threads: number,
+  ): EngineGeneration;
 };
 
 /** What an addon with the engine exports beside the parser functions. */

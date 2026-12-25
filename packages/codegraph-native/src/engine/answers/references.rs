@@ -113,7 +113,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let is_global = family == Family::Ecma && !facts.is_module && !one_file;
     let targets = targets.into_iter().collect();
     let search = Search { generation, purpose, targets, unlike: unlike(decls), name, known_as, target, is_global };
-    for file in files {
+    for &file in &files {
         search.collect(file, &mut found);
     }
     if !one_file {
@@ -124,6 +124,9 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         let doubt = |file: &FileId| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None };
         found.doubts.extend(generation.listed().iter().filter(unreadable).map(doubt));
     }
+    // A name can have stood where bytes were replaced, so a list over a file that is not UTF-8 is not proven.
+    let replaced = files.iter().filter(|file| !generation.file(**file).is_utf8);
+    found.doubts.extend(replaced.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None }));
     found
 }
 

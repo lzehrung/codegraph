@@ -510,7 +510,7 @@
     {
       "file": "src/indexer/build-index.ts",
       "kind": "file-system",
-      "site": "confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, \"utf8\");",
+      "site": "if (!confinedRoot) return await fsp.readFile(file);",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -518,6 +518,13 @@
       "file": "src/indexer/build-index.ts",
       "kind": "file-system",
       "site": "if (!fs.existsSync(resolved)) return;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "return await handle.readFile();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },

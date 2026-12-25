@@ -189,7 +189,8 @@ fn what_broke_once_is_read_again() {
         signature: Some(signature.into()),
     });
     let update = Update::new(&failed, listing.to_vec());
-    let texts = update.stale().iter().map(|&at| Reading { text: Some([KIT, user][at].into()), is_signed: true });
+    let texts =
+        update.stale().iter().map(|&at| Reading { text: Some([KIT, user][at].into()), is_signed: true, is_utf8: true });
     let (touched, stats) = update.finish(texts.collect(), Vec::new(), 1).unwrap();
     assert_eq!(stats.lowered, 1);
     assert_eq!(everything(&touched), everything(&project.fresh()));

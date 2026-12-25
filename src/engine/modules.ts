@@ -25,6 +25,9 @@ export const FAILURES: Readonly<Record<number, string>> = {
   6: "The Rust engine failed on the file",
 };
 
+/** The code of a file that was read although its bytes are not UTF-8 (`SourceFile::code`): its lists are partial. */
+const REPLACED_BYTES = 7;
+
 const FILE_WORDS = 8;
 const DECL_WORDS = 12;
 const IMPORT_WORDS = 15;
@@ -83,11 +86,12 @@ export function decodeModules(
   for (let at = 0; at < files.length; at += FILE_WORDS) {
     const number = files[at]!;
     const file = pathOf(number);
-    const failure = FAILURES[files[at + 1]!];
+    const code = files[at + 1]!;
+    const failure = FAILURES[code];
     const isEcma = files[at + 7] === 1;
     const module: ModuleIndex = { file, exports: [], imports: [], locals: [], parseErrorRanges: [] };
-    if (failure) module.parserDegraded = true;
-    else {
+    if (failure || code === REPLACED_BYTES) module.parserDegraded = true;
+    if (!failure) {
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
     }

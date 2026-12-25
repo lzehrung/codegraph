@@ -62,7 +62,7 @@ import { stripSpecifierFragmentAndQuery } from "../util/specifiers.js";
 import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
-import { readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
+import { openConfinedReadableFile, readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
 import { buildWithEngine, type EngineHistory } from "../engine/build.js";
 import { rustEngineSelected, selectEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
@@ -3079,8 +3079,21 @@ async function buildIndexFromFileListInProbeCache(
     recordBuildTimingStep(timings, { name: "cache-probe", ms: cacheProbeMs });
   }
   /** Reads a project file as the build may: a confined build reads nothing whose real path leaves the root. */
-  const readAdmitted = (file: string): Promise<string> =>
-    confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, "utf8");
+  const readAdmittedBytes = async (file: string): Promise<Buffer> => {
+    if (!confinedRoot) return await fsp.readFile(file);
+    const { handle } = await openConfinedReadableFile(confinedRoot, projectRoot, file);
+    try {
+      return await handle.readFile();
+    } finally {
+      await handle.close();
+    }
+  };
+  const readAdmitted = async (file: string): Promise<string> => (await readAdmittedBytes(file)).toString("utf8");
+  /** The engine reports a source that cannot be read. One that may not be read stops the build. */
+  const unreadSource = (error: unknown): null => {
+    if (isConfinedFileReadError(error)) throw error;
+    return null;
+  };
   const engineBuild = engineSelection
     ? await buildWithEngine({
         selection: engineSelection,
@@ -3090,17 +3103,10 @@ async function buildIndexFromFileListInProbeCache(
         signatureOf: (file) => contentIdentity(fileSignatures.get(file)),
         // path-identity: spelling -- See above.
         isSigned: (file, text) => sourceMatchesSignature(text, fileSignatures.get(file)),
-        readSource: async (file) => {
+        readSource: async (file) =>
           // path-identity: spelling -- A confined read stored its text under the listed spelling.
-          const trusted = trustedSources?.get(file);
-          if (trusted !== undefined) return trusted;
-          try {
-            return await readAdmitted(file);
-          } catch (error) {
-            if (isConfinedFileReadError(error)) throw error;
-            return null;
-          }
-        },
+          trustedSources?.get(file) ?? (await readAdmitted(file).catch(unreadSource)),
+        readBytes: (file) => readAdmittedBytes(file).catch(unreadSource),
         readManifest: readAdmitted,
         opts,
         history: helperOpts.engineHistory,

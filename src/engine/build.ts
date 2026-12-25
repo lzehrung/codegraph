@@ -1,4 +1,5 @@
 /** Indexes the files that the Rust engine owns, for the build of a project index. */
+import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
@@ -29,6 +30,8 @@ export type EngineBuildInput = {
   isSigned: (file: string, text: string) => boolean;
   /** The text of a file, or null for one that cannot be read. */
   readSource: (file: string) => Promise<string | null>;
+  /** The bytes of a file, or null for one that cannot be read. */
+  readBytes: (file: string) => Promise<Buffer | null>;
   /** The text of a manifest. It rejects for one that is missing, cannot be read, or lies outside what may be read. */
   readManifest: (file: string) => Promise<string>;
   opts: BuildOptions | undefined;
@@ -48,7 +51,8 @@ export type EngineBuild = {
 };
 
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
-  const { selection, projectRoot, files, signatureOf, isSigned, readSource, readManifest, opts, history } = input;
+  const { selection, projectRoot, files, signatureOf, isSigned, readSource, readBytes, readManifest, opts, history } =
+    input;
   const { engine, languages } = selection;
   const root = normalizePath(path.resolve(projectRoot));
   const listed = files.map((file) => ({ file, language: languages.get(file) }));
@@ -67,11 +71,17 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     }),
   );
   const stale = Array.from(update.stale(), (at) => listed[at]!.file);
-  const texts = await mapLimit(stale, READ_CONCURRENCY, readSource);
+  const sources = await mapLimit(stale, READ_CONCURRENCY, async (file): Promise<Source> => {
+    const text = await readSource(file);
+    // Bytes that are not UTF-8 decode to U+FFFD, so only a text with one, which a file can also hold, needs its bytes.
+    return text?.includes("\uFFFD") ? decodeBytes(await readBytes(file)) : { text, isUtf8: true };
+  });
+  const texts = sources.map((source) => source.text);
   clock("engine-read");
   // Only a later update asks what the signatures vouch for, so a build without an owner saves the work.
   const signed = texts.map((text, at) => !!history && text !== null && isSigned(stale[at]!, text));
-  const generation = update.finish(texts, signed, manifests.flat(), opts?.threads ?? 0);
+  const utf8 = sources.map((source) => source.isUtf8);
+  const generation = update.finish(texts, signed, utf8, manifests.flat(), opts?.threads ?? 0);
   clock("engine-commit");
   if (opts?.report) {
     const { factsUs, tablesUs } = generation.work();
@@ -89,6 +99,19 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       if (history && history.newest === base) history.newest = view;
     },
   };
+}
+
+/** The text of a stale file, or null for none, and whether the bytes of the file are UTF-8. */
+type Source = { text: string | null; isUtf8: boolean };
+
+/**
+ * What bytes hold as UTF-8. Bytes that start with the mark of UTF-16 hold nothing for the engine: what is decoded from
+ * them as UTF-8 is not their text.
+ */
+function decodeBytes(bytes: Buffer | null): Source {
+  const isUtf16 = (bytes?.[0] === 0xff && bytes[1] === 0xfe) || (bytes?.[0] === 0xfe && bytes[1] === 0xff);
+  if (!bytes || isUtf16) return { text: null, isUtf8: true };
+  return { text: bytes.toString("utf8"), isUtf8: isUtf8(bytes) };
 }
 
 type ListedFile = { file: string; language: string | undefined };

@@ -102,7 +102,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
     let mut rows: [Vec<u32>; 5] = Default::default();
     for file in files {
         let [heads, decls, imports, exports, errors] = &mut rows;
-        let outcome = generation.file(file).outcome.code();
+        let outcome = generation.file(file).code();
         let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
             heads.extend([file.0, outcome, 0, 0, 0, 0, 0, 0]);
             continue;
