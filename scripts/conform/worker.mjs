@@ -1,6 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { readBlobs, readManifest, readSites, readSuite } from "./archive.mjs";
+import { judged } from "./contract.mjs";
 import { repo } from "./inventory.mjs";
 import { breakEngine, withCursors } from "./mutants.mjs";
 import { panel } from "./panel.mjs";
@@ -9,7 +10,9 @@ import { recordSites, replaySites } from "./sites.mjs";
 import { caseFamilies, plannedCases } from "./states.mjs";
 
 const PRINTED = 20;
-const { action, directory, file, base, reverse, families, part, parts, mutants } = JSON.parse(process.argv[2]);
+const { action, directory, file, base, reverse, families, part, parts, mutants, contract } = JSON.parse(
+  process.argv[2],
+);
 const manifest = readManifest(directory);
 const suite = readSuite(directory, manifest, file);
 const blobs = readBlobs(directory);
@@ -33,22 +36,40 @@ function stored() {
   };
 }
 
-/** A known gap may be a better answer, so it is counted apart, but it still needs a reviewed judgment. */
+/**
+ * A known gap may be a better answer, so it is counted apart, but it still needs a reviewed judgment. By the contract,
+ * a difference that the list of judged ones names is only counted.
+ */
 function report({ failures, reports = [], ...counts }) {
   const lines = { FAIL: [], JUDGE: [], NOTE: [] };
-  for (const { visit, test, at, name, question, expected, actual, error, gap } of failures) {
+  const accepted = contract ? judged(path.join(repo, "tests/conform/judged.json")) : new Set();
+  let listed = 0;
+  const isListed = (key) => {
+    const found = key !== undefined && accepted.has(`${file} ${key}`);
+    listed += Number(found);
+    return found;
+  };
+  for (const { visit, test, at, name, question, expected, actual, error, gap, key } of failures) {
+    if (isListed(key)) continue;
     const what = error ?? `${visit} ${at} ${name} ${question}: expected ${expected}, got ${actual}`;
+    const line = key ? `${what} [${key}]` : what;
     const known = gap ?? (error && tests.get(test)?.fails && "it.fails");
-    if (known) lines.JUDGE.push(`${title(test)}: ${what} (known gap: ${known})`);
-    else lines.FAIL.push(`${title(test)}: ${what}`);
+    if (known) lines.JUDGE.push(`${title(test)}: ${line} (known gap: ${known})`);
+    else lines.FAIL.push(`${title(test)}: ${line}`);
   }
-  for (const { gap, test, ...row } of reports)
+  for (const { gap, test, ...row } of reports) {
+    if (row.differs) {
+      if (!isListed(row.key)) lines.FAIL.push(`${title(test)}: ${row.differs} [${row.key}]`);
+      continue;
+    }
     lines[gap ? "JUDGE" : "NOTE"].push(`${title(test)}: ${JSON.stringify(gap ? { gap, ...row } : row)}`);
+  }
   for (const [label, found] of Object.entries(lines)) {
     for (const line of found.slice(0, PRINTED)) console.error(`${label} ${file} ${line}`);
     if (found.length > PRINTED) console.error(`${label} ${file}: ${found.length - PRINTED} more`);
   }
-  return { ...counts, failures: lines.FAIL.length, gaps: lines.JUDGE.length, notes: lines.NOTE.length };
+  const summary = { ...counts, failures: lines.FAIL.length, gaps: lines.JUDGE.length, notes: lines.NOTE.length };
+  return contract ? { ...summary, judged: listed } : summary;
 }
 
 async function engine() {
@@ -70,12 +91,13 @@ const actions = {
   },
 
   async recorded() {
-    return report(await replayRecorded(mine(stored().cases), blobs, base, await engine()));
+    return report(await replayRecorded(mine(stored().cases), blobs, base, await engine(), contract));
   },
 
   async everything() {
     const { states, wanted } = stored();
-    return report(await replaySites(suite, states, blobs, base, await engine(), { mine, wanted }));
+    const options = { mine, wanted, byContract: contract };
+    return report(await replaySites(suite, states, blobs, base, await engine(), options));
   },
 
   async mutants() {

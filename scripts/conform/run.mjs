@@ -29,6 +29,7 @@ const { values, positionals } = parseArgs({
     family: { type: "string", multiple: true },
     mutant: { type: "string", multiple: true },
     layer: { type: "string", multiple: true },
+    contract: { type: "boolean" },
   },
 });
 const [action, destination, ...files] = positionals;
@@ -123,7 +124,8 @@ async function replay() {
     if (!Object.hasOwn(layers, layer)) throw new Error(`Unknown layer ${layer}: ${Object.keys(layers).join(", ")}`);
     const begin = performance.now();
     const sum = {};
-    const job = { ...pool, action: layer, families, mutants: values.mutant, reverse: values.reverse };
+    const { mutant: mutants, reverse, contract } = values;
+    const job = { ...pool, action: layer, families, mutants, reverse, contract };
     for (const { file: _, ...counts } of await eachGroup(suites, job))
       for (const [key, count] of Object.entries(counts)) sum[key] = (sum[key] ?? 0) + count;
     const seconds = Math.round((performance.now() - begin) / 1000);

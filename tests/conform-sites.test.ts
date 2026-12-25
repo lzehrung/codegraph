@@ -204,6 +204,57 @@ describe("engine conformance at every name", () => {
     expect([at, right, gap]).toEqual(["use.ts:4:61", "not_found", "untyped_receiver"]);
     expect(actual).toContain('lib.ts:5:3-5:7@77:81 function "save"');
   });
+
+  const replayByContract = async (api: object, states = recorded.states) => {
+    const { suite, blobs, base } = recorded;
+    return replaySites(suite, states, blobs, base, api, { byContract: true });
+  };
+
+  /** The recorded answers with details that the contract leaves out: another order, `via`, extra fields, doubts. */
+  function withOtherDetails(states: States): States {
+    const onlyName = / via=\{"exportedName":"(?:[^"\\]|\\.)*"\}/;
+    const retold = (definition: string) => {
+      if (onlyName.test(definition)) return definition.replace(onlyName, "");
+      const name = / ("(?:[^"\\]|\\.)*")(?= prov=|$)/.exec(definition)?.[1];
+      if (!name || definition.includes(" via=")) return definition;
+      return definition.replace(/(?= prov=|$)/, () => ` via={"exportedName":${name}}`);
+    };
+    const reversedUses = (references: string[]) => {
+      const uses = references.filter((line) => line.startsWith("use "));
+      return [...references.filter((line) => !line.startsWith("use ")), ...uses.reverse()];
+    };
+    const altered = structuredClone(states);
+    for (const state of Object.values(altered)) {
+      for (const file of state.files) {
+        for (const row of file.identifiers) row.definition = retold(row.definition);
+        for (const row of file.declarations) {
+          row.references = reversedUses(row.references);
+          row.rename = row.rename.filter((line) => !line.startsWith("doubt "));
+        }
+      }
+      state.graph = state.graph.toReversed().map((row) => row.replace('"kind":', '"lineSpan":7,"kind":'));
+    }
+    return altered;
+  }
+
+  it("by the contract, passes answers that differ only in what it does not compare", async () => {
+    const states = withOtherDetails(recorded.states);
+    const exact = (await replay(await loadEngine(), states)).failures;
+    const questions = new Set(exact.map(({ question }) => question));
+    expect([...questions]).toEqual(expect.arrayContaining(["definition", "references", "rename", "graph"]));
+    expect((await replayByContract(await loadEngine(), states)).failures).toEqual([]);
+  });
+
+  it.each([
+    ["definition: first declaration with the name", "lib.ts:1:17 pick definition"],
+    ["references: one importing file skipped", "lib.ts:1:17 pick references"],
+    ["references: always complete", "lib.ts:5:3 save references"],
+    ["rename: always safe", "lib.ts:1:17 pick rename to Box"],
+  ])("by the contract, still catches %s", async (name, where) => {
+    const [failure] = (await replayByContract(await broken(name))).failures;
+    expect(`${failure.at} ${failure.name} ${failure.question}`).toBe(where);
+    expect(failure.key).toMatch(/ [0-9a-f]{16}$/);
+  });
 });
 
 describe("captured projects", () => {

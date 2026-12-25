@@ -1,5 +1,6 @@
 import { identifierSites, loadAnswerApi, metadataToken, quoted, span } from "../answer-snapshot-lib.mjs";
 import { contextCallLine, describeSymbolNode, symbolEdgeLine, symbolPositions } from "../graph-edge-snapshot.mjs";
+import { caseKey, compared } from "./contract.mjs";
 import { decode, digest, relative } from "./format.mjs";
 import { loadEngine, runCase } from "./replay.mjs";
 import { family, plannedCases, projectStates, recordedGaps, siteCases, siteCount, visitOf, visits } from "./states.mjs";
@@ -403,45 +404,52 @@ function firstDifference(expected, actual) {
 }
 
 /** Collects the questions whose answer differs, by file, line, column and name. A known gap is named, never skipped. */
-function reporter(state, visit) {
+function reporter(state, visit, byContract) {
   const found = [];
+  const form = byContract ? compared : (answer) => answer;
   const keyOf = ({ at, question }) => (question === "graph" ? question : `${at} ${question}`);
   const stale = new Map((state.stale?.[visit] ?? []).map((row) => [keyOf(row), row]));
   const gapAt = (...texts) => {
     const words = texts.join(" ").split(/[\s=]/u);
     return state.gaps[Object.keys(state.gaps).find((line) => words.some((word) => word.startsWith(`${line}:`)))];
   };
-  const report = (at, name, question, change, known) => {
+  /** Both answers in the compared form, with the first line by which they differ. */
+  const between = (expected, actual) => {
+    const forms = [form(expected), form(actual)];
+    return { forms, change: firstDifference(...forms) };
+  };
+  const report = (at, name, question, { forms, change }, known) => {
     const own = stale.get(keyOf({ at, question }));
     // Here the recorded engine was wrong itself. The same answer again is no news, and the right one is better.
     if (own && !change)
       found.push({ ...own, expected: own.actual, actual: own.expected, gap: "stale after an update" });
-    if (!change || change[1] === own?.actual) return;
+    if (!change || change[1] === form(own?.actual)) return;
     const [expected, got] = change;
     const failed = expected.startsWith("throws ") ? "an error in the recorded engine" : undefined;
     const gap = known ?? failed ?? gapAt(at, expected, got);
-    found.push({ at, name, question, expected, actual: got, ...(gap && { gap }) });
+    const key = byContract ? caseKey(at, question, ...forms) : undefined;
+    found.push({ at, name, question, expected, actual: got, ...(gap && { gap }), ...(key && { key }) });
   };
-  return { found, report };
+  return { found, between, report };
 }
 
 /** The differences from the answers to every stored question. */
-function differences(state, actual, visit) {
-  const { found, report } = reporter(state, visit);
+function differences(state, actual, visit, byContract) {
+  const { found, between, report } = reporter(state, visit, byContract);
   for (const [i, { path, identifiers, mentions, declarations }] of state.files.entries()) {
     const file = actual.files[i];
     if (!file.extra) {
-      report(`${path}:1:1`, path, "module", ["indexed", "nothing"]);
+      report(`${path}:1:1`, path, "module", between("indexed", "nothing"));
       continue;
     }
     for (const [j, { line, column, name, definition, inside = definition }] of identifiers.entries()) {
       const answer = file.identifiers[j];
       const last = column + name.length - 1;
-      report(`${path}:${line}:${column}`, name, "definition", firstDifference(definition, answer.definition));
-      report(`${path}:${line}:${last}`, name, "definition inside the name", firstDifference(inside, answer.inside));
+      report(`${path}:${line}:${column}`, name, "definition", between(definition, answer.definition));
+      report(`${path}:${line}:${last}`, name, "definition inside the name", between(inside, answer.inside));
     }
     for (const [j, { line, column, name, definition = NOTHING, gap }] of mentions.entries()) {
-      const change = firstDifference(definition, file.mentions[j].definition);
+      const change = between(definition, file.mentions[j].definition);
       report(`${path}:${line}:${column}`, name, "definition of a mention", change, gap);
     }
     for (const [j, row] of declarations.entries()) {
@@ -449,41 +457,37 @@ function differences(state, actual, visit) {
       const at = `${path}:${line}:${column}`;
       const answer = file.declarations[j];
       if (!answer.declaration) {
-        report(at, name, "declaration", [declaration, "nothing"]);
+        report(at, name, "declaration", between(declaration, "nothing"));
         continue;
       }
-      report(at, name, "references", firstDifference(references, answer.references));
-      if (use) report(use.join(":"), name, "references from a use", firstDifference(fromUse, answer.fromUse));
+      report(at, name, "references", between(references, answer.references));
+      if (use) report(use.join(":"), name, "references from a use", between(fromUse, answer.fromUse));
       const renamed = row.refused ? aboutProject(answer.rename) : answer.rename;
-      report(at, name, "rename", firstDifference(row.rename, renamed));
-      if (takenName) report(at, name, `rename to ${takenName}`, firstDifference(row.taken, doubts(answer.taken)));
+      report(at, name, "rename", between(row.rename, renamed));
+      if (takenName) report(at, name, `rename to ${takenName}`, between(row.taken, doubts(answer.taken)));
     }
     for (const def of file.extra) {
       const { line, column } = def.range.start;
-      report(`${path}:${line}:${column}`, def.localName, "declaration", ["nothing", `${def.kind} ${def.localName}`]);
+      const added = between("nothing", `${def.kind} ${def.localName}`);
+      report(`${path}:${line}:${column}`, def.localName, "declaration", added);
     }
   }
-  for (const path of actual.unknown) report(`${path}:1:1`, path, "module", ["nothing", "indexed"]);
-  const edge = firstDifference(state.graph, actual.graph);
-  const [at, name] = edge?.find((line) => line !== "nothing").split("\t") ?? [];
-  report(
-    at,
-    name,
-    "graph",
-    edge?.map((line) => line.split("\t").at(-1)),
-  );
+  for (const path of actual.unknown) report(`${path}:1:1`, path, "module", between("nothing", "indexed"));
+  const { forms, change } = between(state.graph, actual.graph);
+  const [at, name] = change?.find((line) => line !== "nothing").split("\t") ?? [];
+  report(at, name, "graph", { forms, change: change?.map((line) => line.split("\t").at(-1)) });
   return found;
 }
 
 /** The definitions of an index that an update replaced: never those of the new files. */
-async function oldDifferences(api, root, index, state, visit) {
-  const { found, report } = reporter(state, visit);
+async function oldDifferences(api, root, index, state, visit, byContract) {
+  const { found, between, report } = reporter(state, visit, byContract);
   const { find } = asker(api, root, index);
   for (const { path, identifiers } of state.files) {
     for (const { line, column, name, definition } of identifiers) {
       const answer = await find(path, line, column);
       const isRefused = answer === "throws StaleQuerySourceError";
-      const change = isRefused ? null : firstDifference(definition, answer);
+      const change = isRefused ? { change: null } : between(definition, answer);
       report(`${path}:${line}:${column}`, name, "definition from the old index", change);
     }
   }
@@ -491,11 +495,11 @@ async function oldDifferences(api, root, index, state, visit) {
 }
 
 /** Ask an index everything that a `site` step stands for, and return the answers that differ. */
-export async function visitSite(api, root, index, state, entry, step) {
+export async function visitSite(api, root, index, state, entry, step, byContract) {
   checkPositions(state);
   const visit = visitOf(entry, step);
-  if (step.after) return oldDifferences(api, root, index, state, visit);
-  return differences(state, await answers(api, root, index, state.files), visit);
+  if (step.after) return oldDifferences(api, root, index, state, visit, byContract);
+  return differences(state, await answers(api, root, index, state.files), visit, byContract);
 }
 
 /**
@@ -536,7 +540,8 @@ function questionCount({ files }, { after }) {
  * Ask everything again after each build, update and reopening that reaches a stored state, or that replaces it.
  * @returns {Promise<{ cases: number, questions: number, projects: number, sites: number, failures: Failure[] }>}
  */
-export async function replaySites(suite, states, blobs, base, api, { mine = (cases) => cases, wanted } = {}) {
+export async function replaySites(suite, states, blobs, base, api, options = {}) {
+  const { mine = (cases) => cases, wanted, byContract } = options;
   const result = { cases: 0, questions: 0, projects: 0, sites: 0, failures: [] };
   for (const entry of mine(plannedCases(suite, states, wanted))) {
     result.cases++;
@@ -544,7 +549,7 @@ export async function replaySites(suite, states, blobs, base, api, { mine = (cas
       const { state, test } = step;
       const stored = states[state];
       const here = visitOf(entry, step);
-      for (const difference of await visitSite(api, root, index, stored, entry, step))
+      for (const difference of await visitSite(api, root, index, stored, entry, step, byContract))
         result.failures.push({ id: entry.id, state, visit: here, test, ...difference });
       result.questions += questionCount(stored, step);
       if (here !== stored.asked[0]) return;

@@ -176,8 +176,9 @@ export async function replayCase(entry, blobs, base, api, hooks) {
  * @param {object} [hooks]
  * @param {(root: string, index: object, step: object) => Promise<void>} [hooks.visit] asks about a whole project at a `site` step
  * @param {(step: object, ask: (engine: object) => Promise<object>) => Promise<void>} [hooks.judge] asks other engines a recorded question
+ * @param {boolean} [hooks.byContract] compares the recorded questions as the engine contract says
  */
-export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
+export async function runCase(entry, blobs, base, api, { visit, judge, byContract } = {}) {
   const directory = fs.mkdtempSync(path.join(base, "case-"));
   const root = path.join(directory, "project");
   fs.mkdirSync(root);
@@ -243,7 +244,8 @@ export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
         const record = records.get(generation);
         if (!record) throw new Error("unknown generation");
         const ask = (engine, from) => observe(root, () => answer(engine, root, blobs, from, step));
-        for (const report of compareQuestion(step, await ask(api, record), entry.steps))
+        const contractCase = byContract && entry.id;
+        for (const report of compareQuestion(step, await ask(api, record), entry.steps, contractCase))
           reports.push({ test: step.test, question: step.id, ...report });
         questions++;
         await judge?.(step, (engine) => ask(engine, { ...record, graphs: new Map(record.graphs) }));
@@ -266,12 +268,12 @@ export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
 }
 
 /** Replay the recorded questions of some cases. */
-export async function replayRecorded(entries, blobs, base, api) {
+export async function replayRecorded(entries, blobs, base, api, byContract) {
   const result = { cases: 0, questions: 0, failures: [], reports: [] };
   for (const entry of entries) {
     result.cases++;
     try {
-      const { questions, reports } = await replayCase(entry, blobs, base, api);
+      const { questions, reports } = await replayCase(entry, blobs, base, api, { byContract });
       if (questions !== entry.contract.questions) throw new Error(`${entry.id}: missing questions`);
       result.questions += questions;
       for (const report of reports) result.reports.push({ case: entry.id, ...report });
