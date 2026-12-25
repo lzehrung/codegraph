@@ -113,7 +113,7 @@ impl<'g> Resolver<'g> {
 
     pub(super) fn go_member(&self, receiver: &Ty<'g>, name: Name, from: FileId) -> Resolution {
         match receiver {
-            Ty::Unknown | Ty::Results(..) => Resolution::Unresolved(Reason::UnknownReceiver),
+            Ty::Unknown | Ty::Results(..) | Ty::Parameter { .. } => Resolution::Unresolved(Reason::UnknownReceiver),
             Ty::Outside(_) => Resolution::External,
             Ty::TypeName(ty) => self.go_member(ty, name, from),
             Ty::PerBuild(types) => self.each_build(types.iter().map(|ty| self.go_member(ty, name, from))),
@@ -202,7 +202,7 @@ impl<'g> Resolver<'g> {
                         (Some(next), _) if base.kind == BaseKind::Embeds => deeper.push(next),
                         (Some(next), _) => level.push(next),
                         (None, Ty::Outside(_)) => gap_here = gap_here.max(Gap::Outside),
-                        (None, Ty::Unknown) => gap_here = Gap::Unknown,
+                        (None, Ty::Unknown | Ty::Parameter { .. }) => gap_here = Gap::Unknown,
                         _ => {}
                     }
                 }
@@ -248,7 +248,7 @@ impl<'g> Resolver<'g> {
                     Ty::Outside(_) if !is_name => Resolution::External,
                     // Another package can only name exported fields, so a lower-case key is an expression.
                     Ty::Outside(_) if !self.is_exported(id) => as_name,
-                    Ty::Unknown if !is_name => Resolution::Unresolved(Reason::UnknownReceiver),
+                    Ty::Unknown | Ty::Parameter { .. } if !is_name => Resolution::Unresolved(Reason::UnknownReceiver),
                     _ => Resolution::Ambiguous(Reason::KeyOrName),
                 }
             }

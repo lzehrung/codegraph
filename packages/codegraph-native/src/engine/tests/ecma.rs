@@ -76,3 +76,29 @@ fn a_type_is_read_with_the_names_of_the_place_where_it_is_written() {
     let now = Fixture::new(&[("odd.ts", odd), ("util.go", "package util\n\nfunc x() {}\n")]).now();
     assert_eq!(ask(&now, "odd.ts", odd, "|x()"), ["Unresolved(Unsupported)"]);
 }
+
+/// Inside its declaration a type parameter has the members of its constraint. Outside, an argument or a default stands
+/// in its place, and a nearer member of the same name can come with it.
+#[test]
+fn a_type_parameter_is_its_constraint_only_where_it_is_declared() {
+    let source = "interface Base { size: number }
+interface Near extends Base { size: number }
+interface Box<T extends Base = Near> { value: T }
+class Keep<T extends Base> {
+  constructor(readonly one: T) {}
+  show() { return this.one.size }
+}
+function inside<T extends Base>(each: T) { return each.size }
+function outside(box: Box, keep: Keep<Near>) { return [box.value.size, keep.one.size] }
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote);
+    for quote in ["this.one.|size", "each.|size"] {
+        assert_eq!(at(quote), ["main.ts:1:18 size"], "{quote}");
+    }
+    for quote in ["box.value.|size", "keep.one.|size"] {
+        assert_eq!(at(quote), ["Unresolved(UnknownReceiver)"], "{quote}");
+    }
+    let uses = uses_of(&now, "main.ts", source, "Near extends Base { |size", Purpose::Read);
+    assert_eq!(uses, ["OpenUse(UnknownReceiver) main.ts:9:66 size", "OpenUse(UnknownReceiver) main.ts:9:81 size"]);
+}

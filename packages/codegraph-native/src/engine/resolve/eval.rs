@@ -182,12 +182,33 @@ impl<'g> Resolver<'g> {
                 (Typing::Value(value), Family::Ecma) => self.eval(item.written(value)),
                 _ => typing(),
             },
-            // The members of a type parameter are those of its constraint.
-            _ if flags.has(Flags::TYPE_PARAMETER) || flags.has(Flags::ALIAS) => typing().type_name(),
+            _ if flags.has(Flags::TYPE_PARAMETER) => {
+                Ty::Parameter { symbol, constraint: Rc::new(typing()) }.type_name()
+            }
+            _ if flags.has(Flags::ALIAS) => typing().type_name(),
             kind => match self.type_key(symbol.file, path) {
                 Some(key) => Ty::Named { symbol, key, kind }.type_name(),
                 None => Ty::Unknown,
             },
+        }
+    }
+
+    /// A type as code in `scope` knows it, which is what decides about type parameters.
+    pub(super) fn seen_from(&self, scope: ScopeId, ty: Ty<'g>) -> Ty<'g> {
+        match ty {
+            Ty::Parameter { symbol, constraint } => {
+                let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
+                let owner = own.map(|decl| self.facts.decls[decl].scope);
+                let is_inside = self.facts.scopes_from(scope).any(|(around, _)| Some(around) == owner);
+                if is_inside {
+                    self.seen_from(scope, constraint.as_ref().clone())
+                } else {
+                    Ty::Unknown
+                }
+            }
+            Ty::TypeName(ty) => self.seen_from(scope, ty.as_ref().clone()).type_name(),
+            Ty::Pointer(ty) => Ty::Pointer(Rc::new(self.seen_from(scope, ty.as_ref().clone()))),
+            other => other,
         }
     }
 

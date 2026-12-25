@@ -56,6 +56,12 @@ pub(crate) enum Ty<'g> {
     Promised(Rc<Ty<'g>>),
     /// Another type in each build.
     PerBuild(Rc<[Ty<'g>]>),
+    /// What a type parameter stands for. Code inside the declaration that owns the parameter knows it by its
+    /// constraint; anywhere else an argument or a default takes its place, which nothing here works out.
+    Parameter {
+        symbol: Symbol,
+        constraint: Rc<Ty<'g>>,
+    },
 }
 
 impl<'g> Ty<'g> {
@@ -88,6 +94,7 @@ impl<'g> Ty<'g> {
             // One type can have a declaration for each build.
             (Self::Named { key: left, .. }, Self::Named { key: right, .. }) => left == right,
             (Self::Inline(left), Self::Inline(right)) => left == right,
+            (Self::Parameter { symbol: left, .. }, Self::Parameter { symbol: right, .. }) => left == right,
             (Self::Outside(left), Self::Outside(right)) => left == right,
             (Self::Plain, Self::Plain) => true,
             (Self::TypeName(left), Self::TypeName(right))

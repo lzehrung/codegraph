@@ -153,14 +153,14 @@ impl<'g> Resolver<'g> {
             let member =
                 |key, members: fn(TypeKey) -> TypeKey| self.inherited(key, members, name, meaning, &mut Vec::new());
             match receiver {
-                Ty::Unknown | Ty::Results(..) => Resolution::Unresolved(Reason::UnknownReceiver),
+                Ty::Unknown | Ty::Results(..) | Ty::Parameter { .. } => Resolution::Unresolved(Reason::UnknownReceiver),
                 Ty::Module(Module::File(file)) => {
                     self.export_of(EcmaTarget::File(*file), name, meaning, &mut Vec::new())
                 }
                 Ty::Module(Module::Globals) => self.global_name(name, meaning),
                 Ty::TypeName(ty) => match ty.as_ref() {
                     Ty::Named { key, .. } | Ty::Inline(key) => member(*key, TypeKey::of_name),
-                    Ty::Unknown => Resolution::Unresolved(Reason::UnknownReceiver),
+                    Ty::Unknown | Ty::Parameter { .. } => Resolution::Unresolved(Reason::UnknownReceiver),
                     _ => Resolution::External,
                 },
                 // Besides what every function has, there are the names that a namespace adds to it.
@@ -206,7 +206,7 @@ impl<'g> Resolver<'g> {
         for base in self.bases(key).into_iter().filter(|base| base.kind == BaseKind::Extends) {
             let found = match self.eval_value(base.written) {
                 Ty::Named { key, .. } | Ty::Inline(key) => self.inherited(key, members, name, meaning, seen),
-                Ty::Unknown => Resolution::Unresolved(Reason::UnknownReceiver),
+                Ty::Unknown | Ty::Parameter { .. } => Resolution::Unresolved(Reason::UnknownReceiver),
                 _ => Resolution::External,
             };
             match found {

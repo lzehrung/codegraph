@@ -15,7 +15,8 @@ mod ty;
 use std::cell::{Cell, RefCell};
 
 use super::facts::{
-    DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, TermId, Usage, UseId,
+    DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, TermId, Usage,
+    UseId,
 };
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
@@ -179,10 +180,16 @@ impl<'g> Resolver<'g> {
             // An export clause passes on everything that has the name.
             Place::Bare if each.usage == Usage::Either => self.ecma_outer(self.file, name, each.usage),
             Place::Bare => self.bare(id, name),
-            Place::Member(of) => self.member(&self.eval(self.own(of)), name, each.usage, self.file),
+            Place::Member(of) => {
+                let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
+                self.member(&receiver, name, each.usage, self.file)
+            }
             Place::Key(of) => match self.family() {
                 Family::Go => self.go_key(id, name, of),
-                Family::Ecma => self.ecma_member(&self.eval_value(self.own(of)), name, each.usage),
+                Family::Ecma => {
+                    let expected = self.seen_from(each.scope, self.eval_value(self.own(of)));
+                    self.ecma_member(&expected, name, each.usage)
+                }
             },
             Place::Import(import) | Place::ImportAlias(import) => match self.family() {
                 Family::Go => self.go_package(self.own_go_imports().target(import)),
