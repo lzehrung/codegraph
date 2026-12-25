@@ -1,0 +1,1 @@
+A property name or predefined type in a TypeScript or JavaScript declaration header no longer resolves to the declaration.

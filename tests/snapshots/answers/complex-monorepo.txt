@@ -81,7 +81,7 @@ goto packages/web-app/src/UserProfile.tsx:3:15 "User" -> ok packages/shared-type
 goto packages/web-app/src/UserProfile.tsx:6:14 "UserProfile" -> ok packages/web-app/src/UserProfile.tsx:6:14-6:25 variable "UserProfile" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/web-app/src/UserProfile.tsx:6:27 "React" -> not_found "No matching local or imported definition"
 goto packages/web-app/src/UserProfile.tsx:6:33 "FC" -> not_found "No matching local or imported definition"
-goto packages/web-app/src/UserProfile.tsx:6:38 "user" -> ok packages/web-app/src/UserProfile.tsx:6:14-6:25 variable "UserProfile" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto packages/web-app/src/UserProfile.tsx:6:38 "user" -> not_found "No matching local or imported definition"
 goto packages/web-app/src/UserProfile.tsx:6:44 "User" -> ok packages/shared-types/src/user.ts:1:18-1:22 type "User" via={"exportedName":"User","importedFrom":"packages/shared-types/src/index.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/web-app/src/UserProfile.tsx:6:57 "user" -> ok packages/web-app/src/UserProfile.tsx:6:57-6:61 variable "user" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/web-app/src/UserProfile.tsx:7:11 "div" -> not_found "No matching local or imported definition"

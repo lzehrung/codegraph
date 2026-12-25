@@ -93,7 +93,7 @@ const JS_FALLBACK_REEXPORT_TYPE_SPECIFIER_PATTERN = new RegExp(
   "u",
 );
 const JS_FALLBACK_REEXPORT_NAMESPACE_PATTERN = new RegExp(
-  String.raw`\bexport\s*\*\s+as\s+(${ECMASCRIPT_IDENTIFIER_SOURCE})\s+from\s*("|')([^"']*)\2`,
+  String.raw`\bexport(\s+type)?\s*\*\s+as\s+(${ECMASCRIPT_IDENTIFIER_SOURCE})\s+from\s*("|')([^"']*)\3`,
   "gu",
 );
 const JS_FALLBACK_CJS_FUNCTION_PATTERN = new RegExp(
@@ -447,7 +447,8 @@ function appendJsLikeRegexFallbackExports(
   }
 
   while ((match = reReexportNs.exec(maskedSource))) {
-    const alias = match[1]!;
+    const typeOnly = !!match[1];
+    const alias = match[2]!;
     const from = source.slice(match.index, reReexportNs.lastIndex).match(/from\s*("|')([^"']+)\1/)?.[2];
     if (!from) continue;
     if (
@@ -462,6 +463,7 @@ function appendJsLikeRegexFallbackExports(
         type: "namespaceReexport",
         exportedAs: alias,
         fromModule: from,
+        ...(typeOnly && { typeOnly }),
       });
     }
   }

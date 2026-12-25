@@ -60,7 +60,7 @@ goto composition/records.ts:2:41 "label" -> not_found "No matching local or impo
 goto composition/records.ts:2:57 "enabled" -> not_found "No matching local or imported definition"
 goto composition/records.ts:3:17 "updateRecord" -> ok composition/records.ts:3:17-3:29 function "updateRecord" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/records.ts:3:30 "record" -> ok composition/records.ts:3:30-3:36 variable "record" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto composition/records.ts:3:40 "label" -> ok composition/records.ts:3:17-3:29 function "updateRecord" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto composition/records.ts:3:40 "label" -> not_found "No matching local or imported definition"
 goto composition/records.ts:3:71 "record" -> ok composition/records.ts:3:30-3:36 variable "record" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/records.ts:3:79 "label" -> not_found "No matching local or imported definition"
 goto composition/records.ts:3:86 "record" -> ok composition/records.ts:3:30-3:36 variable "record" prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -1598,6 +1598,8 @@ export function buildScopeIndexFromSource(
         row.hoistedVariableDeclarationTypes?.has(nodeType) ? addHoistedDecl : addVariableDecl,
       );
     }
+    // A statement can declare in the scope that holds it without opening one (`using x = v`).
+    if (nodeType === "expression_statement") declareStatementPatterns(node, false);
 
     if (jsTs && (nodeType === "assignment_expression" || nodeType === "augmented_assignment_expression")) {
       const left = node.childForFieldName("left");
