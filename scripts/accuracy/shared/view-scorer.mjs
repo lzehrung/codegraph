@@ -16,9 +16,19 @@ function group(entries) {
   return table;
 }
 
-// The edits the compiler's rename makes: the declaration, its uses and linked
-// names, less what it leaves alone, plus its `x as y` and `x: y` forms.
-function expectedEdits(record, name, next, derived) {
+// The uses that a complete reference list of a declaration has.
+function requiredUses(uses, record) {
+  const dropped = new Set((record?.dropped ?? []).map(positionKey));
+  const found = record ? (uses.get(positionKey(record.at)) ?? []) : [];
+  return [...found.filter((p) => !dropped.has(positionKey(p))), ...(record?.strings ?? [])];
+}
+
+/**
+ * The edits the judge's rename makes: the declaration, its uses and linked
+ * names, less what it leaves alone, plus its `x as y` and `x: y` forms.
+ */
+export function expectedEdits(uses, record, name, next) {
+  const derived = requiredUses(uses, record);
   const edits = new Map([[positionKey(record.at), [record.at, "", ""]]]);
   for (const p of [...derived, ...(record.optional ?? [])]) edits.set(positionKey(p), [p, "", ""]);
   for (const p of record.renameDropped ?? []) edits.delete(positionKey(p));
@@ -55,11 +65,6 @@ export async function scoreView(data, probe, check, { checkAll = false, renamed 
   const unknownClaims = [];
   const equivalent = [];
 
-  const required = (key, record) => {
-    const dropped = new Set((record?.dropped ?? []).map(positionKey));
-    const found = (uses.get(key) ?? []).filter((p) => !dropped.has(positionKey(p)));
-    return [...found, ...(record?.strings ?? [])];
-  };
   const accepted = (site, key) =>
     key === positionKey(site.at) || includes(site.targets, key) || includes(site.alternates, key);
 
@@ -108,7 +113,7 @@ export async function scoreView(data, probe, check, { checkAll = false, renamed 
       const followed = targetKey !== key && accepted(site, targetKey);
       const base = followed ? records.get(targetKey) : record;
       const baseKey = followed ? targetKey : key;
-      const want = new Map(required(baseKey, base).map((p) => [positionKey(p), p]));
+      const want = new Map(requiredUses(uses, base).map((p) => [positionKey(p), p]));
       const optional = new Set([
         key,
         targetKey,
@@ -127,7 +132,7 @@ export async function scoreView(data, probe, check, { checkAll = false, renamed 
     async checkRename({ name, record }, key, next, preview) {
       if (!checkAll && record.rename === "external") return { verdict: "falseSafe", record: { external: true } };
       if (!checkAll && record.rename) return { verdict: "unknown" };
-      const expected = expectedEdits(record, name, next, required(key, record));
+      const expected = expectedEdits(uses, record, name, next);
       const extra = [];
       for (const { start, end, before, after } of preview.edits) {
         if (!expected.delete(editKey(start, end, before, after))) extra.push(show(start));

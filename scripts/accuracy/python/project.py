@@ -493,6 +493,9 @@ class Project:
             info = self.class_at(*known.targets)
             if info:
                 return self.class_member(info, name)
+        if isinstance(receiver, ast.Call) and last_name(receiver.func) == "super":
+            if self.expression(analysis, receiver.func).outside != "builtin":
+                return unknown("shadowed-super")
         own = self.own_member(analysis, receiver, name, early)
         if own and not own.unknown:
             return own

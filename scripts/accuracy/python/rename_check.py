@@ -290,12 +290,12 @@ class RenameCheck:
 
 
 def main():
-    request = json.loads(sys.stdin.readline())
+    request = json.loads(sys.stdin.buffer.readline())
     texts = request["files"]
     modules = module_names(texts, request["roots"], request.get("package"), request.get("aside", []))
     with checked_tree(texts, modules) as paths:
         checker = RenameCheck(request, lambda *_: paths)
-        for line in sys.stdin:
+        for line in sys.stdin.buffer:
             print(json.dumps(checker.check(json.loads(line))), flush=True)
 
 

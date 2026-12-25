@@ -1,0 +1,18 @@
+[
+  { "case": "keyword-arguments", "rename": "shape", "verdict": "equivalent" },
+  { "case": "keyword-arguments", "rename": "shape", "leave": "main.py:22", "verdict": "falseSafe", "why": "unresolved" },
+  { "case": "mangling", "rename": "balance", "verdict": "equivalent" },
+  { "case": "rebinding", "rename": "old-decode", "verdict": "equivalent" },
+  { "case": "closures", "rename": "total", "leave": "main.py:15", "verdict": "falseSafe", "why": "syntax" },
+  { "case": "closures", "rename": "class-limit", "leave": "main.py:24", "verdict": "falseSafe", "why": "rebound" },
+  { "case": "reexports", "rename": "price", "verdict": "falseSafe", "why": "string" },
+  { "case": "slots", "rename": "width", "verdict": "falseSafe", "why": "string" },
+  { "case": "slots", "rename": "area", "verdict": "falseSafe", "why": "string" },
+  { "case": "partials", "rename": "size", "verdict": "falseSafe", "why": "run" },
+  { "case": "super-chain", "rename": "middle-greet", "alone": true, "verdict": "falseSafe", "why": "override" },
+  { "case": "super-chain", "rename": "base-init", "verdict": "falseSafe", "why": "special" },
+  { "case": "attributes", "rename": "sold-owner", "alone": true, "verdict": "falseSafe", "why": "split" },
+  { "case": "protocols", "rename": "square-area", "verdict": "falseSafe", "why": "mypy" },
+  { "case": "generics", "rename": "module-t", "verdict": "falseSafe", "why": "mypy" },
+  { "case": "type-checking", "rename": "user", "leave": "app/store.py:6", "verdict": "falseSafe", "why": "unresolved" }
+]

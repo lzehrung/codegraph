@@ -256,4 +256,4 @@ def collect(request):
 
 
 if __name__ == "__main__":
-    json.dump(collect(json.load(sys.stdin)), sys.stdout, ensure_ascii=True, separators=(",", ":"))
+    json.dump(collect(json.load(sys.stdin.buffer)), sys.stdout, separators=(",", ":"))

@@ -152,6 +152,7 @@ class View:
         self.aside = {module.removeprefix(ASIDE) for module in self.files if module.startswith(ASIDE)}
         self.modules = result.files
         self.known = {}
+        self.seen = set()
         self.evidence = Evidence()
         self.evidence.errors = set(parse_errors(result.errors, paths))
         for module in stars & result.files.keys():
@@ -162,6 +163,7 @@ class View:
             collector = NameAndMemberCollector()
             if module in result.files:
                 result.files[module].accept(collector)
+                self.add_classes(module, result.files[module].names)
             homes.update((id(node), file) for node in [*collector.name_exprs, *collector.member_exprs])
             self.evidence.members[file] = {
                 self.place(node): self.owners(self.types.get(node.expr)) for node in collector.member_exprs
@@ -176,6 +178,15 @@ class View:
                 self.evidence.members[file][self.place(node)] = self.parents(node)
             elif file and isinstance(node, CallExpr) and any(node.arg_names):
                 self.evidence.callees[file][self.place(node)] = self.callable(self.types.get(node.callee))
+
+    def add_classes(self, module, names):
+        """Every class of a module, also those that no expression uses. mypy lists local ones beside the others."""
+        for symbol in names.values():
+            info = symbol.node
+            if isinstance(info, TypeInfo) and info.module_name == module and (id(info) not in self.seen):
+                self.seen.add(id(info))
+                self.class_type(info)
+                self.add_classes(module, info.names)
 
     @staticmethod
     def first_name(node):
