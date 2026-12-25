@@ -18,6 +18,17 @@ file cross-file-receivers/repo.ts language=ts identifiers=8 declarations=7 synta
 file for-loop-scope/loops.ts language=ts identifiers=27 declarations=7 syntax=available
 file for-loop-scope/use.ts language=ts identifiers=6 declarations=1 syntax=available
 file forward-call-signature-asi/forward.ts language=ts identifiers=13 declarations=2 syntax=available
+file grammar-forms/actual.ts language=ts identifiers=7 declarations=2 syntax=available
+file grammar-forms/declare.js language=js identifiers=23 declarations=12 syntax=available
+file grammar-forms/declare.ts language=ts identifiers=41 declarations=20 syntax=available
+file grammar-forms/import-types.ts language=ts identifiers=10 declarations=3 syntax=available
+file grammar-forms/other.ts language=ts identifiers=4 declarations=4 syntax=available
+file grammar-forms/shapes.ts language=ts identifiers=4 declarations=4 syntax=available
+file grammar-forms/type-barrel.ts language=ts identifiers=0 declarations=0 syntax=available
+file grammar-forms/type-consumer.ts language=ts identifiers=8 declarations=2 syntax=available
+file grammar-forms/type-namespace.ts language=ts identifiers=1 declarations=0 syntax=available
+file grammar-forms/using.ts language=ts identifiers=43 declarations=19 syntax=available
+file grammar-forms/variance.ts language=ts identifiers=18 declarations=8 syntax=available
 file interface-prop-literal-destructure-rename/main.ts language=ts identifiers=12 declarations=4 syntax=available
 file interface-prop-literal-destructure-rename/repo.ts language=ts identifiers=4 declarations=4 syntax=available
 file interface-properties/line.ts language=ts identifiers=10 declarations=9 syntax=available
@@ -258,6 +269,165 @@ goto forward-call-signature-asi/forward.ts:4:4 "T2" -> ok forward-call-signature
 goto forward-call-signature-asi/forward.ts:7:14 "T" -> ok forward-call-signature-asi/forward.ts:7:14-7:15 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto forward-call-signature-asi/forward.ts:7:19 "T" -> ok forward-call-signature-asi/forward.ts:7:14-7:15 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto forward-call-signature-asi/forward.ts:7:6 "Forward" -> ok forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/actual.ts:1:23 "importActual" -> ok grammar-forms/actual.ts:1:23-1:35 function "importActual" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/actual.ts:1:36 "T" -> ok grammar-forms/actual.ts:1:36-1:37 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/actual.ts:1:39 "path" -> ok grammar-forms/actual.ts:1:39-1:43 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/actual.ts:1:54 "Promise" -> not_found "No matching local or imported definition"
+goto grammar-forms/actual.ts:1:62 "T" -> ok grammar-forms/actual.ts:1:36-1:37 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/actual.ts:2:10 "path" -> ok grammar-forms/actual.ts:1:39-1:43 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/actual.ts:2:18 "T" -> ok grammar-forms/actual.ts:1:36-1:37 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:10:23 "awaited" -> ok grammar-forms/declare.js:10:23-10:30 function "awaited" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:11:15 "first" -> ok grammar-forms/declare.js:11:15-11:20 variable "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:11:23 "connect" -> ok grammar-forms/declare.js:3:10-3:17 function "connect" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:11:34 "conn" -> ok grammar-forms/declare.js:11:34-11:38 variable "conn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:11:41 "connect" -> ok grammar-forms/declare.js:3:10-3:17 function "connect" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:12:10 "conn" -> ok grammar-forms/declare.js:11:34-11:38 variable "conn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:15:17 "split" -> ok grammar-forms/declare.js:15:17-15:22 function "split" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:17:3 "kept" -> ok grammar-forms/declare.js:2:14-2:18 variable "kept" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:18:10 "kept" -> ok grammar-forms/declare.js:2:14-2:18 variable "kept" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:1:14 "conn" -> ok grammar-forms/declare.js:1:14-1:18 variable "conn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:21:17 "continued" -> ok grammar-forms/declare.js:21:17-21:26 function "continued" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:22:16 "connect" -> ok grammar-forms/declare.js:3:10-3:17 function "connect" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:22:9 "head" -> ok grammar-forms/declare.js:22:9-22:13 variable "head" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:23:12 "connect" -> ok grammar-forms/declare.js:3:10-3:17 function "connect" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:23:5 "conn" -> ok grammar-forms/declare.js:23:5-23:9 variable "conn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:24:11 "head" -> ok grammar-forms/declare.js:22:9-22:13 variable "head" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:24:17 "conn" -> ok grammar-forms/declare.js:23:5-23:9 variable "conn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:2:14 "kept" -> ok grammar-forms/declare.js:2:14-2:18 variable "kept" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:3:10 "connect" -> ok grammar-forms/declare.js:3:10-3:17 function "connect" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:5:17 "single" -> ok grammar-forms/declare.js:5:17-5:23 function "single" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:6:16 "connect" -> ok grammar-forms/declare.js:3:10-3:17 function "connect" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:6:9 "conn" -> ok grammar-forms/declare.js:6:9-6:13 variable "conn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.js:7:10 "conn" -> ok grammar-forms/declare.js:6:9-6:13 variable "conn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:11:17 "member" -> ok grammar-forms/declare.ts:11:17-11:23 function "member" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:12:18 "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:12:9 "handle" -> ok grammar-forms/declare.ts:12:9-12:15 variable "handle" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:13:10 "close" -> ok grammar-forms/declare.ts:1:20-1:25 function "close" via={"exportedName":"close"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto grammar-forms/declare.ts:13:3 "handle" -> ok grammar-forms/declare.ts:12:9-12:15 variable "handle" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:16:23 "awaited" -> ok grammar-forms/declare.ts:16:23-16:30 function "awaited" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:17:15 "res" -> ok grammar-forms/declare.ts:17:15-17:18 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:17:21 "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:18:10 "res" -> ok grammar-forms/declare.ts:17:15-17:18 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:1:14 "Res" -> ok grammar-forms/declare.ts:1:14-1:17 class "Res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:1:20 "close" -> ok grammar-forms/declare.ts:1:20-1:25 function "close" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:21:17 "several" -> ok grammar-forms/declare.ts:21:17-21:24 function "several" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:22:17 "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:22:25 "res" -> ok grammar-forms/declare.ts:22:25-22:28 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:22:31 "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:22:9 "first" -> ok grammar-forms/declare.ts:22:9-22:14 variable "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:23:10 "res" -> ok grammar-forms/declare.ts:22:25-22:28 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:26:17 "loop" -> ok grammar-forms/declare.ts:26:17-26:21 function "loop" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:27:14 "res" -> ok grammar-forms/declare.ts:27:14-27:17 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:27:20 "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:28:5 "res" -> ok grammar-forms/declare.ts:27:14-27:17 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:28:9 "close" -> ok grammar-forms/declare.ts:1:20-1:25 function "close" via={"exportedName":"close"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto grammar-forms/declare.ts:2:14 "res" -> ok grammar-forms/declare.ts:2:14-2:17 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:31:10 "res" -> ok grammar-forms/declare.ts:2:14-2:17 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:34:17 "assigned" -> ok grammar-forms/declare.ts:34:17-34:25 function "assigned" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:35:3 "total" -> ok grammar-forms/declare.ts:3:12-3:17 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:38:14 "after" -> ok grammar-forms/declare.ts:38:14-38:19 variable "after" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:38:22 "res" -> ok grammar-forms/declare.ts:2:14-2:17 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:3:12 "total" -> ok grammar-forms/declare.ts:3:12-3:17 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:40:17 "pick" -> ok grammar-forms/declare.ts:40:17-40:21 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:41:3 "p" -> ok grammar-forms/declare.ts:41:3-41:4 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:41:8 "x" -> not_found "No matching local or imported definition"
+goto grammar-forms/declare.ts:42:6 "y" -> not_found "No matching local or imported definition"
+goto grammar-forms/declare.ts:43:10 "p" -> ok grammar-forms/declare.ts:41:3-41:4 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:4:18 "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:4:26 "Res" -> ok grammar-forms/declare.ts:1:14-1:17 class "Res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:6:17 "single" -> ok grammar-forms/declare.ts:6:17-6:23 function "single" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:7:15 "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:7:9 "res" -> ok grammar-forms/declare.ts:7:9-7:12 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:8:3 "res" -> ok grammar-forms/declare.ts:7:9-7:12 variable "res" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/declare.ts:8:7 "close" -> ok grammar-forms/declare.ts:1:20-1:25 function "close" via={"exportedName":"close"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto grammar-forms/import-types.ts:1:10 "importActual" -> ok grammar-forms/actual.ts:1:23-1:35 function "importActual" via={"exportedName":"importActual","importedFrom":"grammar-forms/actual.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto grammar-forms/import-types.ts:3:14 "registry" -> ok grammar-forms/import-types.ts:3:14-3:22 variable "registry" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/import-types.ts:3:29 "Map" -> not_found "No matching local or imported definition"
+goto grammar-forms/import-types.ts:3:60 "Square" -> not_found "No matching receiver member definition"
+goto grammar-forms/import-types.ts:5:23 "load" -> ok grammar-forms/import-types.ts:5:23-5:27 function "load" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/import-types.ts:6:24 "importActual" -> ok grammar-forms/actual.ts:1:23-1:35 function "importActual" via={"exportedName":"importActual","importedFrom":"grammar-forms/actual.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto grammar-forms/import-types.ts:6:9 "actual" -> ok grammar-forms/import-types.ts:6:9-6:15 variable "actual" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/import-types.ts:7:10 "build" -> not_found "No matching receiver member definition"
+goto grammar-forms/import-types.ts:7:3 "actual" -> ok grammar-forms/import-types.ts:6:9-6:15 variable "actual" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/import-types.ts:8:10 "registry" -> ok grammar-forms/import-types.ts:3:14-3:22 variable "registry" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/other.ts:1:18 "Square" -> ok grammar-forms/other.ts:1:18-1:24 type "Square" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/other.ts:1:27 "other" -> ok grammar-forms/other.ts:1:27-1:32 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/other.ts:2:14 "Circle" -> ok grammar-forms/other.ts:2:14-2:20 class "Circle" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/other.ts:3:17 "build" -> ok grammar-forms/other.ts:3:17-3:22 function "build" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/shapes.ts:1:18 "Square" -> ok grammar-forms/shapes.ts:1:18-1:24 type "Square" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/shapes.ts:1:27 "side" -> ok grammar-forms/shapes.ts:1:27-1:31 variable "side" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/shapes.ts:2:14 "Circle" -> ok grammar-forms/shapes.ts:2:14-2:20 class "Circle" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/shapes.ts:3:17 "build" -> ok grammar-forms/shapes.ts:3:17-3:22 function "build" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/type-consumer.ts:1:15 "Square" -> ok grammar-forms/shapes.ts:1:18-1:24 type "Square" via={"exportedName":"Square","importedFrom":"grammar-forms/type-barrel.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto grammar-forms/type-consumer.ts:2:15 "Shapes" -> not_found "No matching local or imported definition"
+goto grammar-forms/type-consumer.ts:4:14 "square" -> ok grammar-forms/type-consumer.ts:4:14-4:20 variable "square" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/type-consumer.ts:4:22 "Square" -> ok grammar-forms/shapes.ts:1:18-1:24 type "Square" via={"exportedName":"Square","importedFrom":"grammar-forms/type-barrel.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto grammar-forms/type-consumer.ts:4:33 "side" -> not_found "No matching local or imported definition"
+goto grammar-forms/type-consumer.ts:5:13 "CircleClass" -> ok grammar-forms/type-consumer.ts:5:13-5:24 type "CircleClass" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/type-consumer.ts:5:34 "Shapes" -> not_found "No matching local or imported definition"
+goto grammar-forms/type-consumer.ts:5:41 "Circle" -> ok grammar-forms/shapes.ts:2:14-2:20 class "Circle" via={"exportedName":"Circle"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto grammar-forms/type-namespace.ts:1:18 "Shapes" -> ok grammar-forms/shapes.ts:2:14-2:20 class "Circle" via={"exportedName":"Shapes"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
+goto grammar-forms/using.ts:10:7 "using" -> ok grammar-forms/using.ts:7:9-7:14 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:13:10 "using" -> ok grammar-forms/using.ts:2:14-2:19 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:16:17 "pick" -> ok grammar-forms/using.ts:16:17-16:21 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:17:12 "x" -> not_found "No matching local or imported definition"
+goto grammar-forms/using.ts:17:3 "using" -> ok grammar-forms/using.ts:17:3-17:8 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:19:10 "using" -> ok grammar-forms/using.ts:17:3-17:8 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:19:16 "x" -> not_found "No matching receiver member definition"
+goto grammar-forms/using.ts:1:18 "first" -> ok grammar-forms/using.ts:1:18-1:23 function "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:1:24 "node" -> not_found "No matching local or imported definition"
+goto grammar-forms/using.ts:22:17 "split" -> ok grammar-forms/using.ts:22:17-22:22 function "split" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:22:23 "pair" -> ok grammar-forms/using.ts:22:23-22:27 variable "pair" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:23:10 "head" -> ok grammar-forms/using.ts:23:10-23:14 variable "head" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:23:16 "using" -> ok grammar-forms/using.ts:23:16-23:21 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:23:25 "pair" -> ok grammar-forms/using.ts:22:23-22:27 variable "pair" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:24:12 "head" -> ok grammar-forms/using.ts:23:10-23:14 variable "head" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:24:18 "using" -> ok grammar-forms/using.ts:23:16-23:21 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:27:17 "drain" -> ok grammar-forms/using.ts:27:17-27:22 function "drain" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:27:23 "values" -> ok grammar-forms/using.ts:27:23-27:29 variable "values" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:28:7 "using" -> ok grammar-forms/using.ts:28:7-28:12 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:29:17 "values" -> ok grammar-forms/using.ts:27:23-27:29 variable "values" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:29:8 "using" -> ok grammar-forms/using.ts:28:7-28:12 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:2:14 "using" -> ok grammar-forms/using.ts:2:14-2:19 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:31:10 "using" -> ok grammar-forms/using.ts:28:7-28:12 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:34:17 "release" -> ok grammar-forms/using.ts:34:17-34:24 function "release" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:34:25 "values" -> ok grammar-forms/using.ts:34:25-34:31 variable "values" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:34:33 "Iterable" -> not_found "No matching local or imported definition"
+goto grammar-forms/using.ts:34:42 "Disposable" -> not_found "No matching local or imported definition"
+goto grammar-forms/using.ts:35:14 "item" -> ok grammar-forms/using.ts:35:14-35:18 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:35:22 "values" -> ok grammar-forms/using.ts:34:25-34:31 variable "values" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:36:10 "item" -> ok grammar-forms/using.ts:35:14-35:18 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:38:10 "item" -> ok grammar-forms/using.ts:3:14-3:18 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:3:14 "item" -> ok grammar-forms/using.ts:3:14-3:18 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:41:17 "alone" -> ok grammar-forms/using.ts:41:17-41:22 function "alone" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:42:3 "using" -> ok grammar-forms/using.ts:2:14-2:19 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:43:3 "item" -> ok grammar-forms/using.ts:3:14-3:18 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:5:17 "walk" -> ok grammar-forms/using.ts:5:17-5:21 function "walk" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:5:22 "node" -> ok grammar-forms/using.ts:5:22-5:26 variable "node" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:7:17 "first" -> ok grammar-forms/using.ts:1:18-1:23 function "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:7:23 "node" -> ok grammar-forms/using.ts:5:22-5:26 variable "node" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:7:9 "using" -> ok grammar-forms/using.ts:7:9-7:14 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:8:5 "using" -> ok grammar-forms/using.ts:7:9-7:14 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:9:13 "first" -> ok grammar-forms/using.ts:1:18-1:23 function "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/using.ts:9:5 "using" -> ok grammar-forms/using.ts:7:9-7:14 variable "using" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:11:13 "Wrapped" -> ok grammar-forms/variance.ts:11:13-11:20 type "Wrapped" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:12:3 "out" -> ok grammar-forms/variance.ts:12:3-12:6 type "out" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:13:5 "out" -> ok grammar-forms/variance.ts:12:3-12:6 type "out" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:15:14 "Cell" -> ok grammar-forms/variance.ts:15:14-15:18 class "Cell" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:16:10 "V" -> ok grammar-forms/variance.ts:16:10-16:11 type "V" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:18:11 "V" -> ok grammar-forms/variance.ts:16:10-16:11 type "V" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:18:3 "value" -> ok grammar-forms/variance.ts:18:3-18:8 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:1:13 "T" -> ok grammar-forms/variance.ts:1:13-1:14 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:21:13 "Plain" -> ok grammar-forms/variance.ts:21:13-21:18 type "Plain" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:21:21 "T" -> ok grammar-forms/variance.ts:1:13-1:14 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:2:13 "U" -> ok grammar-forms/variance.ts:2:13-2:14 type "U" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:4:18 "Channel" -> ok grammar-forms/variance.ts:4:18-4:25 type "Channel" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:5:6 "T" -> ok grammar-forms/variance.ts:5:6-5:7 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:6:7 "U" -> ok grammar-forms/variance.ts:6:7-6:8 type "U" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:8:15 "T" -> ok grammar-forms/variance.ts:5:6-5:7 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:8:19 "U" -> ok grammar-forms/variance.ts:6:7-6:8 type "U" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:8:3 "send" -> ok grammar-forms/variance.ts:8:3-8:7 function "send" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/variance.ts:8:8 "value" -> not_found "No matching local or imported definition"
 goto interface-prop-literal-destructure-rename/main.ts:1:15 "Line" -> ok interface-prop-literal-destructure-rename/repo.ts:1:18-1:22 type "Line" via={"exportedName":"Line","importedFrom":"interface-prop-literal-destructure-rename/repo.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto interface-prop-literal-destructure-rename/main.ts:2:17 "make" -> ok interface-prop-literal-destructure-rename/main.ts:2:17-2:21 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto interface-prop-literal-destructure-rename/main.ts:2:25 "Line" -> ok interface-prop-literal-destructure-rename/repo.ts:1:18-1:22 type "Line" via={"exportedName":"Line","importedFrom":"interface-prop-literal-destructure-rename/repo.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -393,7 +563,7 @@ goto loop-catch-shadow/use.ts:2:15 "fns" -> ok loop-catch-shadow/use.ts:2:15-2:1
 goto loop-catch-shadow/use.ts:2:20 "Array" -> not_found "No matching local or imported definition"
 goto loop-catch-shadow/use.ts:3:15 "items" -> ok loop-catch-shadow/use.ts:3:15-3:20 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto loop-catch-shadow/use.ts:3:22 "Array" -> not_found "No matching local or imported definition"
-goto loop-catch-shadow/use.ts:3:30 "helper" -> ok loop-catch-shadow/use.ts:3:15-3:20 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:3:30 "helper" -> not_found "No matching local or imported definition"
 goto loop-catch-shadow/use.ts:4:15 "registry" -> ok loop-catch-shadow/use.ts:4:15-4:23 variable "registry" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto loop-catch-shadow/use.ts:7:17 "shadowed" -> ok loop-catch-shadow/use.ts:7:17-7:25 function "shadowed" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto loop-catch-shadow/use.ts:9:5 "fns" -> ok loop-catch-shadow/use.ts:2:15-2:18 variable "fns" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -539,7 +709,7 @@ goto receiver-guards/closure-param-shadows-typed-param/main.ts:2:17 "run" -> ok 
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:2:21 "p" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:2:21-2:22 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:2:24 "A" -> ok receiver-guards/closure-param-shadows-typed-param/a.ts:1:14-1:15 class "A" via={"exportedName":"A","importedFrom":"receiver-guards/closure-param-shadows-typed-param/a.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:2:27 "xs" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:2:27-2:29 variable "xs" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto receiver-guards/closure-param-shadows-typed-param/main.ts:2:33 "save" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:2:17-2:20 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/closure-param-shadows-typed-param/main.ts:2:33 "save" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:2:33-2:37 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:10 "xs" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:2:27-2:29 variable "xs" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:13 "map" -> not_found "No matching receiver member definition"
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:18 "p" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:3:18-3:19 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -752,6 +922,7 @@ project tests/edge-corpus/typescript/commonjs-namespace files=4 goto=17 declarat
 project tests/edge-corpus/typescript/cross-file-receivers files=3 goto=72 declarations=35 referenceTargets=35
 project tests/edge-corpus/typescript/for-loop-scope files=2 goto=33 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/forward-call-signature-asi files=1 goto=13 declarations=2 referenceTargets=6
+project tests/edge-corpus/typescript/grammar-forms files=11 goto=159 declarations=74 referenceTargets=79
 project tests/edge-corpus/typescript/interface-prop-literal-destructure-rename files=2 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/interface-properties files=2 goto=44 declarations=20 referenceTargets=20
 project tests/edge-corpus/typescript/interface-property-implementers files=2 goto=16 declarations=7 referenceTargets=7
@@ -923,6 +1094,148 @@ ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-cal
 ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-call-signature-asi/forward.ts:3:11-3:18 order=1
 ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-call-signature-asi/forward.ts:4:11-4:18 order=2
 ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-call-signature-asi/forward.ts:7:6-7:13 order=3
+ref grammar-forms/actual.ts:1:23-1:35 function "importActual" -> grammar-forms/actual.ts:1:23-1:35 order=0
+ref grammar-forms/actual.ts:1:23-1:35 function "importActual" -> grammar-forms/import-types.ts:1:10-1:22 order=1 via={"import":{"from":"./actual","imported":"importActual","importedRange":"1:10-1:22@9:21","kind":"named","local":"importActual","localRange":"1:10-1:22@9:21","resolved":"grammar-forms/actual.ts","typeOnly":false},"importBinding":"imported"}
+ref grammar-forms/actual.ts:1:23-1:35 function "importActual" -> grammar-forms/import-types.ts:6:24-6:36 order=2 via={"import":{"from":"./actual","imported":"importActual","importedRange":"1:10-1:22@9:21","kind":"named","local":"importActual","localRange":"1:10-1:22@9:21","resolved":"grammar-forms/actual.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref grammar-forms/actual.ts:1:36-1:37 type "T" -> grammar-forms/actual.ts:1:36-1:37 order=0
+ref grammar-forms/actual.ts:1:36-1:37 type "T" -> grammar-forms/actual.ts:1:62-1:63 order=1
+ref grammar-forms/actual.ts:1:36-1:37 type "T" -> grammar-forms/actual.ts:2:18-2:19 order=2
+ref grammar-forms/actual.ts:1:39-1:43 variable "path" -> grammar-forms/actual.ts:1:39-1:43 order=0
+ref grammar-forms/actual.ts:1:39-1:43 variable "path" -> grammar-forms/actual.ts:2:10-2:14 order=1
+ref grammar-forms/declare.js:10:23-10:30 function "awaited" -> grammar-forms/declare.js:10:23-10:30 order=0
+ref grammar-forms/declare.js:11:15-11:20 variable "first" -> grammar-forms/declare.js:11:15-11:20 order=0
+ref grammar-forms/declare.js:11:34-11:38 variable "conn" -> grammar-forms/declare.js:11:34-11:38 order=0
+ref grammar-forms/declare.js:11:34-11:38 variable "conn" -> grammar-forms/declare.js:12:10-12:14 order=1
+ref grammar-forms/declare.js:15:17-15:22 function "split" -> grammar-forms/declare.js:15:17-15:22 order=0
+ref grammar-forms/declare.js:1:14-1:18 variable "conn" -> grammar-forms/declare.js:1:14-1:18 order=0
+ref grammar-forms/declare.js:21:17-21:26 function "continued" -> grammar-forms/declare.js:21:17-21:26 order=0
+ref grammar-forms/declare.js:22:9-22:13 variable "head" -> grammar-forms/declare.js:22:9-22:13 order=0
+ref grammar-forms/declare.js:22:9-22:13 variable "head" -> grammar-forms/declare.js:24:11-24:15 order=1
+ref grammar-forms/declare.js:23:5-23:9 variable "conn" -> grammar-forms/declare.js:23:5-23:9 order=0
+ref grammar-forms/declare.js:23:5-23:9 variable "conn" -> grammar-forms/declare.js:24:17-24:21 order=1
+ref grammar-forms/declare.js:2:14-2:18 variable "kept" -> grammar-forms/declare.js:18:10-18:14 order=1
+ref grammar-forms/declare.js:2:14-2:18 variable "kept" -> grammar-forms/declare.js:2:14-2:18 order=0
+ref grammar-forms/declare.js:3:10-3:17 function "connect" -> grammar-forms/declare.js:11:23-11:30 order=2
+ref grammar-forms/declare.js:3:10-3:17 function "connect" -> grammar-forms/declare.js:11:41-11:48 order=3
+ref grammar-forms/declare.js:3:10-3:17 function "connect" -> grammar-forms/declare.js:22:16-22:23 order=4
+ref grammar-forms/declare.js:3:10-3:17 function "connect" -> grammar-forms/declare.js:23:12-23:19 order=5
+ref grammar-forms/declare.js:3:10-3:17 function "connect" -> grammar-forms/declare.js:3:10-3:17 order=0
+ref grammar-forms/declare.js:3:10-3:17 function "connect" -> grammar-forms/declare.js:6:16-6:23 order=1
+ref grammar-forms/declare.js:5:17-5:23 function "single" -> grammar-forms/declare.js:5:17-5:23 order=0
+ref grammar-forms/declare.js:6:9-6:13 variable "conn" -> grammar-forms/declare.js:6:9-6:13 order=0
+ref grammar-forms/declare.js:6:9-6:13 variable "conn" -> grammar-forms/declare.js:7:10-7:14 order=1
+ref grammar-forms/declare.ts:11:17-11:23 function "member" -> grammar-forms/declare.ts:11:17-11:23 order=0
+ref grammar-forms/declare.ts:12:9-12:15 variable "handle" -> grammar-forms/declare.ts:12:9-12:15 order=0
+ref grammar-forms/declare.ts:12:9-12:15 variable "handle" -> grammar-forms/declare.ts:13:3-13:9 order=1
+ref grammar-forms/declare.ts:16:23-16:30 function "awaited" -> grammar-forms/declare.ts:16:23-16:30 order=0
+ref grammar-forms/declare.ts:17:15-17:18 variable "res" -> grammar-forms/declare.ts:17:15-17:18 order=0
+ref grammar-forms/declare.ts:17:15-17:18 variable "res" -> grammar-forms/declare.ts:18:10-18:13 order=1
+ref grammar-forms/declare.ts:1:14-1:17 class "Res" -> grammar-forms/declare.ts:1:14-1:17 order=0
+ref grammar-forms/declare.ts:1:14-1:17 class "Res" -> grammar-forms/declare.ts:4:26-4:29 order=1
+ref grammar-forms/declare.ts:1:20-1:25 function "close" -> grammar-forms/declare.ts:13:10-13:15 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref grammar-forms/declare.ts:1:20-1:25 function "close" -> grammar-forms/declare.ts:1:20-1:25 order=0
+ref grammar-forms/declare.ts:1:20-1:25 function "close" -> grammar-forms/declare.ts:28:9-28:14 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref grammar-forms/declare.ts:1:20-1:25 function "close" -> grammar-forms/declare.ts:8:7-8:12 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref grammar-forms/declare.ts:21:17-21:24 function "several" -> grammar-forms/declare.ts:21:17-21:24 order=0
+ref grammar-forms/declare.ts:22:25-22:28 variable "res" -> grammar-forms/declare.ts:22:25-22:28 order=0
+ref grammar-forms/declare.ts:22:25-22:28 variable "res" -> grammar-forms/declare.ts:23:10-23:13 order=1
+ref grammar-forms/declare.ts:22:9-22:14 variable "first" -> grammar-forms/declare.ts:22:9-22:14 order=0
+ref grammar-forms/declare.ts:26:17-26:21 function "loop" -> grammar-forms/declare.ts:26:17-26:21 order=0
+ref grammar-forms/declare.ts:27:14-27:17 variable "res" -> grammar-forms/declare.ts:27:14-27:17 order=0
+ref grammar-forms/declare.ts:27:14-27:17 variable "res" -> grammar-forms/declare.ts:28:5-28:8 order=1
+ref grammar-forms/declare.ts:2:14-2:17 variable "res" -> grammar-forms/declare.ts:2:14-2:17 order=0
+ref grammar-forms/declare.ts:2:14-2:17 variable "res" -> grammar-forms/declare.ts:31:10-31:13 order=1
+ref grammar-forms/declare.ts:2:14-2:17 variable "res" -> grammar-forms/declare.ts:38:22-38:25 order=2
+ref grammar-forms/declare.ts:34:17-34:25 function "assigned" -> grammar-forms/declare.ts:34:17-34:25 order=0
+ref grammar-forms/declare.ts:38:14-38:19 variable "after" -> grammar-forms/declare.ts:38:14-38:19 order=0
+ref grammar-forms/declare.ts:3:12-3:17 variable "total" -> grammar-forms/declare.ts:35:3-35:8 order=1
+ref grammar-forms/declare.ts:3:12-3:17 variable "total" -> grammar-forms/declare.ts:3:12-3:17 order=0
+ref grammar-forms/declare.ts:40:17-40:21 function "pick" -> grammar-forms/declare.ts:40:17-40:21 order=0
+ref grammar-forms/declare.ts:41:3-41:4 variable "p" -> grammar-forms/declare.ts:41:3-41:4 order=0
+ref grammar-forms/declare.ts:41:3-41:4 variable "p" -> grammar-forms/declare.ts:43:10-43:11 order=1
+ref grammar-forms/declare.ts:4:18-4:22 function "open" -> grammar-forms/declare.ts:12:18-12:22 order=2
+ref grammar-forms/declare.ts:4:18-4:22 function "open" -> grammar-forms/declare.ts:17:21-17:25 order=3
+ref grammar-forms/declare.ts:4:18-4:22 function "open" -> grammar-forms/declare.ts:22:17-22:21 order=4
+ref grammar-forms/declare.ts:4:18-4:22 function "open" -> grammar-forms/declare.ts:22:31-22:35 order=5
+ref grammar-forms/declare.ts:4:18-4:22 function "open" -> grammar-forms/declare.ts:27:20-27:24 order=6
+ref grammar-forms/declare.ts:4:18-4:22 function "open" -> grammar-forms/declare.ts:4:18-4:22 order=0
+ref grammar-forms/declare.ts:4:18-4:22 function "open" -> grammar-forms/declare.ts:7:15-7:19 order=1
+ref grammar-forms/declare.ts:6:17-6:23 function "single" -> grammar-forms/declare.ts:6:17-6:23 order=0
+ref grammar-forms/declare.ts:7:9-7:12 variable "res" -> grammar-forms/declare.ts:7:9-7:12 order=0
+ref grammar-forms/declare.ts:7:9-7:12 variable "res" -> grammar-forms/declare.ts:8:3-8:6 order=1
+ref grammar-forms/import-types.ts:3:14-3:22 variable "registry" -> grammar-forms/import-types.ts:3:14-3:22 order=0
+ref grammar-forms/import-types.ts:3:14-3:22 variable "registry" -> grammar-forms/import-types.ts:8:10-8:18 order=1
+ref grammar-forms/import-types.ts:5:23-5:27 function "load" -> grammar-forms/import-types.ts:5:23-5:27 order=0
+ref grammar-forms/import-types.ts:6:9-6:15 variable "actual" -> grammar-forms/import-types.ts:6:9-6:15 order=0
+ref grammar-forms/import-types.ts:6:9-6:15 variable "actual" -> grammar-forms/import-types.ts:7:3-7:9 order=1
+ref grammar-forms/other.ts:1:18-1:24 type "Square" -> grammar-forms/other.ts:1:18-1:24 order=0
+ref grammar-forms/other.ts:1:27-1:32 variable "other" -> grammar-forms/other.ts:1:27-1:32 order=0
+ref grammar-forms/other.ts:2:14-2:20 class "Circle" -> grammar-forms/other.ts:2:14-2:20 order=0
+ref grammar-forms/other.ts:3:17-3:22 function "build" -> grammar-forms/other.ts:3:17-3:22 order=0
+ref grammar-forms/shapes.ts:1:18-1:24 type "Square" -> grammar-forms/shapes.ts:1:18-1:24 order=0
+ref grammar-forms/shapes.ts:1:18-1:24 type "Square" -> grammar-forms/type-consumer.ts:1:15-1:21 order=1 via={"import":{"from":"./type-barrel","imported":"Square","importedRange":"1:15-1:21@14:20","kind":"named","local":"Square","localRange":"1:15-1:21@14:20","resolved":"grammar-forms/type-barrel.ts","typeOnly":true},"importBinding":"imported"}
+ref grammar-forms/shapes.ts:1:18-1:24 type "Square" -> grammar-forms/type-consumer.ts:4:22-4:28 order=2 via={"import":{"from":"./type-barrel","imported":"Square","importedRange":"1:15-1:21@14:20","kind":"named","local":"Square","localRange":"1:15-1:21@14:20","resolved":"grammar-forms/type-barrel.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref grammar-forms/shapes.ts:1:27-1:31 variable "side" -> grammar-forms/shapes.ts:1:27-1:31 order=0
+ref grammar-forms/shapes.ts:2:14-2:20 class "Circle" -> grammar-forms/shapes.ts:2:14-2:20 order=0
+ref grammar-forms/shapes.ts:2:14-2:20 class "Circle" -> grammar-forms/type-consumer.ts:5:41-5:47 order=1 via={"import":{"from":"./type-namespace","imported":"Shapes","importedRange":"2:15-2:21@94:100","kind":"named","local":"Shapes","localRange":"2:15-2:21@94:100","resolved":"grammar-forms/type-namespace.ts","typeOnly":true},"namespaceMember":"Circle"}
+ref grammar-forms/shapes.ts:3:17-3:22 function "build" -> grammar-forms/shapes.ts:3:17-3:22 order=0
+ref grammar-forms/type-consumer.ts:4:14-4:20 variable "square" -> grammar-forms/type-consumer.ts:4:14-4:20 order=0
+ref grammar-forms/type-consumer.ts:5:13-5:24 type "CircleClass" -> grammar-forms/type-consumer.ts:5:13-5:24 order=0
+ref grammar-forms/using.ts:16:17-16:21 function "pick" -> grammar-forms/using.ts:16:17-16:21 order=0
+ref grammar-forms/using.ts:17:3-17:8 variable "using" -> grammar-forms/using.ts:17:3-17:8 order=0
+ref grammar-forms/using.ts:17:3-17:8 variable "using" -> grammar-forms/using.ts:19:10-19:15 order=1
+ref grammar-forms/using.ts:1:18-1:23 function "first" -> grammar-forms/using.ts:1:18-1:23 order=0
+ref grammar-forms/using.ts:1:18-1:23 function "first" -> grammar-forms/using.ts:7:17-7:22 order=1
+ref grammar-forms/using.ts:1:18-1:23 function "first" -> grammar-forms/using.ts:9:13-9:18 order=2
+ref grammar-forms/using.ts:22:17-22:22 function "split" -> grammar-forms/using.ts:22:17-22:22 order=0
+ref grammar-forms/using.ts:22:23-22:27 variable "pair" -> grammar-forms/using.ts:22:23-22:27 order=0
+ref grammar-forms/using.ts:22:23-22:27 variable "pair" -> grammar-forms/using.ts:23:25-23:29 order=1
+ref grammar-forms/using.ts:23:10-23:14 variable "head" -> grammar-forms/using.ts:23:10-23:14 order=0
+ref grammar-forms/using.ts:23:10-23:14 variable "head" -> grammar-forms/using.ts:24:12-24:16 order=1
+ref grammar-forms/using.ts:23:16-23:21 variable "using" -> grammar-forms/using.ts:23:16-23:21 order=0
+ref grammar-forms/using.ts:23:16-23:21 variable "using" -> grammar-forms/using.ts:24:18-24:23 order=1
+ref grammar-forms/using.ts:27:17-27:22 function "drain" -> grammar-forms/using.ts:27:17-27:22 order=0
+ref grammar-forms/using.ts:27:23-27:29 variable "values" -> grammar-forms/using.ts:27:23-27:29 order=0
+ref grammar-forms/using.ts:27:23-27:29 variable "values" -> grammar-forms/using.ts:29:17-29:23 order=1
+ref grammar-forms/using.ts:28:7-28:12 variable "using" -> grammar-forms/using.ts:28:7-28:12 order=0
+ref grammar-forms/using.ts:28:7-28:12 variable "using" -> grammar-forms/using.ts:29:8-29:13 order=1
+ref grammar-forms/using.ts:28:7-28:12 variable "using" -> grammar-forms/using.ts:31:10-31:15 order=2
+ref grammar-forms/using.ts:2:14-2:19 variable "using" -> grammar-forms/using.ts:13:10-13:15 order=1
+ref grammar-forms/using.ts:2:14-2:19 variable "using" -> grammar-forms/using.ts:2:14-2:19 order=0
+ref grammar-forms/using.ts:2:14-2:19 variable "using" -> grammar-forms/using.ts:42:3-42:8 order=2
+ref grammar-forms/using.ts:34:17-34:24 function "release" -> grammar-forms/using.ts:34:17-34:24 order=0
+ref grammar-forms/using.ts:34:25-34:31 variable "values" -> grammar-forms/using.ts:34:25-34:31 order=0
+ref grammar-forms/using.ts:34:25-34:31 variable "values" -> grammar-forms/using.ts:35:22-35:28 order=1
+ref grammar-forms/using.ts:35:14-35:18 variable "item" -> grammar-forms/using.ts:35:14-35:18 order=0
+ref grammar-forms/using.ts:35:14-35:18 variable "item" -> grammar-forms/using.ts:36:10-36:14 order=1
+ref grammar-forms/using.ts:3:14-3:18 variable "item" -> grammar-forms/using.ts:38:10-38:14 order=1
+ref grammar-forms/using.ts:3:14-3:18 variable "item" -> grammar-forms/using.ts:3:14-3:18 order=0
+ref grammar-forms/using.ts:3:14-3:18 variable "item" -> grammar-forms/using.ts:43:3-43:7 order=2
+ref grammar-forms/using.ts:41:17-41:22 function "alone" -> grammar-forms/using.ts:41:17-41:22 order=0
+ref grammar-forms/using.ts:5:17-5:21 function "walk" -> grammar-forms/using.ts:5:17-5:21 order=0
+ref grammar-forms/using.ts:5:22-5:26 variable "node" -> grammar-forms/using.ts:5:22-5:26 order=0
+ref grammar-forms/using.ts:5:22-5:26 variable "node" -> grammar-forms/using.ts:7:23-7:27 order=1
+ref grammar-forms/using.ts:7:9-7:14 variable "using" -> grammar-forms/using.ts:10:7-10:12 order=3
+ref grammar-forms/using.ts:7:9-7:14 variable "using" -> grammar-forms/using.ts:7:9-7:14 order=0
+ref grammar-forms/using.ts:7:9-7:14 variable "using" -> grammar-forms/using.ts:8:5-8:10 order=1
+ref grammar-forms/using.ts:7:9-7:14 variable "using" -> grammar-forms/using.ts:9:5-9:10 order=2
+ref grammar-forms/variance.ts:11:13-11:20 type "Wrapped" -> grammar-forms/variance.ts:11:13-11:20 order=0
+ref grammar-forms/variance.ts:12:3-12:6 type "out" -> grammar-forms/variance.ts:12:3-12:6 order=0
+ref grammar-forms/variance.ts:12:3-12:6 type "out" -> grammar-forms/variance.ts:13:5-13:8 order=1
+ref grammar-forms/variance.ts:15:14-15:18 class "Cell" -> grammar-forms/variance.ts:15:14-15:18 order=0
+ref grammar-forms/variance.ts:16:10-16:11 type "V" -> grammar-forms/variance.ts:16:10-16:11 order=0
+ref grammar-forms/variance.ts:16:10-16:11 type "V" -> grammar-forms/variance.ts:18:11-18:12 order=1
+ref grammar-forms/variance.ts:18:3-18:8 variable "value" -> grammar-forms/variance.ts:18:3-18:8 order=0
+ref grammar-forms/variance.ts:1:13-1:14 type "T" -> grammar-forms/variance.ts:1:13-1:14 order=0
+ref grammar-forms/variance.ts:1:13-1:14 type "T" -> grammar-forms/variance.ts:21:21-21:22 order=1
+ref grammar-forms/variance.ts:21:13-21:18 type "Plain" -> grammar-forms/variance.ts:21:13-21:18 order=0
+ref grammar-forms/variance.ts:2:13-2:14 type "U" -> grammar-forms/variance.ts:2:13-2:14 order=0
+ref grammar-forms/variance.ts:4:18-4:25 type "Channel" -> grammar-forms/variance.ts:4:18-4:25 order=0
+ref grammar-forms/variance.ts:5:6-5:7 type "T" -> grammar-forms/variance.ts:5:6-5:7 order=0
+ref grammar-forms/variance.ts:5:6-5:7 type "T" -> grammar-forms/variance.ts:8:15-8:16 order=1
+ref grammar-forms/variance.ts:6:7-6:8 type "U" -> grammar-forms/variance.ts:6:7-6:8 order=0
+ref grammar-forms/variance.ts:6:7-6:8 type "U" -> grammar-forms/variance.ts:8:19-8:20 order=1
+ref grammar-forms/variance.ts:8:3-8:7 function "send" -> grammar-forms/variance.ts:8:3-8:7 order=0
 ref interface-prop-literal-destructure-rename/main.ts:2:17-2:21 function "make" -> interface-prop-literal-destructure-rename/main.ts:2:17-2:21 order=0
 ref interface-prop-literal-destructure-rename/main.ts:3:17-3:21 function "read" -> interface-prop-literal-destructure-rename/main.ts:3:17-3:21 order=0
 ref interface-prop-literal-destructure-rename/main.ts:3:22-3:23 variable "l" -> interface-prop-literal-destructure-rename/main.ts:3:22-3:23 order=0
@@ -1444,6 +1757,85 @@ refs forward-call-signature-asi/forward.ts:3:4-3:6 type "T1" -> ok forward-call-
 refs forward-call-signature-asi/forward.ts:4:4-4:6 type "T2" -> ok forward-call-signature-asi/forward.ts:4:4-4:6 type "T2" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward-call-signature-asi/forward.ts:7:14-7:15 type "T" -> ok forward-call-signature-asi/forward.ts:7:14-7:15 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> ok forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/actual.ts:1:23-1:35 function "importActual" -> ok grammar-forms/actual.ts:1:23-1:35 function "importActual" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/actual.ts:1:36-1:37 type "T" -> ok grammar-forms/actual.ts:1:36-1:37 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/actual.ts:1:39-1:43 variable "path" -> ok grammar-forms/actual.ts:1:39-1:43 variable "path" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:10:23-10:30 function "awaited" -> ok grammar-forms/declare.js:10:23-10:30 function "awaited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:11:15-11:20 variable "first" -> ok grammar-forms/declare.js:11:15-11:20 variable "first" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:11:34-11:38 variable "conn" -> ok grammar-forms/declare.js:11:34-11:38 variable "conn" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:15:17-15:22 function "split" -> ok grammar-forms/declare.js:15:17-15:22 function "split" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:1:14-1:18 variable "conn" -> ok grammar-forms/declare.js:1:14-1:18 variable "conn" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:21:17-21:26 function "continued" -> ok grammar-forms/declare.js:21:17-21:26 function "continued" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:22:9-22:13 variable "head" -> ok grammar-forms/declare.js:22:9-22:13 variable "head" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:23:5-23:9 variable "conn" -> ok grammar-forms/declare.js:23:5-23:9 variable "conn" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:2:14-2:18 variable "kept" -> ok grammar-forms/declare.js:2:14-2:18 variable "kept" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=grammar-forms/declare.js:17:3-17:7 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:3:10-3:17 function "connect" -> ok grammar-forms/declare.js:3:10-3:17 function "connect" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:5:17-5:23 function "single" -> ok grammar-forms/declare.js:5:17-5:23 function "single" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.js:6:9-6:13 variable "conn" -> ok grammar-forms/declare.js:6:9-6:13 variable "conn" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:11:17-11:23 function "member" -> ok grammar-forms/declare.ts:11:17-11:23 function "member" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:12:9-12:15 variable "handle" -> ok grammar-forms/declare.ts:12:9-12:15 variable "handle" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:16:23-16:30 function "awaited" -> ok grammar-forms/declare.ts:16:23-16:30 function "awaited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:17:15-17:18 variable "res" -> ok grammar-forms/declare.ts:17:15-17:18 variable "res" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:1:14-1:17 class "Res" -> ok grammar-forms/declare.ts:1:14-1:17 class "Res" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:1:20-1:25 function "close" -> ok grammar-forms/declare.ts:1:20-1:25 function "close" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:21:17-21:24 function "several" -> ok grammar-forms/declare.ts:21:17-21:24 function "several" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:22:25-22:28 variable "res" -> ok grammar-forms/declare.ts:22:25-22:28 variable "res" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:22:9-22:14 variable "first" -> ok grammar-forms/declare.ts:22:9-22:14 variable "first" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:26:17-26:21 function "loop" -> ok grammar-forms/declare.ts:26:17-26:21 function "loop" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:27:14-27:17 variable "res" -> ok grammar-forms/declare.ts:27:14-27:17 variable "res" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:2:14-2:17 variable "res" -> ok grammar-forms/declare.ts:2:14-2:17 variable "res" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:34:17-34:25 function "assigned" -> ok grammar-forms/declare.ts:34:17-34:25 function "assigned" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:38:14-38:19 variable "after" -> ok grammar-forms/declare.ts:38:14-38:19 variable "after" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:3:12-3:17 variable "total" -> ok grammar-forms/declare.ts:3:12-3:17 variable "total" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:40:17-40:21 function "pick" -> ok grammar-forms/declare.ts:40:17-40:21 function "pick" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:41:3-41:4 variable "p" -> ok grammar-forms/declare.ts:41:3-41:4 variable "p" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:4:18-4:22 function "open" -> ok grammar-forms/declare.ts:4:18-4:22 function "open" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:6:17-6:23 function "single" -> ok grammar-forms/declare.ts:6:17-6:23 function "single" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/declare.ts:7:9-7:12 variable "res" -> ok grammar-forms/declare.ts:7:9-7:12 variable "res" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/import-types.ts:3:14-3:22 variable "registry" -> ok grammar-forms/import-types.ts:3:14-3:22 variable "registry" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/import-types.ts:5:23-5:27 function "load" -> ok grammar-forms/import-types.ts:5:23-5:27 function "load" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/import-types.ts:6:9-6:15 variable "actual" -> ok grammar-forms/import-types.ts:6:9-6:15 variable "actual" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/other.ts:1:18-1:24 type "Square" -> ok grammar-forms/other.ts:1:18-1:24 type "Square" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=grammar-forms/import-types.ts:3:60-3:66 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/other.ts:1:27-1:32 variable "other" -> ok grammar-forms/other.ts:1:27-1:32 variable "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/other.ts:2:14-2:20 class "Circle" -> ok grammar-forms/other.ts:2:14-2:20 class "Circle" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/other.ts:3:17-3:22 function "build" -> ok grammar-forms/other.ts:3:17-3:22 function "build" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=grammar-forms/import-types.ts:7:10-7:15 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/shapes.ts:1:18-1:24 type "Square" -> ok grammar-forms/shapes.ts:1:18-1:24 type "Square" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["grammar-forms/import-types.ts"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/shapes.ts:1:27-1:31 variable "side" -> ok grammar-forms/shapes.ts:1:27-1:31 variable "side" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["grammar-forms/type-consumer.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/shapes.ts:2:14-2:20 class "Circle" -> ok grammar-forms/shapes.ts:2:14-2:20 class "Circle" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/shapes.ts:3:17-3:22 function "build" -> ok grammar-forms/shapes.ts:3:17-3:22 function "build" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=grammar-forms/import-types.ts:7:10-7:15 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/type-consumer.ts:4:14-4:20 variable "square" -> ok grammar-forms/type-consumer.ts:4:14-4:20 variable "square" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/type-consumer.ts:5:13-5:24 type "CircleClass" -> ok grammar-forms/type-consumer.ts:5:13-5:24 type "CircleClass" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:16:17-16:21 function "pick" -> ok grammar-forms/using.ts:16:17-16:21 function "pick" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:17:3-17:8 variable "using" -> ok grammar-forms/using.ts:17:3-17:8 variable "using" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:1:18-1:23 function "first" -> ok grammar-forms/using.ts:1:18-1:23 function "first" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:22:17-22:22 function "split" -> ok grammar-forms/using.ts:22:17-22:22 function "split" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:22:23-22:27 variable "pair" -> ok grammar-forms/using.ts:22:23-22:27 variable "pair" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:23:10-23:14 variable "head" -> ok grammar-forms/using.ts:23:10-23:14 variable "head" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:23:16-23:21 variable "using" -> ok grammar-forms/using.ts:23:16-23:21 variable "using" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:27:17-27:22 function "drain" -> ok grammar-forms/using.ts:27:17-27:22 function "drain" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:27:23-27:29 variable "values" -> ok grammar-forms/using.ts:27:23-27:29 variable "values" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:28:7-28:12 variable "using" -> ok grammar-forms/using.ts:28:7-28:12 variable "using" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:2:14-2:19 variable "using" -> ok grammar-forms/using.ts:2:14-2:19 variable "using" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:34:17-34:24 function "release" -> ok grammar-forms/using.ts:34:17-34:24 function "release" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:34:25-34:31 variable "values" -> ok grammar-forms/using.ts:34:25-34:31 variable "values" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:35:14-35:18 variable "item" -> ok grammar-forms/using.ts:35:14-35:18 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:3:14-3:18 variable "item" -> ok grammar-forms/using.ts:3:14-3:18 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:41:17-41:22 function "alone" -> ok grammar-forms/using.ts:41:17-41:22 function "alone" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:5:17-5:21 function "walk" -> ok grammar-forms/using.ts:5:17-5:21 function "walk" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:5:22-5:26 variable "node" -> ok grammar-forms/using.ts:5:22-5:26 variable "node" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/using.ts:7:9-7:14 variable "using" -> ok grammar-forms/using.ts:7:9-7:14 variable "using" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:11:13-11:20 type "Wrapped" -> ok grammar-forms/variance.ts:11:13-11:20 type "Wrapped" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:12:3-12:6 type "out" -> ok grammar-forms/variance.ts:12:3-12:6 type "out" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:15:14-15:18 class "Cell" -> ok grammar-forms/variance.ts:15:14-15:18 class "Cell" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:16:10-16:11 type "V" -> ok grammar-forms/variance.ts:16:10-16:11 type "V" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:18:3-18:8 variable "value" -> ok grammar-forms/variance.ts:18:3-18:8 variable "value" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=grammar-forms/variance.ts:8:8-8:13 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:1:13-1:14 type "T" -> ok grammar-forms/variance.ts:1:13-1:14 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:21:13-21:18 type "Plain" -> ok grammar-forms/variance.ts:21:13-21:18 type "Plain" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:2:13-2:14 type "U" -> ok grammar-forms/variance.ts:2:13-2:14 type "U" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:4:18-4:25 type "Channel" -> ok grammar-forms/variance.ts:4:18-4:25 type "Channel" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:5:6-5:7 type "T" -> ok grammar-forms/variance.ts:5:6-5:7 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:6:7-6:8 type "U" -> ok grammar-forms/variance.ts:6:7-6:8 type "U" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/variance.ts:8:3-8:7 function "send" -> ok grammar-forms/variance.ts:8:3-8:7 function "send" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-prop-literal-destructure-rename/main.ts:2:17-2:21 function "make" -> ok interface-prop-literal-destructure-rename/main.ts:2:17-2:21 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-prop-literal-destructure-rename/main.ts:3:17-3:21 function "read" -> ok interface-prop-literal-destructure-rename/main.ts:3:17-3:21 function "read" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-prop-literal-destructure-rename/main.ts:3:22-3:23 variable "l" -> ok interface-prop-literal-destructure-rename/main.ts:3:22-3:23 variable "l" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1498,7 +1890,7 @@ refs loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" -> ok loop-catch-shadow
 refs loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" -> ok loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs loop-catch-shadow-js/use.js:6:17-6:25 function "shadowed" -> ok loop-catch-shadow-js/use.js:6:17-6:25 function "shadowed" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" -> ok loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs loop-catch-shadow/lib.ts:1:17-1:23 function "helper" -> ok loop-catch-shadow/lib.ts:1:17-1:23 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/lib.ts:1:17-1:23 function "helper" -> ok loop-catch-shadow/lib.ts:1:17-1:23 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=loop-catch-shadow/use.ts:3:30-3:36 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs loop-catch-shadow/use.ts:10:12-10:18 variable "helper" -> ok loop-catch-shadow/use.ts:10:12-10:18 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs loop-catch-shadow/use.ts:13:14-13:20 variable "helper" -> ok loop-catch-shadow/use.ts:13:14-13:20 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs loop-catch-shadow/use.ts:16:16-16:22 variable "helper" -> ok loop-catch-shadow/use.ts:16:16-16:22 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

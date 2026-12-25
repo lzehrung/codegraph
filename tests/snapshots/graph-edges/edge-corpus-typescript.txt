@@ -17,6 +17,12 @@ file commonjs/values-consumer.js -> commonjs/values.js raw=./values
 file commonjs/widget-consumer.js -> commonjs/widget.js raw=./widget
 file cross-file-receivers/main.ts -> cross-file-receivers/repo.ts raw=./repo
 file for-loop-scope/use.ts -> for-loop-scope/loops.ts raw=./loops
+file grammar-forms/import-types.ts -> grammar-forms/actual.ts raw=./actual
+file grammar-forms/import-types.ts -> grammar-forms/shapes.ts raw=./shapes
+file grammar-forms/type-barrel.ts -> grammar-forms/shapes.ts type-only raw=./shapes
+file grammar-forms/type-consumer.ts -> grammar-forms/type-barrel.ts type-only raw=./type-barrel
+file grammar-forms/type-consumer.ts -> grammar-forms/type-namespace.ts type-only raw=./type-namespace
+file grammar-forms/type-namespace.ts -> grammar-forms/shapes.ts type-only raw=./shapes
 file interface-prop-literal-destructure-rename/main.ts -> interface-prop-literal-destructure-rename/repo.ts type-only raw=./repo
 file interface-properties/read.tsx -> interface-properties/line.ts type-only raw=./line
 file interface-property-implementers/implementers.ts -> interface-property-implementers/contract.ts raw=./contract
@@ -107,6 +113,30 @@ symbol cross-file-receivers/repo.ts::save@3:3 -[member_of]-> cross-file-receiver
 symbol cross-file-receivers/repo.ts::sku@6:25 -[member_of]-> cross-file-receivers/repo.ts::Line@6:18
 symbol for-loop-scope/use.ts::i@import -[i]-> for-loop-scope/loops.ts::i@1:14
 symbol for-loop-scope/use.ts::sum@import -[sum]-> for-loop-scope/loops.ts::sum@3:17
+symbol grammar-forms/declare.js::awaited@10:23 -[calls]-> grammar-forms/declare.js::connect@3:10 site=11:23
+symbol grammar-forms/declare.js::awaited@10:23 -[calls]-> grammar-forms/declare.js::connect@3:10 site=11:41
+symbol grammar-forms/declare.js::continued@21:17 -[calls]-> grammar-forms/declare.js::connect@3:10 site=22:16
+symbol grammar-forms/declare.js::continued@21:17 -[calls]-> grammar-forms/declare.js::connect@3:10 site=23:12
+symbol grammar-forms/declare.js::single@5:17 -[calls]-> grammar-forms/declare.js::connect@3:10 site=6:16
+symbol grammar-forms/declare.ts::awaited@16:23 -[calls]-> grammar-forms/declare.ts::open@4:18 site=17:21
+symbol grammar-forms/declare.ts::close@1:20 -[member_of]-> grammar-forms/declare.ts::Res@1:14
+symbol grammar-forms/declare.ts::loop@26:17 -[calls]-> grammar-forms/declare.ts::close@1:20 site=28:9
+symbol grammar-forms/declare.ts::loop@26:17 -[calls]-> grammar-forms/declare.ts::open@4:18 site=27:20
+symbol grammar-forms/declare.ts::member@11:17 -[calls]-> grammar-forms/declare.ts::close@1:20 site=13:10
+symbol grammar-forms/declare.ts::member@11:17 -[calls]-> grammar-forms/declare.ts::open@4:18 site=12:18
+symbol grammar-forms/declare.ts::several@21:17 -[calls]-> grammar-forms/declare.ts::open@4:18 site=22:17
+symbol grammar-forms/declare.ts::several@21:17 -[calls]-> grammar-forms/declare.ts::open@4:18 site=22:31
+symbol grammar-forms/declare.ts::single@6:17 -[calls]-> grammar-forms/declare.ts::close@1:20 site=8:7
+symbol grammar-forms/declare.ts::single@6:17 -[calls]-> grammar-forms/declare.ts::open@4:18 site=7:15
+symbol grammar-forms/import-types.ts::importActual@import -[importActual]-> grammar-forms/actual.ts::importActual@1:23
+symbol grammar-forms/import-types.ts::load@5:23 -[calls]-> grammar-forms/actual.ts::importActual@1:23 site=6:24
+symbol grammar-forms/import-types.ts::load@5:23 -[uses]-> grammar-forms/actual.ts::importActual@1:23
+symbol grammar-forms/other.ts::other@1:27 -[member_of]-> grammar-forms/other.ts::Square@1:18
+symbol grammar-forms/shapes.ts::side@1:27 -[member_of]-> grammar-forms/shapes.ts::Square@1:18
+symbol grammar-forms/type-consumer.ts::Square@import -[Square]-> grammar-forms/shapes.ts::Square@1:18
+symbol grammar-forms/using.ts::walk@5:17 -[calls]-> grammar-forms/using.ts::first@1:18 site=7:17
+symbol grammar-forms/using.ts::walk@5:17 -[calls]-> grammar-forms/using.ts::first@1:18 site=9:13
+symbol grammar-forms/variance.ts::send@8:3 -[member_of]-> grammar-forms/variance.ts::Channel@4:18
 symbol interface-prop-literal-destructure-rename/main.ts::Line@import -[Line]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
 symbol interface-prop-literal-destructure-rename/main.ts::make@2:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
 symbol interface-prop-literal-destructure-rename/main.ts::read@3:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18

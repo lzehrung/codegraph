@@ -1,0 +1,1 @@
+A JavaScript `using` declaration declares the names that stand on its later lines.

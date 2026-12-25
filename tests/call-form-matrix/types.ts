@@ -240,3 +240,169 @@ export type MatrixCell = {
   /** Set when this cell fails today. The suite still runs it, through `it.fails`, so a fix is visible. */
   knownGap?: KnownGap;
 };
+
+/**
+ * Rows of the scope and safety table: a mistake once found in one language, asked of all of
+ * them. A row is a situation, not a call form, so its cells carry several questions.
+ */
+export const SCENARIO_ROWS = [
+  "local-from-outer",
+  "header-bindings",
+  "reassignment",
+  "two-types",
+  "type-and-value",
+  "unknown-receiver",
+  "override-rename",
+  "redeclared-member",
+  "parameter-names",
+  "neighbour-import",
+  "re-export",
+  "nesting",
+  "build-variants",
+  "two-meanings",
+  "two-spellings",
+  "unread-text",
+  "broken-line",
+  "rename-target",
+  "static-and-mixin",
+] as const;
+
+export type ScenarioRow = (typeof SCENARIO_ROWS)[number];
+
+export const SCENARIO_ROW_INFO: Readonly<Record<ScenarioRow, { title: string; why: string }>> = {
+  "local-from-outer": {
+    title: "New local built from the outer name",
+    why: "Whether the initializer already sees the new local decides which function a call runs, and languages differ.",
+  },
+  "header-bindings": {
+    title: "Loop, catch and header variables",
+    why: "A header variable that leaks into the next statement makes a rename edit unrelated code.",
+  },
+  reassignment: {
+    title: "Reassignment or redeclaration",
+    why: "An assignment either reuses a variable or creates one, and a rename must follow only that variable.",
+  },
+  "two-types": {
+    title: "A variable holding one of two types",
+    why: "Opening or renaming only one of the two methods changes what the program does.",
+  },
+  "type-and-value": {
+    title: "One name for a type and a value",
+    why: "Renaming the type must not rewrite uses of the value, and the other way around.",
+  },
+  "unknown-receiver": {
+    title: "Call on a receiver of unknown type",
+    why: "The call may or may not reach the project method, so the use list cannot be complete.",
+  },
+  "override-rename": {
+    title: "Renaming an override or a required method",
+    why: "Renaming one member of an inheritance family, or one an outside contract names, breaks the program.",
+  },
+  "redeclared-member": {
+    title: "Member redeclared in another form",
+    why: "A child member of another form (method, property, field) hides the base one; mixing them edits the wrong code.",
+  },
+  "parameter-names": {
+    title: "Parameters, types and members with one name",
+    why: "A parameter named like its type, its member or a keyword argument is everyday code with three meanings.",
+  },
+  "neighbour-import": {
+    title: "Import a neighbouring file could satisfy",
+    why: "Binding a standard-library or directory import to a same-named local file invents a dependency.",
+  },
+  "re-export": {
+    title: "Re-export, alias and star import",
+    why: "Indirect names must reach their declaration, and names a star does not bring must not.",
+  },
+  nesting: {
+    title: "Inner module, namespace or nested type",
+    why: "Inner names must not leak out, and outer names must stay visible where the language says so.",
+  },
+  "build-variants": {
+    title: "Declarations for different builds",
+    why: "No source fact picks one variant; renaming only one breaks the other build.",
+  },
+  "two-meanings": {
+    title: "One token with two meanings",
+    why: "A shorthand, promoted or embedded name needs a split edit, or a rename changes a second thing.",
+  },
+  "two-spellings": {
+    title: "One name written two ways",
+    why: "Escapes, raw identifiers and case rules must not split one symbol in two.",
+  },
+  "unread-text": {
+    title: "Use in text the engine does not read",
+    why: "A macro, script or string can name the declaration, so claiming a complete list is a lie.",
+  },
+  "broken-line": {
+    title: "Broken line next to a use",
+    why: "Code being edited must still navigate, without claiming the list is complete.",
+  },
+  "rename-target": {
+    title: "Rename to a taken, reserved or captured name",
+    why: "A rename called safe that collides, is invalid or is captured by a local breaks the program.",
+  },
+  "static-and-mixin": {
+    title: "Static through a value, extension or mixin",
+    why: "Members reached through a value or added from outside the type are common and easy to miss.",
+  },
+};
+
+/** How the expected answers of a cell are known: compiler or type checker, running it, or the language rule. */
+export type ScenarioProof = "compiled" | "run" | "rule";
+
+export type ScenarioRename = {
+  /** Declaration tag. */
+  of: string;
+  to: string;
+  /** Tags the edits must change, with the replacement text where it is not `to`. */
+  edits?: readonly (string | readonly [string, string, string?])[];
+  /** A preview must not call this safe, unless its edits are exactly `edits` (a complete family). */
+  unsafe?: true;
+};
+
+/**
+ * What a use means: a declaration tag, a list of acceptable answers (`null` for "nothing"
+ * among them), `either` where the source proves no single one (graph edges to all are allowed),
+ * or `null` where no target is proven.
+ */
+export type ScenarioMeaning = string | readonly (string | null)[] | { either: readonly string[] } | null;
+
+/**
+ * The uses a declaration's references must list: `sites` exactly; `optional` may be listed or
+ * not; `possible` must be listed or the coverage must be partial; `partial` says the coverage
+ * cannot be complete at all. A plain list means `sites` with complete coverage.
+ */
+export type ScenarioReferences =
+  | readonly string[]
+  | {
+      sites?: readonly string[];
+      optional?: readonly string[];
+      possible?: readonly string[];
+      partial?: true;
+    };
+
+/**
+ * One language's program for one row. `@[tag]` in a source marks the name that follows it; the
+ * marker is removed before the files are written.
+ */
+export type ScenarioCell = {
+  proof: ScenarioProof;
+  files: Readonly<Record<string, string>>;
+  uses?: Readonly<Record<string, ScenarioMeaning>>;
+  refs?: Readonly<Record<string, ScenarioReferences>>;
+  renames?: readonly ScenarioRename[];
+  /** The program does not compile or run, on purpose. */
+  broken?: true;
+};
+
+/** Every row, as a program or as the reason why the language has none. */
+export type LanguageScenarios = Readonly<Record<ScenarioRow, ScenarioCell | string>>;
+
+/** An engine's known wrong or cautious answers for one cell, as the harness reports them. */
+export type ScenarioGap = {
+  failures: readonly string[];
+  reason: string;
+  /** How often the code that shows it is written: in most projects, in many, or rarely. */
+  frequency: "everyday" | "usual" | "rare";
+};
