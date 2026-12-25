@@ -74,8 +74,10 @@ fn a_package_leads_where_its_manifest_says() {
     assert_eq!(with(exports, "@a/kit", &[]), "Unresolved(MissingModule)");
     let condition = r#"{ "name": "kit", "exports": { ".": { "source": "./src/run.ts", "import": "./main.js" } } }"#;
     let config = ("tsconfig.json", r#"{ "compilerOptions": { "customConditions": ["source"] } }"#);
-    assert_eq!(with(condition, "kit", &[linked]), "kit/main.ts:1:17 run");
-    assert_eq!(with(condition, "kit", &[linked, config]), "kit/src/run.ts:1:17 run");
+    // Some builds ask for `source`, so a name means something in both files. The compiler takes what its config asks for.
+    let (main, source) = ("kit/main.ts:1:17 run", "kit/src/run.ts:1:17 run");
+    assert_eq!(with(condition, "kit", &[linked]), format!("{main} + {source}"));
+    assert_eq!(with(condition, "kit", &[linked, config]), format!("{source} + {main}"));
     let old = r#"{ "name": "kit", "main": "old.js" }"#;
     assert_eq!(with(old, "kit", &[linked]), "kit/old.ts:1:17 run");
     assert_eq!(with(old, "kit/src/run", &[linked]), "kit/src/run.ts:1:17 run");
@@ -90,6 +92,61 @@ fn a_package_leads_where_its_manifest_says() {
     assert_eq!(with("{ \"name\": ", "kit", &[]), "External");
     // One that nobody may read can have any name.
     assert_eq!(with(UNREAD, "kit", &[]), "Unresolved(MissingModule)");
+}
+
+/// A name behind an import that leads each build to a file of its own means something in every one of them, so it stands
+/// in both lists and takes no new name.
+#[test]
+fn an_import_can_lead_every_build_to_another_file() {
+    let (web, node) = ("export function run() {}\n", "export function run() {}\nexport function only() {}\n");
+    let uses = |others: &[(&str, &str)], user: &str| {
+        let files = [&[("app/web.js", web), ("app/node.js", node), ("app/user.js", user)], others].concat();
+        let now = Fixture::new(&files).now();
+        let shown = ask(&now, "app/user.js", user, ".|run()").first().cloned().unwrap_or_default();
+        let of = |path: &str, text: &str| uses_of(&now, path, text, "|run", Purpose::Rename).join(", ");
+        (shown, of("app/node.js", node), of("app/web.js", web))
+    };
+    let both = "app/node.js:1:17 run + app/web.js:1:17 run";
+    let twice = "SharedToken app/user.js";
+    let user = "import * as kit from '#kit'\nkit.run()\n";
+    let map = |map: &str| format!("{{ \"name\": \"app\", \"imports\": {{ \"#kit\": {map} }} }}");
+    let with = |text: &str, user: &str| uses(&[("app/package.json", &map(text))], user);
+    for text in [
+        r#"{ "browser": "./web.js", "default": "./node.js" }"#,
+        r#"{ "node": { "import": "./node.js" }, "default": "./web.js" }"#,
+        r#"[{ "worker": "./web.js" }, "./node.js"]"#,
+    ] {
+        let (shown, node, web) = with(text, user);
+        assert_eq!(shown, both, "{text}");
+        for list in [node, web] {
+            assert_eq!(list, format!("app/user.js:2:5 run, {twice}:2:5 run"), "{text}");
+        }
+    }
+    // Whoever uses the module as a value can need each name of both files by its key.
+    let (_, node_list, web_list) = with(r#"{ "browser": "./web.js", "default": "./node.js" }"#, &format!("{user}use(kit)\n"));
+    assert!(node_list.contains("HandedOn app/user.js") && web_list.contains("HandedOn app/user.js"));
+    // The other way of loading, a file that is not there and the same file twice are no other builds.
+    let one = ("app/node.js:1:17 run".to_string(), "app/user.js:2:5 run".to_string(), String::new());
+    for text in [
+        r#"{ "require": "./web.js", "default": "./node.js" }"#,
+        r#"{ "browser": "./none.js", "default": "./node.js" }"#,
+        r#"{ "browser": "./node.js", "import": "./node.js", "default": "./web.js" }"#,
+    ] {
+        assert_eq!(with(text, user), one, "{text}");
+    }
+    // A build can get a file of another package, or none that has the name.
+    let (shown, node_list, _) = with(r#"{ "browser": "outside", "default": "./node.js" }"#, user);
+    assert_eq!((shown.as_str(), node_list.contains(twice)), ("app/node.js:1:17 run + External", true));
+    let only = "import { only } from '#kit'\nonly()\n";
+    let files = [("app/package.json", map(r#"{ "browser": "./web.js", "default": "./node.js" }"#))];
+    let files = [("app/web.js", web), ("app/node.js", node), ("app/user.js", only), (files[0].0, files[0].1.as_str())];
+    assert_eq!(uses_of(&Fixture::new(&files).now(), "app/node.js", node, "|only", Purpose::Rename), ["app/user.js:1:10 only", "app/user.js:2:1 only"]);
+    // Bundlers for browsers read an older field, and a program runs the script beside a declaration file.
+    let user = "import * as kit from './node'\nkit.run()\n";
+    let browser = ("app/package.json", r#"{ "browser": { "./node": "./web" } }"#);
+    assert_eq!(uses(&[browser], user).0, both);
+    let declared = [("app/node.d.ts", "export function run(): void\n")];
+    assert_eq!(uses(&declared, user).0, "app/node.d.ts:1:17 run + app/node.js:1:17 run");
 }
 
 #[test]
