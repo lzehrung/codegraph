@@ -133,15 +133,82 @@ const ECMASCRIPT_FORMS: Form[] = [
       call("outside:nestedLoops"),
     ],
   },
+  {
+    // The variable of a plain `for` header covers its loop; after the loop the import answers again.
+    caller: "viaFor",
+    declarations: [decl("decl:for")],
+    uses: [call("use:for", "decl:for"), call("outside:for")],
+  },
+  {
+    // Two loops in one function bind two variables.
+    caller: "viaTwoFors",
+    declarations: [decl("decl:firstFor"), decl("decl:secondFor")],
+    uses: [call("use:firstFor", "decl:firstFor"), call("use:secondFor", "decl:secondFor"), call("outside:twoFors")],
+  },
+  {
+    // A closure in the header and one in the body read the header's variable.
+    caller: "viaForClosures",
+    declarations: [decl("decl:forClosures")],
+    uses: [
+      call("use:headerClosure", "decl:forClosures"),
+      call("use:bodyClosure", "decl:forClosures"),
+      call("outside:forClosures"),
+    ],
+  },
+  {
+    // A `let` in the body block is another variable; the header's condition still reads the header's.
+    caller: "viaForBodyLet",
+    declarations: [decl("decl:forHead"), decl("decl:forBody")],
+    uses: [
+      { ...call("test:forHead", "decl:forHead", 2), call: false },
+      call("use:forBody", "decl:forBody"),
+      call("outside:forBody"),
+    ],
+  },
+  {
+    caller: "viaBareFor",
+    declarations: [decl("decl:bareFor")],
+    uses: [call("use:bareFor", "decl:bareFor", 2), call("outside:bareFor")],
+  },
+  {
+    // A `var` header declares in the function, so the call after the loop is the loop variable's too.
+    caller: "viaForVar",
+    declarations: [decl("decl:forVar")],
+    uses: [call("use:forVar", "decl:forVar"), call("after:forVar", "decl:forVar")],
+  },
+  {
+    // A header without a declaration keyword assigns the parameter and declares nothing.
+    caller: "viaForAssign",
+    declarations: [decl("decl:forAssign")],
+    uses: [{ ...call("assign:forAssign", "decl:forAssign"), call: false }, call("after:forAssign", "decl:forAssign")],
+  },
+  {
+    caller: "nestedFors",
+    declarations: [decl("decl:outerFor"), decl("decl:innerFor")],
+    uses: [
+      call("use:outerFor", "decl:outerFor"),
+      call("use:innerFor", "decl:innerFor"),
+      call("after:innerFor", "decl:outerFor"),
+      call("outside:nestedFors"),
+    ],
+  },
+  {
+    // A loop at the top of the module binds in the loop, not in the module. Module-level calls have no caller symbol.
+    caller: "",
+    declarations: [decl("decl:moduleFor")],
+    uses: [call("use:moduleFor", "decl:moduleFor"), call("outside:moduleFor")],
+  },
 ];
 
-function ecmascript(language: "js" | "ts" | "tsx"): Fixture {
-  const typed = language !== "js";
-  const lib = language === "js" ? "lib.js" : "lib.ts";
+type ScriptLanguage = "js" | "jsx" | "ts" | "tsx";
+
+function ecmascript(language: ScriptLanguage): Fixture {
+  const typed = language === "ts" || language === "tsx";
+  const lib = typed ? "lib.ts" : "lib.js";
   const first = typed ? "fns[0]!" : "fns[0]";
   const param = (name: string, type: string): string => (typed ? `${name}: ${type}` : name);
   const main = [
-    `import { helper } from "${language === "js" ? "./lib.js" : "./lib"}"; // import`,
+    `import { helper } from "${typed ? "./lib" : "./lib.js"}"; // import`,
     typed ? "declare const fns: Array<() => number>;" : "const fns = [() => 1];",
     "export function viaCatch() {",
     "  try {",
@@ -221,6 +288,66 @@ function ecmascript(language: "js" | "ts" | "tsx"): Fixture {
     "  }",
     "  return helper(); // outside:nestedLoops",
     "}",
+    "export function viaFor() {",
+    `  for (let helper = ${first}, n = 0; n < 1; n++) { // decl:for`,
+    "    helper(); // use:for",
+    "  }",
+    "  return helper(); // outside:for",
+    "}",
+    "export function viaTwoFors() {",
+    `  for (let helper = ${first}, n = 0; n < 1; n++) { // decl:firstFor`,
+    "    helper(); // use:firstFor",
+    "  }",
+    `  for (let helper = ${first}, n = 0; n < 1; n++) { // decl:secondFor`,
+    "    helper(); // use:secondFor",
+    "  }",
+    "  return helper(); // outside:twoFors",
+    "}",
+    "export function viaForClosures() {",
+    typed ? "  const queue: unknown[] = [];" : "  const queue = [];",
+    `  for (let helper = ${first}, // decl:forClosures`,
+    "    n = [() => helper()].length; // use:headerClosure",
+    "    n < 2; n++) {",
+    "    queue.push(() => helper()); // use:bodyClosure",
+    "  }",
+    "  return helper(); // outside:forClosures",
+    "}",
+    "export function viaForBodyLet() {",
+    `  for (let helper = ${first}; helper; ) { // decl:forHead test:forHead`,
+    `    let helper = ${first}; // decl:forBody`,
+    "    helper(); // use:forBody",
+    "    break;",
+    "  }",
+    "  return helper(); // outside:forBody",
+    "}",
+    "export function viaBareFor() {",
+    `  for (let helper = ${first}, n = 0; n < 1; n++) helper(); // decl:bareFor use:bareFor`,
+    "  return helper(); // outside:bareFor",
+    "}",
+    "export function viaForVar() {",
+    `  for (var helper = ${first}, n = 0; n < 1; n++) { // decl:forVar`,
+    "    helper(); // use:forVar",
+    "  }",
+    "  return helper(); // after:forVar",
+    "}",
+    `export function viaForAssign(${param("helper", "() => number")}) { // decl:forAssign`,
+    `  for (helper = ${first}; fns.length > 9; ) break; // assign:forAssign`,
+    "  return helper(); // after:forAssign",
+    "}",
+    "export function nestedFors() {",
+    `  for (let helper = ${first}, n = 0; n < 1; n++) { // decl:outerFor`,
+    "    helper(); // use:outerFor",
+    `    for (let helper = ${first}, m = 0; m < 1; m++) { // decl:innerFor`,
+    "      helper(); // use:innerFor",
+    "    }",
+    "    helper(); // after:innerFor",
+    "  }",
+    "  return helper(); // outside:nestedFors",
+    "}",
+    `for (let helper = ${first}, n = 0; n < 1; n++) { // decl:moduleFor`,
+    "  helper(); // use:moduleFor",
+    "}",
+    "helper(); // outside:moduleFor",
     "",
   ].join("\n");
   const source = typed
@@ -232,6 +359,14 @@ function ecmascript(language: "js" | "ts" | "tsx"): Fixture {
     files: { [`main.${language}`]: main, [lib]: source },
     forms: ECMASCRIPT_FORMS,
   };
+}
+
+/** A Vue or Svelte component whose script is the TypeScript fixture. */
+function component(language: "vue" | "svelte"): Fixture {
+  const script = ecmascript("ts");
+  const main = ['<script lang="ts">', script.files[script.main]!, "</script>", ""].join("\n");
+  const files = { [`main.${language}`]: main, [script.lib]: script.files[script.lib]! };
+  return { ...script, main: `main.${language}`, files };
 }
 
 const buildOptions = { cache: "off" as const, threads: 1, useNativeWorkers: false };
@@ -262,10 +397,10 @@ function offsetOf(source: string, site: Site): number {
 const samePlace = (left: Place, right: Place): boolean =>
   left.marker === right.marker && (left.occurrence ?? 1) === (right.occurrence ?? 1);
 
-it.each(["js", "ts", "tsx"] as const)(
+it.each(["js", "jsx", "ts", "tsx", "vue", "svelte"] as const)(
   "binds %s catch and loop variables in their block and keeps warm builds equal to cold ones",
   async (language) => {
-    const fixture = ecmascript(language);
+    const fixture = language === "vue" || language === "svelte" ? component(language) : ecmascript(language);
     const root = await mkTmpDir("cg-loop-catch-shadow-");
     const cacheDir = await mkTmpDir("cg-loop-catch-shadow-cache-");
     const mainFile = normalizePath(path.join(root, fixture.main));
@@ -335,7 +470,7 @@ it.each(["js", "ts", "tsx"] as const)(
           const useKey = key(at(use.place));
           result[useKey] = {
             goto: key(target),
-            edges: use.call === false ? [] : [`calls:${form.caller}->${nodeIdOf(target)}`],
+            edges: use.call === false || !form.caller ? [] : [`calls:${form.caller}->${nodeIdOf(target)}`],
           };
           if (!binder) importSites.push(useKey);
         }
@@ -415,3 +550,43 @@ it.each(["js", "ts", "tsx"] as const)(
   },
   120_000,
 );
+
+it("binds labeled, const and module-level var headers of plain for loops", async () => {
+  const lines = [
+    "outer: for (let at = 0; at < 3; at++) {", // 1
+    "  inner: for (let at = 9; at > 0; at--) { if (at) continue outer; }", // 2
+    "  if (at) break outer;", // 3
+    "}", // 4
+    "for (const at = { n: 0 }; at.n < 2; at.n++) {}", // 5
+    "for (var total = 0; total < 2; total++) {}", // 6
+    "for (var total = 5; total < 9; total++) {}", // 7
+    "export const at = total;", // 8
+    "",
+  ];
+  // Every spelling on a line, with the line of its declaration. Both `var total` headers name one module variable.
+  const expected = [
+    { name: "at", uses: [1, 1, 1], declared: 1 },
+    { name: "at", uses: [2, 2, 2, 2], declared: 2 },
+    { name: "at", uses: [3], declared: 1 },
+    { name: "at", uses: [5, 5, 5], declared: 5 },
+    { name: "at", uses: [8], declared: 8 },
+  ];
+  const root = await mkTmpDir("cg-plain-for-headers-");
+  const file = normalizePath(path.join(root, "main.js"));
+  await fs.writeFile(file, lines.join("\n"));
+  const index = await buildProjectIndex(root, buildOptions);
+  const targets = async (line: number, name: string): Promise<Array<number | string>> => {
+    const found: Array<number | string> = [];
+    for (const match of lines[line - 1]!.matchAll(new RegExp(`\\b${name}\\b`, "gu"))) {
+      const result = await goToDefinition(index, { file, line, column: match.index + 1 });
+      found.push(result.status === "ok" ? result.definition.range.start.line : result.status);
+    }
+    return found;
+  };
+  for (const { name, uses, declared } of expected) {
+    expect(await targets(uses[0]!, name), `line ${uses[0]}`).toEqual(uses.map(() => declared));
+  }
+  const totals = [...(await targets(6, "total")), ...(await targets(7, "total")), ...(await targets(8, "total"))];
+  expect(new Set(totals).size).toBe(1);
+  expect([6, 7]).toContain(totals[0]);
+});

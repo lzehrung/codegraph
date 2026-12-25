@@ -1,0 +1,1 @@
+Bind the lexical declarations of a JavaScript or TypeScript for statement in the statement, not the enclosing scope.
