@@ -62,28 +62,18 @@ describe("worker pool teardown", () => {
   }, 150_000);
 });
 
-const GROWN_POOL_ROUNDS = 20;
-const GROWN_POOL_BLOCK_MS = 200;
+const BUSY_POOL_ROUNDS = 20;
+const BUSY_POOL_BLOCK_MS = 200;
 
-// A build that stops while its workers are parsing destroys its pools with tasks in flight. Piscina forgets those tasks
+// A build that stops while its workers are parsing destroys its pool with tasks in flight. Piscina forgets those tasks
 // when it destroys a pool, but a result a worker had already posted still reaches the pool afterwards, and Piscina
 // raises it as an `error` event: an uncaught exception unless the pool listens for it. Whether a result is late
 // depends on how the main thread is scheduled, so each round blocks the main thread between the submissions and the
-// teardown. The workers finish their tasks meanwhile, and their results are late in every round on any machine. The
-// pool grows to its ceiling first, because the growth pool is created in the middle of a burst of submissions and
-// both pools are destroyed together.
-function grownPoolScript(taskFile: string): string {
+// teardown. The workers finish their tasks meanwhile, and their results are late in every round on any machine.
+function busyPoolScript(taskFile: string): string {
   return `
-import os from "node:os";
-import { performance } from "node:perf_hooks";
 import { Piscina } from "piscina";
 import { setupWorkerPool, teardownWorkerPool } from ${JSON.stringify(pathToFileURL(builtWorkers).href)};
-
-// Eight CPUs and an idle main thread: this work gets a ceiling of six workers, opens four and grows by two.
-os.availableParallelism = () => 8;
-const measured = performance.eventLoopUtilization.bind(performance);
-performance.eventLoopUtilization = (current, previous) =>
-  current ? { idle: 0, active: 0, utilization: 0.1 } : measured(current, previous);
 
 let poolErrors = 0;
 const emit = Piscina.prototype.emit;
@@ -96,15 +86,14 @@ const task = { filePath: ${JSON.stringify(taskFile)}, languageId: "ts" };
 const work = { fileCount: 64, sourceBytes: 2_600_000 };
 const block = new Int32Array(new SharedArrayBuffer(4));
 
-for (let round = 0; round < ${GROWN_POOL_ROUNDS}; round += 1) {
+for (let round = 0; round < ${BUSY_POOL_ROUNDS}; round += 1) {
   const setup = await setupWorkerPool({}, work);
   const pool = setup.pool;
   if (!pool) throw new Error("Native workers did not start.");
-  // Thirty-seven tasks pass the warmup and the sampling window; the next one closes it and opens the growth pool.
-  for (const batch of [12, 1, 12, 12]) await Promise.all(Array.from({ length: batch }, () => pool.run(task)));
+  // One finished batch starts every worker, so the burst below is parsed while the main thread is blocked.
+  await Promise.all(Array.from({ length: 12 }, () => pool.run(task)));
   const inflight = Array.from({ length: 21 }, () => pool.run(task).catch(() => undefined));
-  if (pool.maxThreads !== 6) throw new Error("Expected the pool to grow to six slots, found " + pool.maxThreads + ".");
-  Atomics.wait(block, 0, 0, ${GROWN_POOL_BLOCK_MS});
+  Atomics.wait(block, 0, 0, ${BUSY_POOL_BLOCK_MS});
   await teardownWorkerPool(setup, undefined);
   await Promise.all(inflight);
 }
@@ -112,15 +101,15 @@ console.log(JSON.stringify({ poolErrors }));
 `;
 }
 
-describe.runIf(isNativeTreeSitterAvailable())("adaptive worker pool teardown", () => {
-  it("survives tearing down a just-grown pool while its workers' results are still queued", async () => {
+describe.runIf(isNativeTreeSitterAvailable())("busy worker pool teardown", () => {
+  it("survives tearing down a pool while its workers' results are still queued", async () => {
     expect(fs.existsSync(builtWorkers), "run `npm run build` first").toBe(true);
-    const scratch = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-grown-teardown-"));
+    const scratch = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-busy-teardown-"));
     try {
       const taskFile = path.join(scratch, "file.ts");
       await fsp.writeFile(taskFile, `export const value = 1;\n/*${"x".repeat(40 * 1024)}*/\n`, "utf8");
 
-      const result = spawnSync(process.execPath, ["--input-type=module", "-e", grownPoolScript(taskFile)], {
+      const result = spawnSync(process.execPath, ["--input-type=module", "-e", busyPoolScript(taskFile)], {
         windowsHide: true,
         cwd: rootDir,
         encoding: "utf8",
@@ -131,7 +120,7 @@ describe.runIf(isNativeTreeSitterAvailable())("adaptive worker pool teardown", (
       expect(result.signal).toBeNull();
       expect(result.status).toBe(0);
       const outcome: { poolErrors: number } = JSON.parse(result.stdout.trim().split("\n").pop() ?? "");
-      // Piscina did raise late results, so the pools handled them rather than never receiving any.
+      // Piscina did raise late results, so the pool handled them rather than never receiving any.
       expect(outcome.poolErrors).toBeGreaterThan(0);
     } finally {
       await fsp.rm(scratch, { recursive: true, force: true });
