@@ -51,7 +51,6 @@ export function selectEngine(files: readonly string[], opts: BuildOptions | unde
     const id = supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id;
     if (id === undefined) continue;
     hasScriptHolder ||= SCRIPT_HOLDERS.has(id);
-    // path-identity: spelling -- The map answers for the spellings of this one listing.
     if (ENGINE_LANGUAGES.has(id)) languages.set(file, id);
   }
   if (hasScriptHolder) {
