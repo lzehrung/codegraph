@@ -1,20 +1,21 @@
 // The stored answer document: interned position lists and per-file rows with
 // line deltas, so a large project stays small once compressed.
-import { positionKey } from "../shared/scorer.mjs";
+import { positionKey } from "./scorer.mjs";
 
 export const FORMAT_VERSION = 1;
 export const ANSWER_LIMIT = 64 * 1024 * 1024;
-const FLAGS = ["unknown", "refusalOk", "declares", "imported"];
+const FLAGS = ["unknown", "refusalOk", "declares", "imported", "module"];
 const DECLARATION_FIELDS = ["optional", "strings", "dropped", "renameAdded", "renameDropped", "rename"];
 
 /**
  * Sites that use each declaration. Declaration names of the same symbol are not
- * uses, so merged declarations and overload signatures stay optional.
+ * uses, so merged declarations and overload signatures stay optional. A name of
+ * a module points at the start of its file, not at what is declared there.
  */
 export function usesByDeclaration(sites) {
   const uses = new Map();
   for (const site of sites) {
-    if (site.role === "decl") continue;
+    if (site.role === "decl" || site.module) continue;
     const own = positionKey(site.at);
     const seen = new Set([own]);
     for (const list of [site.targets, site.alternates]) {
@@ -45,6 +46,7 @@ function interner(empty) {
   };
 }
 
+/** `data.tools` names the version of each tool that gave the answers. */
 export function encodeAnswers(data) {
   const names = interner("");
   const roles = interner("");
@@ -79,7 +81,7 @@ export function encodeAnswers(data) {
   });
   return `${JSON.stringify({
     version: FORMAT_VERSION,
-    typescript: data.typescript,
+    ...data.tools,
     files: data.files,
     names: names.values,
     roles: roles.values,
@@ -92,7 +94,7 @@ export function encodeAnswers(data) {
 
 export function decodeAnswers(text) {
   const document = JSON.parse(text);
-  if (document.version !== FORMAT_VERSION) throw new Error("Unsupported TypeScript answer version; regenerate.");
+  if (document.version !== FORMAT_VERSION) throw new Error("Unsupported answer version; regenerate.");
   const sites = [];
   for (const [file, rows] of document.sites) {
     let line = 0;
@@ -111,5 +113,5 @@ export function decodeAnswers(text) {
     }
   }
   const declarations = document.declarations.map(([at, extra]) => ({ at, ...extra }));
-  return { typescript: document.typescript, files: document.files, sites, declarations };
+  return { files: document.files, sites, declarations };
 }

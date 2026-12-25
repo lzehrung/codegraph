@@ -2,13 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { ANSWER_LIMIT, decodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
 import { openEngine, withEngine } from "../shared/engine.mjs";
 import { readPacked, writeReport } from "../shared/files.mjs";
 import { inputDigest, textDigest } from "../shared/projects.mjs";
-import { ANSWER_LIMIT, decodeAnswers, FORMAT_VERSION } from "./answers.mjs";
+import { scoreView } from "../shared/view-scorer.mjs";
 import { ANSWERS, indexedFiles, projects, projectTexts } from "./projects.mjs";
 import { createRenameCheck } from "./rename-check.mjs";
-import { scoreView } from "./scorer.mjs";
 
 const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2);
 if (!dist || !pinned || !output || extra.length) {

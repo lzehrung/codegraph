@@ -1,7 +1,7 @@
-// The TypeScript verdicts over the shared scoring core: several acceptable
-// targets, unknown where the compiler sees `any` or a missing package, and
-// renames judged by their effect when the edit sets differ.
-import { describePosition, editKey, freshName, positionKey, scoreAnswers } from "../shared/scorer.mjs";
+// Verdicts over the scoring core for judges that store the answers of
+// answers.mjs: several acceptable targets, unknown where the judge cannot see a
+// type or a package, and renames judged by their effect.
+import { describePosition, editKey, freshName, positionKey, scoreAnswers } from "./scorer.mjs";
 import { usesByDeclaration } from "./answers.mjs";
 
 const includes = (positions, key) => positions.some((p) => positionKey(p) === key);
@@ -31,11 +31,16 @@ function expectedEdits(record, name, next, derived) {
   );
 }
 
+function freshLike(name, pick) {
+  return name.startsWith("#") ? `#${pick(name.slice(1))}` : pick(name);
+}
+
 /**
  * Scores one project. `check(declarationPosition, name, next, edits)` judges a
- * rename whose edits differ from the compiler's.
+ * rename whose edits differ from the judge's, or every safe one with `checkAll`.
+ * `renamed(name, pick)` gives a new name of the same kind.
  */
-export async function scoreView(data, probe, check) {
+export async function scoreView(data, probe, check, { checkAll = false, renamed = freshLike } = {}) {
   const show = (p) => describePosition(data.files, p);
   const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
   const uses = usesByDeclaration(data.sites);
@@ -44,6 +49,7 @@ export async function scoreView(data, probe, check) {
   const unknownByName = group(data.sites.filter((s) => s.unknown).map((s) => [s.name, s.at]));
   const exported = freshName("CodegraphTruthName", new Set(data.sites.map((s) => s.name)));
   const unexported = freshName("codegraphTruthName", new Set(data.sites.map((s) => s.name)));
+  const pick = (name) => (/^\p{Lu}/u.test(name) ? exported : unexported);
   const conventions = { original: 0, binding: 0, self: 0 };
   const missingByRole = {};
   const unknownClaims = [];
@@ -117,21 +123,20 @@ export async function scoreView(data, probe, check) {
       return { want, optional };
     },
     isTarget: ({ site }, key) => accepted(site, key),
-    newName({ name }) {
-      const fresh = /^\p{Lu}/u.test(name.replace("#", "")) ? exported : unexported;
-      return name.startsWith("#") ? `#${fresh}` : fresh;
-    },
-    checkRename({ name, record }, key, next, preview) {
-      if (record.rename === "external") return { verdict: "falseSafe", record: { external: true } };
-      if (record.rename) return { verdict: "unknown" };
+    newName: ({ name }) => renamed(name, pick),
+    async checkRename({ name, record }, key, next, preview) {
+      if (!checkAll && record.rename === "external") return { verdict: "falseSafe", record: { external: true } };
+      if (!checkAll && record.rename) return { verdict: "unknown" };
       const expected = expectedEdits(record, name, next, required(key, record));
       const extra = [];
       for (const { start, end, before, after } of preview.edits) {
         if (!expected.delete(editKey(start, end, before, after))) extra.push(show(start));
       }
-      if (!expected.size && !extra.length) return { verdict: "exact" };
+      const exact = !expected.size && !extra.length;
+      if (exact && !checkAll) return { verdict: "exact" };
       const difference = { missing: [...expected.values()].map(show), extra };
-      const { verdict, ...detail } = check(record.at, name, next, preview.edits);
+      const { verdict, ...detail } = await check(record.at, name, next, preview.edits);
+      if (exact && verdict === "equivalent") return { verdict: "exact" };
       if (verdict === "falseSafe") return { verdict, record: { ...difference, ...detail } };
       if (verdict === "equivalent") equivalent.push({ at: show(record.at), name, ...difference });
       return { verdict };

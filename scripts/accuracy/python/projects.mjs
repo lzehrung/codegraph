@@ -1,0 +1,119 @@
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { git, REPO } from "../shared/projects.mjs";
+
+export const ANSWERS = path.join(REPO, "tests/accuracy/python/answers");
+const EDGE = "tests/edge-corpus/python";
+const SAMPLES = "tests/samples";
+const CASES = "tests/accuracy/python/cases";
+const SOURCE_FILE = /\.pyi?$/;
+// Directories whose children are separate scenarios.
+const GROUPS = [CASES, EDGE, `${EDGE}/receiver-guards`, `${SAMPLES}/graph-navigation-parity`];
+const SCENARIOS = ["language-regressions/python", "monorepo/packages/py-app", "python", "python/.regressions", "python_ns"];
+const PINNED = [
+  { id: "flask", roots: ["src"] },
+  // mypy needs its own stubs of these modules: the stubs of others build on them.
+  { id: "cpython", roots: ["Lib"], aside: ["codecs", "os", "typing"] },
+];
+
+function trackedSources(root, directory) {
+  const files = git(root, "ls-files", "-z", "--", directory).split("\0");
+  return files.filter((file) => SOURCE_FILE.test(file));
+}
+
+function fixture(dir, nested) {
+  const inner = nested.filter((other) => other.startsWith(`${dir}/`));
+  const files = trackedSources(REPO, dir)
+    .filter((file) => !inner.some((other) => file.startsWith(`${other}/`)))
+    .map((file) => file.slice(dir.length + 1));
+  return {
+    id: dir.slice("tests/".length).replaceAll("/", "-"),
+    dir,
+    root: path.join(REPO, dir),
+    files,
+    roots: [""],
+    // A scenario whose root is a package needs a name, or its relative imports have no parent.
+    package: files.includes("__init__.py") ? "sample" : undefined,
+    program: dir.startsWith(CASES) && files.includes("main.py") ? "main.py" : undefined,
+  };
+}
+
+function fixtures() {
+  const groups = new Set(GROUPS);
+  const children = GROUPS.flatMap((group) => {
+    const names = trackedSources(REPO, group).map((file) => file.slice(group.length + 1).split("/"));
+    return [...new Set(names.filter((parts) => parts.length > 1).map(([name]) => `${group}/${name}`))];
+  });
+  const dirs = [...children.filter((dir) => !groups.has(dir)), ...SCENARIOS.map((name) => `${SAMPLES}/${name}`)];
+  return dirs.map((dir) => fixture(dir, dirs));
+}
+
+function pinnedProject(pinnedDir, spec) {
+  const pins = JSON.parse(fs.readFileSync(path.join(REPO, "scripts/benchmarks/corpus.json"), "utf8"));
+  const { commit, include } = pins.find(({ id }) => id === spec.id);
+  const root = path.resolve(pinnedDir, spec.id);
+  if (git(root, "rev-parse", "HEAD") !== commit || git(root, "status", "--porcelain", "--untracked-files=all")) {
+    throw new Error(`${spec.id} must be a clean checkout of the commit in scripts/benchmarks/corpus.json.`);
+  }
+  const files = trackedSources(root, ".").filter((file) => include.some((glob) => path.posix.matchesGlob(file, glob)));
+  return { ...spec, root, commit, files };
+}
+
+/** Python scenarios of this repository, plus the pinned projects when given. */
+export function projects(pinnedDir) {
+  const pinned = pinnedDir ? PINNED.map((spec) => pinnedProject(pinnedDir, spec)) : [];
+  return [...pinned, ...fixtures()].sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
+}
+
+function request(project) {
+  const texts = project.files.map((file) => [file, fs.readFileSync(path.join(project.root, file), "utf8")]);
+  const files = Object.fromEntries(texts.map(([file, text]) => [file, text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n")]));
+  return { files, roots: project.roots, package: project.package, aside: project.aside, program: project.program };
+}
+
+// The interpreter that judges ignores the variables and packages of this user.
+const command = (script) => ["-E", "-s", "-B", fileURLToPath(new URL(script, import.meta.url))];
+const OPTIONS = { encoding: "utf8", windowsHide: true, maxBuffer: 1024 * 1024 * 1024 };
+
+/** The answers of the judge for one project. */
+export function collect(project) {
+  const run = spawnSync("python3", command("collect.py"), { ...OPTIONS, input: JSON.stringify(request(project)) });
+  if (run.error) throw run.error;
+  if (run.status) throw new Error(`The Python judge failed for ${project.id}:\n${run.stderr}`);
+  return JSON.parse(run.stdout);
+}
+
+/** Starts a process that applies renames to copies of a project, one at a time, and says what breaks. */
+export function createRenameCheck(project) {
+  const child = spawn("python3", command("rename_check.py"), { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  const waiting = [];
+  let rest = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop();
+    for (const line of lines) waiting.shift().resolve(JSON.parse(line));
+  });
+  child.on("close", () => {
+    for (const { reject } of waiting) reject(new Error(`The rename check of ${project.id} stopped.`));
+  });
+  const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+  send(request(project));
+  return {
+    check(at, name, next, edits) {
+      return new Promise((resolve, reject) => {
+        waiting.push({ resolve, reject });
+        send({ at, name, next, edits });
+      });
+    },
+    dispose: () => child.stdin.end(),
+  };
+}
+
+/** A new name that stays private, mangled or public like the old one. */
+export function renamed(name, pick) {
+  const [, before, bare, after] = /^(_*)(.*?)(_*)$/u.exec(name);
+  return before + pick(bare) + after;
+}
