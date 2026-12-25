@@ -155,7 +155,10 @@ describe("Python answer scorer", () => {
     /** The places whose rename is checked for an engine that calls the renames on some lines safe. */
     async function checkedPlaces(
       data: ReturnType<typeof declared>,
-      { isSafe = (_line: number) => true, sampleRenames = true } = {},
+      {
+        isSafe = () => true,
+        sampleRenames = true,
+      }: { isSafe?: (line: number) => boolean; sampleRenames?: boolean } = {},
     ) {
       const places: string[] = [];
       const names = new Map(data.sites.map((site) => [positionKey(site.at), site.name]));
