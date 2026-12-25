@@ -1,0 +1,267 @@
+//! Facts as bytes, for a store that outlives the process.
+//!
+//! The bytes are the fields in the order written below, without names, versions or padding. They mean nothing to another
+//! build of the engine, so a store keeps them under the hash of the sources that `build.rs` makes.
+
+use super::*;
+
+pub(crate) trait Stored: Sized {
+    fn put(&self, out: &mut Vec<u8>);
+    /// Nothing if the bytes end too early or mean no such value.
+    fn take(from: &mut &[u8]) -> Option<Self>;
+}
+
+impl Stored for u8 {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.push(*self);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        let (first, rest) = from.split_first()?;
+        *from = rest;
+        Some(*first)
+    }
+}
+
+/// Seven bits in each byte, because most numbers are small.
+impl Stored for u32 {
+    fn put(&self, out: &mut Vec<u8>) {
+        let mut left = *self;
+        while left > 0x7F {
+            out.push(left as u8 | 0x80);
+            left >>= 7;
+        }
+        out.push(left as u8);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        let mut value = 0;
+        for shift in (0..Self::BITS).step_by(7) {
+            let byte = u8::take(from)?;
+            value |= Self::from(byte & 0x7F) << shift;
+            if byte <= 0x7F {
+                return Some(value);
+            }
+        }
+        None
+    }
+}
+
+/// A hash, which has no small values.
+impl Stored for u64 {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.extend(self.to_le_bytes());
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        let (first, rest) = from.split_first_chunk()?;
+        *from = rest;
+        Some(Self::from_le_bytes(*first))
+    }
+}
+
+/// What is written as another value.
+macro_rules! stored_as {
+    ($($type:ty as $other:ty: $to:expr, $back:expr;)+) => { $(
+        impl Stored for $type {
+            fn put(&self, out: &mut Vec<u8>) {
+                let to: fn(&Self) -> $other = $to;
+                to(self).put(out);
+            }
+
+            fn take(from: &mut &[u8]) -> Option<Self> {
+                let back: fn($other) -> Option<Self> = $back;
+                back(Stored::take(from)?)
+            }
+        }
+    )+ };
+}
+
+stored_as! {
+    bool as u8: |yes| (*yes).into(), |byte| Some(byte != 0);
+    u16 as u32: |count| (*count).into(), |count| count.try_into().ok();
+    Span as (u32, u32): |span| (span.start, span.end - span.start), |(start, len)| {
+        Some(Self { start, end: start.checked_add(len)? })
+    };
+    LineStarts as (Vec<u32>, u32): |lines| lines.parts(), |(starts, len)| Some(Self::from_parts(starts, len));
+    Flags as u32: |flags| flags.0, |bits| Some(Self(bits));
+    Meaning as u8: |meaning| meaning.0, |bits| Some(Self(bits));
+}
+
+/// What is no more than its text.
+macro_rules! stored_text {
+    ($($type:ty: $text:expr, $back:expr;)+) => { $(
+        impl Stored for $type {
+            fn put(&self, out: &mut Vec<u8>) {
+                let text: fn(&Self) -> &str = $text;
+                (text(self).len() as u32).put(out);
+                out.extend(text(self).as_bytes());
+            }
+
+            fn take(from: &mut &[u8]) -> Option<Self> {
+                let len = u32::take(from)? as usize;
+                let (text, rest) = from.split_at_checked(len)?;
+                *from = rest;
+                std::str::from_utf8(text).ok().map($back)
+            }
+        }
+    )+ };
+}
+
+stored_text! {
+    Box<str>: |text| text, |text| text.into();
+    Arc<str>: |text| text, |text| text.into();
+    NameText: |name| &name.text, |text| Self { name: Name::new(text), text: text.into() };
+}
+
+impl<T> Stored for Id<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (self.index() as u32).put(out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        Some(Self::new(u32::take(from)? as usize))
+    }
+}
+
+impl<T: Stored> Stored for Option<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.is_some().put(out);
+        self.iter().for_each(|value| value.put(out));
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        Some(if bool::take(from)? { Some(T::take(from)?) } else { None })
+    }
+}
+
+impl<A: Stored, B: Stored> Stored for (A, B) {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.0.put(out);
+        self.1.put(out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        Some((A::take(from)?, B::take(from)?))
+    }
+}
+
+fn put_all<T: Stored>(items: &[T], out: &mut Vec<u8>) {
+    (items.len() as u32).put(out);
+    items.iter().for_each(|item| item.put(out));
+}
+
+impl<T: Stored> Stored for Vec<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        put_all(self, out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        let len = u32::take(from)? as usize;
+        // Every item takes a byte at least.
+        let mut items = Self::with_capacity(len.min(from.len()));
+        for _ in 0..len {
+            items.push(T::take(from)?);
+        }
+        Some(items)
+    }
+}
+
+impl<T: Stored> Stored for Arena<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        put_all(self.as_slice(), out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        Some(Vec::take(from)?.into())
+    }
+}
+
+/// Every field of a struct. A new one that is missing here does not compile.
+macro_rules! stored_fields {
+    ($($type:ty { $($field:ident),+ })+) => { $(
+        impl Stored for $type {
+            fn put(&self, out: &mut Vec<u8>) {
+                let Self { $($field),+ } = self;
+                $($field.put(out);)+
+            }
+
+            fn take(from: &mut &[u8]) -> Option<Self> {
+                Some(Self { $($field: Stored::take(from)?),+ })
+            }
+        }
+    )+ };
+}
+
+/// Every variant of an enum with its number. A new one that is missing here does not compile.
+macro_rules! stored_variants {
+    ($($type:ty { $($number:literal $variant:ident $(($($item:ident),+))? $({ $($field:ident),+ })?),+ })+) => { $(
+        impl Stored for $type {
+            fn put(&self, out: &mut Vec<u8>) {
+                match self {
+                    $(Self::$variant $(($($item),+))? $({ $($field),+ })? => {
+                        out.push($number);
+                        $($($item.put(out);)+)?
+                        $($($field.put(out);)+)?
+                    })+
+                }
+            }
+
+            fn take(from: &mut &[u8]) -> Option<Self> {
+                Some(match u8::take(from)? {
+                    $($number => {
+                        $($(let $item = Stored::take(from)?;)+)?
+                        Self::$variant $(($($item),+))? $({ $($field: Stored::take(from)?),+ })?
+                    })+
+                    _ => return None,
+                })
+            }
+        }
+    )+ };
+}
+
+stored_fields! {
+    List { start, len }
+    Scope { parent, span, kind, container, is_arrow, decl, opening }
+    Decl {
+        name, span, doc, kind, meaning, flags, scope, container, path, stable, visible_from, typing, signature, next,
+        narrows, implementation
+    }
+    Use { name, span, scope, place, usage, lexical, opened }
+    Signature { receiver, params, results, min_args, max_args }
+    Base { of, kind, term, at }
+    Import { from, kind, local, local_span, imported_span, type_only }
+    Export { name, target, type_only }
+    FileFacts {
+        language, lines, names, scopes, decls, uses, terms, lists, signatures, bases, imports, exports, errors,
+        documented, package, build_tag, is_module, is_opaque, by_stable
+    }
+}
+
+stored_variants! {
+    Language { 0 Go, 1 JavaScript, 2 TypeScript, 3 Tsx }
+    ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
+    Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument } }
+    DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
+    Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
+    Place {
+        0 Declaration(decl), 1 Bare, 2 Member(term), 3 Key(term), 4 Import(import), 5 ImportAlias(import),
+        6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced
+    }
+    Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
+    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either }
+    Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure }
+    Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
+    Part { 0 Key, 1 Value }
+    Term {
+        0 Unknown, 1 Name(name), 2 This { class, instance }, 3 Literal(literal), 4 Call { callee, args },
+        5 Construct(term), 6 Cast(term), 7 Element { of, part }, 8 Item { of, index }, 9 Address(term),
+        10 Dereference(term), 11 Either(left, right), 12 Await(term), 13 Function(signature), 14 Inline(path),
+        15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
+        20 Applied { base, args }, 21 TypeOf(term)
+    }
+    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines }
+    ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic }
+    ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from } }
+    BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }
+}

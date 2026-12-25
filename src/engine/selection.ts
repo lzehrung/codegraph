@@ -5,7 +5,7 @@ import { loadBinding } from "../native/runtime.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
-const ENGINE_LAYOUT = 3;
+const ENGINE_LAYOUT = 4;
 
 /** The languages the Rust engine can own: Go, and the family of JavaScript and TypeScript. */
 const ENGINE_LANGUAGES: ReadonlySet<string> = new Set(["go", "js", "ts", "tsx"]);

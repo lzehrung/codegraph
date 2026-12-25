@@ -14,6 +14,12 @@ export declare class EngineGeneration {
   modules(files: Uint32Array): ModuleColumns
   /** The edges that start in these files. Without `members_only` they include the names that functions import. */
   graph(files: Uint32Array, membersOnly: boolean): GraphColumns
+  /** Names the sources of this engine. What it keeps of a text means nothing to another build. */
+  builtFrom(): string
+  /** Names every text that the answers follow, also of manifests that are not listed. */
+  texts(): string
+  /** What a store needs to know these files again without their texts, or nothing for one that has to be read again. */
+  keep(files: Uint32Array): Array<Buffer | undefined | null>
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean
   definition(file: number, line: number, column: number): EngineDefinition
@@ -24,6 +30,8 @@ export declare class EngineGeneration {
 export declare class EngineUpdate {
   /** The positions of the listed files whose text `finish` needs. */
   stale(): Uint32Array
+  /** Takes what a store has for the stale files, in their order. Those whose facts came through are not stale any more. */
+  restore(found: Array<Uint8Array | undefined | null>, threads: number): void
   /**
    * Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
    * not be read. `signed` says of each text whether it is the content that the signature of the file names, and
@@ -99,7 +107,7 @@ export interface EngineReferences {
   twins: Uint32Array
 }
 
-/** What an update did. */
+/** What an update did, and how many of the owned files failed for a reason that may be gone the next time. */
 export interface EngineWork {
   lowered: number
   changedKeys: number
@@ -107,6 +115,7 @@ export interface EngineWork {
   droppedResults: number
   factsUs: number
   tablesUs: number
+  unsettled: number
 }
 
 export declare function extractLanguage(source: string, querySetId: number): NativeLanguageExtraction

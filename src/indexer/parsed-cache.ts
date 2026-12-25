@@ -348,7 +348,7 @@ function sourceMatchesGitSignature(source: string, gitSig: string): boolean {
 }
 
 /** The parts of a file signature that name content. One that consists of time and size has neither. */
-type ContentSignature = { gitSig?: string; contentHash?: string };
+export type ContentSignature = { gitSig?: string; contentHash?: string };
 
 export function contentIdentity(signature: ContentSignature | undefined): string | undefined {
   return signature?.gitSig ?? signature?.contentHash;

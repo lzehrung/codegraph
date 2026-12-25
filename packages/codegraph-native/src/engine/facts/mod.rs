@@ -12,6 +12,7 @@ mod lower;
 mod lowering;
 mod shape;
 mod spelling;
+mod stored;
 mod tokens;
 
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ pub(crate) use builder::GLOBAL_PATH;
 pub(crate) use ecma::WHOLE;
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
+pub(crate) use stored::Stored;
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]

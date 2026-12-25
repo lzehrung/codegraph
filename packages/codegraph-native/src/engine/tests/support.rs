@@ -71,6 +71,12 @@ impl Fixture {
         fixture
     }
 
+    /// The same files, none of them read yet, in an engine that never saw another state.
+    pub(super) fn unread(&self) -> Self {
+        let rules = PathRules { root: "/p".into(), fold_case: self.fold_case };
+        Self { now: Arc::new(Generation::empty(rules)), ..self.clone() }
+    }
+
     /// Writes a file, or deletes it, and makes the next generation.
     pub(super) fn edit(&mut self, path: &str, text: Option<&str>) -> Arc<Generation> {
         self.write(path, text);

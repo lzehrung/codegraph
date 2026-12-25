@@ -7,6 +7,7 @@ import { getCodegraphVersion } from "../../util/package-info.js";
 import { fileIdentityKey, normalizePath, pathExists } from "../../util/paths.js";
 import { errorMessage } from "../../util/errors.js";
 import { fsyncFile, removeStaleTempFiles } from "../../util/atomic-file.js";
+import { isSqliteCorruptionError } from "../../sqlite-driver.js";
 import type { PreparedQueryIndexFile } from "./content.js";
 import {
   createProjectRootIdentity,
@@ -23,7 +24,7 @@ import {
   QUERY_INDEX_SCHEMA_VERSION,
   type QueryIndexMetadata,
 } from "./schema.js";
-import { isSqliteBusyError, isSqliteCorruptionError, QueryIndexStore } from "./store.js";
+import { isSqliteBusyError, QueryIndexStore } from "./store.js";
 import { compareStrings } from "../../util/strings.js";
 
 const QUERY_INDEX_TEMP_PATTERN = /^search-v1(?:\.v\d+)?\.tmp-\d+-[0-9a-f-]+\.sqlite$/u;

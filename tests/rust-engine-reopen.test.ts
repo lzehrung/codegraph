@@ -1,0 +1,358 @@
+/**
+ * What the Rust engine keeps between two processes. Every build here has no owner, so it starts like a new process:
+ * from the files and from what an earlier build left in the cache folder. The measure is always a build without a cache.
+ */
+import { execFile } from "node:child_process";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAgentSession } from "../src/agent/session.js";
+import type { EngineGeneration } from "../src/engine/contracts.js";
+import { selectEngine } from "../src/engine/selection.js";
+import { engineViewOf } from "../src/engine/view.js";
+import {
+  buildProjectIndexIncremental,
+  buildSymbolGraphDetailed,
+  findReferences,
+  goToDefinition,
+  type BuildOptions,
+  type BuildReport,
+  type ProjectIndex,
+  type SymbolGraph,
+} from "../src/index.js";
+import { SqliteDatabase } from "../src/sqlite-driver.js";
+import { normalizePath } from "../src/util/paths.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
+
+const BUILD: BuildOptions = { cacheStrict: false, threads: 2, useNativeWorkers: false, logLevel: "silent" };
+const FILES: Readonly<Record<string, string>> = {
+  "go.mod": "module example.com/app\n",
+  "main.go": 'package main\n\nimport "example.com/app/store"\n\nfunc main() { store.Open().Close() }\n',
+  "kit/kit.go": "package kit\n\nfunc Run() {}\n\nfunc Stop() {}\n",
+  "store/all.go": 'package store\n\nimport . "example.com/app/kit"\n\nfunc all() { Run() }\n',
+  "store/box.go": "package store\n\ntype Box struct{}\n\nfunc (b *Box) Close() {}\n",
+  "store/store.go": "package store\n\nfunc Open() *Box { return &Box{} }\n",
+  "web/api.ts": "/** Sends. */\nexport function send(): void {}\n",
+  "web/page.ts": 'import { send } from "./api";\nimport data from "./data.json";\nsend();\ndata;\n',
+  "web/data.json": '{ "a": 1 }\n',
+  "notes.py": "from tools import *\n\nrun()\n",
+  "tools.py": "def run():\n    pass\n",
+};
+
+const COMPONENT = '<script>\nimport { send } from "./web/api";\nsend();\n</script>\n';
+
+let root: string;
+
+beforeEach(async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  root = await createTempProjectRoot(
+    "cg-rust-reopen-",
+    Object.entries(FILES).map(([file, contents]) => ({ path: file, contents })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const at = (file: string): string => normalizePath(path.join(root, file));
+const write = async (file: string, text: string): Promise<void> => await fsp.writeFile(at(file), text);
+const rename = async (from: string, to: string): Promise<void> => await fsp.rename(at(from), at(to));
+
+function commit(): void {
+  runGit(root, ["init"]);
+  runGit(root, ["add", "."]);
+  runGit(root, ["commit", "-m", "start"]);
+}
+
+/** What an index says: its modules in their order, its graphs, where each name leads, and who uses each declaration. */
+async function everything(index: ProjectIndex, graph: SymbolGraph): Promise<string[]> {
+  const lines: string[] = [];
+  const add = (label: string, value: unknown): void => {
+    lines.push(`${label} ${JSON.stringify(value).replaceAll(normalizePath(root), "")}`);
+  };
+  add("engine", [...(engineViewOf(index)?.numbers.keys() ?? [])]);
+  add("file graph", [[...index.graph.nodes].sort(), index.graph.edges.map((edge) => JSON.stringify(edge)).sort()]);
+  for (const module of index.byFile.values()) {
+    add("module", module);
+    for (const def of module.locals) add(`uses of ${def.localName}`, await findReferences(index, { def }));
+    if (!/\.(?:go|ts|py)$/.test(module.file)) continue;
+    for (const [line, text] of (await fsp.readFile(module.file, "utf8")).split("\n").entries()) {
+      for (const word of text.matchAll(/\w+/g)) {
+        const place = { file: module.file, line: line + 1, column: word.index + 1 };
+        add(`${word[0]} at ${line + 1}`, await goToDefinition(index, place));
+      }
+    }
+  }
+  add("graph", [...graph.nodes.values(), ...graph.edges]);
+  return lines;
+}
+
+/** One new process. `read` has the sources of the engine whose text it had to read, `isBuilt` whether it indexed again. */
+async function open(opts: BuildOptions = {}): Promise<{ said: string[]; read: string[]; isBuilt: boolean }> {
+  const report: BuildReport = { timings: {} };
+  const reading = vi.spyOn(fsp, "readFile");
+  const index = await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk", report, ...opts });
+  const paths = reading.mock.calls.map(([file]) => normalizePath(String(file)));
+  reading.mockRestore();
+  const read = [...new Set(paths)]
+    .filter((file) => /\.(?:go|ts)$/.test(file))
+    .map((file) => file.slice(root.length + 1));
+  const isBuilt = !!report.timings.steps?.some(({ name }) => name === "index-manifest");
+  // A session also keeps the whole graph for the next process.
+  const session = createAgentSession({ root, buildOptions: { ...BUILD, cache: "disk", ...opts } });
+  const { symbolGraph } = await session.loadProject();
+  session.invalidate();
+  return { said: await everything(index, symbolGraph), read: read.sort(), isBuilt };
+}
+
+async function fresh(): Promise<string[]> {
+  const index = await buildProjectIndexIncremental(root, { ...BUILD, cache: "off" });
+  return await everything(index, await buildSymbolGraphDetailed(index, { logLevel: "silent" }));
+}
+
+/** Indexes the project while one file reads as something else. */
+async function readingInstead(file: string, read: () => Promise<Buffer>): Promise<BuildReport> {
+  const { readFile } = fsp;
+  const reading = vi
+    .spyOn(fsp, "readFile")
+    .mockImplementation(async (...args) => await (String(args[0]).endsWith(`/${file}`) ? read() : readFile(...args)));
+  const report: BuildReport = { timings: {} };
+  await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk", report });
+  reading.mockRestore();
+  return report;
+}
+
+const SOURCES = Object.keys(FILES)
+  .filter((file) => /\.(?:go|ts)$/.test(file))
+  .sort();
+
+type Row = { file: string; sig: string; payload: Uint8Array };
+
+/** Runs `change` on the rows that the engine has in the store. */
+function withRows<T>(run: (rows: Row[], database: SqliteDatabase) => T): T {
+  const database = new SqliteDatabase(path.join(root, ".codegraph/cache/index-v1/index-cache.sqlite"));
+  try {
+    const rows = database.prepare("SELECT file, sig, payload FROM module_cache WHERE version = -1 ORDER BY file").all();
+    return run(rows as Row[], database);
+  } finally {
+    database.close();
+  }
+}
+const storedFiles = (): string[] => withRows((rows) => rows.map(({ file }) => file));
+
+describe("a project that the Rust engine opens again", () => {
+  it("reads no source that Git calls unchanged, and says the same", async () => {
+    commit();
+    const first = await open();
+    expect(first).toMatchObject({ read: SOURCES, isBuilt: true });
+    expect(first.said).toEqual(await fresh());
+    expect(await open()).toEqual({ said: first.said, read: [], isBuilt: false });
+  });
+
+  it.each([
+    ["Git knows the files", true],
+    ["nothing knows them", false],
+  ])("reads what changed, and nothing else, when %s", async (_name, isRepository) => {
+    if (isRepository) commit();
+    await open();
+    const git = (...args: string[]) => (isRepository ? runGit(root, args) : "");
+    const store = FILES["store/store.go"]!;
+    const SCRIPTS = ["web/api.ts", "web/most.ts", "web/page.ts"];
+    // The files that have to be read then, and those that every later process has to read as well.
+    const steps: [label: string, change: () => unknown, read: string[], always?: string[]][] = [
+      ["a body", () => write("store/store.go", store.replace("{}", "{ }")), ["store/store.go"]],
+      ["a type", () => write("store/store.go", "package store\n\nfunc Open() int { return 1 }\n"), ["store/store.go"]],
+      ["the first text again", () => write("store/store.go", store), ["store/store.go"]],
+      // Only its text says whether a file that Git does not know has changed.
+      ["a new file", () => write("web/more.ts", 'export * from "./api";\n'), ["web/more.ts"], ["web/more.ts"]],
+      ["the new file in Git", () => git("add", "."), ["web/more.ts"]],
+      ["no box", () => fsp.rm(at("store/box.go")), []],
+      ["the box again", () => write("store/box.go", FILES["store/box.go"]!), ["store/box.go"]],
+      ["another name", () => rename("web/more.ts", "web/most.ts").then(() => git("add", ".")), ["web/most.ts"]],
+      ["the module path", () => write("go.mod", "module example.com/other\n"), []],
+      // The scripts belong to the other engine then, and with them a file that only an import names.
+      ["a component", () => write("App.vue", COMPONENT).then(() => git("add", ".")), SCRIPTS],
+      ["no component", () => fsp.rm(at("App.vue")), SCRIPTS],
+      ["a file of the other engine", () => write("tools.py", "def walk():\n    pass\n"), []],
+    ];
+    for (const [label, change, read, always = []] of steps) {
+      await change();
+      const expected = await fresh();
+      const opened = await open();
+      const again = await open();
+      expect(opened.said, label).toEqual(expected);
+      expect(again.said, `${label}, opened again`).toEqual(expected);
+      expect(again.isBuilt, label).toBe(false);
+      if (isRepository) expect([opened.read, again.read], label).toEqual([read, always]);
+    }
+    expect(storedFiles()).toEqual([...SOURCES, "web/most.ts"].sort());
+  });
+
+  it("does not take a text of the same size and time for the same text", async () => {
+    await open();
+    const { atime, mtime } = await fsp.stat(at("web/api.ts"));
+    await write("web/api.ts", FILES["web/api.ts"]!.replace("send", "sent"));
+    await fsp.utimes(at("web/api.ts"), atime, mtime);
+    const { said } = await open();
+    expect(said).toEqual(await fresh());
+    expect(said.some((line) => line.startsWith("uses of sent"))).toBe(true);
+  });
+
+  it.each<[string, (row: Row) => Partial<Row>]>([
+    ["cut short", ({ payload }) => ({ payload: payload.slice(0, payload.length / 2) })],
+    ["empty", () => ({ payload: new Uint8Array() })],
+    ["changed in one byte", ({ payload }) => ({ payload: payload.with(payload.length - 9, payload.at(-9)! ^ 1) })],
+    ["for another language", ({ sig }) => ({ sig: sig.replace(":ts:", ":js:") })],
+  ])("reads a file again whose facts are %s, and keeps them anew", async (_name, damage) => {
+    commit();
+    const { said } = await open();
+    withRows((rows, database) => {
+      const row = rows.find(({ file }) => file === "web/api.ts")!;
+      const { sig, payload } = { ...row, ...damage(row) };
+      database.prepare("UPDATE module_cache SET sig = ?, payload = ? WHERE file = ?").run(sig, payload, row.file);
+    });
+    expect(await open()).toEqual({ said, read: ["web/api.ts"], isBuilt: false });
+    expect(await open()).toEqual({ said, read: [], isBuilt: false });
+  });
+
+  it("takes nothing that another build of the engine left", async () => {
+    commit();
+    const { said } = await open();
+    const generation = selectEngine(["a.ts"], undefined)!.engine.EngineGeneration.empty("", false);
+    const build = vi.spyOn(Reflect.getPrototypeOf(generation) as EngineGeneration, "builtFrom");
+    build.mockReturnValue("another");
+    expect(await open()).toEqual({ said, read: SOURCES, isBuilt: true });
+    expect(await open()).toEqual({ said, read: [], isBuilt: false });
+    build.mockRestore();
+    expect(await open()).toEqual({ said, read: SOURCES, isBuilt: true });
+  });
+
+  it("does without a store that is no database, and makes a new one", async () => {
+    commit();
+    const { said } = await open();
+    await write(".codegraph/cache/index-v1/index-cache.sqlite", "no database ".repeat(1000));
+    expect(await open()).toMatchObject({ said, read: SOURCES });
+    expect((await open()).said).toEqual(said);
+    expect(await open()).toEqual({ said, read: [], isBuilt: false });
+  });
+
+  it("keeps what several processes write at once", async () => {
+    await open();
+    const module = pathToFileURL(path.resolve("dist/indexer/build-cache/module-cache.js")).href;
+    const script = `
+      const { engineFactsStore } = await import(${JSON.stringify(module)});
+      const [, root, writer] = process.argv;
+      const store = engineFactsStore(root, { cache: "disk" }, "1");
+      for (let at = 10; at < 50; at++) {
+        const facts = new Uint8Array(9000).fill(writer);
+        store.keep([{ file: \`\${root}/\${writer}-\${at}.ts\`, language: "ts", signature: "1", facts }]);
+      }`;
+    const run = async (writer: number) =>
+      await promisify(execFile)(
+        process.execPath,
+        ["--input-type=module", "-e", script, normalizePath(root), `${writer}`],
+        { windowsHide: true },
+      );
+    await Promise.all([1, 2, 3].map(run));
+    const written = withRows((rows) => rows.filter(({ payload }) => payload.length === 9000));
+    expect(written).toHaveLength(120);
+    expect(written.every(({ file, payload }) => payload.every((byte) => byte === Number(file[0])))).toBe(true);
+  });
+
+  it("does without a folder that it cannot write to", async () => {
+    commit();
+    await write("taken", "a file where the cache folder should be");
+    const cacheDir = path.join(root, "taken");
+    const expected = await fresh();
+    for (const _time of [1, 2]) expect(await open({ cacheDir })).toMatchObject({ said: expected, read: SOURCES });
+    expect(await fsp.readFile(cacheDir, "utf8")).toContain("a file where");
+  });
+
+  it("sees a manifest that no listing has", async () => {
+    await write(".gitignore", "go.work\n");
+    await fsp.mkdir(at("aid"));
+    await write("aid/go.mod", "module example.com/aid\n");
+    await write("aid/aid.go", "package aid\n\nfunc Run() {}\n");
+    await write("main.go", 'package main\n\nimport "example.com/aid"\n\nfunc main() { aid.Run() }\n');
+    commit();
+    await open();
+    for (const text of ["go 1.22\n\nuse .\nuse ./aid\n", "go 1.22\n\nuse .\n"]) {
+      await write("go.work", text);
+      const expected = await fresh();
+      expect((await open()).said).toEqual(expected);
+      expect(await open()).toEqual({ said: expected, read: [], isBuilt: false });
+    }
+  });
+
+  it.each([
+    ["at first", false],
+    ["when its facts are gone", true],
+  ])("tries a file again that nobody could read %s", async (_name, wasIndexed) => {
+    commit();
+    if (wasIndexed) {
+      await open();
+      withRows((_rows, database) => database.exec("DELETE FROM module_cache WHERE file = 'web/api.ts'"));
+    }
+    for (const _time of [1, 2]) {
+      const report = await readingInstead("web/api.ts", () => Promise.reject(new Error("not now")));
+      expect(report.files?.failed).toBe(1);
+    }
+    expect(storedFiles()).toEqual(SOURCES.filter((file) => file !== "web/api.ts"));
+    const expected = await fresh();
+    expect(await open()).toEqual({ said: expected, read: ["web/api.ts"], isBuilt: true });
+    expect(await open()).toEqual({ said: expected, read: [], isBuilt: false });
+  });
+
+  it("keeps nothing of a text that came after the signature", async () => {
+    commit();
+    await readingInstead("web/page.ts", async () => Buffer.from('import "./other";\n'));
+    expect(storedFiles()).toEqual(SOURCES.filter((file) => file !== "web/page.ts"));
+    expect((await open()).said).toEqual(await fresh());
+  });
+
+  it("opens a file that Git stores in another form like any other, but has to read it", async () => {
+    await write(".gitattributes", "* text=auto\n");
+    await write("web/page.ts", FILES["web/page.ts"]!.replace("\n", "\r\n"));
+    commit();
+    const { said } = await open();
+    expect(said).toEqual(await fresh());
+    expect(await open()).toEqual({ said, read: ["web/page.ts"], isBuilt: false });
+  });
+
+  it("hands all of its files to the other engine and takes them back", async () => {
+    // Only the other engine follows a path mapping, so each has edges of its own for this page.
+    await write("tsconfig.json", '{ "compilerOptions": { "baseUrl": ".", "paths": { "@app/*": ["./web/*"] } } }');
+    // Nothing is stored of a file whose line ends Git changes, so what the other engine stored of it stays.
+    await write(".gitattributes", "* text=auto\n");
+    await write("web/page.ts", 'import { send } from "@app/api";\r\nsend();\n');
+    await write("web/api.ts", FILES["web/api.ts"]!.replace("\n", "\r\n"));
+    for (const directory of ["kit", "store"]) await fsp.rm(at(directory), { recursive: true });
+    await fsp.rm(at("main.go"));
+    commit();
+    const add = async (): Promise<void> => await write("App.vue", COMPONENT);
+    const remove = async (): Promise<void> => await fsp.rm(at("App.vue"));
+    for (const change of [add, remove, add, remove]) {
+      await change();
+      const expected = await fresh();
+      expect((await open()).said).toEqual(expected);
+      expect((await open()).said).toEqual(expected);
+    }
+  });
+
+  it("leaves the other engine what it had, and takes nothing of it", async () => {
+    commit();
+    const rust = await open();
+    vi.stubEnv("CODEGRAPH_ENGINE", "");
+    const today = await open();
+    expect(today).toMatchObject({ said: await fresh(), isBuilt: true });
+    expect(storedFiles()).toEqual([]);
+    expect(await open()).toEqual({ ...today, read: [], isBuilt: false });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    expect(await open()).toEqual(rust);
+  });
+});
