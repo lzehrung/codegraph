@@ -335,7 +335,13 @@ export async function previewRenameInSnapshot(
       if (memberReferences.status === "ok") {
         semanticReferences.push(...memberReferences.references);
         const incompleteReason = incompleteReferenceCoverageReason(memberReferences.referenceCoverage);
-        referenceFailure ??= incompleteReason;
+        const occurrence = memberReferences.referenceCoverage.unaccountedOccurrence;
+        if (incompleteReason && occurrence) {
+          // The doubt is about one token, so that token is what needs checking, and not the definition.
+          referenceOptions.refuseRename({ ...occurrence, reason: "unaccounted_occurrence", message: incompleteReason });
+        } else {
+          referenceFailure ??= incompleteReason;
+        }
         if (incompleteReason) {
           for (const file of memberReferences.referenceCoverage.affectedFiles ?? []) uncheckedFiles.add(file);
         }

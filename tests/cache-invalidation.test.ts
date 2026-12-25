@@ -3483,6 +3483,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["memory", "disk", "incremental"] as const)(
     "drops, restores, and loses the declaration of a tsconfig paths mapping with exact consumer answers like a cold build (%s)",
     async (mode) => {
+      useTypeScriptEngine("a name without a mapping");
       const root = await fsp.realpath(await mkTmpDir("dg-tsconfig-mapping-cache-"));
       const cache = mode === "incremental" ? "disk" : mode;
       const build = mode === "incremental" ? buildProjectIndexIncremental : buildProjectIndex;

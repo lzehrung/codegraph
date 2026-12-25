@@ -36,6 +36,20 @@ export function useTypeScriptEngine(_why: TypeScriptEnginePart | EngineDifferenc
   });
 }
 
+/** Lets the TypeScript engine index for a part of a test, such as the state that all tests of a suite compare with. */
+export async function withTypeScriptEngine<T>(
+  _why: TypeScriptEnginePart | EngineDifference,
+  run: () => Promise<T>,
+): Promise<T> {
+  const selected = process.env.CODEGRAPH_ENGINE;
+  delete process.env.CODEGRAPH_ENGINE;
+  try {
+    return await run();
+  } finally {
+    if (selected !== undefined) process.env.CODEGRAPH_ENGINE = selected;
+  }
+}
+
 /** Differences that need an edit between two builds, so the test around them is their program. */
 type DifferenceAfterEdit =
   /** The Rust engine compares contents, so it sees an edit that Git was told to ignore. */

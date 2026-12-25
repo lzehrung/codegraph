@@ -2,7 +2,33 @@
  * Where the Rust engine answers a scenario wrongly or cautiously, for the languages that it owns. The harness checks each
  * list exactly, so a fix has to take its entry out.
  */
+import type { EngineDifference } from "../../helpers/engine-differences.js";
 import type { ScenarioGap } from "../types.js";
+
+/** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
+export const RUST_ENGINE_CELLS: Readonly<Record<string, EngineDifference>> = {
+  "go/typed-interface-receiver": "an interface method",
+  "go/untyped-shadow": "a local value",
+  "go/unproven-local-named-like-type": "a local value",
+  "go/inherited-member-unreadable-peer": "a file with a syntax error",
+  "go/external-qualified-construction": "an outside Go package",
+  "js/this-field": "a field of a script class",
+  "js/inherited-field": "a field of a script class",
+  "ts/constructed-callable-field": "a call through a property",
+  "ts/interface-property-read": "an implemented interface",
+  "ts/redeclared-interface-property-call": "an implemented interface",
+  "tsx/interface-property-read": "an implemented interface",
+  "tsx/redeclared-interface-property-call": "an implemented interface",
+  "ts/inherited-member-static-shadow": "a static member of the same name",
+  "ts/split-generic-method-shadowing": "a name on two lines",
+  "ts/split-generic-method-optional": "a name on two lines",
+  "ts/split-generic-method-readonly": "a name on two lines",
+  "ts/split-generic-method-readonly-optional": "a name on two lines",
+  "tsx/split-generic-method-shadowing": "a name on two lines",
+  "tsx/split-generic-method-optional": "a name on two lines",
+  "tsx/split-generic-method-readonly": "a name on two lines",
+  "tsx/split-generic-method-readonly-optional": "a name on two lines",
+};
 
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "ts/override-rename": {

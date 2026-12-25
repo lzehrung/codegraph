@@ -653,6 +653,154 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a name without a mapping": {
+    why: "Neither the config nor a manifest says anything about the name, so for the compiler it is one of a package that is not there.",
+    files: {
+      "tsconfig.json": '{ "compilerOptions": { "baseUrl": "." } }',
+      "lib/thing.ts": "export function value() {}\n",
+      "app/main.ts": 'import { value } from "@lib/thing";\nvalue();\n',
+    },
+    uses: [
+      {
+        file: "app/main.ts",
+        line: 2,
+        token: "value",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib/thing.ts",
+        line: 1,
+        token: "value",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial lib/thing.ts:1:17"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete lib/thing.ts:1:17"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a local value": {
+    why: "The scopes and types of the package prove which value the name stands for, whatever type has the same one.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "types.go": "package m\n\ntype box struct{}\n\nfunc (box) Run() {}\n",
+      "use.go":
+        "package m\n\ntype other struct{}\n\nfunc (other) Run() {}\n\nfunc Call(o other) {\n\tbox := o\n\tbox.Run()\n}\n",
+    },
+    uses: [
+      {
+        file: "use.go",
+        line: 9,
+        token: "Run",
+      },
+    ],
+    declarations: [
+      {
+        file: "types.go",
+        line: 5,
+        token: "Run",
+      },
+      {
+        file: "use.go",
+        line: 5,
+        token: "Run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial types.go:5:12", "partial use.go:5:14"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["use.go:5:14"],
+      kinds: ["function"],
+      references: ["complete types.go:5:12", "complete use.go:5:14 use.go:9:6"],
+      safe: [true, true],
+      calls: ["use.go:Call -> use.go:Run @use.go:9:6"],
+    },
+  },
+  "a field of a script class": {
+    why: "Everything that the project gives the field has one type.",
+    files: {
+      "a.js":
+        "class Repo {\n  save() {}\n}\nclass Service {\n  constructor() {\n    this.repo = new Repo();\n  }\n  run() {\n    this.repo.save();\n  }\n}\nnew Service().run();\n",
+    },
+    uses: [
+      {
+        file: "a.js",
+        line: 9,
+        token: "save",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.js",
+        line: 2,
+        token: "save",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.js:2:3"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.js:2:3"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a static member of the same name": {
+    why: "A static member and a member of the values are two things.",
+    files: {
+      "a.ts":
+        "export class Base {\n  run() {}\n}\nexport class Child extends Base {\n  static run() {}\n}\nnew Child().run();\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 7,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:2:3"],
+      kinds: ["function"],
+      references: ["partial a.ts:2:3 a.ts:7:13"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:2:3"],
+      kinds: ["function"],
+      references: ["complete a.ts:2:3 a.ts:7:13"],
+      safe: [false],
+      calls: [],
+    },
+  },
   "a namespace": {
     why: "The name stands for a module, which is no declaration, and not for the first name that the module exports.",
     files: {

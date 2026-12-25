@@ -31,7 +31,7 @@
  */
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -56,12 +56,12 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
-import { RUST_ENGINE } from "../helpers/engine.js";
+import { RUST_ENGINE, useTypeScriptEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
 import { SCENARIO_GAPS } from "./scenarios/gaps.js";
-import { RUST_ENGINE_GAPS } from "./scenarios/rust-engine-gaps.js";
+import { RUST_ENGINE_CELLS, RUST_ENGINE_GAPS } from "./scenarios/rust-engine-gaps.js";
 import type {
   Language,
   LanguageScenarios,
@@ -752,6 +752,8 @@ export async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Pr
 export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
   for (const cell of cells) {
     describe(cell.id, () => {
+      const difference = RUST_ENGINE_CELLS[cell.id];
+      if (difference) beforeEach(() => useTypeScriptEngine(difference));
       const gap = cell.knownGap;
       if (gap) {
         it.fails(
