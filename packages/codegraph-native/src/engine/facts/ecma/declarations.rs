@@ -266,7 +266,10 @@ impl Ecma<'_, '_> {
 
     fn base(&mut self, node: Node, of: TypePath, kind: BaseKind) -> TermId {
         let term = self.node(node);
-        let at = Some(self.b.span(node));
+        // Type arguments are no part of what is extended.
+        let written =
+            Some(node).filter(|node| node.kind() == "generic_type").and_then(|node| node.child_by_field_name("name"));
+        let at = Some(self.b.span(written.unwrap_or(node)));
         self.b.facts.bases.push(Base { of, kind, term, at });
         term
     }

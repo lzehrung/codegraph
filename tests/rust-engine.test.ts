@@ -18,6 +18,7 @@ import {
   goToDefinition,
   type BuildOptions,
   type FindReferencesResult,
+  type ModuleIndex,
   type ProjectIndex,
   type Range,
   type SymbolDef,
@@ -354,9 +355,7 @@ describe("the Rust engine behind its switch", () => {
     const edges = ({ index }: State): string[] =>
       index.graph.edges
         .filter(({ from }) => from.includes("/site/"))
-        .map(({ from, to }) =>
-          [from, to.type === "file" ? to.path : to.name].map((file) => path.basename(file)).join(" "),
-        );
+        .map(({ from, to }) => `${path.basename(from)} ${to.type === "file" ? path.basename(to.path) : to.name}`);
     const first = await load();
     expect(await leads(first)).toEqual(["site/src/tool.ts:1:17 tool", "kit/src/part.ts:1:17 part"]);
     const [toTool, toPart, toData, toStore] = [
@@ -379,6 +378,42 @@ describe("the Rust engine behind its switch", () => {
     expect(edges(without)).toEqual(["page.ts @/tool", "page.ts @app/kit/part", toData, toStore]);
     const again = await edit("site/tsconfig.json", mapping("src"));
     expect(await leads(again)).toEqual(["site/src/tool.ts:1:17 tool", "none"]);
+  });
+
+  it("shows what modules pass on by the words of the index", async () => {
+    const added: Record<string, string> = {
+      "old/job.js": "class Job {}\nmodule.exports = Job;\nmodule.exports.run = function () {};\n",
+      "old/user.js": 'const Job = require("./job");\nconst { run } = require("./job");\nnew Job();\nrun();\n',
+      "old/types.ts":
+        "interface Shape {}\nexport interface Plain extends Shape {}\ninterface Part {}\ninterface Part extends Shape {}\nexport { Shape as Form, Part };\n",
+    };
+    for (const [file, text] of Object.entries(added)) {
+      files.set(file, text);
+      await fsp.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await fsp.writeFile(path.join(root, file), text);
+    }
+    const { index } = await load();
+    const module = (file: string): ModuleIndex => index.byFile.get(fileIdentityKey(path.join(root, file)))!;
+    const exported = (file: string): string[] =>
+      module(file).exports.map((entry) =>
+        entry.type === "local" ? `${entry.exportedAs} is ${entry.target.localName}` : entry.type,
+      );
+    expect(exported("old/job.js")).toEqual(["default is Job", "run is run"]);
+    // A type that is exported where it is declared needs no entry.
+    expect(exported("old/types.ts")).toEqual(["Form is Shape", "Part is Part"]);
+    expect(module("old/user.js").imports.map(({ kind }) => kind)).toEqual(["namespace", "named"]);
+
+    const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+    const place = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
+    const edges = graph.edges.filter(({ from }) => from.includes("/old/"));
+    expect(edges.map(({ from, label, to }) => `${place(from)} ${label} ${place(to)}`).sort()).toEqual([
+      // The part of a type that writes the clause, and not the first one.
+      `types.ts::Part::${added["old/types.ts"]!.lastIndexOf("Part extends")} extends types.ts::Shape::10`,
+      "types.ts::Plain::36 extends types.ts::Shape::10",
+      "user.js::Job::import default job.js::Job::6",
+      "user.js::Job::import run job.js::run::50",
+      "user.js::run::import run job.js::run::50",
+    ]);
   });
 
   it("gives the same answers after closing and reopening", async () => {

@@ -9,9 +9,10 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId,
+    BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId, Usage,
+    WHOLE,
 };
-use crate::engine::name::HashedMap;
+use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
@@ -125,10 +126,10 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         }
         for (id, import) in facts.imports.iter() {
             let (kind, imported) = match import.kind {
-                ImportKind::Namespace => (0, None),
+                // The index has no word of its own for a module that is loaded as a whole.
+                ImportKind::Namespace | ImportKind::Whole => (0, None),
                 ImportKind::Named(name) => (1, Some(name)),
-                // TypeScript's engine shows the whole of a module as its default export too.
-                ImportKind::Default | ImportKind::Whole => (2, None),
+                ImportKind::Default => (2, None),
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
             };
@@ -212,15 +213,25 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
             *known = id.index() as u32;
         }
     }
+    let in_clauses = facts.uses.iter().filter(|(_, each)| each.usage == Usage::Either);
+    let in_clauses: HashedSet<_> = in_clauses.map(|(_, each)| facts.name(each.name)).collect();
     for (id, export) in facts.exports.iter() {
-        let name = export.name.map_or(0, |name| strings.add(facts.text(name)) + 1);
+        // To other files the one value of a module is its default, however the module hands it out.
+        let shown = |name| if facts.text(name) == WHOLE { "default" } else { facts.text(name) };
+        let name = export.name.map_or(0, |name| strings.add(shown(name)) + 1);
         let mut lead = leads.exports[id.index()];
         let (kind, decl, from, imported) = match &export.target {
             ExportTarget::Open => continue,
             ExportTarget::Own(decl) => (0, decl.index() as u32 + 1, 0, 0),
             ExportTarget::Local(own) => match declared.get(&facts.name(*own)) {
-                // The index lists exported values, and finds a type by its name.
-                Some(decl) if is_type_only(&facts.decls[Id::new(*decl as usize)]) => continue,
+                // The index finds a type by its name where that is what others see and no clause exports it.
+                Some(decl)
+                    if is_type_only(&facts.decls[Id::new(*decl as usize)])
+                        && export.name.is_some_and(|name| facts.name(name) == facts.name(*own))
+                        && !in_clauses.contains(&facts.name(*own)) =>
+                {
+                    continue;
+                }
                 Some(decl) => (0, decl + 1, 0, 0),
                 None => {
                     // An import that the module passes on. A name that is neither has no entry.
