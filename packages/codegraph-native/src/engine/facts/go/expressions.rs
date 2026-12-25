@@ -37,8 +37,14 @@ impl Go<'_, '_> {
             }
             "type_conversion_expression" => {
                 let ty = self.field(node, "type").unwrap_or(Builder::unknown());
-                self.field(node, "operand");
-                Term::Cast(ty)
+                let operand = self.field(node, "operand").unwrap_or(Builder::unknown());
+                // A call of a generic function is written like a conversion to a generic type.
+                if let Term::Applied { base, .. } = self.b.facts.terms[ty] {
+                    self.b.set_usage(base, Usage::Call(Some(1)));
+                    Term::Call { callee: ty, args: self.b.list(&[operand]) }
+                } else {
+                    Term::Cast(ty)
+                }
             }
             "index_expression" => {
                 let of = self.field(node, "operand").unwrap_or(Builder::unknown());
