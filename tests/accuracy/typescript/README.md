@@ -22,6 +22,8 @@ Engine revision `1ce207c2f665ddb04be989886c6a0c78318731bf`, judged by TypeScript
 
 A reference list is **false complete** when Codegraph calls it complete and it differs from the compiler's list. A rename preview is **false safe** when Codegraph calls it safe and applying it breaks or changes the program.
 
+The compiler's own rename can break a program as well: `keyof`, a mapped type or an assignment between two types can need a member that nothing there spells. So the scorer also applies every safe preview to the project by itself, whoever agrees with its edits, and type-checks the result. The report lists those that add an error under `breaks`. Previews that touch different places are checked together, and only a group with errors is taken apart.
+
 | Project  | Complete lists | False complete | Exact renames | Harmless differences | Refused | No handle | Compiler cannot say | False safe |
 | -------- | -------------: | -------------: | ------------: | -------------------: | ------: | --------: | ------------------: | ---------: |
 | hono     |         17,397 |            106 |             0 |                    0 |  18,044 |     6,697 |                   0 |          0 |
@@ -95,6 +97,7 @@ A random sample of 30 sites and up to three sites of every cause were read again
 ## Inputs and files
 
 - `answers/`: the verdicts, 66 gzip files and `manifest.json`, 1.76 MB. Two regenerations are byte-identical. `manifest.json` records each input's commit and digest, and the compiler diagnostics of each project.
+- `programs.json`: 58 programs of a few lines, one for each way to depend on a name. Their verdicts are not stored. The project-id `programs` scores only these, in under a minute.
 - `main-828.json.gz` (127 kB): the baseline report, with every failure record under `reports`, the grouping by cause under `causes`, and the run without the limit under `renameWithoutTestCap`.
 - Projects: every TypeScript, TSX and JavaScript scenario under `tests/edge-corpus/typescript` and `tests/samples` (two files with syntax errors are left out), the scorer's own `cases/navigation`, and hono `f6fbaf0299c48eea9e656e03e2ffe7ac755e8823` and zod `19c40d2072288b4cafec851e9d056a72a88e5973` from `scripts/accuracy/corpus.json`.
 

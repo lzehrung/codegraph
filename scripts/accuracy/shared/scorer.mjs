@@ -1,3 +1,5 @@
+import { findBreaks } from "./breaks.mjs";
+
 export function positionKey(position) {
   return position.join(":");
 }
@@ -29,6 +31,7 @@ export function freshName(base, spellings) {
  * model.isTarget(decl, key)        whether a reference list's declaration is an accepted one
  * model.newName(decl)              a fresh name, or null when the declaration is not renameable
  * model.checkRename(decl, key, next, preview)  { verdict, record? }
+ * model.addedErrors(group, near)   optional: the new errors of renames that are applied together, see breaks.mjs
  *
  * The probe returns positions in the compiler file table, or file -1 for a
  * target outside the input. It must not use the expected answer to query.
@@ -40,6 +43,8 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
   const falseComplete = [];
   const falseSafe = [];
   const renameFailed = [];
+  const renamed = new Set();
+  const safe = [];
 
   for (const site of model.sites) {
     const actual = await probe.definition(site.at);
@@ -77,16 +82,29 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
     const next = model.newName(decl);
     if (next === null) continue;
     const preview = await probe.rename(decl.at, next);
+    renamed.add(key);
     if (!preview) renameCounts.unavailable++;
     else if (preview.failed) {
       renameCounts.failed++;
       renameFailed.push({ at: show(decl.at), name: decl.name });
     } else if (!preview.safe) renameCounts.refused++;
     else {
+      safe.push({ at: decl.at, name: decl.name, next, edits: preview.edits });
       const { verdict, record } = await model.checkRename(decl, key, next, preview);
       renameCounts[verdict]++;
       if (verdict === "falseSafe") falseSafe.push({ at: show(decl.at), name: decl.name, ...record });
     }
   }
-  return { counts, refCounts, renameCounts, wrong, falseComplete, falseSafe, renameFailed };
+  const score = { counts, refCounts, renameCounts, wrong, falseComplete, falseSafe, renameFailed };
+  // Without a compiler nobody knows whether anything breaks, which is not the same as nothing.
+  if (!model.addedErrors) return { ...score, safe: safe.length, breaks: undefined };
+  // The engine can offer to rename more than the compiler declares. No verdict covers such a preview, but it must not
+  // break anything either.
+  for (const decl of probe.declared()) {
+    const next = renamed.has(positionKey(decl.at)) ? null : model.newName(decl);
+    const preview = next && (await probe.rename(decl.at, next));
+    if (preview?.safe) safe.push({ ...decl, next, edits: preview.edits });
+  }
+  const breaks = await findBreaks(safe, model.addedErrors);
+  return { ...score, safe: safe.length, breaks: breaks.map((rename) => ({ ...rename, at: show(rename.at) })) };
 }

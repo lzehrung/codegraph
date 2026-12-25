@@ -28,8 +28,10 @@ Regenerate the corpus and compare a built engine against it:
 
 ```sh
 node scripts/accuracy/go/generate.mjs <pinned-corpora>
-node scripts/accuracy/go/score.mjs <dist> <pinned-corpora> <report.json.gz>
+node scripts/accuracy/go/score.mjs [--compile] <dist> <pinned-corpora> <report.json.gz>
 ```
+
+`--compile` also applies every safe rename of the default build to a copy of its project and compiles the copy in the sealed container. The report lists those that add an error under `breaks`. A project that does not compile without a rename has no such list.
 
 The first command requires Docker and a clean `gin` checkout at the pin in `scripts/benchmarks/corpus.json`. The scorer takes an optional project ID after the report path and uses scratch copies of exactly the files the compiler checked. Maintainers run full corpus work under the shared heavy lock.
 

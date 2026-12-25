@@ -59,7 +59,8 @@ function renameFamily(model, root, next) {
   return { edits, linked, external };
 }
 
-export async function scoreView(data, view, probe) {
+/** Scores one view. `addedErrors` finds the safe renames that break the project, whoever agrees with their edits. */
+export async function scoreView(data, view, probe, addedErrors) {
   const show = (pos) => describePosition(data.files, pos);
   const model = expectedModel(view);
   const exported = freshName("CodegraphTruthName", model.spellings);
@@ -92,6 +93,7 @@ export async function scoreView(data, view, probe) {
         const record = { missing: [...edits.values()].map(show), extra, linked: linked.map(show), external };
         return { verdict: "falseSafe", record };
       },
+      addedErrors,
     },
     probe,
     { right: 0, wrong: 0, missing: 0, refusesCorrectly: 0, claimsNonProject: 0 },

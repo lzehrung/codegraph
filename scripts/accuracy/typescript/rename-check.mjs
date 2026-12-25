@@ -170,25 +170,73 @@ export function createRenameCheck(id, options, data, texts) {
     });
   }
 
-  function run(name, next, edits) {
+  // Applies edits to the scratch program while `use` runs, which gets the offset map of each edited file.
+  function applied(edits, use) {
     const byFile = new Map();
     for (const edit of [...edits].sort((a, b) => a.offset - b.offset)) {
       let list = byFile.get(edit.file);
       if (!list) byFile.set(edit.file, (list = []));
       list.push(edit);
     }
-    const affected = affectedFiles(name, byFile);
     const maps = new Map();
     for (const [file, list] of byFile) {
       scratch.update(file, apply(texts.get(file), list));
       maps.set(file, offsetMap(list));
     }
     try {
-      const added = newErrors(affected, next, name);
-      return { errors: describe(added), errorCount: added.length, rebound: reboundTokens(name, maps, affected) };
+      return use(byFile, maps);
     } finally {
       for (const file of byFile.keys()) scratch.update(file, texts.get(file));
     }
+  }
+
+  function run(name, next, edits) {
+    return applied(edits, (byFile, maps) => {
+      const affected = affectedFiles(name, byFile);
+      const added = newErrors(affected, next, name);
+      return { errors: describe(added), errorCount: added.length, rebound: reboundTokens(name, maps, affected) };
+    });
+  }
+
+  /** An edit of a preview by its offset, or why it does not fit the source. */
+  function located({ start, end, before, after }) {
+    const file = data.files[start[0]];
+    if (file === undefined || !original.sources.includes(file)) return { why: "edits outside" };
+    const offset = original.offsetAt(file, start[1], start[2]);
+    const length = original.offsetAt(file, end[1], end[2]) - offset;
+    const fits = length === before.length && texts.get(file).startsWith(before, offset);
+    return fits ? { file, offset, before, after } : { why: "edit does not match the source" };
+  }
+
+  // Errors of an edited file that the original does not have. A new name changes messages and offsets, so an error is
+  // known by its code and by the place it comes from.
+  function errorsAdded(file, map) {
+    const key = (code, start) => `${code}:${start}`;
+    const known = new Map();
+    for (const { code, start } of originalErrors(file)) {
+      known.set(key(code, start), (known.get(key(code, start)) ?? 0) + 1);
+    }
+    return scratch.diagnostics([file]).filter(({ code, start }) => {
+      const from = key(code, map ? map.backward(start) : start);
+      const left = known.get(from) ?? 0;
+      if (left) known.set(from, left - 1);
+      return !left;
+    });
+  }
+
+  /** Applies several renames at once and checks the whole project, or `files` of it up to the first with an error. */
+  function addedErrors(group, files) {
+    const edits = group.flatMap((rename) => rename.edits.map(located));
+    const unfit = edits.find(({ why }) => why);
+    if (unfit) return [{ file: "", message: unfit.why }];
+    return applied(edits, (_, maps) => {
+      const found = [];
+      for (const file of files?.filter((each) => original.sources.includes(each)) ?? original.sources) {
+        for (const d of errorsAdded(file, maps.get(file))) found.push({ file, message: describe([d])[0] });
+        if (files && found.length) break;
+      }
+      return found;
+    });
   }
 
   // The compiler's rename of the declaration: its own edit set, and every
@@ -227,19 +275,9 @@ export function createRenameCheck(id, options, data, texts) {
   }
 
   function check(declaration, name, next, preview) {
-    const edits = [];
-    for (const { start, end, before, after } of preview) {
-      const file = data.files[start[0]];
-      if (file === undefined || !original.sources.includes(file)) return { verdict: "falseSafe", why: "edits outside" };
-      const offset = original.offsetAt(file, start[1], start[2]);
-      if (
-        original.offsetAt(file, end[1], end[2]) - offset !== before.length ||
-        !texts.get(file).startsWith(before, offset)
-      ) {
-        return { verdict: "falseSafe", why: "edit does not match the source" };
-      }
-      edits.push({ file, offset, before, after });
-    }
+    const edits = preview.map(located);
+    const unfit = edits.find(({ why }) => why);
+    if (unfit) return { verdict: "falseSafe", why: unfit.why };
     const compiler = compilerRename(declaration, next);
     const expected = new Set(compiler.edits.map((e) => `${e.file}:${e.offset}:${e.after}`));
     const unrelated = [];
@@ -281,6 +319,7 @@ export function createRenameCheck(id, options, data, texts) {
 
   return {
     check,
+    addedErrors,
     dispose() {
       original.dispose();
       scratch.dispose();

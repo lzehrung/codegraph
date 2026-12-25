@@ -4,14 +4,17 @@ import path from "node:path";
 import { openEngine, withEngine } from "../shared/engine.mjs";
 import { readPacked, writeReport } from "../shared/files.mjs";
 import { inputDigest } from "../shared/projects.mjs";
+import { createBreakCheck } from "./break-check.mjs";
 import { ANSWERS, lockFiles, projects, withProject } from "./projects.mjs";
 import { ANSWER_LIMIT, parseAnswer, sourceFiles } from "./schema.mjs";
 import { scoreView } from "./scorer.mjs";
 
-const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2);
+const compiles = process.argv.includes("--compile");
+const positional = process.argv.slice(2).filter((arg) => arg !== "--compile");
+const [dist, pinned, output, only, answers = ANSWERS, ...extra] = positional;
 if (!dist || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/go/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory]",
+    "Usage: node scripts/accuracy/go/score.mjs [--compile] <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory]",
   );
 }
 const engine = await openEngine(dist);
@@ -41,12 +44,16 @@ for (const set of sets) {
       for (const [label, view] of views) {
         if (!view.files.length) continue;
         const input = { table: data.files, files: view.files.map((i) => data.files[i]), support: lockFiles(root) };
-        const score = await withEngine(engine, root, input, (probe) => scoreView(data, view, probe));
+        // Every other view leaves out files that also use the names, and those would not compile any more.
+        const isWhole = !tags.length && view === views.at(-1)[1];
+        const addedErrors = compiles && isWhole ? await createBreakCheck(root, data.files) : undefined;
+        const score = await withEngine(engine, root, input, (probe) => scoreView(data, view, probe, addedErrors));
         const record = { project: set.id, commit: set.commit, tags, view: label, ...score };
         reports.push(record);
         console.log(
           `${set.id}/${variant.tags || "default"}/${label} ${JSON.stringify(score.counts)} ` +
-            `${score.refCounts.falseComplete} false complete, ${score.renameCounts.falseSafe} false safe`,
+            `${score.refCounts.falseComplete} false complete, ${score.renameCounts.falseSafe} false safe` +
+            (addedErrors ? `, ${score.breaks.length} of ${score.safe} safe renames break it` : ""),
         );
       }
     }

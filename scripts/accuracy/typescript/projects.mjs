@@ -4,6 +4,7 @@ import { git, REPO } from "../shared/projects.mjs";
 import { SOURCE_FILE } from "./judge.mjs";
 
 export const ANSWERS = path.join(REPO, "tests/accuracy/typescript/answers");
+const PROGRAMS = path.join(REPO, "tests/accuracy/typescript/programs.json");
 const EDGE = "tests/edge-corpus/typescript";
 const SAMPLES = "tests/samples";
 const CASES = "tests/accuracy/typescript/cases";
@@ -146,6 +147,15 @@ export function projects(pinnedDir) {
     .map(fixture)
     .filter((project) => project.files.some((file) => SOURCE_FILE.test(file)));
   return [...pinned, ...fixtures].sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
+}
+
+/** Programs of a few lines, one for each way in which a name can be needed where nothing spells it as a reference. */
+export function programs() {
+  return JSON.parse(fs.readFileSync(PROGRAMS, "utf8")).map(({ id, options, files }) => ({
+    id,
+    options: { lib: ["esnext", "dom", "dom.iterable"], checkJs: true, ...options },
+    texts: new Map(Object.entries(files)),
+  }));
 }
 
 /** Files the engine indexes: sources and imported JSON, not configuration. */

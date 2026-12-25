@@ -50,6 +50,8 @@ export function withEngine(engine, source, { table, files, support }, callback) 
     const contexts = new Map();
     let snapshot;
     return callback({
+      /** Every definition that the engine lists or has answered with. */
+      declared: () => [...definitions].map(([key, def]) => ({ at: key.split(":").map(Number), name: def.localName })),
       async definition(at) {
         const req = request(at);
         if (!req) return null;

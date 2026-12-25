@@ -33,9 +33,10 @@ function expectedEdits(record, name, next, derived) {
 
 /**
  * Scores one project. `check(declarationPosition, name, next, edits)` judges a
- * rename whose edits differ from the compiler's.
+ * rename whose edits differ from the compiler's. `addedErrors` finds the safe
+ * renames that break the project, whoever agrees with their edits.
  */
-export async function scoreView(data, probe, check) {
+export async function scoreView(data, probe, check, addedErrors) {
   const show = (p) => describePosition(data.files, p);
   const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
   const uses = usesByDeclaration(data.sites);
@@ -136,6 +137,7 @@ export async function scoreView(data, probe, check) {
       if (verdict === "equivalent") equivalent.push({ at: show(record.at), name, ...difference });
       return { verdict };
     },
+    addedErrors,
   };
   const score = await scoreAnswers(
     model,
