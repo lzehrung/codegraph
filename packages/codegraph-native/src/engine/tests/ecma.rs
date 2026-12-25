@@ -39,3 +39,40 @@ fn a_type_parameter_is_unknown_to_the_value_of_its_name() {
     let uses = uses_of(&now, "main.ts", source, "const |Item", Purpose::Rename);
     assert_eq!(uses, ["main.ts:3:6 Item"]);
 }
+
+#[test]
+fn re_exports_are_followed_by_file_and_name() {
+    // The way leads through `a` twice, under another name each time.
+    let user = "import { Y } from './a'\nimport { run } from './index'\nimport { f } from './0'\nY()\nrun()\nf()\n";
+    let mut files = vec![
+        (
+            "a.ts".to_string(),
+            "export { X as Y } from './b'\nexport function Z() {}\nexport { A as run } from './both'\n".into(),
+        ),
+        ("b.ts".to_string(), "export { Z as X } from './a'\nexport { B as run } from './both'\n".into()),
+        ("both.ts".to_string(), "export function A() {}\nexport function B() {}\n".to_string()),
+        ("index.ts".to_string(), "export * from './a'\nexport * from './b'\n".into()),
+        ("user.ts".to_string(), user.into()),
+        ("80.ts".to_string(), "export function f() {}\n".into()),
+    ];
+    files.extend((0..80).map(|index| (format!("{index}.ts"), format!("export * from './{}'\n", index + 1))));
+    let files: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, "user.ts", user, "|Y()"), ["a.ts:2:17 Z"]);
+    // Two different functions arrive under one name, and a chain can be longer than anybody writes.
+    assert_eq!(ask(&now, "user.ts", user, "|run()"), ["Ambiguous(SeveralMembers)"]);
+    assert_eq!(ask(&now, "user.ts", user, "|f()"), ["Unresolved(Cycle)"]);
+}
+
+#[test]
+fn a_type_is_read_with_the_names_of_the_place_where_it_is_written() {
+    let shapes = "declare namespace Files {\n  interface Handle { size: number }\n  export function open(): Promise<Handle>\n}\ninterface Handle { size: string }\n";
+    let user = "export async function read() {\n  const file = await Files.open()\n  return file.size\n}\n";
+    let now =
+        Fixture::new(&[("shapes.d.ts", shapes), ("user.ts", user), ("util.go", "package util\n\nfunc x() {}\n")]).now();
+    assert_eq!(ask(&now, "user.ts", user, "file.|size"), ["shapes.d.ts:2:22 size"]);
+    // A file of another family has no exports.
+    let odd = "import { x } from './util.go'\nx()\n";
+    let now = Fixture::new(&[("odd.ts", odd), ("util.go", "package util\n\nfunc x() {}\n")]).now();
+    assert_eq!(ask(&now, "odd.ts", odd, "|x()"), ["Unresolved(Unsupported)"]);
+}

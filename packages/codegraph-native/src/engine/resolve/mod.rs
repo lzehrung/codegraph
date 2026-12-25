@@ -18,7 +18,7 @@ use super::facts::{
     DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, TermId, Usage, UseId,
 };
 use super::name::{HashedMap, Name};
-use super::tables::{FileId, Found, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
+use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
 use go_imports::GoImports;
 pub(crate) use ty::Module;
 use ty::Ty;
@@ -105,7 +105,7 @@ pub(crate) struct Resolver<'g> {
     reader: Reader<'g>,
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
-    terms: RefCell<HashedMap<(FileId, TermId), Option<Ty<'g>>>>,
+    terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
     /// By type, name and the unit that asks, because a unit may not see every member.
     members: RefCell<HashedMap<GoMember, Resolution>>,
     sets: RefCell<Vec<Box<[Symbol]>>>,
@@ -118,16 +118,16 @@ type GoMember = (TypeKey, Name, Option<UnitId>);
 /// How far a chain of types, aliases and re-exports is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
-pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, tables: &Tables) -> FileResults {
-    let resolver = Resolver::new(file, facts, tables);
+pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
+    let resolver = Resolver::new(file, facts, reader);
     let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
     let Resolver { sets, reader, .. } = resolver;
     FileResults { sets: sets.into_inner().into(), uses, owners, reads: reader.into_reads() }
 }
 
-pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, tables: &Tables) -> ImportResults {
-    let resolver = Resolver::new(file, facts, tables);
+pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {
+    let resolver = Resolver::new(file, facts, reader);
     let targets = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
     let exports = facts.exports.iter().map(|(_, export)| match &export.target {
         ExportTarget::Local(_) => None,
@@ -139,8 +139,7 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, tables: &Tables) 
 }
 
 impl<'g> Resolver<'g> {
-    fn new(file: FileId, facts: &'g FileFacts, tables: &'g Tables) -> Self {
-        let reader = Reader::new(tables);
+    fn new(file: FileId, facts: &'g FileFacts, reader: Reader<'g>) -> Self {
         Self {
             file,
             facts,
@@ -203,22 +202,12 @@ impl<'g> Resolver<'g> {
 
     /// The identity under which a declaration of this file is known.
     fn declared(&self, id: DeclId) -> Resolution {
+        let id = self.facts.meant(id);
         let decl = &self.facts.decls[id];
-        if let Some(meant) = decl.narrows {
-            return self.declared(meant);
-        }
         if decl.flags.has(Flags::LOCAL) {
             return Resolution::Local(id);
         }
-        // An overload stands for the implementation behind it.
-        let whole = |other: &DeclId| {
-            let other = &self.facts.decls[*other];
-            other.kind == decl.kind && !other.flags.has(Flags::SIGNATURE)
-        };
-        let is_overload = decl.flags.has(Flags::SIGNATURE);
-        let meant = is_overload.then(|| self.facts.namesakes(id).into_iter().find(whole)).flatten();
-        let stable = self.facts.decls[meant.unwrap_or(id)].stable;
-        Resolution::Target(Symbol { file: self.file, stable })
+        Resolution::Target(Symbol { file: self.file, stable: decl.stable })
     }
 
     /// A declaration that a lookup found. One inside a function keeps its local identity.

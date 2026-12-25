@@ -188,3 +188,141 @@ fn every_sequence_of_typescript_edits_equals_a_fresh_build() {
     ];
     try_edits(project, &variants);
 }
+
+/// Each pair differs in one thing that another file can see. Files that were resolved before the edit must hear of it,
+/// in both directions.
+fn try_differences(name: &str, others: &[(&str, &str)], pairs: &[(&str, &str)]) {
+    for (one, other) in pairs {
+        for (before, after) in [(one, other), (other, one)] {
+            let files: Vec<_> = others.iter().copied().chain([(name, *before)]).collect();
+            let mut project = Fixture::new(&files);
+            everything(&project.now());
+            let new = project.edit(name, Some(after));
+            assert!(project.last.changed_keys > 0, "nobody hears that\n{before}\nbecomes\n{after}");
+            assert_eq!(everything(&new), everything(&project.fresh()), "{before}\nbecomes\n{after}");
+        }
+    }
+}
+
+#[test]
+fn whatever_another_typescript_file_can_see_of_a_declaration_is_compared() {
+    let user = "import * as lib from './lib'\nimport it, { one, Two } from './lib'\nlib.one.id\nlib.one.at.id\none().id\none(it).then\none[0].id\nnew one().id\nit.id\nclass Mine extends Two { run() { this.id; this.more.id } }\nlet two: Two\ntwo.id\ntwo.more.id\nMine.make().id\nlib.Two.make().id\nlib.inner.deep.id\n";
+    let kit = "export interface A { id: number; more: B }\nexport interface B { id: string; more: A }\nexport class C { id = 1; at = new D(); static make(): D { return new D() } }\nexport class D { id = 2; more = 1 }\nexport namespace N { export interface A { id: boolean } }\n";
+    let globals = "interface G { id: number }\ninterface H { id: string }\n";
+    let from = "import { A, B, C, D, N } from './kit'\n";
+    let lib = |rest: &str| format!("{from}{rest}\n");
+    // Each row is one difference: of a written type, of how a name in it is bound, of a signature, a base or an export.
+    let rows = [
+        ["export let one: A", "export let one: B"],
+        ["export let one: N.A", "export let one: A"],
+        ["export let one: A['more']", "export let one: A"],
+        [
+            "interface P { v: { id: 1 } } interface Q { p: P } export let one: Q.p",
+            "interface P { v: { id: 1 } } interface Q { p: P } export let one: Q['p']",
+        ],
+        ["export let one: G", "export let one: H"],
+        ["export let one: G", "interface G { id: 1 } export let one: G"],
+        ["export let one: C", "export let one = C"],
+        ["export let one = new C()", "export let one = C"],
+        ["export let one: A[]", "export let one: A"],
+        ["export let one: Promise<A>", "export let one: Promise<B>"],
+        ["export let one: () => A", "export let one: A"],
+        ["export let one: typeof C", "export let one: C"],
+        ["export let one = { id: 1 }", "export let one = { at: { id: 1 } }"],
+        ["export let one = 1", "export let one = { id: 1 }"],
+        ["export function one(): A { throw 1 }", "export function one(): B { throw 1 }"],
+        ["export function one(): A { throw 1 }", "export function one<A>(): A { throw 1 }"],
+        ["export function one(a?: A) { return a }", "export function one(a: A) { return a }"],
+        ["export function one(a: A) { return a }", "export function one(...a: A[]) { return a }"],
+        ["export function one(a: A) { return a }", "export let one = (a: A) => a"],
+        [
+            "export const one = new C(); export class Two { id = 1 }",
+            "export const one = new C(); export class Two { at = 1 }",
+        ],
+        ["export class Two { id: A }", "export class Two { static id: A }"],
+        ["export class Two extends C {}", "export class Two extends D {}"],
+        ["export class Two extends C {}", "export class Two implements C {}"],
+        ["export interface Two { id: 1 }", "export class Two { id: 1 }"],
+        ["export type Two = A", "export type Two = B"],
+        ["export class Two { static make(): C { throw 1 } }", "export class Two { static make(): D { throw 1 } }"],
+        ["let one = new C(); export { one }", "let one = new C(); export { one as two }"],
+        ["export * from './kit'", "export * from './globals'"],
+        ["export { A as Two } from './kit'", "export { B as Two } from './kit'"],
+        ["export * as inner from './kit'", "export namespace inner { export let deep: A }"],
+        ["export namespace inner { export let deep: A }", "export namespace inner { export let deep: B }"],
+        [
+            "export namespace inner { interface A { id: 1 } export let deep: A }",
+            "export namespace inner { export let deep: A }",
+        ],
+        ["export let one: A", "export let one: A; one("],
+    ];
+    let pairs: Vec<_> = rows.iter().map(|[one, other]| (lib(one), lib(other))).collect();
+    let pairs: Vec<_> = pairs.iter().map(|(one, other)| (one.as_str(), other.as_str())).collect();
+    try_differences("lib.ts", &[("user.ts", user), ("kit.ts", kit), ("globals.ts", globals)], &pairs);
+}
+
+#[test]
+fn whatever_another_go_file_can_see_of_a_declaration_is_compared() {
+    let user = "//go:build fast\n\npackage lib\n\nimport \"example.com/lib\"\n\nfunc use(two Two) {\n\tOne.ID = 1\n\tOne().ID = 1\n\tOne[0].ID = 1\n\ta, b := One()\n\ta.ID, b.ID = 1, 1\n\ttwo.ID = 1\n\ttwo.Run().ID = 1\n\t_ = Two{ID: 1}\n\tlib.One.ID = 1\n}\n";
+    let kit = "package lib\n\ntype A struct{ ID int }\n\nfunc (a A) Run() B { return B{} }\n\ntype B struct{ ID string }\n\nfunc (b B) Run() A { return A{} }\n";
+    let rows = [
+        ["var One A", "var One B"],
+        ["var One A", "var One *A"],
+        ["var One A", "var One []A"],
+        ["var One = A{}", "var One = B{}"],
+        ["var One map[string]A", "var One map[A]B"],
+        ["var One = A{}.Run()", "var One = B{}.Run()"],
+        ["func One() A { panic(1) }", "func One() B { panic(1) }"],
+        ["func One() (A, B) { panic(1) }", "func One() (B, A) { panic(1) }"],
+        ["func One(a A) A { return a }", "func One(a ...A) A { return a[0] }"],
+        ["type Two = A", "type Two A"],
+        ["type Two struct{ A }", "type Two struct{ B }"],
+        ["type Two struct{ A }", "type Two struct{ a A }"],
+        ["type Two struct{ ID int }", "type Two interface{ ID() }"],
+        [
+            "type Two struct{}\n\nfunc (t Two) Run() A { panic(1) }",
+            "type Two struct{}\n\nfunc (t Two) Run() B { panic(1) }",
+        ],
+        ["type Two struct{}\n\nfunc (t Two) Run() A { panic(1) }", "type Two struct{}\n\nfunc Run() A { panic(1) }"],
+        ["type Two struct{ ID int }", "type Two struct{ ID int"],
+    ];
+    let mut pairs: Vec<_> = rows
+        .iter()
+        .map(|[one, other]| (format!("package lib\n\n{one}\n"), format!("package lib\n\n{other}\n")))
+        .collect();
+    // The build of a file and its package are seen as well.
+    let one = "package lib\n\nvar One A\n";
+    pairs.push((one.into(), format!("//go:build !fast\n\n{one}")));
+    pairs.push((format!("//go:build fast\n\n{one}"), format!("//go:build !fast\n\n{one}")));
+    pairs.push((one.into(), one.replace("package lib", "package other")));
+    let pairs: Vec<_> = pairs.iter().map(|(one, other)| (one.as_str(), other.as_str())).collect();
+    let module = "module example.com\n";
+    try_differences("lib/lib.go", &[("lib/user.go", user), ("lib/kit.go", kit), ("go.mod", module)], &pairs);
+}
+
+/// Where two spellings are one file, a new spelling moves the file in path order and shows in every answer.
+#[test]
+fn another_spelling_of_a_path_is_an_edit() {
+    let main = "package main\n\nimport \"example.com/lib\"\n\nfunc main() { lib.F() }\n";
+    let files = [
+        ("go.mod", "module example.com\n"),
+        ("lib/a.go", "package lib\n\nfunc F() {}\n"),
+        ("lib/b.go", "package lib\n\nfunc G() {}\n"),
+        ("main.go", main),
+    ];
+    // A file that is no test any more, or stands before the others now, can be the one that an import shows.
+    for (from, to) in [("lib/b.go", "lib/B.go"), ("lib/a.go", "lib/a_test.go"), ("lib/a.go", "lib/Z.go")] {
+        let mut project = Fixture::on_disk(&files, true);
+        let before = everything(&project.now());
+        let old = project.now();
+        let new = project.rename(from, to);
+        assert_eq!(everything(&new), everything(&project.fresh()), "{from} becomes {to}");
+        assert_eq!(everything(&old), before);
+        let back = project.rename(to, from);
+        assert_eq!(everything(&back), before, "{to} becomes {from}");
+    }
+    let mut project = Fixture::on_disk(&[("lib/A_Test.go", files[1].1), files[0], files[2], files[3]], true);
+    everything(&project.now());
+    let new = project.rename("lib/A_Test.go", "lib/A_test.go");
+    assert_eq!(everything(&new), everything(&project.fresh()));
+}

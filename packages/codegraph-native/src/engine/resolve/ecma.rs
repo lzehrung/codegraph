@@ -8,6 +8,9 @@ use super::*;
 use crate::engine::facts::{BaseKind, DeclKind, ExportId, ImportKind, WHOLE};
 use crate::engine::tables::{Candidates, ExportRow, ImportKindRow};
 
+/// The modules that a lookup went through, each with the name that was sought there.
+type Seen = Vec<(FileId, Name)>;
+
 impl<'g> Resolver<'g> {
     pub(super) fn ecma_import(&self, import: ImportId, usage: Usage) -> Resolution {
         let each = &self.facts.imports[import];
@@ -24,13 +27,7 @@ impl<'g> Resolver<'g> {
         self.each_meaning(usage, |meaning| self.imported(target, kind, meaning, &mut Vec::new()))
     }
 
-    fn imported(
-        &self,
-        target: EcmaTarget,
-        kind: ImportKindRow,
-        meaning: Meaning,
-        seen: &mut Vec<FileId>,
-    ) -> Resolution {
+    fn imported(&self, target: EcmaTarget, kind: ImportKindRow, meaning: Meaning, seen: &mut Seen) -> Resolution {
         match kind {
             ImportKindRow::Namespace => target.module(),
             ImportKindRow::Named(name) => self.export_of(target, name, meaning, seen),
@@ -56,7 +53,7 @@ impl<'g> Resolver<'g> {
         })
     }
 
-    fn export_of(&self, target: EcmaTarget, name: Name, meaning: Meaning, seen: &mut Vec<FileId>) -> Resolution {
+    fn export_of(&self, target: EcmaTarget, name: Name, meaning: Meaning, seen: &mut Seen) -> Resolution {
         match target {
             EcmaTarget::File(file) => {
                 self.exported(file, name, meaning, seen).unwrap_or(Resolution::Unresolved(Reason::UnknownName))
@@ -65,12 +62,16 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// What a file exports under a name, or nothing. `seen` ends a circle of files that export from each other.
-    fn exported(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Vec<FileId>) -> Option<Resolution> {
-        if seen.contains(&file) {
+    /// What a file exports under a name, or nothing. `seen` ends a circle of files that export from each other; the way
+    /// can lead through one file twice, under another name each time.
+    fn exported(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
+        if seen.contains(&(file, name)) {
             return None;
         }
-        seen.push(file);
+        if seen.len() >= MAX_STEPS as usize {
+            return Some(Resolution::Unresolved(Reason::Cycle));
+        }
+        seen.push((file, name));
         let mut own = None;
         for row in self.reader.export(file, name) {
             let found = match row {
@@ -109,7 +110,7 @@ impl<'g> Resolver<'g> {
         self.each_meaning(usage, |meaning| self.module_name(file, name, meaning, &mut Vec::new()))
     }
 
-    fn module_name(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Vec<FileId>) -> Resolution {
+    fn module_name(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Resolution {
         if let Some(unit) = self.unit_of(file) {
             let own = self.reader.names(unit, meaning, name);
             if let Some(found) = self.meant(&own.found) {
@@ -200,7 +201,7 @@ impl<'g> Resolver<'g> {
             return Resolution::Unresolved(Reason::Unsupported);
         }
         let mut open = missing;
-        for base in self.reader.bases(key).filter(|base| base.kind == BaseKind::Extends) {
+        for base in self.bases(key).into_iter().filter(|base| base.kind == BaseKind::Extends) {
             let found = match self.eval_value(base.written) {
                 Ty::Named { key, .. } | Ty::Inline(key) => self.inherited(key, members, name, meaning, seen),
                 Ty::Unknown => Resolution::Unresolved(Reason::UnknownReceiver),

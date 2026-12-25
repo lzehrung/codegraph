@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::facts::Language;
-use super::generation::{Change, ChangeKind, Generation, Outcome, UpdateStats};
+use super::generation::{Change, ChangeKind, Generation, Outcome, SourceFile, UpdateStats};
 use super::tables::{FileId, PathKey, PathRules};
 
 /// A file as TypeScript discovered it.
@@ -34,12 +34,19 @@ impl Project {
 
     /// Which of the listed files must be read again, because their signature or language is not the known one.
     pub(crate) fn stale(&self, listing: &[Listing]) -> Vec<bool> {
-        let known = |each: &Listing| {
-            let file = self.current.file(*self.numbers.get(&self.rules.key(&each.path))?);
-            let readable = matches!(file.outcome, Outcome::Read | Outcome::Failed(_));
-            (readable && file.signature == each.signature && file.language == each.language).then_some(())
+        let is_known = |each: &Listing| {
+            let known = self.known(each);
+            known.is_some_and(|file| matches!(file.outcome, Outcome::Read | Outcome::Failed(_)))
         };
-        listing.iter().map(|each| each.language.is_some() && known(each).is_none()).collect()
+        listing.iter().map(|each| each.language.is_some() && !is_known(each)).collect()
+    }
+
+    /// The file of the newest generation that the listing describes as it is.
+    fn known(&self, listing: &Listing) -> Option<&SourceFile> {
+        let file = self.current.file(*self.numbers.get(&self.rules.key(&listing.path))?);
+        let is_same = file.signature == listing.signature && file.language == listing.language;
+        // Another spelling of the path is a change, because answers show it and rows stand in path order.
+        (is_same && file.path == listing.path).then_some(file)
     }
 
     /// Makes the next generation from the new listing, the texts of its stale files and all manifests.
@@ -53,6 +60,8 @@ impl Project {
         threads: usize,
     ) -> (Arc<Generation>, UpdateStats) {
         let stale = self.stale(&listing);
+        let is_foreign = |each: &Listing| self.known(each).is_some_and(|file| file.outcome == Outcome::Foreign);
+        let foreign: Vec<_> = listing.iter().map(|each| each.language.is_none() && is_foreign(each)).collect();
         let mut changes = Vec::new();
         let mut listed = Vec::with_capacity(listing.len());
         let mut present = vec![false; self.current.len()];
@@ -65,7 +74,7 @@ impl Project {
         let count = listing.len();
         let sources = listing.into_iter().enumerate().map(|(index, each)| {
             let kind = match (each.language, stale[index]) {
-                (None, _) if read_below.contains(&self.rules.key(&each.path)) => None,
+                (None, _) if foreign[index] || read_below.contains(&self.rules.key(&each.path)) => None,
                 (None, _) => Some(ChangeKind::Foreign),
                 (Some(_), false) => None,
                 (Some(_), true) => Some(texts.remove(&index).flatten().map_or(ChangeKind::NoText, ChangeKind::Text)),

@@ -23,6 +23,42 @@ fn a_name_means_one_declaration_in_each_build() {
     assert_eq!(uses_of(&now, "fast.go", one, "|Code()", Purpose::Read), ["use.go:4:7 Code"]);
 }
 
+/// A build that has the file of the use can never have the only declaration of the name.
+#[test]
+fn a_declaration_of_another_build_is_out_of_reach() {
+    let main = "//go:build fast\n\npackage kit\n\nfunc g() { F() }\n";
+    let mut project = Fixture::new(&[("main.go", main), ("def.go", "package kit\n\nfunc F() {}\n")]);
+    assert_eq!(ask(&project.now(), "main.go", main, "|F()"), ["def.go:3:6 F"]);
+    let new = project.edit("def.go", Some("//go:build !fast\n\npackage kit\n\nfunc F() {}\n"));
+    assert_eq!(ask(&new, "main.go", main, "|F()"), ["Unresolved(UnknownName)"]);
+    let back = project.edit("def.go", Some("//go:build fast\n\npackage kit\n\nfunc F() {}\n"));
+    assert_eq!(ask(&back, "main.go", main, "|F()"), ["def.go:5:6 F"]);
+}
+
+#[test]
+fn an_import_shows_a_file_of_the_package_that_it_means() {
+    let main = "package main\n\nimport \"example.com/lib\"\n\nfunc main() { lib.F() }\n";
+    let now = Fixture::new(&[
+        ("go.mod", "module example.com\n"),
+        ("lib/a.go", "//go:build ignore\n\npackage main\n\nfunc main() {}\n"),
+        ("lib/b.go", "package lib\n\nfunc F() {}\n"),
+        ("lib/c.go", "package lib\n\nfunc G() {}\n"),
+        ("main.go", main),
+    ])
+    .now();
+    assert_eq!(ask(&now, "main.go", main, "lib.|F"), ["lib/b.go:3:6 F"]);
+    assert!(everything(&now).contains(&"/p/main.go loads [\"/p/lib/b.go\"]".to_string()));
+}
+
+/// Only the file itself can explain what a type inside a function embeds.
+#[test]
+fn a_type_inside_a_function_promotes_members() {
+    let main = "package main\n\nfunc f() {\n\ttype inner struct{ ID int }\n\ttype outer struct{ inner }\n\tvar o outer\n\to.ID = 1\n\t_ = struct{ inner }{}.ID\n}\n";
+    let now = Fixture::new(&[("main.go", main)]).now();
+    assert_eq!(ask(&now, "main.go", main, "o.|ID"), ["main.go:4:21 ID"]);
+    assert_eq!(ask(&now, "main.go", main, "{}.|ID"), ["main.go:4:21 ID"]);
+}
+
 #[test]
 fn resolves_locals_packages_and_members() {
     let store = "package store\n\ntype Item struct{ Name string }\n\ntype base struct{}\n\nfunc (b *base) Close() error { return nil }\n\ntype Store struct {\n\t*base\n\titems map[string]*Item\n}\n\nfunc New() (*Store, error) { return &Store{items: map[string]*Item{}}, nil }\n\nfunc (s *Store) Get(key string) *Item { return s.items[key] }\n";

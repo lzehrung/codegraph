@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclKind, Digest, ExportTarget, Family, FileFacts, Flags, ImportKind, Language, Meaning, Place,
-    ScopeKind, TypePath, Usage, GLOBAL_PATH,
+    BaseShape, BuildTag, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning,
+    Place, ScopeKind, TypePath, Usage, GLOBAL_PATH,
 };
-use crate::engine::name::{HashedMap, HashedSet, Name};
+use crate::engine::name::{HashedSet, Name};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
@@ -19,14 +19,8 @@ pub(crate) enum Row {
     },
     /// A name that no rule took stands where a declaration could.
     Open,
-    /// Stands for the written types behind the declaration, which a reader may then look at.
-    Item(Digest),
-    /// The `nth` base written for the type.
-    Base {
-        kind: BaseKind,
-        nth: u32,
-        digest: Digest,
-    },
+    Item(Arc<ItemShape>),
+    Base(Arc<BaseShape>),
     Import(Arc<ImportRow>),
     Export(Arc<ExportRow>),
     Star(Arc<str>),
@@ -43,6 +37,7 @@ pub(crate) enum Row {
     File {
         language: Option<Language>,
     },
+    Location(Arc<str>),
     Manifest(Arc<Manifest>),
 }
 
@@ -117,7 +112,10 @@ impl Row {
         language: Option<Language>,
         facts: Option<&FileFacts>,
     ) -> Contribution {
-        let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language })];
+        let mut rows = vec![
+            (Key::Path(rules.key(path)).into(), Row::File { language }),
+            (Key::Location(file).into(), Row::Location(path.into())),
+        ];
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let Some(facts) = facts else {
             if language == Some(Language::Go) {
@@ -216,17 +214,14 @@ impl Rows<'_> {
                 let row = Row::Decl { stable, kind: decl.kind, flags: decl.flags, ty };
                 self.push(self.key_of(scope, decl.container, meaning, name), row);
             }
-            self.push(Key::Item(Symbol { file: self.file, stable }), Row::Item(facts.item_digest(id)));
+            self.push(Key::Item(Symbol { file: self.file, stable }), Row::Item(Arc::new(facts.item_shape(id))));
         }
     }
 
     fn bases(&mut self) {
-        let mut counts: HashedMap<u64, u32> = HashedMap::default();
-        for base in &self.facts.bases {
-            let nth = counts.entry(base.of).or_default();
-            let row = Row::Base { kind: base.kind, nth: *nth, digest: self.facts.term_digest(base.term) };
-            *nth += 1;
-            self.push(Key::Bases(TypeKey::new(self.unit, base.of)), row);
+        let facts = self.facts;
+        for base in &facts.bases {
+            self.push(Key::Bases(TypeKey::new(self.unit, base.of)), Row::Base(Arc::new(facts.base_shape(base))));
         }
     }
 

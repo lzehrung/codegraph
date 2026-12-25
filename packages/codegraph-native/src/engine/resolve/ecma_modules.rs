@@ -76,8 +76,8 @@ impl<'g> Resolver<'g> {
         let base = join(directory, specifier);
         let known = candidates(&base).find_map(|path| self.reader.file_at(&path));
         match known {
-            Some((file, Some(_))) => EcmaTarget::File(file),
-            Some((file, None)) => EcmaTarget::Foreign(file),
+            Some((file, Some(language))) if language.family() == Family::Ecma => EcmaTarget::File(file),
+            Some((file, _)) => EcmaTarget::Foreign(file),
             None => EcmaTarget::Missing,
         }
     }

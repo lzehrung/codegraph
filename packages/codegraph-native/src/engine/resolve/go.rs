@@ -78,15 +78,16 @@ impl<'g> Resolver<'g> {
     /// in a file of its build, means that one, and any other use means each in its own build.
     fn choose(&self, unit: UnitId, found: Vec<Found>) -> Option<Resolution> {
         let target = |found: &Found| Some(self.found(found));
-        if let [only] = &found[..] {
-            return target(only);
-        }
         if let Some(own) = found.iter().find(|each| each.symbol.file == self.file) {
             return target(own);
         }
+        let own = self.facts.build_tag.as_ref();
+        if let (None, [only]) = (own, &found[..]) {
+            return target(only);
+        }
         let files: Vec<_> = self.reader.unit_files(unit).collect();
         let tag = |file: FileId| files.iter().find(|(each, ..)| *each == file).and_then(|(.., tag)| *tag);
-        let own = self.facts.build_tag.as_ref();
+        // Even a single declaration is out of reach when no build has it together with this file.
         let excluded =
             |found: &Found| matches!((own, tag(found.symbol.file)), (Some(own), Some(tag)) if own.excludes(tag));
         let possible: Vec<_> = found.iter().filter(|each| !excluded(each)).collect();
@@ -181,7 +182,7 @@ impl<'g> Resolver<'g> {
                 if direct.is_open || file.and_then(|file| self.unit_of(file)).is_some_and(is_open) {
                     gap_here = Gap::Unknown;
                 }
-                for base in self.reader.bases(key) {
+                for base in self.bases(key) {
                     let ty = self.eval_value(base.written).dereferenced();
                     // A new type takes over the fields; only an interface brings its methods along.
                     let keeps_methods = match (base.kind, &ty) {

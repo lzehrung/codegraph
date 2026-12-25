@@ -8,7 +8,7 @@ use super::facts::{lower, FileFacts, Language, LowerError};
 use super::name::hash_of;
 use super::parallel;
 use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
-use super::tables::{ChangedKeys, Contribution, FileId, FileState, Manifest, PathRules, Row, Tables, UnitId};
+use super::tables::{ChangedKeys, Contribution, FileId, FileState, Manifest, PathRules, Reader, Row, Tables, UnitId};
 
 /// What became of a file's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,7 +109,7 @@ impl Generation {
         let mut states = Vec::with_capacity(built.len());
         for (change, (file, rows)) in changes.iter().zip(built) {
             stats.lowered += u32::from(file.outcome == Outcome::Read);
-            states.push((change.file, FileState { path: file.path.clone(), rows, facts: file.facts.clone() }));
+            states.push((change.file, FileState { path: file.path.clone(), rows }));
             if change.file.index() == files.len() {
                 files.push(file);
             } else {
@@ -197,13 +197,13 @@ impl Generation {
     /// The results of one file, worked out on the first request.
     pub(crate) fn results(&self, id: FileId) -> Option<&Arc<FileResults>> {
         let facts = self.facts(id)?;
-        Some(self.results[id.index()].get_or_init(|| Arc::new(resolve_file(id, facts, &self.tables))))
+        Some(self.results[id.index()].get_or_init(|| Arc::new(resolve_file(id, facts, Reader::new(&self.tables)))))
     }
 
     /// Where the imports of one file lead.
     pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
         let facts = self.facts(id)?;
-        Some(self.imports[id.index()].get_or_init(|| Arc::new(resolve_imports(id, facts, &self.tables))))
+        Some(self.imports[id.index()].get_or_init(|| Arc::new(resolve_imports(id, facts, Reader::new(&self.tables)))))
     }
 
     pub(crate) fn is_resolved(&self, id: FileId) -> bool {

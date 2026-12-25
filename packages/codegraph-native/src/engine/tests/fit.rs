@@ -49,7 +49,7 @@ impl Project {
         let file = FileId(known.unwrap_or(self.files.len()) as u32);
         let rows = Row::of_file(self.tables.rules(), file, path, Some(Language::TypeScript), Some(&facts));
         let facts = Arc::new(facts);
-        let state = FileState { path: path.into(), rows, facts: Some(facts.clone()) };
+        let state = FileState { path: path.into(), rows };
         match known {
             Some(index) => self.files[index].1 = facts,
             None => self.files.push((path, facts)),
@@ -62,7 +62,7 @@ impl Project {
     /// Line and target of every use of `name` in a file, the target as file and line.
     fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
         let facts = &self.files[file].1;
-        let results = resolve_file(FileId(file as u32), facts, &self.tables);
+        let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables));
         let uses = facts.uses.iter().filter(|(_, each)| facts.text(each.name) == name);
         uses.map(|(id, each)| {
             (facts.lines.line_and_column(each.span.start).0, self.show(file, results.uses[id.index()]))
@@ -289,7 +289,7 @@ fn included_name(reader: &Reader, header: FileId, name: Name) -> Option<Found> {
     let declared = |name| reader.names(unit, Meaning::VALUE, name).found.first().copied();
     let opened = || {
         reader.bases(TypeKey::new(unit, ROOT_PATH)).find_map(|base| {
-            let Term::Name(namespace) = *base.written.term() else { return None };
+            let Term::Name(namespace) = base.written.term() else { return None };
             let space = declared(base.written.name(namespace).name)?;
             reader.members(space.ty, Meaning::VALUE, name).found.first().copied()
         })

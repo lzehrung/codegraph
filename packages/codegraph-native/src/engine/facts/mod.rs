@@ -4,13 +4,13 @@
 //! the tree is dropped as soon as they are built, and equal text always gives equal facts.
 
 mod builder;
-mod digest;
 mod docs;
 mod ecma;
 mod go;
 mod lexical;
 mod lower;
 mod lowering;
+mod shape;
 mod spelling;
 mod tokens;
 
@@ -18,9 +18,9 @@ use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::GLOBAL_PATH;
-pub(crate) use digest::Digest;
 pub(crate) use ecma::WHOLE;
 pub(crate) use lower::{lower, LowerError};
+pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
@@ -429,6 +429,12 @@ pub(crate) struct List {
     len: u32,
 }
 
+impl List {
+    pub(crate) fn range(self) -> std::ops::Range<usize> {
+        self.start as usize..(self.start + self.len) as usize
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Literal {
     String,
@@ -621,6 +627,12 @@ pub(crate) struct FileFacts {
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
 
+/// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in
+/// its signature is used wherever the function is.
+pub(crate) fn is_inner(decl: &Decl) -> bool {
+    decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
+}
+
 impl FileFacts {
     pub(crate) fn name(&self, id: NameId) -> Name {
         self.names[id].name
@@ -631,7 +643,7 @@ impl FileFacts {
     }
 
     pub(crate) fn list(&self, list: List) -> &[TermId] {
-        &self.lists[list.start as usize..(list.start + list.len) as usize]
+        &self.lists[list.range()]
     }
 
     pub(crate) fn decl_with_stable(&self, stable: u64) -> Option<DeclId> {

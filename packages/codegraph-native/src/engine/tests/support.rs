@@ -17,6 +17,7 @@ pub(super) fn on_deep_stack(work: impl FnOnce() + Send + 'static) {
 
 pub(super) struct Fixture {
     project: Project,
+    fold_case: bool,
     files: BTreeMap<String, String>,
     pub last: UpdateStats,
 }
@@ -33,8 +34,14 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
 
 impl Fixture {
     pub(super) fn new(files: &[(&str, &str)]) -> Self {
+        Self::on_disk(files, false)
+    }
+
+    /// A project on a file system that may take two spellings of a path for one file.
+    pub(super) fn on_disk(files: &[(&str, &str)], fold_case: bool) -> Self {
         let mut fixture = Self {
-            project: Project::new(PathRules { root: "/p".into(), fold_case: false }),
+            project: Project::new(PathRules { root: "/p".into(), fold_case }),
+            fold_case,
             files: files.iter().map(|(path, text)| (format!("/p/{path}"), text.to_string())).collect(),
             last: UpdateStats::default(),
         };
@@ -50,6 +57,12 @@ impl Fixture {
             None => self.files.remove(&path),
         };
         self.build()
+    }
+
+    /// Gives a file another path in one step.
+    pub(super) fn rename(&mut self, from: &str, to: &str) -> Arc<Generation> {
+        let text = self.files.remove(&format!("/p/{from}")).unwrap();
+        self.edit(to, Some(&text))
     }
 
     fn build(&mut self) -> Arc<Generation> {
@@ -74,7 +87,7 @@ impl Fixture {
     /// The same files in an engine that never saw another state.
     pub(super) fn fresh(&self) -> Arc<Generation> {
         let files: Vec<_> = self.files.iter().map(|(path, text)| (&path["/p/".len()..], text.as_str())).collect();
-        Self::new(&files).now()
+        Self::on_disk(&files, self.fold_case).now()
     }
 }
 

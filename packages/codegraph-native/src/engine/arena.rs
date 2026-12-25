@@ -47,7 +47,7 @@ impl<T> fmt::Debug for Id<T> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Arena<T>(Vec<T>);
 
 impl<T> Default for Arena<T> {

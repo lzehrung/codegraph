@@ -6,12 +6,12 @@ use std::rc::Rc;
 use super::builtins::is_global_object;
 use super::ty::{Origin, Ty};
 use super::*;
-use crate::engine::facts::{DeclKind, List, Part, SignatureId, Term};
-use crate::engine::tables::{Bound, Item};
+use crate::engine::facts::{Bound, DeclKind, List, Part, SignatureId, Term, Typing};
+use crate::engine::tables::{FoundBase, Item};
 
 impl<'g> Resolver<'g> {
     pub(super) fn eval(&self, at: Written<'g>) -> Ty<'g> {
-        let key = (at.file(), at.id());
+        let key = at.id();
         if let Some(known) = self.terms.borrow().get(&key) {
             return known.clone().unwrap_or(Ty::Unknown);
         }
@@ -28,7 +28,7 @@ impl<'g> Resolver<'g> {
 
     fn compute(&self, at: Written<'g>) -> Ty<'g> {
         let part = |term| self.eval_value(at.at(term));
-        match *at.term() {
+        match at.term() {
             Term::Unknown => Ty::Unknown,
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
@@ -72,22 +72,14 @@ impl<'g> Resolver<'g> {
     fn name_type(&self, at: Written<'g>, id: UseId) -> Ty<'g> {
         let name = at.name(id);
         // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
-        let receiver = name.of.map(|of| self.eval_value(of));
+        let receiver = name.of.map(|of| self.eval_value(at.at(of)));
         if let Some(outside @ Ty::Outside(_)) = receiver {
             return outside;
         }
-        let resolution = if at.file() == self.file {
-            if let Some(narrowed) = self.narrowed(id) {
-                return self.type_of_item(Item::own(self.file, self.facts, narrowed));
-            }
-            self.resolve(id)
-        } else {
-            match (name.of, name.bound) {
-                (_, Bound::Inside) => Resolution::Unresolved(Reason::Unsupported),
-                (Some(of), Bound::Outer) => self.member(&self.eval(of), name.name, name.usage, at.file()),
-                (None, Bound::Outer) => self.outer(at.file(), name.name, name.usage),
-            }
-        };
+        if let Some(narrowed) = at.is_own().then(|| self.narrowed(id)).flatten() {
+            return self.type_of_item(Item::own(self.file, self.facts, narrowed));
+        }
+        let resolution = self.meaning(at, id);
         let is_free = || self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
         match (resolution, self.family()) {
             (Resolution::External, Family::Ecma) if name.of.is_none() && is_global_object(name.name) && is_free() => {
@@ -100,6 +92,20 @@ impl<'g> Resolver<'g> {
             }
             (Resolution::External, Family::Ecma) => Ty::Outside(Origin::Open),
             _ => self.type_of(resolution),
+        }
+    }
+
+    /// What a name inside a term means, in whichever file it stands.
+    pub(super) fn meaning(&self, at: Written<'g>, id: UseId) -> Resolution {
+        if at.is_own() {
+            return self.resolve(id);
+        }
+        let name = at.name(id);
+        match (name.of, name.bound) {
+            (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
+            (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
+            (None, Bound::Outer) => self.outer(at.file(), name.name, name.usage),
+            (None, Bound::Inside) => Resolution::Unresolved(Reason::Unsupported),
         }
     }
 
@@ -134,6 +140,19 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
+    /// the names that nobody else can see.
+    pub(super) fn bases(&self, ty: TypeKey) -> Vec<FoundBase<'g>> {
+        let mut own = self.facts.bases.iter().filter(|base| TypeKey::new(self.unit, base.of) == ty);
+        let known = |found: FoundBase<'g>| {
+            if found.written.is_own() || found.written.file() != self.file {
+                return Some(found);
+            }
+            own.next().map(|base| FoundBase { kind: base.kind, written: self.own(base.term) })
+        };
+        self.reader.bases(ty).filter_map(known).collect()
+    }
+
     pub(super) fn item_of(&self, symbol: Symbol) -> Option<Item<'g>> {
         if symbol.file == self.file {
             return Some(Item::own(self.file, self.facts, self.facts.decl_with_stable(symbol.stable)?));
@@ -142,32 +161,30 @@ impl<'g> Resolver<'g> {
     }
 
     pub(super) fn type_of_item(&self, item: Item<'g>) -> Ty<'g> {
-        let written =
-            |written: Option<(Written<'g>, bool)>| written.map_or(Ty::Unknown, |(term, _)| self.eval_value(term));
-        match item.kind() {
+        let Item { symbol, kind, flags, path, .. } = item;
+        let typing = || match item.typing {
+            Typing::Unknown => Ty::Unknown,
+            Typing::Written(term) | Typing::Value(term) => self.eval_value(item.written(term)),
+        };
+        match kind {
             DeclKind::Label => Ty::Unknown,
             // An accessor has the type of a field. Any other function has only its signature.
-            DeclKind::Function => match (item.typing(), item.signature()) {
-                (None, Some(id)) => {
-                    let unit = if self.family() == Family::Ecma { self.unit_of(item.file()) } else { None };
-                    Ty::Function(item.place(), id, unit.map(|unit| TypeKey::new(unit, item.path())))
+            DeclKind::Function => match (item.typing, item.signature) {
+                (Typing::Unknown, Some(id)) => {
+                    let unit = if self.family() == Family::Ecma { self.unit_of(symbol.file) } else { None };
+                    Ty::Function(item.place(), id, unit.map(|unit| TypeKey::new(unit, path)))
                 }
-                (typing, _) => written(typing),
+                _ => typing(),
             },
-            DeclKind::Variable => match (item.typing(), self.family()) {
+            DeclKind::Variable => match (item.typing, self.family()) {
                 // `const Alias = Class` holds the class itself.
-                (Some((value, false)), Family::Ecma) => self.eval(value),
-                (typing, _) => written(typing),
+                (Typing::Value(value), Family::Ecma) => self.eval(item.written(value)),
+                _ => typing(),
             },
             // The members of a type parameter are those of its constraint.
-            _ if item.flags().has(Flags::TYPE_PARAMETER) || item.flags().has(Flags::ALIAS) => {
-                written(item.typing()).type_name()
-            }
-            kind => match self.unit_of(item.file()) {
-                Some(unit) => {
-                    let symbol = Symbol { file: item.file(), stable: item.stable() };
-                    Ty::Named { symbol, key: TypeKey::new(unit, item.path()), kind }.type_name()
-                }
+            _ if flags.has(Flags::TYPE_PARAMETER) || flags.has(Flags::ALIAS) => typing().type_name(),
+            kind => match self.unit_of(symbol.file) {
+                Some(unit) => Ty::Named { symbol, key: TypeKey::new(unit, path), kind }.type_name(),
                 None => Ty::Unknown,
             },
         }
@@ -176,9 +193,9 @@ impl<'g> Resolver<'g> {
     /// The written form behind a named type: `type Handlers []Handler` is a sequence.
     pub(super) fn structure(&self, ty: Ty<'g>) -> Ty<'g> {
         let Ty::Named { symbol, .. } = ty else { return ty };
-        let written = self.item_of(symbol).and_then(|item| item.typing());
-        let Some((term, _)) = written else { return ty };
-        self.bounded(Ty::Unknown, || self.structure(self.eval_value(term)))
+        let Some(item) = self.item_of(symbol) else { return ty };
+        let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return ty };
+        self.bounded(Ty::Unknown, || self.structure(self.eval_value(item.written(term))))
     }
 
     fn call(&self, at: Written<'g>, callee: TermId, args: List) -> Ty<'g> {
@@ -207,7 +224,7 @@ impl<'g> Resolver<'g> {
     /// The receiver that a callee declares for the function it takes as an argument: `block: Server.() -> Unit`.
     pub(super) fn receiver_of_argument(&self, call: TermId, argument: u32) -> Ty<'g> {
         let call = self.own(call);
-        let Term::Call { callee, .. } = *call.term() else { return Ty::Unknown };
+        let Term::Call { callee, .. } = call.term() else { return Ty::Unknown };
         let Ty::Function(place, id, _) = self.eval(call.at(callee)) else { return Ty::Unknown };
         let parameter = place.list(place.signature(id).params).nth(argument as usize);
         let Some(Ty::Function(place, id, _)) = parameter.map(|parameter| self.eval_value(parameter)) else {
@@ -268,7 +285,7 @@ impl<'g> Resolver<'g> {
             return ty;
         }
         match (self.family(), at.at(base).term()) {
-            (Family::Ecma, Term::Name(id)) => match at.name(*id) {
+            (Family::Ecma, Term::Name(id)) => match at.name(id) {
                 name if name.of.is_none() => self.ecma_applied(at.file(), name.name, &args),
                 _ => Ty::Unknown,
             },

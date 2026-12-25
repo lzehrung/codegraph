@@ -75,6 +75,8 @@ pub(crate) enum Key {
     Imports(FileId),
     /// The unit a file belongs to.
     Unit(FileId),
+    /// The path of a file as it is spelled.
+    Location(FileId),
     /// The files of a unit, and whether all of them could be read.
     UnitFiles(UnitId),
     /// The Go files directly in a directory.

@@ -41,13 +41,12 @@ pub(super) fn go_origin(path: &str) -> Origin {
 impl<'g> Resolver<'g> {
     /// The type of a call of a predeclared function, or nothing when the callee is something else.
     pub(super) fn builtin_call(&self, at: Written<'g>, callee: TermId, args: List) -> Option<Ty<'g>> {
-        let Term::Name(id) = *at.at(callee).term() else { return None };
+        let Term::Name(id) = at.at(callee).term() else { return None };
         let name = at.name(id);
         if self.family() != Family::Go || name.of.is_some() || !is_go_builtin(name.name) {
             return None;
         }
-        let meant = if at.file() == self.file { self.resolve(id) } else { self.go_outer(at.file(), name.name) };
-        if meant != Resolution::External {
+        if self.meaning(at, id) != Resolution::External {
             return None;
         }
         let first = at.list(args).next();

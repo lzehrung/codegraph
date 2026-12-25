@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use super::{Contribution, FileId, Key, KeyHash, PathRules, Row, UnitId};
-use crate::engine::facts::FileFacts;
 use crate::engine::name::{HashedMap, HashedSet};
 
 /// Enough shards that an edit copies little, few enough that sharing them costs nothing.
@@ -30,13 +29,11 @@ impl Files {
 
 type Shard = HashedMap<KeyHash, Files>;
 
-/// One file as the tables see it.
+/// One file as the tables see it. The rows are all that is known about it here.
 #[derive(Clone, Debug)]
 pub(crate) struct FileState {
     pub path: Arc<str>,
     pub rows: Contribution,
-    /// The written types that `Row::Item` and `Row::Base` stand for are read here.
-    pub facts: Option<Arc<FileFacts>>,
 }
 
 /// Rows of every file, by key. A new version shares each shard that no edit touched.
@@ -63,15 +60,23 @@ impl Tables {
 
     /// The next version, with these files replaced or added, and the keys whose rows differ between the two.
     ///
-    /// New files must continue the numbering. A deleted file is one without rows or facts.
+    /// New files must continue the numbering. A deleted file is one without rows.
     pub(crate) fn with(&self, changes: Vec<(FileId, FileState)>) -> (Self, ChangedKeys) {
         let mut next = self.clone();
         let mut changed = ChangedKeys::default();
         for (file, state) in changes {
             if file.index() == next.files.len() {
-                next.files.push(FileState { path: state.path.clone(), rows: Contribution::default(), facts: None });
+                next.files.push(FileState { path: state.path.clone(), rows: Contribution::default() });
             }
-            let old = next.files[file.index()].rows.clone();
+            let mut old = next.files[file.index()].rows.clone();
+            if next.files[file.index()].path != state.path {
+                // Rows stand in path order, so another spelling can change the order under every key.
+                for (key, _) in old.groups() {
+                    changed.insert(key);
+                    next.remove(key, file);
+                }
+                old = Contribution::default();
+            }
             let mut new = state.rows.clone();
             compare(&old, &new, |key, was, is| {
                 changed.insert(key);
@@ -122,19 +127,6 @@ impl Tables {
     /// The unit of a file, for answers. A resolver asks its reader instead.
     pub(crate) fn unit(&self, file: FileId) -> Option<UnitId> {
         Contribution::unit_of(self.rows(Key::Unit(file).into()))
-    }
-
-    pub(super) fn path(&self, file: FileId) -> &str {
-        self.files.get(file.index()).map_or("", |state| &state.path)
-    }
-
-    pub(super) fn facts(&self, file: FileId) -> Option<&FileFacts> {
-        self.files.get(file.index())?.facts.as_deref()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn shared_shards(&self, other: &Self) -> usize {
-        self.shards.iter().zip(&other.shards).filter(|(a, b)| Arc::ptr_eq(a, b)).count()
     }
 }
 

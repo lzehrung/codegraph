@@ -140,20 +140,24 @@ impl<'g> Resolver<'g> {
         package.map(|(unit, name)| GoTarget::Package(unit, name, file))
     }
 
-    /// The package in a directory. A directory can hold stray files of another one, such as an ignored generator, so
-    /// the clause that most files agree on wins.
+    /// The package in a directory, with its first file. A directory can hold stray files of another package, such as an
+    /// ignored generator, so the clause that most files agree on wins.
     fn go_package_at(&self, directory: &str) -> Option<GoTarget> {
-        let files: Vec<_> = self.reader.go_files(self.reader.rules().key(directory)).collect();
-        let entry = files.first()?.0;
-        let votes =
-            |unit: UnitId| files.iter().filter(|(_, package)| package.is_some_and(|(each, _)| each == unit)).count();
-        let mut best: Option<(UnitId, Name)> = None;
-        for (unit, name) in files.iter().filter_map(|(_, package)| *package) {
-            if best.is_none_or(|(known, _)| votes(unit) > votes(known)) {
-                best = Some((unit, name));
+        let mut packages: Vec<(GoTarget, u32)> = Vec::new();
+        for (file, package) in self.reader.go_files(self.reader.rules().key(directory)) {
+            let package = package.map_or(GoTarget::Missing, |(unit, name)| GoTarget::Package(unit, name, file));
+            let is_same = |known: &GoTarget| match (*known, package) {
+                (GoTarget::Package(known, ..), GoTarget::Package(unit, ..)) => known == unit,
+                (known, other) => known == other,
+            };
+            match packages.iter_mut().find(|(known, _)| is_same(known)) {
+                Some((_, votes)) => *votes += 1,
+                None => packages.push((package, 1)),
             }
         }
-        Some(best.map_or(GoTarget::Missing, |(unit, name)| GoTarget::Package(unit, name, entry)))
+        // A file that nobody could read has no say, and of equals the first wins.
+        let votes = |(package, votes): &(GoTarget, u32)| if *package == GoTarget::Missing { 0 } else { *votes };
+        packages.into_iter().rev().max_by_key(votes).map(|(package, _)| package)
     }
 
     pub(super) fn go_package(&self, target: GoTarget) -> Resolution {

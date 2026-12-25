@@ -2,7 +2,9 @@
 
 use super::contracts::contract;
 use super::{Declared, How};
-use crate::engine::facts::{Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId};
+use crate::engine::facts::{
+    is_inner, Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
+};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::name::Name;
 use crate::engine::parallel;
@@ -286,12 +288,6 @@ impl Search<'_> {
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
         file == self.target.file && facts.scopes[decl.scope].span.contains(each.span)
     }
-}
-
-/// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in
-/// its signature is used wherever the function is.
-fn is_inner(decl: &Decl) -> bool {
-    decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
 }
 
 /// `{ name }` and an embedded field are one token with two meanings, so a new name for one renames the other. A preview
