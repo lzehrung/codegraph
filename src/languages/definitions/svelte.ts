@@ -1,10 +1,12 @@
 import type { LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { sfcExternalScriptGraph } from "./sfc-graph.js";
+import { SCRIPT_BLOCK_IDENTIFIER_VALIDATION } from "./ecmascript-imports.js";
 
 export const SVELTE_DEF: LanguageDefinition = {
   id: "svelte",
   extensions: [".svelte"],
+  identifierValidation: SCRIPT_BLOCK_IDENTIFIER_VALIDATION,
   structure: {
     blocks: [
       { type: "script_element", captureId: "script", kind: "element" },
