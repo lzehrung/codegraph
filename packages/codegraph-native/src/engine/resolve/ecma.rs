@@ -2,17 +2,28 @@
 //!
 //! Every lookup asks for one meaning, so a type never answers for a value of the same name.
 
+use std::sync::LazyLock;
+
 use super::ecma_modules::EcmaTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, Decl, DeclKind, ExportId, ImportKind, EXPORTS_PATH, WHOLE};
+use crate::engine::name::HashedSet;
 use crate::engine::tables::{Candidates, ExportRow, FoundBase};
+
+static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
+    LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
+
+/// Whether a platform uses the name for the object that holds all global names.
+pub(crate) fn is_global_object(name: Name) -> bool {
+    GLOBAL_OBJECTS.contains(&name)
+}
 
 /// The modules that a lookup went through, each with the name that was sought there.
 type Seen = Vec<(FileId, Name)>;
 
 impl<'g> Resolver<'g> {
-    pub(super) fn ecma_import(&self, import: ImportId, usage: Usage) -> Resolution {
+    pub(crate) fn ecma_import(&self, import: ImportId, usage: Usage) -> Resolution {
         let each = &self.facts.imports[import];
         if each.is_rebound {
             return Resolution::Ambiguous(Reason::SeveralMembers);
@@ -36,7 +47,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What an entry of an export clause stands for.
-    pub(super) fn ecma_exported(&self, export: ExportId) -> Resolution {
+    pub(crate) fn ecma_exported(&self, export: ExportId) -> Resolution {
         self.each_meaning(Usage::Either, |meaning| match &self.facts.exports[export].target {
             ExportTarget::Local(name) => self.module_name(self.file, self.facts.name(*name), meaning, &mut Vec::new()),
             ExportTarget::Own(decl) if self.facts.decls[*decl].meaning.overlaps(meaning) => self.declared(*decl),
@@ -181,7 +192,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// A bare name at the top of any file.
-    pub(super) fn ecma_outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
+    pub(crate) fn ecma_outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
         self.each_meaning(usage, |meaning| self.module_name(file, name, meaning, &mut Vec::new()))
     }
 
@@ -202,7 +213,7 @@ impl<'g> Resolver<'g> {
         self.global_name(name, meaning)
     }
 
-    pub(super) fn ecma_global(&self, name: Name, usage: Usage) -> Resolution {
+    pub(crate) fn ecma_global(&self, name: Name, usage: Usage) -> Resolution {
         self.each_meaning(usage, |meaning| self.global_name(name, meaning))
     }
 
@@ -230,7 +241,14 @@ impl<'g> Resolver<'g> {
         found.first().map(|first| self.found(first))
     }
 
-    pub(super) fn ecma_member(&self, receiver: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
+    /// The property that a key in a literal of the type of a term names.
+    pub(crate) fn ecma_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
+        let each = &self.facts.uses[id];
+        let expected = self.seen_from(each.scope, self.eval_value(self.own(of)));
+        self.ecma_member(&expected, name, each.usage)
+    }
+
+    pub(crate) fn ecma_member(&self, receiver: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
         self.each_meaning(usage, |meaning| self.member_of(receiver, name, meaning))
     }
 
@@ -247,9 +265,12 @@ impl<'g> Resolver<'g> {
                 _ => Resolution::Unresolved(Reason::UnknownReceiver),
             },
             // Besides what every function has, there are the names that a namespace adds to it.
-            Ty::Function(_, _, Some(key)) => match member(*key, TypeKey::of_name) {
-                Resolution::Unresolved(Reason::NoSuchMember) => Resolution::External,
-                found => found,
+            Ty::Function(at, _, Some(path)) => match self.type_key(at.file(), *path) {
+                Some(key) => match member(key, TypeKey::of_name) {
+                    Resolution::Unresolved(Reason::NoSuchMember) => Resolution::External,
+                    found => found,
+                },
+                None => Resolution::Unresolved(Reason::UnknownReceiver),
             },
             // The value of an enum is a number or a string.
             Ty::Named { kind: DeclKind::Enum, .. } => Resolution::External,
@@ -362,10 +383,32 @@ impl<'g> Resolver<'g> {
         (then.is_open || !then.found.is_empty()).then_some(Ty::Unknown)
     }
 
+    /// What is known about a name that the platform or a package declares.
+    pub(crate) fn ecma_outside(&self, at: Written<'g>, id: UseId, receiver: Option<&Ty<'g>>) -> Ty<'g> {
+        let name = at.name(id);
+        // The key of a literal is no name of the platform, whatever it spells.
+        let is_key = || at.is_own() && self.facts.uses[id].place != Place::Bare;
+        let is_free =
+            || !is_key() && self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
+        if name.of.is_none() && is_global_object(name.name) && is_free() {
+            return Ty::Module(Module::Globals);
+        }
+        // An outside member can hand out what its receiver holds: `stores.pop()`.
+        Ty::Outside(if receiver.is_some_and(Ty::touches_project) { Origin::Carrier } else { Origin::Open })
+    }
+
+    pub(crate) fn ecma_outside_applied(&self, base: Written<'g>, args: &[Ty<'g>]) -> Ty<'g> {
+        let Term::Name(id) = base.term() else { return Ty::Outside(Origin::Carrier) };
+        match base.name(id) {
+            name if name.of.is_none() => self.ecma_applied(base.file(), name.name, args),
+            _ => Ty::Unknown,
+        }
+    }
+
     /// What applying an outside generic type to types of the project gives: `Promise<T>` and the array types are
     /// understood, and a class of the platform has members of its own. Everything else can pass on members of its
     /// arguments, so nothing is known: `Pick<T, K>`, or a type from a package.
-    pub(super) fn ecma_applied(&self, file: FileId, name: Name, args: &[Ty<'g>]) -> Ty<'g> {
+    fn ecma_applied(&self, file: FileId, name: Name, args: &[Ty<'g>]) -> Ty<'g> {
         const PASS_ON: [&str; 14] = [
             "Awaited",
             "ConstructorParameters",

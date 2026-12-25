@@ -15,4 +15,18 @@ pub(super) static RULES: Rules = Rules {
     conditions: |_, _| Vec::new(),
     telling_decls: 1,
     spells_imports: true,
+    import_target: |resolver, import| resolver.ecma_import_target(import),
+    export_target: |resolver, from| resolver.ecma_export_target(from),
+    imported: |resolver, import, usage| resolver.ecma_import(import, usage),
+    exported: |resolver, export| resolver.ecma_exported(export),
+    // The scopes of the file hold its own names and those of its imports.
+    free: |resolver, _, name, usage| resolver.ecma_global(name, usage),
+    outer: |resolver, file, name, usage| resolver.ecma_outer(file, name, usage),
+    member: |resolver, receiver, name, usage, _| resolver.ecma_member(receiver, name, usage),
+    key: |resolver, id, name, of| resolver.ecma_key(id, name, of),
+    outside: |resolver, at, id, receiver| resolver.ecma_outside(at, id, receiver),
+    outside_applied: |resolver, base, args| resolver.ecma_outside_applied(base, args),
+    built_in_call: |_, _, _, _| None,
+    // `const Alias = Class`
+    holds_types: true,
 };

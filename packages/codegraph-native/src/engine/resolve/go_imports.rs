@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::builtins::go_origin;
+use super::go_builtins::go_origin;
 use super::ty::{Module, Origin};
 use super::*;
 use crate::engine::facts::ImportKind;
@@ -88,19 +88,23 @@ fn guessed_names(path: &str) -> impl Iterator<Item = Name> + use<'_> {
 }
 
 impl<'g> Resolver<'g> {
-    pub(super) fn own_go_imports(&self) -> Rc<GoImports<'g>> {
-        self.go_imports_of(self.file)
+    pub(crate) fn go_import_target(&self, import: ImportId) -> ImportTarget {
+        self.go_imports_of(self.file).target(import).file()
+    }
+
+    pub(crate) fn go_import(&self, import: ImportId) -> Resolution {
+        self.go_package(self.go_imports_of(self.file).target(import))
     }
 
     pub(super) fn go_imports_of(&self, file: FileId) -> Rc<GoImports<'g>> {
-        if let Some(known) = self.go_imports.borrow().get(&file) {
+        if let Some(known) = self.memory.go.imports.borrow().get(&file) {
             return known.clone();
         }
         let directory = directory_of(self.reader.path_of(file)).unwrap_or_default();
         let modules = self.go_modules(directory);
         let rows = self.reader.imports(file).map(|row| (row, self.go_target(directory, &modules, &row.from))).collect();
         let imports = Rc::new(GoImports { rows });
-        self.go_imports.borrow_mut().insert(file, imports.clone());
+        self.memory.go.imports.borrow_mut().insert(file, imports.clone());
         imports
     }
 

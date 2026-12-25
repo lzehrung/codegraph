@@ -1,11 +1,19 @@
 //! Go's rules for names, members and literal keys.
 
-use super::builtins::is_go_builtin;
-use super::go_imports::GoTarget;
+use super::go_builtins::is_go_builtin;
+use super::go_imports::{GoImports, GoTarget};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{is_exported, BaseKind, BuildTag, DeclKind, Term};
+use crate::engine::facts::{is_exported, BaseKind, BuildTag, DeclKind};
 use crate::engine::tables::{directory_of, Builds, Candidates};
+
+/// What is kept while one file is resolved.
+#[derive(Default)]
+pub(crate) struct Memory<'g> {
+    /// By type and its file, name and the unit that asks, because a unit may not see every member.
+    members: RefCell<HashedMap<(TypeKey, Option<FileId>, Name, Option<UnitId>), Resolution>>,
+    pub(super) imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
+}
 
 /// Something that stands between a type and a claim about its members, the worse one last.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,7 +55,7 @@ impl Level {
 impl<'g> Resolver<'g> {
     /// A bare name that no scope inside the file declares: an import, the package, a dot import, the language. With it
     /// comes the import that led there.
-    pub(super) fn go_outer(&self, file: FileId, name: Name) -> (Resolution, Option<ImportId>) {
+    pub(crate) fn go_outer(&self, file: FileId, name: Name) -> (Resolution, Option<ImportId>) {
         let imports = self.go_imports_of(file);
         if let Some((import, target)) = imports.named(name) {
             return (self.go_package(target), Some(import));
@@ -75,6 +83,13 @@ impl<'g> Resolver<'g> {
         let incomplete = hidden || self.is_incomplete(unit, file);
         let reason = if incomplete { Reason::IncompleteUnit } else { Reason::UnknownName };
         (Resolution::Unresolved(reason), None)
+    }
+
+    /// A bare name of this file that no scope declares.
+    pub(crate) fn go_free(&self, id: UseId, name: Name) -> Resolution {
+        let (found, import) = self.go_outer(self.file, name);
+        self.imports.borrow_mut().extend(import.map(|import| (id, import)));
+        found
     }
 
     /// A name of a package as the file `from` can use it: another package only shows its upper-case names.
@@ -157,7 +172,7 @@ impl<'g> Resolver<'g> {
         self.several(shown.into_iter(), Some(undecided())).or_else(|| Some(undecided()))
     }
 
-    pub(super) fn go_member(&self, receiver: &Ty<'g>, name: Name, from: FileId) -> Resolution {
+    pub(crate) fn go_member(&self, receiver: &Ty<'g>, name: Name, from: FileId) -> Resolution {
         match receiver {
             Ty::Unknown | Ty::Results(..) | Ty::Parameter { .. } => Resolution::Unresolved(Reason::UnknownReceiver),
             Ty::Outside(_) => Resolution::External,
@@ -213,11 +228,11 @@ impl<'g> Resolver<'g> {
 
     fn go_member_of(&self, start: Level, name: Name, from: Option<UnitId>) -> Resolution {
         let asked = (start.key, start.file, name, from);
-        if let Some(&known) = self.members.borrow().get(&asked) {
+        if let Some(&known) = self.memory.go.members.borrow().get(&asked) {
             return known;
         }
         let found = self.bounded(Resolution::Unresolved(Reason::TooFar), || self.go_promoted(start, name, from));
-        self.members.borrow_mut().insert(asked, found);
+        self.memory.go.members.borrow_mut().insert(asked, found);
         found
     }
 
@@ -307,7 +322,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// `T{name: value}`: a field if `T` is a struct, an ordinary expression if it is a map or a sequence.
-    pub(super) fn go_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
+    pub(crate) fn go_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
         self.go_key_of(id, name, self.eval_value(self.own(of)).dereferenced())
     }
 
@@ -347,22 +362,12 @@ impl<'g> Resolver<'g> {
         is_exported(self.facts.text(self.facts.uses[id].name))
     }
 
-    /// Methods stand outside their type, possibly in another file of the package.
-    pub(super) fn go_owners(&self) -> Box<[(DeclId, Symbol)]> {
-        let owned = self.facts.decls.iter().filter_map(|(id, decl)| {
-            let receiver = self.facts.signatures[decl.signature?].receiver?;
-            let Term::Name(owner) = self.facts.terms[receiver] else { return None };
-            Some((id, self.first_target(self.resolve(owner))?))
-        });
-        owned.collect()
-    }
-
     /// What an outside package can hand back, which the resolution of its name does not say.
-    pub(super) fn go_origin_of(&self, file: FileId, name: Name) -> Origin {
-        let imports = self.go_imports_of(file);
-        match imports.named(name) {
+    pub(crate) fn go_outside(&self, at: Written<'g>, id: UseId) -> Ty<'g> {
+        let imports = self.go_imports_of(at.file());
+        Ty::Outside(match imports.named(at.name(id).name) {
             Some((_, GoTarget::Outside(origin))) => origin,
             _ => Origin::Closed,
-        }
+        })
     }
 }

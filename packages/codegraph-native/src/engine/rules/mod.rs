@@ -11,7 +11,10 @@ mod go;
 
 use tree_sitter::Node;
 
-use super::facts::{BuildTag, Builder, Family};
+use super::facts::{BuildTag, Builder, ExportId, Family, ImportId, List, TermId, Usage, UseId};
+use super::name::Name;
+use super::resolve::{self, ImportTarget, Resolution, Resolver, Ty};
+use super::tables::{FileId, Written};
 
 impl Family {
     pub(crate) fn rules(self) -> &'static Rules {
@@ -29,6 +32,13 @@ pub(crate) enum Sharing {
     Package,
     /// None, except that every file sees the names of a script, which is a file that is no module.
     Scripts,
+}
+
+/// What the lookups of each family keep while one file is resolved.
+#[derive(Default)]
+pub(crate) struct Memory<'g> {
+    pub go: resolve::go::Memory<'g>,
+    pub ecma: resolve::ecma_modules::Memory,
 }
 
 pub(crate) struct Rules {
@@ -53,4 +63,28 @@ pub(crate) struct Rules {
     pub telling_decls: usize,
     /// Does every import spell the name that it binds?
     pub spells_imports: bool,
+    /// Where does an import lead?
+    pub import_target: fn(&Resolver, ImportId) -> ImportTarget,
+    /// Where does the module lead that an export clause of the file names?
+    pub export_target: fn(&Resolver, &str) -> ImportTarget,
+    /// What does a name mean that an import binds, or that an import clause takes?
+    pub imported: fn(&Resolver, ImportId, Usage) -> Resolution,
+    /// What does an entry of an export clause stand for?
+    pub exported: fn(&Resolver, ExportId) -> Resolution,
+    /// What does a bare name mean that the file does not bind?
+    pub free: fn(&Resolver, UseId, Name, Usage) -> Resolution,
+    /// What does a bare name mean at the top of any file of the family?
+    pub outer: fn(&Resolver, FileId, Name, Usage) -> Resolution,
+    /// Which member of a type does code in a file mean?
+    pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, FileId) -> Resolution,
+    /// What does the key in a literal mean, whose type the term is?
+    pub key: fn(&Resolver, UseId, Name, TermId) -> Resolution,
+    /// What is known about the type of a name from outside the project, and of its receiver?
+    pub outside: for<'g> fn(&Resolver<'g>, Written<'g>, UseId, Option<&Ty<'g>>) -> Ty<'g>,
+    /// What does an outside generic type give for arguments that mention the project?
+    pub outside_applied: for<'g> fn(&Resolver<'g>, Written<'g>, &[Ty<'g>]) -> Ty<'g>,
+    /// What does a call of a function of the language itself give? Nothing if the callee is another one.
+    pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
+    /// Can a variable hold a type itself, and not only values of it?
+    pub holds_types: bool,
 }

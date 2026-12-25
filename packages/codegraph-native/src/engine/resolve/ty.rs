@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::engine::facts::{DeclKind, SignatureId};
+use crate::engine::facts::{DeclKind, SignatureId, TypePath};
 use crate::engine::tables::{FileId, Symbol, TypeKey, UnitId, Written};
 
 /// Something an import can bind as a whole.
@@ -48,9 +48,9 @@ pub(crate) enum Ty<'g> {
     Sequence(Rc<Ty<'g>>),
     Channel(Rc<Ty<'g>>),
     Map(Rc<Ty<'g>>, Rc<Ty<'g>>),
-    /// A function; the term only says in which file to read the signature. The key leads to the names that a namespace
-    /// adds to a declared one.
-    Function(Written<'g>, SignatureId, Option<TypeKey>),
+    /// A function; the term only says in which file to read the signature. The path is that of a declared one, which can
+    /// have names of its own, such as those that a namespace adds.
+    Function(Written<'g>, SignatureId, Option<TypePath>),
     /// The results of calling such a function, when it has more than one.
     Results(Written<'g>, SignatureId),
     /// `Promise<T>`

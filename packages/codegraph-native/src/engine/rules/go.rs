@@ -2,6 +2,7 @@
 
 use super::{Rules, Sharing};
 use crate::engine::facts::go;
+use crate::engine::resolve::{ImportTarget, Origin, Reason, Resolution, Ty};
 use crate::engine::tables::conditions_of;
 
 pub(super) static RULES: Rules = Rules {
@@ -18,4 +19,17 @@ pub(super) static RULES: Rules = Rules {
     telling_decls: 2,
     // Without an alias it binds the name in the package clause of other files.
     spells_imports: false,
+    import_target: |resolver, import| resolver.go_import_target(import),
+    // Go has no export clauses, so nobody asks.
+    export_target: |_, _| ImportTarget::Missing,
+    imported: |resolver, import, _| resolver.go_import(import),
+    exported: |_, _| Resolution::Unresolved(Reason::Unsupported),
+    free: |resolver, id, name, _| resolver.go_free(id, name),
+    outer: |resolver, file, name, _| resolver.go_outer(file, name).0,
+    member: |resolver, receiver, name, _, from| resolver.go_member(receiver, name, from),
+    key: |resolver, id, name, of| resolver.go_key(id, name, of),
+    outside: |resolver, at, id, _| resolver.go_outside(at, id),
+    outside_applied: |_, _, _| Ty::Outside(Origin::Carrier),
+    built_in_call: |resolver, at, callee, args| resolver.go_built_in_call(at, callee, args),
+    holds_types: false,
 };

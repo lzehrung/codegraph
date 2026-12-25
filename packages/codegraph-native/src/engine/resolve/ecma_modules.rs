@@ -2,7 +2,7 @@
 
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::Language;
+use crate::engine::facts::{Family, Import, Language};
 use crate::engine::name::hash_of;
 use crate::engine::tables::{best_match, directory_of, join, mapped_places, Config, Manifest, Mappings, Package};
 
@@ -92,11 +92,27 @@ struct Settings<'g> {
     count: u32,
 }
 
+/// What is kept while one file is resolved.
+#[derive(Default)]
+pub(crate) struct Memory {
+    /// Where modules are, by the file that imports, and the hash of what it writes.
+    modules: RefCell<HashedMap<(FileId, u64), EcmaTarget>>,
+}
+
 impl<'g> Resolver<'g> {
+    pub(crate) fn ecma_import_target(&self, id: ImportId) -> ImportTarget {
+        let Import { from, by_require, .. } = &self.facts.imports[id];
+        self.ecma_module(self.file, from, *by_require).file()
+    }
+
+    pub(crate) fn ecma_export_target(&self, from: &str) -> ImportTarget {
+        self.ecma_module(self.file, from, false).file()
+    }
+
     /// `by_require` tells how the import is written, because a package can have another file for each way.
     pub(super) fn ecma_module(&self, from: FileId, specifier: &str, by_require: bool) -> EcmaTarget {
         let key = (from, hash_of((specifier, by_require)));
-        if let Some(known) = self.modules.borrow().get(&key) {
+        if let Some(known) = self.memory.ecma.modules.borrow().get(&key) {
             return *known;
         }
         let directory = directory_of(self.reader.path_of(from)).unwrap_or_default();
@@ -109,7 +125,7 @@ impl<'g> Resolver<'g> {
         if target != EcmaTarget::Missing {
             self.sought.borrow_mut().truncate(sought_before);
         }
-        self.modules.borrow_mut().insert(key, target);
+        self.memory.ecma.modules.borrow_mut().insert(key, target);
         target
     }
 

@@ -3,7 +3,6 @@
 
 use std::rc::Rc;
 
-use super::builtins::is_global_object;
 use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
@@ -66,7 +65,7 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn type_key(&self, file: FileId, path: TypePath) -> Option<TypeKey> {
+    pub(super) fn type_key(&self, file: FileId, path: TypePath) -> Option<TypeKey> {
         Some(TypeKey::new(self.unit_of(file)?, file, path))
     }
 
@@ -92,31 +91,19 @@ impl<'g> Resolver<'g> {
             return self.type_of_item(Item::own(self.file, self.facts, narrowed));
         }
         let resolution = self.meaning(at, id);
-        // The key of a literal is no name of the platform, whatever it spells.
-        let is_key = || at.is_own() && self.facts.uses[id].place != Place::Bare;
-        let is_free =
-            || !is_key() && self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
-        match (resolution, self.family()) {
-            (Resolution::External, Family::Ecma) if name.of.is_none() && is_global_object(name.name) && is_free() => {
-                Ty::Module(Module::Globals)
+        if resolution == Resolution::External {
+            return (self.rules.outside)(self, at, id, receiver.as_ref());
+        }
+        match (receiver, self.item_behind(resolution)) {
+            (Some(receiver), Some(item)) => {
+                let known = || {
+                    let ty = self.type_of_item(item);
+                    self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
+                };
+                let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return known() };
+                self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
             }
-            (Resolution::External, Family::Go) => Ty::Outside(self.go_origin_of(at.file(), name.name)),
-            // An outside member can hand out what its receiver holds: `stores.pop()`.
-            (Resolution::External, Family::Ecma) if receiver.as_ref().is_some_and(Ty::touches_project) => {
-                Ty::Outside(Origin::Carrier)
-            }
-            (Resolution::External, Family::Ecma) => Ty::Outside(Origin::Open),
-            _ => match (receiver, self.item_behind(resolution)) {
-                (Some(receiver), Some(item)) => {
-                    let known = || {
-                        let ty = self.type_of_item(item);
-                        self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
-                    };
-                    let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return known() };
-                    self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
-                }
-                _ => self.type_of(resolution),
-            },
+            _ => self.type_of(resolution),
         }
     }
 
@@ -167,7 +154,7 @@ impl<'g> Resolver<'g> {
         match (name.of, name.bound) {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
-            (None, Bound::Outer) => self.outer(at.file(), name.name, name.usage),
+            (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
             (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
         }
     }
@@ -177,14 +164,6 @@ impl<'g> Resolver<'g> {
         match self.facts.uses[id].lexical {
             Lexical::Local(decl) if self.facts.decls[decl].narrows.is_some() => Some(decl),
             _ => None,
-        }
-    }
-
-    /// A bare name at module level of any file of the family.
-    pub(super) fn outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
-        match self.family() {
-            Family::Go => self.go_outer(file, name).0,
-            Family::Ecma => self.ecma_outer(file, name, usage),
         }
     }
 
@@ -246,15 +225,11 @@ impl<'g> Resolver<'g> {
             DeclKind::Label => Ty::Unknown,
             // An accessor has the type of a field. Any other function has only its signature.
             DeclKind::Function => match (item.typing, item.signature) {
-                (Typing::Unknown, Some(id)) => {
-                    let key = if self.family() == Family::Ecma { self.type_key(symbol.file, path) } else { None };
-                    Ty::Function(item.place(), id, key)
-                }
+                (Typing::Unknown, Some(id)) => Ty::Function(item.place(), id, Some(path)),
                 _ => typing(),
             },
-            DeclKind::Variable => match (item.typing, self.family()) {
-                // `const Alias = Class` holds the class itself.
-                (Typing::Value(value), Family::Ecma) => self.eval(item.written(value)),
+            DeclKind::Variable => match item.typing {
+                Typing::Value(value) if self.rules.holds_types => self.eval(item.written(value)),
                 _ => typing(),
             },
             _ if flags.has(Flags::TYPE_PARAMETER) => {
@@ -301,7 +276,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn call(&self, at: Written<'g>, callee: TermId, args: List) -> Ty<'g> {
-        if let Some(ty) = self.builtin_call(at, callee, args) {
+        if let Some(ty) = (self.rules.built_in_call)(self, at, callee, args) {
             return ty;
         }
         self.called(at, callee, args, self.structure(self.eval(at.at(callee)).dereferenced()))
@@ -408,7 +383,7 @@ impl<'g> Resolver<'g> {
         let outside =
             matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
         let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
-        if !outside && self.family() == Family::Go {
+        if !outside && self.rules.applies_types {
             let args = args.into();
             return match ty {
                 Ty::TypeName(of) => Ty::Applied(of, args).type_name(),
@@ -418,13 +393,7 @@ impl<'g> Resolver<'g> {
         if !outside || !args.iter().any(Ty::touches_project) {
             return ty;
         }
-        match (self.family(), at.at(base).term()) {
-            (Family::Ecma, Term::Name(id)) => match at.name(id) {
-                name if name.of.is_none() => self.ecma_applied(at.file(), name.name, &args),
-                _ => Ty::Unknown,
-            },
-            _ => Ty::Outside(Origin::Carrier),
-        }
+        (self.rules.outside_applied)(self, at.at(base), &args)
     }
 
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
