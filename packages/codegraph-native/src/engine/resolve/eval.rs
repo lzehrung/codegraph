@@ -88,11 +88,48 @@ impl<'g> Resolver<'g> {
             }
             (Resolution::External, Family::Go) => Ty::Outside(self.go_origin_of(at.file(), name.name)),
             // An outside member can hand out what its receiver holds: `stores.pop()`.
-            (Resolution::External, Family::Ecma) if receiver.is_some_and(|of| of.touches_project()) => {
+            (Resolution::External, Family::Ecma) if receiver.as_ref().is_some_and(Ty::touches_project) => {
                 Ty::Outside(Origin::Carrier)
             }
             (Resolution::External, Family::Ecma) => Ty::Outside(Origin::Open),
-            _ => self.type_of(resolution),
+            _ => match (receiver, self.item_behind(resolution)) {
+                (Some(receiver), Some(item)) => {
+                    let (Typing::Written(term) | Typing::Value(term)) = item.typing else {
+                        return self.type_of_item(item);
+                    };
+                    self.as_receiver(item.written(term), &receiver).unwrap_or_else(|| self.type_of_item(item))
+                }
+                _ => self.type_of(resolution),
+            },
+        }
+    }
+
+    fn item_behind(&self, resolution: Resolution) -> Option<Item<'g>> {
+        match resolution {
+            Resolution::Local(decl) => Some(Item::own(self.file, self.facts, decl)),
+            Resolution::Target(symbol) => self.item_of(symbol),
+            _ => None,
+        }
+    }
+
+    /// `this` in the type of a member is the type of its receiver, which can be nearer than the class that declares the
+    /// member. Nothing if the type does not mention it.
+    fn as_receiver(&self, written: Written<'g>, receiver: &Ty<'g>) -> Option<Ty<'g>> {
+        let is_this = |part: Written<'g>| matches!(part.term(), Term::This { instance: true, .. });
+        match written.term() {
+            Term::This { instance: true, .. } => Some(receiver.clone()),
+            Term::Cast(of) => self.as_receiver(written.at(of), receiver),
+            Term::Union(list) if written.list(list).any(is_this) => {
+                let part = |part| self.as_receiver(part, receiver).unwrap_or_else(|| self.eval_value(part));
+                Some(self.one_of(written.list(list).map(part)))
+            }
+            Term::Sequence(of) if is_this(written.at(of)) => Some(Ty::Sequence(Rc::new(receiver.clone()))),
+            // The arguments of a type of the project decide nothing here, but `Promise<this>` passes its own on.
+            Term::Applied { args, .. } if written.list(args).any(is_this) => match self.eval_value(written) {
+                known @ Ty::Named { .. } => Some(known),
+                _ => Some(Ty::Unknown),
+            },
+            _ => None,
         }
     }
 
@@ -237,7 +274,7 @@ impl<'g> Resolver<'g> {
             return ty.as_ref().clone();
         }
         match self.structure(called.dereferenced()) {
-            Ty::Function(place, id, _) => self.results(place, id),
+            Ty::Function(place, id, _) => self.returned(at.at(callee), place, id),
             Ty::Outside(Origin::Closed) => Ty::Outside(Origin::Closed),
             Ty::Outside(Origin::Open) => {
                 let given = at.list(args).any(|argument| self.eval_value(argument).touches_project());
@@ -249,6 +286,18 @@ impl<'g> Resolver<'g> {
             }
             _ => Ty::Unknown,
         }
+    }
+
+    /// What a call of a function with this signature gives back.
+    fn returned(&self, callee: Written<'g>, place: Written<'g>, id: SignatureId) -> Ty<'g> {
+        let callee = if let Term::Applied { base, .. } = callee.term() { callee.at(base) } else { callee };
+        let of = if let Term::Name(name) = callee.term() { callee.name(name).of } else { None };
+        let mut results = place.list(place.signature(id).results);
+        let given = match (of, results.next(), results.next()) {
+            (Some(of), Some(only), None) => self.as_receiver(only, &self.eval_value(callee.at(of))),
+            _ => None,
+        };
+        given.unwrap_or_else(|| self.results(place, id))
     }
 
     /// The receiver that a callee declares for the function it takes as an argument: `block: Server.() -> Unit`.
@@ -323,10 +372,13 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
-        let parts = at.list(list).map(|part| self.eval_value(part)).filter(|part| !matches!(part, Ty::Plain));
-        let mut parts = parts.peekable();
+        self.one_of(at.list(list).map(|part| self.eval_value(part)))
+    }
+
+    /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
+    fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+        let mut parts = parts.filter(|part| !matches!(part, Ty::Plain)).peekable();
         if parts.peek().is_none() {
             return Ty::Plain;
         }

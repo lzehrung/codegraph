@@ -102,3 +102,25 @@ function outside(box: Box, keep: Keep<Near>) { return [box.value.size, keep.one.
     let uses = uses_of(&now, "main.ts", source, "Near extends Base { |size", Purpose::Read);
     assert_eq!(uses, ["OpenUse(UnknownReceiver) main.ts:9:66 size", "OpenUse(UnknownReceiver) main.ts:9:81 size"]);
 }
+
+/// A member of the type `this` has the type of its receiver, not that of the class which declares the member.
+#[test]
+fn this_in_a_type_is_the_receiver() {
+    let source = "class Base { kind = 1; next: this | null = null
+  copy(): this { return this }
+  later(): Promise<this> { return Promise.resolve(this) }
+  own() { return this.copy().kind }
+}
+class Near extends Base { kind = 2 }
+async function use(near: Near) {
+  return [near.copy().kind, near.copy().copy().kind, near.next!.kind, (await near.later()).kind]
+}
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote);
+    for quote in ["[near.copy().|kind", "copy().copy().|kind", "near.next!.|kind"] {
+        assert_eq!(at(quote), ["main.ts:6:27 kind"], "{quote}");
+    }
+    assert_eq!(at("this.copy().|kind"), ["main.ts:1:14 kind"]);
+    assert_eq!(at("near.later()).|kind"), ["Unresolved(UnknownReceiver)"]);
+}
