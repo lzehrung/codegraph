@@ -28,7 +28,7 @@ export function freshName(base, spellings) {
  * model.references(decl, key, target)  { want: Map<key, position>, optional?: Set<key> }
  * model.isTarget(decl, key)        whether a reference list's declaration is an accepted one
  * model.newName(decl)              a fresh name, or null when the declaration is not renameable
- * model.checkRename(decl, key, next, preview)  { verdict, record? }
+ * model.checkRename(decl, key, next, preview)  promise of { verdict, record? }
  *
  * The probe returns positions in the compiler file table, or file -1 for a
  * target outside the input. It must not use the expected answer to query.
@@ -40,6 +40,7 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
   const falseComplete = [];
   const falseSafe = [];
   const renameFailed = [];
+  const renames = [];
 
   for (const site of model.sites) {
     const actual = await probe.definition(site.at);
@@ -82,11 +83,12 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
       renameCounts.failed++;
       renameFailed.push({ at: show(decl.at), name: decl.name });
     } else if (!preview.safe) renameCounts.refused++;
-    else {
-      const { verdict, record } = await model.checkRename(decl, key, next, preview);
-      renameCounts[verdict]++;
-      if (verdict === "falseSafe") falseSafe.push({ at: show(decl.at), name: decl.name, ...record });
-    }
+    else renames.push(model.checkRename(decl, key, next, preview).then((result) => ({ decl, ...result })));
+  }
+  // A check can take seconds, so several of them may run at once.
+  for (const { decl, verdict, record } of await Promise.all(renames)) {
+    renameCounts[verdict]++;
+    if (verdict === "falseSafe") falseSafe.push({ at: show(decl.at), name: decl.name, ...record });
   }
   return { counts, refCounts, renameCounts, wrong, falseComplete, falseSafe, renameFailed };
 }

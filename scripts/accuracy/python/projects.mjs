@@ -75,6 +75,8 @@ function request(project) {
 
 // The interpreter that judges ignores the variables and packages of this user.
 const command = (script) => ["-E", "-s", "-B", fileURLToPath(new URL(script, import.meta.url))];
+const MOST_CHECKS = 8;
+const FILES_PER_CHECK = 12;
 const OPTIONS = { encoding: "utf8", windowsHide: true, maxBuffer: 1024 * 1024 * 1024 };
 
 /** The answers of the judge for one project. */
@@ -85,8 +87,8 @@ export function collect(project) {
   return JSON.parse(run.stdout);
 }
 
-/** Starts a process that applies renames to copies of a project, one at a time, and says what breaks. */
-export function createRenameCheck(project) {
+/** Starts one process that applies renames to a copy of a project, one at a time, and says what breaks. */
+function startCheck(project) {
   const child = spawn("python3", command("rename_check.py"), { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
   const waiting = [];
   let rest = "";
@@ -102,13 +104,27 @@ export function createRenameCheck(project) {
   const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
   send(request(project));
   return {
-    check(at, name, next, edits) {
+    waiting,
+    check(rename) {
       return new Promise((resolve, reject) => {
         waiting.push({ resolve, reject });
-        send({ at, name, next, edits });
+        send(rename);
       });
     },
     dispose: () => child.stdin.end(),
+  };
+}
+
+/** Checks renames of a project. A large project gets several processes, because each check takes up to seconds. */
+export function createRenameCheck(project) {
+  const count = Math.min(MOST_CHECKS, Math.ceil(project.files.length / FILES_PER_CHECK));
+  const checks = Array.from({ length: count }, () => startCheck(project));
+  return {
+    check(at, name, next, edits) {
+      const idle = checks.reduce((a, b) => (b.waiting.length < a.waiting.length ? b : a));
+      return idle.check({ at, name, next, edits });
+    },
+    dispose: () => checks.forEach((each) => each.dispose()),
   };
 }
 
