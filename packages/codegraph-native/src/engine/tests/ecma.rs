@@ -529,7 +529,8 @@ fn a_class_as_a_value_has_the_members_of_the_class_itself() {
     let kit = "export class Kit {\n  static make(): void {}\n  make(): void {}\n}\nexport enum Way { Up }\n\
                export type Kind = typeof Kit\nexport interface Box { kind: typeof Kit; way: typeof Way }\n";
     let meant = |body: &str, quote: &str| {
-        let source = format!("import {{ Kit, Way, type Kind, type Box }} from './kit'\ndeclare const any: any\n{body}\n");
+        let source =
+            format!("import {{ Kit, Way, type Kind, type Box }} from './kit'\ndeclare const any: any\n{body}\n");
         ask(&Fixture::new(&[("kit.ts", kit), ("user.ts", &source)]).now(), "user.ts", &source, quote).join(", ")
     };
     let [own, of_value] = ["kit.ts:2:10 make", "kit.ts:3:3 make"];
