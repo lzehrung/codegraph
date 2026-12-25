@@ -15,7 +15,6 @@ use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use digest::Digest;
-pub(crate) use ecma::names_kind;
 pub(crate) use lower::{lower, LowerError};
 
 /// For tests that lower a language of their own.
@@ -86,7 +85,25 @@ pub(crate) struct NameText {
 
 /// The identity of a type inside its unit: the hash of its path of names. It leaves out the file, so every
 /// declaration of one type (a merged interface, the receiver of a Go method) has the same path.
+///
+/// Every name has two sides, told apart by the lowest bit: what a value of the type has, and what stands behind the
+/// name itself, such as static members or the names of a namespace.
 pub(crate) type TypePath = u64;
+
+/// The side of a path that holds the members of its values.
+pub(crate) fn of_values(path: TypePath) -> TypePath {
+    path & !1
+}
+
+/// The side of a path that holds what stands behind the name.
+pub(crate) fn of_name(path: TypePath) -> TypePath {
+    path | 1
+}
+
+/// The path of `name` inside a container.
+pub(crate) fn path_of(container: TypePath, name: Name) -> TypePath {
+    of_values(crate::engine::name::hash_of((container, name)))
+}
 
 /// The identity of the `nth` declaration with one path, counted from 1.
 fn numbered_path(path: TypePath, nth: u32) -> u64 {
@@ -97,9 +114,13 @@ fn numbered_path(path: TypePath, nth: u32) -> u64 {
 pub(crate) enum ScopeKind {
     /// A whole file.
     Module,
+    /// The body of a namespace, whose names others reach through the name of the namespace.
+    Namespace,
     /// A function, method or function literal, with its parameters.
     Function,
     Block,
+    /// The head of a type declaration, which holds its type parameters.
+    Head,
     /// The body of a class. Its members are reached through a receiver, never by a bare name.
     Type,
 }
@@ -140,6 +161,53 @@ pub(crate) enum DeclKind {
     Label,
 }
 
+impl DeclKind {
+    /// What the name of such a declaration stands for, unless its content says otherwise.
+    pub(crate) fn meaning(self, family: Family) -> Meaning {
+        match (family, self) {
+            (Family::Go, _) => Meaning::VALUE,
+            (_, Self::Interface | Self::Type) => Meaning::TYPE,
+            (_, Self::Class) => Meaning::VALUE | Meaning::TYPE,
+            (_, Self::Enum) => Meaning::ANY,
+            (_, Self::Namespace) => Meaning::VALUE | Meaning::NAMESPACE,
+            (_, Self::Function | Self::Variable | Self::Label) => Meaning::VALUE,
+        }
+    }
+}
+
+/// What a name can stand for, combined with `|`.
+///
+/// In ECMAScript one spelling can name a type and a value that have nothing to do with each other, so the meaning is
+/// part of every question about a name and of the identity of a declaration. A language with one space for all names
+/// has values only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Meaning(u8);
+
+impl Meaning {
+    pub(crate) const VALUE: Self = Self(1);
+    pub(crate) const TYPE: Self = Self(1 << 1);
+    /// What can stand before the dot in a written type.
+    pub(crate) const NAMESPACE: Self = Self(1 << 2);
+    pub(crate) const ANY: Self = Self(0b111);
+
+    pub(crate) fn overlaps(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    /// Its single meanings, the value first.
+    pub(crate) fn each(self) -> impl Iterator<Item = Self> {
+        [Self::VALUE, Self::TYPE, Self::NAMESPACE].into_iter().filter(move |one| self.overlaps(*one))
+    }
+}
+
+impl std::ops::BitOr for Meaning {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
 /// Properties of a declaration, combined with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Flags(pub u32);
@@ -150,10 +218,9 @@ impl Flags {
     /// Declared in the body of a type and reached through a receiver.
     pub(crate) const MEMBER: Self = Self(1 << 1);
     pub(crate) const METHOD: Self = Self(1 << 2);
-    /// Inside a function, so no other file can name it.
+    /// Inside a function or a block, or a type parameter, so no other file can name it.
     pub(crate) const LOCAL: Self = Self(1 << 3);
     pub(crate) const TYPE_PARAMETER: Self = Self(1 << 4);
-    pub(crate) const STATIC: Self = Self(1 << 5);
     /// A Go field that also makes the members of its type available.
     pub(crate) const EMBEDDED: Self = Self(1 << 6);
     /// Another name for the same type.
@@ -163,8 +230,6 @@ impl Flags {
     pub(crate) const SIGNATURE: Self = Self(1 << 9);
     /// A property written in an object type or an interface.
     pub(crate) const STRUCTURAL: Self = Self(1 << 10);
-    /// Written `#name`, which every method of the class can use on any instance.
-    pub(crate) const PRIVATE: Self = Self(1 << 11);
     /// Holds a function although it is declared as a variable.
     pub(crate) const CALLABLE: Self = Self(1 << 12);
     /// Declared in a type without a name. Its uses find it, but no index lists it.
@@ -210,6 +275,7 @@ pub(crate) struct Decl {
     pub span: Span,
     pub doc: Option<Box<str>>,
     pub kind: DeclKind,
+    pub meaning: Meaning,
     pub flags: Flags,
     pub scope: ScopeId,
     /// The path of the named declaration around it: for a member, its type.
@@ -264,10 +330,23 @@ pub(crate) enum Usage {
     Call(Option<u16>),
     Construct(Option<u16>),
     Type,
-    /// The written base of a class or interface.
-    Base,
-    /// Named in an import or export clause, which takes whatever has the name, type or value.
+    /// Before the dot in a written type.
+    Qualifier,
+    /// Named in an import or export clause, which takes everything that has the name.
     Either,
+}
+
+impl Usage {
+    /// The meanings under which a name in such a place is looked up.
+    pub(crate) fn meaning(self, family: Family) -> Meaning {
+        match (family, self) {
+            (Family::Go, _) => Meaning::VALUE,
+            (_, Self::Type) => Meaning::TYPE,
+            (_, Self::Qualifier) => Meaning::NAMESPACE,
+            (_, Self::Either) => Meaning::ANY,
+            _ => Meaning::VALUE,
+        }
+    }
 }
 
 /// What the scopes of the file itself say about a bare name.
@@ -508,11 +587,35 @@ impl FileFacts {
         Some(self.by_stable[at].1)
     }
 
-    /// All declarations of the file with the name and container of this one, itself included, that other files can
-    /// name: overloads, a merged interface, a type and a value of one name.
-    pub(crate) fn namesakes(&self, id: DeclId) -> impl Iterator<Item = DeclId> + use<'_> {
-        let path = self.decls[id].path;
-        (1..).map_while(move |nth| self.decl_with_stable(numbered_path(path, nth)))
+    /// The declarations of the file that are one thing with this one, itself included: overloads, a merged interface, a
+    /// class and the namespace that adds to it. A type and a value that only share the spelling are two things.
+    pub(crate) fn namesakes(&self, id: DeclId) -> Vec<DeclId> {
+        let decl = &self.decls[id];
+        let is_head = |other: &Decl| self.scopes[other.scope].kind == ScopeKind::Head;
+        let mut found: Vec<_> = if decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER) {
+            let is_here = |other: &Decl| {
+                // The parts of a merged interface repeat its type parameters.
+                let is_repeated = is_head(decl) && is_head(other) && other.container == decl.container;
+                other.name == decl.name && other.narrows.is_none() && (other.scope == decl.scope || is_repeated)
+            };
+            self.decls.iter().filter(|(_, other)| is_here(other)).map(|(id, _)| id).collect()
+        } else {
+            let path = path_of(decl.container, self.name(decl.name));
+            let on_side = |path| (1..).map_while(move |nth| self.decl_with_stable(numbered_path(path, nth)));
+            on_side(path).chain(on_side(of_name(path))).collect()
+        };
+        // Whatever shares a meaning with one of them belongs to all: a class joins an interface and a namespace.
+        let mut meaning = decl.meaning;
+        loop {
+            let others = found.iter().map(|other| self.decls[*other].meaning).filter(|other| other.overlaps(meaning));
+            let wider = others.fold(meaning, |all, other| all | other);
+            if wider == meaning {
+                break;
+            }
+            meaning = wider;
+        }
+        found.retain(|other| self.decls[*other].meaning.overlaps(meaning));
+        found
     }
 
     /// The uses whose token covers `offset`, the role a reader means first.

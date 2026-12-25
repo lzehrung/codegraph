@@ -15,7 +15,7 @@ mod ty;
 use std::cell::{Cell, RefCell};
 
 use super::facts::{
-    DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Opening, Place, TermId, Usage, UseId,
+    DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, TermId, Usage, UseId,
 };
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
@@ -29,6 +29,9 @@ pub(crate) enum Resolution {
     /// A declaration that only this file can name.
     Local(DeclId),
     Target(Symbol),
+    /// Several declarations, by their number in [`FileResults::sets`], and the token stands for each of them: for a type
+    /// and a value in an import clause. A reader must take all of them or none.
+    Several(u32),
     /// A whole file or package.
     Module(Module),
     /// Declared outside the project, or by the language itself.
@@ -76,6 +79,8 @@ pub(crate) enum ImportTarget {
 
 #[derive(Debug)]
 pub(crate) struct FileResults {
+    /// The declarations behind each [`Resolution::Several`].
+    pub sets: Box<[Box<[Symbol]>]>,
     /// By use.
     pub uses: Box<[Resolution]>,
     /// The owner of each member that is declared outside the body of its type, such as a Go method.
@@ -103,6 +108,7 @@ pub(crate) struct Resolver<'g> {
     terms: RefCell<HashedMap<(FileId, TermId), Option<Ty<'g>>>>,
     /// By type, name and the unit that asks, because a unit may not see every member.
     members: RefCell<HashedMap<GoMember, Resolution>>,
+    sets: RefCell<Vec<Box<[Symbol]>>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
     depth: Cell<u32>,
 }
@@ -116,7 +122,8 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, tables: &Tables) -> 
     let resolver = Resolver::new(file, facts, tables);
     let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
-    FileResults { uses, owners, reads: resolver.reader.into_reads() }
+    let Resolver { sets, reader, .. } = resolver;
+    FileResults { sets: sets.into_inner().into(), uses, owners, reads: reader.into_reads() }
 }
 
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, tables: &Tables) -> ImportResults {
@@ -138,6 +145,7 @@ impl<'g> Resolver<'g> {
             file,
             facts,
             unit: reader.unit(file).unwrap_or(UnitId::file(file)),
+            sets: RefCell::default(),
             reader,
             uses: RefCell::new(vec![None; facts.uses.len()]),
             terms: RefCell::default(),
@@ -169,6 +177,8 @@ impl<'g> Resolver<'g> {
                 Lexical::Local(decl) => Resolution::Local(decl),
                 _ => Resolution::NotAReference,
             },
+            // An export clause passes on everything that has the name.
+            Place::Bare if each.usage == Usage::Either => self.ecma_outer(self.file, name, each.usage),
             Place::Bare => self.bare(id, name),
             Place::Member(of) => self.member(&self.eval(self.own(of)), name, each.usage, self.file),
             Place::Key(of) => match self.family() {
@@ -201,8 +211,12 @@ impl<'g> Resolver<'g> {
             return Resolution::Local(id);
         }
         // An overload stands for the implementation behind it.
-        let whole = |id: &DeclId| !self.facts.decls[*id].flags.has(Flags::SIGNATURE);
-        let meant = if decl.flags.has(Flags::SIGNATURE) { self.facts.namesakes(id).find(whole) } else { None };
+        let whole = |other: &DeclId| {
+            let other = &self.facts.decls[*other];
+            other.kind == decl.kind && !other.flags.has(Flags::SIGNATURE)
+        };
+        let is_overload = decl.flags.has(Flags::SIGNATURE);
+        let meant = is_overload.then(|| self.facts.namesakes(id).into_iter().find(whole)).flatten();
         let stable = self.facts.decls[meant.unwrap_or(id)].stable;
         Resolution::Target(Symbol { file: self.file, stable })
     }
@@ -212,6 +226,44 @@ impl<'g> Resolver<'g> {
         let is_own = found.symbol.file == self.file && found.flags.has(Flags::LOCAL);
         let own = is_own.then(|| self.facts.decl_with_stable(found.symbol.stable)).flatten();
         own.map_or(Resolution::Target(found.symbol), Resolution::Local)
+    }
+
+    /// Looks a name up under each meaning that its place allows. Only an import or an export clause allows more than
+    /// one, and it stands for everything that is found.
+    fn each_meaning(&self, usage: Usage, find: impl Fn(Meaning) -> Resolution) -> Resolution {
+        let meaning = usage.meaning(self.family());
+        if usage != Usage::Either {
+            return find(meaning);
+        }
+        let found: Vec<_> = meaning.each().map(find).collect();
+        let symbols = found.iter().filter_map(|each| match each {
+            Resolution::Target(symbol) => Some(*symbol),
+            _ => None,
+        });
+        self.several(symbols).unwrap_or_else(|| {
+            let is_open = |each: &&Resolution| **each != Resolution::External;
+            *found.iter().find(is_open).unwrap_or(&Resolution::External)
+        })
+    }
+
+    /// The one result for declarations that are all right, or nothing without any.
+    fn several(&self, symbols: impl Iterator<Item = Symbol>) -> Option<Resolution> {
+        let mut kept = Vec::new();
+        for symbol in symbols {
+            if !kept.contains(&symbol) {
+                kept.push(symbol);
+            }
+        }
+        if let [] | [_] = kept[..] {
+            return kept.pop().map(Resolution::Target);
+        }
+        let mut sets = self.sets.borrow_mut();
+        let known = sets.iter().position(|set| **set == *kept);
+        let set = known.unwrap_or_else(|| {
+            sets.push(kept.into());
+            sets.len() - 1
+        });
+        Some(Resolution::Several(set as u32))
     }
 
     fn bare(&self, id: UseId, name: Name) -> Resolution {

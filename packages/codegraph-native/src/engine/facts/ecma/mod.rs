@@ -22,15 +22,6 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     }
 }
 
-/// Whether a use can mean a declaration of this kind. Types and values have separate names.
-pub(crate) fn names_kind(usage: Usage, kind: DeclKind) -> bool {
-    match usage {
-        Usage::Type => !matches!(kind, DeclKind::Function | DeclKind::Variable),
-        Usage::Base | Usage::Either => true,
-        _ => !matches!(kind, DeclKind::Interface | DeclKind::Type),
-    }
-}
-
 struct Ecma<'b, 's> {
     b: &'b mut Builder<'s>,
     receiver: Receiver,
@@ -73,6 +64,16 @@ fn key_name(node: Node) -> Option<Node> {
         "computed_property_name" | "number" => None,
         _ => Some(node),
     }
+}
+
+/// Whether a namespace has no value of its own, so that a value of the same name is something else.
+fn holds_types_only(body: Node) -> bool {
+    parts(body).into_iter().all(|part| match part.kind() {
+        "interface_declaration" | "type_alias_declaration" => true,
+        "export_statement" | "expression_statement" => holds_types_only(part),
+        "internal_module" => part.child_by_field_name("body").is_none_or(holds_types_only),
+        _ => false,
+    })
 }
 
 impl Ecma<'_, '_> {
@@ -127,10 +128,10 @@ impl Ecma<'_, '_> {
             "enum_declaration" => self.enumeration(node),
             "internal_module" | "module" => self.namespace(node),
             "ambient_declaration" => {
-                let first = self.b.facts.decls.len();
-                self.children(node);
-                if has_token(node, "global") {
-                    self.augments(first);
+                let names = parts(node).into_iter().find(|part| part.kind() == "statement_block");
+                match names.filter(|_| has_token(node, "global")) {
+                    Some(names) => self.names_in(node, Some(names), None),
+                    None => self.children(node),
                 }
             }
             _ => return self.expression(node),

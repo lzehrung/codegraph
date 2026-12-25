@@ -2,7 +2,7 @@
 
 use super::graph::named;
 use super::Declared;
-use crate::engine::facts::{BaseKind, Flags, Term, TypePath};
+use crate::engine::facts::{of_values, BaseKind, Flags, Term, TypePath};
 use crate::engine::generation::Generation;
 use crate::engine::tables::FileId;
 
@@ -21,13 +21,15 @@ pub(super) struct Contract {
 pub(super) fn contract(generation: &Generation, target: Declared) -> Contract {
     let Some(facts) = generation.facts(target.file) else { return Contract::default() };
     let member = &facts.decls[target.decl];
-    let (name, start) = (facts.name(member.name), (target.file, member.container));
+    // Static members have contracts among themselves.
+    let side = member.container & 1;
+    let (name, start) = (facts.name(member.name), (target.file, of_values(member.container)));
     let bases = written_bases(generation);
     let mut found = Contract::default();
     let members_of = |(file, path): Node| {
         let decls = generation.facts(file).into_iter().flat_map(move |facts| {
             facts.decls.iter().filter(move |(_, decl)| {
-                decl.container == path && decl.flags.has(Flags::MEMBER) && facts.name(decl.name) == name
+                decl.container == path | side && decl.flags.has(Flags::MEMBER) && facts.name(decl.name) == name
             })
         });
         decls.map(move |(decl, _)| Declared { file, decl })
@@ -68,7 +70,7 @@ fn written_bases(generation: &Generation) -> Vec<(Node, Option<Node>)> {
         let is_contract = |kind| matches!(kind, BaseKind::Extends | BaseKind::Implements);
         for base in facts.bases.iter().filter(|base| is_contract(base.kind) && base.at.is_some()) {
             let known = match named(facts, base.term) {
-                Term::Name(id) => Declared::of(generation, file, results.uses[id.index()]),
+                Term::Name(id) => Declared::all(generation, file, results, *id).next(),
                 _ => None,
             };
             let node = known.and_then(|known| Some((known.file, known.get(generation)?.path)));

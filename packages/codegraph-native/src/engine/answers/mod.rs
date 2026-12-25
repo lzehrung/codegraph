@@ -8,7 +8,7 @@ mod references;
 
 use super::facts::{Decl, DeclId, DeclKind, Place, UseId};
 use super::generation::Generation;
-use super::resolve::Resolution;
+use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Graph, Origin};
@@ -22,13 +22,20 @@ pub(crate) struct Declared {
 }
 
 impl Declared {
-    /// The declaration a resolution made in `file` leads to.
-    fn of(generation: &Generation, file: FileId, resolution: Resolution) -> Option<Self> {
-        match resolution {
-            Resolution::Local(decl) => Some(Self { file, decl }),
-            Resolution::Target(symbol) => Self::of_symbol(generation, symbol),
-            _ => None,
-        }
+    /// The declarations that the result of a use in `file` stands for.
+    fn all<'g>(
+        generation: &'g Generation,
+        file: FileId,
+        results: &'g FileResults,
+        id: UseId,
+    ) -> impl Iterator<Item = Self> + use<'g> {
+        let (one, several) = match results.uses[id.index()] {
+            Resolution::Local(decl) => (Some(Self { file, decl }), &[][..]),
+            Resolution::Target(symbol) => (Self::of_symbol(generation, symbol), &[][..]),
+            Resolution::Several(set) => (None, &results.sets[set as usize][..]),
+            _ => (None, &[][..]),
+        };
+        one.into_iter().chain(several.iter().filter_map(|symbol| Self::of_symbol(generation, *symbol)))
     }
 
     pub(crate) fn of_symbol(generation: &Generation, symbol: Symbol) -> Option<Self> {

@@ -14,7 +14,7 @@ impl Go<'_, '_> {
             self.b.facts.decls[decl].visible_from = start;
         }
         let path = self.b.facts.decls[decl].path;
-        self.b.enter(ScopeKind::Block, whole);
+        self.b.enter(ScopeKind::Head, whole);
         self.type_parameters(node);
         let term = match ty.kind() {
             "struct_type" | "interface_type" => self.members(ty, path, Some(decl)),

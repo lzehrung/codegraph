@@ -12,7 +12,7 @@ impl Ecma<'_, '_> {
             if is_alias { (DeclKind::Type, Flags::ALIAS) } else { (DeclKind::Interface, Flags::default()) };
         let decl = self.b.declare(name, kind, flags);
         let path = self.b.facts.decls[decl].path;
-        self.b.enter(ScopeKind::Block, whole);
+        self.b.enter(ScopeKind::Head, whole);
         self.b.enter_container(path);
         self.type_parameters(node);
         for clause in parts(node).into_iter().filter(|part| part.kind() == "extends_type_clause") {
@@ -46,6 +46,7 @@ impl Ecma<'_, '_> {
         for part in parts(body) {
             if let Some(name) = key_name(part.child_by_field_name("name").unwrap_or(part)) {
                 let member = self.b.declare(name, DeclKind::Variable, Flags::MEMBER);
+                self.b.facts.decls[member].meaning = Meaning::VALUE | Meaning::TYPE;
                 self.b.facts.decls[member].typing = Typing::Written(number);
             }
             self.field(part, "value");
@@ -56,24 +57,29 @@ impl Ecma<'_, '_> {
 
     /// `namespace A.B {}` and `declare module "x" {}`. Only a plain name is one that code here can use.
     pub(super) fn namespace(&mut self, node: Node) {
-        let name = node.child_by_field_name("name");
-        let decl = name
-            .filter(|name| name.kind() == "identifier")
-            .map(|name| self.b.declare(name, DeclKind::Namespace, Flags::default()));
-        let path = self.b.path_or_unnamed(decl);
-        self.b.enter_container(path);
-        let first = self.b.facts.decls.len();
-        self.field(node, "body");
-        self.b.leave_container();
-        if decl.is_none() {
-            self.augments(first);
+        let name = node.child_by_field_name("name").filter(|name| name.kind() == "identifier");
+        let decl = name.map(|name| self.b.declare(name, DeclKind::Namespace, Flags::default()));
+        let body = node.child_by_field_name("body");
+        if let Some(decl) = decl.filter(|_| body.is_none_or(holds_types_only)) {
+            self.b.facts.decls[decl].meaning = Meaning::NAMESPACE;
         }
+        self.names_in(node, body, decl);
     }
 
-    /// Marks what was declared since `first` as a part of declarations that stand in another module.
-    pub(super) fn augments(&mut self, first: usize) {
-        for index in first..self.b.facts.decls.len() {
-            self.b.facts.decls[Id::new(index)].flags |= Flags::AUGMENTS;
+    /// Reads the body of the namespace `node`. Without a declaration it adds to one that stands in another module.
+    pub(super) fn names_in(&mut self, node: Node, body: Option<Node>, decl: Option<DeclId>) {
+        let Some(body) = body else { return };
+        let path = self.b.path_or_unnamed(decl);
+        let first = self.b.facts.decls.len();
+        self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        self.b.enter_container(path);
+        self.children(body);
+        self.b.leave_container();
+        self.b.leave();
+        if decl.is_none() {
+            for index in first..self.b.facts.decls.len() {
+                self.b.facts.decls[Id::new(index)].flags |= Flags::AUGMENTS;
+            }
         }
     }
 
@@ -92,7 +98,8 @@ impl Ecma<'_, '_> {
         let term = match node.kind() {
             "type_identifier" => return self.b.name_term(node, Place::Bare, Usage::Type),
             "nested_type_identifier" => {
-                let of = self.field(node, "module").unwrap_or(Builder::unknown());
+                let module = node.child_by_field_name("module");
+                let of = module.map_or(Builder::unknown(), |module| self.qualifier(module));
                 let Some(name) = node.child_by_field_name("name") else { return of };
                 return self.b.name_term(name, Place::Member(of), Usage::Type);
             }
@@ -165,6 +172,7 @@ impl Ecma<'_, '_> {
             "lookup_type" => {
                 let parts = parts(node);
                 let of = parts.first().map_or(Builder::unknown(), |of| self.node(*of));
+                let of = self.b.term(Term::Cast(of));
                 let index = parts.get(1).copied();
                 let name = index.filter(|index| index.kind() == "literal_type").and_then(first_part).and_then(key_name);
                 if let Some(name) = name.filter(|name| name.kind() == "string_fragment") {
@@ -182,6 +190,18 @@ impl Ecma<'_, '_> {
             }
         };
         self.b.term(term)
+    }
+
+    /// What stands before the dot in a written type.
+    fn qualifier(&mut self, node: Node) -> TermId {
+        let names = node.child_by_field_name("object").zip(node.child_by_field_name("property"));
+        let Some((object, name)) = names.filter(|_| node.kind() == "nested_identifier") else {
+            let term = self.node(node);
+            self.b.set_usage(term, Usage::Qualifier);
+            return term;
+        };
+        let of = self.qualifier(object);
+        self.b.name_term(name, Place::Member(of), Usage::Qualifier)
     }
 
     pub(super) fn applied(&mut self, node: Node, base: TermId) -> TermId {

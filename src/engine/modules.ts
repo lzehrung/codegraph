@@ -19,15 +19,15 @@ const DECL_WORDS = 12;
 const IMPORT_WORDS = 15;
 const EXPORT_WORDS = 8;
 
-/** The bits of `Flags` in `engine/facts` that the index shows. */
+/** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
 const FLAG = {
   member: 1 << 1,
-  local: 1 << 3,
   typeParameter: 1 << 4,
   signature: 1 << 9,
   structural: 1 << 10,
   callable: 1 << 12,
   unlisted: 1 << 13,
+  inFunction: 1 << 30,
 } as const;
 
 /** By the number of a `DeclKind`. Interfaces, enums and namespaces are types to the index. */
@@ -138,7 +138,7 @@ function decodeDeclaration(
   if (flags & FLAG.member && (isEcma || flags & FLAG.signature)) def.isMember = true;
   if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
-  if (flags & FLAG.local) def.functionScoped = true;
+  if (flags & FLAG.inFunction) def.functionScoped = true;
   const doc = words[at + 11]!;
   if (doc) def.docstring = strings[doc - 1]!;
   return def;

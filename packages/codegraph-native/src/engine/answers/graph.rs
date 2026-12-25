@@ -83,9 +83,9 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
-            let resolved = Declared::of(self.generation, self.file, results.uses[id.index()]);
-            let Some(target) = resolved else { continue };
-            self.usage(facts, results, each, target);
+            for target in Declared::all(self.generation, self.file, results, id) {
+                self.usage(facts, results, each, target);
+            }
         }
     }
 
@@ -126,7 +126,8 @@ impl<'g> FileGraph<'g> {
             let owner = facts.decls.iter().find(|(_, decl)| decl.path == base.of && is_type(decl.kind));
             let (Some((owner, decl)), Some(at)) = (owner, base.at) else { continue };
             let Term::Name(name) = named(facts, base.term) else { continue };
-            let Some(target) = Declared::of(self.generation, self.file, results.uses[name.index()]) else { continue };
+            let target = Declared::all(self.generation, self.file, results, *name).next();
+            let Some(target) = target else { continue };
             let label = match base.kind {
                 BaseKind::Embeds if decl.kind != DeclKind::Interface => EdgeLabel::Implements,
                 BaseKind::Implements => EdgeLabel::Implements,

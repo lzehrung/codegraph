@@ -180,14 +180,14 @@ impl Rows<'_> {
             let name = facts.name(decl.name);
             let stable = decl.stable;
             let ty = TypeKey::new(self.unit, decl.path);
-            let row = Row::Decl { stable, kind: decl.kind, flags: decl.flags, ty };
-            if member {
-                self.push(Key::Member(TypeKey::new(self.unit, decl.container), name), row);
-            } else if decl.scope == crate::engine::arena::Id::new(0) {
-                self.push(Key::Name(names, name), row);
-            } else {
-                // A declaration in a namespace body or a type parameter list is reached through its container.
-                self.push(Key::Member(TypeKey::new(self.unit, decl.container), name), row);
+            let container = TypeKey::new(self.unit, decl.container);
+            let in_module = !member && decl.scope == crate::engine::arena::Id::new(0);
+            for meaning in decl.meaning.each() {
+                let row = Row::Decl { stable, kind: decl.kind, flags: decl.flags, ty };
+                // The names of a namespace are reached through it, like members.
+                let key =
+                    if in_module { Key::Name(names, meaning, name) } else { Key::Member(container, meaning, name) };
+                self.push(key, row);
             }
             self.push(Key::Item(Symbol { file: self.file, stable }), Row::Item(facts.item_digest(id)));
         }
@@ -217,8 +217,8 @@ impl Rows<'_> {
             let local = import.local.map(|name| facts.name(name));
             let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local }));
             let key = match (facts.language.family(), local) {
-                // An ECMAScript import always spells its name, so it is found like a declaration.
-                (Family::Ecma, Some(local)) => Key::Name(self.unit, local),
+                // An ECMAScript import always spells the name it binds.
+                (Family::Ecma, Some(local)) => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),
             };
             self.push(key, row);

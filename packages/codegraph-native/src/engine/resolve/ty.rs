@@ -45,8 +45,9 @@ pub(crate) enum Ty<'g> {
     Sequence(Rc<Ty<'g>>),
     Channel(Rc<Ty<'g>>),
     Map(Rc<Ty<'g>>, Rc<Ty<'g>>),
-    /// A function; the term only says in which file to read the signature.
-    Function(Written<'g>, SignatureId),
+    /// A function; the term only says in which file to read the signature. The key leads to the names that a namespace
+    /// adds to a declared one.
+    Function(Written<'g>, SignatureId, Option<TypeKey>),
     /// The results of calling such a function, when it has more than one.
     Results(Written<'g>, SignatureId),
     /// `Promise<T>`

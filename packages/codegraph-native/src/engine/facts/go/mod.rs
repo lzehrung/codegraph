@@ -198,7 +198,7 @@ impl Go<'_, '_> {
             self.b.facts.decls[decl].typing = Typing::Written(ty);
             self.b.facts.decls[decl].visible_from = visible_from;
         }
-        Some((Builder::path_of(ROOT_PATH, name), ty))
+        Some((path_of(ROOT_PATH, name), ty))
     }
 
     fn type_parameters(&mut self, node: Node) {

@@ -25,13 +25,15 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     let is_open = |id: &UseId| matches!(results.uses[id.index()], Resolution::Unresolved(_) | Resolution::Ambiguous(_));
     let answered = facts.uses_at(offset).find(|id| !is_open(id));
     let Some(id) = answered.or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
-    let resolution = results.uses[id.index()];
-    match resolution {
+    match results.uses[id.index()] {
         Resolution::Module(_) => Answer::Module,
         Resolution::External => Answer::External,
         Resolution::NotAReference => Answer::Nothing,
         Resolution::Ambiguous(reason) | Resolution::Unresolved(reason) => Answer::Open(reason),
-        Resolution::Local(_) | Resolution::Target(_) => Declared::of(generation, file, resolution)
-            .map_or(Answer::Nothing, |target| Answer::Found(target, How::of(generation, file, id, target))),
+        Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
+            Declared::all(generation, file, results, id)
+                .next()
+                .map_or(Answer::Nothing, |target| Answer::Found(target, How::of(generation, file, id, target)))
+        }
     }
 }

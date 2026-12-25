@@ -7,8 +7,8 @@ use super::{
     Symbol, Tables, TypeKey, UnitId,
 };
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, Language, Lexical, List, Place, Signature, SignatureId,
-    Term, TermId, TypePath, Typing, Usage, UseId,
+    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, Language, Lexical, List, Meaning, Place, Signature,
+    SignatureId, Term, TermId, TypePath, Typing, Usage, UseId,
 };
 use crate::engine::name::{HashedSet, Name};
 
@@ -26,12 +26,6 @@ pub(crate) struct Found {
     pub flags: Flags,
     /// The key of its members, if it is a type.
     pub ty: TypeKey,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum FoundName<'g> {
-    Decl(Found),
-    Import(&'g ImportRow),
 }
 
 #[derive(Clone, Copy)]
@@ -74,15 +68,21 @@ impl<'g> Reader<'g> {
         }
     }
 
-    pub(crate) fn names(&self, unit: UnitId, name: Name) -> impl Iterator<Item = (FileId, FoundName<'g>)> + use<'g> {
-        self.rows(Key::Name(unit, name)).filter_map(|(file, row)| match row {
-            Row::Import(import) => Some((file, FoundName::Import(import))),
-            _ => Self::found(file, row).map(|found| (file, FoundName::Decl(found))),
+    /// The declarations of a unit with this name and the one meaning.
+    pub(crate) fn names(&self, unit: UnitId, meaning: Meaning, name: Name) -> impl Iterator<Item = Found> + use<'g> {
+        self.rows(Key::Name(unit, meaning, name)).filter_map(|(file, row)| Self::found(file, row))
+    }
+
+    /// The ECMAScript import that binds the name in a module.
+    pub(crate) fn binding(&self, unit: UnitId, name: Name) -> Option<&'g ImportRow> {
+        self.rows(Key::Binding(unit, name)).find_map(|(_, row)| match row {
+            Row::Import(import) => Some(import.as_ref()),
+            _ => None,
         })
     }
 
-    pub(crate) fn members(&self, ty: TypeKey, name: Name) -> impl Iterator<Item = Found> + use<'g> {
-        self.rows(Key::Member(ty, name)).filter_map(|(file, row)| Self::found(file, row))
+    pub(crate) fn members(&self, ty: TypeKey, meaning: Meaning, name: Name) -> impl Iterator<Item = Found> + use<'g> {
+        self.rows(Key::Member(ty, meaning, name)).filter_map(|(file, row)| Self::found(file, row))
     }
 
     pub(crate) fn bases(&self, ty: TypeKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {

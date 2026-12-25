@@ -115,10 +115,11 @@ impl<'s> Builder<'s> {
         Id::new(0)
     }
 
-    /// The scope of the innermost function around the current place, or of the module.
+    /// The scope that a hoisted name belongs to: the innermost function, namespace or module.
     pub(crate) fn function_scope(&self) -> ScopeId {
+        let is_one = |kind| matches!(kind, ScopeKind::Function | ScopeKind::Namespace);
         let mut scopes = self.facts.scopes_from(self.scope);
-        scopes.find(|(_, each)| each.kind == ScopeKind::Function).map_or(Self::module_scope(), |(id, _)| id)
+        scopes.find(|(_, each)| is_one(each.kind)).map_or(Self::module_scope(), |(id, _)| id)
     }
 
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
@@ -129,11 +130,6 @@ impl<'s> Builder<'s> {
 
     pub(crate) fn leave(&mut self) {
         self.scope = self.facts.scopes[self.scope].parent.unwrap_or(self.scope);
-    }
-
-    /// The path that `name` has as a member of the current container.
-    pub(crate) fn path_of(container: TypePath, name: Name) -> TypePath {
-        hash_of((container, name))
     }
 
     pub(crate) fn container(&self) -> TypePath {
@@ -159,7 +155,7 @@ impl<'s> Builder<'s> {
     /// A path for a type without a name, which only its own file can mention.
     pub(crate) fn unnamed_path(&mut self) -> TypePath {
         let path = hash_of((self.container(), "unnamed"));
-        self.numbered(path)
+        of_values(self.numbered(path))
     }
 
     fn numbered(&mut self, path: TypePath) -> u64 {
@@ -182,21 +178,26 @@ impl<'s> Builder<'s> {
         container: TypePath,
     ) -> DeclId {
         let name = self.name(self.text(node));
-        if self.in_function(scope) {
+        if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
             flags |= Flags::LOCAL;
         }
-        let path = Self::path_of(container, self.facts.name(name));
-        let stable = self.numbered(path);
+        let has_values = matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type);
+        let side = if has_values { of_values } else { of_name };
+        let path = side(path_of(container, self.facts.name(name)));
+        // Names inside code are counted apart, so that no body changes the identity of what others can name.
+        let is_inner = flags.has(Flags::LOCAL) && !flags.has(Flags::MEMBER);
+        let stable = self.numbered(if is_inner { hash_of((path, "inner")) } else { path });
         let decl = self.facts.decls.push(Decl {
             name,
             span: self.span(node),
             doc: docs::leading_doc(node, self.source),
             kind,
+            meaning: kind.meaning(self.facts.language.family()),
             flags,
             scope,
             container,
             // Two local types may share a name in different blocks, so each keeps its own members.
-            path: if flags.has(Flags::LOCAL) { stable } else { path },
+            path: if flags.has(Flags::LOCAL) { side(stable) } else { path },
             stable,
             visible_from: 0,
             typing: Typing::Unknown,
@@ -238,15 +239,10 @@ impl<'s> Builder<'s> {
         self.bindings.get(&(self.scope, Name::new(text))).copied()
     }
 
-    fn in_function(&self, scope: ScopeId) -> bool {
-        let mut at = Some(scope);
-        while let Some(id) = at {
-            if self.facts.scopes[id].kind == ScopeKind::Function {
-                return true;
-            }
-            at = self.facts.scopes[id].parent;
-        }
-        false
+    /// Whether what this scope declares stays inside a function or a block.
+    fn is_inside_code(&self, scope: ScopeId) -> bool {
+        let mut scopes = self.facts.scopes_from(scope);
+        scopes.any(|(_, each)| matches!(each.kind, ScopeKind::Function | ScopeKind::Block))
     }
 
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {

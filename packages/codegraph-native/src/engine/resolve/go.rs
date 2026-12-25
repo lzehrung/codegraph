@@ -5,7 +5,6 @@ use super::go_imports::GoTarget;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, DeclKind, Term};
-use crate::engine::tables::{Found, FoundName};
 
 /// Something that stands between a type and a claim about its members, the worse one last.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -46,11 +45,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn go_package_name(&self, unit: UnitId, name: Name) -> Option<Resolution> {
-        let found = self.reader.names(unit, name).filter_map(|(_, found)| match found {
-            FoundName::Decl(found) => Some(found),
-            FoundName::Import(_) => None,
-        });
-        self.choose(unit, found.collect())
+        self.choose(unit, self.reader.names(unit, Meaning::VALUE, name).collect())
     }
 
     fn is_incomplete(&self, unit: UnitId) -> bool {
@@ -134,7 +129,8 @@ impl<'g> Resolver<'g> {
                 }
                 seen.push(key);
                 let known = found.len();
-                let direct = self.reader.members(key, name).filter(|each| methods || each.kind != DeclKind::Function);
+                let direct = self.reader.members(key, Meaning::VALUE, name);
+                let direct = direct.filter(|each| methods || each.kind != DeclKind::Function);
                 found.extend(direct.filter(visible));
                 if found.len() > known {
                     continue;

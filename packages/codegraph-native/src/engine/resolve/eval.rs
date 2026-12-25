@@ -46,7 +46,7 @@ impl<'g> Resolver<'g> {
                 known => known,
             },
             Term::Await(of) => part(of).awaited(),
-            Term::Function(signature) => Ty::Function(at, signature),
+            Term::Function(signature) => Ty::Function(at, signature, None),
             Term::Inline(path) => match self.unit_of(at.file()) {
                 Some(unit) => Ty::Inline(TypeKey::new(unit, path)),
                 None => Ty::Unknown,
@@ -138,7 +138,10 @@ impl<'g> Resolver<'g> {
             DeclKind::Label => Ty::Unknown,
             // An accessor has the type of a field. Any other function has only its signature.
             DeclKind::Function => match (item.typing(), item.signature()) {
-                (None, Some(id)) => Ty::Function(item.place(), id),
+                (None, Some(id)) => {
+                    let unit = if self.family() == Family::Ecma { self.unit_of(item.file()) } else { None };
+                    Ty::Function(item.place(), id, unit.map(|unit| TypeKey::new(unit, item.path())))
+                }
                 (typing, _) => written(typing),
             },
             DeclKind::Variable => match (item.typing(), self.family()) {
@@ -177,7 +180,7 @@ impl<'g> Resolver<'g> {
             return ty.as_ref().clone();
         }
         match self.structure(called.dereferenced()) {
-            Ty::Function(place, id) => self.results(place, id),
+            Ty::Function(place, id, _) => self.results(place, id),
             Ty::Outside(Origin::Closed) => Ty::Outside(Origin::Closed),
             Ty::Outside(Origin::Open) => {
                 let given = at.list(args).any(|argument| self.eval_value(argument).touches_project());
@@ -195,9 +198,9 @@ impl<'g> Resolver<'g> {
     pub(super) fn receiver_of_argument(&self, call: TermId, argument: u32) -> Ty<'g> {
         let call = self.own(call);
         let Term::Call { callee, .. } = *call.term() else { return Ty::Unknown };
-        let Ty::Function(place, id) = self.eval(call.at(callee)) else { return Ty::Unknown };
+        let Ty::Function(place, id, _) = self.eval(call.at(callee)) else { return Ty::Unknown };
         let parameter = place.list(place.signature(id).params).nth(argument as usize);
-        let Some(Ty::Function(place, id)) = parameter.map(|parameter| self.eval_value(parameter)) else {
+        let Some(Ty::Function(place, id, _)) = parameter.map(|parameter| self.eval_value(parameter)) else {
             return Ty::Unknown;
         };
         place.signature(id).receiver.map_or(Ty::Unknown, |receiver| self.eval_value(place.at(receiver)))

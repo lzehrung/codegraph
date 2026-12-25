@@ -9,14 +9,12 @@ use tree_sitter::{Node, Parser};
 
 use crate::engine::facts::testing::{lower_ecma, parts, Builder, ROOT_PATH};
 use crate::engine::facts::{
-    Base, BaseKind, DeclKind, FileFacts, Flags, Import, ImportKind, Language, Opening, Place, ScopeKind, Signature,
-    Term, TermId, Typing, Usage,
+    Base, BaseKind, DeclKind, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place, ScopeKind,
+    Signature, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
 use crate::engine::resolve::{resolve_file, Resolution};
-use crate::engine::tables::{
-    FileId, FileState, Found, FoundName, Key, KeyHash, PathRules, Reader, Row, Tables, TypeKey,
-};
+use crate::engine::tables::{FileId, FileState, Found, Key, KeyHash, PathRules, Reader, Row, Tables, TypeKey};
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
@@ -254,7 +252,7 @@ fn cpp(node: Node, b: &mut Builder) {
     match node.kind() {
         "namespace_definition" => {
             let decl = b.declare(field("name"), DeclKind::Namespace, Flags::default());
-            b.enter(ScopeKind::Block, b.span(node));
+            b.enter(ScopeKind::Namespace, b.span(node));
             b.enter_container(b.facts.decls[decl].path);
             cpp(field("body"), b);
             b.leave_container();
@@ -285,16 +283,11 @@ fn cpp(node: Node, b: &mut Builder) {
 /// C++ lookup of a bare name behind an include: the names of the header, then what the header opens.
 fn included_name(reader: &Reader, header: FileId, name: Name) -> Option<Found> {
     let unit = reader.unit(header)?;
-    let declared = |name| {
-        reader.names(unit, name).find_map(|(_, found)| match found {
-            FoundName::Decl(found) => Some(found),
-            FoundName::Import(_) => None,
-        })
-    };
+    let declared = |name| reader.names(unit, Meaning::VALUE, name).next();
     let opened = || {
         reader.bases(TypeKey::new(unit, ROOT_PATH)).find_map(|base| {
             let Term::Name(namespace) = *base.written.term() else { return None };
-            reader.members(declared(base.written.name(namespace).name)?.ty, name).next()
+            reader.members(declared(base.written.name(namespace).name)?.ty, Meaning::VALUE, name).next()
         })
     };
     declared(name).or_else(opened)
@@ -308,7 +301,7 @@ fn a_header_with_using_namespace_opens_it_for_whoever_includes_the_header() {
     let reader = Reader::new(&project.tables);
     let point = included_name(&reader, header, Name::new("Point")).unwrap();
     assert_eq!(project.show(0, Resolution::Target(point.symbol)), "geo.hpp:1");
-    assert!(reader.members(point.ty, Name::new("norm")).next().is_some());
+    assert!(reader.members(point.ty, Meaning::VALUE, Name::new("norm")).next().is_some());
     let reads = reader.into_reads();
     // Without the directive the name is gone, and the includer hears of it although it never mentions the namespace.
     let changed = project.put("geo.hpp", lower_with("cpp", HEADER.split('\n').next().unwrap(), cpp));

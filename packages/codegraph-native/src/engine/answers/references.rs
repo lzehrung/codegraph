@@ -196,27 +196,35 @@ impl Search<'_> {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         let spelled = |each: &Use| facts.name(each.name);
         for (id, each) in facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each))) {
-            let resolution = results.uses[id.index()];
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
                 if facts.decls[decl].flags.has(Flags::AUGMENTS) {
                     found.doubts.push(doubt(DoubtKind::Linked));
                 }
             }
-            if let Some(reached) = Declared::of(self.generation, file, resolution) {
-                let is_renamed = self.purpose == Purpose::Read || self.takes_new_name(facts, each);
-                if !is_renamed || !(reached == self.target || found.twins.contains(&reached)) {
-                    continue;
+            let mut meant = None;
+            let mut is_shared = false;
+            for reached in Declared::all(self.generation, file, results, id) {
+                if reached == self.target || found.twins.contains(&reached) {
+                    meant = meant.or(Some(reached));
+                } else {
+                    is_shared = true;
                 }
+            }
+            if meant.is_some() || is_shared {
+                let is_renamed = self.purpose == Purpose::Read || self.takes_new_name(facts, each);
+                let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {
                     found.sites.push(Site { file, at: id, how: How::of(self.generation, file, id, reached) });
                 }
-                if self.purpose == Purpose::Rename && names_two(facts, id) {
+                if self.purpose == Purpose::Rename && (is_shared || names_two(facts, id)) {
                     found.doubts.push(doubt(DoubtKind::SharedToken));
                 }
                 continue;
             }
-            let (Resolution::Ambiguous(reason) | Resolution::Unresolved(reason)) = resolution else { continue };
+            let (Resolution::Ambiguous(reason) | Resolution::Unresolved(reason)) = results.uses[id.index()] else {
+                continue;
+            };
             if !self.could_mean(facts.language.family(), each) {
                 continue;
             }
@@ -245,7 +253,8 @@ impl Search<'_> {
     fn could_mean(&self, family: Family, each: &Use) -> bool {
         let Decl { kind, flags, .. } = self.decl;
         let is_member = flags.has(Flags::MEMBER);
-        if flags.has(Flags::LOCAL) && !is_member {
+        let is_other = !self.decl.meaning.overlaps(each.usage.meaning(family));
+        if is_other || flags.has(Flags::LOCAL) && !is_member {
             return false;
         }
         match (each.place, family) {
@@ -282,7 +291,7 @@ fn twins(generation: &Generation, target: Declared) -> Vec<Declared> {
     if facts.language.family() == Family::Ecma {
         // `constructor(private store: Store)` declares a parameter and a field with one token.
         let same_token = facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id);
-        let others = facts.namesakes(target.decl).chain(same_token).filter(|other| *other != target.decl);
+        let others = facts.namesakes(target.decl).into_iter().chain(same_token).filter(|other| *other != target.decl);
         return others.map(|other| Declared { decl: other, ..target }).collect();
     }
     let Some(tag) = facts.build_tag.as_ref().filter(|_| !decl.flags.has(Flags::LOCAL)) else { return Vec::new() };

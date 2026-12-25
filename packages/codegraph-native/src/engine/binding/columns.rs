@@ -44,6 +44,10 @@ pub struct GraphColumns {
     pub calls: Uint32Array,
 }
 
+/// Set beside the bits of [`Flags`] for what stands inside a function. That is narrower than a local declaration, which
+/// can also belong to a block or to the head of a type.
+const IN_FUNCTION: u32 = 1 << 30;
+
 /// Each distinct string once.
 #[derive(Default)]
 struct Strings<'g> {
@@ -110,7 +114,9 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
                 }
                 None => 0,
             };
-            decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, decl.flags.0]);
+            let is_inside = facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
+            let flags = decl.flags.0 | if is_inside { IN_FUNCTION } else { 0 };
+            decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
             decls.extend(token(facts, decl.span));
             let doc = decl.doc.as_deref().map_or(0, |doc| strings.add_owned(doc.to_string()) + 1);
             decls.extend([least, most, owner, doc]);
@@ -153,8 +159,9 @@ fn container(facts: &FileFacts, decl: &Decl) -> String {
     let scope = &facts.scopes[decl.scope];
     match scope.kind {
         ScopeKind::Module => "module".into(),
+        ScopeKind::Namespace => format!("namespace:{}", scope.span.start),
         ScopeKind::Type => format!("type:{}", scope.span.start),
-        ScopeKind::Block | ScopeKind::Function => format!("block:{}", scope.span.start),
+        ScopeKind::Block | ScopeKind::Head | ScopeKind::Function => format!("block:{}", scope.span.start),
     }
 }
 
@@ -192,8 +199,10 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
     let mut declared: HashedMap<_, u32> = HashedMap::default();
     for (id, decl) in facts.decls.iter().filter(|(_, decl)| decl.scope.index() == 0) {
         let known = declared.entry(facts.name(decl.name)).or_insert(id.index() as u32);
-        // The implementation stands after its overloads.
-        if !decl.flags.has(Flags::SIGNATURE) && facts.decls[Id::new(*known as usize)].flags.has(Flags::SIGNATURE) {
+        let other = &facts.decls[Id::new(*known as usize)];
+        // The implementation stands after its overloads, and a value comes before a type of the same name.
+        let is_implementation = !decl.flags.has(Flags::SIGNATURE) && other.flags.has(Flags::SIGNATURE);
+        if is_implementation || is_type_only(other) && !is_type_only(decl) {
             *known = id.index() as u32;
         }
     }

@@ -97,6 +97,11 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
             let decl = &facts.decls[facts.decl_with_stable(symbol.stable).unwrap()];
             place(generation, symbol.file, decl.span.start, facts.text(decl.name))
         }
+        Resolution::Several(set) => {
+            let set = &generation.results(file).unwrap().sets[set as usize];
+            let each = set.iter().map(|symbol| describe(generation, file, Resolution::Target(*symbol)));
+            each.collect::<Vec<_>>().join(" + ")
+        }
         Resolution::Module(Module::File(file)) => format!("module {}", &generation.file(file).path["/p/".len()..]),
         Resolution::Module(Module::Package(_)) => "package".into(),
         other => format!("{other:?}"),
@@ -149,14 +154,40 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
     lines
 }
 
-/// The result at the `nth` place where `quote` occurs, at the character after the `|` in it.
-pub(super) fn ask(generation: &Generation, path: &str, source: &str, quote: &str) -> Vec<String> {
+/// The offset of the character after the `|` where `quote` first occurs.
+fn offset_of(path: &str, source: &str, quote: &str) -> u32 {
     let inside = quote.find('|').unwrap_or(0);
     let quote = quote.replace('|', "");
     let byte = source.find(&quote).unwrap_or_else(|| panic!("{path} does not contain {quote}")) + inside;
-    let offset = source[..byte].encode_utf16().count() as u32;
+    source[..byte].encode_utf16().count() as u32
+}
+
+/// The results at the character after the `|` in `quote`, one per role of the token.
+pub(super) fn ask(generation: &Generation, path: &str, source: &str, quote: &str) -> Vec<String> {
+    let offset = offset_of(path, source, quote);
     let file = file_id(generation, path);
     let facts = generation.facts(file).unwrap();
     let results = generation.results(file).unwrap();
     facts.uses_at(offset).map(|id| describe(generation, file, results.uses[id.index()])).collect()
+}
+
+/// The places that use the declaration at the character after the `|` in `quote`, and then whatever keeps the list
+/// from being complete.
+pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: &str, purpose: Purpose) -> Vec<String> {
+    let offset = offset_of(path, source, quote);
+    let file = file_id(generation, path);
+    let facts = generation.facts(file).unwrap();
+    let declared = facts.decls.iter().find(|(_, decl)| decl.span.start == offset).map(|(id, _)| id);
+    let target = Declared { file, decl: declared.unwrap_or_else(|| panic!("{quote} declares nothing")) };
+    let found = references(generation, target, purpose);
+    let at = |file: FileId, id: UseId| {
+        let facts = generation.facts(file).unwrap();
+        place(generation, file, facts.uses[id].span.start, facts.text(facts.uses[id].name))
+    };
+    let doubts = found.doubts.iter().map(|doubt| {
+        let place =
+            doubt.at.map_or(generation.file(doubt.file).path["/p/".len()..].to_string(), |id| at(doubt.file, id));
+        format!("{:?} {place}", doubt.kind)
+    });
+    found.sites.iter().map(|site| at(site.file, site.at)).chain(doubts).collect()
 }

@@ -216,7 +216,7 @@ impl Ecma<'_, '_> {
         let name = node.child_by_field_name("name");
         let decl = name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default()));
         let path = self.b.path_or_unnamed(decl);
-        self.b.enter(ScopeKind::Block, whole);
+        self.b.enter(ScopeKind::Head, whole);
         self.b.enter_container(path);
         self.type_parameters(node);
         let mut base = None;
@@ -251,11 +251,6 @@ impl Ecma<'_, '_> {
 
     fn base(&mut self, node: Node, of: TypePath, kind: BaseKind) -> TermId {
         let term = self.node(node);
-        let mut name = term;
-        if let Term::Applied { base, .. } = self.b.facts.terms[term] {
-            name = base;
-        }
-        self.b.set_usage(name, Usage::Base);
         let at = Some(self.b.span(node));
         self.b.facts.bases.push(Base { of, kind, term, at });
         term
@@ -302,14 +297,11 @@ impl Ecma<'_, '_> {
             self.children(key);
             return None;
         };
-        let mut flags = Flags::MEMBER;
-        if receiver.is_static {
-            flags |= Flags::STATIC;
-        }
-        if name.kind() == "private_property_identifier" {
-            flags |= Flags::PRIVATE;
-        }
-        Some(self.b.declare(name, kind, flags))
+        // A private name is read through the class around the code, which does not tell static ones apart.
+        let is_private = name.kind() == "private_property_identifier";
+        let container = self.b.container();
+        let container = if receiver.is_static && !is_private { of_name(container) } else { container };
+        Some(self.b.declare_in(name, kind, Flags::MEMBER, self.b.scope(), container))
     }
 
     pub(super) fn method(&mut self, node: Node, receiver: Receiver) {

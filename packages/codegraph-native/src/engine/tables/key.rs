@@ -1,7 +1,7 @@
 //! The identities and questions that may cross a file border.
 
 use super::PathKey;
-use crate::engine::facts::TypePath;
+use crate::engine::facts::{of_values, Meaning, TypePath};
 use crate::engine::name::{hash_of, Name};
 
 /// The number a path keeps for the life of the engine, also while the file is deleted, so that restoring a file makes
@@ -34,13 +34,19 @@ impl UnitId {
     }
 }
 
-/// A type, whichever files declare it or add members to it.
+/// A type, whichever files declare it or add members to it. It has the two sides of a [`TypePath`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TypeKey(pub u64);
 
 impl TypeKey {
     pub(crate) fn new(unit: UnitId, path: TypePath) -> Self {
-        Self(hash_of((unit, path)))
+        let side = path & 1;
+        Self((hash_of((unit, of_values(path))) & !1) | side)
+    }
+
+    /// The key of what stands behind the name of the type.
+    pub(crate) fn of_name(self) -> Self {
+        Self(self.0 | 1)
     }
 }
 
@@ -53,10 +59,12 @@ pub(crate) struct Symbol {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Key {
-    /// A module-level name of a unit.
-    Name(UnitId, Name),
+    /// A module-level name of a unit, under one meaning.
+    Name(UnitId, Meaning, Name),
+    /// The import that binds a name in an ECMAScript module.
+    Binding(UnitId, Name),
     /// A member written in, or attached to, a type.
-    Member(TypeKey, Name),
+    Member(TypeKey, Meaning, Name),
     /// Where else a type gets members.
     Bases(TypeKey),
     /// Kind, written type and signature of a declaration.

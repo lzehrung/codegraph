@@ -73,6 +73,6 @@ fn look_up(
 fn binds(family: Family, decl: &Decl, wanted: &Use) -> bool {
     match family {
         Family::Go => decl.visible_from <= wanted.span.start,
-        Family::Ecma => names_kind(wanted.usage, decl.kind),
+        Family::Ecma => decl.meaning.overlaps(wanted.usage.meaning(family)),
     }
 }
