@@ -1,6 +1,7 @@
 //! What JavaScript and TypeScript answer.
 
 use super::{Rules, Sharing};
+use crate::engine::answers;
 use crate::engine::facts::ecma;
 
 pub(super) static RULES: Rules = Rules {
@@ -29,4 +30,12 @@ pub(super) static RULES: Rules = Rules {
     built_in_call: |_, _, _, _| None,
     // `const Alias = Class`
     holds_types: true,
+    // A property may hold any of several functions.
+    calls_fields: false,
+    renames_imports: true,
+    hides_unexported: true,
+    has_module_values: true,
+    is_shown: None,
+    twins: answers::ecma::twins,
+    unproven: answers::ecma::unproven,
 };

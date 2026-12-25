@@ -3,9 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{is_type, qualifier, Declared, Through};
-use crate::engine::facts::{
-    BaseKind, DeclKind, Family, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId,
-};
+use crate::engine::facts::{BaseKind, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::parallel;
 use crate::engine::resolve::FileResults;
@@ -166,11 +164,10 @@ impl<'g> FileGraph<'g> {
         let caller = facts.enclosing_function(each.scope).map(|decl| facts.meant(decl));
         let caller = caller.map(|decl| Declared { file: self.file, decl });
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
-        let is_go = facts.language.family() == Family::Go;
+        let calls_fields = facts.rules().calls_fields;
         let label = match each.usage {
-            // A bare name that is called is a function or holds one, and so is every field in Go. An ECMAScript property
-            // may hold any of several.
-            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare || is_go => {
+            // A bare name that is called is a function or holds one.
+            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare || calls_fields => {
                 Some(EdgeLabel::Calls)
             }
             Usage::Construct(_) if is_type(decl.kind) => Some(EdgeLabel::Instantiates),

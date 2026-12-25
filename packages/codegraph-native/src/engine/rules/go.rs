@@ -1,7 +1,8 @@
 //! What Go answers.
 
 use super::{Rules, Sharing};
-use crate::engine::facts::go;
+use crate::engine::answers;
+use crate::engine::facts::{go, is_exported};
 use crate::engine::resolve::{ImportTarget, Origin, Reason, Resolution, Ty};
 use crate::engine::tables::conditions_of;
 
@@ -32,4 +33,12 @@ pub(super) static RULES: Rules = Rules {
     outside_applied: |_, _, _| Ty::Outside(Origin::Carrier),
     built_in_call: |resolver, at, callee, args| resolver.go_built_in_call(at, callee, args),
     holds_types: false,
+    calls_fields: true,
+    renames_imports: false,
+    // A lower-case name does as well. Nobody uses it yet, so such a name behind an unknown dot stays a doubt.
+    hides_unexported: false,
+    has_module_values: false,
+    is_shown: Some(is_exported),
+    twins: answers::go::twins,
+    unproven: answers::go::unproven,
 };

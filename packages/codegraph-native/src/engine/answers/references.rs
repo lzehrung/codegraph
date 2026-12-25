@@ -3,17 +3,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::parts::{may_be_part, parts};
+use super::parts::may_be_part;
 use super::renames::obstacles;
 use super::{is_type, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use,
-    UseId, EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
+    EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Set};
-use crate::engine::tables::{are_opposite, conditions_of, FileId};
+use crate::engine::tables::FileId;
 
 /// One use of the declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +97,7 @@ pub(crate) enum Purpose {
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
-    found.twins = twins(generation, target, purpose);
+    found.twins = (facts.rules().twins)(generation, target, purpose);
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
     let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
@@ -109,7 +109,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let name = facts.name(facts.decls[target.decl].name);
     let mut known_as = HashedSet::from_iter([name]);
     let mut public = known_as.clone();
-    if family == Family::Ecma && !one_file {
+    if facts.rules().renames_imports && !one_file {
         let is_renamed_back = spellings(generation, name, &mut known_as, &mut public);
         found.doubts.extend(unfollowed(generation, target.file, &decls, false));
         // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
@@ -136,7 +136,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         targets.extend(fields);
     }
     let decls = targets.iter().filter_map(|each| each.get(generation)).collect();
-    let is_global = family == Family::Ecma && !facts.is_module && !one_file;
+    let is_global = !facts.is_module && !one_file;
     let targets = targets.into_iter().collect();
     let unlike = unlike(decls);
     let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
@@ -413,7 +413,7 @@ impl Search<'_> {
     /// when the alias happens to be spelled the same.
     fn takes_new_name(&self, facts: &FileFacts, each: &Use) -> bool {
         let is_alias = match (each.place, each.lexical) {
-            (Place::ImportAlias(_) | Place::ExportAlias(_), _) => facts.language.family() == Family::Ecma,
+            (Place::ImportAlias(_) | Place::ExportAlias(_), _) => true,
             (Place::Bare, Lexical::Import(id)) => facts.imports[id].imported_span != facts.imports[id].local_span,
             _ => false,
         };
@@ -427,7 +427,7 @@ impl Search<'_> {
         let has_no_role = each.place == Place::Unplaced;
         if is_inner(decl) {
             // The scopes of its own file find an inner declaration, unless a name in them is not understood, or the use is
-            // a Go key that means this variable if it is no field.
+            // a key that means this variable if it is no field.
             let is_key = match (each.place, each.lexical) {
                 (Place::Key(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
                 _ => false,
@@ -438,22 +438,20 @@ impl Search<'_> {
         if has_no_role {
             return false;
         }
-        let family = facts.language.family();
-        if !decl.meaning.overlaps(each.usage.meaning(facts.rules())) {
+        let rules = facts.rules();
+        if !decl.meaning.overlaps(each.usage.meaning(rules)) {
             return true;
         }
-        let is_reachable = is_member || decl.flags.has(Flags::EXPORTED);
-        match (each.place, family) {
+        let is_hidden = rules.hides_unexported && !is_member && !decl.flags.has(Flags::EXPORTED);
+        match each.place {
             // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
-            // object. In Go it is a value or a package.
-            (Place::Member(_), Family::Ecma) => {
-                !is_reachable && !self.is_global || !self.public.contains(&facts.name(each.name))
-            }
-            (Place::Key(_), Family::Ecma) => !is_member,
+            // object.
+            Place::Member(_) => is_hidden && !self.is_global || !self.public.contains(&facts.name(each.name)),
+            Place::Key(_) => !is_member && !rules.has_name_keys,
             // An import that finds nothing asked for a name that the module does not export.
-            (Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_), Family::Ecma) => !is_reachable,
-            (Place::Bare, Family::Ecma) if matches!(each.lexical, Lexical::Import(_)) => !is_reachable,
-            (Place::Bare, _) => is_member,
+            Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => is_hidden,
+            Place::Bare if rules.hides_unexported && matches!(each.lexical, Lexical::Import(_)) => is_hidden,
+            Place::Bare => is_member,
             _ => false,
         }
     }
@@ -464,27 +462,29 @@ impl Search<'_> {
 
     /// `{ name }` is one token with two meanings, so a new name for one renames the other. A preview can spell out the
     /// variable in it, but not the property. In `module.exports = { name }` the property is what other files import, so
-    /// there it cannot spell out the variable either. An embedded field is one as well, unless it is renamed with its type.
+    /// there it cannot spell out the variable either. An embedded field always has the name of its type, so it is one as
+    /// well, unless it is renamed with the type.
     fn names_two(&self, file: FileId, facts: &FileFacts, id: UseId) -> bool {
         let uses = facts.uses.as_slice();
         let Use { span, place, .. } = uses[id.index()];
         let is_property = matches!(place, Place::Member(_) | Place::Key(_) | Place::Declaration(_));
-        let is_go = facts.language.family() == Family::Go;
         // Two declarations of one token are renamed together.
         let is_other = |index: usize| {
             let Some(each) = uses.get(index).filter(|each| each.span == span) else { return false };
             let both_declare = matches!((each.place, place), (Place::Declaration(_), Place::Declaration(_)));
             let field = embedded_field(facts, UseId::new(index)).or_else(|| embedded_field(facts, id));
             let is_renamed = field.is_some_and(|decl| self.targets.contains(&Declared { file, decl }));
-            !is_renamed && (is_go || !both_declare)
+            !is_renamed && !both_declare
         };
-        let is_exported = |index: usize| match uses[index].place {
-            Place::Declaration(decl) => facts.decls[decl].container == EXPORTS_PATH,
+        let is_tied = |index: usize| match uses[index].place {
+            Place::Declaration(decl) => {
+                facts.decls[decl].container == EXPORTS_PATH || facts.decls[decl].flags.has(Flags::EMBEDDED)
+            }
             _ => false,
         };
         let neighbours = [id.index().checked_sub(1), Some(id.index() + 1)];
         let mut others = neighbours.into_iter().flatten().filter(|index| is_other(*index));
-        others.any(|other| is_property || is_go || is_exported(other))
+        others.any(|other| is_property || is_tied(other))
     }
 }
 
@@ -493,40 +493,4 @@ fn adds_up(decl: &Decl) -> bool {
     matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace | DeclKind::Enum)
         || decl.flags.has(Flags::STRUCTURAL)
         || decl.flags.has(Flags::SIGNATURE)
-}
-
-/// Other declarations of the same thing: overloads and merged declarations, or those for a build that excludes this one.
-fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Vec<Declared> {
-    let Some(facts) = generation.facts(target.file) else { return Vec::new() };
-    let decl = &facts.decls[target.decl];
-    if facts.language.family() == Family::Ecma {
-        // `constructor(private store: Store)` declares a parameter and a field with one token.
-        let same_token = facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id);
-        // `const Shape` and `type Shape` have uses of their own, and take a new name together.
-        let same_name = match purpose {
-            Purpose::Read => facts.namesakes(target.decl),
-            Purpose::Rename => facts.same_name(target.decl),
-        };
-        let own = same_name.into_iter().chain(same_token).filter(|other| *other != target.decl);
-        let mut others: Vec<_> = own.map(|other| Declared { decl: other, ..target }).collect();
-        if !is_inner(decl) && !decl.flags.has(Flags::MEMBER) {
-            let elsewhere = parts(generation, target).into_iter().filter(|part| part.file != target.file);
-            others.extend(elsewhere);
-        }
-        return others;
-    }
-    let conditions =
-        |file: FileId, facts: &FileFacts| conditions_of(&generation.file(file).path, facts.build_tag.as_ref());
-    let own = conditions(target.file, facts);
-    if own.is_empty() || decl.flags.has(Flags::LOCAL) {
-        return Vec::new();
-    }
-    let unit = generation.unit(target.file);
-    let others = generation.listed().iter().filter(|file| **file != target.file && generation.unit(**file) == unit);
-    let twin = others.filter_map(|&file| {
-        let other = generation.facts(file)?;
-        let twin = other.decl_with_stable(decl.stable)?;
-        are_opposite(&own, &conditions(file, other)).then_some(Declared { file, decl: twin })
-    });
-    twin.collect()
 }

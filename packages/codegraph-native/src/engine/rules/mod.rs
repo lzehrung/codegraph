@@ -11,7 +11,9 @@ mod go;
 
 use tree_sitter::Node;
 
-use super::facts::{BuildTag, Builder, ExportId, Family, ImportId, List, TermId, Usage, UseId};
+use super::answers::{Declared, DoubtKind, Purpose};
+use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, List, TermId, Usage, UseId};
+use super::generation::Generation;
 use super::name::Name;
 use super::resolve::{self, ImportTarget, Resolution, Resolver, Ty};
 use super::tables::{FileId, Written};
@@ -87,4 +89,18 @@ pub(crate) struct Rules {
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
     /// Can a variable hold a type itself, and not only values of it?
     pub holds_types: bool,
+    /// Does a call through a field name the declaration of the field?
+    pub calls_fields: bool,
+    /// Can an import or an export give a declaration another name?
+    pub renames_imports: bool,
+    /// Does a declaration without export stay out of reach of every import and every dot?
+    pub hides_unexported: bool,
+    /// Can code use a module as a value, and take any of its names from there?
+    pub has_module_values: bool,
+    /// If the spelling of a name decides whether others see it: do they see this one?
+    pub is_shown: Option<fn(&str) -> bool>,
+    /// Which other declarations are one thing with this one, although no use connects them?
+    pub twins: fn(&Generation, Declared, Purpose) -> Vec<Declared>,
+    /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
+    pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
 }

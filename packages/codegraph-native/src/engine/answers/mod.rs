@@ -2,6 +2,8 @@
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
 mod definition;
+pub(crate) mod ecma;
+pub(crate) mod go;
 mod graph;
 mod parts;
 mod references;
@@ -13,7 +15,7 @@ use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
-pub(crate) use references::{references, Doubt, Purpose, References};
+pub(crate) use references::{references, Doubt, DoubtKind, Purpose, References};
 pub(crate) use renames::hidden;
 
 /// A declaration of one generation.
