@@ -43,6 +43,8 @@ class TypeCheck:
         self.sources = sources_for(modules, paths)
         self.changed = set()
         self.before = Counter(self.full_run())
+        # The server cannot check a file again in which mypy misses the type of an empty container.
+        self.fragile = {file for file, _, code, _ in self.before if code == "var-annotated"}
         self.start()
 
     def start(self):
@@ -77,6 +79,11 @@ class TypeCheck:
             after = Counter((*error[:3], error[3].replace(renamed, name)) for error in errors)
             return sorted((after - known).elements())
 
+        if self.fragile & texts.keys():
+            self.write(texts)
+            found = new(self.full_run(), self.before)
+            self.write({})
+            return found
         try:
             suspects = new(self.update(texts), self.known)
         except (Exception, SystemExit):  # Whatever stops the server, the full run answers.
@@ -85,6 +92,7 @@ class TypeCheck:
             return []
         found = new(self.full_run(), self.before)
         if suspects is None:
+            self.fragile |= texts.keys()
             self.start()
         elif not found:
             self.known |= Counter(suspects)
@@ -201,10 +209,14 @@ class RenameCheck:
         broken, doubts = self.compare(name, edited, after)
         self.check_family(name, edited, broken, doubts)
         self.check_strings(name, edited, changes, broken, doubts)
-        for file, line, _, message in self.types.added(texts, name, renamed):
+        # mypy sees the same program after a rename inside one function if every name kept its meaning.
+        for file, line, _, message in [] if self.is_local(edited) else self.types.added(texts, name, renamed):
             broken.append(["mypy", f"{file}:{line}: {message}"])
-        if self.program and self.run() != self.expected:
-            broken.append(["run", f"the program ends with: {self.run()[2] or 'another result'}"])
+        if self.program:
+            self.types.write(texts)
+            result = self.run()
+            if result != self.expected:
+                broken.append(["run", f"the program ends with: {result[2] or 'another result'}"])
         verdict = "falseSafe" if broken else "unknown" if doubts else "equivalent"
         return {"verdict": verdict, "broken": broken[:SHOWN], "count": len(broken), "doubts": doubts[:SHOWN]}
 
@@ -232,7 +244,7 @@ class RenameCheck:
         member = any(self.is_member(place) for place in edited)
         classes = {site.text for site in map(self.site, edited) if site.binding and site.binding.kind == "class"}
         if name.startswith("__"):
-            classes |= {site.scope.klass for site in map(self.site, edited)}
+            classes |= {site.scope.klass for site in map(self.site, edited) if site.scope.klass}
         private = {place for title in classes for place in self.private[title.lstrip("_")]}
         for place in sorted(self.spelled[name] | edited | private):
             file, index = place
@@ -261,6 +273,10 @@ class RenameCheck:
 
     def described(self, places):
         return ", ".join(sorted(map(self.where, places))[:2]) or "nothing"
+
+    def is_local(self, places):
+        inner = ("function", "comprehension", "type-parameters")
+        return all(site.kind == "name" and site.owner.kind in inner for site in map(self.site, places))
 
     def is_member(self, place):
         site = self.site(place)
