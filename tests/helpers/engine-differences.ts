@@ -735,12 +735,12 @@ export const ENGINE_DIFFERENCES = table({
     why: "Everything that the project gives the field has one type.",
     files: {
       "a.js":
-        "class Repo {\n  save() {}\n}\nclass Service {\n  constructor() {\n    this.repo = new Repo();\n  }\n  run() {\n    this.repo.save();\n  }\n}\nnew Service().run();\n",
+        "class Repo {\n  save() {}\n}\nclass Service {\n  repo = new Repo();\n  run() {\n    this.repo.save();\n  }\n}\nnew Service().run();\n",
     },
     uses: [
       {
         file: "a.js",
-        line: 9,
+        line: 7,
         token: "save",
       },
     ],
@@ -759,11 +759,11 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
     rust: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial a.js:2:3"],
+      gotos: ["a.js:2:3"],
+      kinds: ["function"],
+      references: ["complete a.js:2:3 a.js:7:15"],
       safe: [false],
-      calls: [],
+      calls: ["a.js:run -> a.js:save @a.js:7:15"],
     },
   },
   "a static member of the same name": {
