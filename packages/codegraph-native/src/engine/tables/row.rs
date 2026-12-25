@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
-use super::{conditions_of, directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
+use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
-    BaseShape, BuildTag, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning,
-    Place, ScopeKind, TypePath, Usage, GLOBAL_PATH,
+    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning, Place,
+    ScopeKind, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
+use crate::engine::rules::Sharing;
 
 /// The name under which a package stands whose own name nobody knows. No package can be called that.
 pub(super) const ANY_PACKAGE: &str = "*";
@@ -117,32 +118,32 @@ impl Row {
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let Some(facts) = facts else {
             // It could belong to any package of its directory, or be a script whose names are global.
-            let place = language.map(|language| match language.family() {
-                Family::Go => directory,
-                Family::Ecma => rules.key(&rules.root),
+            let place = language.map(|language| match language.rules().sharing {
+                Sharing::Package => directory,
+                Sharing::Scripts => rules.key(&rules.root),
             });
             rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));
-        let unit = match facts.language.family() {
-            Family::Go => UnitId::package(directory, package.unwrap_or(Name::new(""))),
-            Family::Ecma => UnitId::file(file),
+        let unit = match facts.rules().sharing {
+            Sharing::Package => UnitId::package(directory, package.unwrap_or(Name::new(""))),
+            Sharing::Scripts => UnitId::file(file),
         };
-        let is_go = facts.language.family() == Family::Go;
-        let conditions = if is_go { conditions_of(path, facts.build_tag.as_ref()) } else { Vec::new() };
+        let conditions = (facts.rules().conditions)(path, facts.build_tag.as_ref());
         let mut contribution = Rows { file, facts, unit, conditions, rows };
         contribution.unit_rows(package);
         contribution.declarations();
         contribution.open_names();
         contribution.bases();
         contribution.imports_and_exports();
-        match package {
-            Some(package) if !path.ends_with("_test.go") => {
+        match (facts.rules().sharing, package) {
+            // Nobody can import what is only there for tests.
+            (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
                 let is_conditional = !contribution.conditions.is_empty();
                 contribution.push(Key::Directory(directory), Row::GoFile { unit, package, is_conditional });
             }
-            None if is_go && facts.uses.len() > 0 => {
+            (Sharing::Package, None) if facts.uses.len() > 0 => {
                 contribution.push(Key::Unread(directory), Row::Open);
             }
             _ => {}
@@ -207,10 +208,9 @@ impl Rows<'_> {
 
     /// The key under which others find a name declared in a scope of this kind with this container.
     fn key_of(&self, scope: ScopeKind, container: TypePath, meaning: Meaning, name: Name) -> Key {
-        // The top-level names of a script are visible in every file.
-        let is_own = self.facts.language.family() == Family::Go || self.facts.is_module;
         match scope {
-            ScopeKind::Module if is_own => Key::Name(self.unit, meaning, name),
+            ScopeKind::Module if self.facts.is_module => Key::Name(self.unit, meaning, name),
+            // Every file sees the top-level names of a script.
             ScopeKind::Module => Key::Name(UnitId::global(), meaning, name),
             _ if container == GLOBAL_PATH => Key::Name(UnitId::global(), meaning, name),
             // The names of a namespace are reached through it, like members.
@@ -235,10 +235,7 @@ impl Rows<'_> {
 
     fn declarations(&mut self) {
         let facts = self.facts;
-        // ECMAScript makes one thing of all declarations of a name, so one of them stands for the others. In Go a second
-        // one is a mistake, and nobody knows which is meant. More rows than that would only slow down every lookup.
-        let most = if facts.language.family() == Family::Ecma { 1 } else { 2 };
-        let mut counts = HashedMap::<KeyHash, u8>::default();
+        let mut counts = HashedMap::<KeyHash, usize>::default();
         let conditional = if self.conditions.is_empty() { Flags::default() } else { Flags::CONDITIONAL };
         for (id, decl) in facts.decls.iter() {
             let local = decl.flags.has(Flags::LOCAL);
@@ -252,7 +249,7 @@ impl Rows<'_> {
             for meaning in decl.meaning.each() {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
                 let count = counts.entry(key).or_default();
-                if *count < most {
+                if *count < facts.rules().telling_decls {
                     *count += 1;
                     let meant = &facts.decls[facts.meant(id)];
                     let ty = self.type_key(meant.path);
@@ -281,9 +278,8 @@ impl Rows<'_> {
             let by_require = import.by_require;
             let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local, by_require }));
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
-            let key = match (facts.language.family(), local) {
-                // An ECMAScript import always spells the name it binds.
-                (Family::Ecma, Some(local)) if is_shared => Key::Binding(self.unit, local),
+            let key = match local {
+                Some(local) if is_shared && facts.rules().spells_imports => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),
             };
             self.push(key, row);

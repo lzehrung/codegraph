@@ -9,6 +9,7 @@ use super::spelling::canonical;
 use super::tokens::quoted;
 use super::*;
 use crate::engine::name::{hash_of, HashedMap};
+use crate::engine::rules::Sharing;
 use crate::engine::text::Utf16Offsets;
 
 /// The path of everything declared directly in a file or package.
@@ -72,7 +73,7 @@ impl<'s> Builder<'s> {
                 documented: Vec::new(),
                 package: None,
                 build_tag: None,
-                is_module: false,
+                is_module: language.rules().sharing != Sharing::Scripts,
                 is_opaque: false,
                 by_stable: Vec::new(),
             },
