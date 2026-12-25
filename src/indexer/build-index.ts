@@ -2795,7 +2795,7 @@ async function buildIndexFromFileListInProbeCache(
   if (manifest && !rebuildResolvedModules) {
     const edgeTargetPaths: string[] = [];
     for (const [file, entry] of Object.entries(manifestFiles)) {
-      if (isEngineFile(file)) continue;
+      if (entry.engine || isEngineFile(file)) continue;
       for (const edge of entry.edges) {
         if (edge.to.type === "file") edgeTargetPaths.push(edge.to.path);
       }
@@ -2816,7 +2816,9 @@ async function buildIndexFromFileListInProbeCache(
     resolverEnvironmentMatchesManifest &&
     graphOptionsEqual(manifest.graphOptions, graphOptions)
       ? new Map<string, ManifestFileEntry>(
-          Object.entries(manifestFiles).filter(([file]) => !staleCachedEdgeFiles.has(file) && !isEngineFile(file)),
+          Object.entries(manifestFiles).filter(
+            ([file, { engine }]) => !engine && !isEngineFile(file) && !staleCachedEdgeFiles.has(file),
+          ),
         )
       : undefined;
   const manifestEntries = shouldWriteManifest ? new Map<string, ManifestFileEntry>() : undefined;
@@ -3792,7 +3794,10 @@ async function buildIndexFromFileListInProbeCache(
       }
       // The next incremental build reads each file's public surface to decide which importers to extract again.
       for (const [file, entry] of manifestEntries) {
-        if (isEngineFile(file)) continue;
+        if (isEngineFile(file)) {
+          entry.engine = "rust";
+          continue;
+        }
         const key = fileIdentityKey(file);
         const mod = modules.get(key);
         const surface = mod ? publicSurfaceSignature(file, mod, projectRoot, opts?.languageExtensions) : undefined;

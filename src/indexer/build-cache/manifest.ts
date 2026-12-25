@@ -107,6 +107,8 @@ export const MANIFEST_VERSION = 5;
 export type ManifestFileEntry = GraphCacheEntry & {
   /** The publication expected to own the module row. A failed write can leave that row absent. */
   rowOwner?: string;
+  /** Set for a file that the Rust engine indexed. Its edges are not those the TypeScript engine would store. */
+  engine?: "rust";
 };
 
 export type IndexManifest = {

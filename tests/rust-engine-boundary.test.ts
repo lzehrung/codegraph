@@ -40,6 +40,7 @@ async function build(root: string, engine: Engine, opts: BuildOptions = BUILD): 
 }
 
 const at = (root: string, file: string): string => normalizePath(path.join(root, file));
+const byText = (left: unknown, right: unknown): number => (JSON.stringify(left) < JSON.stringify(right) ? -1 : 1);
 const shown = (root: string, value: unknown): unknown =>
   JSON.parse(JSON.stringify(value).replaceAll(normalizePath(root), ""));
 
@@ -90,6 +91,37 @@ describe("the files of the Rust engine", () => {
       "page.ts:1:10",
       "page.ts:2:1",
     ]);
+  });
+
+  it("are read again when their family changes its engine, whatever the other one stored", async () => {
+    // Only the TypeScript engine follows a path mapping, so the two engines store different edges for `page.ts`.
+    const files = {
+      "tsconfig.json": '{ "compilerOptions": { "baseUrl": ".", "paths": { "@app/*": ["./src/*"] } } }',
+      "src/api.ts": API,
+      "page.ts": 'import { send } from "@app/api";\nimport { gone } from "./gone";\nsend();\ngone();\n',
+      "gone.ts": "export function gone(): void {}\n",
+      "App.vue": `<script>\n${SCRIPT}</script>\n`,
+    };
+    const root = await project(files);
+    const read = async (opts: BuildOptions): Promise<unknown> => {
+      const { byFile, graph } = await build(root, "rust", opts);
+      return shown(root, [[...byFile.values()], [...graph.nodes].sort(), graph.edges.map((edge) => edge).sort(byText)]);
+    };
+    const steps: (() => Promise<void>)[] = [
+      async () => {},
+      async () => {
+        await fsp.rm(path.join(root, "App.vue"));
+        await fsp.rm(path.join(root, "gone.ts"));
+      },
+      async () => await fsp.writeFile(path.join(root, "App.vue"), files["App.vue"]),
+      async () => await fsp.rm(path.join(root, "App.vue")),
+    ];
+    for (const [at, step] of steps.entries()) {
+      await step();
+      const cold = await read(BUILD);
+      expect(await read({ ...BUILD, cache: "disk" }), `disk cache, step ${at}`).toEqual(cold);
+      expect(await read({ ...BUILD, cache: "memory" }), `memory cache, step ${at}`).toEqual(cold);
+    }
   });
 
   it("do not include a project whose options send imports elsewhere", async () => {
