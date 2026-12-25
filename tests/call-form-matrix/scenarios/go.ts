@@ -1,5 +1,6 @@
 /** Go scope and safety scenarios (see `../types.ts`); `go vet` type-checks every program. */
 import type { LanguageScenarios } from "../types.js";
+import { corpusFiles } from "./corpus.js";
 
 const GO_MOD = "module example.test/s\n\ngo 1.22\n";
 
@@ -64,37 +65,35 @@ func main() { println(run([]int{1}, []int{2}, make(chan int))) }
   },
   reassignment: {
     proof: "compiled",
-    files: {
-      "go.mod": GO_MOD,
-      "main.go": `package main
-
-import "errors"
-
-type myErr struct{}
-
-func (myErr) Error() string { return "mine" }
-
-func first() (int, error)   { return 1, nil }
-func second() (int, *myErr) { return 2, nil }
-
-func run() error {
-	value, @[err]err := first()
-	other, @[again]err := second()
-	@[w]err = errors.New("x")
-	{
-		value, @[inner]err := second()
-		_, _ = value, @[ui]err
-	}
-	_, _ = value, other
-	return @[u]err
-}
-
-func main() { println(run().Error()) }
-`,
+    files: corpusFiles("go/short-declarations", {
+      named: ["short.go", 5, "err"],
+      r6: ["short.go", 6, "err"],
+      r7: ["short.go", 7, "err"],
+      r8: ["short.go", 8, "err"],
+      r11: ["short.go", 11, "err"],
+      block: ["short.go", 15, "err"],
+      again: ["short.go", 16, "err"],
+      r18: ["short.go", 18, "err"],
+      body: ["short.go", 40, "err"],
+      inner: ["short.go", 42, "err"],
+      r43: ["short.go", 43, "err"],
+      last: ["short.go", 63, "err"],
+    }),
+    uses: {
+      r6: "named",
+      r7: "named",
+      r8: "named",
+      r11: "named",
+      again: ["block", "again"],
+      r18: "block",
+      r43: "inner",
+      last: "body",
     },
-    uses: { again: ["err", "again"], w: "err", ui: "inner", u: "err" },
-    refs: { err: ["again", "w", "u"], inner: ["ui"] },
-    renames: [{ of: "err", to: "failure", edits: ["err", "again", "w", "u"] }],
+    refs: { named: ["r6", "r7", "r8", "r11"], block: ["again", "r18"], inner: ["r43"], body: ["last"] },
+    renames: [
+      { of: "named", to: "failure", edits: ["named", "r6", "r7", "r8", "r11"] },
+      { of: "block", to: "failure", edits: ["block", "again", "r18"] },
+    ],
   },
   "two-types": {
     proof: "compiled",
@@ -279,22 +278,13 @@ func main() { println(start(newConfig(8080))) }
   },
   "neighbour-import": {
     proof: "compiled",
-    files: {
-      "go.mod": GO_MOD,
-      "strings/strings.go": `package strings
-
-func @[local]ToUpper(s string) string { return "local " + s }
-`,
-      "main.go": `package main
-
-import "strings"
-
-func main() { println(strings.@[u]ToUpper("a")) }
-`,
-    },
+    files: corpusFiles("go/short-declarations", {
+      local: ["fs.go", 3, "Dir"],
+      u: ["use.go", 6, "Dir"],
+    }),
     uses: { u: null },
     refs: { local: [] },
-    renames: [{ of: "local", to: "Shout", edits: ["local"] }],
+    renames: [{ of: "local", to: "Folder", edits: ["local"] }],
   },
   "re-export": {
     proof: "compiled",
@@ -374,24 +364,26 @@ func main() { println(build(), show()) }
   },
   "build-variants": {
     proof: "compiled",
-    files: {
-      "go.mod": GO_MOD,
-      "open_linux.go": `package main
-
-func @[linux]open() string { return "linux" }
-`,
-      "open_windows.go": `package main
-
-func @[win]open() string { return "windows" }
-`,
-      "main.go": `package main
-
-func main() { println(@[u]open()) }
-`,
+    files: corpusFiles("go/build-tag-variables", {
+      full: ["store/full.go", 7, "Mode"],
+      small: ["store/small.go", 5, "Mode"],
+      size: ["store/full.go", 8, "Size"],
+      app: ["app/main.go", 5, "Mode"],
+      appSize: ["app/main.go", 7, "Size"],
+      inSize: ["store/full.go", 13, "Size"],
+      same: ["store/use.go", 3, "Mode"],
+    }),
+    // A build without tags compiles `full.go`, so opening it is defensible; renaming it alone is not.
+    uses: { app: ["full", null], same: ["full", null], appSize: "size", inSize: "size" },
+    refs: {
+      full: { possible: ["app", "same"], optional: ["small"] },
+      small: { possible: ["app", "same"], optional: ["full"] },
+      size: ["appSize", "inSize"],
     },
-    uses: { u: { either: ["linux", "win"] } },
-    refs: { linux: { possible: ["u"], optional: ["win"] }, win: { possible: ["u"], optional: ["linux"] } },
-    renames: [{ of: "linux", to: "launch", unsafe: true, edits: ["linux", "win", "u"] }],
+    renames: [
+      { of: "full", to: "Flavor", unsafe: true, edits: ["full", "small", "app", "same"] },
+      { of: "size", to: "Capacity", edits: ["size", "appSize", "inSize"] },
+    ],
   },
   "two-meanings": {
     proof: "compiled",

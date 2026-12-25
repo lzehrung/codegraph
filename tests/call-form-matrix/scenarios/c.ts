@@ -1,5 +1,6 @@
 /** C scope and safety scenarios (see `../types.ts`). */
 import type { LanguageScenarios } from "../types.js";
+import { corpusFiles } from "./corpus.js";
 
 export const cScenarios: LanguageScenarios = {
   "local-from-outer": {
@@ -21,27 +22,21 @@ int main(void) { return @[u2]compute(2) + run(); }
     renames: [{ of: "fn", to: "total", edits: ["fn", "u2"] }],
   },
   "header-bindings": {
-    proof: "run",
-    files: {
-      "main.c": `#include <stdio.h>
-
-static int @[outer]item = 7;
-
-int run(void) {
-    int total = 0;
-    for (int @[a]item = 0; @[a1]item < 2; @[a2]item++) total += @[a3]item;
-    for (int @[b]item = 0; @[b1]item < 3; @[b2]item++) total += @[b3]item;
-    return total + @[after]item;
-}
-
-int main(void) { printf("%d\\n", run()); return 0; }
-`,
-    },
-    uses: { a1: "a", a2: "a", a3: "a", b1: "b", b2: "b", b3: "b", after: "outer" },
-    refs: { outer: ["after"], a: ["a1", "a2", "a3"], b: ["b1", "b2", "b3"] },
+    proof: "compiled",
+    files: corpusFiles("c/statement-header-scopes", {
+      outer: ["use.c", 1, "value"],
+      u1: ["use.c", 3, "value"],
+      loop: ["use.c", 5, "value"],
+      i1: ["use.c", 6, "value"],
+      i2: ["use.c", 7, "value"],
+      i3: ["use.c", 8, "value"],
+      u2: ["use.c", 10, "value"],
+    }),
+    uses: { u1: "outer", i1: "loop", i2: "loop", i3: "loop", u2: "outer" },
+    refs: { outer: ["u1", "u2"], loop: ["i1", "i2", "i3"] },
     renames: [
-      { of: "outer", to: "label", edits: ["outer", "after"] },
-      { of: "a", to: "i", edits: ["a", "a1", "a2", "a3"] },
+      { of: "loop", to: "index", edits: ["loop", "i1", "i2", "i3"] },
+      { of: "outer", to: "limit", edits: ["outer", "u1", "u2"] },
     ],
   },
   reassignment: {

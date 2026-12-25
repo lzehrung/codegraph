@@ -552,7 +552,7 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
     frequency: "usual",
     reason:
       "A declaration that a same-named standard library import cannot reach is reported partial and unsafe to rename.",
-    failures: ["cautious: references local: says partial", "cautious: rename local to Shout: says unsafe"],
+    failures: ["cautious: references local: says partial", "cautious: rename local to Folder: says unsafe"],
   },
   "go/re-export": {
     frequency: "rare",
@@ -1132,11 +1132,6 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references load: misses r1, r2, u1",
       "cautious: rename load to read: says unsafe",
     ],
-  },
-  "rust/build-variants": {
-    frequency: "everyday",
-    reason: "A call with two `#[cfg]` definitions opens one of them.",
-    failures: ["wrong: definition u: opens slow", "wrong: graph u: edge to slow"],
   },
   "rust/two-meanings": {
     frequency: "everyday",

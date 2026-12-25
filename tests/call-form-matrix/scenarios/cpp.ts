@@ -1,5 +1,6 @@
 /** C++ scope and safety scenarios (see `../types.ts`). */
 import type { LanguageScenarios } from "../types.js";
+import { corpusFiles } from "./corpus.js";
 
 export const cppScenarios: LanguageScenarios = {
   "local-from-outer": {
@@ -23,37 +24,78 @@ int main() { std::printf("%d\\n", Machine{}.run()); }
     renames: [{ of: "fn", to: "total", edits: ["fn", "use"] }],
   },
   "header-bindings": {
-    proof: "run",
-    files: {
-      "main.cpp": `#include <cstdio>
-#include <optional>
-#include <vector>
-
-static int @[outer]item = 7;
-
-std::optional<int> find() { return 1; }
-
-int run(const std::vector<int>& xs) {
-    int total = 0;
-    for (int @[a]item : xs) total += @[ua]item;
-    for (int @[b]item : xs) total += @[ub]item;
-    if (auto @[c]item = find(); @[uc]item) total += *@[uc2]item;
-    try {
-        throw 1;
-    } catch (int @[d]item) {
-        total += @[ud]item;
-    }
-    return total + @[after]item;
-}
-
-int main() { std::printf("%d\\n", run({1, 2})); }
-`,
+    proof: "compiled",
+    files: corpusFiles("cpp/statement-header-scopes", {
+      outer: ["use.cpp", 1, "value"],
+      u1: ["use.cpp", 6, "value"],
+      cond: ["use.cpp", 8, "value"],
+      c1: ["use.cpp", 9, "value"],
+      nested: ["use.cpp", 10, "value"],
+      n1: ["use.cpp", 11, "value"],
+      c2: ["use.cpp", 13, "value"],
+      c3: ["use.cpp", 15, "value"],
+      u2: ["use.cpp", 17, "value"],
+      init: ["use.cpp", 18, "value"],
+      i0: ["use.cpp", 19, "value"],
+      i1: ["use.cpp", 20, "value"],
+      i2: ["use.cpp", 22, "value"],
+      u3: ["use.cpp", 24, "value"],
+      loop: ["use.cpp", 25, "value"],
+      w1: ["use.cpp", 26, "value"],
+      u4: ["use.cpp", 27, "value"],
+      choice: ["use.cpp", 28, "value"],
+      s1: ["use.cpp", 29, "value"],
+      u5: ["use.cpp", 31, "value"],
+      chosen: ["use.cpp", 32, "value"],
+      t0: ["use.cpp", 33, "value"],
+      t1: ["use.cpp", 34, "value"],
+      u6: ["use.cpp", 36, "value"],
+      u7: ["use.cpp", 38, "value"],
+      caught: ["use.cpp", 39, "value"],
+      k1: ["use.cpp", 40, "value"],
+      u8: ["use.cpp", 42, "value"],
+      plain: ["use.cpp", 43, "value"],
+      p1: ["use.cpp", 44, "value"],
+      u9: ["use.cpp", 47, "value"],
+    }),
+    uses: {
+      u1: "outer",
+      c1: "cond",
+      n1: "nested",
+      c2: "cond",
+      c3: "cond",
+      u2: "outer",
+      i0: "init",
+      i1: "init",
+      i2: "init",
+      u3: "outer",
+      w1: "loop",
+      u4: "outer",
+      s1: "choice",
+      u5: "outer",
+      t0: "chosen",
+      t1: "chosen",
+      u6: "outer",
+      u7: "outer",
+      k1: "caught",
+      u8: "outer",
+      p1: "plain",
+      u9: "outer",
     },
-    uses: { ua: "a", ub: "b", uc: "c", uc2: "c", ud: "d", after: "outer" },
-    refs: { outer: ["after"], a: ["ua"], b: ["ub"], c: ["uc", "uc2"], d: ["ud"] },
+    refs: {
+      outer: ["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9"],
+      cond: ["c1", "c2", "c3"],
+      nested: ["n1"],
+      init: ["i0", "i1", "i2"],
+      loop: ["w1"],
+      choice: ["s1"],
+      chosen: ["t0", "t1"],
+      caught: ["k1"],
+      plain: ["p1"],
+    },
     renames: [
-      { of: "outer", to: "label", edits: ["outer", "after"] },
-      { of: "a", to: "first", edits: ["a", "ua"] },
+      { of: "cond", to: "flag", edits: ["cond", "c1", "c2", "c3"] },
+      { of: "outer", to: "compute", edits: ["outer", "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9"] },
     ],
   },
   reassignment: {

@@ -1,5 +1,6 @@
 /** Java scope and safety scenarios (see `../types.ts`). */
 import type { LanguageScenarios } from "../types.js";
+import { corpusFiles } from "./corpus.js";
 
 export const javaScenarios: LanguageScenarios = {
   "local-from-outer": {
@@ -26,39 +27,56 @@ export const javaScenarios: LanguageScenarios = {
     renames: [{ of: "fn", to: "total", edits: ["fn", "use", "u2"] }],
   },
   "header-bindings": {
-    proof: "run",
-    files: {
-      "Main.java": `import java.util.List;
-
-public class Main {
-    static String @[outer]item = "outer";
-
-    static String run(List<Integer> xs) throws Exception {
-        int total = 0;
-        for (int @[a]item : xs) total += @[ua]item;
-        for (int @[b]item : xs) total += @[ub]item;
-        try {
-            Integer.parseInt("x");
-        } catch (NumberFormatException @[c]item) {
-            total += @[uc]item.hashCode() > 0 ? 1 : 0;
-        }
-        try (var @[d]item = new java.io.StringReader("r")) {
-            total += @[ud]item.read();
-        }
-        return @[after]item + total;
-    }
-
-    public static void main(String[] args) throws Exception {
-        System.out.println(run(List.of(1)));
-    }
-}
-`,
+    proof: "compiled",
+    files: corpusFiles("java/statement-header-scopes", {
+      field: ["Scope.java", 10, "value"],
+      f1: ["Scope.java", 16, "value"],
+      loop: ["Scope.java", 18, "value"],
+      l1: ["Scope.java", 19, "value"],
+      l2: ["Scope.java", 20, "value"],
+      l3: ["Scope.java", 22, "value"],
+      f2: ["Scope.java", 25, "value"],
+      next: ["Scope.java", 26, "value"],
+      n1: ["Scope.java", 27, "value"],
+      f3: ["Scope.java", 30, "value"],
+      each: ["Scope.java", 33, "value"],
+      items: ["Scope.java", 34, "value"],
+      e1: ["Scope.java", 35, "value"],
+      resource: ["Scope.java", 37, "value"],
+      r1: ["Scope.java", 38, "value"],
+      caught: ["Scope.java", 39, "value"],
+      c1: ["Scope.java", 40, "value"],
+      lambda: ["Scope.java", 42, "value"],
+      m1: ["Scope.java", 43, "value"],
+      f4: ["Scope.java", 44, "value"],
+    }),
+    uses: {
+      f1: "field",
+      l1: "loop",
+      l2: "loop",
+      l3: "loop",
+      f2: "field",
+      n1: "next",
+      f3: "field",
+      items: "field",
+      e1: "each",
+      r1: "resource",
+      c1: "caught",
+      m1: "lambda",
+      f4: "field",
     },
-    uses: { ua: "a", ub: "b", uc: "c", ud: "d", after: "outer" },
-    refs: { outer: ["after"], a: ["ua"], b: ["ub"], c: ["uc"], d: ["ud"] },
+    refs: {
+      field: ["f1", "f2", "f3", "items", "f4"],
+      loop: ["l1", "l2", "l3"],
+      next: ["n1"],
+      each: ["e1"],
+      resource: ["r1"],
+      caught: ["c1"],
+      lambda: ["m1"],
+    },
     renames: [
-      { of: "outer", to: "label", edits: ["outer", "after"] },
-      { of: "a", to: "first", edits: ["a", "ua"] },
+      { of: "loop", to: "index", edits: ["loop", "l1", "l2", "l3"] },
+      { of: "field", to: "held", edits: ["field", "f1", "f2", "f3", "items", "f4"] },
     ],
   },
   reassignment: {

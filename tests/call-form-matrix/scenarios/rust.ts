@@ -425,7 +425,8 @@ fn main() {
 }
 `,
     },
-    uses: { u: { either: ["fast", "slow"] } },
+    // A build without flags has no features, so opening the second is defensible; renaming it alone is not.
+    uses: { u: ["slow", null] },
     refs: { fast: { possible: ["u"], optional: ["slow"] }, slow: { possible: ["u"], optional: ["fast"] } },
     renames: [{ of: "slow", to: "launch", unsafe: true, edits: ["fast", "slow", "u"] }],
   },

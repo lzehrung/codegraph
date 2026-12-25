@@ -1,5 +1,6 @@
 /** C# scope and safety scenarios (see `../types.ts`). */
 import type { LanguageScenarios } from "../types.js";
+import { corpusFiles } from "./corpus.js";
 
 export const csharpScenarios: LanguageScenarios = {
   "local-from-outer": {
@@ -25,36 +26,66 @@ export const csharpScenarios: LanguageScenarios = {
     renames: [{ of: "field", to: "title", edits: ["field"] }],
   },
   "header-bindings": {
-    proof: "run",
-    files: {
-      "Program.cs": `using System;
-using System.Collections.Generic;
-using System.IO;
-
-class Program
-{
-    static string @[outer]item = "outer";
-
-    static string Run(List<int> xs)
-    {
-        var total = 0;
-        foreach (var @[a]item in xs) total += @[ua]item;
-        foreach (var @[b]item in xs) total += @[ub]item;
-        try { int.Parse("x"); }
-        catch (FormatException @[c]item) { total += @[uc]item.Message.Length > 0 ? 1 : 0; }
-        using (var @[d]item = new StringReader("r")) total += @[ud]item.Read();
-        return @[after]item + total;
-    }
-
-    static void Main() => Console.WriteLine(Run(new List<int> { 1 }));
-}
-`,
+    proof: "compiled",
+    files: corpusFiles("csharp/statement-header-scopes", {
+      field: ["Scope.cs", 9, "value"],
+      f1: ["Scope.cs", 15, "value"],
+      resource: ["Scope.cs", 16, "value"],
+      r1: ["Scope.cs", 18, "value"],
+      f2: ["Scope.cs", 21, "value"],
+      next: ["Scope.cs", 22, "value"],
+      n1: ["Scope.cs", 23, "value"],
+      f3: ["Scope.cs", 24, "value"],
+      pinned: ["Scope.cs", 26, "value"],
+      p1: ["Scope.cs", 27, "value"],
+      f4: ["Scope.cs", 29, "value"],
+      k1: ["Scope.cs", 30, "value"],
+      k2: ["Scope.cs", 31, "value"],
+      loop: ["Scope.cs", 33, "value"],
+      l1: ["Scope.cs", 34, "value"],
+      each: ["Scope.cs", 37, "value"],
+      items: ["Scope.cs", 38, "value"],
+      e1: ["Scope.cs", 39, "value"],
+      t1: ["Scope.cs", 42, "value"],
+      caught: ["Scope.cs", 43, "value"],
+      c1: ["Scope.cs", 44, "value"],
+      c2: ["Scope.cs", 45, "value"],
+      f5: ["Scope.cs", 47, "value"],
+      held: ["Scope.cs", 52, "value"],
+      h1: ["Scope.cs", 53, "value"],
+    }),
+    uses: {
+      f1: "field",
+      r1: "resource",
+      f2: "field",
+      n1: "next",
+      f3: "field",
+      p1: "pinned",
+      f4: "field",
+      k1: "field",
+      k2: "field",
+      l1: "loop",
+      items: "field",
+      e1: "each",
+      t1: "field",
+      c1: "caught",
+      c2: "caught",
+      f5: "field",
+      h1: "held",
     },
-    uses: { ua: "a", ub: "b", uc: "c", ud: "d", after: "outer" },
-    refs: { outer: ["after"], a: ["ua"], b: ["ub"], c: ["uc"], d: ["ud"] },
+    refs: {
+      field: ["f1", "f2", "f3", "f4", "k1", "k2", "items", "t1", "f5"],
+      resource: ["r1"],
+      next: ["n1"],
+      pinned: ["p1"],
+      loop: ["l1"],
+      each: ["e1"],
+      caught: ["c1", "c2"],
+      held: ["h1"],
+    },
     renames: [
-      { of: "outer", to: "label", edits: ["outer", "after"] },
-      { of: "a", to: "first", edits: ["a", "ua"] },
+      { of: "next", to: "other", edits: ["next", "n1"] },
+      { of: "pinned", to: "pointer", edits: ["pinned", "p1"] },
     ],
   },
   reassignment: {
@@ -414,7 +445,8 @@ class Program
 }
 `,
     },
-    uses: { u: { either: ["debug", "release"] } },
+    // A build without flags defines no DEBUG, so opening the second is defensible.
+    uses: { u: ["release", null] },
     refs: { debug: { possible: ["u"], optional: ["release"] }, release: { possible: ["u"], optional: ["debug"] } },
     renames: [{ of: "debug", to: "Endpoint", unsafe: true, edits: ["debug", "release", "u"] }],
   },

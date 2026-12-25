@@ -204,7 +204,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | WRONG   | WRONG   | miss    | miss    | miss    | miss    | miss    | miss\*  | WRONG   | miss    | miss\*  | miss\*  |
 | 11. Re-export, alias and star import             | WRONG      | WRONG   | WRONG      | miss    | miss    | miss    | miss    | right   | WRONG   | right   | miss\*  | miss    | miss    | miss\*  | right\* |
 | 12. Inner module, namespace or nested type       | WRONG      | WRONG   | right      | miss    | right   | right   | right   | miss    | miss    | miss    | miss\*  | miss    | right   | miss\*  | miss\*  |
-| 13. Declarations for different builds            | right      | right   | right      | WRONG\* | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | WRONG   | right\* | right\* |
+| 13. Declarations for different builds            | right      | right   | right      | WRONG\* | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | right   | right\* | right\* |
 | 14. One token with two meanings                  | miss       | miss    | miss       | miss    | miss    | right   | miss    | n/a     | miss    | WRONG   | miss\*  | miss    | miss    | miss\*  | n/a     |
 | 15. One name written two ways                    | WRONG      | WRONG   | WRONG      | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | miss\*  | n/a     | WRONG   | miss\*  | WRONG\* |
 | 16. Use in text the engine does not read         | WRONG\*    | miss    | right\*    | WRONG   | miss    | WRONG\* | WRONG   | WRONG   | WRONG   | WRONG   | WRONG\* | right   | right   | WRONG\* | WRONG\* |
@@ -228,10 +228,10 @@ Situations that once went wrong in one language, asked of every language. Each c
 | C#         | 10    | 6    | 3     | 0   |
 | Kotlin     | 8     | 9    | 2     | 0   |
 | Ruby       | 6     | 5    | 7     | 1   |
-| Rust       | 8     | 7    | 4     | 0   |
+| Rust       | 9     | 7    | 3     | 0   |
 | Swift      | 7     | 8    | 4     | 0   |
 | Zig        | 5     | 4    | 5     | 5   |
-| Total      | 110   | 86   | 72    | 17  |
+| Total      | 111   | 86   | 71    | 17  |
 
 ### Why each situation matters
 
@@ -279,7 +279,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `ruby/reassignment` (everyday): A second assignment is taken for a new variable.
 - `ruby/override-rename` (everyday): Renaming `each` in a class that includes `Enumerable` is called safe.
 - `ruby/parameter-names` (everyday): A keyword argument label is missed by the parameter's references while the list is called complete.
-- `rust/build-variants` (everyday): A call with two `#[cfg]` definitions opens one of them.
 - `swift/parameter-names` (everyday): An argument label is missed by the parameter's references while the list is called complete.
 - `zig/reassignment` (everyday): Each assignment is taken for a new variable: the global's list misses uses and is called complete.
 - `ts/nesting` (usual): A call inside a nested namespace opens the outer function of the same name.
@@ -449,10 +448,10 @@ TypeScript, TSX and JavaScript definitions were also checked with the TypeScript
 - Python: run 1-12, 14, 16, 18-19; language rule 13, 17.
 - PHP: run 1-16, 18-19; language rule 17.
 - Go: compiled or type-checked 1-14, 18-19; language rule 16-17.
-- Java: compiled or type-checked 7, 15; run 1-5, 8-12, 14, 16, 18-19; language rule 6, 13, 17.
-- C: compiled or type-checked 1, 13; run 2-3, 5, 9-12, 16, 18; language rule 17.
-- C++: compiled or type-checked 6, 13; run 1-5, 7-12, 14, 16, 18-19; language rule 17.
-- C#: compiled or type-checked 1, 7, 13; run 2-5, 8-12, 14-16, 18-19; language rule 6, 17.
+- Java: compiled or type-checked 2, 7, 15; run 1, 3-5, 8-12, 14, 16, 18-19; language rule 6, 13, 17.
+- C: compiled or type-checked 1-2, 13; run 3, 5, 9-12, 16, 18; language rule 17.
+- C++: compiled or type-checked 2, 6, 13; run 1, 3-5, 7-12, 14, 16, 18-19; language rule 17.
+- C#: compiled or type-checked 1-2, 7, 13; run 3-5, 8-12, 14-16, 18-19; language rule 6, 17.
 - Kotlin: language rule 1-19.
 - Ruby: run 1-14, 16, 18-19; language rule 17.
 - Rust: compiled or type-checked 13; run 1-5, 7-12, 14-16, 18-19; language rule 6, 17.

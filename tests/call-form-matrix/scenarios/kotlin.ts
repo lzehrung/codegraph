@@ -1,57 +1,82 @@
 /** Kotlin scope and safety scenarios (see `../types.ts`); no compiler is available, so each answer is by rule. */
 import type { LanguageScenarios } from "../types.js";
+import { corpusFiles } from "./corpus.js";
 
 export const kotlinScenarios: LanguageScenarios = {
   "local-from-outer": {
     proof: "rule",
-    files: {
-      "Main.kt": `class Form(private val @[prop]name: String?) {
-    fun run(): String {
-        val @[local]name = @[use]name ?: return "none"
-        return @[after]name
-    }
-}
-
-fun main() {
-    println(Form("a").run())
-}
-`,
-    },
-    uses: { use: "prop", after: "local" },
-    refs: { prop: ["use"], local: ["after"] },
-    renames: [{ of: "prop", to: "title", edits: ["prop", "use"] }],
+    files: corpusFiles("kotlin/local-initializers", {
+      fn: ["Initializers.kt", 3, "compute"],
+      local: ["Initializers.kt", 6, "compute"],
+      use: ["Initializers.kt", 7, "compute"],
+      after: ["Initializers.kt", 8, "compute"],
+      prop: ["Initializers.kt", 16, "name"],
+      named: ["Initializers.kt", 20, "name"],
+      read: ["Initializers.kt", 21, "name"],
+      printed: ["Initializers.kt", 22, "name"],
+    }),
+    uses: { use: "fn", after: "local", read: "prop", printed: "named" },
+    refs: { fn: ["use"], local: ["after"], prop: ["read"], named: ["printed"] },
+    renames: [
+      { of: "prop", to: "title", edits: ["prop", "read"] },
+      { of: "fn", to: "total", edits: ["fn", "use"] },
+    ],
   },
   "header-bindings": {
     proof: "rule",
-    files: {
-      "Main.kt": `val @[outer]item = "outer"
-
-fun run(xs: List<Int>): String {
-    var total = 0
-    for (@[a]item in xs) total += @[ua]item
-    for (@[b]item in xs) total += @[ub]item
-    try {
-        "x".toInt()
-    } catch (@[c]item: NumberFormatException) {
-        total += @[uc]item.hashCode()
-    }
-    when (val @[d]item = total) {
-        0 -> total = @[ud]item
-    }
-    xs.forEach { @[e]item -> total += @[ue]item }
-    return @[after]item + total
-}
-
-fun main() {
-    println(run(listOf(1)))
-}
-`,
+    files: corpusFiles("kotlin/statement-header-scopes", {
+      item: ["use.kt", 1, "item"],
+      value: ["use.kt", 2, "value"],
+      i1: ["use.kt", 5, "item"],
+      loop: ["use.kt", 7, "item"],
+      l1: ["use.kt", 8, "item"],
+      nested: ["use.kt", 9, "item"],
+      n1: ["use.kt", 10, "item"],
+      l2: ["use.kt", 12, "item"],
+      next: ["use.kt", 14, "item"],
+      x1: ["use.kt", 15, "item"],
+      i2: ["use.kt", 17, "item"],
+      v1: ["use.kt", 19, "value"],
+      subject: ["use.kt", 21, "value"],
+      v2: ["use.kt", 22, "value"],
+      s1: ["use.kt", 24, "value"],
+      s2: ["use.kt", 25, "value"],
+      v3: ["use.kt", 27, "value"],
+      v4: ["use.kt", 29, "value"],
+      caught: ["use.kt", 30, "value"],
+      c1: ["use.kt", 32, "value"],
+      v5: ["use.kt", 34, "value"],
+      v6: ["use.kt", 36, "value"],
+    }),
+    uses: {
+      i1: "item",
+      l1: "loop",
+      n1: "nested",
+      l2: "loop",
+      x1: "next",
+      i2: "item",
+      v1: "value",
+      v2: "value",
+      s1: "subject",
+      s2: "subject",
+      v3: "value",
+      v4: "value",
+      c1: "caught",
+      v5: "value",
+      v6: "value",
     },
-    uses: { ua: "a", ub: "b", uc: "c", ud: "d", ue: "e", after: "outer" },
-    refs: { outer: ["after"], a: ["ua"], b: ["ub"], c: ["uc"], d: ["ud"], e: ["ue"] },
+    refs: {
+      item: ["i1", "i2"],
+      loop: ["l1", "l2"],
+      nested: ["n1"],
+      next: ["x1"],
+      value: ["v1", "v2", "v3", "v4", "v5", "v6"],
+      subject: ["s1", "s2"],
+      caught: ["c1"],
+    },
     renames: [
-      { of: "outer", to: "label", edits: ["outer", "after"] },
-      { of: "a", to: "first", edits: ["a", "ua"] },
+      { of: "item", to: "thing", edits: ["item", "i1", "i2"] },
+      { of: "loop", to: "row", edits: ["loop", "l1", "l2"] },
     ],
   },
   reassignment: {
