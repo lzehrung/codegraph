@@ -278,6 +278,12 @@ export interface LanguageDefinition {
    */
   bloomProbeName?: (name: string) => string;
 
+  /**
+   * The language family (`dependencyFamilyOfLanguage`) of script that files of this language can hold, but that no parser
+   * reads: Astro front matter, or a `<script>` in HTML. A use in it is never listed.
+   */
+  unreadScriptFamily?: string;
+
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;
 

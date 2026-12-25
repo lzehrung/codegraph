@@ -844,6 +844,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - HTML edges come from `href` on `link` and `a`, `src` on `script` and `img`, and media-element sources.
 - Astro: a scoped `<style>` block's `@import` and `url()` become edges.
 - Handlebars adds `{{> partial}}` and `{{#> partial}}` references; interpolated paths such as `href="{{dynamicPath}}"` are ignored.
+- Script inside HTML, Astro, MDX, and Handlebars is not parsed, so a JavaScript or TypeScript use in it is never listed. When such a file can reach a declaration through its imports and holds its name, `findReferences` reports `partial` with `strategy_unavailable` and the file, and `previewRename` is unsafe.
 
 ## Markdown, MDX, AsciiDoc, and reStructuredText
 
