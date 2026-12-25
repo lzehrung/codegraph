@@ -3078,6 +3078,9 @@ async function buildIndexFromFileListInProbeCache(
     timings.cacheProbeMs = cacheProbeMs;
     recordBuildTimingStep(timings, { name: "cache-probe", ms: cacheProbeMs });
   }
+  /** Reads a project file as the build may: a confined build reads nothing whose real path leaves the root. */
+  const readAdmitted = (file: string): Promise<string> =>
+    confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, "utf8");
   const engineBuild = engineSelection
     ? await buildWithEngine({
         selection: engineSelection,
@@ -3092,14 +3095,13 @@ async function buildIndexFromFileListInProbeCache(
           const trusted = trustedSources?.get(file);
           if (trusted !== undefined) return trusted;
           try {
-            return confinedRoot
-              ? await readConfinedUtf8File(confinedRoot, projectRoot, file)
-              : await fsp.readFile(file, "utf8");
+            return await readAdmitted(file);
           } catch (error) {
             if (isConfinedFileReadError(error)) throw error;
             return null;
           }
         },
+        readManifest: readAdmitted,
         opts,
         history: helperOpts.engineHistory,
       })

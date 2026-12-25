@@ -1,5 +1,4 @@
 /** Indexes the files that the Rust engine owns, for the build of a project index. */
-import fsp from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
@@ -30,6 +29,8 @@ export type EngineBuildInput = {
   isSigned: (file: string, text: string) => boolean;
   /** The text of a file, or null for one that cannot be read. */
   readSource: (file: string) => Promise<string | null>;
+  /** The text of a manifest. It rejects for one that is missing, cannot be read, or lies outside what may be read. */
+  readManifest: (file: string) => Promise<string>;
   opts: BuildOptions | undefined;
   history: EngineHistory | undefined;
 };
@@ -47,14 +48,17 @@ export type EngineBuild = {
 };
 
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
-  const { selection, projectRoot, files, signatureOf, isSigned, readSource, opts, history } = input;
+  const { selection, projectRoot, files, signatureOf, isSigned, readSource, readManifest, opts, history } = input;
   const { engine, languages } = selection;
   const root = normalizePath(path.resolve(projectRoot));
   const listed = files.map((file) => ({ file, language: languages.get(file) }));
   const clock = stepClock(opts?.report);
   const base = history?.newest;
   const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());
-  const manifests = await Promise.all([readGoManifests(root, listed), readModuleNames(root, listed)]);
+  const manifests = await Promise.all([
+    readGoManifests(root, listed, readManifest),
+    readModuleNames(root, listed, readManifest),
+  ]);
   clock("engine-manifests");
   const update = origin.update(
     listed.map(({ file, language }) => {
@@ -107,27 +111,34 @@ function directoriesOf(
   return directories;
 }
 
-async function readEach(name: string, directories: Iterable<string>): Promise<EngineManifest[]> {
-  const read = await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
+type ReadManifest = EngineBuildInput["readManifest"];
+
+async function readEach(name: string, directories: Iterable<string>, read: ReadManifest): Promise<EngineManifest[]> {
+  const entries = await mapLimit([...directories], READ_CONCURRENCY, async (directory) => {
     const file = `${directory}/${name}`;
     try {
-      return { path: file, text: await fsp.readFile(file, "utf8") };
+      return { path: file, text: await read(file) };
     } catch (error) {
+      // A refused manifest may hold anything, like a broken one. Only a missing one holds nothing.
       return isMissingPathError(error) ? undefined : { path: file };
     }
   });
-  return read.filter((entry) => entry !== undefined);
+  return entries.filter((entry) => entry !== undefined);
 }
 
 /** The Go manifests that the directories of the project's files lead through, and those a workspace names. */
-async function readGoManifests(root: string, listed: readonly ListedFile[]): Promise<EngineManifest[]> {
+async function readGoManifests(
+  root: string,
+  listed: readonly ListedFile[],
+  read: ReadManifest,
+): Promise<EngineManifest[]> {
   const directories = directoriesOf(root, listed, (language) => language === "go");
-  const workspaces = await readEach(GO_WORKSPACE_MANIFEST, directories);
+  const workspaces = await readEach(GO_WORKSPACE_MANIFEST, directories, read);
   for (const workspace of workspaces) {
     const roots = parseGoWorkModuleRoots(workspace.path, workspace.text ?? "");
     for (const used of roots) directories.add(normalizePath(used));
   }
-  return [...workspaces, ...(await readEach(GO_MODULE_MANIFEST, directories))];
+  return [...workspaces, ...(await readEach(GO_MODULE_MANIFEST, directories, read))];
 }
 
 /** The dependencies of a package that its manager links to a folder instead of fetching them. */
@@ -140,12 +151,16 @@ const ANY_MODULE = "*";
  * The starts of module names that can lead into the project without a relative path: its packages, what its packages
  * link, and what a config maps to its folders.
  */
-async function readModuleNames(root: string, listed: readonly ListedFile[]): Promise<EngineManifest[]> {
+async function readModuleNames(
+  root: string,
+  listed: readonly ListedFile[],
+  read: ReadManifest,
+): Promise<EngineManifest[]> {
   const isScript = (language: string | undefined): boolean => language !== undefined && language !== "go";
   const directories = directoriesOf(root, listed, isScript);
   if (!directories.size) return [];
   const names = new Set<string>();
-  for (const { text } of await readEach("package.json", directories)) {
+  for (const { text } of await readEach("package.json", directories, read)) {
     for (const name of text === undefined ? [ANY_MODULE] : packageNames(text)) names.add(name);
   }
   // Every folder that a config looks names up in, whether or not a mapping leads there.

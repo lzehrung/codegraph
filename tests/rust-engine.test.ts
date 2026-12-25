@@ -11,6 +11,7 @@ import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import {
   buildProjectIndex,
+  buildProjectIndexFromFiles,
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
@@ -315,5 +316,56 @@ describe("the Rust engine behind its switch", () => {
     const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
     expect(engineViewOf(index)).toBeUndefined();
     expect(index.byFile.size).toBe(files.size);
+  });
+
+  it("reads no manifest outside the root, and takes a refused one for unread instead of missing", async () => {
+    // A confined build of `project`. Its workspace names a module beside it and one behind a link that leads out, and
+    // the manifests of both would send `example.com/util` to the decoy.
+    const redirect = "replace example.com/util =>";
+    const caller = `package main
+
+import (
+	"example.com/shared"
+	"example.com/util"
+)
+
+func main() {
+	util.F()
+	shared.G()
+}
+`;
+    const parent = await createTempProjectRoot("cg-rust-confined-", [
+      { path: "project/go.work", contents: "go 1.22\n\nuse (\n\t./app\n\t../shared\n\t./linked\n\t./util\n)\n" },
+      { path: "project/app/go.mod", contents: "module example.com/app\n" },
+      { path: "project/app/main.go", contents: caller },
+      { path: "project/util/go.mod", contents: "module example.com/util\n" },
+      { path: "project/util/util.go", contents: "package util\n\nfunc F() {}\n" },
+      { path: "project/decoy/util.go", contents: "package util\n\nfunc F() {}\n" },
+      { path: "shared/go.mod", contents: `module example.com/shared\n\n${redirect} ../project/decoy\n` },
+      { path: "linked/go.mod", contents: `module example.com/linked\n\n${redirect} ../decoy\n` },
+    ]);
+    const project = path.join(parent, "project");
+    await fsp.symlink(path.join(parent, "linked"), path.join(project, "linked"), "junction");
+    const [main, util, decoy] = ["app/main.go", "util/util.go", "decoy/util.go"].map((file) =>
+      normalizePath(path.join(project, file)),
+    );
+
+    const reads = [vi.spyOn(fsp, "readFile"), vi.spyOn(fsp, "open")];
+    const index = await buildProjectIndexFromFiles(project, [main!, util!, decoy!], { ...BUILD, cache: "off" });
+    const opened = reads.flatMap((spy) => spy.mock.calls.map(([file]) => normalizePath(String(file))));
+    for (const spy of reads) spy.mockRestore();
+
+    expect(engineViewOf(index)).toBeDefined();
+    expect(opened).toContain(normalizePath(path.join(project, "util/go.mod")));
+    expect(opened.filter((file) => /\/(?:shared|linked)\/go\.mod$/.test(file))).toEqual([]);
+    expect(await goToDefinition(index, { file: main!, line: 9, column: 7 })).toMatchObject({
+      status: "ok",
+      definition: { file: util, localName: "F" },
+    });
+    // What a refused manifest holds is unknown, so the package may be in the project. A missing one would not be.
+    expect(await goToDefinition(index, { file: main!, line: 10, column: 2 })).toEqual({
+      status: "not_found",
+      reason: "The imported module was not found",
+    });
   });
 });
