@@ -49,7 +49,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "ts/parameter-names": {
     frequency: "usual",
     reason:
-      "Code can need a member by key or by the shape of a type, so its rename is refused. In JavaScript the type of a parameter is not known.",
+      "The key of a literal that is handed to a function is not followed to the type of the parameter, so the list stays open. The rename of a member is refused.",
     failures: ["cautious: references member: says partial", "cautious: rename member to file: says unsafe"],
   },
   "ts/neighbour-import": {
@@ -76,27 +76,25 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "ts/unread-text": {
     frequency: "everyday",
-    reason: "The rename preview answers for both engines here, and the fix is on its way to it.",
+    reason: "The TypeScript engine indexes a project with a component, and it does not read the template.",
     failures: ["wrong: references fn: says complete", "wrong: rename fn to show: says safe"],
   },
   "ts/rename-target": {
     frequency: "usual",
-    reason: "The rename preview answers for both engines here, and the fix is on its way to it.",
+    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
     failures: ["wrong: rename fn to delete: says safe", "wrong: rename fn to read: says safe"],
   },
   "ts/static-and-mixin": {
     frequency: "usual",
     reason:
-      "Members that a program adds to a type while it runs are not followed, and the rename of a member is refused.",
+      "What a mixin function returns and what a program adds while it runs is not followed, and the rename of a member is refused.",
     failures: [
       "cautious: definition u1: not found",
       "cautious: graph u1: no call edge",
       "cautious: definition u2: not found",
       "cautious: graph u2: no call edge",
-      "cautious: definition u3: not found",
-      "cautious: graph u3: no call edge",
       "cautious: references mix: misses u1",
-      "cautious: references st: misses u2, u3",
+      "cautious: references st: misses u2",
       "cautious: rename mix to mark: says unsafe",
       "cautious: rename st to tableName: says unsafe",
     ],
@@ -119,7 +117,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "tsx/parameter-names": {
     frequency: "usual",
     reason:
-      "Code can need a member by key or by the shape of a type, so its rename is refused. In JavaScript the type of a parameter is not known.",
+      "The key of a literal that is handed to a function is not followed to the type of the parameter, so the list stays open. The rename of a member is refused.",
     failures: ["cautious: references member: says partial", "cautious: rename member to file: says unsafe"],
   },
   "tsx/neighbour-import": {
@@ -146,30 +144,27 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "tsx/rename-target": {
     frequency: "usual",
-    reason: "The rename preview answers for both engines here, and the fix is on its way to it.",
+    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
     failures: ["wrong: rename fn to delete: says safe", "wrong: rename fn to read: says safe"],
   },
   "tsx/static-and-mixin": {
     frequency: "usual",
     reason:
-      "Members that a program adds to a type while it runs are not followed, and the rename of a member is refused.",
+      "What a mixin function returns and what a program adds while it runs is not followed, and the rename of a member is refused.",
     failures: [
       "cautious: definition u1: not found",
       "cautious: graph u1: no call edge",
       "cautious: definition u2: not found",
       "cautious: graph u2: no call edge",
-      "cautious: definition u3: not found",
-      "cautious: graph u3: no call edge",
       "cautious: references mix: misses u1",
-      "cautious: references st: misses u2, u3",
+      "cautious: references st: misses u2",
       "cautious: rename mix to mark: says unsafe",
       "cautious: rename st to tableName: says unsafe",
     ],
   },
   "js/parameter-names": {
     frequency: "everyday",
-    reason:
-      "Code can need a member by key or by the shape of a type, so its rename is refused. In JavaScript the type of a parameter is not known.",
+    reason: "A property that only a constructor assigns has no declaration, so its uses lead nowhere.",
     failures: [
       "cautious: definition u3: not found",
       "cautious: definition u4: not found",
@@ -201,13 +196,12 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "js/rename-target": {
     frequency: "usual",
-    reason: "The rename preview answers for both engines here, and the fix is on its way to it.",
+    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
     failures: ["wrong: rename fn to delete: says safe", "wrong: rename fn to read: says safe"],
   },
   "js/static-and-mixin": {
     frequency: "usual",
-    reason:
-      "Members that a program adds to a type while it runs are not followed, and the rename of a member is refused.",
+    reason: "What a program adds to a class while it runs is not followed, and the rename of a member is refused.",
     failures: [
       "cautious: definition u1: not found",
       "cautious: graph u1: no call edge",
@@ -221,22 +215,22 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "go/override-rename": {
     frequency: "everyday",
-    reason: "Code can need a member by key or by the shape of a type, so its rename is refused.",
+    reason: "The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.",
     failures: ["cautious: rename impl to Size: says unsafe"],
   },
   "go/redeclared-member": {
     frequency: "rare",
-    reason: "Code can need a member by key or by the shape of a type, so its rename is refused.",
+    reason: "The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.",
     failures: ["cautious: rename base to ID: says unsafe"],
   },
   "go/unread-text": {
     frequency: "everyday",
-    reason: "The rename preview answers for both engines here, and the fix is on its way to it.",
+    reason: "The rename preview, which both engines share, does not see that a string names the method.",
     failures: ["wrong: rename fn to Heading: says safe"],
   },
   "go/rename-target": {
     frequency: "usual",
-    reason: "The rename preview answers for both engines here, and the fix is on its way to it.",
+    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
     failures: [
       "wrong: rename fn to func: says safe",
       "wrong: rename fn to read: says safe",
@@ -245,7 +239,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "go/static-and-mixin": {
     frequency: "usual",
-    reason: "Code can need a member by key or by the shape of a type, so its rename is refused.",
+    reason: "The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.",
     failures: ["cautious: rename mix to Write: says unsafe", "cautious: rename st to Title: says unsafe"],
   },
 };

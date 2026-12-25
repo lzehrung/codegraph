@@ -361,7 +361,7 @@ describe("a scan root that Git ignores", () => {
   ])(
     "keeps an unchanged update on the manifest, with the Git children of one update (ignored: $ignored)",
     async ({ ignored, commands: expected }) => {
-      useTypeScriptEngine("parsed files");
+      if (!ignored) useTypeScriptEngine("parsed files");
       const root = await rootProject(ignored);
       await buildProjectIndexIncremental(root, OPTIONS);
       const report: BuildReport = { timings: {} };
@@ -1394,7 +1394,7 @@ describe("when discovery cannot take Git's listing, through an alias of the proj
   ];
 
   it.for(CAUSES)("lists and updates through an alias as a cold build does when $cause", async (scenario, context) => {
-    useTypeScriptEngine("parsed files");
+    if (scenario.cause === "the discovery uses no ignore rule") useTypeScriptEngine("parsed files");
     const { outer, root } = await scopeProject();
     const options: BuildOptions = {
       ...OPTIONS,

@@ -240,7 +240,7 @@ describe("navigation package cache invalidation", () => {
   it.each(["off", "memory", "disk", "incremental"] as const)(
     "refreshes workspace exports after a same-metadata edit with %s caching",
     async (mode) => {
-      useTypeScriptEngine("parsed files");
+      if (mode === "memory" || mode === "disk") useTypeScriptEngine("parsed files");
       // One spelling throughout: the index keys files by the root it was given, and Windows CI temp
       // directories are 8.3 aliases of their realpath.
       const root = await fsp.realpath(await mkTmpDir("dg-package-exports-cache-"));
@@ -597,7 +597,7 @@ describe("Cache invalidation and strict hashing", () => {
     it.each(cacheWriters)(
       "is replaced when $name is written, and the file it pointed to is left alone",
       async ({ name, write }) => {
-        useTypeScriptEngine("snapshot files");
+        if (name === "bloom-filters.json") useTypeScriptEngine("snapshot files");
         const { root, index, cacheDir } = await cachedProject();
         const outside = await plantLink(cacheDir, name, "outside\n");
         if (!outside) return;
@@ -3412,7 +3412,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["memory", "disk", "incremental"] as const)(
     "refreshes inherited TypeScript baseUrl and paths with %s caching",
     async (mode) => {
-      useTypeScriptEngine("parsed files");
+      if (mode !== "incremental") useTypeScriptEngine("parsed files");
       const root = await fsp.realpath(await mkTmpDir("dg-tsconfig-resolution-cache-"));
       const main = path.join(root, "app", "main.ts");
       const config = path.join(root, "resolver-options.json");

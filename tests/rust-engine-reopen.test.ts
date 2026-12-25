@@ -22,8 +22,9 @@ import {
   type ProjectIndex,
   type SymbolGraph,
 } from "../src/index.js";
+import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
-import { normalizePath } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -203,11 +204,12 @@ describe("a project that the Rust engine opens again", () => {
     expect(said.some((line) => line.startsWith("uses of sent"))).toBe(true);
   });
 
-  it.each<[string, (row: Row) => Partial<Row>]>([
+  it.each<[string, (row: Row) => { sig?: string; payload?: Uint8Array | string }]>([
     ["cut short", ({ payload }) => ({ payload: payload.slice(0, payload.length / 2) })],
     ["empty", () => ({ payload: new Uint8Array() })],
     ["changed in one byte", ({ payload }) => ({ payload: payload.with(payload.length - 9, payload.at(-9)! ^ 1) })],
     ["for another language", ({ sig }) => ({ sig: sig.replace(":ts:", ":js:") })],
+    ["the text of another program", () => ({ payload: "{bad json" })],
   ])("reads a file again whose facts are %s, and keeps them anew", async (_name, damage) => {
     commit();
     const { said } = await open();
@@ -271,6 +273,26 @@ describe("a project that the Rust engine opens again", () => {
     const expected = await fresh();
     for (const _time of [1, 2]) expect(await open({ cacheDir })).toMatchObject({ said: expected, read: SOURCES });
     expect(await fsp.readFile(cacheDir, "utf8")).toContain("a file where");
+  });
+
+  it("opens a copy under its own folder, with what the original left", async () => {
+    commit();
+    const withoutRoot = ({ said }: { said: string[] }): string[] =>
+      said.map((line) => line.replaceAll(fileIdentityKey(normalizePath(root)), ""));
+    const said = withoutRoot(await open());
+    closeDiskCacheDatabase(root, { cache: "disk" });
+    const original = root;
+    root = await createTempProjectRoot("cg-rust-copy-", []);
+    await fsp.cp(original, root, { recursive: true, preserveTimestamps: true });
+    // A file of the original that changes later is no news for the copy.
+    await fsp.writeFile(path.join(original, "web/api.ts"), "export function other(): void {}\n");
+    const copy = await open();
+    expect(withoutRoot(copy)).toEqual(said);
+    expect(copy.read).toEqual([]);
+    await write("web/api.ts", FILES["web/api.ts"]!.replace("send", "sent"));
+    const edited = await open();
+    expect(edited.said).toEqual(await fresh());
+    expect(edited.read).toEqual(["web/api.ts"]);
   });
 
   it("sees a manifest that no listing has", async () => {

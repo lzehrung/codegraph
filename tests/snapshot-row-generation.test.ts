@@ -461,7 +461,7 @@ describe("recovery of published answers", () => {
       restoredEdge: "use.php -> src/Gadget.php",
     },
   ])("does not keep unpublished file edges after reverting $manifest", async (fixture) => {
-    useTypeScriptEngine("module rows");
+    if (fixture.manifest === "go.mod") useTypeScriptEngine("module rows");
     const { manifest, before, after, files, editedEdge, restoredEdge } = fixture;
     const root = await seededProject({ ...files, [manifest]: before }, { git: false });
     await writeSources(root, { [manifest]: after }, false);
@@ -716,8 +716,8 @@ describe("module rows written under the key inputs of a build", () => {
     { name: "without Git", git: false },
     { name: "under Git", git: true },
   ])("$name", ({ git }) => {
-    it.each(KEY_INPUTS)("serves the unchanged snapshot with $name", async ({ files, options, scoped }) => {
-      useTypeScriptEngine("module rows");
+    it.each(KEY_INPUTS)("serves the unchanged snapshot with $name", async ({ name, files, options, scoped }) => {
+      if (name === "Go modules") useTypeScriptEngine("module rows");
       const root = await roots.create("cg-row-generation-keys-");
       await writeSources(root, files, !git);
       if (git) {

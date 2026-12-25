@@ -392,7 +392,6 @@ describe("thin project snapshot", () => {
   });
 
   it("rebuilds quietly when SQLite module payloads are unreadable", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-thin-snapshot-sqlite-corrupt-");
     await fsp.writeFile(path.join(root, "alpha.ts"), "export const alpha = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });

@@ -31,7 +31,7 @@
  */
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -753,16 +753,19 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
   for (const cell of cells) {
     describe(cell.id, () => {
       const difference = RUST_ENGINE_CELLS[cell.id];
-      if (difference) beforeEach(() => useTypeScriptEngine(difference));
+      const checkCell = (): Promise<void> => {
+        if (difference) useTypeScriptEngine(difference);
+        return runCellCore(cell);
+      };
       const gap = cell.knownGap;
       if (gap) {
         it.fails(
           `${cell.id}: resolves and agrees across goto, references, and the detailed graph (${gap.reason})`,
-          () => runCellCore(cell),
+          checkCell,
         );
         return;
       }
-      it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, () => runCellCore(cell));
+      it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, checkCell);
       it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () =>
         runUnrelatedDecoyMetamorphic(cell));
       it(`${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`, () =>

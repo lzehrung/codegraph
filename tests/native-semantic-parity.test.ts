@@ -5188,7 +5188,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(INHERITED_METHOD_LANGUAGES)(
     "keeps %s inherited method rename safety in cold, warm memory, and reopened disk builds",
     async (language) => {
-      useTypeScriptEngine("an implemented interface");
+      if (language === "ts" || language === "tsx") useTypeScriptEngine("an implemented interface");
       await withBatch3Fixture("cg-inherited-method-rename-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
         const { root } = fixture;
         const options = { threads: 1, cacheDir: path.join(root, ".codegraph") };
@@ -6823,7 +6823,7 @@ nativeDescribe("Type-parameter receiver native parity", () => {
   it.each(TYPE_PARAMETER_RECEIVER_ROWS.map((row, position) => ({ row, position })))(
     "keeps goto, references, and graph edges on the class for $row.language row $position",
     async ({ row }) => {
-      useTypeScriptEngine("a type parameter");
+      if (["go", "ts", "tsx"].includes(row.language)) useTypeScriptEngine("a type parameter");
       await expectTypeParameterReceiverRow(row, "off");
     },
   );

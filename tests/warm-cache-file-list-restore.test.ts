@@ -216,7 +216,7 @@ describe("a directory import after its target is deleted and restored", () => {
   }
 
   it.each(MATRIX)("answers like a cold build at every step ($mode cache, Git $git)", async ({ mode, git }) => {
-    useTypeScriptEngine("parsed files");
+    if (mode === "memory") useTypeScriptEngine("parsed files");
     const fixture = await createFixture(FILES, { mode, git });
     const target = path.join(fixture.root, "pkg/index.ts");
     expectTargetBound((await checkList(fixture, "seed", ALL, PRESENT)).answers, "seed");
@@ -452,7 +452,7 @@ describe("a forwarding barrel with a neighboring path import", () => {
   }
 
   it.each(CACHE_MODES)("reuses the barrel until its exact target returns (%s)", async (mode) => {
-    useTypeScriptEngine("parsed files");
+    if (mode === "memory") useTypeScriptEngine("parsed files");
     const fixture = await createFixture(FILES, { mode, git: false });
     const withoutTarget = Object.keys(FILES);
     const all = [...withoutTarget, TARGET.file];
