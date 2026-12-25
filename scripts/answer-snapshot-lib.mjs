@@ -38,9 +38,9 @@ const REGENERATE = "npm run answers:snapshot";
 const BUILD_OPTIONS = { cache: "off", threads: 1, useNativeWorkers: false };
 const asciiText = (text) =>
   text.replace(/[^\x20-\x7e]/gu, (character) => `\\u{${character.codePointAt(0).toString(16)}}`);
-const quoted = (text) => asciiText(JSON.stringify(text));
+export const quoted = (text) => asciiText(JSON.stringify(text));
 const pos = (position) => `${position.line}:${position.column}`;
-const span = (range) => `${pos(range.start)}-${pos(range.end)}`;
+export const span = (range) => `${pos(range.start)}-${pos(range.end)}`;
 
 function listDirectories(directory) {
   return fs
@@ -128,7 +128,7 @@ function snapshotMetadata(value, place, key = "") {
   return result;
 }
 
-function metadataToken(name, value, place) {
+export function metadataToken(name, value, place) {
   return value === undefined ? "" : ` ${name}=${asciiText(JSON.stringify(snapshotMetadata(value, place)))}`;
 }
 

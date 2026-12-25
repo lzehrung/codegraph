@@ -164,7 +164,7 @@ function projectRelativePath(bases, filePath) {
   throw new Error(`${filePath} is outside the project root ${bases[0]}.`);
 }
 
-function symbolPositions(index, defNodeId) {
+export function symbolPositions(index, defNodeId) {
   const positions = new Map();
   for (const moduleEntry of index.byFile.values()) {
     for (const def of moduleEntry.locals)
@@ -189,7 +189,7 @@ function fileEdgeLine(edge, place) {
  * `file::name@line:column` for a declaration. An import alias node has no position of its own, so it keeps the
  * graph's own `import` (or `import:<role>`) identity: `file::name@import`.
  */
-function describeSymbolNode(id, graph, positions, place) {
+export function describeSymbolNode(id, graph, positions, place) {
   const node = graph.nodes.get(id);
   if (!node) throw new Error(`The detailed symbol graph has an edge to ${id}, which is not one of its nodes.`);
   const idHead = `${node.file.replaceAll("\\", "/")}::${node.name}::`;
@@ -203,7 +203,7 @@ function describeSymbolNode(id, graph, positions, place) {
   return `${location}@${position}`;
 }
 
-function symbolEdgeLine(edge, graph, positions, place) {
+export function symbolEdgeLine(edge, graph, positions, place) {
   const from = describeSymbolNode(edge.from, graph, positions, place);
   const to = describeSymbolNode(edge.to, graph, positions, place);
   const arrow = edge.label ? `-[${asciiText(edge.label)}]->` : "->";
@@ -219,7 +219,7 @@ function symbolEdgeLine(edge, graph, positions, place) {
   return line;
 }
 
-function contextCallLine(call, graph, positions, place) {
+export function contextCallLine(call, graph, positions, place) {
   const { origin, to, range } = call;
   const { start, end } = origin.range;
   const scope = `${place(origin.file)}@${start.line}:${start.column}-${end.line}:${end.column}`;
@@ -438,10 +438,14 @@ async function main() {
   await publish?.(snapshotDir, [...snapshots.keys()].sort());
 }
 
-try {
-  await main();
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(message);
-  process.exitCode = 1;
+// scripts/conform imports the record text. A script that is started through a linked checkout has another path here.
+const [, script] = process.argv;
+if (script && fs.existsSync(script) && fs.realpathSync(script) === fileURLToPath(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    process.exitCode = 1;
+  }
 }

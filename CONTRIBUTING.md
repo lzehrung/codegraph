@@ -8,6 +8,87 @@ After `npm run build`, with `python3` on `PATH`, run `npm run docs:examples` to 
 Generated examples must use committed inputs or files created in scratch, never local environment values, machine paths, or private file contents.
 Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecting private values in marked blocks and any difference from regenerated output. A code change that alters an example needs `npm run docs:examples` and the updated page in the same commit.
 
+## Engine conformance cases
+
+The engine finds definitions, references and graph edges. It will move from TypeScript to Rust, one language family at a time. The conformance cases show whether another engine gives the same answers.
+
+A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered. It has two layers of questions:
+
+- **recorded**: what the tests ask themselves.
+- **everything**: a test asks about one name in ten at most. So the recording also asks for the definition at every other name, for the references and a rename of every declaration, and for the whole graph, after each build and each edit.
+
+A recording shows what the engine answered, not that the answer is right. The tests keep their own checks and still run.
+
+A recording is too large for Git (40 MB). Git keeps [`tests/conform/baseline.json`](tests/conform/baseline.json), which names the one reviewed recording and counts its questions for each language family. A replay accepts only that recording, so nobody can shorten the exam by accident. You do not need to do anything when you add a test: the next recording picks it up.
+
+### Replay a recording
+
+```sh
+npm run build
+npm run conform:replay -- <recording> --family go --jobs 8
+```
+
+This asks the built engine the questions of both layers again (about 3 minutes for Go and 17 for all languages). Leave out `--family` for all languages, or add test files to replay only those. Replay only a recording that you trust, because it writes files and runs Git. Each difference is one line:
+
+- `FAIL` is a wrong answer. The line names the test, the case, the place, the name, and both answers.
+- `JUDGE` is a difference where the recorded answer is known to be wrong, for example in an `it.fails` test or at a `@known-gap` comment. The new answer may be better, so review it.
+- `NOTE` is only another wording or confidence.
+
+### Read one case
+
+A `FAIL` line names a test file, a case (`c16`), and a question (`q3`) or a build (`g1`). This command prints the files and edits of the case up to that point, then the question and the recorded answer:
+
+```sh
+npm run conform:show -- <recording> tests/languages/go.test.ts c16 q3
+```
+
+```text
+# write aliased.go
+package p
+
+import subpkg "example.test/peers/sub"
+
+func AliasUse() int { return subpkg.Helper() }
+
+# write sub/sub.go
+package sub
+
+func Helper() int { return 3 }
+
+# build
+kind: "buildProjectIndex"
+generation: "g1"
+
+# ask
+id: "q3"
+generation: "g1"
+kind: "goToDefinition"
+input: {"args":[{"file":{"$path":"aliased.go"},"line":5,"column":37}]}
+observed: {"type":"return","value":{"status":"ok","definition":{"file":{"$path":"sub/sub.go"},"localName":"Helper","kind":"function","range":{"start":{"line":3,"column":6,"index":18},"end":{"line":3,"column":12,"index":24}}}}}
+```
+
+(Shortened.) The question is the name at line 5, column 37 of `aliased.go`. The answer is the function `Helper` in `sub/sub.go`.
+
+Lines and columns start at 1, and `index` at 0. [scripts/conform/README.md](scripts/conform/README.md) describes every field.
+
+### Make a new recording
+
+Do this on purpose, on a clean checkout of `main`, for example after fixes that changed many answers. Use directories outside the checkout:
+
+```sh
+npm run build
+npm run conform:record -- <recording> --jobs 8
+npm run conform:replay -- <recording> --new --jobs 8
+npm run conform:replay -- <recording> --new --jobs 8 --reverse --root <empty directory>
+npm run conform:mutants -- <recording> --new --jobs 8
+npm run conform:pin -- <recording>
+```
+
+- `conform:record` runs the language tests, then asks about every other name (about 35 minutes). A `STALE` line is an update after which the engine answers differently than after a fresh build.
+- Both replays must pass: in another directory and in reverse order, the answers must be the same.
+- `conform:mutants` replays engines that are broken on purpose. Each one must be caught. `PASSED` and `UNTRIED` show a hole in the cases. When you think of a mistake that a new engine could make, add it to `scripts/conform/mutants.mjs`.
+- `conform:pin` writes `tests/conform/baseline.json`. Check that no count went down without a reason, and commit the file with that reason.
+
 ## Local checks and CI
 
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
