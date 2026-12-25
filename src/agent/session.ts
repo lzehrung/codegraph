@@ -58,7 +58,7 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
-import { STAMP_GRAIN_MS, type FileStates } from "../util/file-state.js";
+import { STAMP_GRAIN_MS } from "../util/file-state.js";
 import {
   PYTHON_LEGACY_SETUP,
   PYTHON_MANIFEST,
@@ -589,9 +589,10 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   // Once a file turned out to hold another text behind the same size and time, builds have to compare contents too.
   let buildsStrictly = !!options.buildOptions?.cacheStrict;
   // What the index follows beside its listed files, and the question whether it is still there.
-  let cachedInputs: { found: FileStates; check: InputCheck } | undefined;
+  let cachedInputs: InputCheck | undefined;
+  let lastInputs: InputCheck | undefined;
   // The same question about the inputs that `watch` raises no event for.
-  let unwatchedInputs: { found: FileStates; watch: AgentChangeWatch; check: InputCheck | undefined } | undefined;
+  let unwatchedInputs: { of: InputCheck; watch: AgentChangeWatch; check: InputCheck | undefined } | undefined;
 
   let lastFreshnessCheckedAt = 0;
   let lastFreshnessResult: AgentFreshnessResult | undefined;
@@ -651,6 +652,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     cachedFileSignatures = undefined;
     cachedConfigurationIdentity = undefined;
     cachedConfigurationInputs = undefined;
+    lastInputs = cachedInputs ?? lastInputs;
     cachedInputs = undefined;
     unwatchedInputs = undefined;
     cachedDuplicateAnalysis = undefined;
@@ -824,7 +826,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         cachedFilePlan = Promise.resolve({ ...filePlanSettings, files, reachesLinkedFiles });
         cachedFileSignatures = fileSignatures;
         readSince = buildStartedAt;
-        cachedInputs = fileSignatures && inputs ? { found: inputs, check: createInputCheck(inputs) } : undefined;
+        cachedInputs = fileSignatures && inputs ? createInputCheck(inputs, undefined, lastInputs) : undefined;
+        lastInputs = undefined;
         cachedConfigurationIdentity = configurationIdentity;
         cachedConfigurationInputs = configurationIdentity ? configurationInputKeys(configurationIdentity) : undefined;
         const views = pendingViews;
@@ -996,10 +999,11 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   // Undefined when the watch reports on every one of them.
   const checkOutsideWatch = (watch: AgentChangeWatch): InputCheck | undefined => {
     if (!cachedInputs) return undefined;
-    const { found } = cachedInputs;
-    if (unwatchedInputs?.found !== found || unwatchedInputs.watch !== watch) {
-      const outside = [...found.keys()].filter((file) => !watch.reportsChangesTo(file));
-      unwatchedInputs = { found, watch, check: outside.length ? createInputCheck(found, outside) : undefined };
+    if (unwatchedInputs?.of !== cachedInputs || unwatchedInputs.watch !== watch) {
+      const { inputs } = cachedInputs;
+      const outside = [...inputs.keys()].filter((file) => !watch.reportsChangesTo(file));
+      const check = outside.length ? createInputCheck(inputs, outside, cachedInputs) : undefined;
+      unwatchedInputs = { of: cachedInputs, watch, check };
     }
     return unwatchedInputs.check;
   };
@@ -1037,7 +1041,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     // for: the scan that follows reports the failure.
     const checkUnwatched = checkOutsideWatch(watch);
     if (checkUnwatched) {
-      const changed = await checkUnwatched().catch(() => undefined);
+      const changed = await checkUnwatched.changes().catch(() => undefined);
       if (!changed || changed.length) return false;
       if (vouchingSuspensions || pendingEventChecks.size || !watchVouches(watch)) return false;
     }
@@ -1135,7 +1139,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       ]);
       const [currentSignatures, inputChanges] = await Promise.all([
         collectAgentFileSignatures(currentFilePlan.files, currentFilePlan.incrementalPlan?.stats),
-        inputs?.check() ?? [],
+        inputs?.changes() ?? [],
       ]);
       const doubted = [...currentSignatures.values()].filter((each) => isInDoubt(signatures.get(each.file), each));
       const kept = await mapLimit(doubted, FILE_SIGNATURE_STAT_CONCURRENCY, (each) => keepsText(signatures, each));

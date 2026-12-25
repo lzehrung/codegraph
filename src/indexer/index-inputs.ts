@@ -76,19 +76,30 @@ export function digestIndexInputs(projectRoot: string, inputs: FileStates, texts
 }
 
 export type InputChange = { file: string; bytes: number };
-export type InputCheck = () => Promise<InputChange[]>;
 
 /** Inputs with one place whose stamp can speak for all of them. */
 type InputGroup = { files: string[]; proof?: FileStamp | "nothing" };
+
+export type InputCheck = {
+  inputs: FileStates;
+  groups: ReadonlyMap<string, InputGroup>;
+  /** The inputs that are not as the build found them. */
+  changes: () => Promise<InputChange[]>;
+};
 
 /**
  * Asks the disk which of some inputs are not as the build found them.
  *
  * A question that finds nothing makes the next one cheap: a file keeps its content as long as nobody touches it, and in a
  * directory that nobody touches no file appears. So the first question compares contents, and later ones take a single
- * look at each file and at each directory where something is missing.
+ * look at each file and at each directory where something is missing. What `last` learned about the inputs of an earlier
+ * index holds wherever both builds found the same.
  */
-export function createInputCheck(inputs: FileStates, files: Iterable<string> = inputs.keys()): InputCheck {
+export function createInputCheck(
+  inputs: FileStates,
+  files: Iterable<string> = inputs.keys(),
+  last?: InputCheck,
+): InputCheck {
   const groups = new Map<string, InputGroup>();
   for (const file of files) {
     const place = inputs.get(file) === NO_FILE ? path.posix.dirname(file) : file;
@@ -97,6 +108,16 @@ export function createInputCheck(inputs: FileStates, files: Iterable<string> = i
     if (group) group.files.push(file);
     // path-identity: spelling -- See above.
     else groups.set(place, { files: [file] });
+  }
+  const isAsBefore = (file: string): boolean => {
+    // path-identity: spelling -- See above.
+    const before = last?.inputs.get(file);
+    // path-identity: spelling -- See above.
+    return before === inputs.get(file);
+  };
+  for (const [place, group] of groups) {
+    const proof = last?.groups.get(place)?.proof;
+    if (proof && group.files.every(isAsBefore)) group.proof = proof;
   }
   const changedIn = async (place: string, group: InputGroup): Promise<InputChange[]> => {
     const { proof, files: members } = group;
@@ -116,7 +137,7 @@ export function createInputCheck(inputs: FileStates, files: Iterable<string> = i
     else if (Date.now() - stamp.ctimeMs > STAMP_GRAIN_MS) group.proof = stamp;
     return changed;
   };
-  return () =>
+  const changes = (): Promise<InputChange[]> =>
     runWithProbeCache(async () => {
       const changed = await mapLimit([...groups], CONCURRENCY, async ([place, group]) => {
         try {
@@ -127,6 +148,7 @@ export function createInputCheck(inputs: FileStates, files: Iterable<string> = i
       });
       return changed.flat();
     });
+  return { inputs, groups, changes };
 }
 
 /** What the file is now, as far as the build looked at it. */

@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from "../src/agent/session.js";
 import { goToDefinition, type BuildOptions } from "../src/index.js";
-import { createInputCheck } from "../src/indexer/index-inputs.js";
+import { createInputCheck, type InputCheck } from "../src/indexer/index-inputs.js";
 import { NO_FILE, SOME_FILE, textDigest } from "../src/util/file-state.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
@@ -212,13 +212,21 @@ describe("a question whether the inputs are still there", () => {
     // A stamp proves nothing until the clock of the disk has moved on.
     vi.spyOn(Date, "now").mockImplementation(() => now + 60_000);
     const check = createInputCheck(inputs);
-    expect(await check()).toEqual([]);
-    const [stat, read, list] = [vi.spyOn(fsp, "stat"), vi.spyOn(fsp, "readFile"), vi.spyOn(fsp, "readdir")];
-    expect(await check()).toEqual([]);
-    expect([stat, read, list].map((spy) => spy.mock.calls.length)).toEqual([4, 0, 0]);
+    expect(await check.changes()).toEqual([]);
+    const spies = [vi.spyOn(fsp, "stat"), vi.spyOn(fsp, "readFile"), vi.spyOn(fsp, "readdir")];
+    const callsOf = async (question: InputCheck): Promise<number[]> => {
+      for (const spy of spies) spy.mockClear();
+      expect(await question.changes()).toEqual([]);
+      return spies.map(({ mock }) => mock.calls.length);
+    };
+    expect(await callsOf(check)).toEqual([4, 0, 0]);
+    // The next index of a session found the same, except for one file that it had to read.
+    expect(await callsOf(createInputCheck(inputs, undefined, check))).toEqual([4, 0, 0]);
+    const read = new Map([...inputs, [`${root}/b.json`, textDigest("[]")]]);
+    expect((await callsOf(createInputCheck(read, undefined, check)))[1]).toBe(1);
 
     await write(root, { "src/missing7.ts": "export {};\n", "a.json": "[]", "gone/deep.ts": "" }, true);
-    const changed = (await check()).map(({ file }) => file.slice(root.length + 1));
+    const changed = (await check.changes()).map(({ file }) => file.slice(root.length + 1));
     expect(changed.sort()).toEqual(["a.json", "gone/deep.ts", "src/missing7.ts"]);
   });
 });
