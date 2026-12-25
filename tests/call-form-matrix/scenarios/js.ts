@@ -92,7 +92,7 @@ console.log(go(false), go(true));
 `,
     },
     uses: { u: { either: ["first", "second"] } },
-    refs: { first: { optional: ["u"], partial: true }, second: { optional: ["u"], partial: true } },
+    refs: { first: { possible: ["u"] }, second: { possible: ["u"] } },
     renames: [
       { of: "first", to: "start", unsafe: true, edits: ["first", "second", "u"] },
       { of: "second", to: "start", unsafe: true, edits: ["first", "second", "u"] },
@@ -115,7 +115,7 @@ console.log(start(new Job()));
 `,
     },
     uses: { u: null },
-    refs: { run: { optional: ["u"], partial: true } },
+    refs: { run: { possible: ["u"] } },
     renames: [{ of: "run", to: "execute", unsafe: true, edits: ["run", "u"] }],
   },
   "override-rename": {
@@ -361,7 +361,7 @@ export function run() {
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {

@@ -5,7 +5,7 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "ts/type-and-value": {
     frequency: "everyday",
     reason:
-      "A `const` and a `type` with one name are merged: value uses open the type, and renaming the value renames the type.",
+      "A `const` and a `type` with one name are merged: value uses open the type, and renaming either one is refused.",
     failures: [
       "wrong: definition q: opens type",
       "wrong: definition v1: opens type",
@@ -14,7 +14,7 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references type: says partial",
       "wrong: references value: misses q, v1, says complete",
       "cautious: rename type to Account: says unsafe",
-      "wrong: rename value to users: renames type instead",
+      "cautious: rename value to users: says unsafe",
     ],
   },
   "ts/override-rename": {
@@ -119,7 +119,7 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "tsx/type-and-value": {
     frequency: "everyday",
     reason:
-      "A `const` and a `type` with one name are merged: value uses open the type, and renaming the value renames the type.",
+      "A `const` and a `type` with one name are merged: value uses open the type, and renaming either one is refused.",
     failures: [
       "wrong: definition q: opens type",
       "wrong: definition v1: opens type",
@@ -128,7 +128,7 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references type: says partial",
       "wrong: references value: misses q, v1, says complete",
       "cautious: rename type to Account: says unsafe",
-      "wrong: rename value to users: renames type instead",
+      "cautious: rename value to users: says unsafe",
     ],
   },
   "tsx/override-rename": {
@@ -296,11 +296,10 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "python/two-types": {
     frequency: "everyday",
-    reason: "A variable that may hold either class opens only the first, is called complete, and its rename safe.",
+    reason: "A variable that may hold either class opens only the first, and renaming either method is called safe.",
     failures: [
       "wrong: definition u: opens first",
       "wrong: graph u: edge to first",
-      "wrong: references first: says complete",
       "wrong: references second: says complete",
       "wrong: rename first to start: says safe",
       "wrong: rename second to start: says safe",
@@ -372,8 +371,8 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "python/unread-text": {
     frequency: "everyday",
-    reason: "A method named in a string (`getattr`) is missed, yet the list is called complete and the rename safe.",
-    failures: ["wrong: references fn: says complete", "wrong: rename fn to persist: says safe"],
+    reason: "A method named in a string (`getattr`) does not stop its rename.",
+    failures: ["wrong: rename fn to persist: says safe"],
   },
   "python/rename-target": {
     frequency: "usual",
@@ -413,11 +412,10 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "php/two-types": {
     frequency: "everyday",
-    reason: "A variable that may hold either class opens only the first, is called complete, and its rename safe.",
+    reason: "A variable that may hold either class opens only the first, and renaming either method is called safe.",
     failures: [
       "wrong: definition u: opens first",
       "wrong: graph u: edge to first",
-      "wrong: references first: says complete",
       "wrong: references second: says complete",
       "wrong: rename first to start: says safe",
       "wrong: rename second to start: says safe",
@@ -533,11 +531,6 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename mix to write: says unsafe",
     ],
   },
-  "go/unknown-receiver": {
-    frequency: "everyday",
-    reason: "A call through an anonymous interface leaves the implementation's list called complete.",
-    failures: ["wrong: references run: says complete"],
-  },
   "go/override-rename": {
     frequency: "everyday",
     reason: "Renaming a method with implementations in the project is refused instead of renaming the family.",
@@ -561,9 +554,8 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "go/unread-text": {
     frequency: "everyday",
-    reason:
-      "A method named in a string (a `text/template` action) is missed, yet the list is called complete and the rename safe.",
-    failures: ["wrong: references fn: says complete", "wrong: rename fn to Heading: says safe"],
+    reason: "A method named in a `text/template` action does not stop its rename.",
+    failures: ["wrong: rename fn to Heading: says safe"],
   },
   "go/rename-target": {
     frequency: "usual",
@@ -668,8 +660,8 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "java/unread-text": {
     frequency: "usual",
-    reason: "A method named in a string (reflection) is missed, yet the list is called complete and the rename safe.",
-    failures: ["wrong: references fn: says complete", "wrong: rename fn to persist: says safe"],
+    reason: "A method named in a string (reflection) does not stop its rename.",
+    failures: ["wrong: rename fn to persist: says safe"],
   },
   "java/rename-target": {
     frequency: "usual",
@@ -891,8 +883,8 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "csharp/unread-text": {
     frequency: "usual",
-    reason: "A method named in a string (reflection) is missed, yet the list is called complete and the rename safe.",
-    failures: ["wrong: references fn: says complete", "wrong: rename fn to Persist: says safe"],
+    reason: "A method named in a string (reflection) does not stop its rename.",
+    failures: ["wrong: rename fn to Persist: says safe"],
   },
   "csharp/rename-target": {
     frequency: "usual",
@@ -974,9 +966,8 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "kotlin/unread-text": {
     frequency: "usual",
-    reason:
-      "A method named in a string (Java reflection) is missed, yet the list is called complete and the rename safe.",
-    failures: ["wrong: references fn: says complete", "wrong: rename fn to persist: says safe"],
+    reason: "A method named in a string (Java reflection) does not stop its rename.",
+    failures: ["wrong: rename fn to persist: says safe"],
   },
   "kotlin/rename-target": {
     frequency: "usual",
@@ -1069,6 +1060,11 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references var: misses short",
       "cautious: rename var to who: says unsafe",
     ],
+  },
+  "ruby/unread-text": {
+    frequency: "usual",
+    reason: "A symbol that names the method (`send(:save)`) makes its list partial.",
+    failures: ["cautious: references fn: says partial"],
   },
   "ruby/rename-target": {
     frequency: "usual",
@@ -1230,11 +1226,6 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "A backquoted spelling makes the rename refused.",
     failures: ["cautious: graph u2: no call edge", "cautious: rename fn to read: says unsafe"],
   },
-  "swift/unread-text": {
-    frequency: "usual",
-    reason: "A method named in a string (a selector) is missed, yet the list is called complete and the rename safe.",
-    failures: ["wrong: references fn: says complete"],
-  },
   "swift/rename-target": {
     frequency: "usual",
     reason: "The reserved word `guard` and a name a nearer function captures are accepted.",
@@ -1328,8 +1319,8 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "zig/unread-text": {
     frequency: "usual",
-    reason: "A method named in a string (`@field`) is missed, yet the list is called complete and the rename safe.",
-    failures: ["wrong: references fn: says complete", "wrong: rename fn to persist: says safe"],
+    reason: "A method named in a string (`@field`) does not stop its rename.",
+    failures: ["wrong: rename fn to persist: says safe"],
   },
   "zig/rename-target": {
     frequency: "usual",

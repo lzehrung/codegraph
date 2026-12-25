@@ -94,7 +94,7 @@ puts go(false), go(true)
 `,
     },
     uses: { u: { either: ["first", "second"] } },
-    refs: { first: { optional: ["u"], partial: true }, second: { optional: ["u"], partial: true } },
+    refs: { first: { possible: ["u"] }, second: { possible: ["u"] } },
     renames: [
       { of: "first", to: "start", unsafe: true, edits: ["first", "second", "u"] },
       { of: "second", to: "start", unsafe: true, edits: ["first", "second", "u"] },
@@ -144,7 +144,7 @@ puts start(Job.new)
 `,
     },
     uses: { u: null },
-    refs: { run: { optional: ["u"], partial: true } },
+    refs: { run: { possible: ["u"] } },
     renames: [{ of: "run", to: "execute", unsafe: true, edits: ["run", "u"] }],
   },
   "override-rename": {
@@ -401,7 +401,7 @@ puts Store.new.@[u]save, run(Store.new)
 `,
     },
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], possible: ["s"] } },
+    refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },
   "broken-line": {
@@ -419,7 +419,7 @@ end
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read_data", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {

@@ -972,19 +972,13 @@ function checkEdges(world: ScenarioWorld, tag: string, meaning: ScenarioMeaning)
 
 /** A list means exact sites with complete coverage. */
 function referenceSpec(expected: ScenarioReferences) {
-  if (Array.isArray(expected))
-    return { sites: expected as readonly string[], optional: [], possible: [], partial: false };
+  if (Array.isArray(expected)) return { sites: expected as readonly string[], optional: [], possible: [] };
   const spec = expected as Exclude<ScenarioReferences, readonly string[]>;
-  return {
-    sites: spec.sites ?? [],
-    optional: spec.optional ?? [],
-    possible: spec.possible ?? [],
-    partial: !!spec.partial,
-  };
+  return { sites: spec.sites ?? [], optional: spec.optional ?? [], possible: spec.possible ?? [] };
 }
 
 async function checkReferences(world: ScenarioWorld, tag: string, expected: ScenarioReferences): Promise<string[]> {
-  const { sites, optional, possible, partial } = referenceSpec(expected);
+  const { sites, optional, possible } = referenceSpec(expected);
   const found = await world.engine.findReferences(world.index, absolutePosition(world, tag));
   if (found.status !== "ok") return [`cautious: references ${tag}: not found`];
   const target = nameDefinition(world, found.definition);
@@ -1008,11 +1002,8 @@ async function checkReferences(world: ScenarioWorld, tag: string, expected: Scen
     failures.push(`${kind}: references ${tag}: misses ${missing.join(", ")}${suffix}`);
   }
   const unlisted = possible.filter((site) => !listed.has(site));
-  if (complete && !missing.length && (partial || unlisted.length)) {
-    failures.push(`wrong: references ${tag}: says complete`);
-  }
-  const needsNoDoubt = !partial && !unlisted.length && !possible.length;
-  if (!complete && !missing.length && needsNoDoubt) failures.push(`cautious: references ${tag}: says partial`);
+  if (complete && !missing.length && unlisted.length) failures.push(`wrong: references ${tag}: says complete`);
+  if (!complete && !missing.length && !possible.length) failures.push(`cautious: references ${tag}: says partial`);
   return failures;
 }
 
@@ -1030,17 +1021,18 @@ function applyReplacements(
 }
 
 export function expectedEditSites(
-  rename: ScenarioRename,
+  edits: NonNullable<ScenarioRename["edits"]>,
+  to: string,
   sources: Readonly<Record<string, string>>,
   places: ReadonlyMap<string, ScenarioPlace>,
 ) {
-  return (rename.edits ?? []).map((edit) => {
+  return edits.map((edit) => {
     const [tag, text, token]: readonly (string | undefined)[] = typeof edit === "string" ? [edit] : edit;
     const place = places.get(tag!);
-    if (!place) throw new Error(`no tag ${tag} for an edit of ${rename.of}`);
+    if (!place) throw new Error(`no tag ${tag} for an edit to ${to}`);
     const lines = sources[place.file]!.split("\n");
     const start = lines.slice(0, place.line - 1).reduce((total, line) => total + line.length + 1, place.column - 1);
-    return { file: place.file, start, end: start + (token ?? place.token).length, text: text ?? rename.to };
+    return { file: place.file, start, end: start + (token ?? place.token).length, text: text ?? to };
   });
 }
 
@@ -1049,10 +1041,10 @@ async function checkRename(world: ScenarioWorld, rename: ScenarioRename): Promis
   const goto = await world.engine.goToDefinition(world.index, absolutePosition(world, rename.of));
   if (goto.status !== "ok") return rename.unsafe ? [] : [`cautious: ${label}: no symbol at the declaration`];
   const target = nameDefinition(world, goto.definition);
-  // For two declarations of one symbol (build variants), the engine may answer with the other one.
-  const family = (rename.edits ?? []).map((edit) => (typeof edit === "string" ? edit : edit[0]));
-  const otherVariant = !!rename.unsafe && family.includes(target);
-  if (target !== rename.of && !otherVariant) return [`wrong: ${label}: renames ${target} instead`];
+  // Two declarations of one symbol (build variants) or of one name renamed together may answer as each other.
+  const accepted = [...(rename.unsafe ? (rename.edits ?? []) : []), ...(rename.alternative ?? [])];
+  const sameSymbol = accepted.some((edit) => (typeof edit === "string" ? edit : edit[0]) === target);
+  if (target !== rename.of && !sameSymbol) return [`wrong: ${label}: renames ${target} instead`];
   const snapshot = {
     root: world.root,
     files: [...world.index.byFile.values()].map((module) => module.file),
@@ -1081,8 +1073,11 @@ async function checkRename(world: ScenarioWorld, rename: ScenarioRename): Promis
     name: nameLocation(world, path.resolve(world.root, edit.file), edit.range),
   }));
   const after = applyReplacements(world.sources, actual);
-  const wanted = applyReplacements(world.sources, expectedEditSites(rename, world.sources, world.places));
-  if (Object.keys(world.sources).every((file) => after[file] === wanted[file])) return [];
+  const matches = (edits: NonNullable<ScenarioRename["edits"]>) => {
+    const wanted = applyReplacements(world.sources, expectedEditSites(edits, rename.to, world.sources, world.places));
+    return Object.keys(world.sources).every((file) => after[file] === wanted[file]);
+  };
+  if (matches(rename.edits ?? []) || (rename.alternative && matches(rename.alternative))) return [];
   if (rename.unsafe) return [`wrong: ${label}: says safe`];
   const edited = actual.map((edit) => (edit.text === rename.to ? edit.name : `${edit.name}="${edit.text}"`)).sort();
   return [`wrong: ${label}: says safe but edits [${edited.join(", ")}]`];

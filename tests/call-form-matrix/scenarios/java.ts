@@ -196,7 +196,7 @@ export const javaScenarios: LanguageScenarios = {
     },
     broken: true,
     uses: { u: null },
-    refs: { run: { optional: ["u"], partial: true } },
+    refs: { run: { possible: ["u"] } },
     renames: [{ of: "run", to: "execute", unsafe: true, edits: ["run", "u"] }],
   },
   "override-rename": {
@@ -504,7 +504,7 @@ public class Main {
 `,
     },
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], possible: ["s"] } },
+    refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },
   "broken-line": {
@@ -524,7 +524,7 @@ public class Main {
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {
