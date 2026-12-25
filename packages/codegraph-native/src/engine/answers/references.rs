@@ -325,10 +325,9 @@ impl Search<'_> {
     fn collect(&self, file: FileId, found: &mut References) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
-        // Comparing the few numbers of the names is much faster than looking up every use.
-        let known = facts.names.iter().filter(|(_, text)| self.known_as.contains(&text.name));
-        let known: Vec<_> = known.map(|(id, _)| id).collect();
-        let mut named = facts.uses.iter().filter(|(_, each)| known.contains(&each.name));
+        // Looking up each name once is much faster than looking up every use.
+        let is_known: Vec<_> = facts.names.iter().map(|(_, text)| self.known_as.contains(&text.name)).collect();
+        let mut named = facts.uses.iter().filter(|(_, each)| is_known[each.name.index()]);
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
             return found.doubts.extend(first);

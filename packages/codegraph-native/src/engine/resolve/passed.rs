@@ -228,7 +228,7 @@ impl Passed {
             (None, _) => nobody(behind.is_open, &behind.spreading),
             (Some(only), None) => Step::Star(*only),
             (Some(first), Some(others)) => {
-                Step::Fork(nearest(modules, at.module, others.iter().chain([first]).copied().collect()))
+                Step::Fork(nearest(modules, at.module, std::iter::once(first).chain(others).copied().collect()))
             }
         }
     }
@@ -278,8 +278,13 @@ fn all_behind(modules: &dyn Modules, module: FileId, open: impl Fn(FileId) -> bo
 }
 
 /// Those holders of a name to which a way leads from a module without going through another one. The nearer one hides what
-/// is behind it.
-fn nearest(modules: &dyn Modules, module: FileId, holders: HashedSet<FileId>) -> Vec<FileId> {
+/// is behind it. They come with the nearest first.
+fn nearest(modules: &dyn Modules, module: FileId, holders: Vec<FileId>) -> Vec<FileId> {
+    // Most modules that declare something pass on nothing, and hide nothing.
+    if holders.iter().all(|holder| modules.passes(*holder).all_of.is_empty()) {
+        return holders;
+    }
+    let holders: HashedSet<_> = holders.into_iter().collect();
     let mut found = all_behind(modules, module, |at| !holders.contains(&at));
     found.retain(|at| holders.contains(at));
     found

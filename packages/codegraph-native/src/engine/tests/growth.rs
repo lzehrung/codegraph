@@ -34,7 +34,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 27] = [
+const SHAPES: [Shape; 28] = [
     Shape {
         name: "Go: files of one package",
         edited: "f1.go",
@@ -236,6 +236,18 @@ const SHAPES: [Shape; 27] = [
         edited: "u1.ts",
         files: |n| {
             let module = |at| (format!("f{at}.ts"), format!("export const k{at} = 1\n"));
+            let user = |at| (format!("u{at}.ts"), format!("import {{ k{at} }} from './index'\nk{at}\n"));
+            let index = file("index.ts", many(n, |at| format!("export * from './f{at}'\n")));
+            each(n, module).chain(each(n, user)).chain([index]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "TypeScript: names that two modules have, behind many stars",
+        edited: "u1.ts",
+        files: |n| {
+            let both = |at| format!("export const k{at} = 1\nexport const k{} = 1\n", (at + 1) % n);
+            let module = |at| (format!("f{at}.ts"), both(at));
             let user = |at| (format!("u{at}.ts"), format!("import {{ k{at} }} from './index'\nk{at}\n"));
             let index = file("index.ts", many(n, |at| format!("export * from './f{at}'\n")));
             each(n, module).chain(each(n, user)).chain([index]).collect()
