@@ -115,10 +115,6 @@ export class RawSqlQueryWorkerLifecycle {
 
 const rawSqlQueryWorkerLifecycle = new RawSqlQueryWorkerLifecycle();
 
-export function getRawSqlQueryWorkerLifecycleState(): RawSqlQueryWorkerLifecycleState {
-  return rawSqlQueryWorkerLifecycle.state();
-}
-
 /** Resolves the compiled worker entry the same way `query-index-worker.js` is resolved:
  * a compiled sibling next to this module (production/standalone layouts, where the
  * whole `dist/` tree ships), falling back to the package-root-relative compiled path

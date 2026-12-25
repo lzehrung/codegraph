@@ -129,6 +129,38 @@ describe("cross-language call compatibility extraction", () => {
   });
 
   it.each([
+    ["a string", 'helper("a,b", other);', 2],
+    ["a comment", "helper(a /* x, y */, b);", 2],
+    ["a regular expression", "helper(/[/,]/, other);", 2],
+    ["a template", "helper(`a,b`, other);", 2],
+    ["a nested call and array", "helper(inner(a, b), [c, d], { e, f });", 3],
+    ["CRLF", "helper(a,\r\nb);", 2],
+    ["an unclosed list", "helper(a, b;", null],
+    ["an unclosed string", 'helper("a,b, other);', null],
+  ])("counts JavaScript arguments without a syntax tree around %s", (_label, source, argCount) => {
+    const call = extractCallsiteArguments({
+      languageId: "js",
+      source,
+      calleeStartIndex: 0,
+      calleeEndIndex: "helper".length,
+    });
+    expect(call).toEqual(argCount === null ? null : { argCount, confidence: "high" });
+  });
+
+  it.each([
+    ["a string", 'function helper(a = "x,y", b) { return b; }'],
+    ["a comment", "function helper(a /* , */, b) { return a; }"],
+    ["CRLF", "function helper(a,\r\nb) { return a; }"],
+  ])("counts JavaScript parameters without a syntax tree around %s", (_label, source) => {
+    const signature = extractCallableSignature({
+      languageId: "js",
+      source,
+      symbolStartIndex: source.indexOf("helper"),
+    });
+    expect(signature).toMatchObject({ maxArgs: 2, confidence: "high" });
+  });
+
+  it.each([
     ["call.ts", "wrapper(helper);", "helper"],
     ["call.py", "wrapper(helper)\n", "helper"],
     ["call.go", "package main\nfunc run(){ wrapper(helper) }\n", "helper"],

@@ -13,8 +13,6 @@ import {
   clearMemoryCache,
   closeDiskCacheDatabase,
   loadAllCachedModules,
-  tryLoadFromCache,
-  writeToCache,
 } from "../src/indexer/build-cache/module-cache.js";
 import { loadManifest, normalizeIndexedFileInputsWithinRoot } from "../src/indexer/build-cache/manifest.js";
 import {
@@ -25,6 +23,7 @@ import {
 import { cacheRoot, resolveCacheLocation } from "../src/indexer/build-cache/location.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
 import { SymbolKind } from "../src/indexer/types.js";
 import { createPathContext, fileIdentityKey, normalizePath } from "../src/util/paths.js";
 

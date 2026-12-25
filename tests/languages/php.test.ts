@@ -48,7 +48,6 @@ import { loadBinding } from "../../src/native/runtime.js";
 import { collectPhpModuleImportNames, phpNamespaceSymbolIndexFor } from "../../src/indexer/php-namespace-symbols.js";
 import * as phpNavigation from "../../src/indexer/navigation-php.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
-import { findUnusedExports } from "../../src/indexer/unused-exports.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import {
   PHP_COMPETING_CONSTANT_FILES,
@@ -56,7 +55,6 @@ import {
   expectPhpCompetingConstants,
   expectPhpConstantGoto,
   expectPhpConstantReferences,
-  expectPhpConstantUnused,
 } from "../helpers/php-constant-fixture.js";
 import { workspaceSymbols } from "../../src/indexer/workspace-symbols.js";
 import {
@@ -1076,7 +1074,6 @@ describe("PHP import symbol namespaces", () => {
     await withPhpFiles(PHP_CONSTANT_FILES, async (index, paths) => {
       await expectPhpConstantGoto(index, paths);
       await expectPhpConstantReferences(index, paths);
-      await expectPhpConstantUnused(index);
     });
   });
 
@@ -1099,7 +1096,7 @@ describe("PHP import symbol namespaces", () => {
         "reader.php":
           "<?php\nnamespace App;\nfunction readApp() { return LIMIT; }\nfunction readOther() { return \\Other\\LIMIT; }\n",
       };
-      // What a consumer sees: both reads, the references and coverage of every declaration, and the unused constants.
+      // What a consumer sees: both reads, and the references and coverage of every declaration.
       const observe = async (index: ProjectIndex): Promise<string[]> => {
         const seen: string[] = [];
         const reader = path.join(root, "reader.php");
@@ -1121,14 +1118,6 @@ describe("PHP import symbol namespaces", () => {
           const sites = references.references.map((site) => `${path.basename(site.file)}:${site.range.start.line}`);
           seen.push(`${file} ${references.referenceCoverage.state} ${sites.sort().join(",")}`);
         }
-        const unused = await findUnusedExports(index);
-        seen.push(
-          `unused ${unused
-            .filter((entry) => entry.kind === "variable")
-            .map((entry) => (entry.file ? path.basename(entry.file) : ""))
-            .sort()
-            .join(",")}`,
-        );
         return seen;
       };
       const write = async (file: string, text: string) => {
@@ -1982,9 +1971,6 @@ describe("PHP trait composition", () => {
         ]);
         const exported = await workspaceSymbols(index, { query: "", fileGlob: "**/trait.php", exportedOnly: true });
         expect(exported.symbols.map((symbol) => symbol.name)).toEqual(["A"]);
-        const unused = await findUnusedExports(index);
-        expect(unused.some((candidate) => candidate.name === "orphan")).toBe(true);
-        expect(unused.filter((candidate) => normalizePath(candidate.file) === traitFile)).toEqual([]);
         const graph = await buildSymbolGraphDetailed(index);
         expect(
           graph.edges

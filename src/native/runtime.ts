@@ -367,8 +367,3 @@ export function assertNativeRequiredAvailable(
     `${NATIVE_REQUIRED_ERROR_PREFIX} on ${process.platform}-${process.arch}; run codegraph doctor${suffix}`,
   );
 }
-
-export function isNativeBindingLoadedForLanguage(languageId: string): boolean {
-  const state = loadBinding();
-  return state.loaded && state.supportedLanguageIds.has(languageId);
-}

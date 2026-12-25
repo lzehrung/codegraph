@@ -11,7 +11,7 @@ import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from
 import { disposeSessionQueryIndex, ensureSessionQueryIndex } from "../src/agent/query-index/session-store.js";
 import * as updateModule from "../src/agent/query-index/update.js";
 import { resolveQueryIndexPaths, resolveQueryIndexSourcePath } from "../src/agent/query-index/paths.js";
-import { expectedQueryIndexVersionMetadata, probeQueryIndexSqliteSupport } from "../src/agent/query-index/schema.js";
+import { ensureQueryIndexSchema, expectedQueryIndexVersionMetadata } from "../src/agent/query-index/schema.js";
 import { SqliteDatabase, SqliteStatement, type SqliteRow } from "../src/sqlite-driver.js";
 import { ensureQueryIndex } from "../src/agent/query-index/update.js";
 import {
@@ -122,7 +122,16 @@ afterEach(async () => {
 
 describe("persistent query index", () => {
   it("supports FTS5 trigram on the supported Node runtime", () => {
-    expect(probeQueryIndexSqliteSupport()).toEqual({ enableFts5: true, trigram: true });
+    const db = new SqliteDatabase(":memory:");
+    try {
+      ensureQueryIndexSchema(db);
+      db.prepare("INSERT INTO chunk_search(rowid, normalized_text) VALUES (1, ?)").run("persistent codegraph search");
+      expect(db.prepare("SELECT rowid FROM chunk_search WHERE chunk_search MATCH ?").all("code")).toEqual([
+        { rowid: 1 },
+      ]);
+    } finally {
+      db.close();
+    }
   });
 
   it("reopens an exact sidecar without source reads and preserves full-scan ranking", async () => {

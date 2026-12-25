@@ -339,14 +339,6 @@ export async function lookupJvmImport(
   return lookup;
 }
 
-export async function resolveJvmImportPath(
-  projectRoot: string,
-  spec: string,
-  options: JvmImportResolutionOptions,
-): Promise<string | null> {
-  return (await lookupJvmImport(projectRoot, spec, options)).file;
-}
-
 export function clearJvmResolutionCaches(): void {
   kotlinImportResolutionCache.clear();
   kotlinProjectSymbolIndexCache.clear();

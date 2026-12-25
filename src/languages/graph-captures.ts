@@ -44,19 +44,6 @@ export function importCapture<T>(
   return caps[name];
 }
 
-export function isGraphImportCapture(name: string): name is GraphImportCapture {
-  return (GRAPH_IMPORT_CAPTURES as readonly string[]).includes(name);
-}
-
-export function graphImportCaptures<T>(byName: Record<string, T | undefined>): GraphImportCaptureMap<T> {
-  const out: GraphImportCaptureMap<T> = {};
-  for (const name of GRAPH_IMPORT_CAPTURES) {
-    const capture = byName[name];
-    if (capture !== undefined) out[name] = capture;
-  }
-  return out;
-}
-
 /** Compile error if `"mod"` is ever added: that name is identifier-equality, not a path. */
 type AssertNever<T extends never> = T;
 export type GraphImportCaptureExcludesMod = AssertNever<Extract<GraphImportCapture, "mod">>;

@@ -9,13 +9,12 @@ import {
   listMemoryCachedModuleFiles,
   memoryCacheLostPayloads,
   peekCachedModule,
-  tryLoadFromCache,
-  writeToCache,
 } from "../src/indexer/build-cache/module-cache.js";
 import { RootBucketedLru, type MemoryCacheRow } from "../src/indexer/build-cache/memory-row-cache.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
 
 const MEMORY = { cache: "memory" } as const;
 const CAPACITY = 5000;

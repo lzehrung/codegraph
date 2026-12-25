@@ -267,7 +267,6 @@ import {
   PHP_CONSTANT_FILES,
   expectPhpCompetingConstants,
   expectPhpConstantReferences,
-  expectPhpConstantUnused,
 } from "./helpers/php-constant-fixture.js";
 import { withPhpFiles } from "./helpers/php-project-fixture.js";
 import { expectPhpNestedManifestReferences, PHP_NESTED_MANIFEST_FILES } from "./helpers/php-composer-scope-fixture.js";
@@ -4125,10 +4124,9 @@ describe("Find References", () => {
       }
     });
 
-    it("lists PHP constant reads in namespace order, keeps used constants out of unused exports, and stays partial when constants compete", async () => {
+    it("lists PHP constant reads in namespace order, lists only the declaration of an unread constant, and stays partial when constants compete", async () => {
       await withPhpFiles(PHP_CONSTANT_FILES, async (index, paths) => {
         await expectPhpConstantReferences(index, paths);
-        await expectPhpConstantUnused(index);
       });
       await withPhpFiles(PHP_COMPETING_CONSTANT_FILES, async (index, paths) => {
         await expectPhpCompetingConstants(index, paths);

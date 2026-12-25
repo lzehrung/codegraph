@@ -8,7 +8,6 @@ import {
   getCallCompatibilityLanguageProfile,
   getCallCompatibilityProvider,
   getCallCompatibilitySupportedLanguages,
-  isCallCompatibilityLanguageSupported,
 } from "../../src/impact/call-compatibility/providers/index.js";
 import { CALLABLE_ARITY_LANGUAGE_PROFILES } from "../../src/languages/callable-arity.js";
 import { getAllLanguages, getLanguageById } from "../../src/languages/registry.js";
@@ -49,15 +48,14 @@ describe("call compatibility provider registry", () => {
 
   it("never claims the unregistered javascript, typescript, or jsx ids", () => {
     for (const languageId of ["javascript", "typescript", "jsx"]) {
-      expect(isCallCompatibilityLanguageSupported(languageId)).toBe(false);
       expect(getCallCompatibilityProvider(languageId)).toBeNull();
     }
   });
 
   it("does not claim graph-only or SQL call compatibility support", () => {
-    expect(isCallCompatibilityLanguageSupported("markdown")).toBeFalsy();
-    expect(isCallCompatibilityLanguageSupported("css")).toBeFalsy();
-    expect(isCallCompatibilityLanguageSupported("sql")).toBeFalsy();
+    expect(getCallCompatibilityProvider("markdown")).toBeNull();
+    expect(getCallCompatibilityProvider("css")).toBeNull();
+    expect(getCallCompatibilityProvider("sql")).toBeNull();
   });
 
   it("keys the profile table to exactly the declared call-compatibility languages", () => {

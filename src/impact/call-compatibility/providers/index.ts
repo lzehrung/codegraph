@@ -73,10 +73,6 @@ export function getCallCompatibilityProvider(languageId: string): CallCompatibil
   return null;
 }
 
-export function isCallCompatibilityLanguageSupported(languageId: string): boolean {
-  return getCallCompatibilityProvider(languageId) !== null;
-}
-
 export function getCallCompatibilitySupportedLanguages(): readonly string[] {
   return callCompatibilityLanguageIds;
 }

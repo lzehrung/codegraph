@@ -16,12 +16,11 @@ import {
   persistExportFromModule,
   removeModulesFromCache,
   resetDiskModuleCacheSqliteStateForTests,
-  tryLoadFromCache,
-  writeToCache,
 } from "../src/indexer/build-cache/module-cache.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import type { BuildReport, ModuleIndex } from "../src/indexer/types.js";
 import { SymbolKind } from "../src/indexer/types.js";
+import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
 
 function moduleFor(file: string, label: string): ModuleIndex {
   return {

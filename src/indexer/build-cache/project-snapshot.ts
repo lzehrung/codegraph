@@ -23,7 +23,7 @@ import { removeStaleTempFiles, writeFileAtomically } from "../../util/atomic-fil
 import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js";
 import { logWithLevel } from "../../logging.js";
 import { SymbolKind } from "../types.js";
-import { callableIdentityWithFile, isCallableIdentity } from "../callable-identity.js";
+import { isCallableIdentity } from "../callable-identity.js";
 import { isCsharpNamespaceFacts } from "../../util/csharp-tree.js";
 import { isJvmFileFacts } from "../../util/jvm-tree.js";
 import { isOptionalInheritedMethodFacts } from "../inherited-method-facts.js";
@@ -44,8 +44,7 @@ import {
   createStoredPathResolver,
   loadAllCachedModules,
   moduleRowHasOwner,
-  persistExportFromModule,
-  rehydrateExportFromModule,
+  transformModule,
   type FileSignature,
   isOptionalNativeOutcome,
   isOptionalPythonStarNames,
@@ -79,7 +78,6 @@ const SNAPSHOT_SYMBOL_KINDS = new Set<SymbolKind>(Object.values(SymbolKind));
 // source bumps both versions and neither copy of a filter built the old way is reused.
 // Snapshot v14 and bloom sidecar v5: identifier tokens are also stored split at Unicode whitespace.
 export const PROJECT_SNAPSHOT_VERSION = 14;
-const LEGACY_EMBEDDED_MODULE_SNAPSHOT_VERSION = 10;
 export const BLOOM_FILTER_SNAPSHOT_VERSION = 5;
 export const BLOOM_FILTER_SNAPSHOT_FILENAME = "bloom-filters.json";
 
@@ -414,44 +412,6 @@ function serializedProjectRoot(projectRoot: string): string {
 function snapshotPathMap(root: string, toRelative: boolean): (value: string) => string {
   if (!toRelative) return createStoredPathResolver(root);
   return (value) => (path.isAbsolute(value) ? cacheRelativePath(root, value) : value);
-}
-
-function transformModule(
-  root: string,
-  module: ModuleIndex,
-  toRelative: boolean,
-  mapPath: (value: string) => string,
-): ModuleIndex {
-  const symbol = (local: SymbolDef): SymbolDef => {
-    const nextFile = mapPath(local.file);
-    return {
-      ...local,
-      file: nextFile,
-      ...(local.callable ? { callable: callableIdentityWithFile(local.callable, local.file, nextFile) } : {}),
-    };
-  };
-  return {
-    ...module,
-    file: mapPath(module.file),
-    locals: module.locals.map(symbol),
-    exports: module.exports.map((entry) => {
-      if (entry.type === "local") {
-        return { ...entry, target: symbol(entry.target) };
-      }
-      const copy = { ...entry };
-      if (toRelative) persistExportFromModule(root, copy);
-      else rehydrateExportFromModule(copy, mapPath);
-      return copy;
-    }),
-    imports: module.imports.map((binding) => ({
-      ...binding,
-      ...(typeof binding.resolved === "string" ? { resolved: mapPath(binding.resolved) } : {}),
-      ...(binding.pythonAmbiguousFiles ? { pythonAmbiguousFiles: binding.pythonAmbiguousFiles.map(mapPath) } : {}),
-      ...(binding.kind === "star" && binding.jvmPackageFiles
-        ? { jvmPackageFiles: binding.jvmPackageFiles.map(mapPath) }
-        : {}),
-    })),
-  };
 }
 
 function transformSnapshotAnalysisReport(
@@ -902,7 +862,7 @@ export async function tryLoadWorkspaceManifestEdgesFromSnapshot(
     if (!migrated || typeof migrated !== "object" || Array.isArray(migrated)) return null;
     const payload = migrated as Partial<ProjectIndexSnapshotPayload>;
     if (
-      !isSupportedProjectSnapshotVersion(payload.version) ||
+      payload.version !== PROJECT_SNAPSHOT_VERSION ||
       !snapshotMatchesPublication(payload, manifest) ||
       !provesUnlistedPythonBindings(payload) ||
       !snapshotIdentityMatches(
@@ -1041,7 +1001,7 @@ export async function tryLoadProjectSnapshotModules(
       modules.set(moduleKey, mod);
     }
     // In a thin snapshot, candidates other than its embedded modules came from verified SQLite rows.
-    const provedRows = modules.size && snapshotHydratesModulesFromDisk(payload.version);
+    const provedRows = modules.size;
     const embedded =
       provedRows && payload.modules.length
         ? new Set(payload.modules.map((mod) => fileIdentityKey(mod.file)))
@@ -1140,7 +1100,7 @@ function persistedBloomFiltersFromSnapshot(
   if (!migrated || typeof migrated !== "object") return null;
   const payload = migrated as Partial<ProjectIndexSnapshotPayload>;
   if (
-    !isSupportedProjectSnapshotVersion(payload.version) ||
+    payload.version !== PROJECT_SNAPSHOT_VERSION ||
     typeof payload.projectRoot !== "string" ||
     payload.implementationFingerprint !== getImplementationFingerprint()
   ) {
@@ -1173,14 +1133,6 @@ function createPersistedBloomFilters(
       return filters.get(file);
     },
   };
-}
-
-function isSupportedProjectSnapshotVersion(version: unknown): boolean {
-  return version === PROJECT_SNAPSHOT_VERSION || version === LEGACY_EMBEDDED_MODULE_SNAPSHOT_VERSION;
-}
-
-function snapshotHydratesModulesFromDisk(version: number): boolean {
-  return version === PROJECT_SNAPSHOT_VERSION;
 }
 
 /**
@@ -1267,25 +1219,23 @@ function collectSnapshotModules(
   for (const mod of payload.modules) {
     modules.set(fileIdentityKey(mod.file), mod);
   }
-  if (snapshotHydratesModulesFromDisk(payload.version)) {
-    const cachedModules = loadAllCachedModules(projectRoot, opts);
-    if (!cachedModules && modules.size === 0) return null;
-    if (cachedModules?.size) {
-      const generationKeys = generationRowKeys(payload, manifest, rowEnvironment);
-      for (const [key, row] of cachedModules) {
-        if (modules.has(key)) continue;
-        // A row of another generation counts as a missing row: the file extracts again.
-        if (row.sig !== generationKeys.get(key)) continue;
-        modules.set(key, row.mod);
-      }
+  const cachedModules = loadAllCachedModules(projectRoot, opts);
+  if (!cachedModules && modules.size === 0) return null;
+  if (cachedModules?.size) {
+    const generationKeys = generationRowKeys(payload, manifest, rowEnvironment);
+    for (const [key, row] of cachedModules) {
+      if (modules.has(key)) continue;
+      // A row of another generation counts as a missing row: the file extracts again.
+      if (row.sig !== generationKeys.get(key)) continue;
+      modules.set(key, row.mod);
     }
-    // Star expansion replaces each star importer with an expanded copy and writes to no loaded
-    // module, so a frozen snapshot-embedded body expands like a SQLite row.
-    expandStarImports(modules, opts);
-    for (const [key, mod] of modules) {
-      if (Object.isFrozen(mod)) continue;
-      modules.set(key, freezeSnapshotPayload(mod));
-    }
+  }
+  // Star expansion replaces each star importer with an expanded copy and writes to no loaded
+  // module, so a frozen snapshot-embedded body expands like a SQLite row.
+  expandStarImports(modules, opts);
+  for (const [key, mod] of modules) {
+    if (Object.isFrozen(mod)) continue;
+    modules.set(key, freezeSnapshotPayload(mod));
   }
   // path-identity: spelling -- Hydration is memoized for this snapshot path and its file identity.
   setBoundedSnapshotCache(hydratedSnapshotModulesCache, snapshotPath, {
@@ -1302,7 +1252,6 @@ function thinSnapshotModulesComplete(
   payload: ProjectSnapshotModulesPayload,
   modules: Map<string, ModuleIndex>,
 ): boolean {
-  if (!snapshotHydratesModulesFromDisk(payload.version)) return true;
   for (const file of Object.keys(payload.fileSignatures)) {
     if (!modules.has(fileIdentityKey(file))) return false;
   }
@@ -1486,7 +1435,7 @@ function isProjectSnapshotModulesPayload(value: unknown): value is ProjectSnapsh
   if (!value || typeof value !== "object") return false;
   const payload = value as Partial<ProjectSnapshotModulesPayload>;
   return (
-    isSupportedProjectSnapshotVersion(payload.version) &&
+    payload.version === PROJECT_SNAPSHOT_VERSION &&
     typeof payload.filesSignature === "string" &&
     typeof payload.projectRoot === "string" &&
     typeof payload.nativeRuntimeFingerprint === "string" &&
@@ -1505,7 +1454,7 @@ function isProjectIndexSnapshotPayload(value: unknown): value is ProjectIndexSna
   if (!value || typeof value !== "object") return false;
   const payload = value as Partial<ProjectIndexSnapshotPayload>;
   return (
-    isSupportedProjectSnapshotVersion(payload.version) &&
+    payload.version === PROJECT_SNAPSHOT_VERSION &&
     typeof payload.filesSignature === "string" &&
     typeof payload.projectRoot === "string" &&
     typeof payload.nativeRuntimeFingerprint === "string" &&

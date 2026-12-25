@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { buildProjectIndex, SymbolKind } from "../src/index.js";
-import { locateChangedSymbols } from "../src/impact/map.js";
+import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 
 type MethodLocalCase = {

@@ -83,16 +83,6 @@ export type ModuleIndexHooks = Readonly<{
   ) => void;
 }>;
 
-/** The existing local/export extraction inputs for one file. */
-export type DeclarationHookContext = {
-  file: FileId;
-  source: string;
-  support: LanguageSupport;
-  imports: ImportBinding[];
-  tree?: SyntaxTreeLike;
-  nativeQueries?: NativeQueryResults | null;
-};
-
 /** Capture supplements, declaration facts, and export completion for one language. */
 export type DeclarationHooks = Readonly<{
   /** Key and replacement role for duplicate local export declarations. */
@@ -159,8 +149,6 @@ export type DeclarationHooks = Readonly<{
     parameter?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
     variable: (node: SyntaxNodeLike, source?: string) => SyntaxNodeLike | null;
   };
-  supplementLocals?: (context: DeclarationHookContext, module: ModuleIndex) => void;
-  definitionFacts?: (context: DeclarationHookContext, node: SyntaxNodeLike, definition: SymbolDef) => void;
   completeExports?: (
     imports: readonly ImportBinding[],
     exports: ExportEntry[],

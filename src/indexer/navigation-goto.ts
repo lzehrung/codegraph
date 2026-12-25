@@ -5831,7 +5831,7 @@ export async function resolveCppImplicitMember(
   return rejected ? null : member;
 }
 
-export { supportsReceiverCallEdges, supportsReceiverMemberNavigation } from "../util/member-access-tables.js";
+export { supportsReceiverMemberNavigation } from "../util/member-access-tables.js";
 
 /** A C++ receiver's class and the pointer or array levels its written declarations put above it. */
 type CppWrittenType = { owner: SymbolDef; depth: number };

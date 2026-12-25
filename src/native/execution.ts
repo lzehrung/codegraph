@@ -6,7 +6,6 @@ import type {
   NativeQueryExecution,
   NativeDuplicateTokens,
   NativeExtractionExecution,
-  NativeQueryResults,
   NativeQueryScope,
   NativeSingleQueryExecution,
   NativeSyntaxTreeExecution,
@@ -36,10 +35,6 @@ export function getNativeDuplicateTokens(source: string): NativeDuplicateTokens 
     return null;
   }
 }
-export function runNativeLanguageQueries(source: string, support: LanguageSupport): NativeQueryResults | null {
-  return getNativeQueryExecution(source, support).results;
-}
-
 export function getNativeQueryExecutionForState(
   source: string,
   support: LanguageSupport,

@@ -69,18 +69,6 @@ export function collectBoundedRawSqlRows(
   };
 }
 
-export function boundRawSqlResult(result: RawSqlResult, byteLimit: number): RawSqlResult {
-  const collected = collectBoundedRawSqlRows(result.columns, result.rows, {
-    maxRows: result.rowLimit ?? result.rows.length,
-    maxBytes: byteLimit,
-  });
-  return {
-    ...result,
-    ...collected,
-    truncated: Boolean(result.truncated || collected.truncated),
-  };
-}
-
 export function normalizeSqliteValue(
   value: unknown,
   maxCellBytes: number = MAX_SQLITE_CELL_BYTES,

@@ -12,7 +12,7 @@ import {
 } from "../src/worker/native-extract-worker.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
 import { buildProjectIndex, buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
-import { contentSignatureForFile, fileSignature, writeToCache } from "../src/indexer/build-cache/module-cache.js";
+import { contentSignatureForFile, fileSignature } from "../src/indexer/build-cache/module-cache.js";
 import { moduleSignatureEnvironment, moduleSignatureFor } from "../src/indexer/build-cache/module-signature.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
@@ -21,6 +21,7 @@ import { BloomFilter, buildBloomFilterFromSource } from "../src/util/bloom-filte
 
 import type { NativeBinding, NativeSyntaxTree } from "../src/native/contracts.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
+import { writeToCache } from "./helpers/module-cache.js";
 import type { BuildReport } from "../src/indexer/types.js";
 
 afterEach(() => {

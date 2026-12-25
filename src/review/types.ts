@@ -1,6 +1,6 @@
 import type { MarkdownLinkCheckResult } from "../document-links/check.js";
 import type { CandidateTestFile } from "../impact/context.js";
-import type { CallCompatibilityHint, FileChange, MemberResolutionCoverage } from "../impact/types.js";
+import type { CallCompatibilityHint, MemberResolutionCoverage } from "../impact/types.js";
 import type { AnalysisSummary } from "../analysis-summary.js";
 import type { BuildReport, IncrementalBuildOptions, ProjectIndex, ReferenceCoverage } from "../indexer/types.js";
 import type { DuplicatePreparedAnalysis } from "../duplicates.js";
@@ -129,8 +129,6 @@ export type ReviewBuildReport = {
 };
 
 export type ReviewDiffMetadata = Pick<ReviewFileSummary, "oldFile" | "similarityIndex" | "modeChanged">;
-
-export type ReviewDiffChange = FileChange;
 
 /**
  * Per-collection caps applied only when a `ReviewReport` crosses a bounded

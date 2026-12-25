@@ -157,8 +157,8 @@ describe("thin project snapshot", () => {
     expect(Object.keys(snapshot.fileSignatures).some((file) => file.includes("gone.ts"))).toBe(false);
   });
 
-  it("still loads a v10 snapshot that embeds module bodies", async () => {
-    const root = await roots.create("cg-thin-snapshot-v10-");
+  it("loads a snapshot that embeds every module body", async () => {
+    const root = await roots.create("cg-thin-snapshot-embedded-");
     await fsp.writeFile(path.join(root, "alpha.ts"), "export const alpha = 1;\n", "utf8");
     await fsp.writeFile(path.join(root, "beta.ts"), "export const beta = 1;\n", "utf8");
     const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -166,15 +166,14 @@ describe("thin project snapshot", () => {
     const byFile = new Map<string, { file: string }>();
     for (const module of sqliteModulePayloads(root)) byFile.set(module.file, module);
     for (const module of snapshot.modules) byFile.set(module.file, module);
-    const v10 = { ...snapshot, version: 10, modules: [...byFile.values()] };
-    const { brotliCompressSync, constants } = await import("node:zlib");
+    const embedded = { ...snapshot, modules: [...byFile.values()] };
     await fsp.writeFile(
       snapshotPath(root),
-      brotliCompressSync(JSON.stringify(v10), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }),
+      brotliCompressSync(JSON.stringify(embedded), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }),
     );
 
     const manifest = await loadManifest(root, { cache: "disk" });
-    if (!manifest) throw new Error("Expected manifest for v10 snapshot load.");
+    if (!manifest) throw new Error("Expected manifest after the disk build.");
     const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     expect(loaded).not.toBeNull();
     expect(loaded?.index.byFile.size).toBe(index.byFile.size);
@@ -183,9 +182,10 @@ describe("thin project snapshot", () => {
         .get(fileIdentityKey(normalizePath(path.join(root, "alpha.ts"))))
         ?.locals.some((local) => local.localName === "alpha"),
     ).toBe(true);
+    closeDiskCacheDatabase(root, { cache: "disk" });
   });
 
-  it("rejects a legacy snapshot with a malformed docstring-check marker", async () => {
+  it("rejects a snapshot with a malformed docstring-check marker", async () => {
     const root = await roots.create("cg-snapshot-docstring-marker-");
     await fsp.writeFile(path.join(root, "api.ts"), "/** documented */\nexport function documented() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -196,7 +196,7 @@ describe("thin project snapshot", () => {
     const api = modules.get("api.ts");
     if (!api) throw new Error("Expected api.ts in the module cache.");
     modules.set("api.ts", { ...api, docstringsChecked: "yes" });
-    const malformed = { ...snapshot, version: 10, modules: [...modules.values()] };
+    const malformed = { ...snapshot, modules: [...modules.values()] };
     await fsp.writeFile(
       snapshotPath(root),
       brotliCompressSync(JSON.stringify(malformed), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }),
@@ -245,7 +245,7 @@ describe("thin project snapshot", () => {
     });
   });
 
-  it("persists each module's native outcome and rejects a legacy snapshot with a malformed one", async () => {
+  it("persists each module's native outcome and rejects a snapshot with a malformed one", async () => {
     const root = await roots.create("cg-snapshot-native-outcome-");
     await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -257,7 +257,7 @@ describe("thin project snapshot", () => {
     if (!api) throw new Error("Expected api.ts in the module cache.");
     expect(api.nativeOutcome).toBe("used");
     modules.set("api.ts", { ...api, nativeOutcome: "maybe" });
-    const malformed = { ...snapshot, version: 10, modules: [...modules.values()] };
+    const malformed = { ...snapshot, modules: [...modules.values()] };
     await fsp.writeFile(
       snapshotPath(root),
       brotliCompressSync(JSON.stringify(malformed), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }),
@@ -336,7 +336,7 @@ describe("thin project snapshot", () => {
     expect(named).toEqual(["other"]);
   });
 
-  it("rejects a legacy snapshot with a malformed parser-degraded marker", async () => {
+  it("rejects a snapshot with a malformed parser-degraded marker", async () => {
     const root = await roots.create("cg-snapshot-parser-degraded-malformed-");
     await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -347,7 +347,7 @@ describe("thin project snapshot", () => {
     const api = modules.get("api.ts");
     if (!api) throw new Error("Expected api.ts in the module cache.");
     modules.set("api.ts", { ...api, parserDegraded: "yes" });
-    const malformed = { ...snapshot, version: 10, modules: [...modules.values()] };
+    const malformed = { ...snapshot, modules: [...modules.values()] };
     await fsp.writeFile(
       snapshotPath(root),
       brotliCompressSync(JSON.stringify(malformed), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }),

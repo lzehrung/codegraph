@@ -3066,22 +3066,6 @@
       "count": 1
     },
     {
-      "file": "src/indexer/unused-exports.ts",
-      "rule": "raw-path-key",
-      "symbol": "packageEntryPoints",
-      "fingerprint": "97151ad769c2863e659e53b8a5e1652d3e2a3d0b765f8f4a0c984bfb98258562",
-      "expression": "new Set < string > ( [ path . join ( root , \"package.json\" ) ] )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/unused-exports.ts",
-      "rule": "raw-path-key",
-      "symbol": "packageEntryPoints",
-      "fingerprint": "9fa487736a1f279890dc32be17f098bd1541bcd4112265bf6a665c348ee7e031",
-      "expression": "manifests . add ( info . path )",
-      "count": 1
-    },
-    {
       "file": "src/indexer/workspace-symbols.ts",
       "rule": "raw-path-key",
       "symbol": "createSymbolFileTable::<anonymous>",

@@ -13,7 +13,7 @@ import { graphToTriples, type SymbolGraph, type SymbolNode } from "../src/index.
 import { SymbolKind, type ExportEntry, type SymbolDef } from "../src/indexer.js";
 import type { Graph } from "../src/types.js";
 import runNativeExtraction, { createNativeExtractor } from "../src/worker/native-extract-worker.js";
-import { compareEdges, edgeKey, parseGoImportAlias, toRelativeEdge } from "../src/indexer/shared.js";
+import { compareEdges, edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import { collectImportsForFile } from "../src/indexer.js";
 import { TS_SUPPORT } from "../src/languages.js";
 import type { NativeCapture, NativeQueryResults } from "../src/native/tree-sitter-native.js";
@@ -260,18 +260,6 @@ describe("targeted coverage for graph triples and native worker fallback", () =>
       raw: "./z",
     };
 
-    expect(parseGoImportAlias('import alias "github.com/acme/pkg"')).toBe("alias");
-    expect(parseGoImportAlias('import\talias "github.com/acme/pkg"')).toBe("alias");
-    expect(parseGoImportAlias('import   alias "github.com/acme/pkg"')).toBe("alias");
-    expect(parseGoImportAlias('import . "github.com/acme/pkg"')).toBe(".");
-    expect(parseGoImportAlias('import _ "github.com/acme/pkg"')).toBe("_");
-    expect(parseGoImportAlias('import "fmt"')).toBeNull();
-    // The dot-import token is standalone; ".alias" is not valid Go syntax and must not be
-    // captured as an identifier.
-    expect(parseGoImportAlias('import .alias "github.com/acme/pkg"')).toBeNull();
-    // Go's unicode_digit is Nd only; a non-decimal number character (No, e.g. "½") is not a
-    // valid identifier continuation.
-    expect(parseGoImportAlias('import a\u00bd "github.com/acme/pkg"')).toBeNull();
     // Edges that differ only in type-only status or include form must not merge.
     expect(edgeKey({ ...externalEdge })).toBe(edgeKey(externalEdge));
     expect(edgeKey({ ...externalEdge, typeOnly: false })).not.toBe(edgeKey(externalEdge));

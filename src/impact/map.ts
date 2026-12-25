@@ -42,14 +42,6 @@ function functionScopedFact(symbolDef: SymbolDef): Pick<ChangedSymbol, "function
   return symbolDef.functionScoped ? { functionScoped: true } : {};
 }
 
-export async function locateChangedSymbols(
-  index: ProjectIndex,
-  file: FileId,
-  hunks: FileChange["hunks"],
-): Promise<ChangedSymbol[]> {
-  return (await locateChangedSymbolsWithLines(index, file, hunks)).changedSymbols;
-}
-
 export async function locateChangedSymbolsWithLines(
   index: ProjectIndex,
   file: FileId,

@@ -24,6 +24,7 @@ import { goToSqlDefinition } from "../src/languages/sql/navigation.js";
 import { createTestIndex } from "./test-utils.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
+import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 
 describe("Reference lookup cache", () => {
   it("scopes cached references by ProjectIndex instance", async () => {
@@ -3215,7 +3216,6 @@ describe("path identity silent lookup regressions", () => {
 
       const index = await buildProjectIndexFromFiles(root, [displayFile], { cache: "off" });
       const { ensureParsedContext } = await import("../src/indexer/parse-context.js");
-      const { locateChangedSymbols } = await import("../src/impact/map.js");
       const parsed = await ensureParsedContext(displayFile);
       index.parsed = new Map([[fileIdentityKey(displayFile), parsed]]);
 

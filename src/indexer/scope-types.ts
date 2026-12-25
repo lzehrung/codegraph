@@ -72,8 +72,6 @@ export type ScopeBindingRules = Readonly<{
       includeLaterModuleBindings?: boolean,
     ) => { kind: "explicit"; binding: ImportBinding } | { kind: "local" } | undefined,
   ) => Binding | null;
-  /** Return true when the specialized operation handled the binding, or undefined to continue. */
-  specialBinding?: (scope: Scope, binding: Binding, node: SyntaxNodeLike) => true | undefined;
 }>;
 
 export type BindingKind =

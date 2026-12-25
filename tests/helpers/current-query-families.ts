@@ -1,7 +1,5 @@
-import type { CliCurrentQueryFamily } from "../../src/cli/index-policy.js";
-
 export type CurrentQueryFamilyCase = {
-  family: CliCurrentQueryFamily;
+  family: "navigation" | "graph-query" | "structural-summary" | "duplicate-analysis" | "diff-aware" | "affected-tests";
   /** Representative command for the family; the loader suite carries the mutation matrix. */
   command: string;
   args: (root: string) => string[];
@@ -10,7 +8,6 @@ export type CurrentQueryFamilyCase = {
 /**
  * One representative CLI invocation per current-query wiring family.
  *
- * `tests/cli-index-policy.test.ts` requires every declared family to appear here, and
  * `tests/cli-current-index-freshness.test.ts` runs each case cold and warm.
  */
 export const CURRENT_QUERY_FAMILY_CASES: readonly CurrentQueryFamilyCase[] = [

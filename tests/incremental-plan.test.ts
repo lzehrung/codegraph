@@ -11,7 +11,6 @@ import {
   tsconfigAliasMappedTails,
   listUntrackedProjectFiles,
   provenMembership,
-  resolveIncrementalFileList,
   resolveIncrementalFilePlan,
 } from "../src/indexer/incremental-plan.js";
 import type { ManifestFileEntry } from "../src/indexer/build-cache.js";
@@ -28,7 +27,13 @@ import { listResolutionCandidates } from "../src/util/resolution-candidates.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+
 import { runGit as git } from "./helpers/git.js";
+
+/** The file list of the incremental plan, or null when the fast path cannot be trusted. */
+async function resolveIncrementalFileList(root: string, options: BuildOptions | undefined): Promise<string[] | null> {
+  return (await resolveIncrementalFilePlan(root, options))?.files ?? null;
+}
 
 function fileEdge(from: string, to: string): Edge {
   return { from, to: { type: "file", path: to }, raw: `./${to}` };

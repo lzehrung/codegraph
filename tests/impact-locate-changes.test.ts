@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createTestIndex } from "./test-utils.js";
-import { locateChangedSymbols } from "../src/impact/map.js";
+import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 import type { ChangedSymbol, Hunk } from "../src/impact/types.js";
 
 describe("Impact: changed-lines → symbol mapping", () => {

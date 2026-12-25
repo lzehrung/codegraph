@@ -13,11 +13,6 @@ import {
 } from "./sfc.js";
 import type { SFCBlock, SFCFramework } from "./sfc.js";
 
-interface ParserInput {
-  source: string;
-  sup: LanguageSupport;
-}
-
 export interface PreparedSFCEmbeddedBlock {
   block: SFCBlock;
   source: string;
@@ -58,13 +53,6 @@ export interface SourceInputOptions {
    * script block.
    */
   support?: LanguageSupport | undefined;
-}
-
-export async function prepareParserInput(file: string, opts?: SourceInputOptions): Promise<ParserInput> {
-  const prepared = await prepareSourceInput(file, opts);
-  return {
-    ...prepared,
-  };
 }
 
 export async function prepareSourceInput(file: string, opts?: SourceInputOptions): Promise<SourceInput> {

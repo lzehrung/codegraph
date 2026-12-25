@@ -8,7 +8,6 @@ export type MemberSelectionOptions = {
   /** Callable names fold ASCII case; data member names keep their source spelling. */
   caseInsensitiveCallableNames?: boolean;
   separateMemberScopes?: boolean;
-  classAncestorsOnly?: boolean;
   startAtAncestor?: boolean;
   keepUniqueArityMismatch?: boolean;
   /**
