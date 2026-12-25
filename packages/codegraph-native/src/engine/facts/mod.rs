@@ -14,6 +14,9 @@ mod shape;
 mod spelling;
 mod tokens;
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
@@ -29,7 +32,7 @@ pub(crate) mod testing {
 
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
-    pub(crate) use super::tokens::{names_of, Tokens};
+    pub(crate) use super::tokens::{kinds_of, Tokens};
 
     #[derive(Clone, Copy, PartialEq)]
     enum Defect {
@@ -256,9 +259,15 @@ impl Meaning {
     /// What can stand before the dot in a written type.
     pub(crate) const NAMESPACE: Self = Self(1 << 2);
     pub(crate) const ANY: Self = Self(0b111);
+    pub(crate) const NONE: Self = Self(0);
 
     pub(crate) fn overlaps(self, other: Self) -> bool {
         self.0 & other.0 != 0
+    }
+
+    /// Whether it has every meaning of the other one.
+    pub(crate) fn covers(self, other: Self) -> bool {
+        other.0 & !self.0 == 0
     }
 
     /// Its single meanings, the value first.
@@ -340,7 +349,8 @@ pub(crate) struct Decl {
     pub name: NameId,
     /// The name token.
     pub span: Span,
-    pub doc: Option<Box<str>>,
+    /// Shared by the names of one statement.
+    pub doc: Option<Arc<str>>,
     pub kind: DeclKind,
     pub meaning: Meaning,
     pub flags: Flags,
@@ -360,6 +370,8 @@ pub(crate) struct Decl {
     pub next: Option<DeclId>,
     /// The declaration a reader means by this one, when a branch only narrows its type (a Go type-switch clause).
     pub narrows: Option<DeclId>,
+    /// The declaration with a body that this overload belongs to.
+    pub implementation: Option<DeclId>,
 }
 
 /// Where an identifier stands.
@@ -705,6 +717,29 @@ impl FileFacts {
         Some(self.by_stable[at].1)
     }
 
+    /// The declarations of a name directly in a container that other files can name too, in source order: first the types,
+    /// then everything else.
+    pub(crate) fn declared_in(&self, container: TypePath, name: Name) -> impl Iterator<Item = DeclId> + '_ {
+        let path = path_of(container, name);
+        let on_side = move |path| (1..).map_while(move |nth| self.decl_with_stable(numbered_path(path, nth)));
+        on_side(path).chain(on_side(of_name(path)))
+    }
+
+    /// The use that is the name token of a declaration.
+    pub(crate) fn declaring_use(&self, id: DeclId) -> Option<UseId> {
+        let uses = self.uses.as_slice();
+        let start = self.decls[id].span.start;
+        let first = uses.partition_point(|each| each.span.start < start);
+        let mut here = (first..uses.len()).take_while(|&index| uses[index].span.start == start);
+        here.find(|&index| uses[index].place == Place::Declaration(id)).map(Id::new)
+    }
+
+    /// Whether the parser could not read the text at a place, or only guessed what stands there.
+    pub(crate) fn is_broken(&self, at: Span) -> bool {
+        let first = self.errors.partition_point(|error| error.end <= at.start);
+        self.errors.get(first).is_some_and(|error| error.overlaps(at))
+    }
+
     /// The declarations of the file that are one thing with this one, itself included: overloads, a merged interface, a
     /// class and the namespace that adds to it. A type and a value that only share the spelling are two things.
     pub(crate) fn namesakes(&self, id: DeclId) -> Vec<DeclId> {
@@ -718,9 +753,7 @@ impl FileFacts {
             };
             self.decls.iter().filter(|(_, other)| is_here(other)).map(|(id, _)| id).collect()
         } else {
-            let path = path_of(decl.container, self.name(decl.name));
-            let on_side = |path| (1..).map_while(move |nth| self.decl_with_stable(numbered_path(path, nth)));
-            on_side(path).chain(on_side(of_name(path))).collect()
+            self.declared_in(decl.container, self.name(decl.name)).collect()
         };
         // Whatever shares a meaning with one of them belongs to all: a class joins an interface and a namespace.
         let mut meaning = decl.meaning;
@@ -759,10 +792,5 @@ impl FileFacts {
         std::iter::successors(Some((scope, &self.scopes[scope])), |(_, each)| {
             each.parent.map(|parent| (parent, &self.scopes[parent]))
         })
-    }
-
-    /// Whether a name with this spelling occurs in the file, in whatever role.
-    pub(crate) fn spells(&self, name: Name) -> bool {
-        self.names.as_slice().iter().any(|text| text.name == name)
     }
 }

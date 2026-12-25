@@ -1,47 +1,66 @@
-//! The comment that documents a declaration.
+//! The comments that document a declaration.
+//!
+//! The walk over the tree notes them while it passes. Asking the tree for what stands before a node would search from
+//! the root each time, and a file can have a hundred thousand statements.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
 
 use tree_sitter::Node;
 
-/// The text of the comments directly before the declaration that `name` names, without their marks.
-pub(super) fn leading_doc(name: Node, source: &str) -> Option<Box<str>> {
-    let target = documented(name);
-    let mut run = Vec::new();
-    let mut before = target.prev_named_sibling();
-    while let Some(comment) = before.filter(|node| node.kind().contains("comment")) {
-        run.push(comment);
-        before = comment.prev_named_sibling();
-    }
-    // A comment that starts on the line where the preceding code ends, and stops above the declaration, is about that
-    // code: `a(); // about a`.
-    let code_row = run.last()?.prev_sibling().map(|code| code.end_position().row);
-    let is_about_code = |comment: &Node| {
-        code_row == Some(comment.start_position().row) && comment.end_position().row < target.start_position().row
-    };
-    let texts =
-        run.iter().rev().filter(|comment| !is_about_code(comment)).map(|comment| clean(&source[comment.byte_range()]));
-    let text = texts.collect::<Vec<_>>().join("\n");
-    Some(text.trim()).filter(|text| !text.is_empty()).map(Into::into)
+struct Comment {
+    range: Range<usize>,
+    /// The first and the last row.
+    rows: (usize, usize),
 }
 
-/// The statement whose leading comments belong to the name.
-fn documented(name: Node) -> Node {
-    let mut target = name;
-    if matches!(name.kind(), "identifier" | "type_identifier" | "property_identifier") {
-        target = name.parent().unwrap_or(name);
+/// Comments that follow each other among the children of a node, with no other named child between them.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Run {
+    first: usize,
+    count: usize,
+    /// The row where whatever stands before them ends.
+    code_row: Option<usize>,
+}
+
+/// The comments of a text, and which names they document.
+#[derive(Default)]
+pub(crate) struct Docs {
+    comments: Vec<Comment>,
+    /// By the byte where a name starts: the comments before its declaration, and the row where that starts.
+    of_names: HashMap<usize, (Run, usize)>,
+    /// By the first comment and the row, because all names of one statement share the text.
+    texts: HashMap<(usize, usize), Option<Arc<str>>>,
+}
+
+impl Docs {
+    /// Adds a comment to the run before it, or starts one after code that ends in `code_row`.
+    pub(super) fn extend(&mut self, run: Option<Run>, comment: Node, code_row: Option<usize>) -> Run {
+        let run = run.unwrap_or(Run { first: self.comments.len(), count: 0, code_row });
+        let rows = (comment.start_position().row, comment.end_position().row);
+        self.comments.push(Comment { range: comment.byte_range(), rows });
+        Run { count: run.count + 1, ..run }
     }
-    for wrapper in ["variable_declarator", "export_statement"] {
-        let wraps = |node: Node| {
-            if wrapper == "variable_declarator" {
-                target.kind() == wrapper
-            } else {
-                node.kind() == wrapper
-            }
+
+    pub(super) fn attach(&mut self, name: usize, run: Run, declared_in_row: usize) {
+        self.of_names.insert(name, (run, declared_in_row));
+    }
+
+    /// The text of the comments before the declaration of the name that starts at a byte, without their marks.
+    pub(super) fn text(&mut self, name: usize, source: &str) -> Option<Arc<str>> {
+        let (run, row) = *self.of_names.get(&name)?;
+        let comments = &self.comments[run.first..][..run.count];
+        let read = || {
+            // A comment that starts on the line where the preceding code ends, and stops above the declaration, is
+            // about that code: `a(); // about a`.
+            let is_about_code = |comment: &&Comment| run.code_row == Some(comment.rows.0) && comment.rows.1 < row;
+            let own = comments.iter().filter(|comment| !is_about_code(comment));
+            let text = own.map(|comment| clean(&source[comment.range.clone()])).collect::<Vec<_>>().join("\n");
+            Some(text.trim()).filter(|text| !text.is_empty()).map(Arc::from)
         };
-        if let Some(parent) = target.parent().filter(|parent| wraps(*parent)) {
-            target = parent;
-        }
+        self.texts.entry((run.first, row)).or_insert_with(read).clone()
     }
-    target
 }
 
 fn clean(comment: &str) -> String {

@@ -7,7 +7,7 @@ use crate::engine::facts::{
     BaseShape, BuildTag, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning,
     Place, ScopeKind, TypePath, Usage, GLOBAL_PATH,
 };
-use crate::engine::name::{HashedSet, Name};
+use crate::engine::name::{HashedMap, HashedSet, Name};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
@@ -201,6 +201,10 @@ impl Rows<'_> {
 
     fn declarations(&mut self) {
         let facts = self.facts;
+        // ECMAScript makes one thing of all declarations of a name, so one of them stands for the others. In Go a second
+        // one is a mistake, and nobody knows which is meant. More rows than that would only slow down every lookup.
+        let most = if facts.language.family() == Family::Ecma { 1 } else { 2 };
+        let mut counts = HashedMap::<KeyHash, u8>::default();
         for (id, decl) in facts.decls.iter() {
             let local = decl.flags.has(Flags::LOCAL);
             let member = decl.flags.has(Flags::MEMBER);
@@ -208,15 +212,20 @@ impl Rows<'_> {
                 continue;
             }
             let name = facts.name(decl.name);
-            let stable = decl.stable;
-            let ty = self.type_key(decl.path);
             // A Go method stands at the top of its file and still belongs to its type.
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             for meaning in decl.meaning.each() {
-                let row = Row::Decl { stable, kind: decl.kind, flags: decl.flags, ty };
-                self.push(self.key_of(scope, decl.container, meaning, name), row);
+                let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+                let count = counts.entry(key).or_default();
+                if *count < most {
+                    *count += 1;
+                    let meant = &facts.decls[facts.meant(id)];
+                    let ty = self.type_key(meant.path);
+                    self.rows.push((key, Row::Decl { stable: meant.stable, kind: meant.kind, flags: meant.flags, ty }));
+                }
             }
-            self.push(Key::Item(Symbol { file: self.file, stable }), Row::Item(Arc::new(facts.item_shape(id))));
+            let symbol = Symbol { file: self.file, stable: decl.stable };
+            self.push(Key::Item(symbol), Row::Item(Arc::new(facts.item_shape(id))));
         }
     }
 

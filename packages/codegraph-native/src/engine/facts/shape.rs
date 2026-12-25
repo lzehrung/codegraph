@@ -60,15 +60,10 @@ impl FileFacts {
     /// The declaration that this one stands for: the name behind a narrowed one, the implementation behind an overload.
     pub(crate) fn meant(&self, id: DeclId) -> DeclId {
         let decl = &self.decls[id];
-        if let Some(meant) = decl.narrows {
-            return self.meant(meant);
+        match decl.narrows {
+            Some(meant) => self.meant(meant),
+            None => decl.implementation.unwrap_or(id),
         }
-        let is_whole = |other: &DeclId| {
-            let other = &self.decls[*other];
-            other.kind == decl.kind && !other.flags.has(Flags::SIGNATURE)
-        };
-        let is_overload = decl.flags.has(Flags::SIGNATURE) && !is_inner(decl);
-        is_overload.then(|| self.namesakes(id).into_iter().find(is_whole)).flatten().unwrap_or(id)
     }
 
     pub(crate) fn item_shape(&self, id: DeclId) -> ItemShape {

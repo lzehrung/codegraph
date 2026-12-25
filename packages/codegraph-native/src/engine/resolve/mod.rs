@@ -12,11 +12,11 @@ mod go;
 mod go_imports;
 mod ty;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 
 use super::facts::{
-    DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, TermId, Usage,
-    UseId,
+    Base, DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, TermId,
+    Usage, UseId,
 };
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
@@ -111,6 +111,8 @@ pub(crate) struct Resolver<'g> {
     members: RefCell<HashedMap<GoMember, Resolution>>,
     sets: RefCell<Vec<Box<[Symbol]>>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
+    /// What the file itself writes about where its types get further members from.
+    own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
 }
 
@@ -151,6 +153,7 @@ impl<'g> Resolver<'g> {
             terms: RefCell::default(),
             members: RefCell::default(),
             go_imports: RefCell::default(),
+            own_bases: OnceCell::new(),
             depth: Cell::new(0),
         }
     }

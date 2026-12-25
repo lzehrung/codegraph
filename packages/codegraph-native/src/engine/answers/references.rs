@@ -1,13 +1,14 @@
 //! Every use of a declaration, and every place that keeps the list from being called complete.
 
+use std::collections::HashSet;
+
 use super::contracts::contract;
 use super::{Declared, How};
 use crate::engine::facts::{
     is_inner, Decl, ExportTarget, Family, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
 };
 use crate::engine::generation::Generation;
-use crate::engine::name::Name;
-use crate::engine::parallel;
+use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::FileId;
 
@@ -81,9 +82,9 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let family = facts.language.family();
     let one_file = decls.iter().all(|decl| is_inner(decl));
     let name = facts.name(facts.decls[target.decl].name);
-    let mut known_as = vec![name];
+    let mut known_as = HashedSet::from_iter([name]);
     if family == Family::Ecma && !one_file {
-        let is_renamed_back = spellings(generation, &mut known_as);
+        let is_renamed_back = spellings(generation, name, &mut known_as);
         found.doubts.extend(unfollowed_imports(generation, target.file, &decls));
         if purpose == Purpose::Rename {
             let at_target = |kind| Doubt { kind, file: target.file, at: None };
@@ -91,6 +92,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
             // Merged declarations of one type have one contract.
             let is_member = |each: &&Declared| each.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
             if let Some(member) = targets.iter().find(is_member) {
+                generation.resolve(generation.listed(), threads);
                 let contract = contract(generation, *member);
                 found.doubts.extend(contract.is_open.then(|| at_target(DoubtKind::Linked)));
                 found.doubts.extend(contract.members.iter().filter_map(|member| linked(generation, *member)));
@@ -98,22 +100,17 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         }
     }
     let mentions = |file: &FileId| {
-        let other = generation.facts(*file);
-        other.is_some_and(|other| other.language.family() == family && known_as.iter().any(|name| other.spells(*name)))
+        let other = generation.facts(*file).filter(|other| other.language.family() == family);
+        other.is_some_and(|other| other.names.iter().any(|(_, text)| known_as.contains(&text.name)))
     };
     let files: Vec<_> = match one_file {
         true => vec![target.file],
         false => generation.listed().iter().copied().filter(mentions).collect(),
     };
-    // Resolving is the expensive part, and it is only shared out when many files were never asked about.
-    let open = files.iter().filter(|file| !generation.is_resolved(**file)).count();
-    if open > 1 {
-        parallel::map(&files, parallel::threads_for(open, threads), |file| {
-            generation.results(*file);
-        });
-    }
+    generation.resolve(&files, threads);
     let is_global = family == Family::Ecma && !facts.is_module && !one_file;
-    let search = Search { generation, purpose, decls, name, known_as, target, is_global };
+    let targets = targets.into_iter().collect();
+    let search = Search { generation, purpose, targets, unlike: unlike(decls), name, known_as, target, is_global };
     for file in files {
         search.collect(file, &mut found);
     }
@@ -130,8 +127,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
 
 /// The doubt about a member that no use connects with the renamed one.
 fn linked(generation: &Generation, member: Declared) -> Option<Doubt> {
-    let facts = generation.facts(member.file)?;
-    let at = facts.uses.iter().find(|(_, each)| each.place == Place::Declaration(member.decl)).map(|(id, _)| id);
+    let at = generation.facts(member.file)?.declaring_use(member.decl);
     Some(Doubt { kind: DoubtKind::Linked, file: member.file, at })
 }
 
@@ -151,36 +147,46 @@ fn unfollowed_imports(generation: &Generation, module: FileId, decls: &[&Decl]) 
 
 /// Adds the names that ECMAScript imports and exports give a declaration on its way. Returns whether one of them gets
 /// back to its own name, so that an equal spelling no longer means the same name.
-fn spellings(generation: &Generation, names: &mut Vec<Name>) -> bool {
+fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>) -> bool {
     let default = Name::new("default");
+    let mut given = Vec::new();
+    for file in generation.listed().iter().filter_map(|file| generation.facts(*file)) {
+        let imported = file.imports.iter().filter_map(|(_, import)| match import.kind {
+            ImportKind::Named(name) => Some((file.name(name), file.name(import.local?), false)),
+            ImportKind::Default => Some((default, file.name(import.local?), false)),
+            _ => None,
+        });
+        let exported = file.exports.iter().filter_map(|(_, export)| match &export.target {
+            ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => {
+                Some((file.name(*name), file.name(export.name?), true))
+            }
+            _ => None,
+        });
+        given.extend(imported.chain(exported).filter(|(from, to, _)| from != to));
+    }
+    given.sort_unstable_by_key(|(from, ..)| *from);
     let mut is_renamed_back = false;
-    let mut known = 0;
-    while known < names.len() {
-        known = names.len();
-        for file in generation.listed().iter().filter_map(|file| generation.facts(*file)) {
-            let imported = file.imports.iter().filter_map(|(_, import)| match import.kind {
-                ImportKind::Named(name) => Some((file.name(name), file.name(import.local?), false)),
-                ImportKind::Default => Some((default, file.name(import.local?), false)),
-                _ => None,
-            });
-            let exported = file.exports.iter().filter_map(|(_, export)| match &export.target {
-                ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => {
-                    Some((file.name(*name), file.name(export.name?), true))
-                }
-                _ => None,
-            });
-            for (from, to, is_public) in imported.chain(exported).filter(|(from, to, _)| from != to) {
-                if !names.contains(&from) {
-                    continue;
-                }
-                is_renamed_back |= is_public && to == names[0];
-                if !names.contains(&to) {
-                    names.push(to);
-                }
+    let mut open = vec![own];
+    while let Some(name) = open.pop() {
+        let first = given.partition_point(|(from, ..)| *from < name);
+        for (_, to, is_public) in given[first..].iter().take_while(|(from, ..)| *from == name) {
+            is_renamed_back |= *is_public && *to == own;
+            if names.insert(*to) {
+                open.push(*to);
             }
         }
     }
     is_renamed_back
+}
+
+/// Leaves out declarations that every place treats like one of the others: a generated file can merge thousands.
+fn unlike(mut decls: Vec<&Decl>) -> Vec<&Decl> {
+    let mut known = HashSet::new();
+    decls.retain(|decl| {
+        let kinds = [Flags::MEMBER, Flags::EXPORTED, Flags::LOCAL].map(|flag| decl.flags.has(flag));
+        known.insert((kinds, decl.meaning, is_inner(decl).then_some(decl.scope)))
+    });
+    decls
 }
 
 /// One walk over the uses of the files that could mean a declaration.
@@ -188,9 +194,11 @@ struct Search<'g> {
     generation: &'g Generation,
     purpose: Purpose,
     /// The declaration and everything that belongs to the same name.
-    decls: Vec<&'g Decl>,
+    targets: HashSet<Declared>,
+    /// Some of them, one for each way in which a place can rule them out.
+    unlike: Vec<&'g Decl>,
     name: Name,
-    known_as: Vec<Name>,
+    known_as: HashedSet<Name>,
     target: Declared,
     /// Declared at the top of a script, for every file.
     is_global: bool,
@@ -213,15 +221,15 @@ impl Search<'_> {
                 }
             }
             // The parser guessed what stands here, so whatever a rule made of it is a guess as well.
-            let is_broken = facts.errors.iter().any(|error| error.overlaps(each.span));
+            let is_broken = facts.is_broken(each.span);
             let is_near = |decl: &&Decl| !is_inner(decl) || self.is_in_scope(decl, file, facts, each);
-            if is_broken && self.decls.iter().any(is_near) {
+            if is_broken && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
             let mut meant = None;
             let mut is_shared = false;
             for reached in Declared::all(self.generation, file, results, id) {
-                if reached == self.target || found.twins.contains(&reached) {
+                if self.targets.contains(&reached) {
                     meant = meant.or(Some(reached));
                 } else {
                     is_shared = true;
@@ -241,7 +249,7 @@ impl Search<'_> {
             let (Resolution::Ambiguous(reason) | Resolution::Unresolved(reason)) = results.uses[id.index()] else {
                 continue;
             };
-            if is_broken || self.decls.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
+            if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
             found.doubts.push(doubt(match reason {

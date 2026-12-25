@@ -272,8 +272,16 @@ impl Generation {
         Some(self.imports[id.index()].get_or_init(|| Arc::new(resolve_imports(id, facts, Reader::new(&self.tables)))))
     }
 
-    pub(crate) fn is_resolved(&self, id: FileId) -> bool {
-        self.results.get(id.index()).is_some_and(|results| results.get().is_some())
+    /// Works out the results of many files side by side. Resolving is the expensive part of an answer, and it is only
+    /// shared out when several files were never asked about.
+    pub(crate) fn resolve(&self, files: &[FileId], threads: usize) {
+        let is_open = |id: &&FileId| self.results.get(id.index()).is_some_and(|results| results.get().is_none());
+        let open: Vec<_> = files.iter().filter(is_open).copied().collect();
+        if open.len() > 1 {
+            parallel::map(&open, parallel::threads_for(open.len(), threads), |file| {
+                self.results(*file);
+            });
+        }
     }
 
     /// The Go package or ECMAScript module a file belongs to.

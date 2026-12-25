@@ -1,7 +1,7 @@
 //! The one way from a source text to its facts.
 
 use super::builder::Builder;
-use super::tokens::{name_kinds, Tokens};
+use super::tokens::{known_kinds, Tokens};
 use super::{ecma, go, Family, FileFacts, Language};
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -36,13 +36,12 @@ fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
     let tree = parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse)?;
     let root = tree.root_node();
-    let tokens = Tokens::of_tree(root, source, name_kinds(language, &grammar))?;
+    let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar))?;
     let mut builder = Builder::new(language, source);
-    match language.family() {
-        Family::Go => go::lower(root, &mut builder),
-        Family::Ecma => ecma::lower(root, &mut builder),
-    }
-    builder.account(tokens);
+    builder.read_tree(tokens, |builder| match language.family() {
+        Family::Go => go::lower(root, builder),
+        Family::Ecma => ecma::lower(root, builder),
+    });
     Ok(builder.finish())
 }
 
@@ -55,6 +54,6 @@ pub(crate) fn words_of(language: Language, source: &str) -> FileFacts {
         Family::Go => builder.facts.package = go::written_package(source).map(|name| builder.name(name)),
         Family::Ecma => builder.facts.is_module = ecma::is_written_as_module(source),
     }
-    builder.account(Tokens::of_text(source));
+    builder.read_tree(Tokens::of_text(source), |_| {});
     builder.finish()
 }

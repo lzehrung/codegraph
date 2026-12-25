@@ -7,7 +7,6 @@ import { logWithLevel, type LogLevel } from "../logging.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import { engineHoldsSource } from "../engine/view.js";
 import type { NativeSyntaxTree } from "../native/contracts.js";
-import type { FileSignature } from "./build-cache/module-cache.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import type { ByteToStringIndexMap } from "../native/byte-index.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
@@ -343,13 +342,15 @@ function sourceMatchesGitSignature(source: string, gitSig: string): boolean {
   return convertible && gitBlobId(source.replaceAll("\r\n", "\n"), blobId.length) === blobId;
 }
 
-/** What names the content of a file in its signature: nothing in one that consists of time and size. */
-export function contentIdentity(signature: FileSignature | undefined): string | undefined {
+/** The parts of a file signature that name content. One that consists of time and size has neither. */
+type ContentSignature = { gitSig?: string; contentHash?: string };
+
+export function contentIdentity(signature: ContentSignature | undefined): string | undefined {
   return signature?.gitSig ?? signature?.contentHash;
 }
 
 /** Whether `source` is the content that `signature` names. */
-export function sourceMatchesSignature(source: string, signature: FileSignature | undefined): boolean {
+export function sourceMatchesSignature(source: string, signature: ContentSignature | undefined): boolean {
   const { gitSig, contentHash } = signature ?? {};
   if (gitSig) return sourceMatchesGitSignature(source, gitSig);
   if (!contentHash) return false;

@@ -3,10 +3,11 @@
 
 use tree_sitter::Node;
 
+use super::docs::Docs;
+use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
 use super::tokens::quoted;
 use super::*;
-use super::{docs, lexical};
 use crate::engine::name::{hash_of, HashedMap};
 use crate::engine::text::Utf16Offsets;
 
@@ -21,8 +22,8 @@ pub(crate) struct Builder<'s> {
     offsets: Utf16Offsets<'s>,
     pub facts: FileFacts,
     names: HashedMap<Name, NameId>,
-    /// The first declaration of a name in a scope; the others follow through `Decl::next`.
-    bindings: HashedMap<(ScopeId, Name), DeclId>,
+    pub(super) docs: Docs,
+    bindings: Bindings,
     import_bindings: HashedMap<Name, ImportId>,
     path_counts: HashedMap<TypePath, u32>,
     scope: ScopeId,
@@ -70,7 +71,8 @@ impl<'s> Builder<'s> {
                 by_stable: Vec::new(),
             },
             names: HashedMap::default(),
-            bindings: HashedMap::default(),
+            docs: Docs::default(),
+            bindings: Bindings::default(),
             import_bindings: HashedMap::default(),
             path_counts: HashedMap::default(),
             scope,
@@ -192,7 +194,7 @@ impl<'s> Builder<'s> {
         let decl = self.facts.decls.push(Decl {
             name,
             span,
-            doc: docs::leading_doc(node, self.source),
+            doc: self.docs.text(node.start_byte(), self.source),
             kind,
             meaning: kind.meaning(self.facts.language.family()),
             flags,
@@ -206,6 +208,7 @@ impl<'s> Builder<'s> {
             signature: None,
             next: None,
             narrows: None,
+            implementation: None,
         });
         if !flags.has(Flags::MEMBER) && kind != DeclKind::Label {
             self.bind(decl);
@@ -217,15 +220,11 @@ impl<'s> Builder<'s> {
     /// Makes a declaration visible to bare names of its scope, after the earlier ones of the same name.
     pub(crate) fn bind(&mut self, decl: DeclId) {
         let key = (self.facts.decls[decl].scope, self.facts.name(self.facts.decls[decl].name));
-        let Some(&first) = self.bindings.get(&key) else {
-            self.bindings.insert(key, decl);
-            return;
-        };
-        let mut last = first;
-        while let Some(next) = self.facts.decls[last].next {
-            last = next;
+        let chain = self.bindings.entry(key).or_insert(Chain { first: decl, last: decl });
+        if chain.last != decl {
+            self.facts.decls[chain.last].next = Some(decl);
+            chain.last = decl;
         }
-        self.facts.decls[last].next = Some(decl);
     }
 
     /// Declares `decl` again in the current scope with a narrower type. It has no token of its own.
@@ -238,7 +237,7 @@ impl<'s> Builder<'s> {
 
     /// The first declaration of `text` directly in the current scope.
     pub(crate) fn bound_here(&self, text: &str) -> Option<DeclId> {
-        self.bindings.get(&(self.scope, Name::new(text))).copied()
+        self.bindings.get(&(self.scope, Name::new(text))).map(|chain| chain.first)
     }
 
     /// Whether what this scope declares stays inside a function or a block.
@@ -301,6 +300,7 @@ impl<'s> Builder<'s> {
         let nameable = self.facts.decls.iter().filter(|(_, decl)| in_tables(decl) && decl.narrows.is_none());
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
+        find_implementations(&mut self.facts);
         self.facts.names.shrink();
         self.facts.scopes.shrink();
         self.facts.decls.shrink();
@@ -309,6 +309,28 @@ impl<'s> Builder<'s> {
         self.facts.lists.shrink_to_fit();
         self.facts.signatures.shrink();
         self.facts
+    }
+}
+
+/// Leads every overload that other files can name to the implementation it belongs to, once, because a generated file
+/// can have thousands of them under one name.
+fn find_implementations(facts: &mut FileFacts) {
+    let is_shared = |decl: &Decl| decl.narrows.is_none() && !is_inner(decl);
+    let key = |decl: &Decl| (path_of(decl.container, facts.name(decl.name)), decl.kind);
+    let shared = || facts.decls.iter().filter(|(_, decl)| is_shared(decl));
+    let overloads: Vec<_> = shared().filter(|(_, decl)| decl.flags.has(Flags::SIGNATURE)).collect();
+    let mut found: HashMap<_, Option<DeclId>> = overloads.iter().map(|(_, decl)| (key(decl), None)).collect();
+    if found.is_empty() {
+        return;
+    }
+    for (id, decl) in shared().filter(|(_, decl)| !decl.flags.has(Flags::SIGNATURE)) {
+        if let Some(implementation) = found.get_mut(&key(decl)) {
+            implementation.get_or_insert(id);
+        }
+    }
+    let known: Vec<_> = overloads.iter().map(|(id, decl)| (*id, found[&key(decl)])).collect();
+    for (id, implementation) in known {
+        facts.decls[id].implementation = implementation;
     }
 }
 

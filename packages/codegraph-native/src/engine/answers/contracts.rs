@@ -1,5 +1,7 @@
 //! Members that share a name because their types are related, although no use connects them.
 
+use std::collections::{HashMap, HashSet};
+
 use super::graph::named;
 use super::Declared;
 use crate::engine::facts::{of_values, BaseKind, Flags, Term, TypePath};
@@ -24,42 +26,38 @@ pub(super) fn contract(generation: &Generation, target: Declared) -> Contract {
     // Static members have contracts among themselves.
     let side = member.container & 1;
     let (name, start) = (facts.name(member.name), (target.file, of_values(member.container)));
-    let bases = written_bases(generation);
+    let (mut above, mut below) = (HashMap::<_, Vec<_>>::new(), HashMap::<_, Vec<_>>::new());
+    for (of, base) in written_bases(generation) {
+        above.entry(of).or_default().push(base);
+        below.entry(base).or_default().push(of);
+    }
     let mut found = Contract::default();
     let members_of = |(file, path): Node| {
         let decls = generation.facts(file).into_iter().flat_map(move |facts| {
-            facts.decls.iter().filter(move |(_, decl)| {
-                decl.container == path | side && decl.flags.has(Flags::MEMBER) && facts.name(decl.name) == name
-            })
+            let named = facts.declared_in(path | side, name);
+            named.filter(|decl| facts.decls[*decl].flags.has(Flags::MEMBER))
         });
-        decls.map(move |(decl, _)| Declared { file, decl })
+        decls.map(move |decl| Declared { file, decl })
     };
-    let mut above = vec![start];
-    let mut at = 0;
-    while let Some(&node) = above.get(at) {
-        at += 1;
-        for (_, base) in bases.iter().filter(|(of, _)| *of == node) {
-            match base {
-                None => found.is_open = true,
-                Some(base) if !above.contains(base) => above.push(*base),
-                Some(_) => {}
-            }
-        }
-    }
-    let mut related = above;
+    let mut related = reachable(vec![start], |node| above.get(node).into_iter().flatten().copied().flatten());
+    found.is_open = related.iter().any(|node| above.get(node).is_some_and(|bases| bases.contains(&None)));
     related.retain(|node| *node == start || members_of(*node).next().is_some());
-    at = 0;
-    while let Some(&node) = related.get(at) {
-        at += 1;
-        let below = bases.iter().filter(|(_, base)| *base == Some(node)).map(|(of, _)| *of);
-        for of in below.collect::<Vec<_>>() {
-            if !related.contains(&of) {
-                related.push(of);
-            }
-        }
-    }
+    let related = reachable(related, |node| below.get(&Some(*node)).into_iter().flatten().copied());
     found.members = related.into_iter().filter(|node| *node != start).flat_map(members_of).collect();
     found
+}
+
+/// The nodes that `next` leads to, step by step, after those it starts from.
+fn reachable<I: Iterator<Item = Node>>(start: Vec<Node>, mut next: impl FnMut(&Node) -> I) -> Vec<Node> {
+    let mut known: HashSet<_> = start.iter().copied().collect();
+    let mut nodes = start;
+    let mut at = 0;
+    while let Some(node) = nodes.get(at) {
+        at += 1;
+        let more: Vec<_> = next(node).filter(|node| known.insert(*node)).collect();
+        nodes.extend(more);
+    }
+    nodes
 }
 
 /// Every type with each base it names, which is nothing for one outside the project.

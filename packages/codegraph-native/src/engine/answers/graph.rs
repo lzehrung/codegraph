@@ -132,9 +132,14 @@ impl<'g> FileGraph<'g> {
     }
 
     fn bases(&mut self, facts: &FileFacts, results: &FileResults) {
+        let mut owners = HashMap::new();
+        if !facts.bases.is_empty() {
+            for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_type(decl.kind)) {
+                owners.entry(decl.path).or_insert((id, decl));
+            }
+        }
         for base in &facts.bases {
-            let owner = facts.decls.iter().find(|(_, decl)| decl.path == base.of && is_type(decl.kind));
-            let (Some((owner, decl)), Some(at)) = (owner, base.at) else { continue };
+            let (Some(&(owner, decl)), Some(at)) = (owners.get(&base.of), base.at) else { continue };
             let Term::Name(name) = named(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, *name).next();
             let Some(target) = target else { continue };

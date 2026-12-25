@@ -5,6 +5,7 @@ import type {
   FindReferencesResult,
   GoToRequest,
   GoToResult,
+  ModuleIndex,
   ProjectIndex,
   Reference,
   ReferenceCoverage,
@@ -143,7 +144,7 @@ export function engineReferences(
   if (!target) return { status: "not_found", reason: "Could not resolve definition" };
   const { view } = target.owned;
   const found = view.generation.references(target.file, target.decl, mode === "rename");
-  const sites = readSites(view, found.sites, mode);
+  const uses = readSites(view, found.sites, mode);
   const twins: SymbolDef[] = [];
   for (let at = 0; at < found.twins.length; at += 2) {
     const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
@@ -153,7 +154,7 @@ export function engineReferences(
     const origin = "def" in request ? request.def : target.definition;
     for (const twin of twins) includeCounterpart?.(twin, origin);
   }
-  if (mode === "all") for (const declaration of [...twins, target.definition]) addDeclaration(sites, declaration);
+  const sites = mode === "all" ? withDeclarations(uses, [...twins, target.definition]) : uses;
   const truncated = maxReferences !== undefined && sites.length > maxReferences;
   return {
     status: "ok",
@@ -164,21 +165,44 @@ export function engineReferences(
   };
 }
 
-/** Puts a declaration into its place among the uses of its file, or first if the file has none. */
-function addDeclaration(sites: Reference[], { file, range }: SymbolDef): void {
-  const next = sites.findIndex((site) => site.file === file && site.range.start.index! > range.start.index!);
-  const last = sites.findLastIndex((site) => site.file === file);
-  sites.splice(next < 0 ? last + 1 : next, 0, { file, range });
+/** Puts declarations into their places among the uses of their files. Files without a use come first. */
+function withDeclarations(uses: readonly Reference[], declarations: readonly SymbolDef[]): Reference[] {
+  const waiting = new Map<string, Reference[]>();
+  for (const { file, range } of declarations) {
+    const others = waiting.get(file);
+    if (others) others.push({ file, range });
+    else waiting.set(file, [{ file, range }]);
+  }
+  // The next one of a file is the last one of its list.
+  for (const others of waiting.values()) {
+    others.sort((left, right) => left.range.start.index! - right.range.start.index!).reverse();
+  }
+  const sites: Reference[] = [];
+  for (const [at, use] of uses.entries()) {
+    const others = waiting.get(use.file) ?? [];
+    while (others.length && others.at(-1)!.range.start.index! < use.range.start.index!) sites.push(others.pop()!);
+    sites.push(use);
+    const isLast = uses[at + 1]?.file !== use.file;
+    while (isLast && others.length) sites.push(others.pop()!);
+  }
+  const alone = [...waiting.values()].reverse().flatMap((others) => others.reverse());
+  return [...alone, ...sites];
 }
 
 function readSites(view: EngineView, words: Uint32Array, mode: "all" | "usages" | "rename"): Reference[] {
   const sites: Reference[] = [];
+  const bindingsOf = new Map<ModuleIndex, ReadonlyMap<number, ImportBinding>>();
+  const importAt = (module: ModuleIndex, index: number): ImportBinding | undefined => {
+    const bindings = bindingsOf.get(module) ?? importsByPosition(module.imports);
+    bindingsOf.set(module, bindings);
+    return bindings.get(index);
+  };
   for (let at = 0; at < words.length; at += SITE_WORDS) {
     const { module } = view.files.get(words[at]!)!;
     const range = readToken(words, at + 1);
     const place = words[at + 6]!;
     const how = words[at + 5]!;
-    const binding = place === 1 || place === 2 ? importAt(module.imports, range.start.index!) : undefined;
+    const binding = place === 1 || place === 2 ? importAt(module, range.start.index!) : undefined;
     // An alias is a name of its own, which a new name of the declaration leaves alone.
     if (mode === "rename" && place === 2) continue;
     sites.push({
@@ -191,12 +215,17 @@ function readSites(view: EngineView, words: Uint32Array, mode: "all" | "usages" 
   return sites;
 }
 
-function importAt(imports: readonly ImportBinding[], index: number): ImportBinding | undefined {
-  return imports.find((binding) => {
-    const imported = binding.kind === "named" ? binding.importedRange?.start.index : undefined;
-    const local = binding.kind === "star" ? undefined : binding.localRange?.start.index;
-    return imported === index || local === index;
-  });
+/** The import that a name belongs to, by the offset of the name in the other module or of the one bound here. */
+function importsByPosition(imports: readonly ImportBinding[]): ReadonlyMap<number, ImportBinding> {
+  const found = new Map<number, ImportBinding>();
+  for (const binding of imports) {
+    const imported = binding.kind === "named" ? binding.importedRange : undefined;
+    const local = binding.kind === "star" ? undefined : binding.localRange;
+    for (const index of [imported?.start.index, local?.start.index]) {
+      if (index !== undefined && !found.has(index)) found.set(index, binding);
+    }
+  }
+  return found;
 }
 
 function readCoverage(

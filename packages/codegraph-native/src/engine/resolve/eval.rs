@@ -144,7 +144,7 @@ impl<'g> Resolver<'g> {
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
     /// the names that nobody else can see.
     pub(super) fn bases(&self, ty: TypeKey) -> Vec<FoundBase<'g>> {
-        let mut own = self.facts.bases.iter().filter(|base| TypeKey::new(self.unit, self.file, base.of) == ty);
+        let mut own = self.own_bases.get_or_init(|| self.bases_by_type()).get(&ty).into_iter().flatten();
         let known = |found: FoundBase<'g>| {
             if found.written.is_own() || found.written.file() != self.file {
                 return Some(found);
@@ -152,6 +152,14 @@ impl<'g> Resolver<'g> {
             own.next().map(|base| FoundBase { kind: base.kind, written: self.own(base.term) })
         };
         self.reader.bases(ty).filter_map(known).collect()
+    }
+
+    fn bases_by_type(&self) -> HashedMap<TypeKey, Vec<&'g Base>> {
+        let mut found = HashedMap::<_, Vec<_>>::default();
+        for base in &self.facts.bases {
+            found.entry(TypeKey::new(self.unit, self.file, base.of)).or_default().push(base);
+        }
+        found
     }
 
     pub(super) fn item_of(&self, symbol: Symbol) -> Option<Item<'g>> {

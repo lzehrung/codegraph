@@ -141,11 +141,9 @@ impl<'g> Resolver<'g> {
         })
     }
 
-    /// The one that stands for all declarations of a name: the implementation behind overloads, or else the first.
+    /// Several files can add to one thing. The first of them stands for all.
     fn meant(&self, found: &[Found]) -> Option<Resolution> {
-        let first = found.first()?;
-        let is_whole = |each: &&Found| each.kind == first.kind && !each.flags.has(Flags::SIGNATURE);
-        Some(self.found(found.iter().find(is_whole).unwrap_or(first)))
+        found.first().map(|first| self.found(first))
     }
 
     pub(super) fn ecma_member(&self, receiver: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
