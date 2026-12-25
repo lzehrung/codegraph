@@ -15,8 +15,11 @@ import * as prettier from "prettier";
 import { describe, expect, it } from "vitest";
 import { ALL_CELLS, OMISSIONS_BY_LANGUAGE } from "./call-form-matrix/index.js";
 import { findCoverageProblems, type OmissionsByLanguage } from "./call-form-matrix/omissions.js";
-import { renderCallFormReport } from "./call-form-matrix/report.js";
-import type { CallForm, MatrixCell } from "./call-form-matrix/types.js";
+import { renderCallFormReport, scenarioState, type ScenarioReportInput } from "./call-form-matrix/report.js";
+import { scenarioCells } from "./call-form-matrix/scenarios/cells.js";
+import { SCENARIO_GAPS } from "./call-form-matrix/scenarios/gaps.js";
+import { SCENARIOS } from "./call-form-matrix/scenarios/index.js";
+import { LANGUAGE_ORDER, type CallForm, type MatrixCell } from "./call-form-matrix/types.js";
 
 const REPORT_PATH = path.resolve(process.cwd(), "docs/coverage/call-forms.md");
 const REPO_PRETTIER_CONFIG_PATH = fileURLToPath(new URL("../.prettierrc.json", import.meta.url));
@@ -48,13 +51,62 @@ function fakeCell(id: string, knownGap: boolean, callForm: CallForm = "bare-call
 
 describe("call-form coverage report", () => {
   it("matches the generated table", async () => {
-    const rendered = await formatReportMarkdown(renderCallFormReport(ALL_CELLS, OMISSIONS_BY_LANGUAGE));
+    const scenarios = { table: SCENARIOS, gaps: SCENARIO_GAPS };
+    const rendered = await formatReportMarkdown(renderCallFormReport(ALL_CELLS, OMISSIONS_BY_LANGUAGE, scenarios));
     if (process.env.UPDATE_CALL_FORM_REPORT === "1") {
       await fsp.writeFile(REPORT_PATH, rendered, "utf8");
       return;
     }
     const committed = await fsp.readFile(REPORT_PATH, "utf8");
     expect(rendered).toBe(committed);
+  });
+});
+
+describe("scope and safety table", () => {
+  const cells = LANGUAGE_ORDER.flatMap((language) => scenarioCells(language, SCENARIOS[language]));
+
+  it("lists gaps only for cells that exist, each with its failures", () => {
+    const ids = new Set(cells.map((cell) => cell.id));
+    for (const [id, gap] of Object.entries(SCENARIO_GAPS)) {
+      expect(ids.has(id), id).toBe(true);
+      expect(gap.failures.length, id).toBeGreaterThan(0);
+    }
+  });
+
+  it("gives a one-line reason wherever a language has no program", () => {
+    for (const language of LANGUAGE_ORDER) {
+      const reasons = Object.values(SCENARIOS[language]).filter((cell) => typeof cell === "string");
+      for (const reason of reasons) expect(reason, language).toMatch(/^[^\n]+\.$/);
+    }
+  });
+
+  it("counts a wrong claim over a miss, and a row without a program as n/a", () => {
+    const program = { proof: "rule", files: {} } as const;
+    const table: ScenarioReportInput["table"] = {
+      go: {
+        ...SCENARIOS.go,
+        "local-from-outer": program,
+        "header-bindings": program,
+        reassignment: program,
+        "two-types": "Not in this language.",
+      },
+    };
+    const gap = { reason: "synthetic", frequency: "usual" } as const;
+    const input: ScenarioReportInput = {
+      table,
+      gaps: {
+        "go/local-from-outer": {
+          ...gap,
+          failures: ["cautious: definition u: not found", "wrong: rename f: says safe"],
+        },
+        "go/header-bindings": { ...gap, failures: ["cautious: definition u: not found"] },
+      },
+    };
+
+    expect(scenarioState(input, "go", "local-from-outer")).toBe("WRONG");
+    expect(scenarioState(input, "go", "header-bindings")).toBe("miss");
+    expect(scenarioState(input, "go", "reassignment")).toBe("right");
+    expect(scenarioState(input, "go", "two-types")).toBe("n/a");
   });
 });
 

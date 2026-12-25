@@ -260,6 +260,34 @@ This catalog maps each tricky scenario to the fixture or test that locks its beh
 - Covered forms: function, method, class, and impl parameters, Go receiver parameters and shared constraints, and C++ function, class, alias, variable, and template-template parameters with the class before or after the template. A malformed cached `typeParameter` flag rebuilds.
 - `tests/helpers/kotlin-receiver-review-fixture.ts`, the Kotlin language, navigation, reference, native-parity, and call-form suites: implicit extensions precede global-function decoys, ambiguous extension overloads stay partial, a single declared generic upper bound enables receiver lookup, and external declared or constructed receivers bind exact-type project extensions. Trailing-lambda calls exclude non-function final parameters while function aliases and unknown parameter types remain distinct.
 
+## Scope and safety scenarios
+
+`tests/call-form-matrix/scenarios/` asks 19 situations that once went wrong in one language of all fifteen: each cell is a small program with marked names, or a one-line reason why the language has none. `tests/call-form-matrix.<language>.test.ts` checks `goToDefinition`, `findReferences`, detailed call edges and `rename-preview`; today's wrong and cautious answers are listed exactly in `scenarios/gaps.ts`, and [the call-form report](./coverage/call-forms.md#scope-and-safety) shows the table.
+
+| Situation                                    | Behavior expected                                                                                             |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| New local built from the outer name          | The language decides whether the initializer sees the new local (Go and Kotlin no; JavaScript, C and C# yes). |
+| Loop, catch and header variables             | Each header variable ends with its statement where the language says so; later uses reach the outer name.     |
+| Reassignment or redeclaration                | An assignment reuses a variable unless the language creates one; rename follows that variable only.           |
+| A variable holding one of two types          | Neither method is opened alone; renaming either is unsafe.                                                    |
+| One name for a type and a value              | Type and value uses stay separate in navigation, references and rename.                                       |
+| Call on a receiver of unknown type           | References are partial and rename unsafe.                                                                     |
+| Renaming an override or a required method    | A project family is renamed whole; a method an outside contract names is unsafe to rename.                    |
+| Member redeclared in another form            | Method, property and field forms of one name stay separate.                                                   |
+| Parameters, types and members with one name  | Keyword arguments, type annotations and members each reach their own declaration.                             |
+| Import a neighbouring file could satisfy     | Standard-library and directory imports are not bound to a same-named file.                                    |
+| Re-export, alias and star import             | Indirect names reach their declaration; names a star does not bring do not.                                   |
+| Inner module, namespace or nested type       | Inner names do not leak; outer names stay visible where the language says so.                                 |
+| Declarations for different builds            | No variant is claimed, except the one a build without flags compiles; renaming one variant is unsafe.         |
+| One token with two meanings                  | Shorthand, constructor properties and embedded names get split edits.                                         |
+| One name written two ways                    | Escapes, raw identifiers and case-insensitive names are one symbol.                                           |
+| Use in text the engine does not read         | Macro bodies, templates and reflective strings keep lists partial and renames unsafe.                         |
+| Broken line next to a use                    | The intact use still resolves; the list is partial.                                                           |
+| Rename to a taken, reserved or captured name | The preview is not safe.                                                                                      |
+| Static through a value, extension or mixin   | The member is found through the value or the added type.                                                      |
+
+Where an edge-corpus project already holds a situation, the cell reuses it: `edge-corpus/kotlin/local-initializers`, `edge-corpus/go/short-declarations`, `edge-corpus/go/build-tag-variables`, and the `statement-header-scopes` projects for C, C++, C#, Java and Kotlin.
+
 ## Fixture test matrix
 
 [`fixture-snapshot.md`](./benchmarks/fixture-snapshot.md) is the generated, always-current catalog: a per-language status and test-count snapshot straight from `tests/languages/*.test.ts` runs, with no hand-authored goldens.

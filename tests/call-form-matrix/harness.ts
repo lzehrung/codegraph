@@ -24,6 +24,10 @@
  *
  * A cell marked `knownGap` runs through `it.fails`, so every assertion for it is expected to
  * fail today and the suite still flags the day it starts passing.
+ *
+ * Scenario cells (scope and safety, `./scenarios/`) ask more questions of one program. Their
+ * known wrong and cautious answers are listed exactly (`./scenarios/gaps.ts`), so a change in
+ * either direction fails the suite.
  */
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -38,6 +42,11 @@ import {
 import { DECLARATION_RESOLVED_IMPORT_LANGUAGES } from "../../src/indexer/import-resolution-tables.js";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
+import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
+import { summarizeAnalysis } from "../../src/analysis-summary.js";
+import { symbolId } from "../../src/indexer/symbols.js";
+import type { SymbolDef } from "../../src/indexer/types.js";
+import type { Range } from "../../src/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import {
   assertConsumerAgreement,
@@ -49,7 +58,19 @@ import {
 } from "../helpers/consumer-agreement.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
-import type { Language, MatrixCell, MatrixExtraEdge, MovedVariant, TokenAddress } from "./types.js";
+import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
+import { SCENARIO_GAPS } from "./scenarios/gaps.js";
+import type {
+  Language,
+  LanguageScenarios,
+  MatrixCell,
+  MatrixExtraEdge,
+  MovedVariant,
+  ScenarioMeaning,
+  ScenarioReferences,
+  ScenarioRename,
+  TokenAddress,
+} from "./types.js";
 
 const LINE_COMMENT: Readonly<Record<Language, string>> = {
   ts: "//",
@@ -747,6 +768,382 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         it(`${cell.id}: moving the declaration keeps the answer on the moved declaration`, () =>
           runMovedVariant(cell, moved));
       }
+    });
+  }
+}
+
+/** The calls a scenario asks of an engine, so that another engine can answer the same table. */
+export type ScenarioEngine = {
+  buildProjectIndex: typeof buildProjectIndex;
+  buildSymbolGraphDetailed: typeof buildSymbolGraphDetailed;
+  goToDefinition: typeof goToDefinition;
+  findReferences: typeof findReferences;
+  previewRenameInSnapshot: typeof previewRenameInSnapshot;
+};
+
+export const CURRENT_ENGINE: ScenarioEngine = {
+  buildProjectIndex,
+  buildSymbolGraphDetailed,
+  goToDefinition,
+  findReferences,
+  previewRenameInSnapshot,
+};
+
+/** A marked name: where it is after the markers are removed, and its spelling. */
+export type ScenarioPlace = { file: string; line: number; column: number; token: string };
+
+const SCENARIO_MARKER = /@\[([A-Za-z0-9_]+)\]/g;
+const SCENARIO_TOKEN = /^(?:@"[^"]*"|`[^`]*`|r#\w+|[$@]?(?:\\u[0-9a-fA-F]{4}|[\p{ID_Continue}$])+)/u;
+
+/** The files of a scenario without their markers, and the place of each tag. */
+export function readScenarioSources(files: Readonly<Record<string, string>>): {
+  sources: Record<string, string>;
+  places: Map<string, ScenarioPlace>;
+} {
+  const sources: Record<string, string> = {};
+  const places = new Map<string, ScenarioPlace>();
+  for (const [file, marked] of Object.entries(files)) {
+    let source = "";
+    let copied = 0;
+    for (const match of marked.matchAll(SCENARIO_MARKER)) {
+      source += marked.slice(copied, match.index);
+      copied = match.index + match[0].length;
+      const tag = match[1]!;
+      const token = SCENARIO_TOKEN.exec(marked.slice(copied))?.[0];
+      if (!token) throw new Error(`${file}: no name follows the marker ${tag}`);
+      if (places.has(tag)) throw new Error(`${file}: duplicate tag ${tag}`);
+      const line = source.split("\n").length;
+      places.set(tag, { file, line, column: source.length - source.lastIndexOf("\n"), token });
+    }
+    sources[file] = source + marked.slice(copied);
+  }
+  return { sources, places };
+}
+
+/** The tags a cell treats as declarations, in the order their names appear. */
+function declarationTags(cell: PlacedScenario, places: ReadonlyMap<string, ScenarioPlace>): string[] {
+  const tags = new Set<string>([...Object.keys(cell.refs ?? {}), ...(cell.renames ?? []).map((rename) => rename.of)]);
+  for (const meaning of Object.values(cell.uses ?? {})) {
+    for (const tag of meantTags(meaning)) tags.add(tag);
+  }
+  return [...places.keys()].filter((tag) => tags.has(tag));
+}
+
+/** Every declaration a use may open or call, without the ones nothing proves. */
+function meantTags(meaning: ScenarioMeaning): string[] {
+  if (meaning === null) return [];
+  if (typeof meaning === "string") return [meaning];
+  if ("either" in meaning) return [...meaning.either];
+  return meaning.filter((tag): tag is string => tag !== null);
+}
+
+type ScenarioWorld = {
+  root: string;
+  engine: ScenarioEngine;
+  index: ProjectIndex;
+  graph: DetailedSymbolGraph;
+  sources: Readonly<Record<string, string>>;
+  places: ReadonlyMap<string, ScenarioPlace>;
+  declarations: readonly string[];
+  /** The declaration tag of each definition id the engine answers with. */
+  identities: Map<string, string>;
+};
+
+function relativeFile(world: ScenarioWorld, file: string): string {
+  const root = normalizePath(world.root).replace(/\/$/, "");
+  const normalized = normalizePath(file);
+  return normalized.startsWith(`${root}/`) ? normalized.slice(root.length + 1) : normalized;
+}
+
+function absolutePosition(world: ScenarioWorld, tag: string) {
+  const place = world.places.get(tag)!;
+  return { file: normalizePath(path.join(world.root, place.file)), line: place.line, column: place.column };
+}
+
+/** Whether a range starts on the marked name. */
+function startsOn(range: Range, place: ScenarioPlace): boolean {
+  const { line, column } = range.start;
+  return line === place.line && column >= place.column && column < place.column + place.token.length;
+}
+
+/** Whether a range is the marked name, or a qualified name such as `\Lib\load` that ends with it. */
+function namesPlace(range: Range, place: ScenarioPlace): boolean {
+  if (startsOn(range, place)) return true;
+  const oneLine = range.start.line === place.line && range.end.line === place.line;
+  return oneLine && range.start.column < place.column && range.end.column === place.column + place.token.length;
+}
+
+/** Whether a declaration's range holds the marked name. */
+function holds(range: Range, place: ScenarioPlace): boolean {
+  const after =
+    place.line > range.start.line || (place.line === range.start.line && place.column >= range.start.column);
+  const before = place.line < range.end.line || (place.line === range.end.line && place.column < range.end.column);
+  return after && before;
+}
+
+/** Names a location by its tag: the marked name the range is, else the declaration it holds. */
+function nameLocation(world: ScenarioWorld, file: string, range: Range): string {
+  const relative = relativeFile(world, file);
+  const inFile = [...world.places].filter(([, place]) => place.file === relative);
+  const declared = inFile.filter(([tag]) => world.declarations.includes(tag));
+  const match =
+    declared.find(([, place]) => namesPlace(range, place)) ??
+    inFile.find(([, place]) => namesPlace(range, place)) ??
+    declared.find(([, place]) => holds(range, place));
+  return match?.[0] ?? `${relative}:${range.start.line}:${range.start.column}`;
+}
+
+function nameDefinition(world: ScenarioWorld, def: SymbolDef): string {
+  return world.identities.get(defNodeId(def)) ?? nameLocation(world, def.file, def.range);
+}
+
+/** A graph node's declaration tag; null for an import node, which names no declaration of its own. */
+function nameNode(world: ScenarioWorld, id: string): string | null {
+  const known = world.identities.get(id);
+  if (known) return known;
+  const node = world.graph.nodes.get(id);
+  if (!node) return id;
+  if (node.kind === "import" || node.kind === "namespaceImport") return null;
+  const source = world.sources[relativeFile(world, node.file)];
+  const index = Number(id.slice(id.lastIndexOf("::") + 2));
+  if (source === undefined || !Number.isInteger(index)) return `${relativeFile(world, node.file)}#${node.name}`;
+  const lines = source.slice(0, index).split("\n");
+  const position = { line: lines.length, column: lines[lines.length - 1]!.length + 1, index };
+  return nameLocation(world, node.file, { start: position, end: position });
+}
+
+/** Whether the marked use is followed by an argument list. */
+function isCall(world: ScenarioWorld, place: ScenarioPlace): boolean {
+  const line = world.sources[place.file]!.split("\n")[place.line - 1]!;
+  return /^\s*\(/.test(line.slice(place.column - 1 + place.token.length));
+}
+
+async function checkDefinition(world: ScenarioWorld, tag: string, meaning: ScenarioMeaning): Promise<string[]> {
+  const goto = await world.engine.goToDefinition(world.index, absolutePosition(world, tag));
+  const unproven = meaning === null || (typeof meaning === "object" && "either" in meaning);
+  const meant = meantTags(meaning);
+  if (goto.status !== "ok") {
+    const mayBeNothing = unproven || (Array.isArray(meaning) && meaning.includes(null));
+    return mayBeNothing ? [] : [`cautious: definition ${tag}: not found`];
+  }
+  const opened = nameDefinition(world, goto.definition);
+  if (unproven || !meant.includes(opened)) return [`wrong: definition ${tag}: opens ${opened}`];
+  return [];
+}
+
+/**
+ * The graph's claims at one use: every edge or module-level call recorded there must reach a
+ * declaration the use can mean.
+ */
+function checkEdges(world: ScenarioWorld, tag: string, meaning: ScenarioMeaning): string[] {
+  const place = world.places.get(tag)!;
+  const file = absolutePosition(world, tag).file;
+  const claims = [
+    ...world.graph.edges.flatMap((edge) => (edge.site ? [{ ...edge.site, to: edge.to }] : [])),
+    ...(world.graph.callerContextCalls ?? []).map((call) => ({
+      file: call.origin.file,
+      range: call.range,
+      to: call.to,
+    })),
+  ];
+  const targets = new Set<string>();
+  for (const claim of claims) {
+    if (normalizePath(claim.file) !== file || !namesPlace(claim.range, place)) continue;
+    const name = nameNode(world, claim.to);
+    if (name) targets.add(name);
+  }
+  const meant = meantTags(meaning);
+  const failures: string[] = [];
+  const either = meaning !== null && typeof meaning === "object" && "either" in meaning;
+  const partOfAChoice = either && targets.size < meant.length;
+  for (const name of targets) {
+    if (!meant.includes(name) || partOfAChoice) failures.push(`wrong: graph ${tag}: edge to ${name}`);
+  }
+  const mayBeNothing = Array.isArray(meaning) && meaning.includes(null);
+  const provenCall = !either && !mayBeNothing && meant.length && isCall(world, place);
+  // A call of a variable or property value needs no edge; a call of a function or class does.
+  const callable = [...world.identities].some(([id, name]) => {
+    const kind = world.graph.nodes.get(id)?.kind;
+    return meant.includes(name) && (kind === "function" || kind === "class");
+  });
+  if (provenCall && callable && !targets.size) failures.push(`cautious: graph ${tag}: no call edge`);
+  return failures;
+}
+
+/** A list means exact sites with complete coverage. */
+function referenceSpec(expected: ScenarioReferences) {
+  if (Array.isArray(expected))
+    return { sites: expected as readonly string[], optional: [], possible: [], partial: false };
+  const spec = expected as Exclude<ScenarioReferences, readonly string[]>;
+  return {
+    sites: spec.sites ?? [],
+    optional: spec.optional ?? [],
+    possible: spec.possible ?? [],
+    partial: !!spec.partial,
+  };
+}
+
+async function checkReferences(world: ScenarioWorld, tag: string, expected: ScenarioReferences): Promise<string[]> {
+  const { sites, optional, possible, partial } = referenceSpec(expected);
+  const found = await world.engine.findReferences(world.index, absolutePosition(world, tag));
+  if (found.status !== "ok") return [`cautious: references ${tag}: not found`];
+  const target = nameDefinition(world, found.definition);
+  if (target !== tag) return [`wrong: references ${tag}: are those of ${target}`];
+  const declaration = world.places.get(tag)!;
+  const listed = new Set<string>();
+  for (const reference of found.references) {
+    if (relativeFile(world, reference.file) === declaration.file && namesPlace(reference.range, declaration)) continue;
+    listed.add(nameLocation(world, reference.file, reference.range));
+  }
+  const complete = found.referenceCoverage.state === "complete";
+  const failures: string[] = [];
+  const allowed = new Set([...sites, ...optional, ...possible]);
+  for (const name of [...listed].sort()) {
+    if (!allowed.has(name)) failures.push(`wrong: references ${tag}: lists ${name}`);
+  }
+  const missing = sites.filter((site) => !listed.has(site));
+  if (missing.length) {
+    const kind = complete ? "wrong" : "cautious";
+    const suffix = complete ? ", says complete" : "";
+    failures.push(`${kind}: references ${tag}: misses ${missing.join(", ")}${suffix}`);
+  }
+  const unlisted = possible.filter((site) => !listed.has(site));
+  if (complete && !missing.length && (partial || unlisted.length)) {
+    failures.push(`wrong: references ${tag}: says complete`);
+  }
+  const needsNoDoubt = !partial && !unlisted.length && !possible.length;
+  if (!complete && !missing.length && needsNoDoubt) failures.push(`cautious: references ${tag}: says partial`);
+  return failures;
+}
+
+/** The sources after replacing each place's name, last first so earlier offsets stay valid. */
+function applyReplacements(
+  sources: Readonly<Record<string, string>>,
+  replacements: readonly { file: string; start: number; end: number; text: string }[],
+): Record<string, string> {
+  const edited = { ...sources };
+  for (const change of [...replacements].sort((left, right) => right.start - left.start)) {
+    const source = edited[change.file] ?? "";
+    edited[change.file] = source.slice(0, change.start) + change.text + source.slice(change.end);
+  }
+  return edited;
+}
+
+export function expectedEditSites(
+  rename: ScenarioRename,
+  sources: Readonly<Record<string, string>>,
+  places: ReadonlyMap<string, ScenarioPlace>,
+) {
+  return (rename.edits ?? []).map((edit) => {
+    const [tag, text, token]: readonly (string | undefined)[] = typeof edit === "string" ? [edit] : edit;
+    const place = places.get(tag!);
+    if (!place) throw new Error(`no tag ${tag} for an edit of ${rename.of}`);
+    const lines = sources[place.file]!.split("\n");
+    const start = lines.slice(0, place.line - 1).reduce((total, line) => total + line.length + 1, place.column - 1);
+    return { file: place.file, start, end: start + (token ?? place.token).length, text: text ?? rename.to };
+  });
+}
+
+async function checkRename(world: ScenarioWorld, rename: ScenarioRename): Promise<string[]> {
+  const label = `rename ${rename.of} to ${rename.to}`;
+  const goto = await world.engine.goToDefinition(world.index, absolutePosition(world, rename.of));
+  if (goto.status !== "ok") return rename.unsafe ? [] : [`cautious: ${label}: no symbol at the declaration`];
+  const target = nameDefinition(world, goto.definition);
+  // For two declarations of one symbol (build variants), the engine may answer with the other one.
+  const family = (rename.edits ?? []).map((edit) => (typeof edit === "string" ? edit : edit[0]));
+  const otherVariant = !!rename.unsafe && family.includes(target);
+  if (target !== rename.of && !otherVariant) return [`wrong: ${label}: renames ${target} instead`];
+  const snapshot = {
+    root: world.root,
+    files: [...world.index.byFile.values()].map((module) => module.file),
+    index: world.index,
+    fileGraph: world.index.graph,
+    symbolGraph: world.graph,
+    analysis: summarizeAnalysis({ index: world.index }),
+  };
+  let preview;
+  try {
+    preview = await world.engine.previewRenameInSnapshot(snapshot, {
+      root: world.root,
+      handle: symbolId(goto.definition),
+      newName: rename.to,
+    });
+  } catch {
+    return rename.unsafe ? [] : [`cautious: ${label}: refused`];
+  }
+  if (!preview.safe) return rename.unsafe ? [] : [`cautious: ${label}: says unsafe`];
+  if (rename.unsafe && !rename.edits) return [`wrong: ${label}: says safe`];
+  const actual = preview.edits.map((edit) => ({
+    file: relativeFile(world, path.resolve(world.root, edit.file)),
+    start: edit.range.start.index!,
+    end: edit.range.end.index!,
+    text: edit.newText,
+    name: nameLocation(world, path.resolve(world.root, edit.file), edit.range),
+  }));
+  const after = applyReplacements(world.sources, actual);
+  const wanted = applyReplacements(world.sources, expectedEditSites(rename, world.sources, world.places));
+  if (Object.keys(world.sources).every((file) => after[file] === wanted[file])) return [];
+  if (rename.unsafe) return [`wrong: ${label}: says safe`];
+  const edited = actual.map((edit) => (edit.text === rename.to ? edit.name : `${edit.name}="${edit.text}"`)).sort();
+  return [`wrong: ${label}: says safe but edits [${edited.join(", ")}]`];
+}
+
+/**
+ * Asks every question of a scenario cell and lists the answers that differ from the language:
+ * `wrong:` for a claim the source disproves, `cautious:` for a refusal where an answer exists.
+ */
+export async function evaluateScenario(
+  cell: PlacedScenario,
+  engine: ScenarioEngine = CURRENT_ENGINE,
+): Promise<string[]> {
+  const { sources, places } = readScenarioSources(cell.files);
+  const root = await mkTmpDir(`cgsc-${cell.id.replace(/[^a-z0-9]+/g, "-")}-`);
+  try {
+    for (const [relative, source] of Object.entries(sources)) {
+      const target = path.join(root, relative);
+      await fsp.mkdir(path.dirname(target), { recursive: true });
+      await fsp.writeFile(target, source, "utf8");
+    }
+    const index = await engine.buildProjectIndex(root, { cache: "off" });
+    const graph = await engine.buildSymbolGraphDetailed(index);
+    const declarations = declarationTags(cell, places);
+    const world: ScenarioWorld = {
+      root,
+      engine,
+      index,
+      graph,
+      sources,
+      places,
+      declarations,
+      identities: new Map(),
+    };
+    for (const tag of declarations) {
+      const goto = await engine.goToDefinition(index, absolutePosition(world, tag));
+      if (goto.status !== "ok") continue;
+      const place = places.get(tag)!;
+      const atTag = relativeFile(world, goto.definition.file) === place.file && holds(goto.definition.range, place);
+      if (atTag) world.identities.set(defNodeId(goto.definition), tag);
+    }
+    const failures: string[] = [];
+    for (const [tag, meaning] of Object.entries(cell.uses ?? {})) {
+      failures.push(...(await checkDefinition(world, tag, meaning)), ...checkEdges(world, tag, meaning));
+    }
+    for (const [tag, expected] of Object.entries(cell.refs ?? {})) {
+      failures.push(...(await checkReferences(world, tag, expected)));
+    }
+    for (const rename of cell.renames ?? []) failures.push(...(await checkRename(world, rename)));
+    return failures;
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+}
+
+/** Registers one test per scenario cell of a language under the enclosing `describe`. */
+export function registerScenarioSuite(language: Language, scenarios: LanguageScenarios): void {
+  for (const cell of scenarioCells(language, scenarios)) {
+    const gap = SCENARIO_GAPS[cell.id];
+    it(`${cell.id}: answers match the language, apart from its listed gaps`, async () => {
+      expect(await evaluateScenario(cell)).toEqual(gap?.failures ?? []);
     });
   }
 }
