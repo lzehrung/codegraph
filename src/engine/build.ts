@@ -77,7 +77,6 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const view = createView(engine, generation, listed);
   clock("engine-modules");
   return {
-    // path-identity: spelling -- Whoever asks for a row has the spelling of the same listing.
     rows: new Map(Array.from(view.files.values(), (row) => [row.module.file, row])),
     read: new Set(stale),
     publish: (index) => {
