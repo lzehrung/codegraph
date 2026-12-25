@@ -11,7 +11,13 @@ const CASES = "tests/accuracy/python/cases";
 const SOURCE_FILE = /\.pyi?$/;
 // Directories whose children are separate scenarios.
 const GROUPS = [CASES, EDGE, `${EDGE}/receiver-guards`, `${SAMPLES}/graph-navigation-parity`];
-const SCENARIOS = ["language-regressions/python", "monorepo/packages/py-app", "python", "python/.regressions", "python_ns"];
+const SCENARIOS = [
+  "language-regressions/python",
+  "monorepo/packages/py-app",
+  "python",
+  "python/.regressions",
+  "python_ns",
+];
 const PINNED = [
   { id: "flask", roots: ["src"] },
   // mypy needs its own stubs of these modules: the stubs of others build on them.
@@ -69,7 +75,9 @@ export function projects(pinnedDir) {
 
 function request(project) {
   const texts = project.files.map((file) => [file, fs.readFileSync(path.join(project.root, file), "utf8")]);
-  const files = Object.fromEntries(texts.map(([file, text]) => [file, text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n")]));
+  const files = Object.fromEntries(
+    texts.map(([file, text]) => [file, text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n")]),
+  );
   return { files, roots: project.roots, package: project.package, aside: project.aside, program: project.program };
 }
 
@@ -77,11 +85,16 @@ function request(project) {
 const command = (script) => ["-E", "-s", "-B", fileURLToPath(new URL(script, import.meta.url))];
 const MOST_CHECKS = 8;
 const FILES_PER_CHECK = 6;
-const OPTIONS = { encoding: "utf8", windowsHide: true, maxBuffer: 1024 * 1024 * 1024 };
+const OUTPUT_LIMIT = 1024 * 1024 * 1024;
 
 /** The answers of the judge for one project. */
 export function collect(project) {
-  const run = spawnSync("python3", command("collect.py"), { ...OPTIONS, input: JSON.stringify(request(project)) });
+  const run = spawnSync("python3", command("collect.py"), {
+    encoding: "utf8",
+    windowsHide: true,
+    maxBuffer: OUTPUT_LIMIT,
+    input: JSON.stringify(request(project)),
+  });
   if (run.error) throw run.error;
   if (run.status) throw new Error(`The Python judge failed for ${project.id}:\n${run.stderr}`);
   return JSON.parse(run.stdout);

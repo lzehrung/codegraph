@@ -52,7 +52,8 @@ export async function proveGate(answers = ANSWERS) {
           const { verdict, broken = [] } = await checker.check(at, name, next, edits);
           const reasons = broken.map(([kind]) => kind);
           const expected = verdict === entry.verdict && (!entry.why || reasons.includes(entry.why));
-          if (!expected) wrong.push(`${id}: ${entry.rename} is ${verdict} (${reasons}), not ${entry.verdict} (${entry.why})`);
+          if (!expected)
+            wrong.push(`${id}: ${entry.rename} is ${verdict} (${reasons}), not ${entry.verdict} (${entry.why})`);
         }
         return wrong;
       } finally {

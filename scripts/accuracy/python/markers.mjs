@@ -30,7 +30,8 @@ export function markedDeclarations(data, markers) {
   for (const { kind, id, name, file, line } of markers) {
     if (kind !== "def") continue;
     const sites = data.sites.filter((s) => s.at[0] === file && s.at[1] === line && s.name === name && s.declares);
-    if (sites.length !== 1 || found.has(id)) throw new Error(`${data.files[file]}:${line}: @def ${id} is not one name.`);
+    if (sites.length !== 1 || found.has(id))
+      throw new Error(`${data.files[file]}:${line}: @def ${id} is not one name.`);
     found.set(id, sites[0].at);
   }
   return found;

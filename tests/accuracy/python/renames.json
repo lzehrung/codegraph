@@ -1,6 +1,12 @@
 [
   { "case": "keyword-arguments", "rename": "shape", "verdict": "equivalent" },
-  { "case": "keyword-arguments", "rename": "shape", "leave": "main.py:21", "verdict": "falseSafe", "why": "unresolved" },
+  {
+    "case": "keyword-arguments",
+    "rename": "shape",
+    "leave": "main.py:21",
+    "verdict": "falseSafe",
+    "why": "unresolved"
+  },
   { "case": "mangling", "rename": "balance", "verdict": "equivalent" },
   { "case": "mangling", "rename": "limit", "verdict": "falseSafe", "why": "unresolved" },
   { "case": "rebinding", "rename": "old-decode", "verdict": "equivalent" },
