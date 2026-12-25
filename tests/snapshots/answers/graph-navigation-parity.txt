@@ -919,7 +919,7 @@ goto ts-annotated-loop-variable/use.ts:8:7 "current" -> ok ts-annotated-loop-var
 goto ts-fallback/calls.ts:1:17 "run" -> ok ts-fallback/calls.ts:1:17-1:20 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-fallback/calls.ts:1:21 "args" -> ok ts-fallback/calls.ts:1:21-1:25 variable "args" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-fallback/calls.ts:1:37 "store" -> ok ts-fallback/calls.ts:1:37-1:42 variable "store" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto ts-fallback/calls.ts:1:46 "close" -> ok ts-fallback/calls.ts:1:17-1:20 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto ts-fallback/calls.ts:1:46 "close" -> ok ts-fallback/calls.ts:1:46-1:51 function "close" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-fallback/calls.ts:1:63 "value" -> ok ts-fallback/calls.ts:1:63-1:68 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-fallback/calls.ts:2:18 "args" -> ok ts-fallback/calls.ts:1:21-1:25 variable "args" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-fallback/calls.ts:2:27 "trim" -> not_found "No matching receiver member definition"
@@ -1117,12 +1117,12 @@ goto ts-receivers/named-face.ts:1:13 "NamedFace" -> ok ts-receivers/named-face.t
 goto ts-receivers/named-face.ts:2:3 "fromAlias" -> ok ts-receivers/named-face.ts:2:3-2:12 function "fromAlias" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-spread-calls/calls.ts:1:17 "g" -> ok ts-spread-calls/calls.ts:1:17-1:18 function "g" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-spread-calls/calls.ts:1:19 "value" -> ok ts-spread-calls/calls.ts:1:19-1:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto ts-spread-calls/calls.ts:1:37 "x" -> ok ts-spread-calls/calls.ts:1:17-1:18 function "g" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto ts-spread-calls/calls.ts:1:37 "x" -> not_found "No matching local or imported definition"
 goto ts-spread-calls/calls.ts:1:60 "x" -> not_found "No matching local or imported definition"
 goto ts-spread-calls/calls.ts:1:63 "value" -> ok ts-spread-calls/calls.ts:1:19-1:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-spread-calls/calls.ts:2:17 "f" -> ok ts-spread-calls/calls.ts:2:17-2:18 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-spread-calls/calls.ts:2:19 "value" -> ok ts-spread-calls/calls.ts:2:19-2:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto ts-spread-calls/calls.ts:2:28 "x" -> ok ts-spread-calls/calls.ts:2:17-2:18 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto ts-spread-calls/calls.ts:2:28 "x" -> not_found "No matching local or imported definition"
 goto ts-spread-calls/calls.ts:2:58 "value" -> ok ts-spread-calls/calls.ts:2:19-2:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-spread-calls/calls.ts:2:64 "x" -> not_found "No matching receiver member definition"
 goto ts-spread-calls/calls.ts:3:17 "run" -> ok ts-spread-calls/calls.ts:3:17-3:20 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}

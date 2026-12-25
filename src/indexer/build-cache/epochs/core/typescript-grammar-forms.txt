@@ -1,0 +1,1 @@
+TypeScript and TSX index `using` names, import types, type star exports, and variance modifiers that the grammar read as errors.
