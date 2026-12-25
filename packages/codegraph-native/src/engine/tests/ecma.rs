@@ -143,15 +143,18 @@ use(size)
 
 /// Only a type of the platform proves that a member is declared outside.
 #[test]
-fn a_base_class_that_is_a_value_leaves_its_members_open() {
-    let source = "export const Mixin = (Base: new () => { run(): number }) =>
+fn a_base_class_can_be_a_value() {
+    let source = "export const Mixin = (Base: new () => { run(): number }, Other: any) =>
   class extends Base { go() { return super.run() + this.run() } }
+class Open extends make(1) { go() { return super.run() + this.run() } }
+function make(it) { return it }
 class List extends Array<string> { all() { return this.join() } }
 ";
     let now = Fixture::new(&[("main.ts", source)]).now();
     let at = |quote: &str| ask(&now, "main.ts", source, quote);
-    assert_eq!(at("super.|run"), ["Unresolved(UnknownReceiver)"]);
-    assert_eq!(at("this.|run"), ["Unresolved(UnknownReceiver)"]);
+    assert_eq!(at("super.|run"), ["main.ts:1:41 run"]);
+    assert_eq!(at("this.|run"), ["main.ts:1:41 run"]);
+    assert_eq!(at("make(1) { go() { return super.|run"), ["Unresolved(UnknownReceiver)"]);
     assert_eq!(at("this.|join"), ["External"]);
 }
 
@@ -174,11 +177,11 @@ fn a_module_that_exports_one_value_is_followed_from_both_ends() {
     assert_eq!(ask(&Fixture::new(&files).now(), "user.ts", user, "|go()"), ["lib.ts:1:10 run"]);
     assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "user.ts:1:8 go", "user.ts:2:1 go"]);
     assert_eq!(uses(&files, Purpose::Rename), ["lib.ts:2:10 run"]);
-    // What these forms take depends on the options of the compiler.
-    for open in ["import go from './lib'\ngo()\n", "import * as go from './lib'\ngo()\n"] {
-        files[1].1 = open;
-        assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "UnresolvedImport user.ts"], "{open}");
-    }
+    files[1].1 = "import go from './lib'\ngo()\n";
+    assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "user.ts:1:8 go", "user.ts:2:1 go"]);
+    // What this form takes depends on the options of the compiler.
+    files[1].1 = "import * as go from './lib'\ngo()\n";
+    assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "UnresolvedImport user.ts"]);
 }
 
 /// Behind a star that leads nowhere could be the same name, and then the module exports neither.

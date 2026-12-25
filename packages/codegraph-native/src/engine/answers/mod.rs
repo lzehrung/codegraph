@@ -3,6 +3,7 @@
 
 mod definition;
 mod graph;
+mod parts;
 mod references;
 mod renames;
 

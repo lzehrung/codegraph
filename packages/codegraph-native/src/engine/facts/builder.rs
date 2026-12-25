@@ -17,6 +17,10 @@ pub(crate) const ROOT_PATH: TypePath = 0;
 /// The path of what a module declares for every file: `declare global {}`.
 pub(crate) const GLOBAL_PATH: TypePath = 4;
 
+/// The path of the exports that no other declaration of an ECMAScript module gives a name. They stand behind the name of
+/// what the module exports, like static members.
+pub(crate) const EXPORTS_PATH: TypePath = 8 | 1;
+
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
     offsets: Utf16Offsets<'s>,
@@ -24,7 +28,7 @@ pub(crate) struct Builder<'s> {
     names: HashedMap<Name, NameId>,
     pub(super) docs: Docs,
     bindings: Bindings,
-    import_bindings: HashedMap<Name, ImportId>,
+    import_bindings: HashedMap<(ScopeId, Name), ImportId>,
     path_counts: HashedMap<TypePath, u32>,
     scope: ScopeId,
     /// Paths of the named declarations around the current place.
@@ -62,6 +66,7 @@ impl<'s> Builder<'s> {
                 signatures: Arena::default(),
                 bases: Vec::new(),
                 imports: Arena::default(),
+                additions: Vec::new(),
                 exports: Arena::default(),
                 errors: Vec::new(),
                 documented: Vec::new(),
@@ -180,11 +185,25 @@ impl<'s> Builder<'s> {
         &mut self,
         node: Node,
         kind: DeclKind,
+        flags: Flags,
+        scope: ScopeId,
+        container: TypePath,
+    ) -> DeclId {
+        let name = self.spelled(node).1;
+        self.declare_at(node, name, kind, flags, scope, container)
+    }
+
+    /// Declares `name` at a token, which can also spell something else.
+    pub(crate) fn declare_at(
+        &mut self,
+        node: Node,
+        name: NameId,
+        kind: DeclKind,
         mut flags: Flags,
         scope: ScopeId,
         container: TypePath,
     ) -> DeclId {
-        let (span, name) = self.spelled(node);
+        let span = self.spelled_range(node);
         if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
             flags |= Flags::LOCAL;
         }
@@ -220,13 +239,17 @@ impl<'s> Builder<'s> {
         if !flags.has(Flags::MEMBER) && kind != DeclKind::Label {
             self.bind(decl);
         }
-        self.add_use(node, Place::Declaration(decl), Usage::Write);
+        self.push_use(name, span, Place::Declaration(decl), Usage::Write);
         decl
     }
 
     /// Makes a declaration visible to bare names of its scope, after the earlier ones of the same name.
     pub(crate) fn bind(&mut self, decl: DeclId) {
-        let key = (self.facts.decls[decl].scope, self.facts.name(self.facts.decls[decl].name));
+        self.bind_in(self.facts.decls[decl].scope, decl);
+    }
+
+    pub(crate) fn bind_in(&mut self, scope: ScopeId, decl: DeclId) {
+        let key = (scope, self.facts.name(self.facts.decls[decl].name));
         let chain = self.bindings.entry(key).or_insert(Chain { first: decl, last: decl });
         if chain.last != decl {
             self.facts.decls[chain.last].next = Some(decl);
@@ -247,6 +270,23 @@ impl<'s> Builder<'s> {
         self.bindings.get(&(self.scope, Name::new(text))).map(|chain| chain.first)
     }
 
+    /// Whether a scope around the current place has declared the name so far.
+    pub(crate) fn is_declared(&self, text: &str) -> bool {
+        let name = Name::new(text);
+        self.facts.scopes_from(self.scope).any(|(scope, _)| self.binds(scope, name))
+    }
+
+    /// Whether a scope inside the module declares the name for a place in `scope`.
+    pub(crate) fn is_inner_name(&self, scope: ScopeId, name: NameId) -> bool {
+        let name = self.facts.name(name);
+        let inside = self.facts.scopes_from(scope).take_while(|(scope, _)| *scope != Self::module_scope());
+        inside.into_iter().any(|(scope, _)| self.binds(scope, name))
+    }
+
+    fn binds(&self, scope: ScopeId, name: Name) -> bool {
+        self.bindings.contains_key(&(scope, name)) || self.import_bindings.contains_key(&(scope, name))
+    }
+
     /// Whether what this scope declares stays inside a function or a block.
     fn is_inside_code(&self, scope: ScopeId) -> bool {
         let mut scopes = self.facts.scopes_from(scope);
@@ -261,8 +301,24 @@ impl<'s> Builder<'s> {
         (span, self.name(&name))
     }
 
+    /// The range of the name at `node`, without the quotes of a string.
+    fn spelled_range(&self, node: Node) -> Span {
+        self.byte_span(&quoted(node).unwrap_or(node.byte_range()))
+    }
+
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {
         let (span, name) = self.spelled(node);
+        self.push_use(name, span, place, usage)
+    }
+
+    /// [`Self::add_use`] for a name that a form can leave out.
+    pub(crate) fn add_name(&mut self, node: Option<Node>, place: Place, usage: Usage) {
+        if let Some(node) = node {
+            self.add_use(node, place, usage);
+        }
+    }
+
+    fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {
         self.facts.uses.push(Use { name, span, scope: self.scope, place, usage, lexical: Lexical::Free, opened: None })
     }
 
@@ -290,10 +346,10 @@ impl<'s> Builder<'s> {
     }
 
     pub(crate) fn import(&mut self, import: Import) -> ImportId {
-        let local = import.local.map(|name| self.facts.name(name));
+        let local = import.local.map(|name| (import.scope, self.facts.name(name)));
         let id = self.facts.imports.push(import);
-        if let Some(name) = local {
-            self.import_bindings.entry(name).or_insert(id);
+        if let Some(key) = local {
+            self.import_bindings.entry(key).or_insert(id);
         }
         id
     }

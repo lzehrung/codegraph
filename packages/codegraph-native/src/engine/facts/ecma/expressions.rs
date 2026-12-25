@@ -4,7 +4,31 @@ use super::*;
 
 impl Ecma<'_, '_> {
     pub(super) fn expression(&mut self, node: Node) -> TermId {
+        let is_link = std::mem::take(&mut self.is_link);
+        let term = self.value(node);
+        let prefix = if is_link { None } else { self.prefix.take() };
+        match prefix {
+            Some(Prefix::Await) => self.b.term(Term::Await(term)),
+            Some(Prefix::Other) => self.b.term(Term::Literal(Literal::Other)),
+            None => term,
+        }
+    }
+
+    /// Reads an expression that goes on behind this one, and the operator that belongs in front of both.
+    fn link(&mut self, node: Node) -> (TermId, Option<Prefix>) {
+        self.is_link = true;
+        let term = self.node(node);
+        self.is_link = false;
+        (term, self.prefix.take())
+    }
+
+    fn value(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
+            "identifier" | "member_expression" if self.is_exports(node) => {
+                // Whoever gets the object of all exports can add to it.
+                self.publishes = true;
+                return self.exports_object(node);
+            }
             "identifier" => return self.b.name_term(node, Place::Bare, Usage::Read),
             // `#name in value`
             "private_property_identifier" => return self.private_name(node, Builder::unknown()),
@@ -21,19 +45,16 @@ impl Ecma<'_, '_> {
             "arrow_function" => Term::Function(self.callable(node, None, self.receiver)),
             "function_expression" | "generator_function" => return self.function_value(node),
             "object" | "array" => return self.in_context(node, Builder::unknown()),
-            "parenthesized_expression" | "non_null_expression" => {
-                return self.content(node);
+            "parenthesized_expression" => return self.content(node),
+            "non_null_expression" => {
+                let Some(inner) = first_part(node) else { return Builder::unknown() };
+                let (term, prefix) = self.link(inner);
+                self.prefix = prefix;
+                return term;
             }
             "as_expression" | "satisfies_expression" => return self.converted(node, None),
             "await_expression" => Term::Await(self.content(node)),
-            "assignment_expression" => {
-                if let Some(left) = node.child_by_field_name("left") {
-                    let target = self.b.text(left);
-                    self.publishes |= target.starts_with("module.exports") || target.starts_with("exports.");
-                    self.pattern(left, Builder::unknown(), None);
-                }
-                return self.field(node, "right").unwrap_or(Builder::unknown());
-            }
+            "assignment_expression" => return self.assignment(node),
             "ternary_expression" => {
                 self.field(node, "condition");
                 return self.one_of(node, "consequence", "alternative");
@@ -43,7 +64,7 @@ impl Ecma<'_, '_> {
             // In a static member `super` is the base itself, elsewhere a value of it.
             "super" => match self.receiver {
                 Receiver { base: Some(base), is_static: true, .. } => return base,
-                Receiver { base: Some(base), .. } => Term::Cast(base),
+                Receiver { base: Some(base), .. } => Term::Construct(base),
                 _ => return Builder::unknown(),
             },
             "string" | "template_string" => {
@@ -100,21 +121,41 @@ impl Ecma<'_, '_> {
         if let Some(converted) = object.filter(|of| matches!(of.kind(), "as_expression" | "satisfies_expression")) {
             return self.converted(converted, name);
         }
-        let of = object.map_or(Builder::unknown(), |object| self.node(object));
+        let (of, prefix) = object.map_or((Builder::unknown(), None), |object| self.object_of(object));
         // Behind `typeof` the parser library finds the field of the inner access first.
         if name.map(|name| name.start_byte()) < object.map(|object| object.end_byte()) {
             name = parts_of(node, "property").pop();
         }
+        self.prefix = prefix;
         let Some(name) = name else { return of };
         if name.kind() == "private_property_identifier" {
             return self.private_name(name, of);
         }
-        self.b.name_term(name, Place::Member(of), Usage::Read)
+        if self.import_type != Some(of) {
+            return self.b.name_term(name, Place::Member(of), Usage::Read);
+        }
+        self.b.set_usage(of, Usage::Qualifier);
+        let ty = self.b.name_term(name, Place::Member(of), Usage::Type);
+        self.import_type = Some(ty);
+        ty
     }
 
-    /// Only the class around the code can declare `#name`, whatever stands before the dot.
+    /// What stands before a dot or an index.
+    fn object_of(&mut self, node: Node) -> (TermId, Option<Prefix>) {
+        if self.is_exports(node) {
+            (self.exports_object(node), None)
+        } else {
+            self.link(node)
+        }
+    }
+
+    /// Only a class around the code can declare `#name`, whatever stands before the dot: the innermost one that does.
     fn private_name(&mut self, name: Node, of: TermId) -> TermId {
-        let of = self.class.map_or(of, |class| self.b.term(Term::This { class, instance: true }));
+        let spelled = self.b.spelled(name).1;
+        let spelled = self.b.facts.name(spelled);
+        let declares = |(_, names): &&(TypePath, HashSet<Name>)| names.contains(&spelled);
+        let class = self.classes.iter().rev().find(declares).or(self.classes.last()).map(|(class, _)| *class);
+        let of = class.map_or(of, |class| self.b.term(Term::This { class, instance: true }));
         self.b.name_term(name, Place::Member(of), Usage::Read)
     }
 
@@ -154,30 +195,55 @@ impl Ecma<'_, '_> {
 
     /// `object["name"]` names a member like `object.name` does.
     fn subscript(&mut self, node: Node) -> TermId {
-        let of = self.field(node, "object").unwrap_or(Builder::unknown());
+        let object = node.child_by_field_name("object");
+        let (of, prefix) = object.map_or((Builder::unknown(), None), |object| self.object_of(object));
         let Some(index) = node.child_by_field_name("index") else { return of };
-        if quoted(index).is_some() {
-            return self.b.name_term(index, Place::Member(of), Usage::Read);
-        }
-        self.node(index);
-        self.b.term(Term::Element { of, part: Part::Value })
+        let term = if quoted(index).is_some() {
+            self.b.name_term(index, Place::Member(of), Usage::Read)
+        } else {
+            self.node(index);
+            self.b.term(Term::Element { of, part: Part::Value })
+        };
+        self.prefix = prefix;
+        term
     }
 
     fn call(&mut self, node: Node) -> TermId {
         let function = node.child_by_field_name("function");
-        let callee = function.map_or(Builder::unknown(), |function| self.node(function));
-        let mut applied = self.applied(node, callee);
-        if function.is_some_and(|function| matches!(self.b.text(function), "import" | "require")) {
-            let first = node.child_by_field_name("arguments").and_then(first_part);
-            if let Some(from) = first.filter(|first| first.kind() == "string") {
-                self.load(self.string(from), ImportKind::Dynamic);
-                applied = Builder::unknown();
-            }
-        }
+        let (callee, prefix) = function.map_or((Builder::unknown(), None), |function| self.callee(function));
+        let applied = self.applied(node, callee);
+        let loaded = self.load_of(node);
         let (args, spread) = self.arguments(node);
         self.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !spread)));
         let args = self.b.list(&args);
-        self.b.term(Term::Call { callee: applied, args })
+        let term = self.b.term(loaded.map_or(Term::Call { callee: applied, args }, Term::Loaded));
+        self.prefix = prefix;
+        let Some(around) = loaded.and_then(|_| Self::type_around(node)) else { return term };
+        // A type means the module itself and no promise.
+        let module = self.b.term(Term::Await(term));
+        self.import_type = (around.kind() != "type_query").then_some(module);
+        module
+    }
+
+    /// Reads what a call stands behind, and the operator in front of the whole expression.
+    fn callee(&mut self, node: Node) -> (TermId, Option<Prefix>) {
+        let (mut callee, mut prefix) = (node, None);
+        loop {
+            let (operand, operator) = match callee.kind() {
+                "await_expression" => (first_part(callee), Prefix::Await),
+                "unary_expression" => (first_part(callee), Prefix::Other),
+                "binary_expression" => {
+                    self.field(callee, "left");
+                    (callee.child_by_field_name("right"), Prefix::Other)
+                }
+                _ => break,
+            };
+            prefix = prefix.or(Some(operator));
+            let Some(operand) = operand else { return (Builder::unknown(), prefix) };
+            callee = operand;
+        }
+        let (term, inner) = self.link(callee);
+        (term, prefix.or(inner))
     }
 
     /// The terms of the arguments, and whether a spread hides their number.
@@ -227,9 +293,11 @@ impl Ecma<'_, '_> {
     /// Reads a value that stands where a value of the type `expected` belongs.
     pub(super) fn in_context(&mut self, node: Node, expected: TermId) -> TermId {
         match node.kind() {
-            "object" => self.object(node, expected),
+            "object" => self.object(node, expected, None),
             "array" => {
-                let expected = self.b.term(Term::Element { of: expected, part: Part::Value });
+                let is_asked = self.is_asked(expected);
+                let element = Term::Element { of: expected, part: Part::Value };
+                let expected = if is_asked { self.b.term(element) } else { expected };
                 let elements: Vec<_> = parts(node).into_iter().map(|part| self.in_context(part, expected)).collect();
                 let elements = self.b.list(&elements);
                 let element = self.b.term(Term::Union(elements));
@@ -239,8 +307,15 @@ impl Ecma<'_, '_> {
         }
     }
 
-    fn object(&mut self, node: Node, expected: TermId) -> TermId {
-        let path = self.b.unnamed_path();
+    /// Whether anything can ask for the properties of a literal that stands for a value of the type `expected`. Without a
+    /// type around it, its keys name nothing but its own properties.
+    fn is_asked(&self, expected: TermId) -> bool {
+        self.b.facts.terms[expected] != Term::Literal(Literal::Nothing)
+    }
+
+    /// An object literal for a value of the type `expected`. Its members belong to `path`, or to a type of its own.
+    pub(super) fn object(&mut self, node: Node, expected: TermId, path: Option<TypePath>) -> TermId {
+        let path = path.unwrap_or_else(|| self.b.unnamed_path());
         self.b.enter(ScopeKind::Type, self.b.span(node));
         self.b.enter_container(path);
         for part in parts(node) {
@@ -263,9 +338,8 @@ impl Ecma<'_, '_> {
                     }
                 }
                 "method_definition" => {
-                    if let Some(name) = part.child_by_field_name("name").and_then(key_name) {
-                        self.b.add_use(name, Place::Key(expected), Usage::Read);
-                    }
+                    let name = part.child_by_field_name("name").filter(|_| self.is_asked(expected));
+                    self.b.add_name(name.and_then(key_name), Place::Key(expected), Usage::Read);
                     self.method(part, Receiver::default());
                 }
                 // `{ ...rest }` has the members of what it spreads.
@@ -286,7 +360,8 @@ impl Ecma<'_, '_> {
             self.children(key);
             return (Builder::unknown(), None);
         };
-        let property = self.b.name_term(name, Place::Key(expected), Usage::Read);
+        let is_asked = self.is_asked(expected);
+        let property = if is_asked { self.b.name_term(name, Place::Key(expected), Usage::Read) } else { expected };
         let flags = Flags::MEMBER | Flags::UNLISTED;
         let decl = self.b.declare(name, DeclKind::Variable, flags);
         (property, Some(decl))

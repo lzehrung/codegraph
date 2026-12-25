@@ -9,6 +9,9 @@ use crate::engine::facts::{
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
+/// The name under which a package stands whose own name nobody knows. No package can be called that.
+pub(super) const ANY_PACKAGE: &str = "*";
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
     Decl {
@@ -48,12 +51,17 @@ pub(crate) struct ImportRow {
     pub from: Box<str>,
     pub kind: ImportKind<Name>,
     pub local: Option<Name>,
+    pub by_require: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ExportRow {
     /// The name under which the module itself knows it.
     Local(Name),
+    /// A declaration of the module by its stable identity, and what its name can stand for.
+    Own(u64, Meaning),
+    /// Something that nobody here knows.
+    Open,
     From(Box<str>, Name),
     Namespace(Box<str>),
 }
@@ -142,9 +150,13 @@ impl Row {
         Contribution::new(contribution.rows)
     }
 
-    pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
+    /// What a manifest contributes. Code can import it as well if the project lists it.
+    pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>, is_listed: bool) -> Contribution {
         let directory = rules.key(directory_of(path).unwrap_or_default());
-        let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
+        let mut rows = Vec::new();
+        if is_listed {
+            rows.push((Key::Path(rules.key(path)).into(), Row::File { language: None }));
+        }
         if let Some(manifest) = Manifest::parse(path, text) {
             let manifest = Arc::new(manifest);
             let mut push = |key: Key| rows.push((key.into(), Row::Manifest(manifest.clone())));
@@ -154,9 +166,22 @@ impl Row {
                     push(Key::ModuleName(Name::new(&module.path)));
                 }
                 Manifest::GoWork(_) => push(Key::GoWork(directory)),
-                Manifest::ModuleNames(names) => names.iter().for_each(|name| push(Key::ModuleName(Name::new(name)))),
-                Manifest::Unread if path.ends_with("go.work") => push(Key::GoWork(directory)),
-                Manifest::Unread => push(Key::GoModule(directory)),
+                Manifest::Package(package) => {
+                    push(Key::Package(directory));
+                    package.name.iter().for_each(|name| push(Key::PackageName(Name::new(name))));
+                }
+                Manifest::Config(_) => push(Key::Config(rules.key(path))),
+                // One row for each directory, so that a new package is news only for those who ask for it.
+                Manifest::Linked(packages) => {
+                    rows.extend(packages.iter().map(|each| (Key::Linked(rules.key(each)).into(), Row::Open)));
+                }
+                Manifest::Unread if path.ends_with("/go.work") => push(Key::GoWork(directory)),
+                Manifest::Unread if path.ends_with("/go.mod") => push(Key::GoModule(directory)),
+                Manifest::Unread if path.ends_with("/package.json") => {
+                    push(Key::Package(directory));
+                    push(Key::PackageName(Name::new(ANY_PACKAGE)));
+                }
+                Manifest::Unread => push(Key::Config(rules.key(path))),
             }
         }
         Contribution::new(rows)
@@ -254,11 +279,14 @@ impl Rows<'_> {
         let facts = self.facts;
         for (_, import) in facts.imports.iter() {
             let local = import.local.map(|name| facts.name(name));
-            let kind = import.kind.shared(facts);
-            let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local }));
+            // Nobody knows the value of a name that is set again.
+            let kind = if import.is_rebound { ImportKind::Dynamic } else { import.kind.shared(facts) };
+            let by_require = import.by_require;
+            let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local, by_require }));
+            let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
             let key = match (facts.language.family(), local) {
                 // An ECMAScript import always spells the name it binds.
-                (Family::Ecma, Some(local)) => Key::Binding(self.unit, local),
+                (Family::Ecma, Some(local)) if is_shared => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),
             };
             self.push(key, row);
@@ -266,6 +294,8 @@ impl Rows<'_> {
         for (_, export) in facts.exports.iter() {
             let target = match &export.target {
                 ExportTarget::Local(name) => ExportRow::Local(facts.name(*name)),
+                ExportTarget::Own(decl) => ExportRow::Own(facts.decls[*decl].stable, facts.decls[*decl].meaning),
+                ExportTarget::Open => ExportRow::Open,
                 ExportTarget::From { from, imported } => ExportRow::From(from.clone(), facts.name(*imported)),
                 ExportTarget::Namespace { from } => ExportRow::Namespace(from.clone()),
                 ExportTarget::Star { from } => {

@@ -1,16 +1,18 @@
 //! Manifests that decide which files see each other. They are table entries like any other, so an edited `go.work`
 //! reaches exactly the files whose imports asked for it.
 
-use super::{directory_of, join};
+use super::{directory_of, join, Config, Package};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Manifest {
     GoModule(GoModule),
     GoWork(GoWork),
-    /// The starts of module names that can lead into the project without a relative path. TypeScript has read them from
-    /// packages and configs, one per line.
-    ModuleNames(Vec<Box<str>>),
-    /// There is a Go manifest, and nobody knows what it says.
+    Package(Package),
+    Config(Config),
+    /// The directories of the packages that the others can import by name, one per line. TypeScript has found them the
+    /// way a package manager links them into `node_modules`, which is the path of this manifest.
+    Linked(Vec<Box<str>>),
+    /// There is a manifest, and nobody knows what it says.
     Unread,
 }
 
@@ -31,13 +33,15 @@ impl Manifest {
     pub(crate) fn parse(path: &str, text: Option<&str>) -> Option<Self> {
         let directory = directory_of(path)?;
         let name = path.rsplit('/').next()?;
-        let Some(text) = text else { return matches!(name, "go.mod" | "go.work").then_some(Self::Unread) };
+        let Some(text) = text else { return Some(Self::Unread) };
         let text = text.trim_start_matches('\u{feff}');
         match name {
             "go.mod" => go_module(directory, text).map(Self::GoModule),
             "go.work" => Some(Self::GoWork(go_work(directory, text))),
-            "package.json" | "tsconfig.json" => Some(Self::ModuleNames(text.lines().map(Into::into).collect())),
-            _ => None,
+            // The package manager takes nothing from a broken `package.json`. A config still tells that there is one.
+            "package.json" => Package::parse(directory, text).map(Self::Package),
+            "node_modules" => Some(Self::Linked(text.lines().map(Into::into).collect())),
+            _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),
         }
     }
 }

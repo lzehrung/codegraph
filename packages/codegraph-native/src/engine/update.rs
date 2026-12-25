@@ -106,17 +106,18 @@ impl Update {
                 (None, _) if read_below.contains(&rules.key(&path)) => None,
                 (None, _) => self.base.known(&path, None, None).is_none().then_some(ChangeKind::Foreign),
             };
-            changes.extend(kind.map(|kind| Change { file, path, language, signature, kind, is_utf8 }));
+            changes.extend(kind.map(|kind| Change { file, path, language, signature, kind, is_utf8, is_listed: true }));
         }
         for (path, text) in manifests {
             let file = number(&path);
-            present.insert(file);
+            let is_listed = !present.insert(file);
             let kind = text.map_or(ChangeKind::NoText, ChangeKind::Text);
-            changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
+            changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true, is_listed });
         }
         for file in self.base.files_left().filter(|file| !present.contains(file)) {
             let path = self.base.file(file).path.clone();
-            changes.push(Change { file, path, language: None, signature: None, kind: ChangeKind::Gone, is_utf8: true });
+            let kind = ChangeKind::Gone;
+            changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true, is_listed: false });
         }
         // New numbers must arrive in order.
         changes.sort_by_key(|change| change.file);

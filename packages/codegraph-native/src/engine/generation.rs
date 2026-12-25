@@ -80,6 +80,8 @@ pub(crate) struct Change {
     pub signature: Option<Arc<str>>,
     pub kind: ChangeKind,
     pub is_utf8: bool,
+    /// False for a manifest that is no file of the project.
+    pub is_listed: bool,
 }
 
 #[derive(Debug)]
@@ -233,7 +235,7 @@ impl Generation {
         };
         let Some(language) = change.language else {
             file.outcome = Outcome::Manifest;
-            return (file, Row::of_manifest(rules, &change.path, text));
+            return (file, Row::of_manifest(rules, &change.path, text, change.is_listed));
         };
         let rows_of = |facts: Option<&FileFacts>| Row::of_file(rules, change.file, &change.path, Some(language), facts);
         let Some(text) = text else {

@@ -14,6 +14,8 @@ export type EngineModule = {
   edges: Edge[];
   /** Why the file has no symbols. */
   failure?: string;
+  /** Whether the file spells `angular`, the global object of AngularJS. */
+  hasAngular: boolean;
 };
 
 /** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
@@ -79,7 +81,9 @@ export function decodeModules(
     const file = pathOf(number);
     const code = files[at + 1]!;
     const failure = FAILURES[code];
-    const isEcma = files[at + 7] === 1;
+    const family = files[at + 7]!;
+    const isEcma = (family & 1) !== 0;
+    const hasAngular = (family & 2) !== 0;
     const module: ModuleIndex = { file, exports: [], imports: [], locals: [], parseErrorRanges: [] };
     if (failure || code === REPLACED_BYTES) module.parserDegraded = true;
     if (!failure) {
@@ -127,7 +131,7 @@ export function decodeModules(
     }
     const tag = files[at + 6]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
-    add(number, { module, declarations, callables, edges, ...(failure ? { failure } : {}) });
+    add(number, { module, declarations, callables, edges, hasAngular, ...(failure ? { failure } : {}) });
   }
 }
 

@@ -273,7 +273,9 @@ fn cpp(node: Node, b: &mut Builder) {
         "preproc_include" => {
             let from = b.text(field("path")).trim_matches('"').into();
             let kind = ImportKind::Star;
-            b.import(Import { from, kind, local: None, local_span: None, imported_span: None, type_only: false });
+            let (scope, type_only, by_require, is_rebound) = (b.scope(), false, false, false);
+            let (local, local_span, imported_span) = (None, None, None);
+            b.import(Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound });
         }
         "type_identifier" => {
             b.name_term(node, Place::Bare, Usage::Type);

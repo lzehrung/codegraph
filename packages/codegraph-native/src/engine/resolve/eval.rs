@@ -34,7 +34,12 @@ impl<'g> Resolver<'g> {
             Term::Name(id) => self.name_type(at, id),
             Term::This { class, instance } => self.this(at, class, instance),
             Term::Call { callee, args } => self.call(at, callee, args),
-            Term::Construct(ty) | Term::Cast(ty) => part(ty),
+            Term::Cast(ty) => part(ty),
+            Term::Construct(ty) => match part(ty) {
+                // `new () => Type`
+                Ty::Function(place, id, _) => self.results(place, id),
+                ty => ty,
+            },
             Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
             Term::Item { of, index } => self.item(part(of), index),
             Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
@@ -56,6 +61,8 @@ impl<'g> Resolver<'g> {
             Term::Union(list) => self.union(at, list),
             Term::Applied { base, args } => self.applied(at, base, args),
             Term::TypeOf(value) => part(value),
+            Term::Loaded(import) => self.loaded(at, import),
+            Term::Exports => Ty::Module(Module::File(at.file())),
         }
     }
 
@@ -81,7 +88,10 @@ impl<'g> Resolver<'g> {
             return self.type_of_item(Item::own(self.file, self.facts, narrowed));
         }
         let resolution = self.meaning(at, id);
-        let is_free = || self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
+        // The key of a literal is no name of the platform, whatever it spells.
+        let is_key = || at.is_own() && self.facts.uses[id].place != Place::Bare;
+        let is_free =
+            || !is_key() && self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
         match (resolution, self.family()) {
             (Resolution::External, Family::Ecma) if name.of.is_none() && is_global_object(name.name) && is_free() => {
                 Ty::Module(Module::Globals)

@@ -64,6 +64,11 @@ impl Ecma<'_, '_> {
             self.b.facts.decls[decl].meaning = Meaning::NAMESPACE;
         }
         let path = self.b.path_or_unnamed(decl);
+        // `declare module "./other"` adds to that module, so the file depends on it.
+        if let Some(from) = node.child_by_field_name("name").filter(|name| name.kind() == "string") {
+            let module = self.load(self.string(from), ImportKind::Effect, Form::clause(true));
+            self.b.facts.additions.push((module, path));
+        }
         self.names_in(node, body, path, decl);
     }
 
@@ -78,8 +83,13 @@ impl Ecma<'_, '_> {
         self.b.leave_container();
         self.b.leave();
         if decl.is_none() {
+            // A parameter or a member of a type without a name is no part of anything over there.
+            let is_part = |decl: &Decl| !is_inner(decl) && !is_own_file(decl.container) || decl.container == path;
             for index in first..self.b.facts.decls.len() {
-                self.b.facts.decls[Id::new(index)].flags |= Flags::AUGMENTS;
+                let decl = &mut self.b.facts.decls[Id::new(index)];
+                if is_part(decl) {
+                    decl.flags |= Flags::AUGMENTS;
+                }
             }
         }
     }

@@ -20,7 +20,7 @@ use std::sync::Arc;
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::text::{LineStarts, Span};
-pub(crate) use builder::GLOBAL_PATH;
+pub(crate) use builder::{first_part, parts, EXPORTS_PATH, GLOBAL_PATH};
 pub(crate) use ecma::WHOLE;
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
@@ -314,7 +314,7 @@ impl Flags {
     pub(crate) const UNLISTED: Self = Self(1 << 13);
     /// A method that says that another one stands behind it: `abstract`, `override`.
     pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
-    /// Merges with a declaration of another module, which nothing here looks for.
+    /// Stands in `declare module` or `declare global`, so it can be a part of a declaration somewhere else.
     pub(crate) const AUGMENTS: Self = Self(1 << 15);
 
     pub(crate) fn has(self, flag: Self) -> bool {
@@ -546,6 +546,10 @@ pub(crate) enum Term {
     },
     /// `typeof value`
     TypeOf(TermId),
+    /// The module that an import loads as a value: `require("./other")`, `import("./other")`.
+    Loaded(ImportId),
+    /// The object that holds the exports of the module itself.
+    Exports,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -621,12 +625,22 @@ pub(crate) struct Import {
     pub local_span: Option<Span>,
     pub imported_span: Option<Span>,
     pub type_only: bool,
+    /// Written with `require`, which can lead to another file of a package.
+    pub by_require: bool,
+    /// Where the local name is known: the module, or the function around a `require`.
+    pub scope: ScopeId,
+    /// Whether code gives the local name another value, so that nobody knows what it stands for.
+    pub is_rebound: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ExportTarget {
     /// A name of this module, declared or imported.
     Local(NameId),
+    /// A declaration that only the export itself makes: `exports.name = value`, `export default value`.
+    Own(DeclId),
+    /// Something that nobody here knows.
+    Open,
     From {
         from: Box<str>,
         imported: NameId,
@@ -680,6 +694,9 @@ pub(crate) struct FileFacts {
     pub bases: Vec<Base>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
+    /// The bodies of `declare module "./other" {}`: the import that names the module, and the container of what stands
+    /// there. It belongs to that module.
+    pub additions: Vec<(ImportId, TypePath)>,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
     /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
@@ -699,6 +716,12 @@ pub(crate) struct FileFacts {
 /// its signature is used wherever the function is.
 pub(crate) fn is_inner(decl: &Decl) -> bool {
     decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
+}
+
+/// What a string literal says.
+pub(crate) fn literal(node: tree_sitter::Node, source: &str) -> Box<str> {
+    let inside = tokens::quoted(node).unwrap_or(node.byte_range());
+    spelling::canonical(&source[inside]).into()
 }
 
 /// The number of arguments or parameters, or nothing for more than anybody counts.

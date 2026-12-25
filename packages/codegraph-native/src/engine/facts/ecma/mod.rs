@@ -3,6 +3,7 @@
 
 mod declarations;
 mod expressions;
+mod loads;
 mod types;
 
 use std::collections::HashSet;
@@ -59,8 +60,27 @@ const TRANSPARENT: [&str; 36] = [
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let receiver = Receiver::default();
-    let mut ecma = Ecma { b: builder, receiver, class: None, conditional: None, publishes: false };
-    ecma.children(root);
+    let mut ecma = Ecma {
+        b: builder,
+        receiver,
+        classes: Vec::new(),
+        conditional: None,
+        publishes: false,
+        wholes: 0,
+        exporting: Vec::new(),
+        is_statement: false,
+        is_link: false,
+        prefix: None,
+        import_type: None,
+    };
+    for statement in parts(root) {
+        let content = if statement.kind() == "expression_statement" { first_part(statement) } else { Some(statement) };
+        const DIRECT: [&str; 4] =
+            ["assignment_expression", "call_expression", "lexical_declaration", "variable_declaration"];
+        ecma.is_statement = content.is_some_and(|content| DIRECT.contains(&content.kind()));
+        ecma.node(statement);
+    }
+    ecma.settle_exports();
     ecma.mark_published();
     let has_types = builder.facts.language == Language::JavaScript;
     if has_types || builder.facts.language == Language::Tsx {
@@ -83,12 +103,34 @@ pub(super) fn is_written_as_module(source: &str) -> bool {
 struct Ecma<'b, 's> {
     b: &'b mut Builder<'s>,
     receiver: Receiver,
-    /// The class whose body this is in, also where `this` is something else.
-    class: Option<TypePath>,
+    /// The classes whose bodies this is in, also where `this` is something else, with the private names that each
+    /// declares.
+    classes: Vec<(TypePath, HashSet<Name>)>,
     /// The conditional type around the current place, which `infer` declares into.
     conditional: Option<(ScopeId, TypePath)>,
-    /// Whether the file assigns to `module.exports`, whose contents nothing here follows.
+    /// Whether the file exports something in a way that nothing here follows.
     publishes: bool,
+    /// How often the file assigns to `module.exports`.
+    wholes: u32,
+    /// The exports that an assignment makes, with the scope around it.
+    exporting: Vec<(ExportId, ScopeId)>,
+    /// Whether the current statement always runs when the file does.
+    is_statement: bool,
+    /// Whether the next expression goes on behind this one: with a dot, an index or a call.
+    is_link: bool,
+    /// The operator in front of the expression that was read last.
+    prefix: Option<Prefix>,
+    /// The end of the last `import("./other").Name` in a written type.
+    import_type: Option<TermId>,
+}
+
+/// An operator that the parser library takes for a part of the callee although it applies to the whole expression behind
+/// it: it reads `await load<T>()` like `(await load)<T>()`.
+#[derive(Clone, Copy)]
+enum Prefix {
+    Await,
+    /// `!`, `1 +`
+    Other,
 }
 
 /// What `this` and `super` stand for at the current place.
@@ -98,6 +140,24 @@ struct Receiver {
     /// The written base of the class.
     base: Option<TermId>,
     is_static: bool,
+}
+
+/// How an import is written: where its name is known, whether it takes types only, and whether it is a `require`.
+#[derive(Clone, Copy)]
+struct Form {
+    scope: ScopeId,
+    type_only: bool,
+    by_require: bool,
+}
+
+impl Form {
+    fn clause(type_only: bool) -> Self {
+        Self { scope: Builder::module_scope(), type_only, by_require: false }
+    }
+
+    fn require(scope: ScopeId) -> Self {
+        Self { scope, type_only: false, by_require: true }
+    }
 }
 
 /// Where a binding pattern declares its names.
@@ -163,7 +223,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
                 }
             }
             "function_declaration" | "generator_function_declaration" | "function_signature" => self.function(node),
-            "class_declaration" | "abstract_class_declaration" | "class" => return self.class(node),
+            "class_declaration" | "abstract_class_declaration" | "class" => return self.class(node, None),
             "interface_declaration" | "type_alias_declaration" => self.named_type(node),
             "enum_declaration" => self.enumeration(node),
             "internal_module" | "module" => self.namespace(node),
@@ -182,7 +242,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
 }
 
 impl Ecma<'_, '_> {
-    /// Marks what a clause exports, which can stand before the declaration, and everything if `module.exports` is set.
+    /// Marks what a clause exports, which can stand before the declaration, and everything if some way out is open.
     fn mark_published(&mut self) {
         let names = self.b.facts.exports.iter().filter_map(|(_, export)| match export.target {
             ExportTarget::Local(name) => Some(name),
@@ -244,20 +304,23 @@ impl Ecma<'_, '_> {
         if let Some((clause, name)) = clause.zip(clause.and_then(first_part)) {
             // `import name = require("./other")`
             if let Some(source) = clause.child_by_field_name("source") {
-                self.bind(&self.string(source), ImportKind::Whole, None, name, false);
+                self.bind(&self.string(source), ImportKind::Whole, None, name, Form::require(Builder::module_scope()));
             }
             return;
         }
         let Some(source) = node.child_by_field_name("source") else { return };
         let from = self.string(source);
         let type_only = has_token(node, "type");
+        let form = Form::clause(type_only);
         let count = self.b.facts.imports.len();
         for part in parts(node).into_iter().filter(|part| part.kind() == "import_clause").flat_map(parts) {
             match part.kind() {
-                "identifier" => self.bind(&from, ImportKind::Default, None, part, type_only),
+                "identifier" => {
+                    self.bind(&from, ImportKind::Default, None, part, form);
+                }
                 "namespace_import" => {
                     if let Some(name) = part.named_child(0) {
-                        self.bind(&from, ImportKind::Namespace, None, name, type_only);
+                        self.bind(&from, ImportKind::Namespace, None, name, form);
                     }
                 }
                 _ => {
@@ -265,13 +328,13 @@ impl Ecma<'_, '_> {
                         let Some(name) = each.child_by_field_name("name").and_then(key_name) else { continue };
                         let kind = ImportKind::Named(self.b.spelled(name).1);
                         let local = each.child_by_field_name("alias").unwrap_or(name);
-                        self.bind(&from, kind, Some(name), local, type_only || has_token(each, "type"));
+                        self.bind(&from, kind, Some(name), local, Form::clause(type_only || has_token(each, "type")));
                     }
                 }
             }
         }
         if self.b.facts.imports.len() == count {
-            self.load(from, ImportKind::Effect);
+            self.load(from, ImportKind::Effect, form);
         }
         for options in parts(node).into_iter().filter(|part| part.kind() == "import_attribute") {
             self.exclude(options, Exclusion::LoaderOption);
@@ -290,11 +353,14 @@ impl Ecma<'_, '_> {
     }
 
     /// An import that binds nothing here.
-    fn load(&mut self, from: Box<str>, kind: ImportKind) {
-        self.b.import(Import { from, kind, local: None, local_span: None, imported_span: None, type_only: false });
+    fn load(&mut self, from: Box<str>, kind: ImportKind, form: Form) -> ImportId {
+        let Form { scope, type_only, by_require } = form;
+        let (local, local_span, imported_span, is_rebound) = (None, None, None, false);
+        self.b.import(Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound })
     }
 
-    fn bind(&mut self, from: &str, kind: ImportKind, imported: Option<Node>, local: Node, type_only: bool) {
+    fn bind(&mut self, from: &str, kind: ImportKind, imported: Option<Node>, local: Node, form: Form) -> ImportId {
+        let Form { scope, type_only, by_require } = form;
         let (local_span, name) = self.b.spelled(local);
         let imported_span = imported.map(|name| self.b.spelled(name).0);
         let id = self.b.import(Import {
@@ -304,6 +370,9 @@ impl Ecma<'_, '_> {
             local_span: Some(local_span),
             imported_span,
             type_only,
+            by_require,
+            scope,
+            is_rebound: false,
         });
         if let Some(name) = imported {
             self.b.add_use(name, Place::Import(id), Usage::Either);
@@ -311,6 +380,7 @@ impl Ecma<'_, '_> {
         if imported != Some(local) {
             self.b.add_use(local, Place::ImportAlias(id), Usage::Either);
         }
+        id
     }
 
     fn export(&mut self, node: Node) {
@@ -347,6 +417,10 @@ impl Ecma<'_, '_> {
                 }
                 // `export as namespace Name` declares a name for scripts.
                 ("identifier", _) => {}
+                _ if is_default && part.child_by_field_name("name").is_none() => {
+                    self.export_value(node, "default", part)
+                }
+                _ if has_token(node, "=") => self.export_value(node, WHOLE, part),
                 _ => self.export_declared(part, is_default),
             }
         }

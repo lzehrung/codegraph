@@ -16,12 +16,13 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 
 use super::facts::{
-    Base, DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
-    TermId, Usage, UseId,
+    Base, DeclId, ExportTarget, Family, FileFacts, Flags, Import, ImportId, Lexical, Meaning, Opening, Place, ScopeId,
+    Term, TermId, Usage, UseId,
 };
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
 pub(crate) use builtins::is_global_object;
+use ecma_modules::EcmaTarget;
 use go_imports::GoImports;
 pub(crate) use ty::Module;
 use ty::Ty;
@@ -80,6 +81,19 @@ pub(crate) enum ImportTarget {
     Missing,
 }
 
+/// What becomes of a declaration that a file adds to a module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Addition {
+    /// A part of what the module exports under the name.
+    To(Symbol),
+    /// The module has nothing of the name.
+    New,
+    /// The module is none of the project.
+    Outside,
+    /// Nobody knows.
+    Open,
+}
+
 #[derive(Debug)]
 pub(crate) struct FileResults {
     /// The declarations behind each [`Resolution::Several`].
@@ -101,6 +115,8 @@ pub(crate) struct ImportResults {
     pub targets: Box<[ImportTarget]>,
     /// By export, for those that name another module.
     pub exports: Box<[Option<ImportTarget>]>,
+    /// What the file declares for other modules, by the declarations at the top of each `declare module`.
+    pub additions: Box<[(DeclId, Addition)]>,
     pub reads: Box<[KeyHash]>,
 }
 
@@ -116,6 +132,8 @@ pub(crate) struct Resolver<'g> {
     members: RefCell<HashedMap<GoMember, Resolution>>,
     sets: RefCell<Vec<Box<[Symbol]>>>,
     go_imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports<'g>>>>,
+    /// By the file that imports, and the hash of what it writes.
+    modules: RefCell<HashedMap<(FileId, u64), EcmaTarget>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
@@ -160,12 +178,13 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -
     let resolver = Resolver::new(file, facts, reader);
     let targets = facts.imports.ids().map(|id| resolver.import_target(id)).collect();
     let exports = facts.exports.iter().map(|(_, export)| match &export.target {
-        ExportTarget::Local(_) => None,
+        ExportTarget::Local(_) | ExportTarget::Own(_) | ExportTarget::Open => None,
         ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
-            Some(resolver.ecma_module(file, from).file())
+            Some(resolver.ecma_module(file, from, false).file())
         }
     });
-    ImportResults { targets, exports: exports.collect(), reads: resolver.reader.into_reads() }
+    let (exports, additions) = (exports.collect(), resolver.additions());
+    ImportResults { targets, exports, additions, reads: resolver.reader.into_reads() }
 }
 
 impl<'g> Resolver<'g> {
@@ -180,6 +199,7 @@ impl<'g> Resolver<'g> {
             terms: RefCell::default(),
             members: RefCell::default(),
             go_imports: RefCell::default(),
+            modules: RefCell::default(),
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
         }
@@ -346,7 +366,10 @@ impl<'g> Resolver<'g> {
     fn import_target(&self, id: ImportId) -> ImportTarget {
         match self.family() {
             Family::Go => self.own_go_imports().target(id).file(),
-            Family::Ecma => self.ecma_module(self.file, &self.facts.imports[id].from).file(),
+            Family::Ecma => {
+                let Import { from, by_require, .. } = &self.facts.imports[id];
+                self.ecma_module(self.file, from, *by_require).file()
+            }
         }
     }
 

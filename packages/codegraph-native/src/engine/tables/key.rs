@@ -89,8 +89,16 @@ pub(crate) enum Key {
     Path(PathKey),
     GoModule(PathKey),
     GoWork(PathKey),
-    /// The start of an import path that leads into the project although it names no file.
+    /// The path of a Go module.
     ModuleName(Name),
+    /// The `package.json` of a directory.
+    Package(PathKey),
+    /// The Node packages with a name.
+    PackageName(Name),
+    /// Whether other packages can import the one in a directory by its name.
+    Linked(PathKey),
+    /// A file with options for the TypeScript compiler.
+    Config(PathKey),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

@@ -72,6 +72,9 @@ impl Ecma<'_, '_> {
 
     pub(super) fn variable(&mut self, node: Node, scope: ScopeId) {
         let Some(name) = node.child_by_field_name("name") else { return };
+        if self.bind_required(node, scope) {
+            return;
+        }
         let decl = DeclId::new(self.b.facts.decls.len());
         let source = self.b.term(Term::Unknown);
         self.pattern(name, source, Some(Binding { flags: Flags::default(), scope }));
@@ -86,20 +89,28 @@ impl Ecma<'_, '_> {
 
     /// Reads the value that a declaration starts with. A function without a name goes by the name of the declaration.
     fn first_value(&mut self, node: Node, decl: Option<DeclId>, written: Option<TermId>) -> Option<TermId> {
-        let value = node.child_by_field_name("value")?;
+        node.child_by_field_name("value").map(|value| self.value_of(value, decl, written))
+    }
+
+    /// Reads the value that a declaration holds from the start.
+    pub(super) fn value_of(&mut self, value: Node, decl: Option<DeclId>, written: Option<TermId>) -> TermId {
         let receiver = match value.kind() {
             "arrow_function" => Some(self.receiver),
             "function_expression" | "generator_function" => Some(Receiver::default()),
             _ => None,
         };
         if let (Some(receiver), Some(decl)) = (receiver, decl) {
-            self.b.facts.decls[decl].flags |= Flags::CALLABLE;
+            if self.b.facts.decls[decl].kind == DeclKind::Variable {
+                self.b.facts.decls[decl].flags |= Flags::CALLABLE;
+            }
             if value.child_by_field_name("name").is_none() {
                 let signature = self.callable(value, Some(decl), receiver);
-                return Some(self.b.term(Term::Function(signature)));
+                return self.b.term(Term::Function(signature));
             }
         }
-        Some(self.in_context(value, written.unwrap_or(Builder::unknown())))
+        // Without a written type nothing asks for the keys of a literal, so they only name its own properties.
+        let expected = written.unwrap_or_else(|| self.b.term(Term::Literal(Literal::Nothing)));
+        self.in_context(value, expected)
     }
 
     /// The term of something with a written type, a value, both or neither.
@@ -197,8 +208,9 @@ impl Ecma<'_, '_> {
         Some(written.unwrap_or(Builder::unknown()))
     }
 
-    /// A class declaration or expression. The term means the class itself, as its static `this` does.
-    pub(super) fn class(&mut self, node: Node) -> TermId {
+    /// A class declaration or expression, which `owner` declares if it is exported as a value. The term means the class
+    /// itself, as its static `this` does.
+    pub(super) fn class(&mut self, node: Node, owner: Option<DeclId>) -> TermId {
         let whole = self.b.span(node);
         for decorator in parts_of(node, "decorator") {
             self.node(decorator);
@@ -208,7 +220,10 @@ impl Ecma<'_, '_> {
             self.b.enter(ScopeKind::Block, whole);
         }
         let name = node.child_by_field_name("name");
-        let decl = name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default()));
+        if let (Some(owner), Some(_)) = (owner, name) {
+            self.b.bind_in(self.b.scope(), owner);
+        }
+        let decl = owner.or_else(|| name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default())));
         let path = self.b.path_or_unnamed(decl);
         self.b.enter(ScopeKind::Head, whole);
         self.b.enter_container(path);
@@ -231,9 +246,15 @@ impl Ecma<'_, '_> {
             }
         }
         if let Some(body) = node.child_by_field_name("body") {
-            let outer = self.class.replace(path);
+            let private = parts(body).into_iter().filter_map(|part| {
+                let name = part.child_by_field_name("name").or_else(|| part.child_by_field_name("property"))?;
+                (name.kind() == "private_property_identifier").then(|| self.b.spelled(name).1)
+            });
+            let private: Vec<_> = private.collect();
+            let names = private.into_iter().map(|name| self.b.facts.name(name)).collect();
+            self.classes.push((path, names));
             self.members(body, path, decl, base);
-            self.class = outer;
+            self.classes.pop();
         }
         self.b.leave_container();
         self.b.leave();

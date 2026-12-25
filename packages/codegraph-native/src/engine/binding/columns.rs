@@ -151,7 +151,9 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         });
         let count = ((exports.len() - before) / 8) as u32;
         heads.extend([file.0, outcome, listed, facts.imports.len() as u32, count, facts.errors.len() as u32]);
-        heads.extend([tag.map_or(0, |tag| tag + 1), facts.language.family() as u32]);
+        let is_ecma = facts.language.family() == Family::Ecma;
+        let has_angular = is_ecma && facts.names.iter().any(|(_, text)| &*text.text == "angular");
+        heads.extend([tag.map_or(0, |tag| tag + 1), u32::from(is_ecma) | u32::from(has_angular) << 1]);
     }
     let [files, decls, imports, exports, errors] = rows.map(Uint32Array::from);
     ModuleColumns { strings: strings.list, files, decls, imports, exports, errors }
@@ -200,7 +202,8 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         return;
     }
     let mut declared: HashedMap<_, u32> = HashedMap::default();
-    for (id, decl) in facts.decls.iter().filter(|(_, decl)| decl.scope.index() == 0) {
+    let is_own = |decl: &Decl| decl.scope.index() == 0 && !decl.flags.has(Flags::MEMBER);
+    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_own(decl)) {
         let known = declared.entry(facts.name(decl.name)).or_insert(id.index() as u32);
         let other = &facts.decls[Id::new(*known as usize)];
         // The implementation stands after its overloads, and a value comes before a type of the same name.
@@ -213,6 +216,8 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         let name = export.name.map_or(0, |name| strings.add(facts.text(name)) + 1);
         let mut lead = leads.exports[id.index()];
         let (kind, decl, from, imported) = match &export.target {
+            ExportTarget::Open => continue,
+            ExportTarget::Own(decl) => (0, decl.index() as u32 + 1, 0, 0),
             ExportTarget::Local(own) => match declared.get(&facts.name(*own)) {
                 // The index lists exported values, and finds a type by its name.
                 Some(decl) if is_type_only(&facts.decls[Id::new(*decl as usize)]) => continue,
@@ -309,7 +314,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    3
+    4
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

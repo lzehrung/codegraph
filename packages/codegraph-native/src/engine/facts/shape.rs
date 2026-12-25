@@ -34,6 +34,14 @@ pub(crate) struct Words {
     pub lists: Vec<TermId>,
     pub signatures: Arena<Signature>,
     pub names: Arena<NameShape>,
+    pub loads: Arena<LoadShape>,
+}
+
+/// A module inside a carried term: what [`Term::Loaded`] means in its own file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LoadShape {
+    pub from: Box<str>,
+    pub by_require: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -152,7 +160,12 @@ impl<'f> Carrier<'f> {
         let term = match self.facts.terms[id] {
             Term::Unknown => return Id::new(0),
             Term::Name(name) => Term::Name(self.name(name)),
-            term @ (Term::This { .. } | Term::Literal(_) | Term::Inline(_)) => term,
+            Term::Loaded(import) => {
+                let Import { from, by_require, .. } = &self.facts.imports[import];
+                let load = LoadShape { from: from.clone(), by_require: *by_require };
+                Term::Loaded(Id::new(self.words.loads.push(load).index()))
+            }
+            term @ (Term::This { .. } | Term::Literal(_) | Term::Inline(_) | Term::Exports) => term,
             Term::Call { callee, args } => Term::Call { callee: self.term(callee), args: self.list(args) },
             Term::Construct(inner) => Term::Construct(self.term(inner)),
             Term::Cast(inner) => Term::Cast(self.term(inner)),
