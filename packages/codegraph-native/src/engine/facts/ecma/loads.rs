@@ -245,7 +245,14 @@ impl Ecma<'_, '_> {
         if class.is_none() && name.is_none() {
             self.exported_token(&published, export);
         }
-        self.exported_value(decl, right)
+        let first = self.b.facts.uses.len();
+        let term = self.exported_value(decl, right);
+        let is_passed_on = matches!(value.kind(), "parenthesized_expression" | "ternary_expression");
+        let scope = self.b.scope();
+        let is_own = |each: &&Use| each.scope == scope && matches!(each.place, Place::Bare);
+        let own = self.b.facts.uses.as_slice()[first..].iter().filter(is_own);
+        self.exported_names.extend(own.map(|each| (each.name, scope, is_passed_on)));
+        term
     }
 
     /// Reads the token behind the dot of an export that is declared elsewhere.
@@ -353,6 +360,13 @@ impl Ecma<'_, '_> {
             }
             if is_open {
                 self.b.facts.exports[export].target = ExportTarget::Open;
+            }
+        }
+        // Whoever loads `module.exports = new Widget()` gets what became of a name that nobody else can see.
+        for (name, scope, is_passed_on) in std::mem::take(&mut self.exported_names) {
+            let (decl, is_inner) = self.b.meant(scope, name);
+            if is_inner || is_passed_on {
+                self.hand_out(decl);
             }
         }
         let exports = self.b.facts.exports.as_slice();

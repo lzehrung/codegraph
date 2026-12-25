@@ -188,6 +188,11 @@ fn an_export_that_does_not_lead_back_leaves_its_list_open() {
         "function set(|Job) { module.exports = Job }\nset(class {})\n",
         "(() => { let |run = 1; exports.run = run })()\n",
         "(() => { function |go() {} module.exports = { run: 1, go } })()\n",
+        // A name that an exported expression reads.
+        "function set() { class |Job {} module.exports = new Job() }\nset()\n",
+        "function set(|run) { exports.run = run.bind(null) }\nset(() => {})\n",
+        "class |Job {}\nmodule.exports = now ? Job : null\n",
+        "class |Job {}\nmodule.exports = (Job)\n",
         // One of two values, of which the other one is found.
         "class |Job {}\nclass Task {}\nif (now) module.exports = Job\nelse module.exports = Task\n",
         "function run() {}\nfunction |go() {}\nexports.run = run\nif (now) exports.run = go\n",
@@ -211,6 +216,9 @@ fn an_export_that_does_not_lead_back_leaves_its_list_open() {
     assert_eq!(found, ["lib.js:3:9 run", "lib.js:3:15 run", named[0], named[1]]);
     let found = uses("function |run() {}\nexports.run = run\nif (now) exports.run = run\n");
     assert_eq!(found[found.len() - 2..], named);
+    // An object of a class of the module is not the class, and what a function in the expression reads stays there.
+    assert_eq!(uses("class |Job {}\nmodule.exports = new Job()\n"), ["lib.js:2:22 Job"]);
+    assert_eq!(uses("(() => { let |size = 1; module.exports = make(() => size) })()\n"), ["lib.js:1:52 size"]);
     // What a function that is a value holds is its own.
     assert_eq!(uses("exports.run = function () { let |go = 1; go }\n"), ["lib.js:1:41 go"]);
 }

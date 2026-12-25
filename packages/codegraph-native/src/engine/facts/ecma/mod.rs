@@ -67,6 +67,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         publishes: false,
         wholes: 0,
         exporting: Vec::new(),
+        exported_names: Vec::new(),
         is_statement: false,
         is_link: false,
         prefix: None,
@@ -113,6 +114,9 @@ struct Ecma<'b, 's> {
     wholes: u32,
     /// The exports that an assignment makes, with the scope around it.
     exporting: Vec<(ExportId, ScopeId)>,
+    /// The names that an exported expression reads itself, with the scope around it, and whether its value can be what
+    /// such a name stands for.
+    exported_names: Vec<(NameId, ScopeId, bool)>,
     /// Whether the current statement always runs when the file does.
     is_statement: bool,
     /// Whether the next expression goes on behind this one: with a dot, an index or a call.
