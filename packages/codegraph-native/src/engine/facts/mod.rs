@@ -24,7 +24,7 @@ use crate::engine::name::Name;
 use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
-pub(crate) use language::{Family, Language};
+pub(crate) use language::{Family, Language, JSON_GRAMMAR};
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, Words};
 pub(crate) use stored::Stored;

@@ -19,6 +19,9 @@ pub(crate) enum Family {
     Ecma,
 }
 
+/// The grammar that also reads JSON with comments, by its id.
+pub(crate) const JSON_GRAMMAR: &str = "js";
+
 impl Language {
     pub(crate) fn from_id(id: &str) -> Option<Self> {
         match id {

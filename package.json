@@ -66,7 +66,7 @@
     "generate:duplicate-identifier-ranges:check": "node ./scripts/generate-duplicate-identifier-ranges.mjs --check",
     "generate:cache-epochs": "node ./scripts/generate-cache-epochs.mjs",
     "changes:check": "node ./scripts/check-changes.mjs",
-    "language-checks:check": "node ./scripts/language-check-inventory.mjs --check",
+    "language-checks:check": "node ./scripts/language-check-inventory.mjs --check && node ./scripts/engine-family-checks.mjs --check",
     "format": "prettier --write . --ignore-unknown",
     "typecheck": "npm run generate:cache-epochs && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "lint": "node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.mjs\"",
