@@ -2,6 +2,8 @@
 # Graph edges resolved for tests/edge-corpus/typescript (one index per scenario directory).
 context module commonjs/values-consumer.js@1:1-3:1 -[calls]-> commonjs/values.js::count@2:10 site=2:16
 context module commonjs/widget-consumer.js@1:1-3:1 -[calls]-> commonjs/widget.js::create@3:10 site=2:25
+context module for-loop-scope/loops.ts@1:1-26:1 -[calls]-> for-loop-scope/loops.ts::sum@3:17 site=22:3
+context module for-loop-scope/use.ts@1:1-4:1 -[calls]-> for-loop-scope/loops.ts::sum@3:17 site=3:26
 context module interface-property-implementers/implementers.ts@1:1-11:1 -[calls]-> interface-property-implementers/contract.ts::read@3:17 site=7:1
 context module interface-property-implementers/implementers.ts@1:1-11:1 -[calls]-> interface-property-implementers/contract.ts::read@3:17 site=8:1
 context module syntax/split-generic-method.ts@1:1-33:1 -[calls]-> syntax/split-generic-method.ts::m@10:12 site=14:15
@@ -14,6 +16,7 @@ file commonjs-namespace/use.js -> commonjs-namespace/util.js raw=./util
 file commonjs/values-consumer.js -> commonjs/values.js raw=./values
 file commonjs/widget-consumer.js -> commonjs/widget.js raw=./widget
 file cross-file-receivers/main.ts -> cross-file-receivers/repo.ts raw=./repo
+file for-loop-scope/use.ts -> for-loop-scope/loops.ts raw=./loops
 file interface-prop-literal-destructure-rename/main.ts -> interface-prop-literal-destructure-rename/repo.ts type-only raw=./repo
 file interface-properties/read.tsx -> interface-properties/line.ts type-only raw=./line
 file interface-property-implementers/implementers.ts -> interface-property-implementers/contract.ts raw=./contract
@@ -102,6 +105,8 @@ symbol cross-file-receivers/other.ts::sku@6:30 -[member_of]-> cross-file-receive
 symbol cross-file-receivers/repo.ts::make@4:10 -[member_of]-> cross-file-receivers/repo.ts::Repo@1:14
 symbol cross-file-receivers/repo.ts::save@3:3 -[member_of]-> cross-file-receivers/repo.ts::Repo@1:14
 symbol cross-file-receivers/repo.ts::sku@6:25 -[member_of]-> cross-file-receivers/repo.ts::Line@6:18
+symbol for-loop-scope/use.ts::i@import -[i]-> for-loop-scope/loops.ts::i@1:14
+symbol for-loop-scope/use.ts::sum@import -[sum]-> for-loop-scope/loops.ts::sum@3:17
 symbol interface-prop-literal-destructure-rename/main.ts::Line@import -[Line]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
 symbol interface-prop-literal-destructure-rename/main.ts::make@2:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
 symbol interface-prop-literal-destructure-rename/main.ts::read@3:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
