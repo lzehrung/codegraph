@@ -1,8 +1,9 @@
 /**
  * Renders the call-form coverage report (`docs/coverage/call-forms.md`) from the cell tables and
- * the per-language omission lists (`./omissions.ts`). Pure and deterministic: the output depends
- * only on that data, never on a live test run, so `tests/call-form-matrix.report.test.ts` can
- * compare it byte for byte against the committed file.
+ * the per-language omission lists (`./omissions.ts`), then the scope and safety table from the
+ * scenarios (`./scenarios/`). Pure and deterministic: the output depends only on that data, never
+ * on a live test run, so `tests/call-form-matrix.report.test.ts` can compare it byte for byte
+ * against the committed file.
  */
 import {
   CALL_FORM_NAMES,
@@ -10,9 +11,15 @@ import {
   GAP_CLASSIFICATION_LABELS,
   LANGUAGE_NAMES,
   LANGUAGE_ORDER,
+  SCENARIO_ROWS,
+  SCENARIO_ROW_INFO,
   type CallForm,
   type Language,
+  type LanguageScenarios,
   type MatrixCell,
+  type ScenarioGap,
+  type ScenarioProof,
+  type ScenarioRow,
 } from "./types.js";
 import { omissionReason, type OmissionsByLanguage } from "./omissions.js";
 
@@ -34,7 +41,143 @@ function statusFor(cells: readonly MatrixCell[], language: Language, callForm: C
   return matches.some((cell) => cell.knownGap) ? "known-gap" : "covered";
 }
 
-export function renderCallFormReport(cells: readonly MatrixCell[], omissionsByLanguage: OmissionsByLanguage): string {
+export type ScenarioReportInput = {
+  table: Readonly<Partial<Record<Language, LanguageScenarios>>>;
+  gaps: Readonly<Record<string, ScenarioGap>>;
+};
+
+export type ScenarioState = "right" | "miss" | "WRONG" | "n/a";
+
+/** A wrong claim outranks a miss; a row with no program is n/a. */
+export function scenarioState(input: ScenarioReportInput, language: Language, row: ScenarioRow): ScenarioState {
+  if (typeof input.table[language]?.[row] !== "object") return "n/a";
+  const gap = input.gaps[`${language}/${row}`];
+  if (!gap) return "right";
+  return gap.failures.some((failure) => failure.startsWith("wrong:")) ? "WRONG" : "miss";
+}
+
+const PROOF_LABELS: Readonly<Record<ScenarioProof, string>> = {
+  compiled: "compiled or type-checked",
+  run: "run",
+  rule: "language rule",
+};
+
+/** Consecutive row numbers as ranges, e.g. "1-3, 5". */
+function rowRanges(numbers: readonly number[]): string {
+  const ranges: string[] = [];
+  let start = numbers[0];
+  for (const [position, number] of numbers.entries()) {
+    const next = numbers[position + 1];
+    if (next === number + 1) continue;
+    ranges.push(start === number ? `${number}` : `${start}-${number}`);
+    start = next;
+  }
+  return ranges.join(", ");
+}
+
+function renderScenarioSection(input: ScenarioReportInput): string[] {
+  const languages = LANGUAGE_ORDER.filter((language) => input.table[language]);
+  const lines: string[] = [];
+  lines.push("## Scope and safety", "");
+  lines.push(
+    "Situations that once went wrong in one language, asked of every language. Each cell is a small program with " +
+      "marked names. The harness asks `goToDefinition` at each use, `findReferences` of each declaration, the " +
+      "detailed call graph at each use, and a rename preview, and compares the answers with what the language says. " +
+      "Today's gaps are listed exactly in `tests/call-form-matrix/scenarios/gaps.ts`.",
+    "",
+  );
+  lines.push("- right: every answer matches the language; a refusal is right where the source proves nothing.");
+  lines.push("- miss: a cautious answer (not found, partial or unsafe) where the language gives an answer.");
+  lines.push(
+    "- WRONG: a wrong target, a false reference or call edge, a list called complete that is not, or a rename " +
+      "called safe that breaks the program.",
+  );
+  lines.push("- n/a: the language has no such program (see the reasons below).");
+  lines.push("- `*`: the expected answer rests on the language rule alone; the others were compiled or run.", "");
+
+  const header = ["Situation", ...languages.map((language) => LANGUAGE_NAMES[language])];
+  lines.push(`| ${header.join(" | ")} |`, `| ${header.map(() => "---").join(" | ")} |`);
+  for (const [position, row] of SCENARIO_ROWS.entries()) {
+    const values = languages.map((language) => {
+      const cell = input.table[language]?.[row];
+      const mark = typeof cell === "object" && cell.proof === "rule" ? "\\*" : "";
+      return `${scenarioState(input, language, row)}${mark}`;
+    });
+    lines.push(`| ${position + 1}. ${SCENARIO_ROW_INFO[row].title} | ${values.join(" | ")} |`);
+  }
+
+  lines.push("", "### Cells by state", "");
+  lines.push("| Language | right | miss | WRONG | n/a |", "| --- | --- | --- | --- | --- |");
+  const totals: Record<ScenarioState, number> = { right: 0, miss: 0, WRONG: 0, "n/a": 0 };
+  for (const language of languages) {
+    const counts: Record<ScenarioState, number> = { right: 0, miss: 0, WRONG: 0, "n/a": 0 };
+    for (const row of SCENARIO_ROWS) counts[scenarioState(input, language, row)] += 1;
+    for (const state of Object.keys(totals) as ScenarioState[]) totals[state] += counts[state];
+    lines.push(
+      `| ${LANGUAGE_NAMES[language]} | ${counts.right} | ${counts.miss} | ${counts.WRONG} | ${counts["n/a"]} |`,
+    );
+  }
+  lines.push(`| Total | ${totals.right} | ${totals.miss} | ${totals.WRONG} | ${totals["n/a"]} |`);
+
+  lines.push("", "### Why each situation matters", "");
+  for (const [position, row] of SCENARIO_ROWS.entries()) {
+    lines.push(`${position + 1}. ${SCENARIO_ROW_INFO[row].title}: ${SCENARIO_ROW_INFO[row].why}`);
+  }
+
+  const gapped = languages.flatMap((language) =>
+    SCENARIO_ROWS.filter((row) => input.gaps[`${language}/${row}`]).map((row) => ({
+      id: `${language}/${row}`,
+      state: scenarioState(input, language, row),
+      gap: input.gaps[`${language}/${row}`]!,
+    })),
+  );
+  const sections: [string, ScenarioState][] = [
+    ["Wrong claims", "WRONG"],
+    ["Misses", "miss"],
+  ];
+  for (const [title, state] of sections) {
+    lines.push("", `### ${title} today`, "");
+    const listed = gapped.filter((entry) => entry.state === state);
+    const ordinaryFirst = (["everyday", "usual", "rare"] as const).flatMap((frequency) =>
+      listed.filter((entry) => entry.gap.frequency === frequency),
+    );
+    if (!ordinaryFirst.length) lines.push("None.");
+    for (const entry of ordinaryFirst) lines.push(`- \`${entry.id}\` (${entry.gap.frequency}): ${entry.gap.reason}`);
+  }
+
+  lines.push("", "### Does not apply", "");
+  for (const language of languages) {
+    for (const [position, row] of SCENARIO_ROWS.entries()) {
+      const cell = input.table[language]?.[row];
+      if (typeof cell === "string") lines.push(`- ${LANGUAGE_NAMES[language]} ${position + 1}: ${cell}`);
+    }
+  }
+
+  lines.push("", "### How each expected answer is known", "");
+  lines.push(
+    "TypeScript, TSX and JavaScript definitions were also checked with the TypeScript language service; Go with " +
+      "`go vet`; other compiled and run programs with their compiler or interpreter, each rename applied to a copy.",
+    "",
+  );
+  for (const language of languages) {
+    const parts = (Object.keys(PROOF_LABELS) as ScenarioProof[]).flatMap((proof) => {
+      const numbers = SCENARIO_ROWS.flatMap((row, position) => {
+        const cell = input.table[language]?.[row];
+        return typeof cell === "object" && cell.proof === proof ? [position + 1] : [];
+      });
+      return numbers.length ? [`${PROOF_LABELS[proof]} ${rowRanges(numbers)}`] : [];
+    });
+    lines.push(`- ${LANGUAGE_NAMES[language]}: ${parts.join("; ")}.`);
+  }
+  lines.push("");
+  return lines;
+}
+
+export function renderCallFormReport(
+  cells: readonly MatrixCell[],
+  omissionsByLanguage: OmissionsByLanguage,
+  scenarios?: ScenarioReportInput,
+): string {
   const lines: string[] = [];
   lines.push("# Call-form coverage matrix");
   lines.push("");
@@ -155,6 +298,7 @@ export function renderCallFormReport(cells: readonly MatrixCell[], omissionsByLa
     }
   }
   lines.push("");
+  if (scenarios) lines.push(...renderScenarioSection(scenarios));
 
   return lines.join("\n");
 }
