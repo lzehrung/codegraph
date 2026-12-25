@@ -1,5 +1,5 @@
 import type { PreparedQueryIndexFile, QueryTextChunk } from "./content.js";
-import { SqliteDatabase } from "../../sqlite-driver.js";
+import { SqliteDatabase, sqliteErrorCode } from "../../sqlite-driver.js";
 import { brotliDecompressSync } from "node:zlib";
 import {
   ensureQueryIndexSchema,
@@ -84,24 +84,10 @@ export class QueryIndexStaleError extends Error {
   }
 }
 
-function errorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== "object" || !("code" in error)) return undefined;
-  const code = error.code;
-  return typeof code === "string" ? code : undefined;
-}
-
 export function isSqliteBusyError(error: unknown): boolean {
-  const code = errorCode(error);
+  const code = sqliteErrorCode(error);
   if (code === "SQLITE_BUSY" || code === "SQLITE_LOCKED") return true;
   return error instanceof Error && /database is (?:busy|locked)/iu.test(error.message);
-}
-
-export function isSqliteCorruptionError(error: unknown): boolean {
-  const code = errorCode(error);
-  if (code === "SQLITE_CORRUPT" || code === "SQLITE_NOTADB") return true;
-  return (
-    error instanceof Error && /(?:malformed|not a database|database disk image is malformed)/iu.test(error.message)
-  );
 }
 
 function numericId(value: number | bigint): number {

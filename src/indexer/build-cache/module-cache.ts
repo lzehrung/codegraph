@@ -18,6 +18,7 @@ import {
   clearNodeSqliteUnavailableForTests,
   isNodeSqliteUnavailableError,
   isNodeSqliteUsable,
+  isSqliteCorruptionError,
   markNodeSqliteUnavailable,
   nodeSqliteUnavailableError,
 } from "../../sqlite-driver.js";
@@ -38,6 +39,7 @@ import { syntaxProjectionLimitDetail } from "../parse-context.js";
 import type { Pos, Range } from "../../types.js";
 import {
   assertFilePathWithinRoot,
+  createRootPathMapper,
   fileIdentityKey,
   isAbsoluteFilePath,
   isFilePathWithinRoot,
@@ -52,6 +54,8 @@ import { getImplementationFingerprint } from "./options.js";
 
 // v9: Java static member and owner facts restrict static star imports.
 const PARSED_CACHE_VERSION = 9;
+/** The row of a file that the Rust engine owns holds what this engine keeps of it, and no module. */
+const ENGINE_FACTS_VERSION = -1;
 const MODULE_CACHE_SCHEMA_VERSION = 2;
 const MODULE_CACHE_TABLE = "module_cache";
 const MODULE_CACHE_SCHEMA_VERSION_KEY = "module_cache.schema_version";
@@ -1099,6 +1103,78 @@ export function writeModulesToCache(
     }
   }
   return true;
+}
+
+/** A file of the Rust engine, with what names its content if anything does. */
+type EngineFactsFile = { file: string; language: string; signature: string | undefined };
+
+export type EngineFactsStore = {
+  /** What was kept of these files as they are now, in their order. */
+  find(files: readonly EngineFactsFile[]): (Uint8Array | undefined)[];
+  /** Keeps the facts of files in place of what was kept of them before. */
+  keep(files: readonly (EngineFactsFile & { facts: Uint8Array })[]): void;
+};
+
+/**
+ * What the Rust engine keeps of its files for the next process: one row per file, beside the modules of the other
+ * engine. A row counts only for the content, the language and the build of the engine that its key names. All of it only
+ * saves time, so no failure of the store is one of the build.
+ */
+export function engineFactsStore(
+  projectRoot: string,
+  opts: BuildOptions | undefined,
+  engineBuild: string,
+): EngineFactsStore | undefined {
+  if (opts?.cache !== "disk") return undefined;
+  const { toRelative } = createRootPathMapper(projectRoot);
+  const keyOf = ({ language, signature }: EngineFactsFile): string => `${signature}:${language}:${engineBuild}`;
+  const attempt = (use: () => void): void => {
+    try {
+      use();
+    } catch (error) {
+      if (isNodeSqliteUnavailableError(error)) return reportMissingNodeSqlite(opts.logLevel, error);
+      logWithLevel(opts.logLevel, "warn", "Warning: Failed to use the cache:", error);
+      if (isSqliteCorruptionError(error)) removeDiskCacheDatabase(projectRoot, opts);
+    }
+  };
+  return {
+    find: (files) => {
+      const rows = new Map<string, { sig: string; payload: Uint8Array }>();
+      attempt(() => {
+        if (!diskModuleCacheExists(projectRoot, opts)) return;
+        const found = getDiskModuleCache(projectRoot, opts).loadAll.all(ENGINE_FACTS_VERSION);
+        // path-identity: spelling -- A row belongs to the spelling that the listing had when it was written.
+        for (const row of found as Array<{ file: string; sig: string; payload: Uint8Array }>) rows.set(row.file, row);
+      });
+      return files.map((each) => {
+        const row = rows.get(toRelative(each.file));
+        return each.signature && row?.sig === keyOf(each) ? row.payload : undefined;
+      });
+    },
+    keep: (files) => {
+      if (!files.length) return;
+      attempt(() => {
+        const cache = getDiskModuleCache(projectRoot, opts);
+        const now = Date.now();
+        cache.db.transaction(() => {
+          for (const each of files) {
+            cache.write.run(toRelative(each.file), keyOf(each), ENGINE_FACTS_VERSION, each.facts, now);
+          }
+        })();
+      });
+    },
+  };
+}
+
+/** Makes room for a new database where the old one is none any more. */
+function removeDiskCacheDatabase(projectRoot: string, opts: BuildOptions): void {
+  closeDiskCacheDatabase(projectRoot, opts);
+  const file = diskCacheDatabasePath(projectRoot, opts);
+  try {
+    for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(file + suffix, { force: true });
+  } catch {
+    // Another process has it open. The next one tries again.
+  }
 }
 
 /**

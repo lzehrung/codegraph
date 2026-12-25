@@ -2,6 +2,9 @@
 import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
+import { isMainThread } from "node:worker_threads";
+import { engineFactsStore, type EngineFactsStore } from "../indexer/build-cache/module-cache.js";
+import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
@@ -29,12 +32,10 @@ export type EngineBuildInput = {
   projectRoot: string;
   /** Every file of the project, also those of the other engine, as the build lists them. */
   files: readonly string[];
-  /** What names the content of an owned file, or undefined when nothing does. */
-  signatureOf: (file: string) => string | undefined;
-  /** Whether a text is the content that the signature of the file names. */
-  isSigned: (file: string, text: string) => boolean;
-  /** The text of a file, or null for one that cannot be read. */
-  readSource: (file: string) => Promise<string | null>;
+  /** What the build knows about the content of a listed file. */
+  signatureOf: (file: string) => ContentSignature | undefined;
+  /** The text of a file that the build has read already. */
+  knownText?: (file: string) => string | undefined;
   /** The bytes of a file, or null for one that cannot be read. */
   readBytes: (file: string) => Promise<Buffer | null>;
   /** The text of a manifest. It rejects for one that is missing, cannot be read, or lies outside what may be read. */
@@ -48,65 +49,104 @@ export type EngineBuild = {
   rows: ReadonlyMap<string, EngineModule>;
   /** The files whose text this build had to read. */
   read: ReadonlySet<string>;
+  /** Names all that the answers follow: this engine, the texts of its files, and its manifests, listed or not. */
+  inputs: string;
+  /** Whether a file failed for a reason that may be gone the next time. */
+  isUnsettled: boolean;
   /**
-   * Lets a finished index answer from this build, and the next build of the owner start from it. Until somebody calls
-   * it the build leaves no trace.
+   * Lets a finished index answer from this build, and the next build of the owner start from it. With a disk cache the
+   * next process can start from it too. Until somebody calls it the build leaves no trace.
    */
   publish(index: ProjectIndex): void;
 };
 
+let leavesMemory = false;
+
+/** The system drops the memory of a process at once. Taking a large generation apart before that delays its end. */
+function leaveMemoryAtExit({ EngineGeneration }: EngineBinding): void {
+  if (leavesMemory || !isMainThread) return;
+  leavesMemory = true;
+  process.once("exit", () => EngineGeneration.leaveMemory());
+}
+
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
-  const { selection, projectRoot, files, signatureOf, isSigned, readSource, readBytes, readManifest, opts, history } =
-    input;
+  const { selection, projectRoot, files, signatureOf, knownText, readBytes, readManifest, opts, history } = input;
   const { engine, languages } = selection;
+  leaveMemoryAtExit(engine);
   const root = normalizePath(path.resolve(projectRoot));
-  const listed = files.map((file) => ({ file, language: languages.get(file) }));
+  const listed: ListedFile[] = files.map((file) => {
+    const language = languages.get(file);
+    return language ? { file, language, signature: contentIdentity(signatureOf(file)) } : { file };
+  });
   const clock = stepClock(opts?.report);
   const base = history?.newest;
   const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());
-  const manifests = await Promise.all([
-    readGoManifests(root, listed, readManifest),
-    readNodeManifests(root, listed, readManifest),
-  ]);
+  const threads = opts?.threads ?? 0;
+  const manifests = (
+    await Promise.all([readGoManifests(root, listed, readManifest), readNodeManifests(root, listed, readManifest)])
+  ).flat();
   clock("engine-manifests");
   const update = origin.update(
-    listed.map(({ file, language }) => {
-      const signature = language ? signatureOf(file) : undefined;
+    listed.map(({ file, language, signature }) => {
       return { path: file, ...(language ? { language } : {}), ...(signature ? { signature } : {}) };
     }),
   );
-  const stale = Array.from(update.stale(), (at) => listed[at]!.file);
-  const sources = await mapLimit(stale, READ_CONCURRENCY, async (file): Promise<Source> => {
-    const text = await readSource(file);
+  const staleFiles = (): OwnedFile[] => Array.from(update.stale(), (at) => listed[at]!).filter(isOwned);
+  const engineBuild = origin.builtFrom();
+  const store = engineFactsStore(projectRoot, opts, engineBuild);
+  // What an owner has is never older than the store.
+  if (store && !base) update.restore(store.find(staleFiles()), threads);
+  clock("engine-restore");
+  const stale = staleFiles();
+  const sources = await mapLimit(stale, READ_CONCURRENCY, async ({ file }): Promise<Source> => {
+    const text = knownText?.(file);
     // Bytes that are not UTF-8 decode to U+FFFD, so only a text with one, which a file can also hold, needs its bytes.
-    return text?.includes("\uFFFD") ? decodeBytes(await readBytes(file)) : { text, isUtf8: true };
+    return text === undefined || text.includes("\uFFFD") ? decodeBytes(await readBytes(file)) : { text, isUtf8: true };
   });
   const texts = sources.map((source) => source.text);
   clock("engine-read");
-  // Only a later update asks what the signatures vouch for, so a build without an owner saves the work.
-  const signed = texts.map((text, at) => !!history && text !== null && isSigned(stale[at]!, text));
+  // Only a later update or process asks what the signatures vouch for, so a build without either saves the work.
+  const isAsked = !!history || !!store;
+  const signed = texts.map(
+    (text, at) => isAsked && text !== null && sourceMatchesSignature(text, signatureOf(stale[at]!.file)),
+  );
   const utf8 = sources.map((source) => source.isUtf8);
-  const finished = update.finish(texts, signed, utf8, manifests.flat(), opts?.threads ?? 0);
+  const staleAt = update.stale();
+  const finished = update.finish(texts, signed, utf8, manifests, threads);
   clock("engine-commit");
   // Discovery leaves out data files and what the project ignores, and an import can lead to one all the same.
   const unlisted = await existingFiles(projectRoot, finished.sought());
   const generation = unlisted.length ? finished.beside(unlisted) : finished;
   clock("engine-unlisted");
+  const { factsUs, tablesUs, unsettled } = generation.work();
   if (opts?.report) {
-    const { factsUs, tablesUs } = generation.work();
     const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
   const view = createView(engine, generation, listed);
-  await addAngularJsFacts(view, base, readSource);
+  await addAngularJsFacts(view, base, async (file) => knownText?.(file) ?? decodeBytes(await readBytes(file)).text);
   clock("engine-modules");
+  /** Keeps what this build read. Facts under a signature have to be those of the content that it names. */
+  const keepFacts = (to: EngineFactsStore): void => {
+    const numbers = generation.files();
+    const facts = generation.keep(staleAt.map((at) => numbers[at]!));
+    to.keep(
+      stale.flatMap((each, at) => {
+        const own = signed[at] ? facts[at] : undefined;
+        return own ? [{ ...each, facts: own }] : [];
+      }),
+    );
+  };
   return {
     rows: new Map(Array.from(view.files.values(), (row) => [row.module.file, row])),
-    read: new Set(stale),
+    read: new Set(stale.map(({ file }) => file)),
+    inputs: `${engineBuild}:${generation.texts()}`,
+    isUnsettled: unsettled > 0,
     publish: (index) => {
       attachEngineView(index, view);
       // Another build may have finished in between. Its state is as good a start for the next one.
       if (history && history.newest === base) history.newest = view;
+      if (store) keepFacts(store);
     },
   };
 }
@@ -124,7 +164,10 @@ function decodeBytes(bytes: Buffer | null): Source {
   return { text: bytes.toString("utf8"), isUtf8: isUtf8(bytes) };
 }
 
-type ListedFile = { file: string; language: string | undefined };
+type OwnedFile = { file: string; language: string; signature: string | undefined };
+type ListedFile = OwnedFile | { file: string; language?: undefined; signature?: undefined };
+
+const isOwned = (listed: ListedFile): listed is OwnedFile => listed.language !== undefined;
 
 type ManifestKind = NonNullable<LanguageDefinition["rustEngineManifests"]>;
 
@@ -276,7 +319,7 @@ function createView(binding: EngineBinding, generation: EngineGeneration, listed
 async function addAngularJsFacts(
   { files, generation }: EngineView,
   base: EngineView | undefined,
-  readSource: EngineBuildInput["readSource"],
+  readSource: (file: string) => Promise<string | null>,
 ): Promise<void> {
   const users = [...files].filter(([, { hasAngular }]) => hasAngular);
   await mapLimit(users, READ_CONCURRENCY, async ([number, { module }]) => {

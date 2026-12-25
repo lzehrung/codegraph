@@ -75,6 +75,15 @@ impl LineStarts {
         Self { starts: std::iter::once(0).chain(starts).collect(), len: offsets.at(source.len()) }
     }
 
+    /// The offsets and the length, from which [`Self::from_parts`] makes the same again.
+    pub(crate) fn parts(&self) -> (Vec<u32>, u32) {
+        (self.starts.to_vec(), self.len)
+    }
+
+    pub(crate) fn from_parts(starts: Vec<u32>, len: u32) -> Self {
+        Self { starts: starts.into(), len }
+    }
+
     /// The length of the text, which is also the offset of its end.
     pub(crate) fn len(&self) -> u32 {
         self.len

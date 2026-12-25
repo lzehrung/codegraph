@@ -139,9 +139,8 @@ fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests").join(path)
 }
 
-/// `CODEGRAPH_ENGINE_CORPORA` adds whole projects, separated by `;`.
-#[test]
-fn every_name_in_a_text_is_accounted_for() {
+/// Every source of the fixtures. `CODEGRAPH_ENGINE_CORPORA` adds whole projects, separated by `;`.
+pub(super) fn every_source() -> Vec<PathBuf> {
     let mut files = Vec::new();
     for root in ["edge-corpus", "samples", "accuracy"] {
         source_files(&repository(root), &mut files);
@@ -149,6 +148,12 @@ fn every_name_in_a_text_is_accounted_for() {
     let corpora = std::env::var("CODEGRAPH_ENGINE_CORPORA").unwrap_or_default();
     corpora.split(';').filter(|root| !root.is_empty()).for_each(|root| source_files(Path::new(root), &mut files));
     assert!(files.len() > 200, "the fixtures are not where they were");
+    files
+}
+
+#[test]
+fn every_name_in_a_text_is_accounted_for() {
+    let files = every_source();
     on_deep_stack(move || {
         let (mut roles, mut excluded, mut open) = (0, 0, 0);
         for path in &files {

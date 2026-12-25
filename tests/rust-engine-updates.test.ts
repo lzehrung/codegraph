@@ -32,6 +32,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 const write = async (file: string, text: string): Promise<void> => await fsp.writeFile(path.join(root, file), text);
@@ -102,13 +103,13 @@ function breaking(generation: EngineGeneration, step: Step): EngineGeneration {
   });
 }
 
-/** Runs `then` after the engine has read the text of a file. A signature is taken from bytes, not from a text. */
-function onEngineRead(file: string, then: (text: string) => Promise<void>): { mockRestore(): void } {
+/** Lets `around` make the engine's next read of a file. A build reads it once before, for its signature. */
+function onEngineRead(file: string, around: (read: () => Promise<Buffer>) => Promise<Buffer>): { mockRestore(): void } {
   const { readFile } = fsp;
+  let reads = 0;
   return vi.spyOn(fsp, "readFile").mockImplementation(async (...args) => {
-    const text = await readFile(...args);
-    if (typeof text === "string" && String(args[0]).endsWith(`/${file}`)) await then(text);
-    return text;
+    const isEngine = String(args[0]).endsWith(`/${file}`) && ++reads === 2;
+    return isEngine ? await around(async () => await readFile(path.join(root, file))) : await readFile(...args);
   });
 }
 
@@ -152,10 +153,11 @@ describe("an update of the Rust engine", () => {
     const gate = new Promise<void>((resolve) => (open = resolve));
     let reach = (): void => {};
     const reached = new Promise<void>((resolve) => (reach = resolve));
-    const reading = onEngineRead("lib.ts", async (text) => {
-      if (!text.includes("crawl")) return;
+    const reading = onEngineRead("lib.ts", async (read) => {
+      const text = await read();
       reach();
       await gate;
+      return text;
     });
     await write("lib.ts", LIB.replace("walk", "crawl"));
     const held = build();
@@ -188,10 +190,9 @@ describe("an update of the Rust engine", () => {
     await build();
     const listed = `// listed\n${LIB}`;
     await write("lib.ts", listed);
-    const { readFile } = fsp;
-    const reading = vi.spyOn(fsp, "readFile").mockImplementation(async (...args) => {
-      if (typeof args[1] === "string" && String(args[0]).endsWith("/lib.ts")) await write("lib.ts", LIB);
-      return await readFile(...args);
+    const reading = onEngineRead("lib.ts", async (read) => {
+      await write("lib.ts", LIB);
+      return await read();
     });
     expect((await answers(await build())).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
     reading.mockRestore();

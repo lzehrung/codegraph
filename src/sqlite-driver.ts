@@ -70,6 +70,20 @@ export function isNodeSqliteUnavailableError(error: unknown): boolean {
   );
 }
 
+export function sqliteErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object" || !("code" in error)) return undefined;
+  const code = error.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+export function isSqliteCorruptionError(error: unknown): boolean {
+  const code = sqliteErrorCode(error);
+  if (code === "SQLITE_CORRUPT" || code === "SQLITE_NOTADB") return true;
+  return (
+    error instanceof Error && /(?:malformed|not a database|database disk image is malformed)/iu.test(error.message)
+  );
+}
+
 let nodeSqliteUnsupportedError: Error | undefined;
 
 /**

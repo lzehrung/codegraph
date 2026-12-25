@@ -56,6 +56,12 @@ impl<T> Default for Arena<T> {
     }
 }
 
+impl<T> From<Vec<T>> for Arena<T> {
+    fn from(items: Vec<T>) -> Self {
+        Self(items)
+    }
+}
+
 impl<T> Arena<T> {
     pub(crate) fn push(&mut self, item: T) -> Id<T> {
         self.0.push(item);

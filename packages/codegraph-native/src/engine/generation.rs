@@ -4,7 +4,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use super::facts::{lower, words_of, FileFacts, Language, LowerError};
+use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored};
 use super::name::{hash_of, HashedMap, HashedSet};
 use super::parallel;
 use super::resolve::{candidates, resolve_file, resolve_imports, FileResults, ImportResults};
@@ -71,6 +71,51 @@ impl SourceFile {
     }
 }
 
+/// What is left of a text once it is read. It depends on the text, the language and this engine alone, so a store can
+/// keep it for the next process.
+#[derive(Clone, Debug)]
+pub(crate) struct Kept {
+    outcome: Outcome,
+    is_utf8: bool,
+    text: u64,
+    facts: Arc<FileFacts>,
+}
+
+impl Kept {
+    /// Nothing for a file that has to be read again.
+    pub(crate) fn of(file: &SourceFile) -> Option<Self> {
+        // Written out, so that somebody has to say of a new field whether it is a part of what is kept.
+        let SourceFile { path: _, language: _, signature: _, outcome, facts, is_utf8, text } = file;
+        let facts = facts.clone().filter(|_| outcome.is_reusable())?;
+        Some(Self { outcome: *outcome, is_utf8: *is_utf8, text: *text, facts })
+    }
+
+    /// The bytes in the order of `from_bytes`, behind their sum.
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        let Self { outcome, is_utf8, text, facts } = self;
+        let mut bytes = vec![0; size_of::<u64>()];
+        (outcome.code() as u8).put(&mut bytes);
+        is_utf8.put(&mut bytes);
+        text.put(&mut bytes);
+        facts.put(&mut bytes);
+        let (sum, rest) = bytes.split_at_mut(size_of::<u64>());
+        sum.copy_from_slice(&hash_of(&*rest).to_le_bytes());
+        bytes
+    }
+
+    /// Nothing for bytes that are damaged.
+    pub(crate) fn from_bytes(mut bytes: &[u8]) -> Option<Self> {
+        if u64::take(&mut bytes)? != hash_of(bytes) {
+            return None;
+        }
+        let code = u8::take(&mut bytes)?.into();
+        let reusable = [Outcome::Read, Outcome::Failed(LowerError::TooDeep), Outcome::Failed(LowerError::TooLarge)];
+        let outcome = reusable.into_iter().find(|outcome| outcome.code() == code)?;
+        let (is_utf8, text) = Stored::take(&mut bytes)?;
+        Some(Self { outcome, is_utf8, text, facts: Arc::new(FileFacts::take(&mut bytes)?) })
+    }
+}
+
 /// A file to put into the next generation. One without a language is a manifest, unless it is foreign or gone.
 #[derive(Debug)]
 pub(crate) struct Change {
@@ -85,6 +130,8 @@ pub(crate) struct Change {
 #[derive(Debug)]
 pub(crate) enum ChangeKind {
     Text(String),
+    /// From a store, in place of the text.
+    Kept(Kept),
     NoText,
     Foreign,
     Gone,
@@ -153,7 +200,8 @@ impl Generation {
         for (change, (file, rows)) in changes.iter().zip(built) {
             let old = files.get(change.file.index()).and_then(|old: &SourceFile| old.facts.as_ref());
             let is_new = |facts: &Arc<FileFacts>| old.is_none_or(|old| !Arc::ptr_eq(old, facts));
-            stats.lowered += u32::from(file.facts.as_ref().is_some_and(is_new));
+            let is_read = matches!(change.kind, ChangeKind::Text(_));
+            stats.lowered += u32::from(is_read && file.facts.as_ref().is_some_and(is_new));
             states.push((change.file, FileState { path: file.path.clone(), rows }));
             if change.file.index() == files.len() {
                 files.push(file);
@@ -202,6 +250,19 @@ impl Generation {
         self.files.iter().enumerate().filter(left).map(|(index, _)| FileId(index as u32))
     }
 
+    /// How many files this engine owns without a last word about their text.
+    pub(crate) fn unsettled(&self) -> usize {
+        let owned = self.listed.iter().map(|id| self.file(*id)).filter(|file| file.language.is_some());
+        owned.filter(|file| !file.outcome.is_reusable()).count()
+    }
+
+    /// Names every text that the answers follow, also of manifests that are not listed. The numbers of the files, which
+    /// are others in another process, make no difference.
+    pub(crate) fn texts(&self) -> u64 {
+        let files = self.files_left().map(|id| self.file(id));
+        files.fold(0, |sum, file| sum.wrapping_add(hash_of((&file.path, file.code(), file.text))))
+    }
+
     /// Whether most of its numbers belong to deleted files.
     pub(crate) fn is_worn(&self) -> bool {
         self.files.len() > 2 * self.files_left().count().max(MIN_WORN)
@@ -224,6 +285,11 @@ impl Generation {
         };
         let text = match &change.kind {
             ChangeKind::Text(text) => Some(text.as_str()),
+            ChangeKind::Kept(Kept { outcome, is_utf8, text, facts }) => {
+                let rows = Row::of_file(rules, change.file, &change.path, change.language, Some(facts));
+                let (outcome, is_utf8, text, facts) = (*outcome, *is_utf8, *text, Some(facts.clone()));
+                return (SourceFile { outcome, is_utf8, text, facts, ..file }, rows);
+            }
             ChangeKind::NoText => None,
             ChangeKind::Gone => return (file, Contribution::default()),
             ChangeKind::Foreign => {
@@ -231,6 +297,7 @@ impl Generation {
                 return (file, Row::of_file(rules, change.file, &change.path, None, None));
             }
         };
+        file.text = text.map_or(0, hash_of);
         let Some(language) = change.language else {
             file.outcome = Outcome::Manifest;
             return (file, Row::of_manifest(rules, &change.path, text));
@@ -240,7 +307,6 @@ impl Generation {
             file.outcome = Outcome::NoText;
             return (file, rows_of(None));
         };
-        file.text = hash_of(text);
         let old = self.files.get(change.file.index());
         let is_same =
             |old: &&SourceFile| old.outcome.is_reusable() && old.text == file.text && old.language == file.language;

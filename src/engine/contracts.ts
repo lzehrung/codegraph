@@ -19,6 +19,8 @@ export type EngineWork = {
   /** Microseconds spent on the facts of the changed files, and on the tables. */
   factsUs: number;
   tablesUs: number;
+  /** The owned files that failed for a reason that may be gone the next time. */
+  unsettled: number;
 };
 
 export type EngineModuleColumns = {
@@ -64,6 +66,12 @@ export type EngineGeneration = {
   modules(files: Uint32Array): EngineModuleColumns;
   /** The edges that start in these files. `membersOnly` leaves out what functions take from imports by a bare name. */
   graph(files: Uint32Array, membersOnly: boolean): EngineGraphColumns;
+  /** Names the sources of this engine. What it keeps of a text means nothing to another build. */
+  builtFrom(): string;
+  /** Names every text that the answers follow, also of manifests that are not listed. */
+  texts(): string;
+  /** What a store needs to know these files again without their texts, or nothing for one that has to be read again. */
+  keep(files: Uint32Array): (Uint8Array | null | undefined)[];
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean;
   definition(file: number, line: number, column: number): EngineDefinition;
@@ -74,6 +82,8 @@ export type EngineGeneration = {
 export type EngineUpdate = {
   /** The positions of the files whose text `finish` needs. */
   stale(): Uint32Array;
+  /** Takes what `keep` once gave for the stale files, in their order. What came through is not stale any more. */
+  restore(found: (Uint8Array | undefined)[], threads: number): void;
   /**
    * Makes the next generation from one text for each stale file, or null for one that could not be read. `signed` says
    * whether each text is the content that the signature of its file names. The file is read again next time otherwise.
@@ -90,7 +100,11 @@ export type EngineUpdate = {
 
 /** What an addon with the engine exports beside the parser functions. */
 export type EngineBinding = {
-  EngineGeneration: { empty(root: string, foldCase: boolean): EngineGeneration };
+  EngineGeneration: {
+    empty(root: string, foldCase: boolean): EngineGeneration;
+    /** From here on no generation is taken apart, because the process ends. */
+    leaveMemory(): void;
+  };
   engineEdgeLabels: () => string[];
   engineLayout: () => number;
 };

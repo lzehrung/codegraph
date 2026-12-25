@@ -2,6 +2,8 @@
 /* eslint-disable */
 /** One immutable state of a project. It answers the same for as long as somebody holds it. */
 export declare class EngineGeneration {
+  /** From here on no generation is taken apart, because the process ends. */
+  static leaveMemory(): void
   /** A project without files, from which every other generation comes. */
   static empty(root: string, foldCase: boolean): EngineGeneration
   /** Starts an update to the complete new listing. */
@@ -10,10 +12,22 @@ export declare class EngineGeneration {
   work(): EngineWork
   /** The numbers of the listed files, in listing order. */
   files(): Uint32Array
+  /** The path of a file by its number. */
+  path(file: number): string
+  /** The paths where imports without a target look for one, best first for each import. */
+  sought(): Array<string>
+  /** The same state with files that nobody lists, some of those that were sought. Imports can lead to them. */
+  beside(paths: Array<string>): EngineGeneration
   /** The contents of the module index of these files. */
   modules(files: Uint32Array): ModuleColumns
   /** The edges that start in these files. Without `members_only` they include the names that functions import. */
   graph(files: Uint32Array, membersOnly: boolean): GraphColumns
+  /** Names the sources of this engine. What it keeps of a text means nothing to another build. */
+  builtFrom(): string
+  /** Names every text that the answers follow, also of manifests that are not listed. */
+  texts(): string
+  /** What a store needs to know these files again without their texts, or nothing for one that has to be read again. */
+  keep(files: Uint32Array): Array<Buffer | undefined | null>
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean
   definition(file: number, line: number, column: number): EngineDefinition
@@ -25,6 +39,8 @@ export declare class EngineGeneration {
 export declare class EngineUpdate {
   /** The positions of the listed files whose text `finish` needs. */
   stale(): Uint32Array
+  /** Takes what a store has for the stale files, in their order. Those whose facts came through are not stale any more. */
+  restore(found: Array<Uint8Array | undefined | null>, threads: number): void
   /**
    * Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
    * not be read. `signed` says of each text whether it is the content that the signature of the file names, and
@@ -56,8 +72,9 @@ export interface CompactQueryResults {
 
 /**
  * `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
- * question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`. If
- * the asked file takes the name from a module, `from` is the file of that plus one, and `exported` the name there.
+ * question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
+ * that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
+ * that plus one, and `exported` the name there.
  */
 export interface EngineDefinition {
   kind: number
@@ -105,7 +122,7 @@ export interface EngineReferences {
   twins: Uint32Array
 }
 
-/** What an update did. */
+/** What an update did, and how many of the owned files failed for a reason that may be gone the next time. */
 export interface EngineWork {
   lowered: number
   changedKeys: number
@@ -113,6 +130,7 @@ export interface EngineWork {
   droppedResults: number
   factsUs: number
   tablesUs: number
+  unsettled: number
 }
 
 export declare function extractLanguage(source: string, querySetId: number): NativeLanguageExtraction

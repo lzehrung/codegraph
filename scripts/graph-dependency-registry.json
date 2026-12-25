@@ -620,6 +620,27 @@
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
+      "file": "src/indexer/build-index.ts",
+      "kind": "module-scan",
+      "site": "for (const [key, module] of index.byFile) if (!modules.has(key)) modules.set(key, module);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "readBytes: (file) => fsp.readFile(file).catch(() => null),",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "readManifest: (file) => fsp.readFile(file, \"utf8\"),",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
       "file": "src/indexer/call-hierarchy.ts",
       "kind": "module-state",
       "site": "const CALL_HIERARCHY_CACHE = new WeakMap<SymbolGraph, CallHierarchyIndex>();",

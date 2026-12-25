@@ -95,11 +95,11 @@ describe("the files of the Rust engine", () => {
   });
 
   it("are read again when their family changes its engine, whatever the other one stored", async () => {
-    // Only the TypeScript engine follows a path mapping, so the two engines store different edges for `page.ts`.
+    // Only the Rust engine follows what a package exports, so the two engines store different edges for `page.ts`.
     const files = {
-      "tsconfig.json": '{ "compilerOptions": { "baseUrl": ".", "paths": { "@app/*": ["./src/*"] } } }',
+      "package.json": '{ "name": "kit", "exports": { "./api": "./src/api.ts" } }',
       "src/api.ts": API,
-      "page.ts": 'import { send } from "@app/api";\nimport { gone } from "./gone";\nsend();\ngone();\n',
+      "page.ts": 'import { send } from "kit/api";\nimport { gone } from "./gone";\nsend();\ngone();\n',
       "gone.ts": "export function gone(): void {}\n",
       "App.vue": `<script>\n${SCRIPT}</script>\n`,
     };
@@ -137,8 +137,8 @@ describe("a module name without a path", () => {
   const paths = (mapped: Record<string, string[]>, rest: object = {}): string =>
     JSON.stringify({ compilerOptions: { ...rest, paths: mapped } });
 
-  // Each name leads to the library in a way that only the TypeScript engine follows. The Rust engine must not say that
-  // it knows every use.
+  const MAIN = ["main.ts:1:10", "main.ts:2:1", "src/lib.ts:1:17"];
+
   it.each<[string, string, Record<string, string>]>([
     ["a folder of baseUrl", "src/lib", { "tsconfig.json": '{ "compilerOptions": { "baseUrl": "." } }' }],
     ["a file below baseUrl", "lib", { "tsconfig.json": '{ "compilerOptions": { "baseUrl": "src" } }' }],
@@ -152,9 +152,17 @@ describe("a module name without a path", () => {
       "@app/lib",
       { "tsconfig.json": '{ "extends": "./base.json" }', "base.json": paths({ "@app/*": ["./src/*"] }) },
     ],
+    ["an import of the package", "#lib", { "package.json": '{ "imports": { "#lib": "./src/lib.ts" } }' }],
+  ])("leads to the file when it is %s", async (_, name, files) => {
+    const root = await project({ "src/lib.ts": LIB, "main.ts": `import { run } from "${name}";\nrun();\n`, ...files });
+    expect(await uses(root, await build(root, "rust"), "run")).toEqual(["complete", ...MAIN]);
+  });
+
+  // Each name can lead to the library in a way that the Rust engine does not follow, so it must not say that it knows
+  // every use.
+  it.each<[string, string, Record<string, string>]>([
     ["a config with a syntax error", "@app/lib", { "tsconfig.json": '{ "compilerOptions": { "paths": { "@app/*": ' }],
     ["the package itself", "kit/src/lib", { "package.json": '{ "name": "kit" }' }],
-    ["an import of the package", "#lib", { "package.json": '{ "imports": { "#lib": "./src/lib.ts" } }' }],
     ["a linked package", "friend", { "package.json": '{ "dependencies": { "friend": "file:./src" } }' }],
   ])("leaves a doubt when it is %s", async (_, name, files) => {
     const root = await project({ "src/lib.ts": LIB, "main.ts": `import { run } from "${name}";\nrun();\n`, ...files });
@@ -188,17 +196,17 @@ describe("a module name without a path", () => {
       buildOptions: { ...BUILD, cache: "disk" },
       freshness: { policy: "auto" },
     });
-    const state = async (): Promise<string | undefined> => {
+    const state = async (): Promise<string[]> => {
       await session.checkFreshness!();
       const { index } = await session.loadProject({ symbolGraph: "skip" });
       expect(engineViewOf(index)).toBeDefined();
-      return (await uses(root, index, "run"))[0];
+      return await uses(root, index, "run");
     };
-    expect(await state()).toBe("complete");
+    expect(await state()).toEqual(["complete", "src/lib.ts:1:17"]);
     const mapped = JSON.stringify({ compilerOptions: { baseUrl: "..", paths: { "@app/*": ["./src/*"] } } });
     await fsp.writeFile(path.join(root, "configs/base.json"), mapped);
     session.markChanged!();
-    expect(await state()).toBe("partial");
+    expect(await state()).toEqual(["complete", ...MAIN]);
     session.invalidate();
   });
 });

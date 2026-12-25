@@ -176,8 +176,11 @@ type SnapshotAnalysisReport = {
 };
 
 export type LoadedProjectIndexSnapshot = {
+  /** Without the modules of the files that the Rust engine owns. */
   index: ProjectIndex;
   analysisReport?: SnapshotAnalysisReport;
+  /** What the part of the graph that the Rust engine made follows (`EngineBuild.inputs`). */
+  engineInputs?: string;
 };
 
 type ProjectIndexSnapshotPayload = {
@@ -210,6 +213,7 @@ type ProjectIndexSnapshotPayload = {
    * `rowKey`. An update can keep a row proved by the previous snapshot if it did not have to extract the file again.
    */
   rowKeyEnvironment?: string;
+  engineInputs?: string;
 };
 
 const refreshedSnapshotUsings = new WeakMap<ProjectIndexSnapshotPayload, CsharpProjectUsingFacts[]>();
@@ -372,6 +376,7 @@ export function createProjectSnapshotIdentity(
   csharpProjectUsings?: ProjectIndex["csharpProjectUsings"],
   scopeManifestsIdentity = "",
   resolverEnvironmentFingerprint?: string | null,
+  engineInputs?: string,
 ): string {
   const hash = createHash("sha256");
   hash.update("project-index-snapshot-identity-v3");
@@ -393,6 +398,7 @@ export function createProjectSnapshotIdentity(
     hash.update(resolverEnvironmentFingerprint);
     hash.update("\0");
   }
+  if (engineInputs) hash.update(`engine\0${engineInputs}\0`);
   hash.update(JSON.stringify(normalizeGraphOptions(opts?.graph)));
   hash.update("\0");
   hash.update(getNativeRuntimeFingerprint());
@@ -721,6 +727,7 @@ export async function tryLoadProjectIndexSnapshot(
   report?: BuildReport,
   configSignature?: string,
   resolverEnvironmentFingerprint?: string | null,
+  isEngineFile: (file: string) => boolean = () => false,
 ): Promise<LoadedProjectIndexSnapshot | null> {
   if ((opts?.cache ?? "off") !== "disk") return null;
   try {
@@ -781,7 +788,7 @@ export async function tryLoadProjectIndexSnapshot(
       parsedSnapshot.identity,
       moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint),
     );
-    if (!hydratedModules || !thinSnapshotModulesComplete(payload, hydratedModules)) {
+    if (!hydratedModules || !thinSnapshotModulesComplete(payload, hydratedModules, isEngineFile)) {
       recordSnapshotInvalidation(snapshotPath, "thin snapshot lacks a module row of its generation", opts?.logLevel);
       return null;
     }
@@ -829,6 +836,7 @@ export async function tryLoadProjectIndexSnapshot(
         csharpProjectUsings,
         snapshotScopeManifestsIdentity(payload.fileSignatures, projectRoot),
         resolverEnvironmentFingerprint,
+        payload.engineInputs,
       ),
     };
     return {
@@ -837,6 +845,7 @@ export async function tryLoadProjectIndexSnapshot(
         ...(payload.analysis ? { analysis: payload.analysis } : {}),
       },
       ...(payload.analysisReport ? { analysisReport: payload.analysisReport } : {}),
+      ...(payload.engineInputs !== undefined ? { engineInputs: payload.engineInputs } : {}),
     };
   } catch (error) {
     if (!isMissingArtifactError(error)) {
@@ -1138,12 +1147,17 @@ function createPersistedBloomFilters(
 /**
  * Embed only modules without a recorded row. A missing or overwritten recorded row is a miss at hydration time.
  * In particular, a degraded module may have a reusable row; embedding a second copy would lose its row on reuse.
+ * The Rust engine makes the modules of its files again whenever it opens the project.
  */
-function modulesForThinSnapshot(index: ProjectIndex, rowKeys: ReadonlyMap<string, string> | undefined): ModuleIndex[] {
+function modulesForThinSnapshot(
+  index: ProjectIndex,
+  rowKeys: ReadonlyMap<string, string> | undefined,
+  isEngineFile: ((file: string) => boolean) | undefined,
+): ModuleIndex[] {
   // Star-import names come from other files, so a load expands each embedded module again.
   const modules: ModuleIndex[] = [];
   for (const [key, mod] of index.byFile) {
-    if (!rowKeys?.has(key)) modules.push(unexpandedModule(mod));
+    if (!rowKeys?.has(key) && !isEngineFile?.(mod.file)) modules.push(unexpandedModule(mod));
   }
   return modules;
 }
@@ -1251,9 +1265,10 @@ function collectSnapshotModules(
 function thinSnapshotModulesComplete(
   payload: ProjectSnapshotModulesPayload,
   modules: Map<string, ModuleIndex>,
+  isEngineFile: (file: string) => boolean,
 ): boolean {
   for (const file of Object.keys(payload.fileSignatures)) {
-    if (!modules.has(fileIdentityKey(file))) return false;
+    if (!modules.has(fileIdentityKey(file)) && !isEngineFile(file)) return false;
   }
   return true;
 }
@@ -1289,6 +1304,8 @@ export async function writeProjectIndexSnapshot(
     publicationId: string;
     resolverEnvironmentFingerprint?: string | null | undefined;
     rowKeys?: ReadonlyMap<string, string>;
+    /** The part of the Rust engine in the index, if it has one. */
+    engine?: { owns: (file: string) => boolean; inputs: string };
   },
 ): Promise<void> {
   const rowEnvironment = moduleSignatureEnvironment(opts, options.resolverEnvironmentFingerprint);
@@ -1304,6 +1321,7 @@ export async function writeProjectIndexSnapshot(
     index.csharpProjectUsings,
     snapshotScopeManifestsIdentity(fileSignatures, projectRoot),
     options.resolverEnvironmentFingerprint,
+    options.engine?.inputs,
   );
   const serializedBloomFilters = index.bloomFilters
     ? serializeBloomFilterCache(
@@ -1326,7 +1344,7 @@ export async function writeProjectIndexSnapshot(
         nodes: [...index.graph.nodes],
         edges: index.graph.edges,
       },
-      modules: modulesForThinSnapshot(index, options.rowKeys),
+      modules: modulesForThinSnapshot(index, options.rowKeys, options.engine?.owns),
       fileSignatures,
       ...(index.languageExtensions ? { languageExtensions: index.languageExtensions } : {}),
       ...(index.projectFiles ? { projectFiles: index.projectFiles } : {}),
@@ -1336,6 +1354,7 @@ export async function writeProjectIndexSnapshot(
       ...(snapshotAnalysisReport ? { analysisReport: snapshotAnalysisReport } : {}),
       unlistedPythonBindings,
       rowKeyEnvironment: moduleSignatureEnvironmentDigest(rowEnvironment),
+      ...(options.engine ? { engineInputs: options.engine.inputs } : {}),
     },
     projectRoot,
     true,

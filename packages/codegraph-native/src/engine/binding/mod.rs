@@ -6,15 +6,18 @@
 mod columns;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use napi::bindgen_prelude::{Error, Result, Uint32Array};
+use napi::bindgen_prelude::{BufferSlice, Error, Result, Uint32Array, Uint8Array};
+use napi::Env;
 use napi_derive::napi;
 
 use super::answers::{self, Answer, Declared, Extent, Purpose};
 use super::arena::Id;
 use super::facts::Language;
-use super::generation::{Generation, UpdateStats};
+use super::generation::{Generation, Kept, UpdateStats};
+use super::parallel;
 use super::tables::{FileId, PathRules};
 use super::update::{Listing, Reading, Update, UpdateError};
 use columns::{GraphColumns, ModuleColumns};
@@ -35,7 +38,7 @@ pub struct EngineManifest {
     pub text: Option<String>,
 }
 
-/// What an update did.
+/// What an update did, and how many of the owned files failed for a reason that may be gone the next time.
 #[napi(object)]
 pub struct EngineWork {
     pub lowered: u32,
@@ -44,6 +47,7 @@ pub struct EngineWork {
     pub dropped_results: u32,
     pub facts_us: u32,
     pub tables_us: u32,
+    pub unsettled: u32,
 }
 
 /// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
@@ -97,6 +101,16 @@ impl EngineUpdate {
         self.update.stale().iter().map(|index| *index as u32).collect::<Vec<_>>().into()
     }
 
+    /// Takes what a store has for the stale files, in their order. Those whose facts came through are not stale any more.
+    #[napi]
+    pub fn restore(&mut self, found: Vec<Option<Uint8Array>>, threads: u32) -> Result<()> {
+        if found.len() != self.update.stale().len() {
+            return Err(refused(UpdateError::WrongTexts));
+        }
+        let found: Vec<_> = found.iter().map(Option::as_deref).collect();
+        guarded(|| self.update.restore(&found, threads as usize))
+    }
+
     /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
     /// not be read. `signed` says of each text whether it is the content that the signature of the file names, and
     /// `utf8` whether the bytes of the file are UTF-8.
@@ -138,8 +152,25 @@ pub struct EngineGeneration {
     threads: usize,
 }
 
+/// Set when the process ends. The system takes its memory back at once, and faster than piece by piece.
+static LEAVES_MEMORY: AtomicBool = AtomicBool::new(false);
+
+impl Drop for EngineGeneration {
+    fn drop(&mut self) {
+        if LEAVES_MEMORY.load(Ordering::Relaxed) {
+            std::mem::forget(self.generation.clone());
+        }
+    }
+}
+
 #[napi]
 impl EngineGeneration {
+    /// From here on no generation is taken apart, because the process ends.
+    #[napi]
+    pub fn leave_memory() {
+        LEAVES_MEMORY.store(true, Ordering::Relaxed);
+    }
+
     /// A project without files, from which every other generation comes.
     #[napi(factory)]
     pub fn empty(root: String, fold_case: bool) -> Self {
@@ -163,7 +194,8 @@ impl EngineGeneration {
     #[napi]
     pub fn work(&self) -> EngineWork {
         let UpdateStats { lowered, changed_keys, kept_results, dropped_results, facts_us, tables_us } = self.work;
-        EngineWork { lowered, changed_keys, kept_results, dropped_results, facts_us, tables_us }
+        let unsettled = self.generation.unsettled() as u32;
+        EngineWork { lowered, changed_keys, kept_results, dropped_results, facts_us, tables_us, unsettled }
     }
 
     /// The numbers of the listed files, in listing order.
@@ -203,6 +235,28 @@ impl EngineGeneration {
         let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
         let extent = if members_only { Extent::Members } else { Extent::All };
         guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, extent, self.threads)))
+    }
+
+    /// Names the sources of this engine. What it keeps of a text means nothing to another build.
+    #[napi]
+    pub fn built_from(&self) -> &'static str {
+        env!("ENGINE_SOURCES")
+    }
+
+    /// Names every text that the answers follow, also of manifests that are not listed.
+    #[napi]
+    pub fn texts(&self) -> String {
+        format!("{:016x}", self.generation.texts())
+    }
+
+    /// What a store needs to know these files again without their texts, or nothing for one that has to be read again.
+    #[napi]
+    pub fn keep<'env>(&self, env: &'env Env, files: Uint32Array) -> Result<Vec<Option<BufferSlice<'env>>>> {
+        let bytes_of = |file: &u32| Kept::of(self.generation.file(FileId(*file))).map(|kept| kept.to_bytes());
+        let threads = parallel::threads_for(files.len(), self.threads);
+        let kept = guarded(|| parallel::map(&files, threads, bytes_of))?;
+        // Copies, because V8 frees memory of the addon on another thread, which can abort a process that is exiting.
+        kept.into_iter().map(|bytes| bytes.map(|bytes| BufferSlice::copy_from(env, bytes)).transpose()).collect()
     }
 
     /// Whether a text is the one that the positions of the file belong to.

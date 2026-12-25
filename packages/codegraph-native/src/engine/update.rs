@@ -7,8 +7,9 @@
 use std::sync::Arc;
 
 use super::facts::Language;
-use super::generation::{Change, ChangeKind, Generation, UpdateStats};
+use super::generation::{Change, ChangeKind, Generation, Kept, UpdateStats};
 use super::name::HashedSet;
+use super::parallel;
 use super::tables::FileId;
 
 /// A file as TypeScript discovered it.
@@ -38,6 +39,8 @@ pub(crate) struct Update {
     listing: Vec<Listing>,
     /// Positions of the listed files that must be read again, because the base has none like them.
     stale: Vec<usize>,
+    /// What a store had for others that the base does not know, by their positions.
+    kept: Vec<(usize, Kept)>,
 }
 
 /// Why an update has no result. Its base is as good as before.
@@ -59,7 +62,20 @@ impl Update {
         };
         let is_stale = |(_, each): &(usize, &Listing)| each.language.is_some() && !is_known(each);
         let stale = listing.iter().enumerate().filter(is_stale).map(|(index, _)| index).collect();
-        Self { base, listing, stale }
+        Self { base, listing, stale, kept: Vec::new() }
+    }
+
+    /// Takes what a store has for the stale files, in their order, or nothing for one. A file whose facts came through is
+    /// not stale any more.
+    pub(crate) fn restore(&mut self, found: &[Option<&[u8]>], threads: usize) {
+        let threads = parallel::threads_for(found.len(), threads);
+        let found = parallel::map(found, threads, |bytes| bytes.and_then(Kept::from_bytes));
+        for (at, kept) in std::mem::take(&mut self.stale).into_iter().zip(found) {
+            match kept {
+                Some(kept) => self.kept.push((at, kept)),
+                None => self.stale.push(at),
+            }
+        }
     }
 
     pub(crate) fn stale(&self) -> &[usize] {
@@ -91,6 +107,7 @@ impl Update {
         // Discovery can list a manifest too. It is still one file, with the one change that carries its text.
         let read_below: HashedSet<_> = manifests.iter().map(|(path, _)| rules.key(path)).collect();
         let mut readings = self.stale.iter().zip(readings).peekable();
+        let mut kept = self.kept.iter().peekable();
         for (index, each) in self.listing.iter().enumerate() {
             let Listing { path, language, signature } = each.clone();
             let file = number(&path);
@@ -101,8 +118,10 @@ impl Update {
             let read = readings.next_if(|(stale, _)| **stale == index).map(|(_, reading)| reading);
             let signature = signature.filter(|_| read.as_ref().is_none_or(|reading| reading.is_signed));
             let is_utf8 = read.as_ref().is_none_or(|reading| reading.is_utf8);
+            let kept = kept.next_if(|(at, _)| *at == index).map(|(_, kept)| ChangeKind::Kept(kept.clone()));
             let kind = match (language, read) {
-                (Some(_), read) => read.map(|read| read.text.map_or(ChangeKind::NoText, ChangeKind::Text)),
+                (Some(_), Some(read)) => Some(read.text.map_or(ChangeKind::NoText, ChangeKind::Text)),
+                (Some(_), None) => kept,
                 (None, _) if read_below.contains(&rules.key(&path)) => None,
                 (None, _) => self.base.known(&path, None, None).is_none().then_some(ChangeKind::Foreign),
             };
