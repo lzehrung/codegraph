@@ -1,0 +1,247 @@
+//! Which files have to do with a name or with a module, for questions that start at a declaration and ask who uses it.
+//!
+//! Each file says so itself, in its facts and in where its imports lead. So nobody makes the index before somebody asks,
+//! and from then on an update only looks at the files that changed.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::facts::{ExportTarget, Family, FileFacts, ImportKind, WHOLE};
+use super::name::{hash_of, HashedMap, Name};
+use super::resolve::{Addition, ImportResults, ImportTarget};
+use super::tables::{FileId, FileIndex, KeyHash, Moves, Symbol};
+use super::work::{count, Work};
+
+/// What a file can have to do with something.
+#[derive(Clone, Copy, Debug, Hash)]
+pub(crate) enum About<'a> {
+    /// It has a name that can mean something there that other files see as well.
+    Name(Name),
+    /// One of its imports or exports gives what has the name another one.
+    Renames(Name),
+    /// It belongs to the family, and nobody could read it.
+    Unread(Family),
+    /// It imports something from the module.
+    Takes(FileId),
+    /// It imports the module as a whole under a name: `import * as module`.
+    Holds(FileId),
+    /// It loads the module as a value that nobody follows: `import("./module")`.
+    Loads(FileId),
+    /// It exports something of the module.
+    PassesOn(FileId),
+    /// `export * from "./module"`
+    PassesOnAll(FileId),
+    /// It exports the module as a whole under a name: `export * as module`.
+    HandsOut(FileId),
+    /// It imports something under a specifier that leads to no file.
+    TakesFromOutside(&'a str),
+    /// It adds to the declaration of another module: `declare module "./module" { interface Name {} }`.
+    AddsTo(Symbol),
+}
+
+impl From<About<'_>> for KeyHash {
+    fn from(about: About) -> Self {
+        // Most keys are names, which are hashes already.
+        if let About::Name(name) = about {
+            Self(name.0)
+        } else {
+            Self(hash_of(about))
+        }
+    }
+}
+
+/// All that decides what a file has to do with anything.
+#[derive(Clone)]
+pub(crate) struct Source {
+    pub family: Family,
+    /// Nothing for a file that nobody could read.
+    pub facts: Option<Arc<FileFacts>>,
+    /// Where its imports lead, if the clauses of its family say more than its names do.
+    pub leads: Option<Arc<ImportResults>>,
+    pub is_utf8: bool,
+}
+
+impl Source {
+    /// Sorted, each key once.
+    fn keys(&self) -> Vec<KeyHash> {
+        let mut keys = Vec::new();
+        match &self.facts {
+            Some(facts) => keys.extend(self.names(facts).map(|name| KeyHash::from(About::Name(name)))),
+            None => keys.push(About::Unread(self.family).into()),
+        }
+        if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
+            keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
+            clauses(facts, leads, |about| keys.push(about.into()));
+            keys.extend(leads.additions.iter().filter_map(|(_, addition)| match addition {
+                Addition::To(symbol) => Some(KeyHash::from(About::AddsTo(*symbol))),
+                _ => None,
+            }));
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
+
+    /// The names that a question about a declaration in another file has to look at here.
+    fn names<'f>(&self, facts: &'f FileFacts) -> impl Iterator<Item = Name> + use<'f> {
+        count(Work::NamesSeen, facts.names.len());
+        count(Work::UsesSeen, facts.uses.len());
+        // Where bytes were replaced, any name can have stood.
+        let mut is_open = vec![!self.is_utf8; facts.names.len()];
+        for (_, each) in facts.uses.iter() {
+            is_open[each.name.index()] |= !facts.is_confined(each);
+        }
+        for (name, _) in &facts.documented {
+            is_open[name.index()] = true;
+        }
+        facts.names.iter().filter(move |(id, _)| is_open[id.index()]).map(|(_, text)| text.name)
+    }
+}
+
+/// The names that the imports and exports of a file give to what has another one: the name, the new one, and whether it
+/// is for other files.
+pub(crate) fn renames<'f>(
+    facts: &'f FileFacts,
+    leads: &'f ImportResults,
+) -> impl Iterator<Item = (Name, Name, bool)> + use<'f> {
+    let (default, whole) = (Name::new("default"), Name::new(WHOLE));
+    let imported = facts.imports.iter().filter_map(move |(id, import)| {
+        // Without a name, a module that is not there says nothing about whom it is missed for.
+        let is_nowhere = import.from.starts_with('.') && leads.targets[id.index()] == ImportTarget::Missing;
+        let known = match import.kind {
+            ImportKind::Named(name) => facts.name(name),
+            ImportKind::Default if !is_nowhere => default,
+            ImportKind::Whole if !is_nowhere => whole,
+            _ => return None,
+        };
+        Some((known, facts.name(import.local?), false))
+    });
+    let exported = facts.exports.iter().filter_map(|(_, export)| {
+        let known = match &export.target {
+            ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => *name,
+            ExportTarget::Own(decl) => facts.decls[*decl].name,
+            _ => return None,
+        };
+        Some((facts.name(known), facts.name(export.name?), true))
+    });
+    count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
+    imported.chain(exported).filter(|(known, given, _)| known != given)
+}
+
+/// What the import and export clauses of a file have to do with modules.
+fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About)) {
+    for (id, import) in facts.imports.iter().filter(|(_, import)| import.kind != ImportKind::Effect) {
+        let ImportTarget::File(module) = leads.targets[id.index()] else {
+            add(About::TakesFromOutside(&import.from));
+            continue;
+        };
+        add(About::Takes(module));
+        match import.kind {
+            ImportKind::Namespace | ImportKind::Whole => add(About::Holds(module)),
+            ImportKind::Dynamic => add(About::Loads(module)),
+            _ => {}
+        }
+    }
+    if facts.exports.len() == 0 {
+        return;
+    }
+    let bound: HashMap<_, _> = facts.imports.iter().map(|(id, import)| (import.local, id)).collect();
+    for (id, export) in facts.exports.iter() {
+        let lead = leads.exports[id.index()];
+        let (lead, is_whole) = match &export.target {
+            ExportTarget::Local(name) => {
+                let Some(import) = bound.get(&Some(*name)) else { continue };
+                let is_whole = matches!(facts.imports[*import].kind, ImportKind::Namespace | ImportKind::Whole);
+                (Some(leads.targets[import.index()]), is_whole)
+            }
+            ExportTarget::From { imported, .. } => (lead, facts.text(*imported) == WHOLE),
+            target => (lead, matches!(target, ExportTarget::Namespace { .. })),
+        };
+        let Some(ImportTarget::File(module)) = lead else { continue };
+        add(About::PassesOn(module));
+        if matches!(export.target, ExportTarget::Star { .. }) {
+            add(About::PassesOnAll(module));
+        }
+        if is_whole {
+            add(About::HandsOut(module));
+        }
+    }
+}
+
+/// The index after some files changed, from what each of them was and is.
+fn updated(mut index: FileIndex, files: impl Iterator<Item = (FileId, Option<Source>, Option<Source>)>) -> FileIndex {
+    let mut moves = Moves::default();
+    for (file, was, is) in files {
+        let [was, is] = [was, is].map(|source| source.map_or_else(Vec::new, |source| source.keys()));
+        for (keys, others, joins) in [(&was, &is, false), (&is, &was, true)] {
+            for key in keys.iter().filter(|key| others.binary_search(key).is_err()) {
+                index.turn(*key, file, joins, &mut moves);
+            }
+        }
+    }
+    index.finish(moves, |file| file);
+    index
+}
+
+/// The index of one generation.
+pub(crate) struct Mentions {
+    index: FileIndex,
+    /// The place of each listed file in the project's order, by its number.
+    places: Vec<u32>,
+}
+
+impl Mentions {
+    /// The files that have to do with one of these, in the project's order.
+    pub(crate) fn of<'a>(&self, abouts: impl IntoIterator<Item = About<'a>>) -> Vec<FileId> {
+        let found = abouts.into_iter().flat_map(|about| self.index.files(about.into()));
+        let mut files = found.inspect(|_| count(Work::FilesSeen, 1)).copied().collect();
+        self.sort(&mut files);
+        files
+    }
+
+    /// Puts files into the project's order, each once.
+    pub(crate) fn sort(&self, files: &mut Vec<FileId>) {
+        files.sort_unstable_by_key(|file| self.places[file.index()]);
+        files.dedup();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> usize {
+        self.index.bytes() + size_of_val(&self.places[..])
+    }
+}
+
+/// What the next generation takes over: the index as it last was, and the files that changed since, as they were then.
+#[derive(Clone)]
+pub(crate) struct Outdated {
+    index: FileIndex,
+    pub files: HashedMap<FileId, Option<Source>>,
+}
+
+impl From<&Mentions> for Outdated {
+    fn from(mentions: &Mentions) -> Self {
+        Self { index: mentions.index.clone(), files: HashedMap::default() }
+    }
+}
+
+impl Mentions {
+    /// `source` tells what a file is now.
+    pub(crate) fn new(
+        outdated: Option<&Outdated>,
+        listed: &[FileId],
+        source: impl Fn(FileId) -> Option<Source>,
+    ) -> Self {
+        let index = match outdated {
+            Some(Outdated { index, files }) => {
+                updated(index.clone(), files.iter().map(|(file, was)| (*file, was.clone(), source(*file))))
+            }
+            None => updated(FileIndex::default(), listed.iter().map(|file| (*file, None, source(*file)))),
+        };
+        let last = listed.iter().map(|file| file.index() + 1).max().unwrap_or(0);
+        let mut places = vec![0; last];
+        for (place, file) in listed.iter().enumerate() {
+            places[file.index()] = place as u32;
+        }
+        Self { index, places }
+    }
+}

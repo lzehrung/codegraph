@@ -1,10 +1,15 @@
 //! What Go answers.
 
+use std::sync::LazyLock;
+
 use super::{Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
+use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Origin, Reason, Resolution, Ty};
 use crate::engine::tables::go_condition::conditions_of;
+
+static NO_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
 
 pub(super) static RULES: Rules = Rules {
     lower: go::lower,
@@ -44,7 +49,7 @@ pub(super) static RULES: Rules = Rules {
     frameworks: &[],
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_| Vec::new(),
-    is_global_object: |_| false,
+    global_objects: &NO_NAMES,
     // No string of Go does.
     spells_name: |_, _| true,
 };

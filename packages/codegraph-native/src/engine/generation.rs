@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored};
+use super::mentions::{Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet};
 use super::parallel;
 use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
@@ -151,6 +152,9 @@ pub(crate) struct Generation {
     /// Filled when somebody asks. A reader of an old generation fills them from the old tables.
     imports: Lazy<ImportResults>,
     results: Lazy<FileResults>,
+    mentions: OnceLock<Mentions>,
+    /// What an earlier generation had there.
+    outdated: Option<Outdated>,
 }
 
 /// Below this many files, numbers of deleted ones are not worth a fresh start.
@@ -182,6 +186,8 @@ impl Generation {
             tables: Tables::new(rules),
             imports: Vec::new(),
             results: Vec::new(),
+            mentions: OnceLock::new(),
+            outdated: None,
         }
     }
 
@@ -228,7 +234,47 @@ impl Generation {
             stats.dropped_results += u32::from(!holds);
             holds
         });
-        (Self { number: self.number + 1, numbers, files, listed, tables, imports, results }, stats)
+        let outdated = self.outdated(&files, &imports);
+        let mentions = OnceLock::new();
+        (Self { number: self.number + 1, numbers, files, listed, tables, imports, results, mentions, outdated }, stats)
+    }
+
+    /// What is left of [`Self::mentions`] for a generation with these files, if anybody asked for it.
+    fn outdated(&self, files: &[SourceFile], imports: &Lazy<ImportResults>) -> Option<Outdated> {
+        let mut outdated = self.mentions.get().map(Outdated::from).or_else(|| self.outdated.clone())?;
+        for (index, file) in files.iter().enumerate() {
+            let id = FileId(index as u32);
+            let old = self.files.get(index);
+            if file.language.is_none() && old.is_none_or(|old| old.language.is_none()) {
+                continue;
+            }
+            let is_same = |old: &SourceFile| match (&old.facts, &file.facts) {
+                (Some(was), Some(is)) => {
+                    let has_clauses = is.rules().renames_imports;
+                    Arc::ptr_eq(was, is)
+                        && old.is_utf8 == file.is_utf8
+                        && (!has_clauses || imports[index].get().is_some())
+                }
+                _ => false,
+            };
+            if !old.is_some_and(is_same) {
+                outdated.files.entry(id).or_insert_with(|| self.source(id));
+            }
+        }
+        Some(outdated)
+    }
+
+    /// What decides about a file in [`Self::mentions`], or nothing for one that this engine does not read.
+    fn source(&self, id: FileId) -> Option<Source> {
+        let SourceFile { language, facts, is_utf8, .. } = self.files.get(id.index())?;
+        let has_clauses = facts.as_ref().is_some_and(|facts| facts.rules().renames_imports);
+        let leads = if has_clauses { self.imports(id).cloned() } else { None };
+        Some(Source { family: (*language)?.family(), facts: facts.clone(), leads, is_utf8: *is_utf8 })
+    }
+
+    /// Which files have to do with a name or a module.
+    pub(crate) fn mentions(&self) -> &Mentions {
+        self.mentions.get_or_init(|| Mentions::new(self.outdated.as_ref(), &self.listed, |file| self.source(file)))
     }
 
     pub(crate) fn rules(&self) -> &PathRules {

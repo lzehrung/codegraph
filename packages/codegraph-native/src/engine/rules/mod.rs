@@ -10,13 +10,14 @@ mod ecma;
 mod go;
 
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use tree_sitter::Node;
 
 use super::answers::{Declared, DoubtKind, Purpose};
 use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
-use super::name::Name;
+use super::name::{HashedSet, Name};
 use super::resolve::{self, ImportTarget, Resolution, Resolver, Ty};
 use super::tables::{FileId, Written};
 
@@ -111,8 +112,8 @@ pub(crate) struct Rules {
     pub frameworks: &'static [&'static str],
     /// Which files can a path in an import stand for, best first?
     pub files_behind: fn(&str) -> Vec<String>,
-    /// Does the platform use the name for the object that holds all global names?
-    pub is_global_object: fn(Name) -> bool,
+    /// Which names does the platform use for the object that holds all global names?
+    pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.
     pub spells_name: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> bool,
 }

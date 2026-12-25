@@ -212,7 +212,7 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]
         _ if each.usage == Usage::Either => None,
         (Resolution::Module(module @ Module::File(_)), Place::Bare | Place::Member(_)) => Some((id, module)),
         (Resolution::External, Place::Bare) => {
-            (facts.rules().is_global_object)(facts.name(each.name)).then_some((id, Module::Globals))
+            facts.rules().global_objects.contains(&facts.name(each.name)).then_some((id, Module::Globals))
         }
         _ => None,
     });

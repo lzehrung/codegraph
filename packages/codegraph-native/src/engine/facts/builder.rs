@@ -369,6 +369,7 @@ impl<'s> Builder<'s> {
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
         find_implementations(&mut self.facts);
+        self.facts.additions.sort_unstable_by_key(|(_, path)| *path);
         self.facts.names.shrink();
         self.facts.scopes.shrink();
         self.facts.decls.shrink();

@@ -11,13 +11,9 @@ use crate::engine::facts::{BaseKind, Decl, DeclKind, ExportId, ImportKind, EXPOR
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{Candidates, ExportRow, FoundBase};
 
-static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
+/// The names that platforms use for the object that holds all global names.
+pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
     LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
-
-/// Whether a platform uses the name for the object that holds all global names.
-pub(crate) fn is_global_object(name: Name) -> bool {
-    GLOBAL_OBJECTS.contains(&name)
-}
 
 /// The modules that a lookup went through, each with the name that was sought there.
 type Seen = Vec<(FileId, Name)>;
@@ -394,7 +390,7 @@ impl<'g> Resolver<'g> {
         let is_key = || at.is_own() && self.facts.uses[id].place != Place::Bare;
         let is_free =
             || !is_key() && self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
-        if name.of.is_none() && is_global_object(name.name) && is_free() {
+        if name.of.is_none() && GLOBAL_OBJECTS.contains(&name.name) && is_free() {
             return Ty::Module(Module::Globals);
         }
         // An outside member can hand out what its receiver holds: `stores.pop()`.
