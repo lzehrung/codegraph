@@ -312,7 +312,8 @@ console.log(Geometry.@[u4]area(), Geometry.Detail.use(), Geometry.after(), @[u5]
 console.log(@[u]open());
 `,
     },
-    uses: { u: { either: ["web", "node"] } },
+    // A build without conditions takes `default`, so opening it is defensible.
+    uses: { u: ["node", null] },
     refs: { node: { possible: ["i", "u"], optional: ["web"] }, web: { possible: ["i", "u"], optional: ["node"] } },
     renames: [{ of: "node", to: "connect", unsafe: true, edits: ["web", "node", "i", "u"] }],
   },
