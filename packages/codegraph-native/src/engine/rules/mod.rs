@@ -103,4 +103,10 @@ pub(crate) struct Rules {
     pub twins: fn(&Generation, Declared, Purpose) -> Vec<Declared>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
+    /// Does a file say in clauses what it exports? Without them every declaration that is not local is an export.
+    pub has_export_clauses: bool,
+    /// Are functions of one name in one place overloads of each other?
+    pub has_overloads: bool,
+    /// Which names of a framework make Node read a text once more?
+    pub frameworks: &'static [&'static str],
 }

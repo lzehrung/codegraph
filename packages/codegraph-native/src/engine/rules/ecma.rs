@@ -38,4 +38,8 @@ pub(super) static RULES: Rules = Rules {
     is_shown: None,
     twins: answers::ecma::twins,
     unproven: answers::ecma::unproven,
+    has_export_clauses: true,
+    has_overloads: true,
+    // AngularJS
+    frameworks: &["angular"],
 };
