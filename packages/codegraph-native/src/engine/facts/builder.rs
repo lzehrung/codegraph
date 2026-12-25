@@ -276,11 +276,13 @@ impl<'s> Builder<'s> {
         self.facts.scopes_from(self.scope).any(|(scope, _)| self.binds(scope, name))
     }
 
-    /// Whether a scope inside the module declares the name for a place in `scope`.
-    pub(crate) fn is_inner_name(&self, scope: ScopeId, name: NameId) -> bool {
+    /// The first declaration that a name in `scope` means inside this file, and whether only code inside the module knows
+    /// the name.
+    pub(crate) fn meant(&self, scope: ScopeId, name: NameId) -> (Option<DeclId>, bool) {
         let name = self.facts.name(name);
-        let inside = self.facts.scopes_from(scope).take_while(|(scope, _)| *scope != Self::module_scope());
-        inside.into_iter().any(|(scope, _)| self.binds(scope, name))
+        let mut scopes = self.facts.scopes_from(scope).map(|(scope, _)| scope);
+        let Some(scope) = scopes.find(|scope| self.binds(*scope, name)) else { return (None, false) };
+        (self.bindings.get(&(scope, name)).map(|chain| chain.first), scope != Self::module_scope())
     }
 
     fn binds(&self, scope: ScopeId, name: Name) -> bool {

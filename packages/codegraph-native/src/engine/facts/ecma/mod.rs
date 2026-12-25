@@ -6,7 +6,7 @@ mod expressions;
 mod loads;
 mod types;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 

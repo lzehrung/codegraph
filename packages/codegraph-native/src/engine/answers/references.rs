@@ -30,7 +30,7 @@ pub(crate) enum DoubtKind {
     UnreadableFile,
     /// The name stands in text the parser could not read.
     SyntaxError,
-    /// An import that could lead to the declaration leads nowhere.
+    /// An import or an export that could lead to the declaration leads nowhere.
     UnresolvedImport,
     /// A use of the same name without a certain target.
     OpenUse(Reason),
@@ -103,6 +103,9 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
     let family = facts.language.family();
     let one_file = decls.iter().all(|decl| is_inner(decl));
+    let is_handed_out = decls.iter().any(|decl| decl.flags.has(Flags::HANDED_OUT));
+    let handed_out = Doubt { kind: DoubtKind::UnresolvedImport, file: target.file, at: None };
+    found.doubts.extend(is_handed_out.then_some(handed_out));
     let name = facts.name(facts.decls[target.decl].name);
     let mut known_as = HashedSet::from_iter([name]);
     let mut public = known_as.clone();

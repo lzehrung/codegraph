@@ -171,6 +171,50 @@ fn an_export_that_nobody_follows_leaves_lists_open() {
     }
 }
 
+/// What an assignment exports although the files that load the module do not lead back to it has uses that no list shows.
+#[test]
+fn an_export_that_does_not_lead_back_leaves_its_list_open() {
+    let user = "const Job = require('./lib')\nnew Job()\nconst { run } = require('./lib')\nrun()\n";
+    let doubt = "UnresolvedImport lib.js";
+    let uses = |marked: &str| {
+        let lib = marked.replacen('|', "", 1);
+        let now = Fixture::new(&[("lib.js", &lib), ("user.js", user)]).now();
+        uses_of(&now, "lib.js", &lib, marked, Purpose::Read)
+    };
+    for lib in [
+        // A name that only a function or a block knows.
+        "function set() { class |Job {} module.exports = Job }\nset()\n",
+        "if (typeof module === 'object') { class |Job {} exports = module.exports = Job }\n",
+        "function set(|Job) { module.exports = Job }\nset(class {})\n",
+        "(() => { let |run = 1; exports.run = run })()\n",
+        "(() => { function |go() {} module.exports = { run: 1, go } })()\n",
+        // One of two values, of which the other one is found.
+        "class |Job {}\nclass Task {}\nif (now) module.exports = Job\nelse module.exports = Task\n",
+        "function run() {}\nfunction |go() {}\nexports.run = run\nif (now) exports.run = go\n",
+        "function |go() {}\nmodule.exports = { run: 1 }\nmodule.exports.run = go\n",
+        "exports.run = 1\nexports.|run = 2\n",
+        // The own name of a function that is a value.
+        "exports.run = function |run() {}\n",
+        "module.exports = function* |Job() {}\n",
+    ] {
+        assert!(uses(lib).iter().any(|line| line == doubt), "{lib}");
+    }
+    let whole = ["user.js:1:7 Job", "user.js:2:5 Job"];
+    let named = ["user.js:3:9 run", "user.js:4:1 run"];
+    // A name of the module that a function or a block exports leads back.
+    let found = uses("class |Job {}\nfunction set() { module.exports = Job }\nset()\n");
+    assert_eq!(found, ["lib.js:2:35 Job", whole[0], whole[1]]);
+    let found = uses("var |run = go()\nif (typeof run === 'function') { exports.run = run }\n");
+    assert_eq!(found, ["lib.js:2:12 run", "lib.js:2:42 run", "lib.js:2:48 run", named[0], named[1]]);
+    // The first of two values is the one that is found.
+    let found = uses("function |run() {}\nfunction go() {}\nexports.run = run\nexports.run = go\n");
+    assert_eq!(found, ["lib.js:3:9 run", "lib.js:3:15 run", named[0], named[1]]);
+    let found = uses("function |run() {}\nexports.run = run\nif (now) exports.run = run\n");
+    assert_eq!(found[found.len() - 2..], named);
+    // What a function that is a value holds is its own.
+    assert_eq!(uses("exports.run = function () { let |go = 1; go }\n"), ["lib.js:1:41 go"]);
+}
+
 #[test]
 fn a_value_without_a_name_is_declared_where_it_is_exported() {
     let at = |lib: &str, quote: &str| {

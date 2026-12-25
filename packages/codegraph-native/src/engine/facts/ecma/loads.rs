@@ -200,12 +200,12 @@ impl Ecma<'_, '_> {
         };
         self.wholes += u32::from(name.is_none());
         let export = self.publish_as(name.as_deref().unwrap_or(WHOLE), ExportTarget::Open, false);
+        self.exporting.push((export, self.b.scope()));
         let load = self.required(value).filter(|_| value == right);
         if load.is_some() || value.kind() == "identifier" {
             self.exported_token(&published, export);
             let Some((from, call, name)) = load else {
                 self.b.facts.exports[export].target = ExportTarget::Local(self.b.spelled(value).1);
-                self.exporting.push((export, self.b.scope()));
                 return self.node(right);
             };
             let imported = match name {
@@ -289,7 +289,13 @@ impl Ecma<'_, '_> {
         if self.b.facts.decls[decl].kind == DeclKind::Class {
             return self.class(value, Some(decl));
         }
+        let own_name = Id::new(self.b.facts.decls.len());
         let term = self.value_of(value, Some(decl), None);
+        let is_function = self.b.facts.decls[decl].kind == DeclKind::Function;
+        if is_function && value.child_by_field_name("name").is_some() {
+            // The `run` in `exports.run = function run() {}` is another name of the function, known inside it only.
+            self.b.facts.decls[own_name].flags |= Flags::HANDED_OUT;
+        }
         let decl = &mut self.b.facts.decls[decl];
         match self.b.facts.terms[term] {
             Term::Function(signature) if decl.kind == DeclKind::Function => decl.signature = Some(signature),
@@ -307,24 +313,39 @@ impl Ecma<'_, '_> {
         self.exported_value(decl, value);
     }
 
+    fn hand_out(&mut self, first: Option<DeclId>) {
+        let mut next = first;
+        while let Some(decl) = next {
+            let decl = &mut self.b.facts.decls[decl];
+            decl.flags |= Flags::HANDED_OUT;
+            next = decl.next;
+        }
+    }
+
     /// Settles what only the whole file tells about its exports.
     pub(super) fn settle_exports(&mut self) {
+        let whole = self.b.name(WHOLE);
+        // Which of two values counts depends on the way through the program.
+        self.publishes |= self.wholes > 1;
+        let mut firsts = HashMap::new();
         for (export, scope) in std::mem::take(&mut self.exporting) {
-            // `module.exports = local` inside a function. A property of that name at least declares itself.
-            if let ExportTarget::Local(name) = self.b.facts.exports[export].target {
-                if self.b.is_inner_name(scope, name) {
-                    self.b.facts.exports[export].target = ExportTarget::Open;
-                }
+            let Export { name, target, .. } = &self.b.facts.exports[export];
+            let (decl, is_inner) = match *target {
+                ExportTarget::Local(local) => self.b.meant(scope, local),
+                ExportTarget::Own(decl) => (Some(decl), false),
+                _ => (None, false),
+            };
+            let is_open = is_inner || self.wholes > 1 && *name == Some(whole);
+            // Whoever asks for a name gets the first value that the file gives it.
+            let first = *firsts.entry(*name).or_insert(decl);
+            if is_open || decl != first {
+                self.hand_out(decl);
+            }
+            if is_open {
+                self.b.facts.exports[export].target = ExportTarget::Open;
             }
         }
-        let whole = self.b.name(WHOLE);
-        let exports = self.b.facts.exports.as_mut_slice();
-        if self.wholes > 1 {
-            // Which of them counts depends on the way through the program.
-            self.publishes = true;
-            let wholes = exports.iter_mut().filter(|export| export.name == Some(whole));
-            wholes.for_each(|export| export.target = ExportTarget::Open);
-        }
+        let exports = self.b.facts.exports.as_slice();
         let named = exports.iter().find(|export| export.name == Some(whole)).map(|export| &export.target);
         let Some(&ExportTarget::Local(name)) = named else { return };
         // `module.exports = run; module.exports.fast = value` adds a member to the function.

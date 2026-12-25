@@ -320,6 +320,8 @@ impl Flags {
     pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
     /// Stands in `declare module` or `declare global`, so it can be a part of a declaration somewhere else.
     pub(crate) const AUGMENTS: Self = Self(1 << 15);
+    /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
+    pub(crate) const HANDED_OUT: Self = Self(1 << 16);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
