@@ -366,6 +366,10 @@ describe("the Rust engine behind its switch", () => {
     ];
     expect(edges(first)).toEqual([toTool, toPart, toData, toStore]);
     expect([...first.index.modules.keys()].some((file) => file.endsWith("/site/data.json"))).toBe(true);
+    // JSON has one value and no declaration, and its keys are none of the code's names.
+    expect(await ask(first, "site/page.ts", "import |data")).toBe("site/data.json:1:1 default");
+    expect(await ask(first, "site/page.ts", "tool(|data")).toBe("site/data.json:1:1 default");
+    expect(await ask(first, "site/page.ts", "data.|size")).toBe("none");
 
     const mapped = await edit("site/tsconfig.json", mapping("next"));
     expect(await leads(mapped)).toEqual(["site/next/tool.ts:1:17 tool", "kit/src/part.ts:1:17 part"]);

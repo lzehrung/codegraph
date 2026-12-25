@@ -47,7 +47,8 @@ pub struct EngineWork {
 }
 
 /// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
-/// question whose number is in `reason`, and 5 for a file that could not be read, with its outcome in `reason`.
+/// question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
+/// that the file without code in `file` holds.
 #[napi(object)]
 pub struct EngineDefinition {
     pub kind: u32,
@@ -214,6 +215,7 @@ impl EngineGeneration {
                 EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, reason: 0 }
             }
             Answer::Module => EngineDefinition { kind: 1, ..none },
+            Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
             Answer::External => EngineDefinition { kind: 2, ..none },
             Answer::Nothing => none,
             Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
