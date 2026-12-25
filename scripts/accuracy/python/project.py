@@ -200,9 +200,8 @@ class Project:
             state = names.exit or {None: frozenset(names.bindings.get(name, ()))}
             found = self.settle(home, state.get(name, state[None]), name, seen)
             if not found.targets and not found.outside and not found.unknown:
-                late = [binding for binding in names.bindings.get(name, ()) if binding.kind != "import"]
-                for binding in late:
-                    self.declare(found, binding)
+                late = [binding for binding in names.bindings.get(name, ()) if binding not in seen]
+                found.add(self.settle(home, late, name, seen))
                 if name in MODULE_NAMES:
                     return outside("builtin")
         if found.targets or found.outside or found.unknown:
@@ -328,9 +327,8 @@ class Project:
         found = self.settle(analysis, site.reach, site.name)
         owner = site.owner
         bindings = owner.bindings.get(site.name, [])
-        for binding in bindings:
-            if binding.floating and binding.place not in found.targets:
-                self.declare(found, binding)
+        late = [binding for binding in bindings if binding.floating and binding not in site.reach]
+        found.add(self.settle(analysis, late, site.name))
         if not found.targets and not found.outside and not found.unknown:
             if site.name == "__class__" or (owner.kind == "module" and self.is_builtin(site.name)):
                 return outside("builtin")
@@ -457,9 +455,11 @@ class Project:
     def foreign_member(self, owner, name):
         if name not in owner.names:
             return None
-        # A stub of mypy can stand for a module whose source is in the project.
-        module = str(owner.key).rpartition(".")[0]
-        replaced = any(self.at(posixpath.join(root, *module.split("."))) for root in self.roots)
+        # A stub of mypy can stand for a class whose source is in the project.
+        module, _, title = str(owner.key).rpartition(".")
+        files = [self.at(posixpath.join(root, *module.split("."))) for root in self.roots]
+        homes = [self.files[file].module for file in files if file in self.files]
+        replaced = any(binding.kind == "class" for home in homes for binding in home.bindings.get(title, ()))
         return unknown("stub-of-project-source") if replaced else outside()
 
     def without_member(self, info, doubt):
@@ -475,7 +475,11 @@ class Project:
 
     def attribute(self, analysis, site):
         owners = self.evidence.members.get(analysis.file, {}).get(self.key(site), [UNCHECKED])
-        return self.member_of(analysis, site.node.value, site.name, owners, self.runs_early(analysis, site))
+        found = self.member_of(analysis, site.node.value, site.name, owners, self.runs_early(analysis, site))
+        place = analysis.file, site.index
+        if isinstance(site.node.ctx, ast.Store) and found.targets and place not in found.targets:
+            found.others[place] = None  # `x.name = ...` also gives the attribute its value
+        return found
 
     def member_of(self, analysis, receiver, name, owners=(UNCHECKED,), early=False):
         """`receiver.name`, by the source where that is enough and by mypy's types otherwise."""
@@ -745,17 +749,17 @@ class Project:
         return False
 
     def bound(self, analysis, site):
-        """The place where a name is bound declares it."""
+        """The place where a name is bound declares it. The other bindings of that name are accepted."""
         binding = site.binding
         found = Found()
         if binding.kind == "import":
             found = self.follow(analysis, binding, frozenset())
             found.path.pop(binding.place)
             found.targets = {binding.place: None, **found.targets}
-            return found
-        self.declare(found, binding)
-        for part in binding.extends:
-            place = part.place
-            found.targets.pop(place, None)
-            found.possible[place] = None
+        else:
+            self.declare(found, binding)
+            for part in binding.extends:
+                found.targets.pop(part.place, None)
+        same = [other.place for other in binding.scope.bindings[binding.name]]
+        found.possible.update((place, None) for place in same if place not in found.targets | found.others)
         return found
