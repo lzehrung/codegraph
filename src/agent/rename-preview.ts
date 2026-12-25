@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { isAnalysisComplete } from "../analysis-summary.js";
 import type { RenameObstacle } from "../engine/navigation.js";
+import { engineHoldsSource } from "../engine/view.js";
+import type { FileStamp } from "../util/file-state.js";
 import { boundList } from "../presentation/bounds.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { shapeCandidateTests, type RenameCandidateTest } from "./candidate-tests.js";
@@ -167,8 +169,7 @@ type LoadedRenameFile = {
   displayPath: string;
   realPath: string;
   source: string;
-  beforeSize: number;
-  beforeMtimeMs: number;
+  before: FileStamp;
 };
 type TextualRenameScanInput = {
   snapshot: AgentProjectSnapshot;
@@ -1330,10 +1331,12 @@ async function loadRenameFile(
         }
         const before = await opened.handle.stat();
         const indexedSignature = snapshot.fileSignatures?.get(file) ?? snapshot.fileSignatures?.get(opened.realPath);
-        if (
-          indexedSignature &&
-          (indexedSignature.size !== before.size || indexedSignature.mtimeMs !== before.mtimeMs)
-        ) {
+        const bytes = await opened.handle.readFile();
+        const isIndexed =
+          (!indexedSignature ||
+            (indexedSignature.size === before.size && indexedSignature.mtimeMs === before.mtimeMs)) &&
+          engineHoldsSource(snapshot.index, file, bytes.toString("utf8")) !== false;
+        if (!isIndexed) {
           unsafeSites.push({
             location: { file: opened.displayPath, range: zeroRange() },
             text: "",
@@ -1342,7 +1345,6 @@ async function loadRenameFile(
           });
           return null;
         }
-        const bytes = await opened.handle.readFile();
         if (bytes.includes(0)) throw new Error("Binary source contains NUL bytes.");
         let source: string;
         try {
@@ -1350,13 +1352,7 @@ async function loadRenameFile(
         } catch {
           throw new Error("Malformed UTF-8 source cannot be renamed safely.");
         }
-        return {
-          displayPath: opened.displayPath,
-          realPath: opened.realPath,
-          source,
-          beforeSize: before.size,
-          beforeMtimeMs: before.mtimeMs,
-        };
+        return { displayPath: opened.displayPath, realPath: opened.realPath, source, before };
       } finally {
         await opened.handle.close();
       }
@@ -1397,7 +1393,9 @@ async function verifyFilesUnchanged(
     }
     try {
       const after = await fs.stat(file.realPath);
-      if (after.size === file.beforeSize && after.mtimeMs === file.beforeMtimeMs) continue;
+      const { before } = file;
+      const isSame = after.size === before.size && after.mtimeMs === before.mtimeMs && after.ctimeMs === before.ctimeMs;
+      if (isSame) continue;
       unchanged = false;
       unsafeSites.push({
         location: { file: file.displayPath, range: zeroRange() },

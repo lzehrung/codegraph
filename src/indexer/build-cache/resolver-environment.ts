@@ -8,7 +8,6 @@ import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { graphOnlyLanguageSupportsImportAliases } from "../../document-links.js";
 import {
   loadTsconfigResolutionFor,
-  type ConfigFileSignature,
   type TsconfigFilesRead,
   type TsconfigResolution,
 } from "../../util/resolution/tsconfig.js";
@@ -199,18 +198,6 @@ async function cargoManifestInputs(
     .sort((left, right) => compareStrings(left.path, right.path));
 }
 
-/** The signature of every read, in order, or undefined when any of them was made without one. */
-function completeSignatures(
-  signatures: readonly (ConfigFileSignature | undefined)[],
-): ConfigFileSignature[] | undefined {
-  const complete: ConfigFileSignature[] = [];
-  for (const signature of signatures) {
-    if (!signature) return undefined;
-    complete.push(signature);
-  }
-  return complete;
-}
-
 type ConfigDirectory = { file: string; sources: number; reads?: TsconfigFilesRead };
 type ActiveConfig = { resolution: TsconfigResolution; directories: number };
 
@@ -230,7 +217,7 @@ type ResolverEnvironment = ResolverEnvironmentSummary & {
 
 /** Records the read and absent files of the active configs, once each and in a fixed order. */
 function collectConfigInputs(configs: Iterable<ActiveConfig>, projectRoot: string): ResolverConfigInputs | undefined {
-  const reads = new Map<string, { digest: string; signature: ConfigFileSignature | undefined }>();
+  const reads = new Map<string, string>();
   const absentFiles = new Set<string>();
   for (const { resolution } of configs) {
     const { files } = resolution;
@@ -238,7 +225,7 @@ function collectConfigInputs(configs: Iterable<ActiveConfig>, projectRoot: strin
       // path-identity: spelling -- The config loader supplies the logical spelling of each read.
       if (reads.has(file)) return;
       // path-identity: spelling -- Keep the logical spelling in the digest and the session's read set.
-      reads.set(file, { digest: files.readDigests[index] ?? "", signature: files.readSignatures[index] });
+      reads.set(file, files.readDigests[index] ?? "");
     });
     for (const file of files.absentFiles) {
       // path-identity: spelling -- The config loader supplies the logical spelling of each failed lookup.
@@ -250,15 +237,13 @@ function collectConfigInputs(configs: Iterable<ActiveConfig>, projectRoot: strin
   const read = [...reads].sort(([left], [right]) => compareStrings(left, right));
   const absent = [...absentFiles].sort(compareStrings);
   const hash = crypto.createHash("sha256");
-  for (const [file, { digest }] of read) hash.update(`read\0${normalizedRelativePath(projectRoot, file)}\0${digest}\n`);
+  for (const [file, digest] of read) hash.update(`read\0${normalizedRelativePath(projectRoot, file)}\0${digest}\n`);
   for (const file of absent) hash.update(`absent\0${normalizedRelativePath(projectRoot, file)}\n`);
-  const signatures = completeSignatures(read.map(([, { signature }]) => signature));
   return {
     readFiles: read.map(([file]) => file),
     absentFiles: absent,
-    readDigests: read.map(([, { digest }]) => digest),
+    readDigests: read.map(([, digest]) => digest),
     signature: hash.digest("hex"),
-    ...(signatures ? { readSignatures: signatures } : {}),
   };
 }
 
@@ -298,11 +283,11 @@ async function loadDirectoryConfigs(
   directories: Iterable<ConfigDirectory>,
   configs: Map<TsconfigFilesRead, ActiveConfig>,
   projectRoot: string,
-  opts: Pick<BuildOptions, "logLevel" | "recordConfigSignatures">,
+  opts: Pick<BuildOptions, "logLevel">,
 ): Promise<boolean> {
   const entries = [...directories];
   const resolutions = await mapLimit(entries, RESOLUTION_INPUT_CONCURRENCY, (entry) =>
-    loadTsconfigResolutionFor(entry.file, projectRoot, opts.logLevel, opts.recordConfigSignatures ?? false),
+    loadTsconfigResolutionFor(entry.file, projectRoot, opts.logLevel),
   );
   let added = false;
   for (let i = 0; i < entries.length; i++) {
@@ -359,7 +344,7 @@ export async function updateResolverConfigScope(
   projectRoot: string,
   addedFiles: readonly string[],
   deletedFiles: ReadonlySet<string>,
-  opts: Pick<BuildOptions, "languageExtensions" | "logLevel" | "recordConfigSignatures">,
+  opts: Pick<BuildOptions, "languageExtensions" | "logLevel">,
 ): Promise<ResolverEnvironment> {
   const { directories, configs, sharedInputs } = environment;
   let added: ConfigDirectory[] | undefined;
@@ -397,7 +382,7 @@ export async function updateResolverConfigScope(
 export async function readResolverEnvironment(
   projectRoot: string,
   files: readonly string[],
-  opts: Pick<BuildOptions, "graph" | "languageExtensions" | "logLevel" | "recordConfigSignatures">,
+  opts: Pick<BuildOptions, "graph" | "languageExtensions" | "logLevel">,
   workspace: WorkspaceConfig | undefined,
   discoveryContext?: ProjectDiscoveryContext,
 ): Promise<ResolverEnvironment> {

@@ -594,6 +594,13 @@
     {
       "file": "src/indexer/build-index.ts",
       "kind": "per-index-cache",
+      "site": "snapshot.inputs = inputs;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
       "site": "snapshot.pythonPackagingDigest = resolverEnvironment.pythonPackagingDigest;",
       "key": "none",
       "reason": "The Python packaging digest describes the build to session freshness checks; detailed graph units read the already resolved bindings."
@@ -1430,6 +1437,13 @@
     {
       "file": "src/indexer/parsed-cache.ts",
       "kind": "file-system",
+      "site": "const source = await fsp.readFile(file, \"utf8\").catch(() => undefined);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: a session's freshness check compares a file with the text of the index."
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "file-system",
       "site": "source = await fsp.readFile(file, \"utf8\");",
       "key": "syntax",
       "reason": "Reads the indexed file's source behind a parsed-cache entry point, which records its syntax key."
@@ -2122,27 +2136,6 @@
     {
       "file": "src/util/resolution/tsconfig.ts",
       "kind": "file-system",
-      "site": "const handle = await fsp.open(file, \"r\");",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
-    },
-    {
-      "file": "src/util/resolution/tsconfig.ts",
-      "kind": "file-system",
-      "site": "const { size, mtimeMs } = await handle.stat();",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
-    },
-    {
-      "file": "src/util/resolution/tsconfig.ts",
-      "kind": "file-system",
-      "site": "if (!withSignature) return { raw: stripBom(await fsp.readFile(file, \"utf8\")) };",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
-    },
-    {
-      "file": "src/util/resolution/tsconfig.ts",
-      "kind": "file-system",
       "site": "return fs.statSync(candidate).isFile();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
@@ -2150,7 +2143,7 @@
     {
       "file": "src/util/resolution/tsconfig.ts",
       "kind": "file-system",
-      "site": "return { raw: stripBom(await handle.readFile(\"utf8\")), signature: { size, mtimeMs } };",
+      "site": "raw = stripBom(await fsp.readFile(cfgPath, \"utf8\"));",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
     },

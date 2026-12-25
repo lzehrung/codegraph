@@ -1,8 +1,6 @@
-import fsp, { type FileHandle } from "node:fs/promises";
+import fsp from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAgentSession, type AgentFreshnessPolicy } from "../src/agent/session.js";
 import { buildProjectIndex, buildProjectIndexIncremental } from "../src/index.js";
 import * as buildCache from "../src/indexer/build-cache.js";
 import { readResolverEnvironment, updateResolverConfigScope } from "../src/indexer/build-cache/resolver-environment.js";
@@ -22,8 +20,8 @@ import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { edges, moveFile, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
 // What an index build does with the TypeScript configs it resolves through costs file system calls on every update of
-// every project, so the calls are pinned as well as the answers: a build that no session follows reads each config as
-// it always did, and an update that adds a source reads only what the added source reaches.
+// every project, so the calls are pinned as well as the answers: an update that adds a source reads only what the added
+// source reaches.
 
 const roots = createTempRootRegistry();
 
@@ -34,146 +32,6 @@ afterEach(async () => {
 
 const SETTINGS = { threads: 1, logLevel: "silent" } as const;
 const OPTIONS = { ...SETTINGS, cache: "disk" } as const;
-
-describe("the config reads of an index build", () => {
-  const FILES: Record<string, string> = {
-    "package.json": json({ name: "config-reads", type: "module" }),
-    "tsconfig.json": json({ extends: "./configs/base.json" }),
-    "configs/base.json": json({ compilerOptions: { baseUrl: "..", paths: { "@lib/*": ["lib/*"] } } }),
-    "lib/math.ts": "export const one = 1;\n",
-    "src/a.ts": 'import { one } from "@lib/math";\nexport const a = one;\n',
-  };
-  const CONFIGS = ["configs/base.json", "tsconfig.json"];
-  const EDITED_SOURCE = { "src/a.ts": 'import { one } from "@lib/math";\nexport const a = one + 1;\n' };
-
-  type ConfigCalls = { read: string[]; opened: string[]; statted: string[] };
-
-  /**
-   * The calls `run` makes on the project's configs: whole-file reads, handles opened on them, and the metadata taken
-   * from those handles.
-   */
-  async function configCalls(root: string, run: () => Promise<unknown>): Promise<ConfigCalls> {
-    const isConfig = (file: string): boolean =>
-      CONFIGS.some((config) => file.replaceAll("\\", "/").endsWith(`/${config}`));
-    const local = (file: string): string => path.relative(root, file).replaceAll("\\", "/");
-    const probe = await fsp.open(fileURLToPath(import.meta.url), "r");
-    const handles: Pick<FileHandle, "stat"> = Object.getPrototypeOf(probe);
-    await probe.close();
-    const readFile = vi.spyOn(fsp, "readFile");
-    const open = vi.spyOn(fsp, "open");
-    const stat = vi.spyOn(handles, "stat");
-    try {
-      await run();
-      const opened = new Map<unknown, string>();
-      for (const [index, [file]] of open.mock.calls.entries()) {
-        const result = open.mock.results[index];
-        if (result?.type === "return") opened.set(await result.value, String(file));
-      }
-      const statted = stat.mock.contexts.flatMap((handle) => {
-        const file = opened.get(handle);
-        return file === undefined ? [] : [file];
-      });
-      const configsOf = (files: readonly string[]): string[] => files.filter(isConfig).map(local).sort();
-      return {
-        read: configsOf(readFile.mock.calls.map(([file]) => String(file))),
-        opened: configsOf(open.mock.calls.map(([file]) => String(file))),
-        statted: configsOf(statted),
-      };
-    } finally {
-      readFile.mockRestore();
-      open.mockRestore();
-      stat.mockRestore();
-    }
-  }
-
-  const PLAIN_BUILDS: ReadonlyArray<{
-    name: string;
-    seeded: boolean;
-    edit: Record<string, string>;
-    build: (root: string) => Promise<ProjectIndex>;
-  }> = [
-    { name: "a cold build", seeded: false, edit: {}, build: (root) => buildProjectIndex(root, OPTIONS) },
-    {
-      name: "an update that changes nothing",
-      seeded: true,
-      edit: {},
-      build: (root) => buildProjectIndexIncremental(root, OPTIONS),
-    },
-    {
-      name: "an update after a source edit",
-      seeded: true,
-      edit: EDITED_SOURCE,
-      build: (root) => buildProjectIndexIncremental(root, OPTIONS),
-    },
-  ];
-
-  it.each(PLAIN_BUILDS)("reads each config as a whole file, and opens no handle, in $name", async (plain) => {
-    const root = await roots.create("cg-config-reads-plain-");
-    await writeFiles(root, FILES);
-    if (plain.seeded) await buildProjectIndexIncremental(root, OPTIONS);
-    await writeFiles(root, plain.edit);
-
-    const calls = await configCalls(root, () => plain.build(root));
-
-    expect(new Set(calls.read)).toEqual(new Set(CONFIGS));
-    expect(calls.opened).toEqual([]);
-    expect(calls.statted).toEqual([]);
-  });
-
-  it.each(["auto", "check"] as const)(
-    "takes each config's metadata from the handle that reads it for a %s session, in a first load and in an update",
-    async (policy: AgentFreshnessPolicy) => {
-      const root = await roots.create("cg-config-reads-session-");
-      await writeFiles(root, FILES);
-      const session = createAgentSession({ root, buildOptions: OPTIONS, freshness: { policy } });
-      try {
-        const first = await configCalls(root, () => session.loadProject());
-        expect(first.statted).toEqual(CONFIGS);
-        expect(first.opened).toEqual(CONFIGS);
-
-        session.invalidate();
-        await writeFiles(root, EDITED_SOURCE);
-        const update = await configCalls(root, () => session.loadProject());
-        expect(update.statted).toEqual(CONFIGS);
-      } finally {
-        session.invalidate();
-      }
-    },
-  );
-
-  it("takes no config metadata for a session that records no baseline", async () => {
-    const root = await roots.create("cg-config-reads-manual-");
-    await writeFiles(root, FILES);
-    const session = createAgentSession({ root, buildOptions: OPTIONS, freshness: { policy: "manual" } });
-    try {
-      const calls = await configCalls(root, () => session.loadProject());
-      expect(new Set(calls.read)).toEqual(new Set(CONFIGS));
-      expect(calls.opened).toEqual([]);
-      expect(calls.statted).toEqual([]);
-    } finally {
-      session.invalidate();
-    }
-  });
-
-  it("reads a config again, with its metadata, when an earlier load of it took none", async () => {
-    const root = await roots.create("cg-config-reads-loaded-");
-    await writeFiles(root, FILES);
-    const source = path.join(root, "src", "a.ts");
-    clearResolutionCaches();
-
-    const plain = await tsconfig.loadTsconfigResolutionFor(source, root);
-    expect(plain.files.readFiles).toHaveLength(CONFIGS.length);
-    expect(plain.files.readSignatures).toEqual([]);
-
-    const signed = await tsconfig.loadTsconfigResolutionFor(source, root, undefined, true);
-    expect(signed.files.readFiles).toEqual(plain.files.readFiles);
-    expect(signed.files.readSignatures).toHaveLength(CONFIGS.length);
-    for (const signature of signed.files.readSignatures) expect(signature.size).toBeGreaterThan(0);
-
-    // A load that wants no metadata is served the entry that has it.
-    expect(await tsconfig.loadTsconfigResolutionFor(source, root)).toEqual(signed);
-  });
-});
 
 describe("the config inputs that an update records for the files it added", () => {
   const ALIASES = { compilerOptions: { baseUrl: "..", paths: { "@basis/*": ["ordinary/*"] } } };
@@ -252,28 +110,18 @@ describe("the config inputs that an update records for the files it added", () =
     },
   ];
 
-  const SIGNATURES = [false, true] as const;
-  const FOLD_CASES = CASES.flatMap((fold) =>
-    SIGNATURES.map((signatures) => ({
-      ...fold,
-      name: `${fold.name} (${signatures ? "with" : "without"} metadata)`,
-      signatures,
-    })),
-  );
-
-  it.each(FOLD_CASES)("equal what a build over every file records: $name", async (fold) => {
+  it.each(CASES)("equal what a build over every file records: $name", async (fold) => {
     const root = await roots.create("cg-config-fold-");
     await writeFiles(root, fold.files);
-    const options = { recordConfigSignatures: fold.signatures };
     const absolute = (names: readonly string[]): string[] => names.map((name) => path.join(root, name));
 
     clearResolutionCaches();
-    const environment = await readResolverEnvironment(root, absolute(fold.known), options, undefined);
+    const environment = await readResolverEnvironment(root, absolute(fold.known), {}, undefined);
     const before = environment.configInputs?.signature;
-    await updateResolverConfigScope(environment, root, absolute(fold.added), new Set(), options);
+    await updateResolverConfigScope(environment, root, absolute(fold.added), new Set(), {});
 
     clearResolutionCaches();
-    const whole = await readResolverEnvironment(root, absolute([...fold.known, ...fold.added]), options, undefined);
+    const whole = await readResolverEnvironment(root, absolute([...fold.known, ...fold.added]), {}, undefined);
 
     expect(environment.configInputs).toEqual(whole.configInputs);
     expect(environment.fingerprint).toBe(whole.fingerprint);

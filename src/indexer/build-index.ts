@@ -208,6 +208,7 @@ import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 
 import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { buildSqlFactCache, sqlCorpusSignature, type SqlFactCache } from "../languages/sql/source-graph.js";
+import { collectIndexInputs, digestIndexInputs } from "./index-inputs.js";
 import { finalizeProjectIndex } from "./finalize.js";
 import { toManifestFileEntry, writeIndexManifestSnapshot } from "./build-manifest.js";
 import { GraphDeltaJournal } from "./graph-delta-journal.js";
@@ -3914,6 +3915,14 @@ async function buildIndexFromFileListInProbeCache(
           }),
         )
       : manifestEntriesForIndex;
+    const inputs =
+      cacheEnabled || engineBuild
+        ? await collectIndexInputs(projectRoot, {
+            configs: resolverConfigInputs,
+            jsonCandidates,
+            found: [workspaceConfig?.inputs, engineBuild?.inputs],
+          })
+        : undefined;
     const discoveredInsideFinalize = projectFiles === undefined;
     const finalizeStartedAt = performance.now();
     if (buildStartedAt !== undefined) {
@@ -3934,6 +3943,7 @@ async function buildIndexFromFileListInProbeCache(
       buildReport: report,
       manifestEntries: indexManifestEntries,
       resolverConfigInputs,
+      inputs,
       pythonPackagingDigest,
     });
     if (timings) {
@@ -3963,7 +3973,8 @@ async function buildIndexFromFileListInProbeCache(
             publicationId,
             resolverEnvironmentFingerprint,
             ...(rowKeys ? { rowKeys } : {}),
-            ...(engineBuild ? { engine: { owns: isEngineFile, inputs: engineBuild.inputs } } : {}),
+            ...(inputs ? { inputs: digestIndexInputs(projectRoot, inputs, engineBuild?.texts) } : {}),
+            ...(engineBuild ? { isEngineFile } : {}),
           });
         },
       });
@@ -5096,13 +5107,13 @@ async function buildProjectIndexIncrementalInProbeCache(
       return candidates.filter((_, index) => stale[index]);
     };
 
-    let engineInputsChanged = false;
+    let inputsChanged = false;
     const reuseUnchangedSnapshot = async (
       signatureOf: EngineBuildInput["signatureOf"],
     ): Promise<ProjectIndex | null> => {
       // Publish new target observations even when no specifier changes, so the next update can skip the recheck.
       if (
-        engineInputsChanged ||
+        inputsChanged ||
         changedFiles.size ||
         staleSignatureFiles.size ||
         deletedTrackedFiles.size ||
@@ -5134,14 +5145,20 @@ async function buildProjectIndexIncrementalInProbeCache(
             history: plan?.engineHistory,
           })
         : undefined;
-      // The signatures do not cover all that the engine reads: an ignored go.work is in no listing, a text can change
+      const inputs = await collectIndexInputs(projectRoot, {
+        configs: resolverEnvironment.configInputs,
+        jsonCandidates: previousJsonCandidates,
+        found: [workspaceConfig?.inputs, engineBuild?.inputs],
+      });
+      // The signatures do not cover all that the index follows: an ignored go.work is in no listing, a text can change
       // after its signature was taken, and a file may be unreadable now.
-      engineInputsChanged = engineBuild?.inputs !== snapshotLoad.engineInputs;
-      if (engineInputsChanged) return null;
+      inputsChanged = digestIndexInputs(projectRoot, inputs, engineBuild?.texts) !== snapshotLoad.inputs;
+      if (inputsChanged) return null;
       const loaded = snapshotLoad.index;
       const snapshot = engineBuild ? withEngineModules(loaded, listing, engineBuild, opts) : loaded;
       const configInputs = resolverEnvironment.configInputs;
       if (configInputs) snapshot.resolverConfigInputs = configInputs;
+      snapshot.inputs = inputs;
       if (resolverEnvironment.pythonPackagingDigest)
         snapshot.pythonPackagingDigest = resolverEnvironment.pythonPackagingDigest;
       // The early Git fast path does not stat tracked files. Its persisted mtime:size
@@ -5979,6 +5996,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         });
       }
       let manifestWritten = false;
+      let currentJsonCandidates: JsonCandidateRecord[] | undefined;
       if (moduleRowsWritten) {
         const jsonFiles: Array<{ file: string; module: ModuleIndex; edges: readonly Edge[] }> = [];
         for (const file of filesList) {
@@ -5995,6 +6013,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           indexedFiles: modules,
           concurrency: conc,
         });
+        currentJsonCandidates = jsonCandidates;
         manifestWritten = await timeIndexBuildPhase({
           opts,
           timings,
@@ -6026,6 +6045,11 @@ async function buildProjectIndexIncrementalInProbeCache(
         });
       }
       if (graphDelta && !manifestWritten) graphDelta.publication = { kind: "unknown" };
+      const inputs = await collectIndexInputs(projectRoot, {
+        configs: resolverConfigInputs,
+        jsonCandidates: currentJsonCandidates,
+        found: [workspaceConfig?.inputs],
+      });
       const index = await finalizeProjectIndex({
         projectRoot,
         normalizedProjectRoot,
@@ -6052,6 +6076,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         ),
         buildReport: report,
         resolverConfigInputs,
+        inputs,
         pythonPackagingDigest: resolverEnvironment.pythonPackagingDigest,
       });
       // A non-strict update can retain rows from before a same-stat scope edit. Do not publish a snapshot of those
@@ -6077,6 +6102,7 @@ async function buildProjectIndexIncrementalInProbeCache(
               publicationId,
               rowKeys,
               resolverEnvironmentFingerprint,
+              inputs: digestIndexInputs(projectRoot, inputs),
             });
           },
         });
