@@ -1,10 +1,7 @@
 import shop
+from discounts import rebate  # @goto own-rebate=rebate
 from shop import *  # @goto shop/__init__.py=shop
-
-
-def rebate(amount):  # @def own-rebate=rebate
-    return amount - 1
-
+from shop.prices import *
 
 cart = Cart().add("tea").add("milk")  # @goto cart=Cart
 print(cart_total(cart), price("tea"))  # @goto total=cart_total @ref alias @goto price
