@@ -3011,6 +3011,7 @@ async function buildIndexFromFileListInProbeCache(
     conc,
     async (file): Promise<readonly [string, ModuleCacheProbe] | undefined> => {
       try {
+        // path-identity: spelling -- Signatures and probes share the spellings of this listing.
         let sigInfo = fileSignatures.get(file);
         if (!sigInfo) {
           const gitSig = gitSigMap.get(file);
@@ -3244,8 +3245,10 @@ async function buildIndexFromFileListInProbeCache(
         previousUnavailable,
         signatures: new Map(
           normalizedFiles.flatMap((file) => {
+            // path-identity: spelling -- Every step of this build uses the spellings of the one listing.
             const probe = cacheProbes.get(file);
             if (probe) return "error" in probe ? [] : [[file, probe.sigInfo] as const];
+            // path-identity: spelling -- See above.
             const signature = isEngineFile(file) ? fileSignatures.get(file) : undefined;
             return signature ? [[file, signature] as const] : [];
           }),
@@ -3425,11 +3428,14 @@ async function buildIndexFromFileListInProbeCache(
     let graphCollectionFailed = false;
     const fileResults = await mapLimit(normalizedFiles, parseConcurrency, async (file) => {
       try {
+        // path-identity: spelling -- Probes, engine rows and signatures share the spellings of this listing.
         const cacheProbe = cacheProbes.get(file);
+        // path-identity: spelling -- See above.
         const engineRow = cacheProbe ? undefined : engineBuild?.rows.get(file);
         if (engineRow) {
           const { module, edges, failure } = engineRow;
           if (fileReport) {
+            // path-identity: spelling -- See above.
             const count = engineBuild!.read.has(file) ? "parsed" : "cached";
             fileReport[count] = (fileReport[count] ?? 0) + 1;
           }
@@ -3437,6 +3443,7 @@ async function buildIndexFromFileListInProbeCache(
             recordFileFailure(report, file, failure);
             logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, failure);
           }
+          // path-identity: spelling -- See above.
           onFileEdges?.(file, { ...fileSignatures.get(file)!, edges });
           return [file, module, edges, undefined] as const;
         }
@@ -3846,6 +3853,7 @@ async function buildIndexFromFileListInProbeCache(
     const indexManifestEntries = manifestEntries
       ? projectIndexManifestEntries(
           Array.from(manifestEntries, ([file, entry]) => {
+            // path-identity: spelling -- Manifest entries and signatures share the spellings of this listing.
             const cacheSig = fileSignatures.get(file)?.cacheSig;
             return [file, { ...entry, ...(cacheSig ? { cacheSig } : {}) }] as const;
           }),
