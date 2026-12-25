@@ -167,6 +167,9 @@ impl Ecma<'_, '_> {
     pub(super) fn assignment(&mut self, node: Node) -> TermId {
         let field = |name| node.child_by_field_name(name);
         let (Some(left), Some(right)) = (field("left"), field("right")) else { return Builder::unknown() };
+        if self.used_variable(node, left, right) {
+            return Builder::unknown();
+        }
         let start = self.b.facts.uses.len();
         let Some(published) = self.published(left) else {
             if self.b.facts.uses.len() > start {

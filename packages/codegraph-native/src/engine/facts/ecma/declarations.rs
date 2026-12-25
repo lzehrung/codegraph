@@ -71,20 +71,39 @@ impl Ecma<'_, '_> {
     }
 
     pub(super) fn variable(&mut self, node: Node, scope: ScopeId) {
-        let Some(name) = node.child_by_field_name("name") else { return };
-        if self.bind_required(node, scope) {
-            return;
+        let field = |name| node.child_by_field_name(name);
+        let Some(name) = field("name") else { return };
+        if !self.bind_required(node, scope) {
+            self.variable_of(name, field("type"), field("value"), scope);
         }
+    }
+
+    fn variable_of(&mut self, name: Node, written: Option<Node>, value: Option<Node>, scope: ScopeId) {
         let decl = DeclId::new(self.b.facts.decls.len());
         let source = self.b.term(Term::Unknown);
         self.pattern(name, source, Some(Binding { flags: Flags::default(), scope }));
         let is_single = name.kind() == "identifier";
         // What the value declares belongs to the variable, so its identity does not depend on what stands before.
         self.b.enter_value(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });
-        let written = self.field(node, "type");
-        let value = self.first_value(node, is_single.then_some(decl), written);
+        let written = written.map(|written| self.node(written));
+        let value = value.map(|value| self.value_of(value, is_single.then_some(decl), written));
         self.b.leave_container();
         self.b.facts.terms[source] = self.typed(written, value);
+    }
+
+    /// `using file = open()`, which the TypeScript grammar reads as an assignment that starts with the word. Those behind
+    /// a comma declare a name as well. False for an ordinary assignment.
+    pub(super) fn used_variable(&mut self, node: Node, left: Node, right: Node) -> bool {
+        let list = node.parent().filter(|around| around.kind() == "sequence_expression");
+        let mut first = list.and_then(first_part).unwrap_or(node);
+        while let Some(inner) = first_part(first).filter(|_| first.kind() == "await_expression") {
+            first = inner;
+        }
+        let is_using = first.child(0).is_some_and(|word| word.kind() == "using");
+        if is_using {
+            self.variable_of(left, None, Some(right), self.b.scope());
+        }
+        is_using
     }
 
     /// Reads the value that a declaration starts with. A function without a name goes by the name of the declaration.
