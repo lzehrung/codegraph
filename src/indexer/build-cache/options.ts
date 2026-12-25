@@ -151,6 +151,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   referenceRange: true, // Function-valued reference edit ranges are covered by the language behavior epoch.
   bloomProbeName: true,
   unreadScriptFamily: true, // Query-only reference coverage.
+  rustEngineManifests: true, // Which engine indexes a file is a part of the engine selection.
   bloomUnprobeableIdentifiers: true,
   alternateUseNames: true,
 };

@@ -1,17 +1,11 @@
+import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
 import type { BuildOptions } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { isJsTsLanguage } from "../languages/js-family.js";
 import { loadBinding } from "../native/runtime.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
 const ENGINE_LAYOUT = 3;
-
-/** The languages the Rust engine can own: Go, and the family of JavaScript and TypeScript. */
-const ENGINE_LANGUAGES: ReadonlySet<string> = new Set(["go", "js", "ts", "tsx"]);
-
-/** Languages whose files hold scripts of the JavaScript family, which the Rust engine does not read yet. */
-const SCRIPT_HOLDERS: ReadonlySet<string> = new Set(["astro", "svelte", "vue"]);
 
 /** The Rust engine with the files of one project that it indexes. */
 export type EngineSelection = {
@@ -46,15 +40,15 @@ export function selectEngine(files: readonly string[], opts: BuildOptions | unde
   const engine = selectedEngine();
   if (!engine || redirectsImports(opts)) return undefined;
   const languages = new Map<string, string>();
-  let hasScriptHolder = false;
+  const sharedFamilies = new Set<string>();
   for (const file of files) {
-    const id = supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id;
-    if (id === undefined) continue;
-    hasScriptHolder ||= SCRIPT_HOLDERS.has(id);
-    if (ENGINE_LANGUAGES.has(id)) languages.set(file, id);
+    const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
+    if (!support) continue;
+    if (support.rustEngineManifests) languages.set(file, support.id);
+    else sharedFamilies.add(dependencyFamilyOfLanguage(support.id));
   }
-  if (hasScriptHolder) {
-    for (const [file, id] of languages) if (isJsTsLanguage(id)) languages.delete(file);
+  for (const [file, id] of languages) {
+    if (sharedFamilies.has(dependencyFamilyOfLanguage(id))) languages.delete(file);
   }
   return languages.size ? { engine, languages } : undefined;
 }

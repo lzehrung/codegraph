@@ -284,6 +284,9 @@ export interface LanguageDefinition {
    */
   unreadScriptFamily?: string;
 
+  /** Set for a language that the Rust engine can index: the kind of manifest that places its imports. */
+  rustEngineManifests?: "go-module" | "node-package";
+
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;
 

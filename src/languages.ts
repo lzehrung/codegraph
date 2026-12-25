@@ -57,6 +57,7 @@ export type LanguageSupport = {
   referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
+  rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
   bloomUnprobeableIdentifiers?: boolean;
   alternateUseNames?: (declared: string) => readonly string[];
   normalizeIdentifier: (name: string) => string;
@@ -105,6 +106,7 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
+    ...(def.rustEngineManifests ? { rustEngineManifests: def.rustEngineManifests } : {}),
     ...(def.bloomUnprobeableIdentifiers ? { bloomUnprobeableIdentifiers: true } : {}),
     ...(def.alternateUseNames ? { alternateUseNames: def.alternateUseNames } : {}),
     ...(def.renameMatchesNormalizedIdentifiers ? { renameMatchesNormalizedIdentifiers: true } : {}),

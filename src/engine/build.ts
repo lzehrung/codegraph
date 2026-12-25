@@ -3,6 +3,8 @@ import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
+import { getLanguageById } from "../languages/registry.js";
+import type { LanguageDefinition } from "../languages/types.js";
 import { mapLimit } from "../util/concurrency.js";
 import { isMissingPathError } from "../util/errors.js";
 import { isPlainRecord } from "../util/guards.js";
@@ -116,15 +118,17 @@ function decodeBytes(bytes: Buffer | null): Source {
 
 type ListedFile = { file: string; language: string | undefined };
 
+type ManifestKind = NonNullable<LanguageDefinition["rustEngineManifests"]>;
+
+function readsManifests(language: string | undefined, manifests: ManifestKind): boolean {
+  return !!language && getLanguageById(language)?.rustEngineManifests === manifests;
+}
+
 /** The directories of the files in some languages and those around them, up to the project root. */
-function directoriesOf(
-  root: string,
-  listed: readonly ListedFile[],
-  includes: (language: string) => boolean,
-): Set<string> {
+function directoriesOf(root: string, listed: readonly ListedFile[], manifests: ManifestKind): Set<string> {
   const directories = new Set<string>();
   for (const { file, language } of listed) {
-    if (!language || !includes(language)) continue;
+    if (!readsManifests(language, manifests)) continue;
     let directory = path.posix.dirname(file);
     while (directory.length >= root.length && !directories.has(directory)) {
       directories.add(directory);
@@ -155,7 +159,7 @@ async function readGoManifests(
   listed: readonly ListedFile[],
   read: ReadManifest,
 ): Promise<EngineManifest[]> {
-  const directories = directoriesOf(root, listed, (language) => language === "go");
+  const directories = directoriesOf(root, listed, "go-module");
   const workspaces = await readEach(GO_WORKSPACE_MANIFEST, directories, read);
   for (const workspace of workspaces) {
     const roots = parseGoWorkModuleRoots(workspace.path, workspace.text ?? "");
@@ -179,8 +183,7 @@ async function readModuleNames(
   listed: readonly ListedFile[],
   read: ReadManifest,
 ): Promise<EngineManifest[]> {
-  const isScript = (language: string | undefined): boolean => language !== undefined && language !== "go";
-  const directories = directoriesOf(root, listed, isScript);
+  const directories = directoriesOf(root, listed, "node-package");
   if (!directories.size) return [];
   const names = new Set<string>();
   for (const { text } of await readEach("package.json", directories, read)) {
@@ -208,7 +211,7 @@ async function readModuleNames(
     if (searched.has(path.posix.dirname(directory))) names.add(path.posix.basename(directory));
   }
   for (const { file, language } of listed) {
-    if (!isScript(language) || !searched.has(path.posix.dirname(file))) continue;
+    if (!readsManifests(language, "node-package") || !searched.has(path.posix.dirname(file))) continue;
     // `lib.d.ts` answers to `lib`, `lib.d` and its whole name.
     const name = path.posix.basename(file);
     for (let end = name.indexOf("."); end >= 0; end = name.indexOf(".", end + 1)) names.add(name.slice(0, end));

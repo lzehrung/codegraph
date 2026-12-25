@@ -267,6 +267,7 @@ const BASE_HELPERS = {
 export const TYPESCRIPT_DEF: LanguageDefinition = {
   id: "ts",
   extensions: [".ts", ".mts", ".cts"],
+  rustEngineManifests: "node-package",
   structure: BASE_STRUCTURE,
   graph: BASE_GRAPH,
   supportsExportFromReferences: true,
@@ -283,6 +284,7 @@ registerLanguage(TYPESCRIPT_DEF);
 export const TSX_DEF: LanguageDefinition = {
   id: "tsx",
   extensions: [".tsx"],
+  rustEngineManifests: "node-package",
   structure: BASE_STRUCTURE,
   graph: BASE_GRAPH,
   supportsExportFromReferences: true,
