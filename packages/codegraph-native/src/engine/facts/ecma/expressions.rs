@@ -45,7 +45,10 @@ impl Ecma<'_, '_> {
             "arrow_function" => Term::Function(self.callable(node, None, self.receiver)),
             "function_expression" | "generator_function" => return self.function_value(node),
             "object" | "array" => return self.in_context(node, Builder::unknown()),
-            "parenthesized_expression" => return self.content(node),
+            "parenthesized_expression" => {
+                let value = self.content(node);
+                return self.documented(node).unwrap_or(value);
+            }
             "non_null_expression" => {
                 let Some(inner) = first_part(node) else { return Builder::unknown() };
                 let (term, prefix) = self.link(inner);
@@ -214,6 +217,10 @@ impl Ecma<'_, '_> {
         let (callee, prefix) = function.map_or((Builder::unknown(), None), |function| self.callee(function));
         let applied = self.applied(node.child_by_field_name("type_arguments"), callee);
         let loaded = self.load_of(node);
+        // `define((require, exports) => …)` is how a module for the loader of a browser gets its own `require`.
+        if function.is_some_and(|function| self.b.text(function) == "define") {
+            self.factory = node.child_by_field_name("arguments").and_then(|all| parts(all).last().map(Node::id));
+        }
         let (args, spread) = self.arguments(node);
         self.note_added(function, &args);
         self.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !spread)));
@@ -313,6 +320,29 @@ impl Ecma<'_, '_> {
         }
     }
 
+    /// The type that a comment gives a declaration or a value, which nobody here reads: `/** @type {Row} */ const row`.
+    pub(super) fn documented(&self, node: Node) -> Option<TermId> {
+        const AROUND: [&str; 9] = [
+            "assignment_expression",
+            "export_statement",
+            "expression_statement",
+            "field_definition",
+            "lexical_declaration",
+            "pair",
+            "parenthesized_expression",
+            "variable_declaration",
+            "variable_declarator",
+        ];
+        let mut around = std::iter::successors(Some(node).filter(|_| self.has_documented_types), |node| {
+            node.parent().filter(|around| AROUND.contains(&around.kind()))
+        });
+        let is_typed = around.any(|node| {
+            let comment = self.b.docs.before(node.start_byte(), self.b.source);
+            comment.is_some_and(comments::gives_type)
+        });
+        is_typed.then(Builder::unknown)
+    }
+
     /// Whether anything can ask for the properties of a literal that stands for a value of the type `expected`. Without a
     /// type around it, its keys name nothing but its own properties.
     fn is_asked(&self, expected: TermId) -> bool {
@@ -332,8 +362,9 @@ impl Ecma<'_, '_> {
                         continue;
                     };
                     let (expected, decl) = self.key(key, expected);
-                    let value = self.in_context(value, expected);
-                    let value = self.held(value);
+                    let documented = self.documented(part);
+                    let value = self.in_context(value, documented.unwrap_or(expected));
+                    let value = documented.unwrap_or_else(|| self.held(value));
                     if let Some(decl) = decl {
                         self.b.facts.decls[decl].typing = Typing::Value(value);
                     }

@@ -78,6 +78,9 @@ impl Ecma<'_, '_> {
         if !self.bind_required(node, scope) {
             self.variable_of(name, field("type"), field("value"), scope);
         }
+        if self.b.text(name) == "require" && field("value").is_some_and(|value| self.is_own_loader(value)) {
+            self.loaders.push(scope);
+        }
     }
 
     fn variable_of(&mut self, name: Node, written: Option<Node>, value: Option<Node>, scope: ScopeId) {
@@ -87,7 +90,7 @@ impl Ecma<'_, '_> {
         let is_single = name.kind() == "identifier";
         // What the value declares belongs to the variable, so its identity does not depend on what stands before.
         self.b.enter_value(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });
-        let written = written.map(|written| self.node(written));
+        let written = written.map(|written| self.node(written)).or_else(|| self.documented(name));
         let value = value.map(|value| self.value_of(value, is_single.then_some(decl), written));
         self.b.leave_container();
         self.b.facts.terms[source] = self.typed(written, value);
@@ -162,6 +165,9 @@ impl Ecma<'_, '_> {
     pub(super) fn callable(&mut self, node: Node, decl: Option<DeclId>, receiver: Receiver) -> SignatureId {
         let outer = std::mem::replace(&mut self.receiver, receiver);
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
+        if self.factory == Some(node.id()) {
+            self.loaders.push(scope);
+        }
         self.b.facts.scopes[scope].decl = decl;
         self.b.facts.scopes[scope].is_arrow = node.kind() == "arrow_function";
         self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
@@ -395,7 +401,7 @@ impl Ecma<'_, '_> {
         }
         let decl = self.member(node, DeclKind::Variable, receiver);
         let outer = std::mem::replace(&mut self.receiver, receiver);
-        let written = self.field(node, "type");
+        let written = self.field(node, "type").or_else(|| self.documented(node));
         let value = self.first_value(node, decl, written);
         self.receiver = outer;
         let Some(decl) = decl else { return };

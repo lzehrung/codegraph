@@ -21,12 +21,44 @@ impl Ecma<'_, '_> {
         }
         let function = node.child_by_field_name("function")?;
         let by_require = match self.b.text(function) {
-            "require" => true,
+            // One that the code declares loads whatever it was written for.
+            "require" if self.b.declaring_scope("require").is_none_or(|scope| self.loaders.contains(&scope)) => true,
             "import" => false,
             _ => return None,
         };
         let first = node.child_by_field_name("arguments").and_then(first_part)?;
         quoted(first).map(|_| (self.string(first), by_require))
+    }
+
+    /// `createRequire(import.meta.url)`, which gives the loader of this file.
+    pub(super) fn is_own_loader(&self, value: Node) -> bool {
+        let function = value.child_by_field_name("function").map_or("", |function| self.b.text(function));
+        let start = value.child_by_field_name("arguments").and_then(first_part).map(|first| self.b.text(first));
+        function.ends_with("createRequire") && matches!(start, Some("import.meta.url" | "__filename"))
+    }
+
+    /// Forgets what `require` loads in a file that declares the name itself, behind a call of it.
+    pub(super) fn settle_loads(&mut self) {
+        let Some(name) = self.b.known("require") else { return };
+        let facts = &mut self.b.facts;
+        let own = facts.decls.iter().filter(|(_, decl)| decl.name == name && !self.loaders.contains(&decl.scope));
+        let own: Vec<_> = own.map(|(_, decl)| (decl.scope, decl.span.start)).collect();
+        let is_behind = |start: u32, scope| own.iter().any(|(own, at)| *own == scope && *at > start);
+        let is_late = |each: &Use| {
+            let mut around = facts.scopes_from(each.scope);
+            each.name == name && around.any(|(scope, _)| is_behind(each.span.start, scope))
+        };
+        if own.is_empty() || !facts.uses.iter().any(|(_, each)| is_late(each)) {
+            return;
+        }
+        for import in facts.imports.as_mut_slice() {
+            import.is_rebound |= import.by_require;
+        }
+        for term in facts.terms.as_mut_slice() {
+            if matches!(term, Term::Loaded(import) if facts.imports[*import].by_require) {
+                *term = Term::Unknown;
+            }
+        }
     }
 
     /// `require("./other")` and `require("./other").name`: the specifier, the call, and the name.
@@ -136,7 +168,7 @@ impl Ecma<'_, '_> {
     /// Whether the node is the object that holds the exports of the module: `exports` or `module.exports`.
     pub(super) fn is_exports(&self, node: Node) -> bool {
         let is_free = |node: Node, name: &str| {
-            node.kind() == "identifier" && self.b.text(node) == name && !self.b.is_declared(name)
+            node.kind() == "identifier" && self.b.text(node) == name && self.b.declaring_scope(name).is_none()
         };
         let object = node.child_by_field_name("object").filter(|_| node.kind() == "member_expression");
         match object.zip(node.child_by_field_name("property")) {
@@ -192,7 +224,7 @@ impl Ecma<'_, '_> {
                 let source = self.b.term(Term::Unknown);
                 self.pattern(left, source, None);
                 let value = self.node(right);
-                self.b.facts.terms[source] = self.b.facts.terms[value];
+                self.b.facts.terms[source] = self.b.facts.terms[self.documented(node).unwrap_or(value)];
                 return value;
             }
             return self.node(right);
@@ -231,7 +263,7 @@ impl Ecma<'_, '_> {
             self.b.add_name(name, Place::ReExport(export), Usage::Either);
             return Builder::unknown();
         }
-        if name.is_none() && value.kind() == "object" {
+        if name.is_none() && value.kind() == "object" && self.documented(value).is_none() {
             self.exported_token(&published, export);
             let first = self.b.facts.decls.len();
             let nothing = self.b.term(Term::Literal(Literal::Nothing));
@@ -310,7 +342,9 @@ impl Ecma<'_, '_> {
         if self.b.facts.decls[decl].kind == DeclKind::Class {
             return self.class(value, Some(decl));
         }
-        let term = self.value_of(value, Some(decl), None);
+        let documented = self.documented(value);
+        let term = self.value_of(value, Some(decl), documented);
+        let term = documented.filter(|_| self.b.facts.decls[decl].kind == DeclKind::Variable).unwrap_or(term);
         let value = self.b.facts.terms[term];
         let [decl, inside @ ..] = &mut self.b.facts.decls.as_mut_slice()[decl.index()..] else { return term };
         match value {

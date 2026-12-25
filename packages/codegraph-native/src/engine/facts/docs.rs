@@ -62,6 +62,13 @@ impl Docs {
         self.texts.entry((run.first, row)).or_insert_with(read).clone()
     }
 
+    /// The comment directly before a byte, with only blanks between them.
+    pub(super) fn before<'s>(&self, start: usize, source: &'s str) -> Option<&'s str> {
+        let at = self.comments.partition_point(|comment| comment.range.end <= start);
+        let range = self.comments[..at].last()?.range.clone();
+        source[range.end..start].trim().is_empty().then(|| &source[range])
+    }
+
     /// The comments as they are written.
     pub(super) fn comments<'s>(&self, source: &'s str) -> impl Iterator<Item = &'s str> + use<'_, 's> {
         self.comments.iter().map(move |comment| &source[comment.range.clone()])

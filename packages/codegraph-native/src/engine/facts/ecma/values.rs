@@ -93,7 +93,9 @@ impl Ecma<'_, '_> {
             }
         }
         let owned: HashMap<_, _> = members.iter().filter(|((of, _), _)| *of == EXPORTS_PATH).collect();
-        for (_, export) in self.b.facts.exports.iter().filter(|(_, export)| !matches!(export.target, ExportTarget::Own(_))) {
+        for (_, export) in
+            self.b.facts.exports.iter().filter(|(_, export)| !matches!(export.target, ExportTarget::Own(_)))
+        {
             // `exports.name = other` beside `exports.name = value`
             if let Some(decl) = export.name.and_then(|name| owned.get(&(EXPORTS_PATH, name))) {
                 values.entry(decl.index()).or_default().push(Builder::unknown());

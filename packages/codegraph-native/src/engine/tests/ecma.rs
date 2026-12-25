@@ -78,6 +78,42 @@ fn a_type_is_read_with_the_names_of_the_place_where_it_is_written() {
 
 /// Inside its declaration a type parameter has the members of its constraint. Outside, an argument or a default stands
 /// in its place, and a nearer member of the same name can come with it.
+/// The compiler reads a type in a comment as a written one. Nobody here does, so the value behind it proves nothing.
+#[test]
+fn a_type_in_a_comment_is_not_the_one_of_the_value() {
+    let types = "export interface Row { size: number }\n";
+    let typed = "/** @type {import('./types').Row} */";
+    let row = "{ size: 1 }";
+    let seen = |user: &str| {
+        let now = Fixture::new(&[("types.ts", types), ("user.js", user)]).now();
+        let doubts = uses_of(&now, "types.ts", types, "|size", Purpose::Read);
+        (ask(&now, "user.js", user, ".|size").join(", "), doubts.iter().filter(|line| line.contains("user.js")).count())
+    };
+    for (user, tokens) in [
+        (format!("{typed}\nconst row = {row}\nuse(row.size)\n"), 2),
+        (format!("{typed}\nexport const row = {row}\nuse(row.size)\n"), 2),
+        (format!("{typed} let row\nrow = {row}\nuse(row.size)\n"), 2),
+        (format!("const row = {typed} ({row})\nuse(row.size)\n"), 2),
+        (format!("class Kit {{ {typed} row = {row}; go() {{ return this.row.size }} }}\n"), 2),
+        (format!("class Kit {{ constructor() {{ {typed} this.row = {row} }} go() {{ return this.row.size }} }}\n"), 2),
+        (format!("const kit = {{ {typed} row: {row} }}\nuse(kit.row.size)\n"), 2),
+        (format!("const row = /** @satisfies {{Row}} */ ({row})\nuse(row.size)\n"), 2),
+        (format!("{typed}\nmodule.exports = {row}\nuse(module.exports.size)\n"), 2),
+    ] {
+        let (read, listed) = seen(&user);
+        assert!(read.starts_with("Unresolved"), "{user} {read}");
+        assert!(listed > 0, "{user} {tokens}");
+    }
+    let own = format!("/** A row. */\nconst row = {row}\nuse(row.size)\n");
+    assert_eq!(seen(&own), ("user.js:2:15 size".to_string(), 0));
+    let fixed = format!("const row = /** @type {{const}} */ ({row})\nuse(row.size)\n");
+    assert_eq!(seen(&fixed).0, "user.js:1:37 size");
+    // TypeScript does not read them.
+    let now = Fixture::new(&[("user.ts", &format!("{typed}\nconst row = {row}\nuse(row.size)\n"))]).now();
+    let user = format!("{typed}\nconst row = {row}\nuse(row.size)\n");
+    assert_eq!(ask(&now, "user.ts", &user, ".|size"), ["user.ts:2:15 size"]);
+}
+
 #[test]
 fn a_type_parameter_is_its_constraint_only_where_it_is_declared() {
     let source = "interface Base { size: number }
@@ -312,7 +348,8 @@ fn a_name_without_a_type_holds_whatever_code_gives_it() {
         assert_eq!(at("main.js", body), "External", "{body}");
     }
     // The compiler of TypeScript lets a name take nothing that lacks the members of its first value.
-    for body in [open[0], open[2], open[6], "let w\nw = new First()\nw.run()", "let w = null\nw = new First()\nw.run()"] {
+    for body in [open[0], open[2], open[6], "let w\nw = new First()\nw.run()", "let w = null\nw = new First()\nw.run()"]
+    {
         assert_eq!(at("main.ts", body), first, "{body}");
     }
     assert_eq!(at("main.ts", "let w\nif (flag) w = new First()\nelse w = new Second()\nw.run()"), unknown);
@@ -351,7 +388,8 @@ fn a_value_from_another_file_counts_as_well() {
 /// Whoever counts columns from 0, or points behind a word, touches the name that is meant.
 #[test]
 fn a_place_that_touches_a_name_means_it() {
-    let source = "export function load(first, second) { return first.size }\nconst other = load (1)  // load\nload(\"load\")\n";
+    let source =
+        "export function load(first, second) { return first.size }\nconst other = load (1)  // load\nload(\"load\")\n";
     let go = "package main\n\nfunc load() int { return 1 }\n\nvar one = load()\n";
     let now = Fixture::new(&[("main.js", source), ("main.go", go)]).now();
     let at = |quote: &str| ask(&now, "main.js", source, quote).join(", ");

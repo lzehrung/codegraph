@@ -102,7 +102,12 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         import_type: None,
         given: Vec::new(),
         stirred: Vec::new(),
+        loaders: Vec::new(),
+        factory: None,
+        has_documented_types: false,
     };
+    ecma.has_documented_types =
+        ecma.b.facts.is_untyped && ecma.b.docs.comments(ecma.b.source).any(comments::gives_type);
     for statement in parts(root) {
         let content = if statement.kind() == "expression_statement" { first_part(statement) } else { Some(statement) };
         const DIRECT: [&str; 4] =
@@ -110,6 +115,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         ecma.is_statement = content.is_some_and(|content| DIRECT.contains(&content.kind()));
         ecma.node(statement);
     }
+    ecma.settle_loads();
     ecma.settle_exports();
     ecma.settle_values();
     ecma.mark_published();
@@ -204,6 +210,12 @@ struct Ecma<'b, 's> {
     given: Vec<(UseId, TermId)>,
     /// The objects that code gives names which nothing here spells, with what it takes them from.
     stirred: Vec<(TermId, Vec<TermId>)>,
+    /// The scopes that declare a `require` of their own which loads what the one of the platform does.
+    loaders: Vec<ScopeId>,
+    /// The last argument of a `define` that is being read, by the id of its node.
+    factory: Option<usize>,
+    /// Whether some comment of the file gives a type.
+    has_documented_types: bool,
 }
 
 /// An operator that the parser library takes for a part of the callee although it applies to the whole expression behind

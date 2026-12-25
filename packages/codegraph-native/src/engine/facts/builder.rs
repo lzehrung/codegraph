@@ -113,6 +113,11 @@ impl<'s> Builder<'s> {
         *self.names.entry(name).or_insert_with(|| self.facts.names.push(NameText { name, text: text.into() }))
     }
 
+    /// The number of a name, if the file has it.
+    pub(crate) fn known(&self, text: &str) -> Option<NameId> {
+        self.names.get(&Name::new(text)).copied()
+    }
+
     pub(crate) fn scope(&self) -> ScopeId {
         self.scope
     }
@@ -275,10 +280,10 @@ impl<'s> Builder<'s> {
         self.bindings.get(&(self.scope, Name::new(text))).map(|chain| chain.first)
     }
 
-    /// Whether a scope around the current place has declared the name so far.
-    pub(crate) fn is_declared(&self, text: &str) -> bool {
+    /// The innermost scope around the current place that has declared the name so far.
+    pub(crate) fn declaring_scope(&self, text: &str) -> Option<ScopeId> {
         let name = Name::new(text);
-        self.facts.scopes_from(self.scope).any(|(scope, _)| self.binds(scope, name))
+        self.facts.scopes_from(self.scope).map(|(scope, _)| scope).find(|scope| self.binds(*scope, name))
     }
 
     /// The first declaration that a name in `scope` means inside this file, and whether only code inside the module knows
