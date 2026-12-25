@@ -85,11 +85,14 @@ describe("engine conformance at every name", () => {
         ["word", "run", "keep", "box", "other"],
       ],
     ]);
-    // The engine refuses a quoted new name. What it would edit is still worth asking.
+    // The engine refuses a quoted new name and doubts a quoted old one. What it would edit is still worth asking.
     expect(first.files[1].declarations.at(-1)).toMatchObject({
       newName: '"conformRenamed"',
       refused: true,
-      rename: [expect.stringMatching(/^edit lib.ts:6:3/)],
+      rename: [
+        expect.stringMatching(/^edit lib.ts:6:3/),
+        expect.stringMatching(/^doubt lib.ts:6:3.*unsupported_syntax/),
+      ],
     });
     const result = await replay(await loadEngine());
     // At three indexes: both ends of 21 names, a word in a comment and in a string, references and a rename for 11
