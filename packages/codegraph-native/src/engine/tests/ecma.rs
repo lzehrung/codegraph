@@ -407,7 +407,7 @@ fn whoever_waits_for_a_type_that_is_a_promise_gets_what_it_holds() {
 
 #[test]
 fn a_used_resource_is_declared_in_its_block() {
-    let source = "class File { size = 1 }\nfunction open(): File { return new File() }\nasync function go() {\n  { using one = open(), two = open(); one.size; two.size }\n  { await using one = open(); one.size + 1 }\n  one = 2\n}\n";
+    let source = "class File { size = 1 }\nfunction open(): File { return new File() }\nasync function go() {\n  { using one = open(), two = open(); one.size; two.size }\n  { await using one = open(), six = open(); one.size + 1; six.size }\n  one = 2\n}\n";
     for name in ["main.ts", "main.tsx", "main.mts"] {
         let now = Fixture::new(&[(name, source), ("other.ts", "export {}\n")]).now();
         let at = |quote: &str| ask(&now, name, source, quote).join(" ").replace(&format!("{name}:"), "");
@@ -415,6 +415,7 @@ fn a_used_resource_is_declared_in_its_block() {
         assert_eq!(at("|two.size"), "4:25 two");
         assert_eq!(at("one.|size;"), "1:14 size");
         assert_eq!(at("|one.size + 1"), "5:17 one");
+        assert_eq!(at("|six.size"), "5:31 six");
         assert_eq!(at("|one = 2"), "External");
     }
 }
