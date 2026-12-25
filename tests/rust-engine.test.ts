@@ -708,6 +708,34 @@ func main() {
     expect(await goToDefinition(index, { file: reader, line: 3, column: 1 })).toMatchObject({ status: "ok" });
   });
 
+  it("doubts a list where replaced bytes can have been the name, and no file that cannot see it", async () => {
+    const latin = (file: string, text: string): Promise<void> =>
+      fsp.writeFile(path.join(root, "web", file), Buffer.from(text, "latin1"));
+    await fsp.writeFile(
+      path.join(root, "web/menu.ts"),
+      "export function Caf\u00e9(): void {}\nfunction own(): void {}\n",
+    );
+    await fsp.writeFile(path.join(root, "web/barrel2.ts"), 'export * as menu from "./menu";\n');
+    await latin("alone.ts", "// Caf\u00e9\nexport {};\n");
+    const coverage = async (name: string): Promise<unknown> => {
+      const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+      const locals = [...index.byFile.values()].flatMap((module) => module.locals);
+      const found = await findReferences(index, { def: locals.find(({ localName }) => localName === name)! });
+      return found.status === "ok" ? (found.referenceCoverage.affectedFiles ?? found.referenceCoverage.state) : found;
+    };
+    expect(await coverage("Caf\u00e9")).toBe("complete");
+    // The one sees the module itself, the other through a barrel.
+    for (const [file, text] of [
+      ["direct.ts", 'import * as menu from "./menu";\nmenu.Caf\u00e9();\n'],
+      ["around.ts", 'import { menu } from "./barrel2";\nmenu.Caf\u00e9();\n'],
+    ] as const) {
+      await latin(file, text);
+      expect(await coverage("Caf\u00e9")).toEqual([normalizePath(path.join(root, "web", file))]);
+      expect(await coverage("own"), "a name that the module keeps to itself").toBe("complete");
+      await fsp.rm(path.join(root, "web", file));
+    }
+  });
+
   it("gives a name that continues on the next line both of its ends", async () => {
     const source = 'class Job {\n  "wal\\\nk"() {}\n  run() {}\n}\nnew Job()["r\\\nun"]();\nnew Job().walk();\n';
     const file = normalizePath(path.join(root, "web/split.ts"));

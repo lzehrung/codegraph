@@ -13,7 +13,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Set};
-use crate::engine::tables::FileId;
+use crate::engine::tables::{FileId, UnitId};
 use crate::engine::work::{count, Work};
 
 /// One use of the declaration.
@@ -139,10 +139,9 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         found.obstacles.extend(others.into_iter().filter(|_| !fields.is_empty()));
         targets.extend(fields);
     }
-    let decls = targets.iter().filter_map(|each| each.get(generation)).collect();
     let is_global = !facts.is_module && !one_file;
+    let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
     let targets = targets.into_iter().collect();
-    let unlike = unlike(decls);
     let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
     for &file in &files {
         search.collect(file, &mut found);
@@ -156,13 +155,56 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         count(Work::FilesSeen, generation.listed().len());
         found.doubts.extend(generation.listed().iter().filter(unreadable).map(doubt));
     }
-    // A name can have stood where bytes were replaced, so a list over a file that is not UTF-8 is not proven.
-    let replaced = files.iter().filter(|file| !generation.file(**file).is_utf8);
-    found.doubts.extend(replaced.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None }));
+    // Where bytes were replaced, the name itself can have stood, so there its spelling says nothing about a file.
+    let is_replaced = |file: &&FileId| {
+        let each = generation.file(**file);
+        !each.is_utf8 && each.facts.as_ref().is_some_and(|facts| facts.language.family() == family)
+    };
+    let replaced: Vec<_> = generation.listed().iter().filter(is_replaced).copied().collect();
+    if !replaced.is_empty() {
+        let can_see = units_that_see(generation, target.file, &decls);
+        let is_near = |file: &FileId| match one_file {
+            true => *file == target.file,
+            false => files.contains(file) || is_global || can_see.contains(&generation.unit(*file)),
+        };
+        let near = replaced.into_iter().filter(is_near);
+        found.doubts.extend(near.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
+    }
     if purpose == Purpose::Read {
         found.obstacles.clear();
     }
     found
+}
+
+/// The units whose code can get at what a file declares: its own, and step by step all that import from one of them. An
+/// import that leads nowhere can lead there.
+fn units_that_see(generation: &Generation, file: FileId, decls: &[&Decl]) -> HashSet<Option<UnitId>> {
+    let own = generation.unit(file);
+    let mut units = HashSet::from([own]);
+    // Where the spelling decides who sees a name, it does so for members as well.
+    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().is_shown.is_some());
+    let is_shown = |decl: &&Decl| decl.flags.has(Flags::EXPORTED) || !hides_members && decl.flags.has(Flags::MEMBER);
+    if !decls.iter().any(is_shown) {
+        return units;
+    }
+    let mut importers = HashMap::<Option<UnitId>, Vec<Option<UnitId>>>::new();
+    for &file in generation.listed() {
+        let Some(leads) = generation.imports(file) else { continue };
+        count(Work::ClausesSeen, leads.targets.len() + leads.exports.len());
+        for lead in leads.targets.iter().chain(leads.exports.iter().flatten()) {
+            let to = match lead {
+                ImportTarget::File(to) => generation.unit(*to),
+                ImportTarget::Missing => own,
+                ImportTarget::Outside => continue,
+            };
+            importers.entry(to).or_default().push(generation.unit(file));
+        }
+    }
+    let mut open = vec![own];
+    while let Some(unit) = open.pop() {
+        open.extend(importers.get(&unit).into_iter().flatten().filter(|unit| units.insert(**unit)));
+    }
+    units
 }
 
 /// The fields that Go structs declare by embedding one of the types, whose name they take, and a doubt for each one with
