@@ -131,7 +131,8 @@ impl Ecma<'_, '_> {
         if name.kind() == "private_property_identifier" {
             return self.private_name(name, of);
         }
-        if self.import_type != Some(of) {
+        let is_type = self.import_type == Some(of) || object.is_some_and(|object| self.is_type_import(object));
+        if !is_type {
             return self.b.name_term(name, Place::Member(of), Usage::Read);
         }
         self.b.set_usage(of, Usage::Qualifier);
@@ -218,11 +219,11 @@ impl Ecma<'_, '_> {
         let args = self.b.list(&args);
         let term = self.b.term(loaded.map_or(Term::Call { callee: applied, args }, Term::Loaded));
         self.prefix = prefix;
-        let Some(around) = loaded.and_then(|_| Self::type_around(node)) else { return term };
-        // A type means the module itself and no promise.
-        let module = self.b.term(Term::Await(term));
-        self.import_type = (around.kind() != "type_query").then_some(module);
-        module
+        match loaded.and_then(|_| Self::type_around(node)) {
+            // A type means the module itself and no promise.
+            Some(_) => self.b.term(Term::Await(term)),
+            None => term,
+        }
     }
 
     /// Reads what a call stands behind, and the operator in front of the whole expression.

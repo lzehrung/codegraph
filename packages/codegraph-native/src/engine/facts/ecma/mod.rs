@@ -172,6 +172,16 @@ fn has_token(node: Node, kind: &str) -> bool {
     found
 }
 
+/// Whether the word `using` is a name, for which the JavaScript grammar has no rule: a line ends behind it, or something
+/// that begins no declaration follows. The names behind it are not declared there.
+fn is_cut(node: Node) -> bool {
+    let mut cursor = node.walk();
+    let mut words = node.children(&mut cursor).filter(|child| !child.is_extra() || child.is_error());
+    let word = words.find(|child| child.kind() == "using");
+    let next = words.next();
+    word.zip(next).is_some_and(|(word, next)| next.is_error() || word.end_position().row != next.start_position().row)
+}
+
 /// The token that spells a property name, or nothing for one that is worked out or a number.
 fn key_name(node: Node) -> Option<Node> {
     match node.kind() {
@@ -213,6 +223,14 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
             }
             "statement_identifier" => {
                 self.b.add_use(node, Place::Label, Usage::Read);
+            }
+            "using_declaration" if is_cut(node) => {
+                for declarator in parts(node) {
+                    if let Some(name) = declarator.child_by_field_name("name") {
+                        self.pattern(name, Builder::unknown(), None);
+                    }
+                    self.field(declarator, "value");
+                }
             }
             "lexical_declaration" | "variable_declaration" | "using_declaration" => {
                 let hoisted = node.kind() == "variable_declaration";

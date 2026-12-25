@@ -16,7 +16,10 @@ enum Published<'t> {
 impl Ecma<'_, '_> {
     /// The specifier of `require("./other")` or `import("./other")`, and whether it is `require`.
     fn loaded(&self, node: Node) -> Option<(Box<str>, bool)> {
-        let function = node.child_by_field_name("function").filter(|_| node.kind() == "call_expression")?;
+        if node.kind() != "call_expression" {
+            return None;
+        }
+        let function = node.child_by_field_name("function")?;
         let by_require = match self.b.text(function) {
             "require" => true,
             "import" => false,
@@ -41,6 +44,12 @@ impl Ecma<'_, '_> {
         self.note_module(by_require);
         let form = Form { by_require, ..Form::clause(false) };
         Some(self.load(from, ImportKind::Dynamic, form))
+    }
+
+    /// Whether a name behind the node is a type: `import("./other").Name` in a written type.
+    pub(super) fn is_type_import(&self, node: Node) -> bool {
+        let around = self.loaded(node).and_then(|_| Self::type_around(node));
+        around.is_some_and(|around| around.kind() != "type_query")
     }
 
     /// The written type around an `import()`: `import("./other").Name`, `typeof import("./other")`.
@@ -289,16 +298,17 @@ impl Ecma<'_, '_> {
         if self.b.facts.decls[decl].kind == DeclKind::Class {
             return self.class(value, Some(decl));
         }
-        let own_name = Id::new(self.b.facts.decls.len());
         let term = self.value_of(value, Some(decl), None);
-        let is_function = self.b.facts.decls[decl].kind == DeclKind::Function;
-        if is_function && value.child_by_field_name("name").is_some() {
-            // The `run` in `exports.run = function run() {}` is another name of the function, known inside it only.
-            self.b.facts.decls[own_name].flags |= Flags::HANDED_OUT;
-        }
-        let decl = &mut self.b.facts.decls[decl];
-        match self.b.facts.terms[term] {
-            Term::Function(signature) if decl.kind == DeclKind::Function => decl.signature = Some(signature),
+        let value = self.b.facts.terms[term];
+        let [decl, inside @ ..] = &mut self.b.facts.decls.as_mut_slice()[decl.index()..] else { return term };
+        match value {
+            Term::Function(signature) if decl.kind == DeclKind::Function => {
+                decl.signature = Some(signature);
+                // The `run` in `exports.run = function run() {}` is another name of the function, known inside it only.
+                if let Some(own_name) = inside.first_mut().filter(|own| own.signature == Some(signature)) {
+                    own_name.flags |= Flags::HANDED_OUT;
+                }
+            }
             _ => decl.typing = Typing::Value(term),
         }
         term

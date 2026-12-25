@@ -159,12 +159,12 @@ class List extends Array<string> { all() { return this.join() } }
     assert_eq!(at("this.|join"), ["External"]);
 }
 
-/// `in` and `out` before a type parameter are words of the language that the grammar takes for names.
+/// `in` and `out` before a type parameter are words of the language.
 #[test]
 fn a_variance_word_is_no_name() {
     let sink = "export interface Sink<in Value = never, out Kept extends string = 'x'> { put(value: Value): Kept }\n";
     let now = Fixture::new(&[("sink.ts", sink)]).now();
-    assert_eq!(ask(&now, "sink.ts", sink, "<|in"), ["Unresolved(Unsupported)"]);
+    assert_eq!(ask(&now, "sink.ts", sink, "<|in"), [""; 0]);
     assert_eq!(ask(&now, "sink.ts", sink, "put(value: |Value"), ["sink.ts:1:26 Value"]);
 }
 
@@ -418,4 +418,18 @@ fn a_used_resource_is_declared_in_its_block() {
         assert_eq!(at("|six.size"), "5:31 six");
         assert_eq!(at("|one = 2"), "External");
     }
+    // A line break behind the word ends the statement, and one behind a comma does not.
+    let source = "let total = 0, two = 0\nfunction go() {\n  using\n  total = 3\n  await using\n  total = 4\n  using one = 1,\n    two = 2\n  return [total, one, two]\n}\n";
+    for name in ["main.js", "main.ts"] {
+        let now = Fixture::new(&[(name, source), ("other.ts", "export {}\n")]).now();
+        let at = |quote: &str| ask(&now, name, source, quote).join(" ").replace(&format!("{name}:"), "");
+        for quote in ["|total = 3", "|total = 4", "[|total"] {
+            assert_eq!(at(quote), "1:5 total", "{name} {quote}");
+        }
+        assert_eq!([at("|one, two]"), at("one, |two]")], ["7:9 one", "8:5 two"], "{name}");
+    }
+    // The JavaScript grammar never takes the word for a name, so here it reads a declaration of `open`.
+    let source = "function open() {}\nfunction go() {\n  let using = 1\n  using /* so far */ = open()\n  open()\n}\n";
+    let now = Fixture::new(&[("main.js", source), ("other.ts", "export {}\n")]).now();
+    assert_eq!(ask(&now, "main.js", source, "\n  |open()"), ["main.js:1:10 open"]);
 }

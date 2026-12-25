@@ -97,11 +97,8 @@ impl Ecma<'_, '_> {
     pub(super) fn type_parameters(&mut self, node: Node) {
         for parameter in node.child_by_field_name("type_parameters").into_iter().flat_map(parts) {
             let Some(name) = parameter.child_by_field_name("name") else { continue };
-            // The grammar takes the first word of `<in T>` for the name. What the real one is stays an open question.
-            let word = self.b.text(name);
-            let is_modifier = word == "in" || word == "out" && parameter.has_error();
-            let decl = (!is_modifier).then(|| self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER));
-            if let (Some(constraint), Some(decl)) = (self.field(parameter, "constraint"), decl) {
+            let decl = self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER);
+            if let Some(constraint) = self.field(parameter, "constraint") {
                 self.b.facts.decls[decl].typing = Typing::Written(constraint);
             }
             self.field(parameter, "value");
