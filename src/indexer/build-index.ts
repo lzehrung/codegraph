@@ -3754,7 +3754,10 @@ async function buildIndexFromFileListInProbeCache(
     ensureJsonModules(modules);
     expandStarImports(modules, opts);
     if (manifestEntries) {
-      for (const [file, entry] of helperOpts.engineFiles ?? []) manifestEntries.set(file, { ...entry, edges: [] });
+      for (const [file, entry] of helperOpts.engineFiles ?? []) {
+        // path-identity: spelling -- Both engines take the spelling of the one project listing.
+        manifestEntries.set(file, { ...entry, edges: [] });
+      }
       for (const [file, signature] of fileSignatures) {
         if (manifestEntries.has(file)) continue;
         manifestEntries.set(file, {

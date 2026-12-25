@@ -5,7 +5,7 @@ import type { ProjectIndex } from "../indexer/types.js";
 import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { readToken } from "./modules.js";
-import { engineViewOf, type EngineView } from "./view.js";
+import { engineFileOf, engineViewOf, type EngineView } from "./view.js";
 
 const EDGE_WORDS = 10;
 const CALL_WORDS = 14;
@@ -21,10 +21,11 @@ export function engineGraphUnits(
   const units = new Map<string, FileUnit>();
   const byNumber = new Map<number, FileUnit>();
   for (const [fileKey, number] of view.numbers) {
-    const file = view.files.get(number)!.module.file;
     if (fileKeys && !fileKeys.has(fileKey)) continue;
     // A module that somebody replaced since the build is not the one the engine knows.
-    if (index.byFile.get(fileKey) !== view.files.get(number)!.module) continue;
+    const owned = engineFileOf(index, view.files.get(number)!.module.file);
+    if (!owned) continue;
+    const { file } = owned.module;
     const unit: FileUnit = { file, fileKey, edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [] };
     units.set(fileKey, unit);
     byNumber.set(number, unit);

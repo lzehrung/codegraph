@@ -73,6 +73,7 @@ export async function buildWithEngine(
     remaining: listed.filter(({ language }) => !language).map(({ file }) => file),
     manifestEntries,
     complete: (index) => {
+      clock("engine-others");
       const completed = joinIndex(index, listed, view, manifestEntries);
       attachEngineView(completed, view);
       clock("engine-join");

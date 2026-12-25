@@ -180,10 +180,9 @@ export function getImplementationFingerprintForEpoch(languageBehaviorEpoch: numb
 }
 
 export function getImplementationFingerprint(): string {
-  if (cachedImplementationFingerprint) return cachedImplementationFingerprint;
-  cachedImplementationFingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
+  cachedImplementationFingerprint ??= getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
   // What one engine stored is no state of the other one.
-  if (rustEngineSelected()) cachedImplementationFingerprint += "-rust";
+  if (rustEngineSelected()) return `${cachedImplementationFingerprint}-rust`;
   return cachedImplementationFingerprint;
 }
 

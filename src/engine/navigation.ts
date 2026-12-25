@@ -81,7 +81,13 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
 export type EngineReferencesRequest = { file: string; line: number; column: number } | { def: SymbolDef };
 
 /** The declaration a request is about, with its number in the engine. */
-type Target = { owned: EngineFile; file: number; decl: number; definition: SymbolDef; provenance: ResolutionProvenance };
+type Target = {
+  owned: EngineFile;
+  file: number;
+  decl: number;
+  definition: SymbolDef;
+  provenance: ResolutionProvenance;
+};
 
 function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest): Target | null | undefined {
   const file = "def" in request ? request.def.file : request.file;
@@ -93,7 +99,8 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   const isRequested = (each: SymbolDef | undefined): boolean => {
     if (!each) return false;
     const { start, end } = each.range;
-    if ("def" in request) return start.index === request.def.range.start.index && each.localName === request.def.localName;
+    if ("def" in request)
+      return start.index === request.def.range.start.index && each.localName === request.def.localName;
     return start.line === request.line && start.column <= request.column && request.column < end.column;
   };
   const declared = declarations.findIndex(isRequested);
@@ -108,12 +115,18 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   return { owned, file: answer.file, decl: answer.decl, definition, provenance: PROVENANCE[answer.how]! };
 }
 
+type EngineReferencesOptions = {
+  maxReferences?: number;
+  /** Takes each other declaration that must change its name together with the requested one. */
+  includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
+};
+
 /** The engine's reference list with its coverage, or undefined when another engine must answer. */
 export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,
   mode: "all" | "usages" | "rename",
-  maxReferences: number | undefined,
+  { maxReferences, includeCounterpart }: EngineReferencesOptions = {},
 ): FindReferencesResult | undefined {
   const target = requestedTarget(index, request);
   if (target === undefined) return undefined;
@@ -121,15 +134,16 @@ export function engineReferences(
   const { view } = target.owned;
   const found = view.generation.references(target.file, target.decl, mode === "rename");
   const sites = readSites(view, found.sites, mode);
-  if (mode === "all") {
-    const { file, range } = target.definition;
-    // The declaration takes its place among the uses of its file.
-    const after = sites.findIndex((site) => site.file === file && site.range.start.index! > range.start.index!);
-    const last = sites.findLastIndex((site) => site.file === file);
-    let at = after;
-    if (at < 0) at = last + 1;
-    sites.splice(at, 0, { file, range });
+  const twins: SymbolDef[] = [];
+  for (let at = 0; at < found.twins.length; at += 2) {
+    const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
+    if (twin) twins.push(twin);
   }
+  if (mode === "rename") {
+    const origin = "def" in request ? request.def : target.definition;
+    for (const twin of twins) includeCounterpart?.(twin, origin);
+  }
+  if (mode === "all") for (const declaration of [...twins, target.definition]) addDeclaration(sites, declaration);
   const truncated = maxReferences !== undefined && sites.length > maxReferences;
   return {
     status: "ok",
@@ -138,6 +152,13 @@ export function engineReferences(
     provenance: target.provenance,
     referenceCoverage: readCoverage(view, found, truncated),
   };
+}
+
+/** Puts a declaration into its place among the uses of its file, or first if the file has none. */
+function addDeclaration(sites: Reference[], { file, range }: SymbolDef): void {
+  const next = sites.findIndex((site) => site.file === file && site.range.start.index! > range.start.index!);
+  const last = sites.findLastIndex((site) => site.file === file);
+  sites.splice(next < 0 ? last + 1 : next, 0, { file, range });
 }
 
 function readSites(view: EngineView, words: Uint32Array, mode: "all" | "usages" | "rename"): Reference[] {

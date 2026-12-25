@@ -1,6 +1,6 @@
 //! The changeable half of the engine: which path has which number, and which generation is the newest.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::facts::Language;
@@ -55,6 +55,8 @@ impl Project {
         let mut changes = Vec::new();
         let mut listed = Vec::with_capacity(listing.len());
         let mut present = vec![false; self.current.len()];
+        // Discovery can list a manifest too. It is still one file, with the one change that carries its text.
+        let read_below: HashSet<_> = manifests.iter().map(|(path, _)| self.rules.key(path)).collect();
         let manifests = manifests.into_iter().map(|(path, text)| {
             let listing = Listing { path, language: None, signature: "".into() };
             (listing, Some(ChangeKind::Text(text)))
@@ -62,6 +64,7 @@ impl Project {
         let count = listing.len();
         let sources = listing.into_iter().enumerate().map(|(index, each)| {
             let kind = match (each.language, stale[index]) {
+                (None, _) if read_below.contains(&self.rules.key(&each.path)) => None,
                 (None, _) => Some(ChangeKind::Foreign),
                 (Some(_), false) => None,
                 (Some(_), true) => Some(texts.remove(&index).flatten().map_or(ChangeKind::NoText, ChangeKind::Text)),

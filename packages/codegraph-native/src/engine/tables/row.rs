@@ -144,12 +144,15 @@ impl Row {
 
     pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: &str) -> Contribution {
         let directory = rules.key(directory_of(path).unwrap_or_default());
-        let Some(manifest) = Manifest::parse(path, text) else { return Contribution::default() };
-        let key = match manifest {
-            Manifest::GoModule(_) => Key::GoModule(directory),
-            Manifest::GoWork(_) => Key::GoWork(directory),
-        };
-        Contribution::new(vec![(key.into(), Row::Manifest(Arc::new(manifest)))])
+        let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
+        if let Some(manifest) = Manifest::parse(path, text) {
+            let key = match manifest {
+                Manifest::GoModule(_) => Key::GoModule(directory),
+                Manifest::GoWork(_) => Key::GoWork(directory),
+            };
+            rows.push((key.into(), Row::Manifest(Arc::new(manifest))));
+        }
+        Contribution::new(rows)
     }
 }
 

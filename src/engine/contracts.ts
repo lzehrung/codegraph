@@ -45,12 +45,7 @@ export type EngineGeneration = {
 export type EngineProject = {
   /** The positions of the files whose text `commit` needs. */
   stage(files: EngineListedFile[]): number[];
-  commit(
-    positions: number[],
-    texts: (string | null)[],
-    manifests: EngineManifest[],
-    threads: number,
-  ): EngineGeneration;
+  commit(positions: number[], texts: (string | null)[], manifests: EngineManifest[], threads: number): EngineGeneration;
   lastUpdate(): EngineUpdate | null;
 };
 

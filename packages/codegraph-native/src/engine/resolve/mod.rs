@@ -18,7 +18,8 @@ use super::facts::{DeclId, Family, FileFacts, Flags, ImportId, Lexical, Place, T
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, Tables, TypeKey, UnitId, Written};
 use go_imports::GoImports;
-pub(crate) use ty::{Module, Origin, Ty};
+pub(crate) use ty::Module;
+use ty::Ty;
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

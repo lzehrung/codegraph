@@ -10,8 +10,8 @@ use super::generation::Generation;
 use super::resolve::Resolution;
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{definition, Answer};
-pub(crate) use graph::{graph, Edge, EdgeLabel, Graph, Origin, OuterCall};
-pub(crate) use references::{references, Doubt, DoubtKind, Purpose, References, Site};
+pub(crate) use graph::{graph, EdgeLabel, Graph, Origin};
+pub(crate) use references::{references, Purpose, References};
 
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

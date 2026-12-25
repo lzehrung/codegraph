@@ -1141,7 +1141,7 @@ async function findReferencesInternal(
   collectionMode: "all" | "usages" | "rename",
 ): Promise<FindReferencesResult> {
   assertQuerySourceForIndex(index, "def" in req ? req.def.file : req.file);
-  const engineAnswer = engineReferences(index, req, collectionMode, opts?.maxReferences);
+  const engineAnswer = engineReferences(index, req, collectionMode, opts);
   if (engineAnswer) {
     if (engineAnswer.status === "ok") await attachReferenceContext(index, engineAnswer.references, opts);
     return engineAnswer;

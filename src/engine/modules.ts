@@ -130,12 +130,7 @@ function decodeCallable(
 
 type ImportTarget = string | { external: string };
 
-function decodeTarget(
-  words: Uint32Array,
-  at: number,
-  from: string,
-  pathOf: (file: number) => string,
-): ImportTarget {
+function decodeTarget(words: Uint32Array, at: number, from: string, pathOf: (file: number) => string): ImportTarget {
   return words[at] === 1 ? pathOf(words[at + 1]!) : { external: from };
 }
 
@@ -149,7 +144,12 @@ function decodeImport(
   const local = words[at + 2]!;
   switch (words[at]) {
     case 0:
-      return { kind: "namespace", localNS: local ? strings[local - 1]! : from.slice(from.lastIndexOf("/") + 1), from, resolved };
+      return {
+        kind: "namespace",
+        localNS: local ? strings[local - 1]! : from.slice(from.lastIndexOf("/") + 1),
+        from,
+        resolved,
+      };
     case 3:
       return { kind: "star", from, resolved };
     default:

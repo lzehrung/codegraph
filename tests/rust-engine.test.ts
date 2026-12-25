@@ -1,0 +1,319 @@
+/**
+ * The Rust engine behind its internal switch, through the real addon and the public calls: one index with the files of
+ * both engines, old generations beside new ones, and a rename preview.
+ */
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from "../src/agent/session.js";
+import { engineFileOf, engineViewOf } from "../src/engine/view.js";
+import { defNodeId } from "../src/graphs/symbol-graph.js";
+import {
+  buildProjectIndex,
+  buildSymbolGraphDetailed,
+  findReferences,
+  goToDefinition,
+  type BuildOptions,
+  type ProjectIndex,
+  type Range,
+  type SymbolDef,
+} from "../src/index.js";
+import { normalizePath } from "../src/util/paths.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
+
+const BUILD: BuildOptions = { cache: "disk", threads: 2, useNativeWorkers: false, logLevel: "silent" };
+
+const MAIN = `package main
+
+import "example.com/store"
+
+func compute(n int) int { return n }
+
+func main() {
+	compute := compute(2)
+	println(compute)
+	größe := store.Open("a"); größe.Close()
+	item := größe.Read()
+	println(item.Name, platform())
+}
+`;
+
+const STORE = `package store
+
+type Item struct{ Name string }
+
+type base struct{}
+
+func (b *base) Close() error { return nil }
+
+type Store struct {
+	base
+	items []Item
+}
+
+func Open(name string) *Store { return &Store{} }
+
+func (s *Store) Read() (value Item) {
+	value, err := first(s)
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func first(s *Store) (Item, error) { return s.items[0], nil }
+`.replaceAll("\n", "\r\n");
+
+/** The same names in a package that nothing imports. */
+const DECOY = `package decoy
+
+type Item struct{ Name string }
+
+type Store struct{}
+
+func (s *Store) Close() error { return nil }
+
+func (s *Store) Read() Item { return Item{} }
+
+func Open(name string) *Store { return &Store{} }
+`;
+
+const WORKSPACE = "go 1.22\n\nuse (\n\t./app\n\t./store\n)\n";
+
+const FILES: Readonly<Record<string, string>> = {
+  "go.work": WORKSPACE,
+  "app/go.mod": "module example.com/app\n\ngo 1.22\n",
+  "app/main.go": MAIN,
+  "app/platform_fast.go": '//go:build fast\n\npackage main\n\nfunc platform() string { return "fast" }\n',
+  "app/platform_slow.go": '//go:build !fast\n\npackage main\n\nfunc platform() string { return "slow" }\n',
+  "store/go.mod": "module example.com/store\n\ngo 1.22\n",
+  "store/store.go": STORE,
+  "store/decoy/decoy.go": DECOY,
+  "decoy/go.mod": "module example.com/store\n\ngo 1.22\n",
+  "decoy/store.go": DECOY.replace("package decoy", "package store"),
+  "web/client.ts": "export class Client {\n  close(): void {}\n}\n",
+  "web/page.ts": 'import { Client } from "./client";\n\nconst client = new Client();\nclient.close();\n',
+};
+
+/** One published state with the texts it was built from. */
+type State = { index: ProjectIndex; snapshot: AgentProjectSnapshot; sources: Map<string, string> };
+
+let root: string;
+let session: AgentSession;
+let files: Map<string, string>;
+
+beforeEach(async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  files = new Map(Object.entries(FILES));
+  root = await createTempProjectRoot(
+    "cg-rust-engine-",
+    [...files].map(([file, contents]) => ({ path: file, contents })),
+  );
+  session = openSession();
+});
+
+afterEach(() => {
+  session.invalidate();
+  vi.unstubAllEnvs();
+});
+
+function openSession(): AgentSession {
+  return createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "auto" } });
+}
+
+/** Writes a file, or deletes it, and returns what the session then publishes. */
+async function edit(file: string, text: string | undefined): Promise<State> {
+  if (text === undefined) {
+    files.delete(file);
+    await fsp.rm(path.join(root, file));
+  } else {
+    files.set(file, text);
+    await fsp.writeFile(path.join(root, file), text);
+  }
+  session.markChanged!();
+  expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed", changedFiles: [file] });
+  return await load();
+}
+
+async function load(): Promise<State> {
+  const snapshot = await session.loadProject();
+  expect(engineViewOf(snapshot.index), "the Rust engine must have built its part").toBeDefined();
+  return { index: snapshot.index, snapshot, sources: new Map(files) };
+}
+
+type Place = { file: string; line: number; column: number };
+
+function placeAt(file: string, source: string, offset: number): Place {
+  const before = source.slice(0, offset);
+  const line = before.split("\n").length;
+  return { file: normalizePath(path.join(root, file)), line, column: offset - before.lastIndexOf("\n") };
+}
+
+const show = (file: string, range: Range, name = ""): string =>
+  `${normalizePath(path.relative(root, file))}:${range.start.line}:${range.start.column}${name && ` ${name}`}`;
+
+/** The definition of the name after the `|` in `quote`, or the reason why there is none. */
+async function ask(state: State, file: string, quote: string): Promise<string> {
+  const source = state.sources.get(file)!;
+  const at = source.indexOf(quote.replace("|", ""));
+  expect(at, `${file} contains ${quote}`).toBeGreaterThanOrEqual(0);
+  const result = await goToDefinition(state.index, placeAt(file, source, at + quote.indexOf("|")));
+  if (result.status !== "ok") return "none";
+  return show(result.definition.file, result.definition.range, result.definition.localName);
+}
+
+function declared(state: State, file: string, name: string): SymbolDef {
+  const module = state.index.modules.get([...state.index.modules.keys()].find((key) => key.endsWith(`/${file}`))!)!;
+  return module.locals.find((each) => each.localName === name && !each.functionScoped)!;
+}
+
+/**
+ * Everything the public calls say about the source files of an index that `includes` accepts: the maps, the target of
+ * every word, every reference, the graph.
+ */
+async function everything({ index, sources }: State, includes = (_file: string): boolean => true): Promise<string[]> {
+  const lines: string[] = [];
+  const add = (label: string, value: unknown): void => {
+    lines.push(`${label} ${JSON.stringify(value).replaceAll(normalizePath(root), "")}`);
+  };
+  for (const module of index.byFile.values()) {
+    if (!includes(module.file)) continue;
+    add("module", module);
+    for (const definition of module.locals) {
+      add(show(module.file, definition.range), await findReferences(index, { def: definition }));
+    }
+  }
+  add("file graph", [...index.graph.nodes, ...index.graph.edges]);
+  const code = [...sources].sort().filter(([file]) => /\.(?:go|py|ts)$/.test(file) && includes(path.join(root, file)));
+  for (const [file, source] of code) {
+    for (const word of source.matchAll(/[\p{L}_][\p{L}\p{N}_]*/gu)) {
+      const place = placeAt(file, source, word.index);
+      add(`${file}:${place.line}:${place.column}`, await goToDefinition(index, place));
+    }
+  }
+  const among = new Set(code.map(([file]) => path.join(root, file)));
+  const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent", files: among });
+  add("graph", [...graph.nodes.values(), ...graph.edges, ...(graph.callerContextCalls ?? [])]);
+  return lines;
+}
+
+/**
+ * What the Rust engine says about its own files. The TypeScript engine reads the disk again for its answers and refuses
+ * a file that changed, a manifest included, so an older index can only be asked about the others.
+ */
+async function everythingOwned(state: State): Promise<string[]> {
+  return await everything(state, (file) => !!engineFileOf(state.index, file));
+}
+
+/** The same files indexed by an engine that never saw another state. */
+async function fresh(): Promise<string[]> {
+  const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+  return await everything({ index, snapshot: undefined!, sources: new Map(files) });
+}
+
+describe("the Rust engine behind its switch", () => {
+  it("answers a project of two languages in one index", async () => {
+    const state = await load();
+    expect(await ask(state, "app/main.go", "compute := |compute(2)")).toBe("app/main.go:5:6 compute");
+    expect(await ask(state, "app/main.go", "println(|compute)")).toBe("app/main.go:8:2 compute");
+    expect(await ask(state, "app/main.go", "store.|Open")).toBe("store/store.go:14:6 Open");
+    // The column counts UTF-16 units, and the method comes through the embedded `base`.
+    expect(await ask(state, "app/main.go", "größe.|Close")).toBe("store/store.go:7:16 Close");
+    expect(await ask(state, "app/main.go", "item.|Name")).toBe("store/store.go:3:19 Name");
+    // The named result is assigned, not declared again.
+    expect(await ask(state, "store/store.go", "|value, err")).toBe("store/store.go:16:25 value");
+    expect(await ask(state, "store/store.go", "panic(|err)")).toBe("store/store.go:17:9 err");
+    expect(await ask(state, "web/page.ts", "client.|close")).toBe("web/client.ts:2:3 close");
+
+    const close = await findReferences(state.index, { def: declared(state, "store/store.go", "Close") });
+    expect(close).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+    const sites = close.status === "ok" ? close.references.map(({ file, range }) => show(file, range)) : [];
+    expect(sites).toEqual(["store/store.go:7:16", "app/main.go:10:34"]);
+
+    const { edges } = await buildSymbolGraphDetailed(state.index, { logLevel: "silent" });
+    const callers = (name: string): string[] =>
+      edges.filter(({ to, label }) => label === "calls" && to.includes(`::${name}::`)).map(({ from }) => from);
+    const main = defNodeId(declared(state, "app/main.go", "main"));
+    expect(callers("Close")).toEqual([main]);
+    expect(callers("close")).toHaveLength(0);
+    expect(callers("first")).toEqual([defNodeId(declared(state, "store/store.go", "Read"))]);
+  });
+
+  it("previews a rename that reaches both builds and leaves decoys alone", async () => {
+    const state = await load();
+    const preview = async (definition: SymbolDef): Promise<{ safe: boolean; edits: string[] }> => {
+      const request = { root, handle: defNodeId(definition), newName: "renamed" };
+      const { safe, edits } = await previewRenameInSnapshot(state.snapshot, request);
+      return { safe, edits: edits.map(({ file, range }) => show(path.join(root, file), range)).sort() };
+    };
+    expect(await preview(declared(state, "app/platform_fast.go", "platform"))).toEqual({
+      safe: true,
+      edits: ["app/main.go:12:21", "app/platform_fast.go:5:6", "app/platform_slow.go:5:6"],
+    });
+    expect(await preview(declared(state, "store/store.go", "first"))).toEqual({
+      safe: true,
+      edits: ["store/store.go:17:16", "store/store.go:24:6"],
+    });
+  });
+
+  it("gives each generation its own answers, and an edited project those of a fresh build", async () => {
+    const published: { state: State; owned: string[]; step: string }[] = [];
+    const publish = async (step: string, state: State): Promise<State> => {
+      expect(await everything(state), `${step}: updated equals fresh`).toEqual(await fresh());
+      for (const older of published) {
+        expect(await everythingOwned(older.state), `${older.step}, asked after: ${step}`).toEqual(older.owned);
+      }
+      published.push({ state, owned: await everythingOwned(state), step });
+      return state;
+    };
+    const target = async (state: State): Promise<string[]> => [
+      await ask(state, "app/main.go", "store.|Open"),
+      await ask(state, "app/main.go", "größe.|Close"),
+      await ask(state, "app/main.go", "item.|Name"),
+    ];
+    const first = ["store/store.go:14:6 Open", "store/store.go:7:16 Close", "store/store.go:3:19 Name"];
+    expect(await target(await publish("built", await load()))).toEqual(first);
+
+    const body = await publish("body edit", await edit("app/main.go", MAIN.replace("compute(2)", "compute(2 + 3)")));
+    expect(await target(body)).toEqual(first);
+
+    const signature = STORE.replace(
+      "func Open(name string) *Store { return &Store{}",
+      "func Open(name string) Item { return Item{}",
+    );
+    const changed = await publish("signature edit", await edit("store/store.go", signature));
+    expect(await target(changed)).toEqual([first[0], "none", "none"]);
+    await publish("signature back", await edit("store/store.go", STORE));
+
+    const moved = await publish("workspace edit", await edit("go.work", WORKSPACE.replace("./store", "./decoy")));
+    expect(await target(moved)).toEqual([
+      "decoy/store.go:11:6 Open",
+      "decoy/store.go:7:17 Close",
+      "decoy/store.go:3:19 Name",
+    ]);
+    await publish("workspace back", await edit("go.work", WORKSPACE));
+
+    const without = await publish("deleted", await edit("store/store.go", undefined));
+    expect(await target(without)).toEqual(["none", "none", "none"]);
+    const restored = await publish("restored", await edit("store/store.go", STORE));
+    expect(await target(restored)).toEqual(first);
+    const earlier = published.find(({ step }) => step === "workspace back")!;
+    expect(await everythingOwned(restored)).toEqual(earlier.owned);
+  });
+
+  it("gives the same answers after closing and reopening", async () => {
+    const before = await everything(await load());
+    session.invalidate();
+    vi.resetModules();
+    session = openSession();
+    expect(await everything(await load())).toEqual(before);
+  });
+
+  it("stays out of the way when it is not selected", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "");
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+    expect(engineViewOf(index)).toBeUndefined();
+    expect(index.byFile.size).toBe(files.size);
+  });
+});
