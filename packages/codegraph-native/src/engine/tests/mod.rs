@@ -7,6 +7,7 @@ mod fit;
 mod go;
 mod growth;
 mod limits;
+mod passed;
 mod renames;
 mod stored;
 mod support;

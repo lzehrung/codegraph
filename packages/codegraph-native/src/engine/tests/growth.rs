@@ -34,7 +34,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 23] = [
+const SHAPES: [Shape; 26] = [
     Shape {
         name: "Go: files of one package",
         edited: "f1.go",
@@ -176,8 +176,48 @@ const SHAPES: [Shape; 23] = [
             let link = |at| (format!("f{}.ts", at + 1), format!("export {{ run }} from './f{at}'\n"));
             each(n - 1, link).chain([file("f0.ts", "export function run() {}\n")]).collect()
         },
-        // Each file follows the chain on its own, up to the limit of 64 modules.
-        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
+        faster: &[],
+    },
+    Shape {
+        name: "TypeScript: a chain of modules that pass on everything",
+        edited: "f0.ts",
+        files: |n| {
+            let text = |at| {
+                format!("export * from './f{}'\nexport const k{at} = 1\nimport {{ k0 }} from './f{at}'\nk0\n", at - 1)
+            };
+            each(n - 1, |at| (format!("f{}.ts", at + 1), text(at + 1)))
+                .chain([file("f0.ts", "export const k0 = 1\n")])
+                .collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "TypeScript: a circle of modules",
+        edited: "f1.ts",
+        files: |n| {
+            let text = |at: usize| {
+                format!(
+                    "export * from './f{}'\nexport const k{at} = 1\nimport {{ k{} }} from './f{at}'\nk{}\n",
+                    (at + 1) % n,
+                    at / 2,
+                    at / 2
+                )
+            };
+            each(n, |at| (format!("f{at}.ts"), text(at))).collect()
+        },
+        // Each module asks for a name of its own that stands half a circle away.
+        faster: &[("resolve", Work::ClausesSeen), ("resolve", Work::TableReads)],
+    },
+    Shape {
+        name: "TypeScript: a module that names many defaults",
+        edited: "u1.ts",
+        files: |n| {
+            let module = |at| (format!("f{at}.ts"), format!("export default function f{at}() {{}}\n"));
+            let user = |at| (format!("u{at}.ts"), format!("import {{ K{at} }} from './index'\nK{at}()\n"));
+            let index = file("index.ts", many(n, |at| format!("export {{ default as K{at} }} from './f{at}'\n")));
+            each(n, module).chain(each(n, user)).chain([index]).collect()
+        },
+        faster: &[],
     },
     Shape {
         name: "TypeScript: importers of a module that passes on many others",
@@ -188,8 +228,7 @@ const SHAPES: [Shape; 23] = [
             let index = file("index.ts", many(n, |at| format!("export * from './f{at}'\n")));
             each(n, module).chain(each(n, user)).chain([index]).collect()
         },
-        // Each import asks one module after the other, up to the same limit.
-        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
+        faster: &[],
     },
     Shape {
         name: "TypeScript: two ways to every module",

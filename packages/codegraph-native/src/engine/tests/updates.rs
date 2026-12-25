@@ -109,11 +109,11 @@ fn an_old_generation_answers_files_it_had_not_resolved() {
 }
 
 /// Texts that a file takes in turn, nothing for a deleted one.
-type Variants<'t> = (&'t str, [Option<String>; 4]);
+pub(super) type Variants<'t> = (&'t str, [Option<String>; 4]);
 
 /// Any order of edits, with some generations asked in between and some not, ends where a fresh build starts. Now and
 /// then an older generation is asked again and must still say what it said.
-fn try_edits(mut project: Fixture, variants: &[Variants]) {
+pub(super) fn try_edits(mut project: Fixture, variants: &[Variants]) {
     let mut random: u64 = 7;
     let mut kept = Vec::new();
     for step in 0..120 {
@@ -133,7 +133,7 @@ fn try_edits(mut project: Fixture, variants: &[Variants]) {
     }
 }
 
-fn texts<const N: usize>(texts: [Option<&str>; N]) -> [Option<String>; N] {
+pub(super) fn texts<const N: usize>(texts: [Option<&str>; N]) -> [Option<String>; N] {
     texts.map(|text| text.map(Into::into))
 }
 

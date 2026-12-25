@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::facts::{ExportTarget, Family, FileFacts, ImportKind, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
-use super::resolve::{Addition, ImportResults, ImportTarget};
+use super::resolve::{Addition, FileResults, ImportResults, ImportTarget};
 use super::tables::{FileId, FileIndex, KeyHash, Moves, Symbol};
 use super::work::{count, Work};
 
@@ -60,6 +60,8 @@ pub(crate) struct Source {
     pub facts: Option<Arc<FileFacts>>,
     /// Where its imports lead, if the clauses of its family say more than its names do.
     pub leads: Option<Arc<ImportResults>>,
+    /// What it declares for other modules, if anything.
+    pub additions: Option<Arc<FileResults>>,
     pub is_utf8: bool,
 }
 
@@ -74,11 +76,12 @@ impl Source {
         if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
             keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
             clauses(facts, leads, |about| keys.push(about.into()));
-            keys.extend(leads.additions.iter().filter_map(|(_, addition)| match addition {
-                Addition::To(symbol) => Some(KeyHash::from(About::AddsTo(*symbol))),
-                _ => None,
-            }));
         }
+        let additions = self.additions.iter().flat_map(|results| &results.additions);
+        keys.extend(additions.filter_map(|(_, addition)| match addition {
+            Addition::To(symbol) => Some(KeyHash::from(About::AddsTo(*symbol))),
+            _ => None,
+        }));
         keys.sort_unstable();
         keys.dedup();
         keys

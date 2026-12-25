@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use super::{Contribution, FileId, FileIndex, Key, KeyHash, Moves, PathRules, Row, UnitId};
-use crate::engine::name::HashedSet;
+use crate::engine::name::{HashedSet, Name};
 use crate::engine::work::{count, Work};
 
 pub(crate) type ChangedKeys = HashedSet<KeyHash>;
@@ -78,6 +78,11 @@ impl Tables {
         let rows =
             files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)));
         rows.inspect(|_| count(Work::RowsSeen, 1))
+    }
+
+    /// Whether a file has a clause that exports a name, for lookups whose answers are not noted but asked for again.
+    pub(crate) fn exports(&self, file: FileId, name: Name) -> bool {
+        self.rows(Key::Export(file, name).into()).next().is_some()
     }
 
     /// The unit of a file, for answers. A resolver asks its reader instead.

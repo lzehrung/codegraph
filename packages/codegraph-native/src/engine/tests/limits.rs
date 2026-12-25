@@ -148,25 +148,20 @@ fn a_defect_costs_one_file_and_not_the_project() {
     assert_eq!(everything(&project.edit("user.ts", Some(user))), everything(&whole.now()));
 }
 
-/// Eighty files that pass a name on, one after the other, are more than anybody follows. A circle ends as well.
+/// Eighty classes that inherit a member, one after the other, are more than anybody follows.
 #[test]
 fn a_way_that_is_too_long_ends_in_a_named_doubt() {
-    let user = "import { f } from './0'\nf()\n";
     let chain = |length: usize| {
-        let mut files: Vec<_> =
-            (0..length).map(|at| (format!("{at}.ts"), format!("export * from './{}'\n", at + 1))).collect();
-        files.push((format!("{length}.ts"), "export function f() {}\n".into()));
-        files.push(("user.ts".into(), user.into()));
-        let files: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
-        let now = Fixture::new(&files).now();
-        let last = format!("{length}.ts");
-        let doubts = uses_of(&now, &last, "export function f() {}\n", "|f()", Purpose::Read);
-        (ask(&now, "user.ts", user, "|f()").join(" "), doubts)
+        let classes: String = (0..length).map(|at| format!("class C{at} extends C{} {{}}\n", at + 1)).collect();
+        let text = format!("export class C{length} {{ f() {{}} }}\n{classes}new C0().f()\n");
+        let now = Fixture::new(&[("a.ts", &text)]).now();
+        let doubts = uses_of(&now, "a.ts", &text, "{ |f() {}", Purpose::Read);
+        (ask(&now, "a.ts", &text, "new C0().|f()").join(" "), doubts)
     };
-    assert_eq!(chain(20).0, "20.ts:1:17 f");
+    assert_eq!(chain(20).0, "a.ts:1:20 f");
     let (target, doubts) = chain(80);
     assert_eq!(target, "Unresolved(TooFar)");
-    assert!(doubts.iter().any(|doubt| doubt == "OpenUse(TooFar) user.ts:2:1 f"), "{doubts:?}");
+    assert!(doubts.iter().any(|doubt| doubt == "OpenUse(TooFar) a.ts:82:10 f"), "{doubts:?}");
 }
 
 #[test]

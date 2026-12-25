@@ -5,6 +5,7 @@
 use std::sync::LazyLock;
 
 use super::ecma_modules::EcmaTarget;
+use super::passed::{End, Rest};
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{BaseKind, Decl, DeclKind, ExportId, ImportKind, EXPORTS_PATH, WHOLE};
@@ -15,8 +16,22 @@ use crate::engine::tables::{Candidates, ExportRow, FoundBase};
 pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
     LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
 
-/// The modules that a lookup went through, each with the name that was sought there.
-type Seen = Vec<(FileId, Name)>;
+/// The names of modules that a lookup is in the middle of. Most ways between modules are known by name alone. A lookup
+/// only goes on to the next module by itself where the type of a value decides, or the meaning of a name with several
+/// clauses.
+type Seen = Vec<Given>;
+
+/// Goes on to a name of a module, or says what the lookup finds there without another look.
+fn enter(seen: &mut Seen, at: Given) -> Result<(), Option<Resolution>> {
+    if seen.contains(&at) {
+        return Err(None);
+    }
+    if seen.len() >= MAX_STEPS as usize {
+        return Err(Some(Resolution::Unresolved(Reason::TooFar)));
+    }
+    seen.push(at);
+    Ok(())
+}
 
 impl<'g> Resolver<'g> {
     pub(crate) fn ecma_import(&self, import: ImportId, usage: Usage) -> Resolution {
@@ -90,7 +105,6 @@ impl<'g> Resolver<'g> {
         match target {
             EcmaTarget::File(file) => {
                 let found = self.exported(file, name, meaning, seen);
-                let found = found.or_else(|| self.of_whole(file, name, meaning, seen));
                 found.unwrap_or(Resolution::Unresolved(Reason::UnknownName))
             }
             other => other.module(),
@@ -108,9 +122,6 @@ impl<'g> Resolver<'g> {
     /// `default`. Every compiler option under which the import is no mistake reads it like that.
     fn of_whole(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
         let whole = Name::new(WHOLE);
-        if name == whole {
-            return None;
-        }
         if name == Name::new("default") {
             return self.exported(file, whole, meaning, seen);
         }
@@ -138,19 +149,58 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// What a file exports under a name, or nothing. `seen` ends a circle of files that export from each other; the way
-    /// can lead through one file twice, under another name each time.
+    /// What a file exports under a name, or nothing.
     fn exported(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
-        if seen.contains(&(file, name)) {
-            return None;
+        let asked = Given { module: file, name };
+        // The file itself says most names, and whoever reads its clause notes that.
+        if self.modules.passes(file).source(name).is_none() {
+            let mut clauses = self.reader.export(file, name).peekable();
+            if clauses.peek().is_some() {
+                return self.by_clauses(asked, clauses, meaning, seen);
+            }
         }
-        if seen.len() >= MAX_STEPS as usize {
-            return Some(Resolution::Unresolved(Reason::TooFar));
+        let mut found = None;
+        for end in self.ends(asked).places.iter() {
+            let next = match end {
+                End::Clause(at) => self.by_clauses(*at, self.reader.export(at.module, at.name), meaning, seen),
+                End::Nobody(rest) => match rest.taken {
+                    // `module.exports = require("./other")`, where nothing stands for the whole module.
+                    Some(taken) if taken.name == Name::new(WHOLE) => Some(EcmaTarget::File(taken.module).module()),
+                    taken => self.by_value(taken.unwrap_or(asked), rest, meaning, seen),
+                },
+            };
+            match (found, next) {
+                (Some(Resolution::Unresolved(_)) | None, Some(_)) => found = next,
+                (Some(known), Some(next)) if known != next && !matches!(next, Resolution::Unresolved(_)) => {
+                    return Some(Resolution::Ambiguous(Reason::SeveralMembers));
+                }
+                _ => {}
+            }
         }
-        seen.push((file, name));
-        let mut own = None;
-        for row in self.reader.export(file, name) {
-            let found = match row {
+        found
+    }
+
+    /// Where a name comes from that a module passes on.
+    fn ends(&self, asked: Given) -> Ends {
+        let find = || self.modules.passed().ends(self.modules, asked);
+        self.given.borrow_mut().entry(asked).or_insert_with(find).clone()
+    }
+
+    /// What the clauses of a module for a name stand for.
+    fn by_clauses(
+        &self,
+        at: Given,
+        clauses: impl Iterator<Item = &'g ExportRow>,
+        meaning: Meaning,
+        seen: &mut Seen,
+    ) -> Option<Resolution> {
+        if let Err(found) = enter(seen, at) {
+            return found;
+        }
+        let file = at.module;
+        let mut found = None;
+        for clause in clauses {
+            let next = match clause {
                 ExportRow::Local(name) => self.module_name(file, *name, meaning, seen),
                 ExportRow::Own(stable, meant) if meant.overlaps(meaning) => {
                     Resolution::Target(Symbol { file, stable: *stable })
@@ -161,34 +211,87 @@ impl<'g> Resolver<'g> {
                 ExportRow::Namespace(from) => self.ecma_module(file, from, false).module(),
             };
             // A type and a value can be exported under one name by two clauses.
-            let is_better = !matches!(own, Some(Resolution::Target(_) | Resolution::Module(_)));
-            own = if is_better { Some(found) } else { own };
+            let is_better = !matches!(found, Some(Resolution::Target(_) | Resolution::Module(_)));
+            found = if is_better { Some(next) } else { found };
         }
-        // `export *` leaves out the default export, and a name of the file itself comes first.
-        if own.is_some() || name == Name::new("default") {
-            return own;
+        found
+    }
+
+    /// What a name without a clause can still be: a name of the value that the module exports.
+    fn by_value(&self, at: Given, rest: &Rest, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
+        if rest.is_open {
+            return Some(Resolution::Unresolved(Reason::IncompleteUnit));
         }
-        let mut found = None;
-        for from in self.reader.stars(file) {
-            let next = match self.ecma_module(file, from, false) {
-                EcmaTarget::File(next) => self.exported(next, name, meaning, seen),
-                // The name could come from there.
-                _ => Some(Resolution::Unresolved(Reason::IncompleteUnit)),
-            };
-            match (found, next) {
-                (Some(Resolution::Unresolved(_)) | None, Some(_)) => found = next,
-                (Some(known), Some(next)) if known != next && !matches!(next, Resolution::Unresolved(_)) => {
-                    return Some(Resolution::Ambiguous(Reason::SeveralMembers));
-                }
-                _ => {}
-            }
+        let name = at.name;
+        if name == Name::new(WHOLE) {
+            return None;
+        }
+        if let Err(found) = enter(seen, at) {
+            return found;
         }
         // `module.exports = { ...other }`
-        found.or_else(|| {
+        for &file in &rest.spreading {
             let object = TypeKey::new(self.unit_of(file)?, file, EXPORTS_PATH);
             let member = self.of_bases(object, |key| key, name, meaning, &mut Vec::new(), seen);
-            (member != Resolution::Unresolved(Reason::NoSuchMember)).then_some(member)
-        })
+            if member != Resolution::Unresolved(Reason::NoSuchMember) {
+                return Some(member);
+            }
+        }
+        self.of_whole(at.module, name, meaning, seen)
+    }
+
+    /// The names that the file takes from one module each, and the modules of which it passes on all names.
+    pub(crate) fn ecma_passes(&self) -> Passes {
+        let facts = self.facts;
+        let mut passes = Passes { spreads: facts.bases.iter().any(|base| base.of == EXPORTS_PATH), ..Passes::NOTHING };
+        let mut bound = HashedMap::default();
+        for (id, import) in facts.imports.iter().filter(|(_, import)| facts.scopes[import.scope].parent.is_none()) {
+            if let Some(local) = import.local {
+                bound.entry(facts.name(local)).or_insert(id);
+            }
+        }
+        let is_whole = |name: Name| name == Name::new(WHOLE);
+        for (_, export) in facts.exports.iter() {
+            let (target, from) = match &export.target {
+                ExportTarget::Star { from } => {
+                    match self.ecma_module(self.file, from, false) {
+                        EcmaTarget::File(module) => passes.all_of.push(module),
+                        _ => passes.is_open = true,
+                    }
+                    continue;
+                }
+                ExportTarget::From { from, imported } => {
+                    let name = facts.name(*imported);
+                    (self.ecma_module(self.file, from, is_whole(name)), name)
+                }
+                ExportTarget::Local(name) => {
+                    let Some(id) = bound.get(&facts.name(*name)) else { continue };
+                    let import = &facts.imports[*id];
+                    let name = match import.kind {
+                        _ if import.is_rebound => continue,
+                        ImportKind::Named(name) => facts.name(name),
+                        ImportKind::Default => Name::new("default"),
+                        ImportKind::Whole => Name::new(WHOLE),
+                        _ => continue,
+                    };
+                    (self.ecma_module(self.file, &import.from, import.by_require), name)
+                }
+                _ => continue,
+            };
+            if let (EcmaTarget::File(module), Some(name)) = (target, export.name) {
+                passes.names.push((facts.name(name), Given { module, name: from }));
+            }
+        }
+        if !passes.names.is_empty() {
+            // Only a lookup by meaning tells which of two things a name is.
+            let mut clauses = HashedMap::<Name, u32>::default();
+            for name in facts.exports.iter().filter_map(|(_, export)| export.name) {
+                *clauses.entry(facts.name(name)).or_default() += 1;
+            }
+            passes.names.retain(|(name, _)| clauses[name] == 1);
+            passes.names.sort_unstable_by_key(|(name, _)| *name);
+        }
+        passes
     }
 
     /// A bare name at the top of any file.

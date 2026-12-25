@@ -23,7 +23,7 @@ fn outermost(facts: &FileFacts, id: DeclId) -> DeclId {
 
 /// What the module of a `declare module` makes of a declaration at the top of its body.
 fn addition(generation: &Generation, at: Declared) -> Option<Addition> {
-    let additions = &generation.imports(at.file)?.additions;
+    let additions = &generation.results(at.file)?.additions;
     let index = additions.binary_search_by_key(&at.decl.index(), |(decl, _)| decl.index()).ok()?;
     Some(additions[index].1)
 }
@@ -43,7 +43,7 @@ pub(super) fn parts(generation: &Generation, target: Declared) -> Vec<Declared> 
         own.iter().map(|decl| Symbol { file: origin.file, stable: facts.decls[*decl].stable }).collect();
     let mut found: Vec<_> = own.into_iter().map(|decl| Declared { decl, ..origin }).collect();
     for file in generation.mentions().of(symbols.iter().map(|symbol| About::AddsTo(*symbol))) {
-        let additions = generation.imports(file).into_iter().flat_map(|leads| &leads.additions);
+        let additions = generation.results(file).into_iter().flat_map(|results| &results.additions);
         let additions = additions.inspect(|_| count(Work::PartsCompared, 1));
         let is_part = |addition: &Addition| matches!(addition, Addition::To(symbol) if symbols.contains(symbol));
         found.extend(

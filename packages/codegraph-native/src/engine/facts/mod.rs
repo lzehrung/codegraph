@@ -720,6 +720,17 @@ impl FileFacts {
         on_side(path).chain(on_side(of_name(path)))
     }
 
+    /// Whether others can take something from the file that comes from elsewhere.
+    pub(crate) fn passes_on(&self) -> bool {
+        let is_imported = |name| self.imports.iter().any(|(_, import)| import.local == Some(name));
+        self.bases.iter().any(|base| base.of == EXPORTS_PATH)
+            || self.exports.iter().any(|(_, export)| match export.target {
+                ExportTarget::Star { .. } | ExportTarget::From { .. } => true,
+                ExportTarget::Local(name) => is_imported(name),
+                _ => false,
+            })
+    }
+
     /// The first declaration with a path, if other files can lead to it.
     pub(crate) fn first_with_path(&self, path: TypePath) -> Option<DeclId> {
         self.decl_with_stable(numbered_path(path, 1))

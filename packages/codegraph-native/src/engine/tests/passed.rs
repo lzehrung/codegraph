@@ -1,0 +1,281 @@
+//! Names that modules pass on: where they come from, and who hears of an edit on their way.
+
+use super::support::{ask, everything, uses_of, Fixture};
+use super::updates::{texts, try_edits};
+use crate::engine::answers::Purpose;
+
+const USER: &str = "import { x } from './index'\nx()\n";
+const X: &str = "export function x() {}\n";
+
+/// What `x` leads to that a user takes from `index.ts`.
+fn meant(files: &[(&str, &str)]) -> String {
+    let files = [files, &[("user.ts", USER)]].concat();
+    ask(&Fixture::new(&files).now(), "user.ts", USER, "|x()").join(" ")
+}
+
+#[test]
+fn a_name_is_what_the_nearest_clause_says() {
+    let (own, far) = ("export function x() {}\nexport * from './far'\n", ("far.ts", X));
+    let star = "export * from './own'\n";
+    assert_eq!(meant(&[("index.ts", own), far]), "index.ts:1:17 x");
+    assert_eq!(meant(&[("index.ts", star), ("own.ts", own), far]), "own.ts:1:17 x");
+    // A second way to what the nearer clause hides.
+    let both = "export * from './own'\nexport * from './far'\n";
+    assert_eq!(meant(&[("index.ts", both), ("own.ts", own), far]), "Ambiguous(SeveralMembers)");
+    // Two ways to one declaration, and two declarations.
+    let forks =
+        [("index.ts", "export * from './a'\nexport * from './b'\n"), ("a.ts", "export { x } from './far'\n"), far];
+    assert_eq!(meant(&[&forks[..], &[("b.ts", "export * from './far'\n")]].concat()), "far.ts:1:17 x");
+    assert_eq!(meant(&[&forks[..], &[("b.ts", X)]].concat()), "Ambiguous(SeveralMembers)");
+    // A clause settles what the stars leave open.
+    let settled = "export * from './a'\nexport * from './b'\nexport { x } from './b'\n";
+    assert_eq!(meant(&[("index.ts", settled), ("a.ts", X), ("b.ts", X)]), "b.ts:1:17 x");
+    // A star leaves out the default export, and whatever has no clause at all.
+    let default = "import x from './index'\nx()\n";
+    let files =
+        [("index.ts", "export * from './a'\n"), ("a.ts", "export default function x() {}\n"), ("user.ts", default)];
+    assert_eq!(ask(&Fixture::new(&files).now(), "user.ts", default, "|x()"), ["Unresolved(UnknownName)"]);
+    assert_eq!(meant(&files[..2]), "Unresolved(UnknownName)");
+    assert_eq!(meant(&[("index.ts", "export { default as x } from './a'\n"), files[1]]), "a.ts:1:25 x");
+}
+
+#[test]
+fn a_way_can_be_as_long_as_the_project() {
+    for passed_on in ["export *", "export { x }"] {
+        let mut files: Vec<_> =
+            (1..600).map(|at| (format!("{at}.ts"), format!("{passed_on} from './{}'\n", at + 1))).collect();
+        files.push(("600.ts".into(), X.into()));
+        files.push(("index.ts".into(), format!("{passed_on} from './1'\n")));
+        let files: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        assert_eq!(meant(&files), "600.ts:1:17 x");
+    }
+    // Every name behind many stars is found.
+    let modules: Vec<_> = (0..200).map(|at| (format!("m{at}.ts"), format!("export const k{at} = 1\n"))).collect();
+    let stars: String = (0..200).map(|at| format!("export * from './m{at}'\n")).collect();
+    let user: String = (0..200).map(|at| format!("import {{ k{at} }} from './index'\nk{at};\n")).collect();
+    let mut files: Vec<_> = modules.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    files.extend([("index.ts", stars.as_str()), ("user.ts", user.as_str())]);
+    let now = Fixture::new(&files).now();
+    for at in [0, 63, 64, 199] {
+        assert_eq!(ask(&now, "user.ts", &user, &format!("|k{at};")), [format!("m{at}.ts:1:14 k{at}")]);
+    }
+}
+
+/// Modules that pass on each other have the same names, whichever of them is asked first and in whatever order the
+/// clauses stand.
+#[test]
+fn a_circle_of_modules_has_one_answer() {
+    let user = |from: &str| format!("import {{ x, y, z, gone }} from './{from}'\nx(); y(); z(); gone()\n");
+    let users = ["a", "b", "c"].map(user);
+    let show = |stars: [&str; 3]| {
+        let own = [
+            "export function x() {}\nexport function z() {}\n",
+            "export function y() {}\n",
+            "export function z() {}\n",
+        ];
+        let texts: [String; 3] = std::array::from_fn(|at| {
+            let each: String = stars[at].chars().map(|star| format!("export * from './{star}'\n")).collect();
+            format!("{}{each}", own[at])
+        });
+        let files = [("a.ts", texts[0].as_str()), ("b.ts", &texts[1]), ("c.ts", &texts[2])];
+        let named = ["ua.ts", "ub.ts", "uc.ts"].into_iter().zip(users.iter().map(String::as_str));
+        let files: Vec<_> = files.into_iter().chain(named).collect();
+        let now = Fixture::new(&files).now();
+        let of = |(path, text): (&str, &String)| {
+            ["|x()", "|y()", "|z()", "|gone()"].map(|each| ask(&now, path, text, each).join(" "))
+        };
+        ["ua.ts", "ub.ts", "uc.ts"].into_iter().zip(&users).map(of).collect::<Vec<_>>()
+    };
+    let (x, y, a, c) = ("a.ts:1:17 x", "b.ts:1:17 y", "a.ts:2:17 z", "c.ts:1:17 z");
+    let (both, nothing) = ("Ambiguous(SeveralMembers)", "Unresolved(UnknownName)");
+    let expected = [[x, y, a, nothing], [x, y, both, nothing], [x, y, c, nothing]];
+    for stars in [["b", "ac", "b"], ["b", "ca", "b"], ["bc", "ac", "ab"], ["cb", "ca", "ba"], ["ab", "bac", "cb"]] {
+        assert_eq!(show(stars), expected, "{stars:?}");
+    }
+    assert_eq!(show(["b", "c", "a"]), [[x, y, a, nothing], [x, y, c, nothing], [x, y, c, nothing]]);
+    // Clauses that take one name from each other lead nowhere.
+    let round = [("index.ts", "export { x } from './a'\n"), ("a.ts", "export { x } from './index'\n")];
+    assert_eq!(meant(&round), nothing);
+}
+
+/// Nothing of an earlier state may hold a name in a circle after the declaration is gone.
+#[test]
+fn a_name_that_disappears_is_gone_from_every_circle() {
+    let user = |from: &str| format!("import {{ x }} from './{from}'\nx()\n");
+    let (first, second) = (user("a"), user("b"));
+    for (a, b) in [
+        ("export * from './b'\n", "export * from './a'\nexport * from './c'\n"),
+        ("export * from './b'\nexport * from './c'\n", "export * from './a'\n"),
+        ("export { x } from './b'\n", "export * from './a'\nexport * from './c'\n"),
+    ] {
+        let mut project =
+            Fixture::new(&[("a.ts", a), ("b.ts", b), ("c.ts", X), ("one.ts", &first), ("two.ts", &second)]);
+        let show = |project: &Fixture| {
+            let now = project.now();
+            assert_eq!(everything(&now), everything(&project.fresh()));
+            [("one.ts", &first), ("two.ts", &second)].map(|(path, text)| ask(&now, path, text, "|x()").join(" "))
+        };
+        let (there, gone) = (["c.ts:1:17 x"; 2], ["Unresolved(UnknownName)"; 2]);
+        assert_eq!(show(&project), there);
+        project.edit("c.ts", Some("export function y() {}\n"));
+        assert_eq!(show(&project), gone, "{a}{b}");
+        project.edit("c.ts", Some(X));
+        assert_eq!(show(&project), there);
+        // Without the star, and without the module.
+        project.edit("b.ts", Some("export * from './a'\n"));
+        show(&project);
+        project.edit("b.ts", Some(b));
+        assert_eq!(show(&project), there);
+        project.edit("c.ts", None);
+        assert_ne!(show(&project), there);
+    }
+}
+
+/// An edit at the far end of a chain redoes the edited file and whoever takes a name that changed.
+#[test]
+fn an_edit_far_away_is_news_only_for_those_who_take_the_name() {
+    let end = "export function x() {}\nexport function y() {}\n";
+    let mut project = Fixture::new(&[
+        ("index.ts", "export * from './a'\nexport { size } from './size'\n"),
+        ("a.ts", "export * from './b'\nexport * from './more'\n"),
+        ("b.ts", "export * from './a'\nexport { x, y as why } from './end'\n"),
+        ("end.ts", end),
+        ("more.ts", "export const more = 1\n"),
+        ("size.ts", "export const size = 1\n"),
+        ("x.ts", USER),
+        ("why.ts", "import { why } from './index'\nwhy()\n"),
+        ("more-user.ts", "import { more } from './index'\nmore\n"),
+        ("lost.ts", "import { lost } from './index'\nlost()\n"),
+    ]);
+    let mut edit = |path: &str, text: &str| {
+        everything(&project.now());
+        let now = project.edit(path, Some(text));
+        let dropped = project.last.dropped_results;
+        assert_eq!(everything(&now), everything(&project.fresh()), "{path}: {text}");
+        dropped
+    };
+    // A body, and a name that nobody asks for.
+    assert_eq!(edit("end.ts", &end.replace("x() {}", "x() { return 1 }")), 1);
+    assert_eq!(edit("end.ts", &format!("{end}export function z() {{}}\n")), 1);
+    // One that somebody missed.
+    assert_eq!(edit("more.ts", "export const more = 1\nexport const lost = 2\n"), 2);
+    assert_eq!(edit("more.ts", "export const more = 1\n"), 2);
+    // A new clause in the middle, first for one name and then for all of another module.
+    let middle = "export * from './a'\nexport { x, y as why } from './end'\n";
+    assert_eq!(edit("b.ts", &format!("{middle}export {{ size as lost }} from './size'\n")), 2);
+    assert_eq!(edit("b.ts", middle), 2);
+    assert_eq!(edit("b.ts", &format!("{middle}export * from './size'\n")), 1);
+    // The name now comes from a nearer place, and later from two.
+    assert_eq!(edit("more.ts", "export const more = 1\nexport const why = 2\n"), 2);
+    // Whatever the middle takes by name is read where it is declared, by the clause and by the user.
+    assert_eq!(edit("end.ts", "export function y() {}\n"), 3);
+}
+
+/// What a script module gives by the value that it exports goes through clauses and stars like a name.
+#[test]
+fn the_value_of_a_script_module_is_passed_on() {
+    let whole = ("lib.js", "function x() {}\nmodule.exports = { x }\n");
+    let star = ("index.ts", "export * from './lib'\n");
+    assert_eq!(meant(&[star, whole]), "lib.js:1:10 x");
+    let taken = ("lib.js", "module.exports = require('./far')\n");
+    let far = ("far.js", "class Far { x() {} }\nmodule.exports = new Far()\n");
+    assert_eq!(meant(&[star, taken, far]), "far.js:1:13 x");
+    assert_eq!(meant(&[star, taken, ("far.js", "exports.x = 1\n")]), "far.js:1:9 x");
+    let spread = ("lib.js", "module.exports = { y: 1, ...require('./far') }\n");
+    assert_eq!(meant(&[star, spread, ("far.js", "exports.x = 1\n")]), "far.js:1:9 x");
+    // Two modules that take in each other hold nothing that neither has.
+    let round = [
+        star,
+        ("lib.js", "module.exports = { ...require('./far') }\n"),
+        ("far.js", "module.exports = { ...require('./lib') }\n"),
+    ];
+    assert_eq!(meant(&round), "Unresolved(UnknownName)");
+    // Names behind a star that leads nowhere can be any.
+    let open = ("lib.js", "export * from './missing'\n");
+    assert_eq!(meant(&[star, open]), "Unresolved(IncompleteUnit)");
+    assert_eq!(
+        meant(&[("index.ts", "export * from './lib'\nexport * from './far'\n"), open, ("far.js", X)]),
+        "far.js:1:17 x"
+    );
+}
+
+#[test]
+fn every_sequence_of_edits_to_clauses_equals_a_fresh_build() {
+    let user = |from: &str| {
+        format!("import {{ x, y as why, z }} from './{from}'\nimport all from './{from}'\nimport * as ns from './{from}'\nx(why, z, all, ns.x, ns.y)\n")
+    };
+    let users = ["index", "a", "b", "c"].map(user);
+    let mut files = vec![
+        ("index.ts", "export * from './a'\nexport * from './b'\n"),
+        ("a.ts", "export * from './b'\nexport * from './c'\nexport const y = 1\n"),
+        ("b.ts", "export * from './a'\nexport { x as z } from './c'\n"),
+        ("c.ts", X),
+        ("d.ts", "export * from './index'\nexport { why as y } from './b'\n"),
+    ];
+    let paths = ["user1.ts", "user2.ts", "user3.ts", "user4.ts"];
+    files.extend(paths.into_iter().zip(users.iter().map(String::as_str)));
+    let c = "import { x, y } from './a'\nexport { y as x, x as y }\nexport default x\n";
+    let variants = [
+        (
+            "index.ts",
+            texts([
+                Some(files[0].1),
+                Some("export * from './b'\nexport * from './d'\n"),
+                Some("export { x, y, z } from './a'\nexport { default } from './c'\n"),
+                None,
+            ]),
+        ),
+        (
+            "a.ts",
+            texts([
+                Some(files[1].1),
+                Some("export * from './c'\n"),
+                Some("export { z as x, x as z } from './b'\nexport * from './d'\n"),
+                Some("export * from './a'\n"),
+            ]),
+        ),
+        (
+            "b.ts",
+            texts([
+                Some(files[2].1),
+                Some("export * from './c'\nexport * from './missing'\n"),
+                Some("import { x } from './c'\nexport { x as y, x as why }\nexport default x\n"),
+                None,
+            ]),
+        ),
+        (
+            "c.ts",
+            texts([
+                Some(X),
+                Some("export function y() {}\nexport default function z() {}\n"),
+                Some(c),
+                Some("module.exports = { x: 1, ...require('./d') }\n"),
+            ]),
+        ),
+        (
+            "d.ts",
+            texts([
+                Some(files[4].1),
+                Some("module.exports = require('./c')\n"),
+                Some("export const z = 1\nexport * from './c'\n"),
+                Some("export = x\ndeclare function x(): void\n"),
+            ]),
+        ),
+        (
+            "user4.ts",
+            texts([
+                Some(files[8].1),
+                Some("export * from './c'\ndeclare module './index' { interface x { size: 1 } }\n"),
+                None,
+                Some("import './a'\nexport { x as z } from './index'\n"),
+            ]),
+        ),
+    ];
+    try_edits(Fixture::new(&files), &variants);
+    // The uses of a name are found whatever way it takes.
+    let now = Fixture::new(&files).now();
+    let uses = uses_of(&now, "c.ts", X, "|x()", Purpose::Read);
+    for path in ["user2.ts:1:10 x", "user4.ts:4:1 x", "b.ts:2:10 x"] {
+        assert!(uses.iter().any(|each| each == path), "{path} {uses:?}");
+    }
+}

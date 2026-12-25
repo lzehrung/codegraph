@@ -6,7 +6,7 @@ use super::{Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Origin, Reason, Resolution, Ty};
+use crate::engine::resolve::{ImportTarget, Origin, Passes, Reason, Resolution, Ty};
 use crate::engine::tables::go_condition::conditions_of;
 
 static NO_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
@@ -27,6 +27,9 @@ pub(super) static RULES: Rules = Rules {
     // Go has no export clauses, so nobody asks.
     export_target: |_, _| ImportTarget::Missing,
     imported: |resolver, import, _| resolver.go_import(import),
+    // A package gives away nothing but its own declarations.
+    passes: |_| Passes::NOTHING,
+    kept_from_stars: &NO_NAMES,
     exported: |_, _| Resolution::Unresolved(Reason::Unsupported),
     free: |resolver, id, name, _| resolver.go_free(id, name),
     outer: |resolver, file, name, _| resolver.go_outer(file, name).0,
