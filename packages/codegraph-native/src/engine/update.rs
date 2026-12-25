@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use super::facts::Language;
-use super::generation::{Change, ChangeKind, Generation, Outcome, UpdateStats};
+use super::generation::{Change, ChangeKind, Generation, UpdateStats};
 use super::name::HashedSet;
 use super::tables::FileId;
 
@@ -53,8 +53,7 @@ impl Update {
         let base = if base.is_worn() { Arc::new(base.emptied()) } else { base.clone() };
         let is_known = |each: &Listing| {
             let known = base.known(&each.path, each.language, each.signature.as_deref());
-            each.signature.is_some()
-                && known.is_some_and(|file| matches!(file.outcome, Outcome::Read | Outcome::Failed(_)))
+            each.signature.is_some() && known.is_some_and(|file| file.outcome.is_reusable())
         };
         let is_stale = |(_, each): &(usize, &Listing)| each.language.is_some() && !is_known(each);
         let stale = listing.iter().enumerate().filter(is_stale).map(|(index, _)| index).collect();

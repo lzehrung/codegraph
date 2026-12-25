@@ -35,6 +35,13 @@ impl Outcome {
             Self::Failed(error) => 3 + error as u32,
         }
     }
+
+    /// Whether the same text ends the same way again, so that what is left of it can stand for it. A refusal for size or
+    /// depth is a property of the text. A parser or a rule that broke may work the next time, and a text that could not
+    /// be loaded was never read.
+    pub(crate) fn is_reusable(self) -> bool {
+        matches!(self, Self::Read | Self::Failed(LowerError::TooDeep | LowerError::TooLarge))
+    }
 }
 
 /// One file of one generation.
@@ -218,7 +225,9 @@ impl Generation {
         };
         file.text = hash_of(text);
         let old = self.files.get(change.file.index());
-        if let Some(same) = old.filter(|old| old.text == file.text && old.language == file.language) {
+        let is_same =
+            |old: &&SourceFile| old.outcome.is_reusable() && old.text == file.text && old.language == file.language;
+        if let Some(same) = old.filter(is_same) {
             if let Some(facts) = &same.facts {
                 // A new time stamp on the same text. The facts, and with them every result, stay the same objects.
                 file.outcome = same.outcome;
