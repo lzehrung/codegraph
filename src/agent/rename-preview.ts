@@ -30,9 +30,9 @@ import {
   type ReferenceCoverage,
   type SymbolDef,
 } from "../indexer/types.js";
-import { supportForFile, supportForFileWithoutHeaderSample } from "../languages.js";
+import { supportForFile, supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
-import type { SyntaxNodeLike } from "../languages/types.js";
+import type { IdentifierValidation, SyntaxNodeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
 import { openConfinedReadableFile } from "../util/confined-file.js";
@@ -220,14 +220,17 @@ export async function previewRenameInSnapshot(
   const maxEdits = normalizeMaxEdits(request.maxEdits);
   const provenance = semanticRenameProvenance(snapshot);
   const conflicts = validateNewName(snapshot, resolved.def, request.newName);
-  // An SCSS edit writes the name with the sigil of the symbol (`$y` for a request of `y`), so the
-  // scope checks and the textual edits use that spelling.
-  const newName = isScssFile(snapshot.index, resolved.def.file)
-    ? scssRenamedName(resolved.def.localName, request.newName)
-    : request.newName;
   const semanticDefinitions = new Map<string, SymbolDef>([[resolved.id, resolved.def]]);
   const targetSupport = supportForFileWithoutHeaderSample(resolved.def.file, snapshot.index.languageExtensions);
   const targetLanguage = targetSupport?.id ?? "";
+  // SCSS and PHP edits keep the declared sigil (`$y` for a request of `y`), so the scope checks and the textual
+  // edits use that spelling.
+  const sigil = declaredSigil(targetSupport?.identifierValidation, resolved.def);
+  const sigilProperty = !!sigil && !!resolved.def.isMember;
+  const bareName = withoutSigil(request.newName, sigil);
+  const newName = isScssFile(snapshot.index, resolved.def.file)
+    ? scssRenamedName(resolved.def.localName, request.newName)
+    : sigil + bareName;
   const unprovenLinkage = memberLookupPolicyFor(targetLanguage).renameLinkageUnproven?.(
     snapshot.symbolGraph,
     resolved.def,
@@ -514,7 +517,7 @@ export async function previewRenameInSnapshot(
     ) {
       continue;
     }
-    let newText = request.newName;
+    let newText = sigil && !oldText.startsWith(sigil) ? bareName : newName;
     if (isScssFile(snapshot.index, resolved.def.file)) {
       const replaced = scssReplacementText(resolved.def.localName, oldText, request.newName);
       if (replaced === null) {
@@ -533,6 +536,8 @@ export async function previewRenameInSnapshot(
       newText = replaced;
     } else if (
       oldText !== resolved.def.localName &&
+      // An access such as PHP `$this->size` names the property `$size` without its sigil.
+      !(sigilProperty && sigil + oldText === resolved.def.localName) &&
       (!targetSupport?.renameMatchesNormalizedIdentifiers ||
         targetSupport.normalizeIdentifier(oldText) !== targetSupport.normalizeIdentifier(resolved.def.localName))
     ) {
@@ -568,6 +573,23 @@ export async function previewRenameInSnapshot(
       newText,
       kind: candidate.kind,
       provenance,
+    });
+  }
+  // A name that is not a plain identifier (`operator+`, `~V`, `"my-key"`) has uses written in other forms.
+  const declarationPlain = isPlainName(targetSupport, resolved.def, resolved.def.localName);
+  const unplainEdit = declarationPlain && edits.find((edit) => !isPlainName(targetSupport, resolved.def, edit.oldText));
+  if (sigilProperty || !declarationPlain || unplainEdit) {
+    const text = unplainEdit ? unplainEdit.oldText : resolved.def.localName;
+    let reason = `"${text}" is not a plain name; its uses may be written in another form.`;
+    // A PHP property is reached through receivers, strings, and reflection that the preview does not prove.
+    if (sigilProperty) reason = `Uses of the property "${text}" cannot all be proven.`;
+    unsafeSites.push({
+      location: unplainEdit
+        ? { file: unplainEdit.file, range: unplainEdit.range }
+        : { file: normalizeAgentFilePath(snapshot.root, resolved.def.file), range: resolved.def.range },
+      text,
+      reason: "unsupported_syntax",
+      provenance: { ...provenance, confidence: "low", reason },
     });
   }
   let textualOmitted = 0;
@@ -772,18 +794,20 @@ function validateNewName(snapshot: AgentProjectSnapshot, def: SymbolDef, newName
   const invalidPathCharacters = newName.includes("/") || newName.includes("\\") || newName.includes("\0");
   const support = supportForFileWithoutHeaderSample(def.file, snapshot.index.languageExtensions);
   const validation = support?.identifierValidation;
+  const sigil = declaredSigil(validation, def);
+  const declared = def.localName.slice(sigil.length);
+  const requested = withoutSigil(newName, sigil);
   const privatePrefix = validation?.privatePrefix;
   const privateMember = privatePrefix && def.isMember && def.localName.startsWith(privatePrefix);
   const missingPrivatePrefix = privateMember && !newName.startsWith(privatePrefix);
   const reservedPrivateName = privateMember && validation.reservedPrivateNames?.[newName];
-  const identifier = privateMember && !missingPrivatePrefix ? newName.slice(privatePrefix.length) : newName;
-  const identifierPattern = validation?.pattern ?? /^[_\p{ID_Start}][_\p{ID_Continue}]*$/u;
+  const identifier = privateMember && !missingPrivatePrefix ? newName.slice(privatePrefix.length) : requested;
   if (
     !newName ||
     invalidPathCharacters ||
     missingPrivatePrefix ||
     reservedPrivateName ||
-    !identifierPattern.test(identifier)
+    !namePattern(validation, def).test(identifier)
   ) {
     const displaySupport = supportForFile(def.file, snapshot.index.languageExtensions);
     conflicts.push({
@@ -793,7 +817,7 @@ function validateNewName(snapshot: AgentProjectSnapshot, def: SymbolDef, newName
       message: `"${newName}" is not a valid ${displaySupport?.id ?? "conservative"} identifier.`,
     });
   }
-  if (newName !== def.localName && newName.toLocaleLowerCase() === def.localName.toLocaleLowerCase()) {
+  if (requested !== declared && requested.toLocaleLowerCase() === declared.toLocaleLowerCase()) {
     conflicts.push({
       file,
       location: { file, range: def.range },
@@ -802,6 +826,33 @@ function validateNewName(snapshot: AgentProjectSnapshot, def: SymbolDef, newName
     });
   }
   return conflicts;
+}
+
+const DEFAULT_IDENTIFIER_PATTERN = /^[_\p{ID_Start}][_\p{ID_Continue}]*$/u;
+
+function namePattern(validation: IdentifierValidation | undefined, def: SymbolDef): RegExp {
+  const callable = def.kind === SymbolKind.Function ? validation?.callablePattern : undefined;
+  return callable ?? validation?.pattern ?? DEFAULT_IDENTIFIER_PATTERN;
+}
+
+/** The sigil the declaration is written with (PHP `$tool`), or "". */
+function declaredSigil(validation: IdentifierValidation | undefined, def: SymbolDef): string {
+  const sigil = validation?.sigil;
+  return sigil && def.localName.startsWith(sigil) ? sigil : "";
+}
+
+function withoutSigil(name: string, sigil: string): string {
+  return name.startsWith(sigil) ? name.slice(sigil.length) : name;
+}
+
+/** Whether `token` is an identifier of the declaration's language, written plainly or in its escaped form. */
+function isPlainName(support: LanguageSupport | undefined, def: SymbolDef, token: string): boolean {
+  const validation = support?.identifierValidation;
+  const prefix = validation?.privatePrefix;
+  const bare = prefix && def.isMember ? withoutSigil(token, prefix) : token;
+  if (namePattern(validation, def).test(bare) || validation?.writtenPattern?.test(bare)) return true;
+  // An escaped form, such as a Kotlin name in backticks or C# `@class`, is one the normalizer unwraps.
+  return !!support && support.normalizeIdentifier(token) !== token;
 }
 
 /**
@@ -1095,11 +1146,14 @@ async function addScopeConflicts(
         binding.def?.start.index === target.range.start.index &&
         binding.def?.end.index === target.range.end.index,
     );
-    const canonicalTargetName = parsed.sup.normalizeIdentifier(target.localName);
+    // A scope binds a PHP variable under its written name. A property is no lexical binding.
+    const sigil = target.isMember ? "" : declaredSigil(parsed.sup.identifierValidation, target);
+    const scopeKey = (value: string): string => (sigil ? value : parsed.sup.normalizeIdentifier(value));
+    const canonicalTargetName = scopeKey(target.localName);
     const targetScope = targetBinding
       ? scopeIndex.allScopes.find((scope) => scope.map.get(canonicalTargetName) === targetBinding)
       : undefined;
-    let collisionBinding = targetScope?.map.get(parsed.sup.normalizeIdentifier(newName));
+    let collisionBinding = targetScope?.map.get(scopeKey(newName));
     if (!collisionBinding && foldsName) {
       collisionBinding = [...(targetScope?.map.values() ?? [])].find(
         (binding) => binding !== targetBinding && sameName(binding.name),

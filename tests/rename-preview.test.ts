@@ -3718,7 +3718,7 @@ describe("rename preview", () => {
     };
   }
 
-  it("keeps PHP property references unsafe when their spelling omits the declaration sigil", async () => {
+  it("keeps a PHP property rename unsafe, writing `$` only where the old token has it", async () => {
     const files = {
       "Counter.php": [
         "<?php",
@@ -3729,12 +3729,19 @@ describe("rename preview", () => {
       ].join("\n"),
     };
     await withPhpRenameSessions(files, async (session, root) => {
-      const result = await phpRename(session, root, "count", { file: "Counter.php", line: 3 }, "Renamed_x");
-      expect(result).toMatchObject({
-        safe: false,
-        edits: ["Counter.php:3"],
-        unsafe: ["Counter.php:4:unresolved_reference"],
-      });
+      for (const newName of ["total", "$total"]) {
+        const symbols = await workspaceSymbolsWithSession(session, { root, query: "count" });
+        const target = symbols.symbols.find((symbol) => symbol.location.range.start.line === 3);
+        const preview = await previewRenameWithSession(session, { root, handle: target!.handle, newName });
+        expect(preview).toMatchObject({ safe: false, conflicts: [] });
+        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toEqual([
+          'Uses of the property "$count" cannot all be proven.',
+        ]);
+        expect(preview.edits.map((edit) => [edit.range.start.line, edit.oldText, edit.newText])).toEqual([
+          [3, "$count", "$total"],
+          [4, "count", "total"],
+        ]);
+      }
     });
   });
 
@@ -4644,4 +4651,320 @@ it("does not edit a Java lambda parameter or loop variable when renaming a recor
     ["Rec.java", 1, 16],
     ["Rec.java", 5, 12],
   ]);
+});
+
+describe("names that are not plain identifiers", () => {
+  /** Selects the declaration by written name and line: a symbol search does not match operator spellings. */
+  async function renameDefinition(
+    sources: Readonly<Record<string, string>>,
+    target: { file: string; name: string; line?: number },
+    newName: string,
+  ) {
+    const root = await mkTmpDir("cg-rename-name-");
+    try {
+      await writeFixtureFiles(root, sources);
+      const snapshot = await coldSnapshot(root);
+      const definition = [...snapshot.index.byFile.values()]
+        .flatMap((module) => module.locals)
+        .find((local) => local.localName === target.name && (!target.line || local.range.start.line === target.line));
+      expect(definition, `${target.file}::${target.name}`).toBeDefined();
+      return await previewRenameInSnapshot(snapshot, { root, handle: symbolId(definition!), newName });
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  }
+
+  const preview = async (
+    sources: Readonly<Record<string, string>>,
+    target: { file: string; name: string; line?: number },
+    newName: string,
+  ) => {
+    const result = await renameDefinition(sources, target, newName);
+    return {
+      safe: result.safe,
+      edits: result.edits.map((edit) => `${edit.file}:${edit.range.start.line} ${edit.oldText}->${edit.newText}`),
+      unsafe: result.unsafeSites.map((site) => `${site.location.range.start.line}:${site.reason}:${site.text}`),
+      conflicts: result.conflicts.map((conflict) => conflict.reason),
+    };
+  };
+
+  // Each fixture uses its target in a form the edits do not reach, beside a same-looking declaration.
+  it.each([
+    {
+      form: "C++ operator",
+      file: "v.cpp",
+      name: "operator+",
+      line: 1,
+      lines: [
+        "struct V { int x; V operator+(const V& o) const { return V{x + o.x}; } };",
+        "struct W { int x; W operator+(const W& o) const { return W{x}; } };",
+        "int use() { V a{1}, b{2}; return (a + b).x; }",
+      ],
+    },
+    {
+      form: "C++ compound operator",
+      file: "v.cpp",
+      name: "operator+=",
+      line: 1,
+      lines: [
+        "struct B { int v; B& operator+=(int n) { v += n; return *this; } };",
+        "void f() { B b; b += 1; int n = 0; n += 1; }",
+      ],
+    },
+    {
+      form: "C++ destructor",
+      file: "v.cpp",
+      name: "~V",
+      line: 1,
+      lines: ["struct V { ~V() {} };", "struct W { ~W() {} };", "void f() { V v; W w; }"],
+    },
+    {
+      form: "TypeScript quoted member",
+      file: "a.ts",
+      name: '"my-key"',
+      line: 2,
+      lines: [
+        "export class T {",
+        '  "my-key" = 1;',
+        "  myKey = 2;",
+        '  read() { return this["my-key"] + this.myKey; }',
+        "}",
+      ],
+    },
+    {
+      form: "JavaScript numeric member",
+      file: "a.js",
+      name: "42",
+      line: 2,
+      lines: ["export class T {", "  42() { return 1; }", "  read() { return this[42](); }", "}"],
+    },
+    {
+      form: "TypeScript computed member",
+      file: "a.ts",
+      name: "[key]",
+      line: 2,
+      lines: ['const key = "m";', "export class A { [key]() {} }", "new A()[key]();"],
+    },
+    {
+      form: "TypeScript quoted module",
+      file: "a.d.ts",
+      name: '"plug-in"',
+      line: 1,
+      lines: ['declare module "plug-in" { export function go(): void; }', "declare namespace plugIn {}"],
+    },
+    {
+      form: "Swift operator",
+      file: "a.swift",
+      name: "**",
+      line: 1,
+      lines: [
+        "infix operator **",
+        "func ** (a: Int, b: Int) -> Int { return a }",
+        "func power(a: Int, b: Int) -> Int { return 1 ** 2 }",
+      ],
+    },
+  ])("keeps a $form rename unsafe at its declaration", async ({ file, name, line, lines }) => {
+    const result = await preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
+    expect(result).toMatchObject({ safe: false, conflicts: [] });
+    expect(result.edits).toEqual([`${file}:${line} ${name}->other`]);
+    expect(result.unsafe).toEqual([`${line}:unsupported_syntax:${name}`]);
+  });
+
+  it("names the place and why in the unsafe site", async () => {
+    const result = await renameDefinition(
+      { "v.cpp": "struct V { ~V() {} };\n" },
+      { file: "v.cpp", name: "~V" },
+      "other",
+    );
+    expect(result.unsafeSites).toEqual([
+      expect.objectContaining({
+        location: expect.objectContaining({ file: "v.cpp" }),
+        provenance: expect.objectContaining({
+          reason: '"~V" is not a plain name; its uses may be written in another form.',
+        }),
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      form: "Kotlin backticked",
+      file: "a.kt",
+      name: "`a b`",
+      newName: "other",
+      lines: ["package p", "fun `a b`() {}", "fun ab() {}", "fun g() { `a b`(); ab() }"],
+    },
+    {
+      form: "Swift backticked",
+      file: "a.swift",
+      name: "`default`",
+      newName: "other",
+      lines: [
+        "// keywords",
+        "func `default`(a: Int) -> Int { return a }",
+        "func defaults() {}",
+        "let x = `default`(a: 1)",
+      ],
+    },
+    {
+      form: "C# verbatim",
+      file: "a.cs",
+      name: "@class",
+      newName: "other",
+      lines: [
+        "class A {",
+        "  static void @class() {}",
+        "  static void Class() {}",
+        "  static void F() { @class(); }",
+        "}",
+      ],
+    },
+    {
+      form: "Rust raw",
+      file: "a.rs",
+      name: "r#type",
+      newName: "other",
+      lines: ["// raw", "pub fn r#type() {}", "pub fn types() {}", "pub fn g() { r#type(); types(); }"],
+    },
+    {
+      form: "Zig quoted",
+      file: "a.zig",
+      name: '@"a b"',
+      newName: "other",
+      lines: ["// quoted", 'const @"a b" = 1;', "const ab = 2;", 'pub fn f() u8 { return @"a b" + ab; }'],
+    },
+    {
+      form: "Java dollar",
+      file: "A.java",
+      name: "$f",
+      newName: "other",
+      lines: ["class A {", "  static void $f() {}", "  static void f() {}", "  static void g() { $f(); f(); }", "}"],
+    },
+    {
+      form: "Ruby predicate",
+      file: "a.rb",
+      name: "empty?",
+      newName: "blank?",
+      lines: [
+        "class W",
+        "  def empty?",
+        "    true",
+        "  end",
+        "  def empty; end",
+        "  def go",
+        "    empty?",
+        "  end",
+        "end",
+      ],
+    },
+    {
+      form: "Ruby bang",
+      file: "a.rb",
+      name: "save!",
+      newName: "store!",
+      lines: [
+        "class W",
+        "  def save!",
+        "    true",
+        "  end",
+        "  def save; end",
+        "  def go",
+        "    save!",
+        "  end",
+        "end",
+      ],
+    },
+  ])("keeps a $form name safe", async ({ file, name, newName, lines }) => {
+    const result = await preview({ [file]: lines.join("\n") }, { file, name, line: 2 }, newName);
+    expect(result).toMatchObject({ safe: true, unsafe: [], conflicts: [] });
+    expect(result.edits).toHaveLength(2);
+    for (const edit of result.edits) expect(edit.endsWith(` ${name}->${newName}`)).toBe(true);
+  });
+
+  it("keeps a Sass custom-property style variable safe", async () => {
+    const result = await preview(
+      { "a.scss": "$--color: red;\n$color: blue;\n.a { color: $--color; background: $color; }\n" },
+      { file: "a.scss", name: "$--color" },
+      "other",
+    );
+    expect(result).toMatchObject({
+      safe: true,
+      edits: ["a.scss:1 $--color->$other", "a.scss:3 $--color->$other"],
+    });
+  });
+
+  it.each([
+    { file: "a.vue", open: '<script setup lang="ts">', close: "</script>" },
+    { file: "a.svelte", open: '<script lang="ts">', close: "</script>" },
+    { file: "a.js", open: "", close: "" },
+    { file: "a.jsx", open: "", close: "" },
+    { file: "a.ts", open: "", close: "" },
+    { file: "a.tsx", open: "", close: "" },
+  ])("keeps a script name with `$` safe in $file", async ({ file, open, close }) => {
+    const sources = { [file]: `${open}\nconst $el = 1;\nexport const el = $el;\n${close}\n` };
+    const result = await preview(sources, { file, name: "$el" }, "other");
+    expect(result).toMatchObject({ safe: true, unsafe: [], edits: [`${file}:2 $el->other`, `${file}:3 $el->other`] });
+  });
+
+  it("keeps a Ruby writer rename unsafe", async () => {
+    const sources = { "a.rb": "class W\n  def label=(v)\n    @label = v\n  end\n  def label; end\nend\n" };
+    const target = { file: "a.rb", name: "label=" };
+    expect(await preview(sources, target, "other")).toMatchObject({
+      safe: false,
+      unsafe: ["2:unsupported_syntax:label="],
+      conflicts: [],
+    });
+    expect(await preview(sources, target, "other=")).toMatchObject({ safe: false, conflicts: ["invalid_identifier"] });
+  });
+
+  it("does not give a Ruby local a method's suffix", async () => {
+    const result = await preview({ "a.rb": "def go\n  x = 1\n  x\nend\n" }, { file: "a.rb", name: "x" }, "y?");
+    expect(result.conflicts).toEqual(["invalid_identifier"]);
+  });
+
+  it.each(["other", "$other"])("keeps the `$` of a PHP variable renamed to %s", async (newName) => {
+    const result = await preview(
+      { "a.php": "<?php\n$tool = 1;\n$tool += 2;\necho $tool;\n", "b.php": "<?php\nfunction tool() {}\ntool();\n" },
+      { file: "a.php", name: "$tool" },
+      newName,
+    );
+    expect(result).toMatchObject({
+      safe: true,
+      edits: ["a.php:2 $tool->$other", "a.php:3 $tool->$other", "a.php:4 $tool->$other"],
+    });
+  });
+
+  it.each(["other", "$other"])("finds the PHP variable already written `$other` for %s", async (newName) => {
+    const sources = { "a.php": "<?php\n$tool = 1;\n$other = 2;\necho $tool . $other;\n" };
+    const result = await preview(sources, { file: "a.php", name: "$tool" }, newName);
+    expect(result).toMatchObject({ safe: false, conflicts: ["name_collision"] });
+  });
+
+  it.each([
+    { form: "declared-only", line: 3, member: "public $size;", use: "$size = 1; return $size;" },
+    { form: "static", line: 3, member: "public static $size;", use: "return self::$size;" },
+    { form: "promoted", line: 3, member: "function __construct(public int $size = 0) {}", use: "return 1;" },
+  ])("keeps a $form PHP property rename unsafe", async ({ line, member, use }) => {
+    const source = `<?php\nclass A {\n  ${member}\n  function g() { ${use} }\n}\nclass B { private $width; }\n`;
+    const result = await preview({ "a.php": source }, { file: "a.php", name: "$size", line }, "width");
+    expect(result).toMatchObject({ safe: false, conflicts: [], unsafe: [`${line}:unsupported_syntax:$size`] });
+    expect(result.edits[0]).toBe(`a.php:${line} $size->$width`);
+    for (const edit of result.edits) expect(edit).toMatch(/^a\.php:[34] \$?size->\$?width$/u);
+  });
+
+  it("does not widen the new names a Java, Sass, Vue or Svelte rename accepts", async () => {
+    const java = await preview(
+      { "A.java": "class A {\n  static void f() {}\n}\n" },
+      { file: "A.java", name: "f" },
+      "$g",
+    );
+    expect(java.conflicts).toEqual(["invalid_identifier"]);
+    const sass = await preview({ "a.scss": "$color: red;\n" }, { file: "a.scss", name: "$color" }, "$--x");
+    expect(sass.conflicts).toEqual(["invalid_identifier"]);
+    for (const file of ["a.vue", "a.svelte"]) {
+      const sources = { [file]: "<script>\nconst el = 1;\nexport const twice = el + el;\n</script>\n" };
+      const script = await preview(sources, { file, name: "el" }, "$other");
+      expect(script.conflicts, file).toEqual(["invalid_identifier"]);
+    }
+  });
 });
