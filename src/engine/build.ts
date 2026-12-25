@@ -1,4 +1,9 @@
-/** Builds the files the Rust engine owns and joins them with the rest of a project index. */
+/**
+ * Builds the files the Rust engine owns and joins them with the rest of a project index.
+ *
+ * A build works on its own copies from the first file to the finished index. Only then does its generation become the
+ * newest of its owner, so a build that fails, is given up or overlaps another one leaves the earlier state as it was.
+ */
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -17,16 +22,15 @@ import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from ".
 import { parseJsonName } from "../util/project-files/parsers.js";
 import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
-import type { EngineBinding, EngineGeneration, EngineListedFile, EngineManifest, EngineProject } from "./contracts.js";
+import type { EngineBinding, EngineGeneration, EngineListedFile, EngineManifest } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
 import { engineLanguageOf } from "./selection.js";
 import { attachEngineView, type EngineView } from "./view.js";
 
 const READ_CONCURRENCY = 32;
 
-/** The engine project of a root and the files of its newest generation, kept while a cache may be used. */
-type Retained = { project: EngineProject; view?: EngineView };
-const retained = new Map<string, Retained>();
+/** The newest finished state of one owner, such as an agent session. It lives as long as the owner keeps it. */
+export type EngineHistory = { newest?: EngineView };
 
 export type EngineBuild = {
   /** The files another engine must index. */
@@ -43,6 +47,7 @@ export async function buildWithEngine(
   files: readonly string[],
   opts: BuildOptions | undefined,
   readSource: (file: string) => Promise<string>,
+  history: EngineHistory | undefined,
 ): Promise<EngineBuild | undefined> {
   const root = normalizePath(path.resolve(projectRoot));
   const listed = files.map((file) => ({
@@ -51,16 +56,16 @@ export async function buildWithEngine(
   }));
   if (!listed.some(({ language }) => language)) return undefined;
   const clock = stepClock(opts?.report);
-  const state = (opts?.cache ?? "off") === "off" ? newProject(engine, root) : retainedProject(engine, root);
-  const { project } = state;
+  const base = history?.newest;
+  const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());
   const [signed, ...manifests] = await Promise.all([
     signFiles(listed),
     readGoManifests(root, listed),
     readModuleNames(root, listed),
   ]);
   clock("engine-signatures");
-  const stale = project.stage(signed);
-  const texts = await mapLimit(stale, READ_CONCURRENCY, async (at) => {
+  const update = origin.update(signed);
+  const texts = await mapLimit([...update.stale()], READ_CONCURRENCY, async (at) => {
     try {
       return await readSource(listed[at]!.file);
     } catch {
@@ -68,17 +73,15 @@ export async function buildWithEngine(
     }
   });
   clock("engine-read");
-  const generation = project.commit(stale, texts, manifests.flat(), opts?.threads ?? 0);
+  const generation = update.finish(texts, manifests.flat(), opts?.threads ?? 0);
   clock("engine-commit");
-  const update = project.lastUpdate();
-  if (update && opts?.report) {
-    const { factsUs, tablesUs } = update;
+  if (opts?.report) {
+    const { factsUs, tablesUs } = generation.work();
     const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
-  const view = createView(engine, generation, listed, state.view);
+  const view = createView(engine, generation, listed);
   clock("engine-modules");
-  state.view = view;
   const owned = signed.filter(({ language }) => language);
   const manifestEntries = new Map(owned.map(({ path: file, signature }) => [file, { sig: signature }]));
   return {
@@ -88,21 +91,12 @@ export async function buildWithEngine(
       clock("engine-others");
       const completed = joinIndex(index, listed, view, manifestEntries);
       attachEngineView(completed, view);
+      // Another build may have finished in between. Its state is as good a start for the next one.
+      if (history && history.newest === base) history.newest = view;
       clock("engine-join");
       return completed;
     },
   };
-}
-
-function newProject(engine: EngineBinding, root: string): Retained {
-  return { project: new engine.EngineProject(root, isFileIdentityCaseInsensitive()) };
-}
-
-function retainedProject(engine: EngineBinding, root: string): Retained {
-  const key = fileIdentityKey(root);
-  let known = retained.get(key);
-  if (!known) retained.set(key, (known = newProject(engine, root)));
-  return known;
 }
 
 type ListedFile = { file: string; language: string | undefined };
@@ -175,29 +169,17 @@ async function readModuleNames(root: string, listed: readonly ListedFile[]): Pro
   ];
 }
 
-/** Decodes what changed since the previous view and takes over the module objects of everything else. */
-function createView(
-  binding: EngineBinding,
-  generation: EngineGeneration,
-  listed: readonly ListedFile[],
-  previous: EngineView | undefined,
-): EngineView {
-  const all = generation.files();
+/** Decodes the owned files. Two indexes never share an object that a caller could change. */
+function createView(binding: EngineBinding, generation: EngineGeneration, listed: readonly ListedFile[]): EngineView {
   const files = new Map<number, EngineModule>();
   const numbers = new Map<string, number>();
-  const changed = previous ? new Set(generation.changedModules(previous.generation)) : undefined;
-  const wanted: number[] = [];
   const paths = new Map<number, string>();
-  for (const [at, number] of all.entries()) {
+  for (const [at, number] of generation.files().entries()) {
     const { file, language } = listed[at]!;
     paths.set(number, file);
-    if (!language) continue;
-    numbers.set(fileIdentityKey(file), number);
-    const known = changed?.has(number) ? undefined : previous?.files.get(number);
-    if (known?.module.file === file) files.set(number, known);
-    else wanted.push(number);
+    if (language) numbers.set(fileIdentityKey(file), number);
   }
-  const columns = generation.modules(Uint32Array.from(wanted));
+  const columns = generation.modules(Uint32Array.from(numbers.values()));
   decodeModules(
     columns,
     (number) => paths.get(number) ?? "",

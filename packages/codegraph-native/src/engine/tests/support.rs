@@ -1,22 +1,23 @@
 //! A project in memory, asked by quoting the source.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::engine::answers::{graph, references, Declared, EdgeLabel, Purpose};
 use crate::engine::facts::{Language, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
-use crate::engine::project::{Listing, Project};
 use crate::engine::resolve::{ImportTarget, Module, Resolution};
 use crate::engine::tables::{FileId, Manifest, PathRules};
+use crate::engine::update::{Listing, Update};
 
 /// Runs `work` with the stack that the engine gives its own workers, but without its optimizations.
 pub(super) fn on_deep_stack(work: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new().stack_size(64 << 20).spawn(work).unwrap().join().unwrap();
 }
 
+#[derive(Clone)]
 pub(super) struct Fixture {
-    project: Project,
+    now: Arc<Generation>,
     fold_case: bool,
     files: BTreeMap<String, String>,
     pub last: UpdateStats,
@@ -32,6 +33,20 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
     }
 }
 
+/// An update that has all its texts.
+pub(super) struct Started {
+    pub update: Update,
+    pub texts: Vec<Option<String>>,
+    manifests: Vec<(Arc<str>, String)>,
+}
+
+impl Started {
+    pub(super) fn finish(&self) -> (Arc<Generation>, UpdateStats) {
+        let (generation, stats) = self.update.finish(self.texts.clone(), self.manifests.clone(), 1).unwrap();
+        (Arc::new(generation), stats)
+    }
+}
+
 impl Fixture {
     pub(super) fn new(files: &[(&str, &str)]) -> Self {
         Self::on_disk(files, false)
@@ -40,7 +55,7 @@ impl Fixture {
     /// A project on a file system that may take two spellings of a path for one file.
     pub(super) fn on_disk(files: &[(&str, &str)], fold_case: bool) -> Self {
         let mut fixture = Self {
-            project: Project::new(PathRules { root: "/p".into(), fold_case }),
+            now: Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case })),
             fold_case,
             files: files.iter().map(|(path, text)| (format!("/p/{path}"), text.to_string())).collect(),
             last: UpdateStats::default(),
@@ -51,12 +66,16 @@ impl Fixture {
 
     /// Writes a file, or deletes it, and makes the next generation.
     pub(super) fn edit(&mut self, path: &str, text: Option<&str>) -> Arc<Generation> {
+        self.write(path, text);
+        self.build()
+    }
+
+    pub(super) fn write(&mut self, path: &str, text: Option<&str>) {
         let path = format!("/p/{path}");
         match text {
             Some(text) => self.files.insert(path, text.to_string()),
             None => self.files.remove(&path),
         };
-        self.build()
     }
 
     /// Gives a file another path in one step.
@@ -66,22 +85,26 @@ impl Fixture {
     }
 
     fn build(&mut self) -> Arc<Generation> {
+        (self.now, self.last) = self.start().finish();
+        self.now.clone()
+    }
+
+    /// An update from the newest generation to the files as they are now. Nothing changes until somebody takes it over.
+    pub(super) fn start(&self) -> Started {
         let (manifests, sources): (Vec<_>, Vec<_>) = self.files.iter().partition(|(path, _)| Manifest::is_one(path));
         let listing = sources.iter().map(|(path, text)| Listing {
             path: path.as_str().into(),
             language: language_of(path),
             signature: text.as_str().into(),
         });
-        let texts: HashMap<_, _> =
-            sources.iter().enumerate().map(|(index, (_, text))| (index, Some(text.to_string()))).collect();
+        let update = Update::new(&self.now, listing.collect());
+        let texts = update.stale().iter().map(|index| Some(sources[*index].1.clone())).collect();
         let manifests = manifests.into_iter().map(|(path, text)| (path.as_str().into(), text.clone())).collect();
-        let (generation, stats) = self.project.commit(listing.collect(), texts, manifests, 1);
-        self.last = stats;
-        generation
+        Started { update, texts, manifests }
     }
 
     pub(super) fn now(&self) -> Arc<Generation> {
-        self.project.current().clone()
+        self.now.clone()
     }
 
     /// The same files in an engine that never saw another state.
@@ -151,7 +174,7 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
         lines.push(format!("{} loads {:?}", generation.file(file).path, leads.collect::<Vec<_>>()));
         for decl in facts.decls.ids() {
             let target = Declared { file, decl };
-            let found = references(generation, target, Purpose::Rename);
+            let found = references(generation, target, Purpose::Rename, 1);
             let used = |file: FileId, at: Option<UseId>| {
                 let start = at.map_or(0, |at| generation.facts(file).unwrap().uses[at].span.start);
                 format!("{}@{start}", generation.file(file).path)
@@ -197,7 +220,7 @@ pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: 
     let facts = generation.facts(file).unwrap();
     let declared = facts.decls.iter().find(|(_, decl)| decl.span.start == offset).map(|(id, _)| id);
     let target = Declared { file, decl: declared.unwrap_or_else(|| panic!("{quote} declares nothing")) };
-    let found = references(generation, target, purpose);
+    let found = references(generation, target, purpose, 1);
     let at = |file: FileId, id: UseId| {
         let facts = generation.facts(file).unwrap();
         place(generation, file, facts.uses[id].span.start, facts.text(facts.uses[id].name))

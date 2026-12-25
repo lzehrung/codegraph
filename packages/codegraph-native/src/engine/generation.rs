@@ -5,10 +5,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::facts::{lower, FileFacts, Language, LowerError};
-use super::name::hash_of;
+use super::name::{hash_of, HashedMap};
 use super::parallel;
 use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
-use super::tables::{ChangedKeys, Contribution, FileId, FileState, Manifest, PathRules, Reader, Row, Tables, UnitId};
+use super::tables::{
+    ChangedKeys, Contribution, FileId, FileState, Manifest, PathKey, PathRules, Reader, Row, Tables, UnitId,
+};
 
 /// What became of a file's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +69,8 @@ pub(crate) enum ChangeKind {
 
 pub(crate) struct Generation {
     pub number: u64,
+    /// The number of every path that this generation or one before it listed.
+    numbers: Arc<HashedMap<PathKey, FileId>>,
     files: Vec<SourceFile>,
     /// The listed files in the project's order, which is the order of every answer.
     listed: Vec<FileId>,
@@ -75,6 +79,9 @@ pub(crate) struct Generation {
     imports: Lazy<ImportResults>,
     results: Lazy<FileResults>,
 }
+
+/// Below this many files, numbers of deleted ones are not worth a fresh start.
+const MIN_WORN: usize = 64;
 
 /// One value per file, worked out on the first request.
 type Lazy<T> = Vec<OnceLock<Arc<T>>>;
@@ -94,13 +101,26 @@ pub(crate) struct UpdateStats {
 
 impl Generation {
     pub(crate) fn empty(rules: PathRules) -> Self {
-        let (imports, results) = (Vec::new(), Vec::new());
-        Self { number: 0, files: Vec::new(), listed: Vec::new(), tables: Tables::new(rules), imports, results }
+        Self {
+            number: 0,
+            numbers: Arc::default(),
+            files: Vec::new(),
+            listed: Vec::new(),
+            tables: Tables::new(rules),
+            imports: Vec::new(),
+            results: Vec::new(),
+        }
     }
 
     /// The generation after `changes`. This one stays as it is, also for files nobody has asked about yet.
-    pub(crate) fn next(&self, changes: Vec<Change>, listed: Vec<FileId>, threads: usize) -> (Self, UpdateStats) {
-        let rules = self.tables.rules();
+    pub(crate) fn next(
+        &self,
+        numbers: Arc<HashedMap<PathKey, FileId>>,
+        changes: Vec<Change>,
+        listed: Vec<FileId>,
+        threads: usize,
+    ) -> (Self, UpdateStats) {
+        let rules = self.rules();
         let threads = parallel::threads_for(changes.len(), threads);
         let started = Instant::now();
         let built = parallel::map(&changes, threads, |change| self.build(rules, change));
@@ -132,7 +152,39 @@ impl Generation {
             stats.dropped_results += u32::from(!holds);
             holds
         });
-        (Self { number: self.number + 1, files, listed, tables, imports, results }, stats)
+        (Self { number: self.number + 1, numbers, files, listed, tables, imports, results }, stats)
+    }
+
+    pub(crate) fn rules(&self) -> &PathRules {
+        self.tables.rules()
+    }
+
+    pub(crate) fn numbers(&self) -> &Arc<HashedMap<PathKey, FileId>> {
+        &self.numbers
+    }
+
+    /// The file that a listing describes just as this generation has it. Another spelling of the path is a difference,
+    /// because answers show it and rows stand in path order.
+    pub(crate) fn known(&self, path: &str, language: Option<Language>, signature: &str) -> Option<&SourceFile> {
+        let file = self.file(*self.numbers.get(&self.rules().key(path))?);
+        let is_same = *file.path == *path && *file.signature == *signature && file.language == language;
+        (is_same && file.outcome != Outcome::Gone).then_some(file)
+    }
+
+    /// The files that are not deleted.
+    pub(crate) fn files_left(&self) -> impl Iterator<Item = FileId> + '_ {
+        let left = |(_, file): &(usize, &SourceFile)| file.outcome != Outcome::Gone;
+        self.files.iter().enumerate().filter(left).map(|(index, _)| FileId(index as u32))
+    }
+
+    /// Whether most of its numbers belong to deleted files.
+    pub(crate) fn is_worn(&self) -> bool {
+        self.files.len() > 2 * self.files_left().count().max(MIN_WORN)
+    }
+
+    /// A project at the same place without files.
+    pub(crate) fn emptied(&self) -> Self {
+        Self::empty(self.rules().clone())
     }
 
     fn build(&self, rules: &PathRules, change: &Change) -> (SourceFile, Contribution) {
@@ -186,10 +238,6 @@ impl Generation {
         &self.listed
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.files.len()
-    }
-
     pub(crate) fn facts(&self, id: FileId) -> Option<&FileFacts> {
         self.files.get(id.index())?.facts.as_deref()
     }
@@ -213,29 +261,6 @@ impl Generation {
     /// The Go package or ECMAScript module a file belongs to.
     pub(crate) fn unit(&self, id: FileId) -> Option<UnitId> {
         self.tables.unit(id)
-    }
-
-    /// Works out the results of every file, for answers that need all of them.
-    pub(crate) fn resolve_all(&self, threads: usize) {
-        let missing = |id: &FileId| self.facts(*id).is_some() && self.results[id.index()].get().is_none();
-        let open: Vec<_> = self.listed.iter().copied().filter(missing).collect();
-        if !open.is_empty() {
-            parallel::map(&open, parallel::threads_for(open.len(), threads), |id| {
-                self.results(*id);
-            });
-        }
-    }
-
-    /// The files whose module index is not the very same as in `other`.
-    pub(crate) fn changed_modules<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = FileId> + 'a {
-        let facts = |generation: &'a Self, id: FileId| generation.files.get(id.index())?.facts.as_ref();
-        let same = move |id: FileId| {
-            let same_facts =
-                facts(self, id).zip(facts(other, id)).is_some_and(|(left, right)| Arc::ptr_eq(left, right));
-            same_facts
-                && self.imports(id).zip(other.imports(id)).is_some_and(|(left, right)| left.targets == right.targets)
-        };
-        self.listed.iter().copied().filter(move |id| !same(*id))
     }
 }
 

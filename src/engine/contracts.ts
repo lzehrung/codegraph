@@ -8,7 +8,8 @@
 export type EngineListedFile = { path: string; language?: string; signature: string };
 export type EngineManifest = { path: string; text: string };
 
-export type EngineUpdate = {
+/** What it took to make a generation. */
+export type EngineWork = {
   lowered: number;
   changedKeys: number;
   keptResults: number;
@@ -35,26 +36,28 @@ export type EngineReferences = { sites: Uint32Array; doubts: Uint32Array; twins:
 
 /** One immutable state of a project. */
 export type EngineGeneration = {
+  /** Starts an update to the complete new listing. */
+  update(files: EngineListedFile[]): EngineUpdate;
+  work(): EngineWork;
   files(): Uint32Array;
-  resolveAll(threads: number): void;
   modules(files: Uint32Array): EngineModuleColumns;
   /** The edges that start in these files. */
-  graph(files: Uint32Array, threads: number): EngineGraphColumns;
+  graph(files: Uint32Array): EngineGraphColumns;
   definition(file: number, line: number, column: number): EngineDefinition;
   references(file: number, decl: number, rename: boolean): EngineReferences;
-  changedModules(other: EngineGeneration): Uint32Array;
 };
 
-export type EngineProject = {
-  /** The positions of the files whose text `commit` needs. */
-  stage(files: EngineListedFile[]): number[];
-  commit(positions: number[], texts: (string | null)[], manifests: EngineManifest[], threads: number): EngineGeneration;
-  lastUpdate(): EngineUpdate | null;
+/** One update on its way. It changes nothing that anybody else can see, however it ends. */
+export type EngineUpdate = {
+  /** The positions of the files whose text `finish` needs. */
+  stale(): Uint32Array;
+  /** Makes the next generation from one text for each stale file, or null for one that could not be read. */
+  finish(texts: (string | null)[], manifests: EngineManifest[], threads: number): EngineGeneration;
 };
 
 /** What an addon with the engine exports beside the parser functions. */
 export type EngineBinding = {
-  EngineProject: new (root: string, foldCase: boolean) => EngineProject;
+  EngineGeneration: { empty(root: string, foldCase: boolean): EngineGeneration };
   engineEdgeLabels: () => string[];
   engineLayout: () => number;
 };

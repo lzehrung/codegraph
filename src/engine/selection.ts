@@ -18,11 +18,11 @@ export function selectedEngine(): EngineBinding | undefined {
   if (!rustEngineSelected()) return undefined;
   const state = loadBinding();
   if (!state.loaded) return undefined;
-  const { EngineProject, engineEdgeLabels, engineLayout } = state.binding;
-  if (!EngineProject || !engineEdgeLabels || engineLayout?.() !== ENGINE_LAYOUT) {
+  const { EngineGeneration, engineEdgeLabels, engineLayout } = state.binding;
+  if (!EngineGeneration || !engineEdgeLabels || engineLayout?.() !== ENGINE_LAYOUT) {
     throw new Error("This native addon does not contain the Rust engine that this version of Codegraph reads.");
   }
-  return { EngineProject, engineEdgeLabels, engineLayout };
+  return { EngineGeneration, engineEdgeLabels, engineLayout };
 }
 
 /** The language id of a file that the selected engine indexes. */

@@ -1,6 +1,7 @@
 //! An update must give what a fresh build gives, redo little, and leave older generations alone.
 
 use super::support::{ask, everything, Fixture};
+use crate::engine::update::{Listing, Update, UpdateError};
 
 const WORK: &str = "go 1.22\n\nuse ./app\nuse ./lib\n";
 const APP: &str =
@@ -325,4 +326,65 @@ fn another_spelling_of_a_path_is_an_edit() {
     everything(&project.now());
     let new = project.rename("lib/A_Test.go", "lib/A_test.go");
     assert_eq!(everything(&new), everything(&project.fresh()));
+}
+
+/// Two updates start from one state, finish in the other order, and neither shows in the other or in the state itself.
+#[test]
+fn updates_of_one_state_do_not_see_each_other() {
+    let project = workspace();
+    let base = project.now();
+    let before = everything(&base);
+    let (mut left, mut right) = (project.clone(), project.clone());
+    left.write("lib/lib.go", Some(&LIB.replace("New", "Make")));
+    left.write("app/left.go", Some("package main\n\nfunc left() { helper() }\n"));
+    right.write("lib/base.go", None);
+    right.write("app/right.go", Some("package main\n\nfunc right() { helper() }\n"));
+    let (first, second) = (left.start(), right.start());
+    let (second, _) = second.finish();
+    let (first, _) = first.finish();
+    assert_eq!(everything(&first), everything(&left.fresh()));
+    assert_eq!(everything(&second), everything(&right.fresh()));
+    assert_eq!(everything(&base), before);
+    // Whichever of them counts as the newest, the next update starts well.
+    for mut next in [left, right] {
+        assert_eq!(everything(&next.edit("lib/base.go", Some(BASE))), everything(&next.fresh()));
+    }
+}
+
+#[test]
+fn an_update_that_cannot_finish_leaves_its_base_alone() {
+    let mut project = workspace();
+    let base = project.now();
+    let before = everything(&base);
+    project.write("lib/lib.go", Some(&LIB.replace("New", "Make")));
+    let started = project.start();
+    assert_eq!(started.texts.len(), 1);
+    let wrong = [vec![], vec![Some(LIB.to_string()), None]];
+    for texts in wrong {
+        assert_eq!(started.update.finish(texts, Vec::new(), 1).err(), Some(UpdateError::WrongTexts));
+    }
+    let listing = Listing { path: "/p/lib/lib.go".into(), language: None, signature: "".into() };
+    let twice = Update::new(&base, vec![listing.clone(), listing]);
+    assert_eq!(twice.finish(Vec::new(), Vec::new(), 1).err(), Some(UpdateError::Repeated));
+    assert_eq!(everything(&base), before);
+    assert_eq!(everything(&started.finish().0), everything(&project.fresh()));
+}
+
+/// Numbers of deleted files are not dragged along for ever, and generations that use them keep working.
+#[test]
+fn a_project_that_lost_most_of_its_files_starts_over() {
+    let extra: Vec<_> =
+        (0..200).map(|index| (format!("app/x{index}.go"), format!("package main\n\nfunc x{index}() {{}}\n"))).collect();
+    let mut project = workspace();
+    extra.iter().for_each(|(path, text)| project.write(path, Some(text)));
+    let full = project.edit("app/last.go", Some("package main\n\nfunc last() { x7() }\n"));
+    assert!(full.numbers().len() > 200);
+    let before = everything(&full);
+    extra.iter().for_each(|(path, _)| project.write(path, None));
+    let small = project.edit("app/x7.go", Some("package main\n\nfunc x7() {}\n"));
+    assert_eq!(everything(&small), everything(&project.fresh()));
+    let next = project.edit("app/helpers.go", Some(HELPERS));
+    assert!(next.numbers().len() < 20, "{} numbers", next.numbers().len());
+    assert_eq!(everything(&next), everything(&project.fresh()));
+    assert_eq!(everything(&full), before);
 }

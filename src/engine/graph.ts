@@ -14,7 +14,6 @@ const CALL_WORDS = 14;
 export function engineGraphUnits(
   index: ProjectIndex,
   fileKeys: ReadonlySet<string> | undefined,
-  threads: number | undefined,
 ): ReadonlyMap<string, FileUnit> | undefined {
   const view = engineViewOf(index);
   if (!view) return undefined;
@@ -31,7 +30,7 @@ export function engineGraphUnits(
     units.set(fileKey, unit);
     byNumber.set(number, unit);
   }
-  const columns = view.generation.graph(Uint32Array.from(byNumber.keys()), threads ?? 0);
+  const columns = view.generation.graph(Uint32Array.from(byNumber.keys()));
   const idOf = nodeIds(view);
   addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf);
   addOuterCalls(columns.calls, byNumber, idOf);

@@ -63,7 +63,7 @@ import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
-import { buildWithEngine } from "../engine/build.js";
+import { buildWithEngine, type EngineHistory } from "../engine/build.js";
 import { rustEngineSelected, selectedEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
@@ -1468,6 +1468,7 @@ type BuildIndexHelperOptions = {
    * project, but the snapshot of this build alone would not.
    */
   engineFiles?: ReadonlyMap<string, ProjectIndexManifestEntry>;
+  engineHistory?: EngineHistory;
 };
 
 type IndexBuildRunState = {
@@ -1735,6 +1736,7 @@ type FullDiscoveryBuildHelpers = Pick<
   | "rebuildResolvedModules"
   | "onSourceFiles"
   | "sourceListing"
+  | "engineHistory"
 >;
 
 type FullDiscoveryBuildOptions = BuildOptions & Pick<IncrementalBuildOptions, "additionalFiles">;
@@ -2712,14 +2714,14 @@ async function buildIndexWithSelectedEngine(
 ): Promise<ProjectIndex> {
   const engine = selectedEngine();
   if (!engine) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
-  const { onSourceFiles, ...restOpts } = helperOpts;
+  const { onSourceFiles, engineHistory, ...restOpts } = helperOpts;
   const { paths } = helperOpts.discoveryContext;
   await paths.initializeIdentity(projectRoot);
   const files = Array.from(new Set(normalizeIndexedFileInputs(projectRoot, paths, rawFiles, "Index file")));
   const confinedRoot = helperOpts.confineReads ? await paths.physical(projectRoot) : undefined;
   const readSource = (file: string): Promise<string> =>
     confinedRoot ? readConfinedUtf8File(confinedRoot, projectRoot, file) : fsp.readFile(file, "utf8");
-  const built = await buildWithEngine(engine, projectRoot, files, opts, readSource);
+  const built = await buildWithEngine(engine, projectRoot, files, opts, readSource, engineHistory);
   if (!built) return await buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts);
   onSourceFiles?.(files, !!helperOpts.symlinks?.length);
   const rest = await buildIndexFromFileListInProbeCache(projectRoot, built.remaining, opts, {
@@ -4032,6 +4034,7 @@ async function buildProjectIndexWithManifestOptions(
       ...(helperOpts.graphDelta ? { graphDelta: helperOpts.graphDelta } : {}),
       ...(helperOpts.rebuildResolvedModules ? { rebuildResolvedModules: true } : {}),
       ...(helperOpts.onSourceFiles ? { onSourceFiles: helperOpts.onSourceFiles } : {}),
+      ...(helperOpts.engineHistory ? { engineHistory: helperOpts.engineHistory } : {}),
       ...(helperOpts.deltaSelection ? { deltaSelection: helperOpts.deltaSelection } : {}),
       projectFiles,
       transientFiles,
@@ -4164,6 +4167,8 @@ export type DiscoveredIndexPlan = {
   incrementalPlan?: IncrementalFilePlan;
   sourceListing?: IndexSourceListing;
   onSourceFiles?: BuildIndexHelperOptions["onSourceFiles"];
+  /** What the owner of the builds keeps from one to the next. */
+  engineHistory?: EngineHistory;
 };
 
 export function buildDiscoveredProjectIndex(
@@ -4270,6 +4275,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       ...deltaHelpers,
       ...(plan?.sourceListing ? { sourceListing: plan.sourceListing } : {}),
       ...(plan?.onSourceFiles ? { onSourceFiles: plan.onSourceFiles } : {}),
+      ...(plan?.engineHistory ? { engineHistory: plan.engineHistory } : {}),
     };
     if (cacheMode !== "disk") {
       return await buildProjectIndexWithManifestOptions(projectRoot, opts, {

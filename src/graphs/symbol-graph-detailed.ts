@@ -614,7 +614,7 @@ async function buildDetailedGraph(
     });
   } else {
     const wholeGraph = !membersOnly && scopeMode === "all";
-    const engineUnits = wholeGraph ? engineGraphUnits(index, unitInputs.optionFileKeys, undefined) : undefined;
+    const engineUnits = wholeGraph ? engineGraphUnits(index, unitInputs.optionFileKeys) : undefined;
     for (const indexedModule of index.byFile.values()) {
       debug?.beginFile(indexedModule.file);
       const engineUnit = engineUnits?.get(fileIdentityKey(indexedModule.file));

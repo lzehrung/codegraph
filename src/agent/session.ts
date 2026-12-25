@@ -8,6 +8,7 @@ import {
   emitIndexCheckStart,
   type IndexSourceListing,
 } from "../indexer/build-index.js";
+import type { EngineHistory } from "../engine/build.js";
 import { attachQuerySyntaxViews, detachQuerySyntaxViews, type QuerySyntaxViews } from "../indexer/parsed-cache.js";
 import { resolveIncrementalFilePlan, type IncrementalFilePlan, type PathStats } from "../indexer/incremental-plan.js";
 import { computeConfigHash } from "../indexer/build-cache/manifest.js";
@@ -717,6 +718,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   const shadowDetailedGraph = keepsDetailedGraphUnits && detailedGraphShadowCompareEnabled();
   let detailedGraphState: DetailedGraphState | undefined;
   let detailedGraphReuseOff = false;
+  // What the Rust engine updates from. Like the units above it stays across `invalidate` and ends with the session.
+  const engineHistory: EngineHistory | undefined = options.buildOptions?.cache === "off" ? undefined : {};
   const recordsDetailedGraphUnits = (index: ProjectIndex): boolean => {
     if (!keepsDetailedGraphUnits || detailedGraphReuseOff || requestSessions.has(session)) return false;
     return shadowDetailedGraph || indexServesIncrementalDetailedGraph(index);
@@ -894,6 +897,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const index = await buildDiscoveredProjectIndex(options.root, buildOptions, {
         ...(incrementalPlan ? { incrementalPlan } : {}),
         ...(sourceListing ? { sourceListing } : {}),
+        ...(engineHistory ? { engineHistory } : {}),
         onSourceFiles: (accepted, reachedLinks) => {
           files = accepted;
           reachesLinkedFiles ||= hasListing && reachedLinks;

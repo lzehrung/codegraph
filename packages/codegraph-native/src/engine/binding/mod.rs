@@ -1,11 +1,10 @@
-//! The engine as Node sees it: a project that takes listings and texts, and generations that answer questions.
+//! The engine as Node sees it: generations that answer questions, and updates that make one from another.
 //!
 //! Declarations cross as numbers (file, declaration). TypeScript turns them into the objects of its own module index,
 //! so every answer refers to the same objects as the maps do.
 
 mod columns;
 
-use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
@@ -15,9 +14,9 @@ use napi_derive::napi;
 use super::answers::{self, Answer, Declared, Purpose};
 use super::arena::Id;
 use super::facts::Language;
-use super::generation::Generation;
-use super::project::{Listing, Project};
+use super::generation::{Generation, UpdateStats};
 use super::tables::{FileId, PathRules};
+use super::update::{Listing, Update, UpdateError};
 use columns::{GraphColumns, ModuleColumns};
 
 /// A listed file: its absolute path with forward slashes, the language id if this engine owns it, and what
@@ -38,7 +37,7 @@ pub struct EngineManifest {
 
 /// What an update did.
 #[napi(object)]
-pub struct EngineUpdate {
+pub struct EngineWork {
     pub lowered: u32,
     pub changed_keys: u32,
     pub kept_results: u32,
@@ -76,62 +75,38 @@ fn guarded<T>(work: impl FnOnce() -> T) -> Result<T> {
     })
 }
 
+/// One update on its way. It changes nothing that anybody else can see, however it ends.
 #[napi]
-pub struct EngineProject {
-    project: Project,
-    staged: Vec<Listing>,
-    update: Option<EngineUpdate>,
+pub struct EngineUpdate {
+    update: Update,
 }
 
 #[napi]
-impl EngineProject {
-    #[napi(constructor)]
-    pub fn new(root: String, fold_case: bool) -> Self {
-        let rules = PathRules { root: root.into(), fold_case };
-        Self { project: Project::new(rules), staged: Vec::new(), update: None }
+impl EngineUpdate {
+    /// The positions of the listed files whose text `finish` needs.
+    #[napi]
+    pub fn stale(&self) -> Uint32Array {
+        self.update.stale().iter().map(|index| *index as u32).collect::<Vec<_>>().into()
     }
 
-    /// Takes the complete new listing and returns the positions of the files whose text `commit` needs.
+    /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
+    /// not be read.
     #[napi]
-    pub fn stage(&mut self, files: Vec<EngineFile>) -> Result<Vec<u32>> {
-        let listing = files.into_iter().map(|file| Listing {
-            path: file.path.into(),
-            language: file.language.as_deref().and_then(Language::from_id),
-            signature: file.signature.into(),
-        });
-        self.staged = listing.collect();
-        let stale = guarded(|| self.project.stale(&self.staged))?;
-        Ok(stale.iter().enumerate().filter(|(_, stale)| **stale).map(|(index, _)| index as u32).collect())
-    }
-
-    /// Publishes the staged listing as the next generation. `texts` belong to the positions `stage` returned; nothing
-    /// stands for a file that could not be read.
-    #[napi]
-    pub fn commit(
-        &mut self,
-        positions: Vec<u32>,
+    pub fn finish(
+        &self,
         texts: Vec<Option<String>>,
         manifests: Vec<EngineManifest>,
         threads: u32,
     ) -> Result<EngineGeneration> {
-        let listing = std::mem::take(&mut self.staged);
-        let texts: HashMap<usize, Option<String>> = positions.into_iter().map(|at| at as usize).zip(texts).collect();
         let manifests = manifests.into_iter().map(|each| (Arc::from(each.path), each.text)).collect();
-        let (generation, stats) = guarded(|| self.project.commit(listing, texts, manifests, threads as usize))?;
-        self.update = Some(EngineUpdate {
-            lowered: stats.lowered,
-            changed_keys: stats.changed_keys,
-            kept_results: stats.kept_results,
-            dropped_results: stats.dropped_results,
-            facts_us: stats.facts_us,
-            tables_us: stats.tables_us,
-        });
-        Ok(EngineGeneration { generation })
-    }
-
-    #[napi]
-    pub fn last_update(&mut self) -> Option<EngineUpdate> {
-        self.update.take()
+        let finished = guarded(|| self.update.finish(texts, manifests, threads as usize))?;
+        let (generation, work) = finished.map_err(|error| {
+            Error::from_reason(match error {
+                UpdateError::WrongTexts => "The Rust engine needs one text for each file it asked for.",
+                UpdateError::Repeated => "The Rust engine was given a file twice.",
+            })
+        })?;
+        Ok(EngineGeneration { generation: Arc::new(generation), work, threads: threads as usize })
     }
 }
 
@@ -139,20 +114,43 @@ impl EngineProject {
 #[napi]
 pub struct EngineGeneration {
     generation: Arc<Generation>,
+    work: UpdateStats,
+    /// How many threads its answers may use, 0 for as many as the machine has.
+    threads: usize,
 }
 
 #[napi]
 impl EngineGeneration {
+    /// A project without files, from which every other generation comes.
+    #[napi(factory)]
+    pub fn empty(root: String, fold_case: bool) -> Self {
+        let generation = Generation::empty(PathRules { root: root.into(), fold_case });
+        Self { generation: Arc::new(generation), work: UpdateStats::default(), threads: 0 }
+    }
+
+    /// Starts an update to the complete new listing.
+    #[napi]
+    pub fn update(&self, files: Vec<EngineFile>) -> Result<EngineUpdate> {
+        let listing = files.into_iter().map(|file| Listing {
+            path: file.path.into(),
+            language: file.language.as_deref().and_then(Language::from_id),
+            signature: file.signature.into(),
+        });
+        let listing = listing.collect();
+        Ok(EngineUpdate { update: guarded(|| Update::new(&self.generation, listing))? })
+    }
+
+    /// What it took to make this generation.
+    #[napi]
+    pub fn work(&self) -> EngineWork {
+        let UpdateStats { lowered, changed_keys, kept_results, dropped_results, facts_us, tables_us } = self.work;
+        EngineWork { lowered, changed_keys, kept_results, dropped_results, facts_us, tables_us }
+    }
+
     /// The numbers of the listed files, in listing order.
     #[napi]
     pub fn files(&self) -> Uint32Array {
         self.generation.listed().iter().map(|file| file.0).collect::<Vec<_>>().into()
-    }
-
-    /// Works out every result now instead of when it is asked for.
-    #[napi]
-    pub fn resolve_all(&self, threads: u32) -> Result<()> {
-        guarded(|| self.generation.resolve_all(threads as usize))
     }
 
     /// The contents of the module index of these files.
@@ -163,9 +161,9 @@ impl EngineGeneration {
 
     /// The edges that start in these files.
     #[napi]
-    pub fn graph(&self, files: Uint32Array, threads: u32) -> Result<GraphColumns> {
+    pub fn graph(&self, files: Uint32Array) -> Result<GraphColumns> {
         let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
-        guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, threads as usize)))
+        guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, self.threads)))
     }
 
     #[napi]
@@ -187,14 +185,8 @@ impl EngineGeneration {
     pub fn references(&self, file: u32, decl: u32, rename: bool) -> Result<EngineReferences> {
         let target = Declared { file: FileId(file), decl: Id::new(decl as usize) };
         let purpose = if rename { Purpose::Rename } else { Purpose::Read };
-        guarded(|| columns::references(&self.generation, &answers::references(&self.generation, target, purpose)))
-    }
-
-    /// The listed files whose module index differs from the one in `other`.
-    #[napi]
-    pub fn changed_modules(&self, other: &EngineGeneration) -> Result<Uint32Array> {
-        let changed =
-            guarded(|| self.generation.changed_modules(&other.generation).map(|file| file.0).collect::<Vec<_>>())?;
-        Ok(changed.into())
+        guarded(|| {
+            columns::references(&self.generation, &answers::references(&self.generation, target, purpose, self.threads))
+        })
     }
 }

@@ -71,7 +71,7 @@ pub(crate) enum Purpose {
     Rename,
 }
 
-pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose) -> References {
+pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
     found.twins = twins(generation, target);
@@ -108,7 +108,7 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     // Resolving is the expensive part, and it is only shared out when many files were never asked about.
     let open = files.iter().filter(|file| !generation.is_resolved(**file)).count();
     if open > 1 {
-        parallel::map(&files, parallel::threads_for(open, 0), |file| {
+        parallel::map(&files, parallel::threads_for(open, threads), |file| {
             generation.results(*file);
         });
     }
