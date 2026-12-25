@@ -440,6 +440,33 @@ func main() {
     expect(await goToDefinition(index, { file: reader, line: 3, column: 1 })).toMatchObject({ status: "ok" });
   });
 
+  it("gives a name that continues on the next line both of its ends", async () => {
+    const source = 'class Job {\n  "wal\\\nk"() {}\n  run() {}\n}\nnew Job()["r\\\nun"]();\nnew Job().walk();\n';
+    const file = normalizePath(path.join(root, "web/split.ts"));
+    await fsp.writeFile(file, source);
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+    /** The range of the first place where the file spells a name like this. */
+    const rangeOf = (spelled: string): Range => {
+      const [start, end] = [source.indexOf(spelled), source.indexOf(spelled) + spelled.length].map((offset) => {
+        const { line, column } = placeAt("web/split.ts", source, offset);
+        return { line, column, index: offset };
+      });
+      return { start: start!, end: end! };
+    };
+
+    const walk = index.byFile.get(fileIdentityKey(file))!.locals.find(({ localName }) => localName === "walk");
+    expect(walk?.range).toEqual(rangeOf("wal\\\nk"));
+    const run = await findReferences(index, { file, line: 4, column: 3 });
+    expect(run.status === "ok" && run.references.map(({ range }) => range)).toEqual([
+      rangeOf("run"),
+      rangeOf("r\\\nun"),
+    ]);
+    // A position on the second line of the name is a position on the name.
+    expect(await goToDefinition(index, { file, line: 7, column: 1 })).toMatchObject({
+      definition: { localName: "run", range: rangeOf("run") },
+    });
+  });
+
   it("takes a file in UTF-16 for one that nobody read", async () => {
     const { value, reader } = await writeReader([]);
     const code = Buffer.from('import { value } from "./value";\nvalue;\n', "utf16le");

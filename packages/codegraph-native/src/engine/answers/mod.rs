@@ -12,7 +12,7 @@ use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
-pub(crate) use references::{references, Purpose, References};
+pub(crate) use references::{references, Doubt, Purpose, References};
 
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

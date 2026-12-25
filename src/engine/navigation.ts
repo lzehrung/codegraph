@@ -15,11 +15,11 @@ import type {
 } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
-import { FAILURES, readToken } from "./modules.js";
+import { FAILURES, readRange } from "./modules.js";
 import { declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
 
-const SITE_WORDS = 7;
-const DOUBT_WORDS = 6;
+const SITE_WORDS = 9;
+const DOUBT_WORDS = 8;
 
 /** By the number of a `How`. */
 const PROVENANCE: readonly ResolutionProvenance[] = [
@@ -110,7 +110,10 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
     const { start, end } = each.range;
     if ("def" in request)
       return start.index === request.def.range.start.index && each.localName === request.def.localName;
-    return start.line === request.line && start.column <= request.column && request.column < end.column;
+    // A quoted name can continue on the next line.
+    const isFromStart = request.line > start.line || (request.line === start.line && request.column >= start.column);
+    const isToEnd = request.line < end.line || (request.line === end.line && request.column < end.column);
+    return isFromStart && isToEnd;
   };
   const declared = declarations.findIndex(isRequested);
   if (declared >= 0) {
@@ -199,9 +202,9 @@ function readSites(view: EngineView, words: Uint32Array, mode: "all" | "usages" 
   };
   for (let at = 0; at < words.length; at += SITE_WORDS) {
     const { module } = view.files.get(words[at]!)!;
-    const range = readToken(words, at + 1);
-    const place = words[at + 6]!;
-    const how = words[at + 5]!;
+    const range = readRange(words, at + 1);
+    const place = words[at + 8]!;
+    const how = words[at + 7]!;
     const binding = place === 1 || place === 2 ? importAt(module, range.start.index!) : undefined;
     // An alias is a name of its own, which a new name of the declaration leaves alone.
     if (mode === "rename" && place === 2) continue;
@@ -247,7 +250,7 @@ function readCoverage(
     }
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
     affected.set(fileIdentityKey(file), file);
-    if (kind >= 16) unaccounted ??= { file, range: readToken(doubts, at + 2) };
+    if (kind >= 16) unaccounted ??= { file, range: readRange(doubts, at + 2) };
   }
   if (truncated) reasons.add("truncated");
   if (!reasons.size) return { scope: "indexed_candidates", state: "complete" };

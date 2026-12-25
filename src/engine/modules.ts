@@ -29,8 +29,8 @@ export const FAILURES: Readonly<Record<number, string>> = {
 const REPLACED_BYTES = 7;
 
 const FILE_WORDS = 8;
-const DECL_WORDS = 12;
-const IMPORT_WORDS = 15;
+const DECL_WORDS = 14;
+const IMPORT_WORDS = 19;
 const EXPORT_WORDS = 8;
 
 /** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
@@ -61,15 +61,6 @@ export function readRange(words: Uint32Array, at: number): Range {
     start: { line: words[at]!, column: words[at + 1]!, index: words[at + 2]! },
     end: { line: words[at + 3]!, column: words[at + 4]!, index: words[at + 5]! },
   };
-}
-
-/** A token as line, column, index and length. */
-export function readToken(words: Uint32Array, at: number): Range {
-  const line = words[at]!;
-  const column = words[at + 1]!;
-  const index = words[at + 2]!;
-  const length = words[at + 3]!;
-  return { start: { line, column, index }, end: { line, column: column + length, index: index + length } };
 }
 
 /** Decodes the files of `columns`, calling `add` once per file in their order. */
@@ -150,7 +141,7 @@ function decodeDeclaration(
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
   const kind = KINDS[words[at + 2]!]!;
-  const range = readToken(words, at + 4);
+  const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   if (kind === SymbolKind.Function) {
     def.callable = isEcma ? decodeEcmaCallable(words, at, strings, def) : decodeCallable(words, at, strings, def);
@@ -162,7 +153,7 @@ function decodeDeclaration(
   if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.inFunction) def.functionScoped = true;
-  const doc = words[at + 11]!;
+  const doc = words[at + 13]!;
   if (doc) def.docstring = strings[doc - 1]!;
   return def;
 }
@@ -173,7 +164,7 @@ function decodeCallable(
   strings: readonly string[],
   { file, localName, range }: SymbolDef,
 ): CallableIdentity {
-  const owner = words[at + 10]!;
+  const owner = words[at + 12]!;
   return {
     kind: owner ? "instance-method" : "function",
     arity: decodeArity(words, at),
@@ -183,8 +174,8 @@ function decodeCallable(
 }
 
 function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] {
-  const least = words[at + 8]!;
-  const most = words[at + 9]!;
+  const least = words[at + 10]!;
+  const most = words[at + 11]!;
   return least ? { minArgs: least - 1, maxArgs: most ? most - 1 : null } : null;
 }
 
@@ -194,7 +185,7 @@ function decodeEcmaCallable(
   strings: readonly string[],
   { file, localName }: SymbolDef,
 ): CallableIdentity {
-  const owner = strings[words[at + 10]! - 1]!;
+  const owner = strings[words[at + 12]! - 1]!;
   const role = words[at + 3]! & FLAG.signature ? "signature" : "implementation";
   return { kind: "function", arity: decodeArity(words, at), owner, key: `${file}\0${owner}\0${localName}`, role };
 }
@@ -237,12 +228,12 @@ function decodeEcmaImport(
   const from = strings[words[at + 1]!]!;
   const local = words[at + 2]! && strings[words[at + 2]! - 1]!;
   if (!local) return null;
-  const localRange = readToken(words, at + 7);
+  const localRange = readRange(words, at + 7);
   const typeOnly = words[at + 6] === 1;
   if (words[at] === 0) return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
   if (words[at] === 2) return { kind: "default", local, from, localRange, resolved, typeOnly };
   const imported = strings[words[at + 3]! - 1]!;
-  const importedRange = readToken(words, at + 11);
+  const importedRange = readRange(words, at + 13);
   const isAlias = importedRange.start.index !== localRange.start.index;
   return {
     kind: "named",

@@ -57,8 +57,8 @@ pub struct EngineDefinition {
     pub reason: u32,
 }
 
-/// Sites as [file, line, column, index, length, how, place], doubts as [kind, file, line, column, index, length], and
-/// twins as [file, declaration].
+/// Sites as [file, range, how, place], doubts as [kind, file, range], and twins as [file, declaration]. A range is that of
+/// the graph columns, [line, column, index] of both ends.
 #[napi(object)]
 pub struct EngineReferences {
     pub sites: Uint32Array,
