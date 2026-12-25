@@ -1,10 +1,10 @@
 //! Answers, read from the results of a generation. Nothing here looks up a name: whatever a rule decides, it decided
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
-mod contracts;
 mod definition;
 mod graph;
 mod references;
+mod renames;
 
 use super::facts::{Decl, DeclId, DeclKind, Place, UseId};
 use super::generation::Generation;
@@ -12,7 +12,7 @@ use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
-pub(crate) use references::{references, Purpose, References};
+pub(crate) use references::{references, Doubt, Purpose, References};
 
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -19,9 +19,12 @@ static GO: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
 /// Standard packages with generic functions or types, which can hand back a type of the project.
 const GENERIC_GO_PACKAGES: [&str; 8] = ["cmp", "iter", "maps", "slices", "sync", "sync/atomic", "unique", "weak"];
 
+static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
+    LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
+
 /// Whether an ECMAScript platform uses the name for the object that holds all global names.
-pub(super) fn is_global_object(name: Name) -> bool {
-    ["globalThis", "window", "self", "global"].into_iter().any(|each| Name::new(each) == name)
+pub(crate) fn is_global_object(name: Name) -> bool {
+    GLOBAL_OBJECTS.contains(&name)
 }
 
 pub(super) fn is_go_builtin(name: Name) -> bool {

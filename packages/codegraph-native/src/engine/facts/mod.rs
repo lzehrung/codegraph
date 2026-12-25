@@ -682,6 +682,8 @@ pub(crate) struct FileFacts {
     pub exports: Arena<Export>,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
+    /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
+    pub documented: Vec<(NameId, bool)>,
     /// The name in the package clause.
     pub package: Option<NameId>,
     pub build_tag: Option<BuildTag>,

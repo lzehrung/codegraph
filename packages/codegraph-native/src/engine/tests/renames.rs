@@ -1,0 +1,185 @@
+//! A complete list of uses and a safe rename are two claims. The second one needs evidence of its own.
+
+use super::support::{uses_of, Fixture};
+use crate::engine::answers::Purpose;
+
+/// What stands against a new name for the first declaration behind `|` in the first file, beside its uses.
+fn against(files: &[(&str, &str)], quote: &str) -> Vec<String> {
+    let now = Fixture::new(files).now();
+    let (path, source) = files[0];
+    let lines = |purpose| uses_of(&now, path, source, quote, purpose).into_iter();
+    // The names of the kinds start with a capital letter, and the paths here do not.
+    let is_kind = |line: &String| line.starts_with(char::is_uppercase);
+    let doubts: Vec<_> = lines(Purpose::Read).filter(is_kind).collect();
+    assert_eq!(doubts, [""; 0], "{source}: whatever only a rename has to fear leaves the list complete");
+    lines(Purpose::Rename).filter(is_kind).collect()
+}
+
+#[test]
+fn only_a_hash_proves_that_nothing_else_needs_a_member() {
+    for (source, reason) in [
+        ("class Box { run() {} }", "Member a.ts:1:13 run"),
+        ("class Box { protected run() {} }", "Member a.ts:1:23 run"),
+        ("class Box { static run() {} }", "Member a.ts:1:20 run"),
+        ("interface Box { run: number }", "Member a.ts:1:17 run"),
+        ("enum Box { run }", "Member a.ts:1:12 run"),
+        ("class Box { constructor(public run: number) {} }", "Member a.ts:1:32 run"),
+        ("export namespace Box { export function run() {} }", "Member a.ts:1:40 run"),
+        // The compiler lets `box[key]` pass outside the class, whatever the type of the key says.
+        (
+            "class Box { private run = 1 }\nfunction get(box: Box, key: 'run') { return box[key] }",
+            "Member a.ts:1:21 run",
+        ),
+        ("class Box { constructor(private run: number) {} }", "Member a.ts:1:33 run"),
+    ] {
+        assert_eq!(against(&[("a.ts", source)], "|run"), [reason], "{source}");
+    }
+    for (source, quote) in [
+        ("class Box { #run = 1; get(key: string) { return this[key] } }", "|#run"),
+        ("export namespace Box { export interface run {} }", "|run"),
+        ("function get(run: number) { return run }", "|run"),
+    ] {
+        assert_eq!(against(&[("a.ts", source)], quote), [""; 0], "{source}");
+    }
+}
+
+/// `import * as kit` gives every exported name a second life as the member of an object.
+#[test]
+fn a_module_that_is_used_as_a_value_holds_the_names_of_its_values() {
+    let kit = "export function run() {}\nexport interface Row {}\n";
+    let user = |text: &str| against(&[("kit.ts", kit), ("user.ts", text)], "|run");
+    for harmless in [
+        "import { run } from './kit'\nrun()\nconst all = { run }",
+        "import * as kit from './kit'\nkit.run()\nlet row: kit.Row\nconst { run } = kit",
+        "import * as kit from './kit'\nexport { kit }",
+        "import * as path from 'node:path'\nconst all = path",
+    ] {
+        assert_eq!(user(harmless).iter().filter(|line| line.starts_with("HandedOn")).count(), 0, "{harmless}");
+    }
+    assert_eq!(user("import * as kit from './kit'\nconst all = kit"), ["HandedOn user.ts:2:13 kit"]);
+    assert_eq!(user("import * as kit from './kit'\nkit['r' + 'un']()"), ["HandedOn user.ts:2:1 kit"]);
+    assert_eq!(user("import * as kit from './kit'\ntype Name = keyof typeof kit"), ["HandedOn user.ts:2:26 kit"]);
+    let index = "export * as kit from './kit'\nexport * from './kit'\n";
+    let files = |text: &'static str| [("kit.ts", kit), ("index.ts", index), ("user.ts", text)];
+    let nested = files("import { kit } from './index'\nconst all = [kit]");
+    assert_eq!(against(&nested, "|run"), ["HandedOn user.ts:2:14 kit"]);
+    let whole = files("import * as index from './index'\nconst all = index");
+    assert_eq!(against(&whole, "|run"), ["HandedOn user.ts:2:13 index"]);
+    // A type is no member of the object.
+    assert_eq!(against(&whole, "|Row"), [""; 0]);
+}
+
+/// The top of a script declares members of the global object.
+#[test]
+fn a_global_object_that_is_used_as_a_value_holds_the_values_of_scripts() {
+    let script = ("one.js", "var count = 1\n");
+    let user = |text: &str| against(&[script, ("user.js", text)], "|count");
+    assert_eq!(user("const all = globalThis\n"), ["HandedOn user.js:1:13 globalThis"]);
+    assert_eq!(user("const name = 'cou' + 'nt'\nwindow[name]\n"), ["HandedOn user.js:2:1 window"]);
+    assert_eq!(user("globalThis.count = 2\nwindow.close()\n"), [""; 0]);
+    assert_eq!(user("function run(self) { return self }\n"), [""; 0]);
+    let holder = ("user.ts", "export const all = globalThis\n");
+    // The names of a module are not there, nor are types.
+    assert_eq!(against(&[("a.ts", "export const count = 1\n"), holder], "|count"), [""; 0]);
+    assert_eq!(against(&[("a.ts", "type Count = 1\n"), holder], "|Count"), [""; 0]);
+}
+
+/// `<b/>` calls a function that only a comment or the configuration names.
+#[test]
+fn a_name_that_elements_call_is_no_use_and_still_needed() {
+    let view =
+        "/* @jsx make */\n/** @jsxfrag Part */\nfunction make() {}\nconst Part = 1\nexport const view = <><b/></>\n";
+    assert_eq!(against(&[("a.tsx", view)], "|make()"), ["Documented a.tsx"]);
+    assert_eq!(against(&[("a.tsx", view)], "|Part ="), ["Documented a.tsx"]);
+    let user = "/** @jsx h */\nimport { h } from './h'\nexport const view = <b/>\n";
+    assert_eq!(against(&[("h.ts", "export function h() {}\n"), ("a.tsx", user)], "|h"), ["Documented a.tsx"]);
+    // A file without elements calls nothing, and TypeScript has no types in comments.
+    assert_eq!(against(&[("a.ts", "/** @jsx make */\nfunction make() {}\nexport {}\n")], "|make()"), [""; 0]);
+    assert_eq!(against(&[("a.tsx", "/** @param {Row} row */\nclass Row {}\nexport {}\n")], "class |Row"), [""; 0]);
+    let react = "export const React = { createElement() {} }\nfunction inner() { const React = 1; return React }\n";
+    assert_eq!(against(&[("a.ts", react)], "const |React = {"), ["Fixed a.ts:1:14 React"]);
+    assert_eq!(against(&[("a.ts", react)], "const |React = 1"), [""; 0]);
+}
+
+#[test]
+fn a_name_that_the_language_looks_for_keeps_its_spelling() {
+    let jsx = "declare namespace JSX { interface IntrinsicElements { a: string } }\nexport {}\n";
+    assert_eq!(against(&[("a.tsx", jsx)], "|JSX"), ["Fixed a.tsx:1:19 JSX"]);
+    assert_eq!(against(&[("a.tsx", jsx)], "|IntrinsicElements"), ["Fixed a.tsx:1:35 IntrinsicElements"]);
+    let other = "declare namespace Kit { interface IntrinsicElements { a: string } }\nexport {}\n";
+    assert_eq!(against(&[("a.tsx", other)], "|IntrinsicElements"), [""; 0]);
+    let class = "class Box { private constructor() {} }";
+    assert_eq!(against(&[("a.ts", class)], "|constructor"), ["Fixed a.ts:1:21 constructor"]);
+    let main = "package main\n\nfunc init() {}\n\nfunc main() {}\n\ntype box struct{}\n\nfunc (box) init() {}\n";
+    assert_eq!(against(&[("a.go", main)], "|init()"), ["Fixed a.go:3:6 init"]);
+    assert_eq!(against(&[("a.go", main)], "|main()"), ["Fixed a.go:5:6 main"]);
+    assert_eq!(against(&[("a.go", main)], "(box) |init"), [""; 0]);
+    let library = "package library\n\nfunc main() {}\n";
+    assert_eq!(against(&[("a.go", library)], "|main()"), [""; 0]);
+}
+
+/// `interface Window {}` in a script adds to the one of the platform, and nobody here knows which names that has.
+#[test]
+fn a_global_type_can_be_a_part_of_one_that_the_platform_declares() {
+    assert_eq!(against(&[("a.d.ts", "interface Shape { a: 1 }")], "|Shape"), ["Linked a.d.ts:1:11 Shape"]);
+    assert_eq!(against(&[("a.d.ts", "type Shape = { a: 1 }")], "|Shape"), [""; 0]);
+    assert_eq!(against(&[("a.ts", "interface Shape { a: 1 }\nexport {}")], "|Shape"), [""; 0]);
+}
+
+/// JavaScript has its types in comments, which the compiler reads. In TypeScript a comment is only read by people.
+#[test]
+fn a_name_in_a_documentation_tag_is_no_use_and_still_needed() {
+    let user = "/**\n * Reads one row. See @param {{ of: import('./lib').Row }} [table] the count\n */\nfunction read(table, count) {}\n";
+    let lib = ("lib.ts", "export interface Row {}\nexport function count() {}\n");
+    assert_eq!(against(&[lib, ("user.js", user)], "|Row"), ["Documented user.js"]);
+    assert_eq!(against(&[("user.js", user), lib], "|table,"), ["Documented user.js"]);
+    // Words behind the name are prose, a plain comment has no tags, and nothing in another file means a parameter.
+    assert_eq!(against(&[lib, ("user.js", user)], "|count"), [""; 0]);
+    for plain in ["// @param {Row} row\n", "/* @param {Row} row */\n"] {
+        assert_eq!(against(&[lib, ("user.js", plain)], "|Row"), [""; 0], "{plain}");
+    }
+    assert_eq!(against(&[lib, ("user.ts", "/** @param {Row} row */\nexport {}\n")], "|Row"), [""; 0]);
+    let twice = [("a.js", "function read(table) {}\n"), ("user.js", user)];
+    assert_eq!(against(&twice, "|table"), [""; 0]);
+    // A tag that names a parameter never means a variable, but a type can be anything that a file declares.
+    let variables = format!("{user}function count() {{ const table = 1; return table }}\nconst Row = class {{}}\n");
+    assert_eq!(against(&[("user.js", &variables)], "const |table"), [""; 0]);
+    assert_eq!(against(&[("user.js", &variables)], "const |Row"), ["Documented user.js"]);
+    let open = "/** @type {{ a: Box\n * @param {number} size\n */\nconst Box = 1\nfunction read(size) {}\n";
+    for quote in ["const |Box", "(|size"] {
+        assert_eq!(against(&[("user.js", open)], quote), ["Documented user.js"]);
+    }
+    let next_line = "/**\n * @param {number}\n *   size how much\n */\nfunction read(size, how) {}\n";
+    assert_eq!(against(&[("user.js", next_line)], "(|size"), ["Documented user.js"]);
+    assert_eq!(against(&[("user.js", next_line)], ", |how"), [""; 0]);
+    assert_eq!(against(&[("user.js", "/** @returns size */\nfunction read(size) {}\n")], "(|size"), [""; 0]);
+    // Keys of a written type, names that a tag declares and prose are nothing outside the comment.
+    let shape = "/**
+ * @typedef {{ key: string,
+ *  last?: Key extends string ? Base : never }} Shape
+ * @property {Key} other the size
+ * @type Plain<Inner> of all
+ * @returns Result or prose
+ */
+";
+    let needed = ["Key", "Base", "Plain", "Inner"];
+    for name in ["key", "last", "Shape", "other", "size", "Result", "prose"].into_iter().chain(needed) {
+        let source = format!("{shape}const {name} = 1\n");
+        let doubts = against(&[("user.js", &source)], &format!("const |{name}"));
+        assert_eq!(!doubts.is_empty(), needed.contains(&name), "{name} {doubts:?}");
+    }
+}
+
+#[test]
+fn a_declaration_that_another_one_can_belong_to_is_not_renamed_alone() {
+    let alias = [("a.ts", "export function value() {}\n"), ("b.ts", "export { value as value } from './a'\n")];
+    assert_eq!(against(&alias, "|value"), ["Linked b.ts:1:19 value"]);
+    // Under its new name the declaration would come back from `c` as something else.
+    let back =
+        [alias[0], ("b.ts", "export { value as it } from './a'\n"), ("c.ts", "export { it as value } from './b'\n")];
+    assert_eq!(against(&back, "|value")[0], "Linked a.ts");
+    let scripts = [("one.js", "const helper = 1\n"), ("two.js", "let helper\nhelper = 2\n")];
+    assert_eq!(against(&scripts, "|helper"), ["Linked two.js:1:5 helper"]);
+    let embedded = "package p\n\ntype Base struct{}\n\ntype Outer struct{ Base }\n";
+    assert_eq!(against(&[("a.go", embedded)], "|Base struct"), ["SharedToken a.go:5:20 Base"]);
+}

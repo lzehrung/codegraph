@@ -64,6 +64,7 @@ impl<'s> Builder<'s> {
                 imports: Arena::default(),
                 exports: Arena::default(),
                 errors: Vec::new(),
+                documented: Vec::new(),
                 package: None,
                 build_tag: None,
                 is_module: false,

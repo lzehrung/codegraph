@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isAnalysisComplete } from "../analysis-summary.js";
+import type { RenameObstacle } from "../engine/navigation.js";
 import { boundList } from "../presentation/bounds.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { shapeCandidateTests, type RenameCandidateTest } from "./candidate-tests.js";
@@ -308,6 +309,7 @@ export async function previewRenameInSnapshot(
   const occurrenceProofs: NamedOccurrenceProof[] = [];
   let referenceCounterparts: SymbolDef[] | undefined;
   let declaration: SymbolDef | undefined;
+  const obstacles = new Map<string, RenameObstacle>();
   const referenceOptions = {
     maxReferences: maxEdits + 1,
     deferNamedOccurrenceProof(proof: NamedOccurrenceProof) {
@@ -316,6 +318,10 @@ export async function previewRenameInSnapshot(
     includeCounterpart(definition: SymbolDef, origin: SymbolDef) {
       if (origin === resolved.def) declaration = definition;
       (referenceCounterparts ??= []).push(definition);
+    },
+    refuseRename(obstacle: RenameObstacle) {
+      const { file, range, message } = obstacle;
+      obstacles.set(`${file}:${range?.start.index ?? ""}:${message}`, obstacle);
     },
     // A rename can cover more declarations than a reference walk of one method can.
     ...(semanticDefinitions.size > 1
@@ -420,6 +426,14 @@ export async function previewRenameInSnapshot(
             ),
           }
         : {}),
+    });
+  }
+  for (const { file, range, reason, message } of obstacles.values()) {
+    unsafeSites.push({
+      location: { file: normalizeAgentFilePath(snapshot.root, file), range: range ?? zeroRange() },
+      text: resolved.def.localName,
+      reason,
+      provenance: { ...provenance, confidence: "low", reason: message },
     });
   }
   if (implementationAmbiguityReason) {

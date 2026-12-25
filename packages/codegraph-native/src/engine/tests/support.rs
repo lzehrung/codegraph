@@ -196,8 +196,8 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
                 format!("{}@{start}", generation.file(file).path)
             };
             let sites: Vec<_> = found.sites.iter().map(|site| used(site.file, Some(site.at))).collect();
-            let doubts: Vec<_> =
-                found.doubts.iter().map(|doubt| (doubt.kind.code(), used(doubt.file, doubt.at))).collect();
+            let doubts = found.doubts.iter().chain(&found.obstacles);
+            let doubts: Vec<_> = doubts.map(|doubt| (doubt.kind.code(), used(doubt.file, doubt.at))).collect();
             let twins: Vec<_> = found.twins.iter().map(|twin| at(*twin)).collect();
             lines.push(format!("{} used {sites:?} doubts {doubts:?} twins {twins:?}", at(target)));
         }
@@ -228,8 +228,8 @@ pub(super) fn ask(generation: &Generation, path: &str, source: &str, quote: &str
     facts.uses_at(offset).map(|id| describe(generation, file, results.uses[id.index()])).collect()
 }
 
-/// The places that use the declaration at the character after the `|` in `quote`, and then whatever keeps the list
-/// from being complete.
+/// The places that use the declaration at the character after the `|` in `quote`, then whatever keeps the list from
+/// being complete, and for a rename whatever else stands against it.
 pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: &str, purpose: Purpose) -> Vec<String> {
     let offset = offset_of(path, source, quote);
     let file = file_id(generation, path);
@@ -241,7 +241,7 @@ pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: 
         let facts = generation.facts(file).unwrap();
         place(generation, file, facts.uses[id].span.start, facts.text(facts.uses[id].name))
     };
-    let doubts = found.doubts.iter().map(|doubt| {
+    let doubts = found.doubts.iter().chain(&found.obstacles).map(|doubt| {
         let place =
             doubt.at.map_or(generation.file(doubt.file).path["/p/".len()..].to_string(), |id| at(doubt.file, id));
         format!("{:?} {place}", doubt.kind)

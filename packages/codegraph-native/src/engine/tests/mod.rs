@@ -5,5 +5,6 @@ mod ecma;
 mod fit;
 mod go;
 mod limits;
+mod renames;
 mod support;
 mod updates;

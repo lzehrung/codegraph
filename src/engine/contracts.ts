@@ -34,7 +34,12 @@ export type EngineGraphColumns = { edges: Uint32Array; calls: Uint32Array };
 
 export type EngineDefinition = { kind: number; file: number; decl: number; how: number; reason: number };
 
-export type EngineReferences = { sites: Uint32Array; doubts: Uint32Array; twins: Uint32Array };
+export type EngineReferences = {
+  sites: Uint32Array;
+  doubts: Uint32Array;
+  obstacles: Uint32Array;
+  twins: Uint32Array;
+};
 
 /** One immutable state of a project. */
 export type EngineGeneration = {

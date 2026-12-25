@@ -13,6 +13,7 @@ import type {
   ResolutionProvenance,
   SymbolDef,
 } from "../indexer/types.js";
+import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
 import { FAILURES, readToken } from "./modules.js";
@@ -57,11 +58,32 @@ const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
   "parse_error",
   "unresolved_import",
   "strategy_unavailable",
-  "strategy_unavailable",
 ];
 
-/** The kind of a doubt about a declaration that must change its name with the requested one. */
-const LINKED_DOUBT = 3;
+/** Something that can depend on the name of a declaration without being a use of it. */
+export type RenameObstacle = {
+  file: string;
+  range?: Range;
+  reason: "ambiguous_target" | "dynamic_access" | "unaccounted_occurrence" | "unsupported_syntax";
+  message: string;
+};
+
+/** By the kind of a doubt: what stands against a new name although every use is known. */
+const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "message">>> = {
+  3: { reason: "ambiguous_target", message: "Another declaration can belong to this one, and no use connects them." },
+  4: { reason: "unsupported_syntax", message: "This name stands for the declaration and for another one at once." },
+  5: { reason: "unsupported_syntax", message: "The language itself looks for this name." },
+  6: {
+    reason: "dynamic_access",
+    message: "Code can need this member by key or by the shape of a type, where nothing spells its name.",
+  },
+  7: { reason: "unaccounted_occurrence", message: "A comment that the compiler reads has this name." },
+  8: {
+    reason: "dynamic_access",
+    message:
+      "The object that holds this name is used as a value here, so code can need the name by key or by the shape of a type.",
+  },
+};
 
 /** The engine's answer, or undefined when another engine must answer. */
 export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoToResult | undefined {
@@ -128,8 +150,8 @@ type EngineReferencesOptions = {
   maxReferences?: number;
   /** Takes each other declaration that must change its name together with the requested one. */
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
-  /** Whether the caller already plans to rename a declaration. */
-  includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
+  /** Takes everything that stands against a new name. Without any, a complete list is all that a rename has to edit. */
+  refuseRename?: (obstacle: RenameObstacle) => void;
 };
 
 /** The engine's reference list with its coverage, or undefined when another engine must answer. */
@@ -137,7 +159,7 @@ export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,
   mode: "all" | "usages" | "rename",
-  { maxReferences, includeCounterpart, includesInheritedDeclaration }: EngineReferencesOptions = {},
+  { maxReferences, includeCounterpart, refuseRename }: EngineReferencesOptions = {},
 ): FindReferencesResult | undefined {
   const target = requestedTarget(index, request);
   if (target === undefined) return undefined;
@@ -153,6 +175,7 @@ export function engineReferences(
   if (mode === "rename") {
     const origin = "def" in request ? request.def : target.definition;
     for (const twin of twins) includeCounterpart?.(twin, origin);
+    if (refuseRename) readObstacles(view, found.obstacles, refuseRename);
   }
   const sites = mode === "all" ? withDeclarations(uses, [...twins, target.definition]) : uses;
   const truncated = maxReferences !== undefined && sites.length > maxReferences;
@@ -161,7 +184,7 @@ export function engineReferences(
     definition: target.definition,
     references: truncated ? sites.slice(0, maxReferences) : sites,
     provenance: target.provenance,
-    referenceCoverage: readCoverage(view, found, truncated, includesInheritedDeclaration),
+    referenceCoverage: readCoverage(view, found, truncated),
   };
 }
 
@@ -228,23 +251,21 @@ function importsByPosition(imports: readonly ImportBinding[]): ReadonlyMap<numbe
   return found;
 }
 
-function readCoverage(
-  view: EngineView,
-  { doubts }: EngineReferences,
-  truncated: boolean,
-  isPlanned: ((definition: SymbolDef) => boolean) | undefined,
-): ReferenceCoverage {
+function readObstacles(view: EngineView, words: Uint32Array, add: (obstacle: RenameObstacle) => void): void {
+  for (let at = 0; at < words.length; at += DOUBT_WORDS) {
+    const range = readToken(words, at + 2);
+    const { file } = view.files.get(words[at + 1]!)!.module;
+    add({ file, ...(range.start.line ? { range } : {}), ...OBSTACLES[words[at]!]! });
+  }
+}
+
+function readCoverage(view: EngineView, { doubts }: EngineReferences, truncated: boolean): ReferenceCoverage {
   const reasons = new Set<ReferenceCoverageReason>();
   const affected = new Map<string, string>();
   let unaccounted: ReferenceCoverage["unaccountedOccurrence"];
   for (let at = 0; at < doubts.length; at += DOUBT_WORDS) {
-    const { module, declarations } = view.files.get(doubts[at + 1]!)!;
-    const { file } = module;
+    const { file } = view.files.get(doubts[at + 1]!)!.module;
     const kind = doubts[at]!;
-    if (kind === LINKED_DOUBT && isPlanned) {
-      const linked = declarations.find((each) => each?.range.start.index === doubts[at + 4]);
-      if (linked && isPlanned(linked)) continue;
-    }
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
     affected.set(fileIdentityKey(file), file);
     if (kind >= 16) unaccounted ??= { file, range: readToken(doubts, at + 2) };

@@ -7,7 +7,7 @@ use napi::bindgen_prelude::Uint32Array;
 use napi_derive::napi;
 
 use super::{EngineReferences, Generation, Id};
-use crate::engine::answers::{Declared, EdgeLabel, Graph, Origin, References};
+use crate::engine::answers::{Declared, Doubt, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
     BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId,
 };
@@ -282,14 +282,23 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         sites.extend(token(facts, each.span));
         sites.extend([site.how as u32, place(each.place)]);
     }
-    let mut doubts = Vec::with_capacity(found.doubts.len() * 6);
-    for doubt in &found.doubts {
-        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| token(facts, facts.uses[at].span));
-        doubts.extend([doubt.kind.code(), doubt.file.0]);
-        doubts.extend(at.unwrap_or_default());
+    let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
+    EngineReferences {
+        sites: sites.into(),
+        doubts: doubt_rows(generation, &found.doubts).into(),
+        obstacles: doubt_rows(generation, &found.obstacles).into(),
+        twins: twins.into(),
     }
-    let twins = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]);
-    EngineReferences { sites: sites.into(), doubts: doubts.into(), twins: twins.collect::<Vec<_>>().into() }
+}
+
+fn doubt_rows(generation: &Generation, doubts: &[Doubt]) -> Vec<u32> {
+    let mut rows = Vec::with_capacity(doubts.len() * 6);
+    for doubt in doubts {
+        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| token(facts, facts.uses[at].span));
+        rows.extend([doubt.kind.code(), doubt.file.0]);
+        rows.extend(at.unwrap_or_default());
+    }
+    rows
 }
 
 /// 1 and 2 for the two names an import can have, 3 for a name in an export clause, 0 for everything else.
@@ -305,7 +314,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    2
+    3
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

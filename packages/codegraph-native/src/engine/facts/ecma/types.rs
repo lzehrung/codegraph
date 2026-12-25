@@ -71,7 +71,8 @@ impl Ecma<'_, '_> {
     pub(super) fn names_in(&mut self, node: Node, body: Option<Node>, path: TypePath, decl: Option<DeclId>) {
         let Some(body) = body else { return };
         let first = self.b.facts.decls.len();
-        self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        let scope = self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        self.b.facts.scopes[scope].decl = decl;
         self.b.enter_container(path);
         self.children(body);
         self.b.leave_container();

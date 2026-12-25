@@ -155,33 +155,48 @@ class List extends Array<string> { all() { return this.join() } }
     assert_eq!(at("this.|join"), ["External"]);
 }
 
-/// Names that no list of uses can show to be free to change.
+/// `in` and `out` before a type parameter are words of the language that the grammar takes for names.
 #[test]
-fn a_rename_is_in_doubt_when_something_else_holds_the_name() {
-    let shape = "export class Shape { constructor(readonly side: number) {} }
-interface Factory { new
-  (): Shape }
-export interface Sink<in Value = never, out Kept extends string = 'x'> { put(value: Value): Kept }
-";
-    let files = [
-        ("shape.ts", shape),
-        ("service.ts", "export function value() {}\n"),
-        ("alias.ts", "export { value as value } from './service'\n"),
-        ("one.js", "const helper = 1\n"),
-        ("two.js", "let helper\nhelper = 2\n"),
-    ];
-    let now = Fixture::new(&files).now();
-    let is_open = |file: &str, quote: &str| {
-        let source = files.iter().find(|(path, _)| *path == file).unwrap().1;
-        uses_of(&now, file, source, quote, Purpose::Rename).iter().any(|line| line.starts_with("Linked"))
+fn a_variance_word_is_no_name() {
+    let sink = "export interface Sink<in Value = never, out Kept extends string = 'x'> { put(value: Value): Kept }\n";
+    let now = Fixture::new(&[("sink.ts", sink)]).now();
+    assert_eq!(ask(&now, "sink.ts", sink, "<|in"), ["Unresolved(Unsupported)"]);
+    assert_eq!(ask(&now, "sink.ts", sink, "put(value: |Value"), ["sink.ts:1:26 Value"]);
+}
+
+/// `import run = require()` takes the one value that `export =` hands out, whatever both sides call it.
+#[test]
+fn a_module_that_exports_one_value_is_followed_from_both_ends() {
+    let lib = "function run() {}\nexport = run\n";
+    let user = "import go = require('./lib')\ngo()\n";
+    let mut files = vec![("lib.ts", lib), ("user.ts", user)];
+    let uses = |files: &[(&str, &str)], purpose| uses_of(&Fixture::new(files).now(), "lib.ts", lib, "|run", purpose);
+    assert_eq!(ask(&Fixture::new(&files).now(), "user.ts", user, "|go()"), ["lib.ts:1:10 run"]);
+    assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "user.ts:1:8 go", "user.ts:2:1 go"]);
+    assert_eq!(uses(&files, Purpose::Rename), ["lib.ts:2:10 run"]);
+    // What these forms take depends on the options of the compiler.
+    for open in ["import go from './lib'\ngo()\n", "import * as go from './lib'\ngo()\n"] {
+        files[1].1 = open;
+        assert_eq!(uses(&files, Purpose::Read), ["lib.ts:2:10 run", "UnresolvedImport user.ts"], "{open}");
+    }
+}
+
+/// Behind a star that leads nowhere could be the same name, and then the module exports neither.
+#[test]
+fn a_star_that_leads_nowhere_keeps_lists_open() {
+    let (a, user) = ("export function run() {}\nfunction own() {}\n", "import { run } from './top'\nrun()\n");
+    let uses = |index: &str, quote: &str| {
+        let files = [("a.ts", a), ("index.ts", index), ("top.ts", "export * from './index'\n"), ("user.ts", user)];
+        let now = Fixture::new(&files).now();
+        assert_eq!(ask(&now, "user.ts", user, "|run()"), ["a.ts:1:17 run"], "{index}");
+        uses_of(&now, "a.ts", a, quote, Purpose::Read)
     };
-    assert!(is_open("shape.ts", "|constructor"));
-    assert!(is_open("shape.ts", "|new"));
-    assert!(!is_open("shape.ts", "|side"));
-    assert!(is_open("service.ts", "|value"));
-    assert!(is_open("one.js", "|helper"));
-    assert_eq!(ask(&now, "shape.ts", shape, "<|in"), ["Unresolved(Unsupported)"]);
-    assert_eq!(ask(&now, "shape.ts", shape, "put(value: |Value"), ["shape.ts:4:26 Value"]);
+    let known = ["user.ts:1:10 run", "user.ts:2:1 run"];
+    assert_eq!(uses("export * from './a'\n", "|run"), known);
+    assert_eq!(uses("export * from './a'\nexport * from 'outside'\n", "|run"), known);
+    let open = [known[0], known[1], "UnresolvedImport index.ts"];
+    assert_eq!(uses("export * from './a'\nexport * from './missing'\n", "|run"), open);
+    assert_eq!(uses("export * from './a'\nexport * from './missing'\n", "|own"), [""; 0]);
 }
 
 /// `satisfies` checks a value and leaves it the type that it has. `as` gives it another one.
@@ -205,6 +220,21 @@ use(own.x, other.x)
     assert_eq!(at("other = { |x"), ["kit.ts:1:26 x", "user.ts:3:17 x"]);
     assert_eq!((at("own.|x"), at("other.|x")), (vec!["user.ts:2:15 x".into()], vec!["kit.ts:1:26 x".into()]));
     assert_eq!(at("satisfies kit.|Point"), ["kit.ts:1:18 Point"]);
+}
+
+/// Two scripts that declare one interface add to one type if they run in one program, and nothing says whether they do.
+#[test]
+fn parts_of_a_global_type_leave_their_lists_open() {
+    let (one, two) = ("interface State { width: number; same: 1 }\nclass Job {}\nvar count = 1\n", "interface State { height: number; same: 1 }\ndeclare const state: State\nstate.width + state.height + state.same\nclass Job {}\nvar count = 2\n");
+    let now = Fixture::new(&[("one.ts", one), ("two.ts", two)]).now();
+    let uses = |quote: &str| uses_of(&now, "one.ts", one, quote, Purpose::Read);
+    assert_eq!(uses("|State"), ["Linked two.ts:1:11 State"]);
+    assert_eq!(uses("|width"), ["OpenUse(NoSuchMember) two.ts:3:7 width"]);
+    assert_eq!(uses("|same"), ["Linked two.ts:1:35 same"]);
+    // Two classes or variables of one name do not add up.
+    assert_eq!((uses("|Job"), uses("|count")), (vec![], vec![]));
+    let modules = [("one.ts", one), ("two.ts", &*format!("{two}export {{}}\n"))];
+    assert_eq!(uses_of(&Fixture::new(&modules).now(), "one.ts", one, "|State", Purpose::Read), [""; 0]);
 }
 
 /// The compiler has one symbol for a type and a value of one name, and its rename changes both.

@@ -13,13 +13,15 @@ mod go_imports;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashSet;
 
 use super::facts::{
-    Base, DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, TermId,
-    Usage, UseId,
+    Base, DeclId, ExportTarget, Family, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
+    TermId, Usage, UseId,
 };
 use super::name::{HashedMap, Name};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
+pub(crate) use builtins::is_global_object;
 use go_imports::GoImports;
 pub(crate) use ty::Module;
 use ty::Ty;
@@ -86,6 +88,9 @@ pub(crate) struct FileResults {
     pub uses: Box<[Resolution]>,
     /// The owner of each member that is declared outside the body of its type, such as a Go method.
     pub owners: Box<[(DeclId, Symbol)]>,
+    /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
+    /// global object is one as well.
+    pub handed_on: Box<[(UseId, Module)]>,
     pub reads: Box<[KeyHash]>,
 }
 
@@ -123,10 +128,32 @@ const MAX_STEPS: u32 = 64;
 
 pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
     let resolver = Resolver::new(file, facts, reader);
-    let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
+    let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
+    let handed_on = handed_on(facts, &uses);
     let Resolver { sets, reader, .. } = resolver;
-    FileResults { sets: sets.into_inner().into(), uses, owners, reads: reader.into_reads() }
+    FileResults { sets: sets.into_inner().into(), uses, owners, handed_on, reads: reader.into_reads() }
+}
+
+fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]> {
+    let modules = facts.uses.iter().filter_map(|(id, each)| match (results[id.index()], each.place) {
+        // An export clause passes the module on to files that follow it from there.
+        _ if each.usage == Usage::Either => None,
+        (Resolution::Module(module @ Module::File(_)), Place::Bare | Place::Member(_)) => Some((id, module)),
+        (Resolution::External, Place::Bare) => is_global_object(facts.name(each.name)).then_some((id, Module::Globals)),
+        _ => None,
+    });
+    let mut found: Vec<_> = modules.collect();
+    if !found.is_empty() {
+        let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
+            Place::Member(of) => Some(facts.terms[of]),
+            _ => None,
+        });
+        let opened: HashSet<_> =
+            before_dot.filter_map(|term| if let Term::Name(id) = term { Some(id) } else { None }).collect();
+        found.retain(|(id, _)| !opened.contains(id));
+    }
+    found.into()
 }
 
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {

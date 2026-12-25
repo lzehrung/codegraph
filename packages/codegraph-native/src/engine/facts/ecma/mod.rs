@@ -62,6 +62,13 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let mut ecma = Ecma { b: builder, receiver, class: None, conditional: None, publishes: false };
     ecma.children(root);
     ecma.mark_published();
+    let has_types = builder.facts.language == Language::JavaScript;
+    if has_types || builder.facts.language == Language::Tsx {
+        for (name, is_parameter) in builder.docs.names(builder.source, has_types) {
+            let name = builder.name(name);
+            builder.facts.documented.push((name, is_parameter));
+        }
+    }
 }
 
 /// Whether a text without a tree imports or exports anything, so that its other names are its own.

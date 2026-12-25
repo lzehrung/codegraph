@@ -15,7 +15,7 @@ import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import { pythonPropertyDecorator } from "./python-property-decorator.js";
-import { engineDefinition, engineReferences } from "../engine/navigation.js";
+import { engineDefinition, engineReferences, type RenameObstacle } from "../engine/navigation.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import {
   isSyntaxProjectionLimitError,
@@ -955,6 +955,8 @@ type FindRenameReferencesOptions = FindReferencesOptions & {
   skipNamedOccurrenceProof?: true;
   /** A preview runs the proof after its declaration family and all edit ranges are known. */
   deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
+  /** Takes what the Rust engine finds against a new name beside the uses, such as a key that is worked out. */
+  refuseRename?: (obstacle: RenameObstacle) => void;
 };
 
 export async function findReferences(

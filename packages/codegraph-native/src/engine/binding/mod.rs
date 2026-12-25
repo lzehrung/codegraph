@@ -58,11 +58,12 @@ pub struct EngineDefinition {
 }
 
 /// Sites as [file, line, column, index, length, how, place], doubts as [kind, file, line, column, index, length], and
-/// twins as [file, declaration].
+/// twins as [file, declaration]. Obstacles have the form of doubts. They only stand against a rename.
 #[napi(object)]
 pub struct EngineReferences {
     pub sites: Uint32Array,
     pub doubts: Uint32Array,
+    pub obstacles: Uint32Array,
     pub twins: Uint32Array,
 }
 

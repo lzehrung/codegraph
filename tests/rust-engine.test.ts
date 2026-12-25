@@ -257,6 +257,22 @@ describe("the Rust engine behind its switch", () => {
     });
   });
 
+  it("refuses to rename a member although all of its uses are known, and says why", async () => {
+    const state = await load();
+    const preview = async (name: string): Promise<{ safe: boolean; edits: number; reasons: string[] }> => {
+      const request = { root, handle: defNodeId(declared(state, "web/client.ts", name)), newName: "Renamed" };
+      const { safe, edits, unsafeSites } = await previewRenameInSnapshot(state.snapshot, request);
+      const reasons = unsafeSites.map(
+        ({ location, reason }) => `${reason} ${location.file}:${location.range.start.line}`,
+      );
+      return { safe, edits: edits.length, reasons };
+    };
+    const close = await findReferences(state.index, { def: declared(state, "web/client.ts", "close") });
+    expect(close).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+    expect(await preview("close")).toEqual({ safe: false, edits: 2, reasons: ["dynamic_access web/client.ts:2"] });
+    expect(await preview("Client")).toEqual({ safe: true, edits: 3, reasons: [] });
+  });
+
   it("gives each generation its own answers, and an edited project those of a fresh build", async () => {
     const published: { state: State; owned: string[]; step: string }[] = [];
     const publish = async (step: string, state: State): Promise<State> => {
