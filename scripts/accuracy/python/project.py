@@ -450,6 +450,8 @@ class Project:
             if level:
                 return level
             doubt = owner.is_open
+        if hasattr(type, name) and not doubt:
+            return outside()  # such as `__name__`, which each class has
         return self.without_member(info, doubt)
 
     def foreign_member(self, owner, name):

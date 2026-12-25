@@ -493,7 +493,7 @@ class Analysis(ast.NodeVisitor):
         if not node.type_params:
             return
         known = [child for child in self.scope.children if child.node is node and child.kind == "type-parameters"]
-        scope = known[0] if known else Scope("type-parameters", node, self.scope, node.name)
+        scope = known[0] if known else Scope("type-parameters", node, self.scope, last_name(node.name) or node.name)
         self.scope = scope
         self.frames.append(Frame(scope))
         for param in node.type_params:
@@ -511,17 +511,10 @@ class Analysis(ast.NodeVisitor):
             self.scope = self.scope.parent
 
     def visit_TypeAlias(self, node):
-        name = node.name.id
-        node.name = name if isinstance(name, str) else node.name
-        site = self.after(self.start(node), "type")
-        self.scope_alias(node, name)
-        self.bind(site, name, "type", node)
-
-    def scope_alias(self, node, name):
-        node.name = name
         self.open_type_parameters(node)
         self.later(lambda: self.annotate(node.value))
         self.close_type_parameters(node)
+        self.bind(self.starts[self.start(node.name)], node.name.id, "type", node)
 
     def visit_Assign(self, node):
         self.visit(node.value)
@@ -685,8 +678,6 @@ class Analysis(ast.NodeVisitor):
             self.visit(node.pattern)
         if node.name:
             self.bind(self.ends[self.end(node)], node.name, "write", node)
-
-    visit_MatchStar = visit_MatchAs
 
     def visit_MatchStar(self, node):
         if node.name:

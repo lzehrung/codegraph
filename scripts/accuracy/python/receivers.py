@@ -15,7 +15,7 @@ os.environ.pop("MYPYPATH", None)
 
 from mypy.build import BuildSource, build
 from mypy.main import process_options
-from mypy.nodes import CallExpr, Decorator, FuncDef, IndexExpr, MypyFile, OverloadedFuncDef, SuperExpr, TypeInfo
+from mypy.nodes import GDEF, CallExpr, Decorator, FuncDef, IndexExpr, MypyFile, OverloadedFuncDef, SuperExpr, TypeInfo
 from mypy.traverser import NameAndMemberCollector
 from mypy.types import (
     AnyType,
@@ -52,6 +52,7 @@ FLAGS = [
     "--no-color-output",
 ]
 ERROR = re.compile(r"(?P<file>.+?):(?P<line>\d+):(?:\d+:)? error: (?P<message>.*?)(?:  \[(?P<code>[\w-]+)\])?$")
+SUGGESTION = re.compile(r"; maybe .*\?$")
 OUTSIDE = ("outside", None)
 ABOUT_AN_ARGUMENT = {*STRING_LOOKUPS, "replace"}  # Calls that name members of their first argument.
 ASIDE = "source_of_"  # A project module whose name mypy needs for itself gets this prefix.
@@ -141,8 +142,8 @@ def parse_errors(lines, paths):
     for line in lines:
         match = ERROR.match(line)
         if match:
-            path = match["file"].replace("\\", "/")
-            found.append((files.get(path, path), int(match["line"]), match["code"] or "", match["message"]))
+            path, message = match["file"].replace("\\", "/"), SUGGESTION.sub("", match["message"])
+            found.append((files.get(path, path), int(match["line"]), match["code"] or "", message))
     return found
 
 
@@ -172,7 +173,9 @@ class View:
                 self.place(node): self.owners(self.types.get(node.expr)) for node in collector.member_exprs
             }
             self.evidence.names[file] = {
-                self.place(node): {self.declared(node.node, file)} for node in collector.name_exprs if node.node
+                self.place(node): {self.declared(node.node, file)}
+                for node in collector.name_exprs
+                if node.node and not self.is_leaked(node, module)
             }
             self.evidence.callees[file] = {}
         for node in self.types:
@@ -183,6 +186,10 @@ class View:
                 self.evidence.callees[file][self.place(node)] = self.callable(self.types.get(node.callee))
             if file and isinstance(node, CallExpr) and getattr(node.callee, "name", "") in ABOUT_AN_ARGUMENT:
                 self.evidence.members[file][self.place(node)] = self.owners(self.types.get(node.args[0]))
+
+    def is_leaked(self, node, module):
+        """mypy shows every file the modules that its stub of `builtins` imports, such as `sys`."""
+        return isinstance(node.node, MypyFile) and node.kind == GDEF and node.name not in self.modules[module].names
 
     def add_classes(self, module, names):
         """Every class of a module, also those that no expression uses. mypy lists local ones beside the others."""

@@ -89,7 +89,6 @@ class Change:
         return len(text[:column].encode())
 
 
-
 class RenameCheck:
     def __init__(self, request, paths_of):
         self.project, _ = analyze(request)
@@ -165,8 +164,12 @@ class RenameCheck:
         # mypy has seconds of work and nothing to add if something is broken already, or if every name kept its meaning
         # and only one function sees the renamed one: that is the same program.
         if not broken and not self.is_local(edited):
-            for file, line, _, message in self.types.added(texts, name, renamed):
-                broken.append(["mypy", f"{file}:{line}: {message}"])
+            for file, line, code, message in self.types.added(texts, name, renamed):
+                here = [place for place in self.spelled[name] if place[0] == file and self.site(place).line == line]
+                if code == "name-defined" and here:
+                    continue  # Python's rules have judged that name. mypy misses a global that only a function binds.
+                unsure = any(self.project.verdict(*place).unknown for place in here)
+                (doubts if unsure else broken).append(["mypy", f"{file}:{line}: {message}"])
         if self.program:
             self.types.write(texts)
             result = self.run()
