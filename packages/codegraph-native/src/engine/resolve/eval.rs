@@ -56,6 +56,7 @@ impl<'g> Resolver<'g> {
             Term::Union(list) => self.union(at, list).as_written(),
             Term::OneOf(list) => self.any_of(at.list(list).map(|value| self.eval(value))),
             Term::Applied { base, args } => self.applied(at, base, args),
+            Term::ConstraintOf { base, index } => self.constraint_of(part(base), index),
             Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
             Term::Loaded(import) => self.loaded(at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
@@ -184,6 +185,20 @@ impl<'g> Resolver<'g> {
             }
             Resolution::Module(module) => Ty::Module(module),
             Resolution::External => Ty::Outside(Origin::Closed),
+            _ => Ty::Unknown,
+        }
+    }
+
+    fn constraint_of(&self, owner: Ty<'g>, index: u32) -> Ty<'g> {
+        match owner {
+            Ty::Named { symbol, .. } => match self.reader.constraint(symbol, index).map(|at| self.eval_value(at)) {
+                // An outside constraint does not prove that it declares the member being sought.
+                Some(Ty::Outside(_)) | None => Ty::Unknown,
+                Some(known) => known,
+            },
+            Ty::PerBuild(types) => {
+                self.per_build(types.iter().map(|ty| self.constraint_of(ty.clone(), index)).collect())
+            }
             _ => Ty::Unknown,
         }
     }

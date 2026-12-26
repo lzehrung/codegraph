@@ -213,6 +213,7 @@ impl<'f> Carrier<'f> {
             Term::Union(list) => Term::Union(self.list(list)),
             Term::OneOf(list) => Term::OneOf(self.list(list)),
             Term::Applied { base, args } => Term::Applied { base: self.term(base), args: self.list(args) },
+            Term::ConstraintOf { base, index } => Term::ConstraintOf { base: self.term(base), index },
             Term::TypeOf(inner) => Term::TypeOf(self.term(inner)),
         };
         self.words.terms.push(term)

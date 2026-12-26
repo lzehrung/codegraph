@@ -521,6 +521,11 @@ pub(crate) enum Term {
         base: TermId,
         args: List,
     },
+    /// The constraint of a type's parameter, for a declaration that repeats that parameter under its own name.
+    ConstraintOf {
+        base: TermId,
+        index: u32,
+    },
     /// `typeof value`
     TypeOf(TermId),
     /// The module that an import loads as a value: `require("./other")`, `import("./other")`.
@@ -538,6 +543,15 @@ pub(crate) struct Signature {
     pub min_args: u16,
     /// Nothing for a variadic function.
     pub max_args: Option<u16>,
+}
+
+/// A single constraint may be written for several consecutive type parameters.
+#[derive(Debug)]
+pub(crate) struct Constraint {
+    pub decl: DeclId,
+    pub first: u32,
+    pub end: u32,
+    pub term: TermId,
 }
 
 /// How a type gets members that its own body does not write.
@@ -664,6 +678,7 @@ pub(crate) struct FileFacts {
     pub lists: Vec<TermId>,
     pub signatures: Arena<Signature>,
     pub bases: Vec<Base>,
+    pub constraints: Vec<Constraint>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
     /// The bodies of `declare module "./other" {}`: the import that names the module, and the container of what stands

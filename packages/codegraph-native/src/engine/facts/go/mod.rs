@@ -234,7 +234,7 @@ impl Go<'_, '_> {
             let is_blank = self.is_blank(name);
             let decl = (!is_blank).then(|| self.b.declare_in(name, DeclKind::Function, flags, outer, container));
             self.b.facts.scopes[scope].decl = decl;
-            self.type_parameters(node);
+            self.type_parameters(node, None);
             let signature = self.signature(node, inside);
             self.b.facts.signatures[signature].receiver = owner;
             if let Some(decl) = decl {
@@ -267,10 +267,13 @@ impl Go<'_, '_> {
         }
         let name = Name::new(self.b.text(base));
         let ty = self.node(base);
-        for parameter in parameters.into_iter().flat_map(parts) {
+        for (index, parameter) in parameters.into_iter().flat_map(parts).enumerate() {
             let name = parameter.named_child(0).unwrap_or(parameter);
             // It repeats a parameter of the type, so the index does not list it again.
-            self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
+            if let Some(decl) = self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED) {
+                let constraint = self.b.term(Term::ConstraintOf { base: ty, index: index as u32 });
+                self.b.facts.decls[decl].typing = Typing::Written(constraint);
+            }
         }
         for decl in declared {
             self.b.facts.decls[decl].typing = Typing::Written(ty);
@@ -279,18 +282,25 @@ impl Go<'_, '_> {
         Some((path_of(ROOT_PATH, name), ty))
     }
 
-    fn type_parameters(&mut self, node: Node) {
+    fn type_parameters(&mut self, node: Node, owner: Option<DeclId>) {
         let Some(list) = node.child_by_field_name("type_parameters") else { return };
+        let mut first = 0;
         for parameter in parts(list) {
-            let declared: Vec<_> = parts_of(parameter, "name")
+            let names = parts_of(parameter, "name");
+            let end = first + names.len() as u32;
+            let declared: Vec<_> = names
                 .into_iter()
                 .filter_map(|name| self.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER))
                 .collect();
             if let Some(constraint) = self.field(parameter, "type") {
+                if let Some(decl) = owner.filter(|_| first != end) {
+                    self.b.facts.constraints.push(Constraint { decl, first, end, term: constraint });
+                }
                 for decl in declared {
                     self.b.facts.decls[decl].typing = Typing::Written(constraint);
                 }
             }
+            first = end;
         }
     }
 

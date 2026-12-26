@@ -72,6 +72,7 @@ impl<'s> Builder<'s> {
                 lists: Vec::new(),
                 signatures: Arena::default(),
                 bases: Vec::new(),
+                constraints: Vec::new(),
                 imports: Arena::default(),
                 additions: Vec::new(),
                 exports: Arena::default(),

@@ -12,7 +12,7 @@ impl Go<'_, '_> {
         let Some(decl) = self.declare(name, kind, flags) else {
             // `type _ = Type` declares nothing and still uses the type.
             self.b.enter(ScopeKind::Head, whole);
-            self.type_parameters(node);
+            self.type_parameters(node, None);
             self.node(ty);
             return self.b.leave();
         };
@@ -21,7 +21,8 @@ impl Go<'_, '_> {
         }
         let path = self.b.facts.decls[decl].path;
         self.b.enter(ScopeKind::Head, whole);
-        self.type_parameters(node);
+        let receiver_type = !self.b.facts.decls[decl].flags.has(Flags::LOCAL | Flags::ALIAS);
+        self.type_parameters(node, receiver_type.then_some(decl));
         let term = match ty.kind() {
             "struct_type" | "interface_type" => self.members(ty, path, Some(decl)),
             _ => {

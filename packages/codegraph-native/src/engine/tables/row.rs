@@ -22,6 +22,7 @@ pub(crate) enum Row {
     Open,
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
+    Constraint(Arc<TermShape>),
     Given(Arc<TermShape>),
     Import(Arc<ImportRow>),
     Export(Arc<ExportRow>),
@@ -134,6 +135,7 @@ impl Row {
         contribution.declarations();
         contribution.open_names();
         contribution.bases();
+        contribution.constraints();
         contribution.given();
         contribution.imports_and_exports();
         match (facts.rules().sharing, package) {
@@ -253,6 +255,16 @@ impl Rows<'_> {
         let facts = self.facts;
         for base in &facts.bases {
             self.push(Key::Bases(self.type_key(base.of)), Row::Base(Arc::new(facts.base_shape(base))));
+        }
+    }
+
+    fn constraints(&mut self) {
+        for bound in &self.facts.constraints {
+            let symbol = Symbol { file: self.file, stable: self.facts.decls[bound.decl].stable };
+            let term = Arc::new(self.facts.term_shape(bound.term));
+            for index in bound.first..bound.end {
+                self.push(Key::Constraint(symbol, index), Row::Constraint(Arc::clone(&term)));
+            }
         }
     }
 

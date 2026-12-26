@@ -168,6 +168,20 @@ func use(b kit.Box[Row], o kit.Outer, p kit.Pair[Row]) {
     assert_eq!(ask(&now, "kit/kit.go", kit, "q.|ID"), [open]);
 }
 
+#[test]
+fn a_method_receiver_parameter_inherits_its_types_constraint() {
+    let types = "package kit\n\ntype First interface{ Other() int }\ntype Old interface{ Hello() int }\ntype New interface{ Hello() int }\ntype Box[A First, T Old] struct{}\n";
+    let methods = "package kit\n\ntype Q struct{}\nfunc (Q) Hello() int { return 0 }\nfunc (*Box[_, Q]) Get(x Q) int { return x.Hello() }\n";
+    let mut project = Fixture::new(&[("types.go", types), ("methods.go", methods)]);
+    let answer = |now: &_| ask(now, "methods.go", methods, "x.|Hello");
+    assert_eq!(answer(&project.now()), ["types.go:4:21 Hello"]);
+
+    let edited = types.replace("T Old", "T New");
+    let updated = project.edit("types.go", Some(&edited));
+    assert_eq!(answer(&updated), ["types.go:5:21 Hello"]);
+    assert_eq!(answer(&updated), answer(&project.fresh()));
+}
+
 /// The type of another module may be a struct, whose fields are none of ours, or a map, whose keys are expressions.
 #[test]
 fn a_key_of_an_outside_type_is_at_most_the_name_in_scope() {

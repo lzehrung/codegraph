@@ -114,6 +114,13 @@ impl<'g> Reader<'g> {
         })
     }
 
+    pub(crate) fn constraint(&self, owner: Symbol, index: u32) -> Option<Written<'g>> {
+        self.rows(Key::Constraint(owner, index)).find_map(|(file, row)| {
+            let Row::Constraint(bound) = row else { return None };
+            Some(Written { file, source: Source::Carried(&bound.words), term: bound.term })
+        })
+    }
+
     /// The values that code gives to names spelled like this, whatever objects they belong to.
     pub(crate) fn given(&self, name: Name) -> impl Iterator<Item = Written<'g>> + use<'g> {
         self.rows(Key::Given(name)).filter_map(|(file, row)| match row {
