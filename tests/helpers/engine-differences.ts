@@ -352,7 +352,7 @@ export const ENGINE_DIFFERENCES = table({
     },
   },
   "builds that can overlap": {
-    why: "The default build has the first declaration. Every use is in both lists, and no rename is safe.",
+    why: "The default build has the first declaration. The use can select either, but when both are present Go rejects the duplicate name.",
     files: {
       "go.mod": "module m\n\ngo 1.21\n",
       "one.go": "//go:build !fast\n\npackage m\n\nfunc Speed() int { return 1 }\n",
@@ -388,7 +388,7 @@ export const ENGINE_DIFFERENCES = table({
     rust: {
       gotos: ["one.go:5:6"],
       kinds: ["function"],
-      references: ["complete one.go:5:6 use.go:3:13", "complete two.go:5:6 use.go:3:13"],
+      references: ["partial one.go:5:6 use.go:3:13", "partial two.go:5:6 use.go:3:13"],
       safe: [false, false],
       calls: [],
     },

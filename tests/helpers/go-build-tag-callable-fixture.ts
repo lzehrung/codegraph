@@ -115,8 +115,21 @@ export async function expectGoBuildTagCallableGoto(fixture: Batch3Fixture, index
   for (const use of [plainCall, defaultCall, qualifiedCall, valueUse]) {
     await expectGoto(fixture, index, use, functions[0]!);
   }
-  for (const use of methodCalls) await expectGoto(fixture, index, use, methods[0]!);
-  await expectGoto(fixture, index, at(USE, 10, "Select"), at("binding/Zeta.go", 4, "Select"));
+  for (const use of methodCalls) {
+    const variant = use.file === ALTERNATE ? methods[1]! : methods[0]!;
+    await expectGoto(
+      fixture,
+      index,
+      use,
+      byEngine("a Go name selected under different build conditions", methods[0]!, variant),
+    );
+  }
+  const select = byEngine(
+    "a Go name selected under different build conditions",
+    at("binding/Zeta.go", 4, "Select"),
+    at("binding/alpha.go", 4, "Select"),
+  );
+  await expectGoto(fixture, index, at(USE, 10, "Select"), select);
   await expectGoto(fixture, index, genericCall, genericMethods[0]!);
   await expectGoto(fixture, index, at(USE, 14, "Inspect"), at(USE, 12, "Inspect"));
   await expectGoto(fixture, index, at(USE, 7, "Check"), at(USE, 4, "Check"));
@@ -152,12 +165,18 @@ export async function expectGoPairedMethodWithUnprovenUse(): Promise<void> {
     "binding/factory.go":
       "package binding\nfunc create() *Validator { return &Validator{} }\nfunc ThroughFactory() int { return create().Check() }\n",
   };
+  const factoryCall = at("binding/factory.go", 3, "Check");
+  const uses = byEngine("a Go method or field reached through a known value", methodCalls, [
+    ...methodCalls,
+    factoryCall,
+  ]);
+  const coverage = byEngine("a Go method or field reached through a known value", "partial", "complete");
   await withBatch3Fixture("cg-go-callable-unresolved-", sources, async (fixture) => {
     const { root } = fixture;
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
     const snapshot = await snapshotOf(root, index);
     for (const declaration of methods) {
-      await expectReferences(fixture, index, declaration, [...methods, ...methodCalls], "partial");
+      await expectReferences(fixture, index, declaration, [...methods, ...uses], coverage);
       const result = await findReferences(index, {
         file: fixture.files[declaration.file]!,
         ...placeOf(sources, declaration),
@@ -169,7 +188,11 @@ export async function expectGoPairedMethodWithUnprovenUse(): Promise<void> {
         newName: "CheckUpdated",
       });
       expect(preview.safe).toBe(false);
-      expect(preview.edits.some(({ file }) => file === "binding/factory.go")).toBe(false);
+      expect(
+        preview.edits
+          .filter(({ file }) => file === factoryCall.file)
+          .map(({ file, range }) => siteOf(root, path.join(root, file), range)),
+      ).toEqual(byEngine("a Go method or field reached through a known value", [], [location(fixture, factoryCall)]));
     }
   });
 }
@@ -268,11 +291,13 @@ export async function expectUnprovenGoCallableCounterparts(): Promise<void> {
     "b.go": "//go:build !nomsgpack\n\npackage binding\nfunc Triple() {}\nfunc (Validator) TripleMethod() {}\n",
     "c.go": "package binding\nfunc Duplicate() {}\nfunc (Validator) DuplicateMethod() {}\n",
   };
-  const declarations = [
+  const separate = [
     at("default.go", 5, "Compound"),
     at("other.go", 4, "Compound"),
     at("default.go", 6, "CompoundMethod"),
     at("other.go", 5, "CompoundMethod"),
+  ];
+  const duplicates = [
     at("a.go", 2, "Duplicate"),
     at("c.go", 2, "Duplicate"),
     at("a.go", 3, "DuplicateMethod"),
@@ -288,8 +313,11 @@ export async function expectUnprovenGoCallableCounterparts(): Promise<void> {
       root,
       await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" }),
     );
-    for (const declaration of declarations) {
-      await expectReferences(fixture, snapshot.index, declaration, [declaration], "partial");
+    for (const declaration of [...separate, ...duplicates]) {
+      // These two conditions never select both callables, and no shared use asks for either one.
+      const independent =
+        separate.includes(declaration) && byEngine("a Go name selected under different build conditions", false, true);
+      await expectReferences(fixture, snapshot.index, declaration, [declaration], independent ? "complete" : "partial");
       const result = await findReferences(snapshot.index, {
         file: fixture.files[declaration.file]!,
         ...placeOf(sources, declaration),
@@ -300,7 +328,7 @@ export async function expectUnprovenGoCallableCounterparts(): Promise<void> {
         handle: symbolId(result.definition),
         newName: `${declaration.token}Updated`,
       });
-      expect(preview.safe).toBe(false);
+      expect(preview.safe).toBe(independent);
       expect(preview.edits.map(({ file, range }) => siteOf(root, path.join(root, file), range))).toEqual([
         location(fixture, declaration),
       ]);

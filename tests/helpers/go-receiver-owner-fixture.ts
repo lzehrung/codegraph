@@ -101,6 +101,10 @@ export async function expectGoReceiverOwnerReferences(fixture: Batch3Fixture, in
     declarations: declarations.map(([, declaration]) => declaration),
     rename: true,
   });
+  // The receiver from the missing package is still an exact location of doubt, not a use of either method.
+  const unknown = calls.find(({ caller }) => caller.token === "viaExternal")!.use;
+  const { line, column } = placeOf(fixture.sources, unknown);
+  const witness = byEngine("the place of a doubt", {}, { unaccountedOccurrence: `${unknown.file}:${line}:${column}` });
   expect(references).toEqual(
     declarations.map(([owner, declaration]) => {
       const uses = calls.filter((call) => call.owner === owner).map((call) => call.use);
@@ -108,7 +112,7 @@ export async function expectGoReceiverOwnerReferences(fixture: Batch3Fixture, in
         const { line, column } = placeOf(fixture.sources, place);
         return `${place.file}:${line}:${column}`;
       });
-      return { coverage: "partial", sites: sites.sort() };
+      return { coverage: "partial", sites: sites.sort(), ...witness };
     }),
   );
   expect(renames).toMatchObject([{ safe: false }, { safe: false }]);
