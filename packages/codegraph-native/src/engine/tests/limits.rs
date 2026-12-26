@@ -1,10 +1,13 @@
 //! What the engine cannot read is a gap that answers name, never proof that something is missing.
 
+use std::sync::Arc;
+
 use super::support::{ask, describe, everything, file_id, uses_of, Fixture, UNREAD};
 use crate::engine::answers::{definition, graph, Answer, Extent, Purpose};
 use crate::engine::facts::testing::with_broken_rule;
 use crate::engine::facts::{lower, Language, LowerError};
-use crate::engine::generation::Outcome;
+use crate::engine::generation::{Generation, Outcome};
+use crate::engine::tables::PathRules;
 use crate::engine::update::{Listing, Reading, Update};
 
 const KIT: &str = "export function run() {}\nexport function walk() {}\n";
@@ -61,6 +64,38 @@ fn a_file_that_nobody_can_read_keeps_lists_open() {
         assert_eq!(used("|walk").is_empty(), outcome != Outcome::NoText, "{name}");
         assert!(graph(&now, &[user], Extent::All, 1).edges.is_empty());
     }
+}
+
+/// Where bytes were replaced, another name can have stood. So whatever else a file with such bytes says about a name, it
+/// keeps the list open.
+#[test]
+fn a_file_with_replaced_bytes_keeps_lists_open() {
+    let user = "export function use() { const run = 1; return run }\n";
+    let base = Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case: false }));
+    let listing = |signature: &str| {
+        let each = |(path, signature): (&str, &str)| Listing {
+            path: format!("/p/{path}").into(),
+            language: Language::from_id("ts"),
+            signature: Some(signature.into()),
+        };
+        [("kit.ts", "kit"), ("user.ts", signature)].map(each).to_vec()
+    };
+    let used = |generation: &Generation| uses_of(generation, "kit.ts", KIT, "|run", Purpose::Read);
+    let read = |base: &Arc<Generation>, signature: &str, is_utf8: bool| {
+        let update = Update::new(base, listing(signature));
+        let texts = update.stale().iter().map(|&at| Reading {
+            text: Some([KIT, user][at].into()),
+            is_signed: true,
+            is_utf8: is_utf8 || at == 0,
+        });
+        Arc::new(update.finish(texts.collect(), Vec::new(), 1).unwrap().0)
+    };
+    let sound = read(&base, "one", true);
+    assert_eq!(used(&sound), [""; 0]);
+    // The same text, now from replaced bytes, and back.
+    let replaced = read(&sound, "two", false);
+    assert_eq!(used(&replaced), ["UnreadableFile user.ts"]);
+    assert_eq!(used(&read(&replaced, "three", true)), [""; 0]);
 }
 
 #[test]

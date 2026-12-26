@@ -53,7 +53,9 @@ impl<'g> Resolver<'g> {
                 Resolution::Unresolved(Reason::UnknownName) => target.module(),
                 found => found,
             },
-            ImportKind::Star | ImportKind::Effect | ImportKind::Dynamic => Resolution::NotAReference,
+            // Code gives the name another value as well.
+            ImportKind::Dynamic => Resolution::Ambiguous(Reason::SeveralMembers),
+            ImportKind::Star | ImportKind::Effect => Resolution::NotAReference,
         }
     }
 
@@ -202,8 +204,9 @@ impl<'g> Resolver<'g> {
             return found;
         }
         let file = at.module;
-        let mut found = None;
+        let (mut found, mut is_own) = (None, true);
         for clause in clauses {
+            is_own &= matches!(clause, ExportRow::Own(..));
             let next = match clause {
                 ExportRow::Local(name) => self.module_name(file, *name, meaning, seen),
                 ExportRow::Own(stable, meant) if meant.overlaps(meaning) => {
@@ -214,9 +217,19 @@ impl<'g> Resolver<'g> {
                 ExportRow::From(from, name) => self.passed_on(file, from, *name, meaning, seen),
                 ExportRow::Namespace(from) => self.ecma_module(file, from, false).module(),
             };
-            // A type and a value can be exported under one name by two clauses.
-            let is_better = !matches!(found, Some(Resolution::Target(_) | Resolution::Module(_)));
-            found = if is_better { Some(next) } else { found };
+            found = match (found, next) {
+                // A type and a value can be exported under one name by two clauses.
+                (Some(Resolution::Target(_) | Resolution::Module(_)), Resolution::Unresolved(_)) => found,
+                // Each overload of a function is exported. But of `exports.name = one` and `exports.name = other` nobody
+                // knows which one counts.
+                (Some(known @ (Resolution::Target(_) | Resolution::Module(_))), next) if known == next || is_own => {
+                    found
+                }
+                (Some(Resolution::Target(_) | Resolution::Module(_)), _) => {
+                    return Some(Resolution::Ambiguous(Reason::SeveralMembers));
+                }
+                _ => Some(next),
+            };
         }
         found
     }

@@ -67,6 +67,10 @@ fn a_module_that_is_used_as_a_value_holds_the_names_of_its_values() {
     assert_eq!(against(&whole, "|run"), ["HandedOn user.ts:2:13 index"]);
     // A type is no member of the object.
     assert_eq!(against(&whole, "|Row"), [""; 0]);
+    let script = |text: &str| against(&[("kit.ts", kit), ("user.js", text)], "|run");
+    assert_eq!(script("const all = require('./kit')\nuse(all)"), ["HandedOn user.js:2:5 all"]);
+    assert_eq!(script("const all = require('./kit')\nall.run()"), [""; 0]);
+    assert_eq!(script("import('./kit').then(use)"), ["UnresolvedImport user.js"]);
 }
 
 /// The top of a script declares members of the global object.

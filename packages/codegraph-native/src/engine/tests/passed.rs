@@ -301,6 +301,86 @@ fn the_value_of_a_script_module_is_passed_on() {
     );
 }
 
+/// A name of a script module can be given two values, and nobody knows which one counts.
+#[test]
+fn a_name_with_two_values_is_open() {
+    let one = ("one.ts", "export function x() {}\nexport function y() {}\n");
+    let open = "Ambiguous(SeveralMembers)";
+    let lib = |text: &str| meant(&[("index.js", text), one]);
+    let given = "const { x, y } = require('./one')\nif (y) exports.x = y\nelse exports.x = x\n";
+    assert_eq!(lib(given), open);
+    assert_eq!(lib("function own() {}\nexports.x = own\nexports.x = require('./one').y\n"), open);
+    assert_eq!(lib("let { x } = require('./one')\nif (!x) x = () => {}\nexports.x = x\n"), open);
+    // The same value twice, and the line that compilers write first.
+    assert_eq!(lib("const { x } = require('./one')\nexports.x = x\nexports.x = x\n"), "one.ts:1:17 x");
+    assert_eq!(lib("exports.x = void 0\nconst { y } = require('./one')\nexports.x = y\n"), "one.ts:2:17 y");
+    // The same through a module that passes the name on.
+    let star = [("index.ts", "export * from './lib'\n"), ("lib.js", given), one];
+    assert_eq!(meant(&star), open);
+    // Overloads are one function, and a type is no second value.
+    let overloads = "export default function x(a: string): void\nexport default function x(a: number): void\nexport default function x() {}\n";
+    let user = "import x from './index'\nx('')\n";
+    let now = Fixture::new(&[("index.ts", overloads), ("user.ts", user)]).now();
+    assert_eq!(ask(&now, "user.ts", user, "|x('')"), ["index.ts:3:25 x"]);
+}
+
+/// Names that a user asks for in vain can be behind a star that leads nowhere, also behind one of several, and also when
+/// the star comes with an edit.
+#[test]
+fn a_star_that_leads_nowhere_leaves_every_name_open() {
+    let gone = "import { gone } from './index'\ngone()\n";
+    let (star, both) = ("export * from './a'\n", "export * from './a'\nexport * from './b'\n");
+    let (nothing, open) = ("Unresolved(UnknownName)", "Unresolved(IncompleteUnit)");
+    for index in [star, both] {
+        let mut project = Fixture::new(&[("index.ts", index), ("a.ts", X), ("b.ts", "export {}\n"), ("user.ts", gone)]);
+        let show = |project: &Fixture| {
+            assert_eq!(everything(&project.now()), everything(&project.fresh()));
+            ask(&project.now(), "user.ts", gone, "|gone()").join(" ")
+        };
+        assert_eq!(show(&project), nothing);
+        project.edit("index.ts", Some(&format!("{index}export * from './nowhere'\n")));
+        assert_eq!(show(&project), open);
+        project.edit("index.ts", Some(index));
+        assert_eq!(show(&project), nothing);
+        project.edit("b.ts", Some("export * from './nowhere'\n"));
+        assert_eq!(show(&project), if index == both { open } else { nothing });
+    }
+}
+
+/// An edit of a name in the middle of a way, which neither the user nor the declaration spells.
+#[test]
+fn an_edit_in_the_middle_of_a_way_is_heard() {
+    // The user asks first, so that no file on the way has asked for a part of it.
+    let show = |project: &Fixture| {
+        let found = ask(&project.now(), "user.ts", USER, "|x()").join(" ");
+        assert_eq!(everything(&project.now()), everything(&project.fresh()));
+        found
+    };
+    // Behind the place where two ways part.
+    let middle = "export { q as y, q as z } from './d'\n";
+    let mut project = Fixture::new(&[
+        ("index.ts", "export * from './a'\nexport * from './b'\n"),
+        ("a.ts", "export { y as x } from './c'\n"),
+        ("b.ts", "export { z as x } from './c'\n"),
+        ("c.ts", middle),
+        ("d.ts", "export function q() {}\nexport function r() {}\n"),
+        ("user.ts", USER),
+    ]);
+    assert_eq!(show(&project), "d.ts:1:17 q");
+    project.edit("c.ts", Some("export { q as y, r as z } from './d'\n"));
+    assert_eq!(show(&project), "Ambiguous(SeveralMembers)");
+    // In a circle.
+    let mut project = Fixture::new(&[
+        ("index.ts", "export { a as x } from './one'\n"),
+        ("one.ts", "export { b as a } from './two'\n"),
+        ("two.ts", "export { a as b } from './one'\n"),
+        ("user.ts", USER),
+    ]);
+    assert_eq!(show(&project), "Unresolved(UnknownName)");
+    project.edit("two.ts", Some("export function b() {}\n"));
+    assert_eq!(show(&project), "two.ts:1:17 b");
+}
+
 /// Modules without anything but clauses, and what the language makes of them.
 struct Clauses {
     own: Vec<&'static str>,
