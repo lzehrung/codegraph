@@ -1689,8 +1689,18 @@ async function listProjectFilesInternal(
       // A stale regular-file mode can hide a directory link from Git's crawl candidates. It still affects
       // resolution through the filesystem, even though the listing omits what it reaches.
       let links = screened.links;
-      if (directoryLinks.size) {
+      // A junction that leads out of the project hides what Git lists below it, until it is gone or leads back.
+      const isKeptOut = gitCandidates && rootSafeFiles.length < indexableCandidates.length;
+      const admitted = new Set(isKeptOut ? rootSafeFiles.map((entry) => entry.path) : []);
+      const junctions = isKeptOut
+        ? await findJunctionsAbove(
+            root,
+            indexableCandidates.filter((file) => !admitted.has(file)),
+          )
+        : [];
+      if (directoryLinks.size || junctions.length) {
         const allLinks = new Map(links);
+        for (const junction of junctions) allLinks.set(junction, allLinks.get(junction) ?? null);
         const toRelative = createRootPathMapper(realRoot).toRelative;
         for (const entry of directoryLinks) {
           if (!allLinks.has(entry.path)) {
@@ -1823,6 +1833,36 @@ async function probeSymlinkCandidate(root: string, linkPath: string): Promise<Sy
     // A path that cannot be read is neither a link nor gone, so nothing below it is retired.
     return isMissingPathError(error) ? "missing" : "unreadable";
   }
+}
+
+/**
+ * What stands at each directory between `root` and some files, which a listing spells. One `lstat` per directory. Git
+ * for Windows lists the files below a junction as ordinary ones, so only a look at their directories finds it.
+ */
+export async function probeDirectoriesAbove(
+  root: string,
+  files: Iterable<string>,
+): Promise<ReadonlyMap<string, SymlinkCandidateKind>> {
+  const top = normalizePath(path.resolve(root));
+  const directories = new Set<string>();
+  for (const file of files) {
+    let directory = path.posix.dirname(file);
+    while (directory.length > top.length && !directories.has(directory)) {
+      directories.add(directory);
+      directory = path.posix.dirname(directory);
+    }
+  }
+  const kinds = await mapLimitSemaphore([...directories], REALPATH_FILTER_CONCURRENCY, async (directory) => {
+    return [directory, await probeSymlinkCandidate(root, directory)] as const;
+  });
+  return new Map(kinds);
+}
+
+/** The junctions between `root` and some files that Git listed. */
+export async function findJunctionsAbove(root: string, files: Iterable<string>): Promise<string[]> {
+  if (process.platform !== "win32") return [];
+  const kinds = await probeDirectoriesAbove(root, files);
+  return [...kinds].flatMap(([directory, kind]) => (kind === "link" ? [directory] : []));
 }
 
 /**

@@ -232,6 +232,16 @@ describe("an index that follows files beside its listing", () => {
       await tryCreateDirectorySymlink(path.join(root, to), link);
     };
   };
+  /** Moves `gen` out of the project and leaves a junction to it, until somebody calls the result. */
+  const junctionOut = async (root: string): Promise<Undo> => {
+    const [folder, outside] = [path.join(root, "gen"), path.join(root, "../out")];
+    await fsp.rename(folder, outside);
+    await tryCreateDirectorySymlink(outside, folder);
+    return async () => {
+      await fsp.rm(folder);
+      await fsp.rename(outside, folder);
+    };
+  };
   const TARGETS = { ".gitignore": "gen\nreal/\n", "real/data.json": "{}", "../out/data.json": "{}" };
 
   const TRICKS: readonly Trick[] = [
@@ -269,6 +279,23 @@ describe("an index that follows files beside its listing", () => {
         return made ? async () => await fsp.rm(link) : () => undefined;
       },
       leads: ["nowhere", "gen/lib/index.ts"],
+    },
+    {
+      name: "a tracked folder that a junction led out of the project",
+      engines: ["", "rust"],
+      files: { "main.ts": LOADS, "gen/lib.ts": load(1) },
+      isRepository: true,
+      // The texts are the same, so Git reports neither the junction nor its end.
+      start: junctionOut,
+      leads: ["nowhere", "gen/lib.ts"],
+    },
+    {
+      name: "a junction that takes a tracked folder out of the project",
+      engines: ["", "rust"],
+      files: { "main.ts": LOADS, "gen/lib.ts": load(1) },
+      isRepository: true,
+      start: (root) => Promise.resolve(async () => void (await junctionOut(root))),
+      leads: ["gen/lib.ts", "nowhere"],
     },
     {
       name: "a file that the system refused to look at",

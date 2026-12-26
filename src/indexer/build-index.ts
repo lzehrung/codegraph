@@ -480,6 +480,34 @@ function installProjectFileFactsReaders(workerSetup: WorkerPoolSetupResult, repo
   );
 }
 
+/**
+ * How the Rust engine reads for a build, an update and a reopened index alike. A confined build reads nothing whose real
+ * path leaves the root. Any other one reads what its listing admitted.
+ */
+function engineReads(projectRoot: string, confinedRoot?: string): Pick<EngineBuildInput, "readBytes" | "readManifest"> {
+  const read = async (file: string): Promise<Buffer> => {
+    if (!confinedRoot) return await fsp.readFile(file);
+    const { handle } = await openConfinedReadableFile(confinedRoot, projectRoot, file);
+    try {
+      return await handle.readFile();
+    } finally {
+      await handle.close();
+    }
+  };
+  return {
+    readBytes: async (file) => {
+      try {
+        return await read(file);
+      } catch (error) {
+        // The engine reports a source that cannot be read. One that may not be read stops the build.
+        if (isConfinedFileReadError(error)) throw error;
+        return null;
+      }
+    },
+    readManifest: async (file) => (await read(file)).toString("utf8"),
+  };
+}
+
 function isConfinedFileReadError(error: unknown): boolean {
   return (
     error instanceof Error &&
@@ -3139,21 +3167,6 @@ async function buildIndexFromFileListInProbeCache(
     timings.cacheProbeMs = cacheProbeMs;
     recordBuildTimingStep(timings, { name: "cache-probe", ms: cacheProbeMs });
   }
-  /** Reads a project file as the build may: a confined build reads nothing whose real path leaves the root. */
-  const readAdmittedBytes = async (file: string): Promise<Buffer> => {
-    if (!confinedRoot) return await fsp.readFile(file);
-    const { handle } = await openConfinedReadableFile(confinedRoot, projectRoot, file);
-    try {
-      return await handle.readFile();
-    } finally {
-      await handle.close();
-    }
-  };
-  /** The engine reports a source that cannot be read. One that may not be read stops the build. */
-  const unreadSource = (error: unknown): null => {
-    if (isConfinedFileReadError(error)) throw error;
-    return null;
-  };
   let buildStartedAt: number | undefined;
   const progressMode = helperOpts.reconciled ? "update" : "build";
   const totalFiles = normalizedFiles.length;
@@ -3171,8 +3184,7 @@ async function buildIndexFromFileListInProbeCache(
         signatureOf: (file) => fileSignatures.get(file),
         // path-identity: spelling -- A confined read stored its text under the listed spelling.
         knownText: (file) => trustedSources?.get(file),
-        readBytes: (file) => readAdmittedBytes(file).catch(unreadSource),
-        readManifest: async (file) => (await readAdmittedBytes(file)).toString("utf8"),
+        ...engineReads(projectRoot, confinedRoot),
         opts,
         history: helperOpts.engineHistory,
         workspaceConfig,
@@ -5168,8 +5180,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             projectRoot,
             files: listing,
             signatureOf,
-            readBytes: (file) => fsp.readFile(file).catch(() => null),
-            readManifest: (file) => fsp.readFile(file, "utf8"),
+            ...engineReads(projectRoot),
             opts,
             history: plan?.engineHistory,
             workspaceConfig,

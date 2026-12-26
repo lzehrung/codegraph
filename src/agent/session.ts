@@ -33,6 +33,7 @@ import { buildSymbolGraph, type SymbolGraph } from "../graphs/symbol-graph.js";
 import type { Graph } from "../types.js";
 import {
   createProjectDiscoveryContext,
+  probeDirectoriesAbove,
   readProjectDiscoveryFileText,
   type ProjectDiscoveryContext,
   type ProjectFileDiscoveryOptions,
@@ -287,10 +288,7 @@ async function resolveAgentSessionFilePlan(
         )
       : null;
   if (incrementalPlan) {
-    let reachesLinkedFiles = incrementalPlan.linked.files.length > 0;
-    if (watched && !reachesLinkedFiles) {
-      reachesLinkedFiles = await listsFilesThroughDirectoryLink(options.root, incrementalPlan.files);
-    }
+    const reachesLinkedFiles = incrementalPlan.linked.files.length > 0;
     return {
       files: incrementalPlan.files,
       incrementalPlan,
@@ -335,32 +333,10 @@ async function resolveAgentSessionFilePlan(
   };
 }
 
-/**
- * True when a directory between `root` and a listed file is a symlink or junction. Git for Windows lists the files below
- * a junction as ordinary paths, so neither its listing nor the symlink screen names the link. One `lstat` per distinct
- * directory.
- */
+/** True when a directory between `root` and a listed file is a link, or one that nobody could look at. */
 async function listsFilesThroughDirectoryLink(root: string, files: readonly string[]): Promise<boolean> {
-  const rootDirectory = normalizePath(path.resolve(root));
-  const directories = new Set<string>();
-  for (const file of files) {
-    let directory = path.posix.dirname(normalizePath(path.resolve(file)));
-    while (directory.length > rootDirectory.length && !directories.has(directory)) {
-      directories.add(directory);
-      directory = path.posix.dirname(directory);
-    }
-  }
-  let linked = false;
-  await mapLimit([...directories], FILE_SIGNATURE_STAT_CONCURRENCY, async (directory) => {
-    if (linked) return;
-    try {
-      if ((await fsp.lstat(directory)).isSymbolicLink()) linked = true;
-    } catch (error) {
-      // A directory removed since the listing holds no file now; one that cannot be read may be a link.
-      if (!isMissingPathError(error)) linked = true;
-    }
-  });
-  return linked;
+  const kinds = new Set((await probeDirectoriesAbove(root, files)).values());
+  return kinds.has("link") || kinds.has("unreadable");
 }
 
 export async function listAgentSessionFiles(
