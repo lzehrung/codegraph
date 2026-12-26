@@ -518,9 +518,18 @@ impl Ecma<'_, '_> {
     fn text(&mut self, node: Node) {
         if let Some(place) = self.naming.filter(|_| quoted(node).is_some()) {
             self.b.add_use(node, place, Usage::Perhaps);
-        } else {
+            return;
+        }
+        let end = self.b.span(node).end;
+        let is_address = |last: &Use| matches!(last.place, Place::Address(_)) && last.span.end + 1 == end;
+        if !self.b.facts.uses.as_slice().last().is_some_and(is_address) {
             self.b.lacks(node, Roles::KEY);
         }
+    }
+
+    /// Takes a string for the address of a module, which an import has or an export clause.
+    fn address(&mut self, node: Option<Node>, import: Option<ImportId>) {
+        self.b.add_name(node.filter(|node| quoted(*node).is_some()), Place::Address(import), Usage::Read);
     }
 
     /// Reads something in which strings can stand at a place for names, or are only values.
@@ -542,7 +551,9 @@ impl Ecma<'_, '_> {
         if let Some((clause, name)) = clause.zip(clause.and_then(first_part)) {
             // `import name = require("./other")`
             if let Some(source) = clause.child_by_field_name("source") {
-                self.bind(&self.string(source), ImportKind::Whole, None, name, Form::require(Builder::module_scope()));
+                let form = Form::require(Builder::module_scope());
+                let import = self.bind(&self.string(source), ImportKind::Whole, None, name, form);
+                self.address(Some(source), Some(import));
             }
             return;
         }
@@ -574,6 +585,8 @@ impl Ecma<'_, '_> {
         if self.b.facts.imports.len() == count {
             self.load(from, ImportKind::Effect, form);
         }
+        // All of them lead to the same place.
+        self.address(Some(source), Some(Id::new(count)));
         for options in parts(node).into_iter().filter(|part| part.kind() == "import_attribute") {
             self.exclude(options, Exclusion::LoaderOption);
         }
@@ -643,7 +656,8 @@ impl Ecma<'_, '_> {
                     self.b.add_use(name, Place::ExportAlias(export), Usage::Either);
                     names_itself = true;
                 }
-                ("string", _) => {}
+                ("string", Some(_)) => self.address(Some(part), None),
+                ("string", None) => self.text(part),
                 ("import_attribute", _) => self.exclude(part, Exclusion::LoaderOption),
                 // `export default name` and `export = name`, which hands out one value in place of names.
                 ("identifier", _) if is_default || has_token(node, "=") => {

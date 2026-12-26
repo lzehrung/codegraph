@@ -1,4 +1,4 @@
-use super::{qualifier, Declared, How, Through};
+use super::{qualifier, Declared, How, ModuleName, Through};
 use crate::engine::facts::{DeclId, ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Target};
@@ -7,8 +7,8 @@ use crate::engine::tables::FileId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Answer<'g> {
     Found(Declared, How, Option<Taken<'g>>),
-    /// The place names a whole file or package.
-    Module,
+    /// The name of a whole module.
+    Module(ModuleName, Option<Taken<'g>>),
     /// The name stands for all that a file without code holds, such as JSON.
     Data(FileId),
     External,
@@ -71,10 +71,15 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     let answered = facts.uses_at(offset).find(is_found);
     let Some(id) = answered.or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
     let shown = results.set(id).and_then(|set| set.targets.first());
+    let module = ModuleName::all(file, facts, results, id).first().copied();
+    if let Some(module) = module.filter(|_| !matches!(shown, Some(Target::Declaration(_)))) {
+        let is_way = |way: &Taken| module.import.is_none() && way.from != module.file;
+        return Answer::Module(module, taken(generation, file, facts, id).filter(is_way));
+    }
     match results.uses[id.index()] {
-        Resolution::Module(_) => Answer::Module,
-        Resolution::Several(_) if matches!(shown, Some(Target::File(_))) => Answer::Module,
-        Resolution::External => data_behind(generation, file, facts, id).map_or(Answer::External, Answer::Data),
+        Resolution::External | Resolution::Module(_) => {
+            data_behind(generation, file, facts, id).map_or(Answer::External, Answer::Data)
+        }
         Resolution::NotAReference => Answer::Nothing,
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
             results.open(id).map_or(Answer::Nothing, Answer::Open)

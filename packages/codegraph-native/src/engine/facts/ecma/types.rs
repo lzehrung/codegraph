@@ -69,8 +69,8 @@ impl Ecma<'_, '_> {
         // What stands in `declare module "./other"` belongs to that module, so the file depends on it.
         let from = node.child_by_field_name("name").filter(|name| name.kind() == "string");
         let module = from.map(|from| {
-            self.text(from);
             let module = self.load(self.string(from), ImportKind::Effect, Form::clause(true));
+            self.address(Some(from), Some(module));
             self.b.term(Term::Loaded(module))
         });
         let path = self.b.path_or_unnamed(decl);

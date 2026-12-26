@@ -97,7 +97,7 @@ impl Roles {
             Place::Excluded(_) => Self(u8::MAX),
             // `const { name } = require("./other")` takes the name and binds it in one.
             Place::KeyOrName(_) | Place::Import(_) => Self::VALUE | Self::KEY,
-            Place::Member(_) | Place::Key(_) | Place::Argument(_) => Self::KEY,
+            Place::Member(_) | Place::Key(_) | Place::Argument(_) | Place::Address(_) => Self::KEY,
             // Whatever a class declares can also be what a base class has.
             Place::Also(_) => Self::KEY | Self::ADDS,
             Place::Declaration(decl) if decls[decl].flags.has(Flags::MEMBER) => Self::DECLARES,
@@ -278,7 +278,7 @@ impl<'t> Walk<'_, 't> {
             return self.text(node.byte_range());
         }
         if kind.has(Kind::TEXT) {
-            return self.quote(node.byte_range());
+            return self.quote(node.byte_range(), is_broken);
         }
         if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) {
             let is_open = self.is_below(Kind::ROLES) || self.is_below(Kind::BLOCK);
@@ -288,17 +288,18 @@ impl<'t> Walk<'_, 't> {
     }
 
     /// Takes the names by which code can look for a member: the whole text of a string, or a field in a Go template.
-    fn quote(&mut self, range: Range<usize>) {
+    fn quote(&mut self, range: Range<usize>, is_broken: bool) {
+        let text = &self.source[range.clone()];
+        let [before, behind] = [range.start - 1, range.end].map(|at| self.source.as_bytes().get(at));
+        let is_quoted = matches!(before, Some(b'"' | b'\'' | b'`'));
+        let is_whole = is_quoted && before == behind;
+        // Where a string can be the name of a member, it is one until a rule takes it for a value or an address.
+        if is_whole && self.is_below(Kind::STRING) || is_quoted && is_broken {
+            self.found.names.push((range.clone(), Roles::KEY));
+        }
         let is_address = |level: &Level| level.kind.has(Kind::IMPORT) || level.kind.has(Kind::EXPORT);
         if self.around.iter().nth_back(1).is_some_and(is_address) {
             return;
-        }
-        let text = &self.source[range.clone()];
-        let [before, behind] = [range.start - 1, range.end].map(|at| self.source.as_bytes().get(at));
-        let is_whole = before == behind && matches!(before, Some(b'"' | b'\'' | b'`'));
-        // Where a string can be the name of a member, it is one until a rule takes it for a value.
-        if is_whole && self.is_below(Kind::STRING) {
-            self.found.names.push((range.clone(), Roles::KEY));
         }
         if is_whole && words(text).next() == Some(0..text.len()) {
             return self.found.quotes.push(range);
@@ -321,6 +322,15 @@ impl<'t> Walk<'_, 't> {
     }
 }
 
+/// The words in the last part of a path between quotes: `kit` in `"../lib/kit"`. Nothing for another name.
+fn end_of_path<'s>(source: &'s str, range: &Range<usize>) -> impl Iterator<Item = Range<usize>> + use<'s> {
+    let text = Some(&source[range.clone()]).filter(|text| !text.contains(char::is_whitespace));
+    let text = text.filter(|_| source[..range.start].ends_with(['"', '\'', '`'])).unwrap_or_default();
+    let start = text.trim_end_matches('/').rfind('/').map_or(text.len(), |at| at + 1);
+    let first = range.start + start;
+    words(&text[start..]).map(move |word| first + word.start..first + word.end)
+}
+
 struct Open {
     place: Place,
     span: Span,
@@ -338,8 +348,8 @@ impl Builder<'_> {
         #[cfg(test)]
         testing::forget(self);
         debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
-        for error in errors {
-            let span = self.byte_span(&error);
+        for error in &errors {
+            let span = self.byte_span(error);
             self.facts.errors.push(span);
         }
         for quoted in quotes {
@@ -352,7 +362,7 @@ impl Builder<'_> {
         let mut next = 0;
         for (range, needed) in names {
             let span = self.byte_span(&range);
-            let is_spaced = self.source[..range.start].ends_with([' ', '\t']);
+            let is_spaced = self.source[..range.start].ends_with([' ', '\t', '"', '\'', '`']);
             let uses = self.facts.uses.as_mut_slice();
             next += uses[next..].iter().take_while(|each| each.span.start < span.start).count();
             let own = uses[next..].iter().take_while(|each| each.span == span);
@@ -360,10 +370,24 @@ impl Builder<'_> {
             if served != Roles::default() {
                 uses[next].is_spaced = is_spaced;
             }
-            let lacking = || self.lacking.get(&range.start).copied().unwrap_or_default();
-            if let Some(place) = needed.open(served).and_then(|_| needed.open(served | lacking())) {
+            // What a rule says of a path in broken code or directly behind it is a guess.
+            let is_guess = || {
+                let error = errors.partition_point(|error| error.start < range.start).checked_sub(1);
+                let between = error.map(|at| self.source.get(errors[at].end..range.start - 1));
+                between.is_some_and(|between| between.is_none_or(|text| text.trim().is_empty()))
+            };
+            let mut ends = end_of_path(self.source, &range).peekable();
+            let is_lost = ends.peek().is_some() && is_guess();
+            let lacking = || self.lacking.get(&range.start).copied().filter(|_| !is_lost).unwrap_or_default();
+            let place = needed.open(served).and_then(|_| needed.open(served | lacking()));
+            if let Some(place) = place {
                 let name = self.name(&canonical(&self.source[range]));
                 open.push(Open { place, span, name, is_spaced });
+            }
+            // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
+            for end in ends.filter(|_| place.is_some() || is_lost) {
+                let (span, name) = (self.byte_span(&end), self.name(&self.source[end]));
+                open.push(Open { place: Place::Unplaced, span, name, is_spaced: false });
             }
         }
         if !open.is_empty() {

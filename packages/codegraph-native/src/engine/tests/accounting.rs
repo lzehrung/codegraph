@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tree_sitter::Node;
 
 use super::support::{ask, describe, file_id, language_of, on_deep_stack, place, uses_of, Fixture};
-use crate::engine::answers::{is_type, references, Declared, Purpose};
+use crate::engine::answers::{is_type, module_references, references, Declared, ModuleName, Purpose, References};
 use crate::engine::facts::testing::{parts, with_defect, with_table, Defect};
 use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, LANGUAGES};
 use crate::engine::generation::Generation;
@@ -186,9 +186,11 @@ fn every_name_in_a_text_is_accounted_for() {
                 };
                 only.iter().map(at).collect::<Vec<_>>()
             };
-            // The name of a member can be a string, which the walk over the words does not expect, and the parser makes
-            // up a name without text where one is missing.
-            let is_known = |(start, end): &&(usize, usize)| text[..*start].ends_with(['"', '\'', '`']) || start == end;
+            // The name of a member and the address of a module can be strings, which the walk over the words does not
+            // expect, and the parser makes up a name without text where one is missing.
+            let is_quoted =
+                |start: usize| [start.wrapping_sub(1), start].iter().any(|at| b"\"'`".contains(&text.as_bytes()[*at]));
+            let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start);
             let invented = accounted.difference(&expected).filter(|at| !is_known(at));
             assert_eq!((show(expected.difference(&accounted).collect()), show(invented.collect())), (vec![], vec![]));
         }
@@ -196,24 +198,38 @@ fn every_name_in_a_text_is_accounted_for() {
     });
 }
 
-/// The declarations of a project with what belongs to each and whether that is claimed to be all, by place. A rename
-/// claims so of its edits, and those change other declarations as well.
+/// The declarations of a project with what belongs to each and whether that is claimed to be all, by place, and its
+/// modules, by name. A rename claims so of its edits, and those change other declarations as well.
 fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSet<String>, bool)> {
     let mut lists = BTreeMap::new();
+    let at = |file: FileId, start: u32| place(generation, file, start, "");
+    let mut add = |of: String, found: References| {
+        let is_claimed = found.is_complete() && found.obstacles.is_empty();
+        let used = found.sites.iter().map(|site| {
+            let facts = generation.facts(site.file).unwrap();
+            at(site.file, facts.uses[site.at].span.start)
+        });
+        let others = found.twins.iter().filter(|_| purpose == Purpose::Rename);
+        let others = others.map(|twin| at(twin.file, twin.get(generation).unwrap().span.start));
+        lists.insert(of, (used.chain(others).collect(), is_claimed));
+    };
     for &file in generation.listed() {
         let Some(facts) = generation.facts(file) else { continue };
         let is_listed = |each: &Decl| each.narrows.is_none() && !is_nameless(facts, each);
         for (decl, each) in facts.decls.iter().filter(|(_, each)| is_listed(each)) {
-            let found = references(generation, Declared { file, decl }, purpose, 1);
-            let is_claimed = found.is_complete() && found.obstacles.is_empty();
-            let at = |file: FileId, start: u32| place(generation, file, start, "");
-            let used = found.sites.iter().map(|site| {
-                let facts = generation.facts(site.file).unwrap();
-                at(site.file, facts.uses[site.at].span.start)
-            });
-            let others = found.twins.iter().filter(|_| purpose == Purpose::Rename);
-            let others = others.map(|twin| at(twin.file, twin.get(generation).unwrap().span.start));
-            lists.insert(at(file, each.span.start), (used.chain(others).collect(), is_claimed));
+            add(at(file, each.span.start), references(generation, Declared { file, decl }, purpose, 1));
+        }
+        // Nobody asks for a new name of a module.
+        if purpose == Purpose::Rename {
+            continue;
+        }
+        let imports: Vec<_> = match facts.language.family() {
+            Family::Go => facts.imports.ids().map(Some).collect(),
+            Family::Ecma => vec![None],
+        };
+        for import in imports {
+            let found = module_references(generation, ModuleName { file, import }, 1);
+            add(format!("module {}{import:?}", at(file, 0)), found);
         }
     }
     lists
@@ -232,7 +248,7 @@ fn targets(generation: &Generation) -> BTreeMap<(String, usize), String> {
         let results = generation.results(file).unwrap();
         for (id, each) in facts.uses.iter() {
             let target = describe(generation, file, results.uses[id.index()]);
-            if target.contains(':') {
+            if target.contains(':') || target.starts_with("module ") {
                 let at = place(generation, file, each.span.start, "");
                 let role = (0..).find(|role| !found.contains_key(&(at.clone(), *role))).unwrap();
                 found.insert((at, role), target);
@@ -300,24 +316,29 @@ impl Whole {
     fn wrong_without(&self, what: &str, broken: &Generation) -> Vec<String> {
         let root = &self.root;
         let mut wrong = Vec::new();
+        // Nobody knows then that a module hands out a class in its own place, so the name of that opens the module.
+        let hides_values = ["assignment_expression", "expression_statement"].contains(&what);
         for ((at, _), target) in targets(broken) {
             let mut meant = (0..).map_while(|role| self.targets.get(&(at.clone(), role)));
             // An overload without its implementation stands for itself, and both have one list.
             let list = |target: &str| self.lists[0].get(&target[..=target.rfind(' ').unwrap()]);
-            let is_same = |meant: &String| meant.contains(&target) || list(meant) == list(&target);
+            let is_module = target.starts_with("module ");
+            let is_same = |meant: &String| meant.contains(&target) || !is_module && list(meant) == list(&target);
             // `:=` assigns to a name of the same block, and nobody knows of one in a statement that is not read.
             let is_reused = what == "receive_statement" && at.starts_with("short.go:7");
-            if !is_reused && !meant.any(is_same) {
+            if !is_reused && !(is_module && hides_values) && !meant.any(is_same) {
                 wrong.push(format!("without {what}, {at} in {root} leads to {target}"));
             }
         }
         for (purpose, all) in PURPOSES.into_iter().zip(&self.lists) {
             // What stands against a rename can hang on a form and not on a name, and is gone with the rule for the form.
-            let is_same =
-                |(used, was_claimed): &(_, _), now: &_| used == now && (*was_claimed || purpose == Purpose::Rename);
+            let is_same = |(used, was_claimed): &(BTreeSet<_>, _), now: &BTreeSet<_>, of_module: bool| {
+                let is_same = used == now || of_module && hides_values && used.is_subset(now);
+                is_same && (*was_claimed || purpose == Purpose::Rename)
+            };
             for (decl, (used, _)) in lists(broken, purpose).into_iter().filter(|(_, (_, is_claimed))| *is_claimed) {
                 let all = all.get(&decl);
-                if !all.is_some_and(|all| is_same(all, &used)) {
+                if !all.is_some_and(|all| is_same(all, &used, decl.starts_with("module "))) {
                     wrong.push(format!("without {what}, {purpose:?} of {decl} in {root} is {used:?}, not {all:?}"));
                 }
             }

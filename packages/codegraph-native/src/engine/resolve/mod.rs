@@ -458,6 +458,15 @@ impl<'g> Resolver<'g> {
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => (self.rules.imported)(self, import, each.usage),
             Place::ExportAlias(export) | Place::ReExport(export) => (self.rules.exported)(self, export),
+            Place::Address(import) => {
+                let of_export = || (self.rules.export_target)(self, self.facts.text(each.name));
+                let lead = import.map_or_else(of_export, |import| (self.rules.import_target)(self, import));
+                self.each_build(lead.each().map(|target| match target {
+                    ImportTarget::File(file) => Resolution::Module(Module::File(file)),
+                    ImportTarget::Outside => Resolution::External,
+                    ImportTarget::Missing => Resolution::Unresolved(Reason::MissingModule),
+                }))
+            }
         }
     }
 

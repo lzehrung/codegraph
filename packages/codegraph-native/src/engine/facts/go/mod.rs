@@ -189,15 +189,13 @@ impl Go<'_, '_> {
         let id = self.b.import(Import {
             local,
             local_span: alias.map(|name| self.b.span(name)),
+            imported_span: Some(self.b.span(path)),
             ..Import::new(from, kind, Builder::module_scope())
         });
-        match (alias, written) {
-            (Some(name), _) => self.b.add_use(name, Place::ImportAlias(id), Usage::Write),
-            (None, Some(blank)) if kind == ImportKind::Effect => {
-                self.b.add_use(blank, Place::Excluded(Exclusion::Blank), Usage::Write)
-            }
-            _ => return,
-        };
+        self.b.add_name(alias, Place::ImportAlias(id), Usage::Write);
+        let blank = written.filter(|_| kind == ImportKind::Effect);
+        self.b.add_name(blank, Place::Excluded(Exclusion::Blank), Usage::Write);
+        self.b.add_use(path, Place::Address(Some(id)), Usage::Read);
     }
 
     /// Records a blank identifier, which declares nothing and is never read, or says that the name is another one.

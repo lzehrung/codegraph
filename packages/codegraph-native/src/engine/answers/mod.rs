@@ -7,6 +7,7 @@ pub(crate) mod go;
 pub(crate) mod go_structs;
 mod graph;
 pub(crate) mod members;
+mod modules;
 mod new_names;
 mod references;
 mod renames;
@@ -20,6 +21,7 @@ use super::tables::{FileId, Symbol};
 pub(crate) use definition::{declared_at, definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use members::Related;
+pub(crate) use modules::{module_references, ModuleName};
 pub(crate) use references::{references, rename_references, Doubt, DoubtKind, Purpose, References, Site};
 
 /// A declaration of one generation.

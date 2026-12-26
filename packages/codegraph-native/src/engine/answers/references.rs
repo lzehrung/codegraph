@@ -69,6 +69,15 @@ pub(crate) enum DoubtKind {
 }
 
 impl DoubtKind {
+    /// The doubt about a name that leads nowhere for this reason.
+    pub(super) fn of(reason: Reason) -> Self {
+        if reason == Reason::MissingModule {
+            Self::UnresolvedImport
+        } else {
+            Self::OpenUse(reason)
+        }
+    }
+
     /// Its number on the other side of the boundary. An open use carries its reason.
     pub(crate) fn code(self) -> u32 {
         match self {
@@ -107,7 +116,7 @@ pub(crate) struct References {
     /// What keeps the list from being complete.
     pub doubts: Vec<Doubt>,
     /// What the steps of the search gave. Without all of them no list is complete.
-    steps: Option<(Ways, Walked, Unread)>,
+    pub(super) steps: Option<(Ways, Walked, Unread)>,
     /// For a rename: what depends on the name without being a use, or could. A rename is safe only without any.
     pub obstacles: Vec<Doubt>,
     /// Declarations that belong to the same name, such as the twin for another build.
@@ -122,9 +131,9 @@ pub(crate) struct References {
 /// The steps of a search: the declarations that belong to the name and the ways to them that nobody follows, the uses
 /// that could mean one of them, and the files that nobody could read. Each leaves its doubts in the list and gives one of
 /// these.
-struct Ways;
-struct Walked;
-struct Unread;
+pub(super) struct Ways;
+pub(super) struct Walked;
+pub(super) struct Unread;
 
 impl References {
     /// Whether nothing else can be a use.
@@ -192,10 +201,13 @@ fn find(
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
-            found.doubts.extend(unfollowed(generation, target.file, &decls, false));
+            let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
+            if is_exported {
+                found.doubts.extend(unfollowed(generation, target.file, false));
+            }
             // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
-            if purpose == Purpose::Rename {
-                found.obstacles.extend(unfollowed(generation, target.file, &decls, true));
+            if is_exported && purpose == Purpose::Rename {
+                found.obstacles.extend(unfollowed(generation, target.file, true));
             }
             let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
             found.obstacles.extend(is_renamed_back.then_some(linked));
@@ -248,13 +260,13 @@ fn find(
     found
 }
 
-/// The files that nobody could read but for their words, and that spell a module which gives out what this one exports.
-fn unread_takers(generation: &Generation, module: FileId) -> Vec<FileId> {
+/// What can spell one of these names, or a module that gives out what this one exports, although nobody could read more
+/// than the words: a whole file, or a path that no rule took.
+pub(super) fn lost_takers(generation: &Generation, module: FileId, mut names: HashedSet<Name>) -> Vec<Doubt> {
     let last_word = |part: &str| {
         let mut words = part.rsplit(|each: char| !each.is_alphanumeric() && each != '_' && each != '$');
         words.find(|word| !word.is_empty()).map(Name::new)
     };
-    let mut names = Vec::new();
     for way in ways_out(generation, &[module], About::PassesOn) {
         let mut parts = generation.file(way).path.rsplit('/');
         let stem = parts.next().and_then(|file| file.split('.').next()).unwrap_or_default();
@@ -262,8 +274,17 @@ fn unread_takers(generation: &Generation, module: FileId) -> Vec<FileId> {
         // `import kit from "./kit"` leads to `kit/index.ts`.
         names.extend(parts.next().filter(|_| stem == "index").and_then(last_word));
     }
-    let named = generation.mentions().of(names.into_iter().map(About::Name));
-    named.into_iter().filter(|file| generation.facts(*file).is_some_and(|facts| facts.is_opaque)).collect()
+    let lost = |file: FileId| {
+        let facts = generation.facts(file)?;
+        if facts.is_opaque {
+            return Some(Doubt { kind: DoubtKind::UnreadableFile, file, at: None });
+        }
+        count(Work::UsesSeen, facts.uses.len());
+        let is_lost = |each: &Use| each.place == Place::Unplaced && names.contains(&facts.name(each.name));
+        let (at, _) = facts.uses.iter().find(|(_, each)| is_lost(each))?;
+        Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file, at: Some(at) })
+    };
+    generation.mentions().of(names.iter().map(|name| About::Name(*name))).into_iter().filter_map(lost).collect()
 }
 
 /// The module whose public spelling an edit would change.
@@ -342,13 +363,10 @@ fn declared_beside(facts: &FileFacts, id: UseId) -> Option<DeclId> {
     (facts.decls[decl].flags.has(Flags::EMBEDDED) || before.is_some_and(is_key)).then_some(decl)
 }
 
-/// Files that can lead to an exported declaration on a way that nobody follows: those that load its module as a value,
-/// or all others.
-fn unfollowed(generation: &Generation, module: FileId, decls: &[&Decl], as_value: bool) -> Vec<Doubt> {
+/// Files that can lead to what a module exports on a way that nobody follows: those that load it as a value, or all
+/// others.
+pub(super) fn unfollowed(generation: &Generation, module: FileId, as_value: bool) -> Vec<Doubt> {
     let Some(own) = generation.facts(module) else { return Vec::new() };
-    if !decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED)) {
-        return Vec::new();
-    }
     let mentions = generation.mentions();
     let mut files = Vec::new();
     if as_value {
@@ -441,7 +459,7 @@ pub(super) fn ways_out(
 /// Adds the names that ECMAScript imports and exports give a declaration of these modules on its way, and to `public`
 /// those that exports give it. Returns whether one of them gets back to its own name, so that an equal spelling no longer
 /// means the same name.
-fn spellings(
+pub(super) fn spellings(
     generation: &Generation,
     own: Name,
     modules: Vec<FileId>,
@@ -541,8 +559,8 @@ impl Search<'_> {
             let unread = generation.mentions().of([About::Unread(family)]).into_iter();
             // Whoever imports one of these names gives it another one.
             let is_unnamed = ["default", WHOLE].iter().any(|name| self.public.contains(&Name::new(name)));
-            let renaming = if is_unnamed { unread_takers(generation, target.file) } else { Vec::new() };
-            let unread = unread.chain(renaming.into_iter().filter(|file| !files.contains(file)));
+            let lost = if is_unnamed { lost_takers(generation, target.file, HashedSet::default()) } else { Vec::new() };
+            found.doubts.extend(lost.into_iter().filter(|doubt| doubt.at.is_some() || !files.contains(&doubt.file)));
             found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
             if facts.rules().opaque_package_doubts {
                 // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
@@ -673,10 +691,7 @@ impl Search<'_> {
             if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
-            found.doubts.push(doubt(match reason {
-                Reason::MissingModule => DoubtKind::UnresolvedImport,
-                _ => DoubtKind::OpenUse(reason),
-            }));
+            found.doubts.push(doubt(DoubtKind::of(reason)));
         }
     }
 
@@ -724,6 +739,7 @@ impl Search<'_> {
             Place::Member(_) if !self.public.contains(&facts.name(each.name)) => return true,
             Place::Member(_) => At::Dot,
             Place::Key(_) => At::Key,
+            Place::Address(_) => return true,
             Place::Bare if !matches!(each.lexical, Lexical::Import(_)) => At::Bare,
             Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
             _ => return false,

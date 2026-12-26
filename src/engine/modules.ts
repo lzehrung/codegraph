@@ -12,6 +12,8 @@ export type EngineModule = {
   declarations: (SymbolDef | undefined)[];
   /** Its imports by the engine's numbers, without those that bind nothing. */
   imports: (ImportBinding | undefined)[];
+  /** What the names of packages of several files open, by the numbers of the imports. */
+  packages: SymbolDef[];
   /** The declarations that hold a function although the index lists them as variables. */
   callables: SymbolDef[];
   /** Its abstract classes. */
@@ -120,6 +122,7 @@ export function decodeModules(
       if (flags & FLAG.overridable && def.kind === SymbolKind.Class) abstracts.push(def);
     }
     const imports: (ImportBinding | undefined)[] = [];
+    const packages: SymbolDef[] = [];
     const edges: Edge[] = [];
     const loaded = new Set<string>();
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
@@ -135,6 +138,16 @@ export function decodeModules(
         ? decodeEcmaImport(columns.imports, importAt, strings, target)
         : decodeImport(columns.imports, importAt, strings, target);
       imports.push(binding ?? undefined);
+      if (!isEcma) {
+        // A name of its own stands before the path.
+        const range = readRange(columns.imports, importAt + (columns.imports[importAt + 2] ? 7 : 13));
+        packages.push({
+          file,
+          localName: packageName(columns.imports, importAt, strings),
+          kind: SymbolKind.Module,
+          range,
+        });
+      }
       if (binding) module.imports.push(binding);
       addEdge(from, target, columns.imports[importAt + 6] === 1);
     }
@@ -156,6 +169,7 @@ export function decodeModules(
       module,
       declarations,
       imports,
+      packages,
       callables,
       abstracts,
       edges,
@@ -231,6 +245,13 @@ function decodeTarget(words: Uint32Array, at: number, from: string, pathOf: (fil
   return words[at] === 1 ? pathOf(words[at + 1]!) : { external: from };
 }
 
+/** The name that an import gives a package, or else the last part of its path. */
+function packageName(words: Uint32Array, at: number, strings: readonly string[]): string {
+  const from = strings[words[at + 1]!]!;
+  const local = words[at + 2]!;
+  return local ? strings[local - 1]! : from.slice(from.lastIndexOf("/") + 1);
+}
+
 function decodeImport(
   words: Uint32Array,
   at: number,
@@ -238,15 +259,9 @@ function decodeImport(
   resolved: ImportTarget,
 ): ImportBinding | null {
   const from = strings[words[at + 1]!]!;
-  const local = words[at + 2]!;
   switch (words[at]) {
     case 0:
-      return {
-        kind: "namespace",
-        localNS: local ? strings[local - 1]! : from.slice(from.lastIndexOf("/") + 1),
-        from,
-        resolved,
-      };
+      return { kind: "namespace", localNS: packageName(words, at, strings), from, resolved };
     case 3:
       return { kind: "star", from, resolved };
     default:

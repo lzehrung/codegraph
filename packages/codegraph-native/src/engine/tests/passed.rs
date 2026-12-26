@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use super::support::{ask, everything, file_id, uses_of, Fixture};
 use super::updates::{texts, try_edits};
-use crate::engine::answers::{definition, references, Answer, Declared, DoubtKind, Purpose};
+use crate::engine::answers::{definition, references, Answer, Declared, DoubtKind, ModuleName, Purpose};
 use crate::engine::arena::Id;
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
@@ -411,7 +411,8 @@ fn a_clause_hands_on_the_module_of_every_build() {
         let files =
             [("package.json", BY_BUILD), ("node.js", NODE), ("web.js", WEB), ("index.js", index), ("user.js", &user)];
         let now = Fixture::new(&files).now();
-        assert_eq!(definition(&now, file_id(&now, "user.js"), 2, 1), Answer::Module, "{index}");
+        let Answer::Module(shown, ..) = definition(&now, file_id(&now, "user.js"), 2, 1) else { panic!("{index}") };
+        assert_eq!(shown, ModuleName { file: file_id(&now, "node.js"), import: None }, "{index}");
         for (path, text) in [("node.js", NODE), ("web.js", WEB)] {
             let uses = ["user.js:2:5 run", "user.js:3:9 run"];
             assert_eq!(uses_of(&now, path, text, "|run", Purpose::Read), uses, "{path} behind {index}");

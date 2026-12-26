@@ -42,6 +42,8 @@ export declare class EngineGeneration {
   definition(file: number, line: number, column: number): EngineDefinition
   /** The uses of a declaration, or everything that a new name for it has to reach. */
   references(file: number, decl: number, newName?: string | undefined | null): EngineReferences
+  /** The places that write the name of a module, by the `file` and `decl` of its definition. */
+  moduleReferences(file: number, decl: number): EngineReferences
 }
 
 /** One update on its way. It changes nothing that anybody else can see, however it ends. */
@@ -80,11 +82,12 @@ export interface CompactQueryResults {
 }
 
 /**
- * `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
+ * `kind` is 0 for a declaration, 1 for a whole module, 2 for something outside the project, 3 for nothing, 4 for an open
  * question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
  * that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
  * that plus one, and `exported` the name there. If the asked name is that of a declaration of the file, `declares` is the
- * number of the declaration plus one.
+ * number of the declaration plus one. A module opens at the start of `file`, or if it is a package of several files at
+ * the import there whose number plus one is `decl`.
  */
 export interface EngineDefinition {
   kind: number

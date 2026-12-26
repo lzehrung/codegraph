@@ -441,7 +441,7 @@ fn an_edit_of_a_go_file_costs_what_depends_on_it() {
         [0, 0, 0, 0],
     ];
     assert_eq!(costs, expected);
-    assert_eq!(asked(&project, "kit/open.go"), [1, 2, 10]);
+    assert_eq!(asked(&project, "kit/open.go"), [1, 2, 11]);
 }
 
 #[test]
@@ -475,7 +475,7 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
         [0, 0, 0, 0],
     ];
     assert_eq!(costs, expected);
-    assert_eq!(asked(&project, "kit.ts"), [1, 3, 6]);
+    assert_eq!(asked(&project, "kit.ts"), [1, 3, 8]);
 }
 
 /// Data and ignored files stand in no listing. An edit elsewhere is no news about them.
@@ -586,7 +586,7 @@ fn an_edit_costs_the_next_question_one_file() {
         project.edit("f1.ts", Some("import { run } from './kit'\nrun()\n"));
         let now = project.edit("f2.ts", Some("import { run as go } from './kit'\ngo()\n"));
         let mut costs = counted(|| now.mentions()).1;
-        assert_eq!(asked(&project, "kit.ts"), [2, 5, 6]);
+        assert_eq!(asked(&project, "kit.ts"), [2, 5, 8]);
         // How full a part of the index is depends on chance.
         costs.remove(&Work::KeysCopied);
         costs

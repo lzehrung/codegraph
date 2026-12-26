@@ -90,6 +90,8 @@ export type EngineGeneration = {
   holds(file: number, text: string): boolean;
   definition(file: number, line: number, column: number): EngineDefinition;
   references(file: number, decl: number, newName?: string): EngineReferences;
+  /** The places that write the name of a module, by the `file` and `decl` of its definition. */
+  moduleReferences(file: number, decl: number): EngineReferences;
 };
 
 /** One update on its way. It changes nothing that anybody else can see, however it ends. */

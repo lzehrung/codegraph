@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::engine::answers::{graph, references, Declared, DoubtKind, EdgeLabel, Extent, Purpose};
+use crate::engine::answers::{
+    graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
+};
 use crate::engine::facts::{Language, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
 use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
@@ -197,8 +199,8 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
     }
 }
 
-/// Every identifier of every file with its result, every declaration with its references, and the graph: the measure
-/// for "updated equals fresh".
+/// Every identifier of every file with its result, every declaration, module and import with its references, and the
+/// graph: the measure for "updated equals fresh".
 pub(super) fn everything(generation: &Generation) -> Vec<String> {
     let mut lines = Vec::new();
     let at = |declared: Declared| {
@@ -220,6 +222,10 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
             other => format!("{other:?}"),
         });
         lines.push(format!("{} loads {:?}", generation.file(file).path, leads.collect::<Vec<_>>()));
+        for import in facts.imports.ids().map(Some).chain([None]) {
+            let listed = listed_as(generation, &module_references(generation, ModuleName { file, import }, 1));
+            lines.push(format!("{} {import:?} {listed:?}", generation.file(file).path));
+        }
         for decl in facts.decls.ids() {
             let target = Declared { file, decl };
             let found = references(generation, target, Purpose::Rename, 1);
@@ -244,7 +250,7 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
 }
 
 /// The offset of the character after the `|` where `quote` first occurs.
-fn offset_of(path: &str, source: &str, quote: &str) -> u32 {
+pub(super) fn offset_of(path: &str, source: &str, quote: &str) -> u32 {
     let inside = quote.find('|').unwrap_or(0);
     let quote = quote.replace('|', "");
     let byte = source.find(&quote).unwrap_or_else(|| panic!("{path} does not contain {quote}")) + inside;
@@ -268,7 +274,11 @@ pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: 
     let facts = generation.facts(file).unwrap();
     let declared = facts.decls.iter().find(|(_, decl)| decl.span.start == offset).map(|(id, _)| id);
     let target = Declared { file, decl: declared.unwrap_or_else(|| panic!("{quote} declares nothing")) };
-    let found = references(generation, target, purpose, 1);
+    listed_as(generation, &references(generation, target, purpose, 1))
+}
+
+/// The places of a list, then whatever keeps it from being complete and stands against a new name.
+pub(super) fn listed_as(generation: &Generation, found: &References) -> Vec<String> {
     let at = |file: FileId, id: UseId| {
         let facts = generation.facts(file).unwrap();
         place(generation, file, facts.uses[id].span.start, facts.text(facts.uses[id].name))

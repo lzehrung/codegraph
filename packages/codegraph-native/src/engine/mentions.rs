@@ -28,6 +28,8 @@ pub(crate) enum About<'a> {
     Replaced(Family),
     /// It imports something from the module.
     Takes(FileId),
+    /// It names the module and imports nothing: `import "./module"`, `declare module "./module"`.
+    Runs(FileId),
     /// It imports the module as a whole under a name: `import * as module`.
     Holds(FileId),
     /// It gives a name of its own to the one value of the module: `import name from "./module"`.
@@ -151,13 +153,16 @@ pub(crate) fn renames<'f>(
 
 /// What the import and export clauses of a file have to do with modules.
 fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About)) {
-    for (id, import) in facts.imports.iter().filter(|(_, import)| import.kind != ImportKind::Effect) {
+    for (id, import) in facts.imports.iter() {
+        let is_effect = import.kind == ImportKind::Effect;
         for target in leads.targets_of(id) {
             let ImportTarget::File(module) = target else {
-                add(About::TakesFromOutside(&import.from));
+                if !is_effect {
+                    add(About::TakesFromOutside(&import.from));
+                }
                 continue;
             };
-            add(About::Takes(module));
+            add(if is_effect { About::Runs(module) } else { About::Takes(module) });
             match import.kind {
                 ImportKind::Namespace => add(About::Holds(module)),
                 ImportKind::Default => add(About::TakesValue(module)),

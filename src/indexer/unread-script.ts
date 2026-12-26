@@ -4,7 +4,7 @@ import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
 import { referenceModuleTable, reverseReachableModules, type ReferenceModuleEntry } from "./reference-query-index.js";
 import type { FileId } from "../types.js";
-import type { ProjectIndex, ReferenceCoverage, SymbolDef } from "./types.js";
+import { SymbolKind, type ProjectIndex, type ReferenceCoverage, type SymbolDef } from "./types.js";
 
 /** Whether the imports of a module reach `definition`. The modules are followed once, when the first one is asked. */
 export function reachesDefinition(
@@ -32,10 +32,14 @@ export function findUnreadScriptUse(index: ProjectIndex, definition: SymbolDef):
   const family = language && dependencyFamilyOfLanguage(language);
   if (!family) return undefined;
   const reaches = reachesDefinition(index, definition);
+  // The address of a module need not spell its name.
+  const isUnspelled = definition.kind === SymbolKind.Module;
   for (const entry of referenceModuleTable(index).unreadScripts.get(family) ?? []) {
     const { file, key, support } = entry;
-    if (!support || !bloomFilterMayContainName(index.bloomFilters?.get(key), support, [definition.localName])) continue;
-    if (reaches(entry)) return file;
+    if (!support) continue;
+    const mayUse =
+      isUnspelled || bloomFilterMayContainName(index.bloomFilters?.get(key), support, [definition.localName]);
+    if (mayUse && reaches(entry)) return file;
   }
   return undefined;
 }

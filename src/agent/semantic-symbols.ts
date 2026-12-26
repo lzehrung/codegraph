@@ -1,6 +1,8 @@
+import { engineModuleAt } from "../engine/navigation.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
 import type { SymbolDef } from "../indexer/types.js";
+import { parseSourceLocationInput } from "../util/source-location.js";
 import { formatAgentSymbolHandle, parseAgentSymbolHandle } from "./handles.js";
 import { normalizeAgentFilePath, resolveAgentSnapshotFile } from "./normalize.js";
 import type { AgentProjectSnapshot } from "./session.js";
@@ -64,6 +66,14 @@ export function requireSemanticSymbol(snapshot: AgentProjectSnapshot, input: str
   if (looksLikeLegacyDefNodeId(input)) {
     throw new Error(
       'Symbol handle is stale or missing. Run codegraph symbols "<query>" or workspace_symbols to resolve it again.',
+    );
+  }
+  const { file, line, column } = parseSourceLocationInput(input);
+  const place = line && column ? { file: resolveAgentSnapshotFile(snapshot, file) ?? file, line, column } : undefined;
+  const module = place && engineModuleAt(snapshot.index, place);
+  if (module) {
+    throw new Error(
+      `"${module.localName}" names a whole module, and this needs a symbol that code declares. Nothing here renames files.`,
     );
   }
   const qualifiedSymbol = parseQualifiedSymbolPath(input);

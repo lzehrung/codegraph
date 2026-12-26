@@ -733,7 +733,7 @@ export const ENGINE_DIFFERENCES = table({
     },
   },
   "a namespace": {
-    why: "The name stands for a module, which is no declaration, and not for the first name that the module exports.",
+    why: "The name stands for a module and opens its file, not the first name that the module exports.",
     files: {
       "lib.ts": "export function first() {}\nexport function second() {}\n",
       "main.ts": 'import * as lib from "./lib";\nlib.second();\n',
@@ -760,8 +760,8 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
     rust: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
+      gotos: ["lib.ts:1:1"],
+      kinds: ["module"],
       references: ["complete lib.ts:1:17"],
       safe: [true],
       calls: [],

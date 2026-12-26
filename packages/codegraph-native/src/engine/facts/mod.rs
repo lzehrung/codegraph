@@ -448,6 +448,9 @@ pub(crate) enum Place {
     Argument(TermId),
     /// The token declares something, and names the member of the term as well if there is one. The two are one thing then.
     Also(TermId),
+    /// The address of a module, which names all of it: `from "./other"`, `require("./other")`. Nothing stands for an export
+    /// clause, which is no import.
+    Address(Option<ImportId>),
     /// It names no declaration, and a rule knows why.
     Excluded(Exclusion),
     /// No rule took the name, so it can be a use or a declaration of anything.
@@ -540,7 +543,7 @@ pub(crate) struct Use {
     pub lexical: Lexical,
     /// The innermost open scope between this use and its lexical answer, which can bind the name first.
     pub opened: Option<ScopeId>,
-    /// Whether a space or a tab stands directly before the token. Its first role says so.
+    /// Whether a space, a tab or a quote stands directly before the token. Its first role says so.
     pub is_spaced: bool,
 }
 
@@ -968,7 +971,7 @@ impl FileFacts {
             (Place::Bare, Lexical::Local(decl)) => {
                 is_inner(&self.decls[decl]) && each.opened.is_none() && each.usage != Usage::Either
             }
-            (Place::Label | Place::Excluded(_), _) => true,
+            (Place::Label | Place::Excluded(_) | Place::Address(_), _) => true,
             _ => false,
         };
         is_inside && !self.is_broken(each.span)
@@ -1018,7 +1021,8 @@ impl FileFacts {
     /// The uses of the name at a place, the role a reader means first.
     ///
     /// Whoever counts columns from 0, or points behind a word, misses the name by one. So a place that touches a name
-    /// without being on it means the name too: directly behind its last letter, or else on the blank before its first.
+    /// without being on it means the name too: directly behind its last letter, or else on the blank or the quote before
+    /// its first.
     /// Of two names inside each other it means the inner one: `key` in a member that is called `[key]`.
     pub(crate) fn uses_at(&self, offset: u32) -> impl Iterator<Item = UseId> + use<'_> {
         let uses = self.uses.as_slice();

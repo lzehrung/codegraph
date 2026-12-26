@@ -517,7 +517,7 @@ fn a_vue_component_is_one_module_made_of_several_ranges() {
     let component = builder.finish();
     let columns: Vec<_> =
         component.uses.iter().map(|(_, each)| component.lines.line_and_column(each.span.start)).collect();
-    assert_eq!(columns, [(1, 14), (1, 26), (1, 32), (3, 10), (4, 7)]);
+    assert_eq!(columns, [(1, 14), (1, 26), (1, 32), (3, 10), (3, 24), (4, 7)]);
     let project = Project::new(vec![("/App.vue", component), ("/store.ts", lower_with("ts", STORE, lower_ecma))]);
     assert_eq!(project.targets(0, "store"), [(1, "/store.ts:4".into()), (3, "/store.ts:4".into())]);
     assert_eq!(project.targets(0, "name"), [(1, "/store.ts:2".into())]);

@@ -7,6 +7,7 @@ mod fit;
 mod go;
 mod growth;
 mod limits;
+mod modules;
 mod order;
 mod passed;
 mod python;

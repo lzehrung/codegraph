@@ -1,16 +1,18 @@
 /** Go-to-definition and references for files that the Rust engine owns, in the shapes of the TypeScript engine. */
+import path from "node:path";
 import type { ImportBinding } from "../indexer/import-types.js";
 import { createNavigationProvenance, okGoToResult } from "../indexer/navigation-provenance.js";
-import type {
-  FindReferencesResult,
-  GoToRequest,
-  GoToResult,
-  ProjectIndex,
-  Reference,
-  ReferenceCoverage,
-  ReferenceCoverageReason,
-  ResolutionProvenance,
-  SymbolDef,
+import {
+  SymbolKind,
+  type FindReferencesResult,
+  type GoToRequest,
+  type GoToResult,
+  type ProjectIndex,
+  type Reference,
+  type ReferenceCoverage,
+  type ReferenceCoverageReason,
+  type ResolutionProvenance,
+  type SymbolDef,
 } from "../indexer/types.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
 import type { Range } from "../types.js";
@@ -33,9 +35,11 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
   createNavigationProvenance("member-access", "high"),
 ];
 
-/** By the `kind` of an answer without a declaration. */
+/** The `kind` of an answer that is a whole module. */
+const MODULE = 1;
+
+/** By the `kind` of an answer without a definition. */
 const NOT_FOUND: Readonly<Record<number, string>> = {
-  1: "The name stands for a module",
   2: "Declared outside the project",
   3: "No name to resolve at position",
   6: "The name stands for a file without code",
@@ -124,17 +128,42 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
       return okGoToResult(index, value.target, { via, resolution: "import", confidence: "high" });
     }
   }
-  const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
+  const definition = definitionOf(view, answer);
   if (!definition) {
     return { status: "not_found", reason: notFoundReason(answer) };
   }
-  const { resolution, confidence } = PROVENANCE[answer.how]!;
+  const { resolution, confidence } = provenanceOf(answer);
   const source = answer.from ? view.files.get(answer.from - 1)?.module.file : undefined;
   return okGoToResult(index, definition, {
     ...(source ? { via: { importedFrom: source, exportedName: answer.exported } } : {}),
     resolution: resolution!,
     confidence: confidence!,
   });
+}
+
+/** What an answer leads to: a declaration of the index, or a whole module. A file as a whole opens at its start. */
+function definitionOf(
+  view: EngineView,
+  { kind, file: number, decl }: Pick<EngineDefinition, "kind" | "file" | "decl">,
+): SymbolDef | undefined {
+  if (kind === 0) return declarationAt(view, number, decl);
+  if (kind !== MODULE) return undefined;
+  if (decl) return view.files.get(number)!.packages[decl - 1];
+  const file = view.files.get(number)?.module.file ?? view.generation.path(number);
+  const range = { start: { line: 1, column: 1, index: 0 }, end: { line: 1, column: 1, index: 0 } };
+  return { file, localName: path.parse(file).name, kind: SymbolKind.Module, range };
+}
+
+/** The import in the same file proves the name of a package. Every other name for a module came through a clause. */
+function provenanceOf({ kind, decl, how }: EngineDefinition): ResolutionProvenance {
+  return PROVENANCE[kind === MODULE ? Number(!decl) : how]!;
+}
+
+/** The module that a name at this place stands for, in a file that the engine owns. */
+export function engineModuleAt(index: ProjectIndex, { file, line, column }: GoToRequest): SymbolDef | undefined {
+  const owned = engineFileOf(index, file);
+  const answer = owned?.view.generation.definition(owned.number, line, column);
+  return answer?.kind === MODULE ? definitionOf(owned!.view, answer) : undefined;
 }
 
 function notFoundReason({ kind, reason }: EngineDefinition): string {
@@ -145,11 +174,12 @@ function notFoundReason({ kind, reason }: EngineDefinition): string {
 
 export type EngineReferencesRequest = { file: string; line: number; column: number } | { def: SymbolDef };
 
-/** The declaration a request is about, with its number in the engine. */
+/** The declaration or the module a request is about, with its numbers in the engine. */
 type Target = {
   owned: EngineFile;
   file: number;
   decl: number;
+  isModule?: boolean;
   definition: SymbolDef;
   provenance: ResolutionProvenance;
 };
@@ -159,7 +189,7 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   const owned = engineFileOf(index, file);
   if (!owned) return undefined;
   const { view, number } = owned;
-  const { declarations } = view.files.get(number)!;
+  const { declarations, packages } = view.files.get(number)!;
   const own = (decl: number, definition: SymbolDef): Target => {
     return { owned, file: number, decl, definition, provenance: PROVENANCE[0]! };
   };
@@ -168,15 +198,21 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
     const isRequested = (each: SymbolDef | undefined): boolean =>
       each?.localName === localName && each.range.start.index === range.start.index;
     const decl = declarations.findIndex(isRequested);
-    return decl < 0 ? null : own(decl, declarations[decl]!);
+    if (decl >= 0) return own(decl, declarations[decl]!);
+    if (request.def.kind !== SymbolKind.Module) return null;
+    // Only a whole file has its place at the start of the text.
+    const at = range.start.index ? packages.findIndex(isRequested) + 1 : 0;
+    const module = definitionOf(view, { kind: MODULE, file: number, decl: at });
+    return isRequested(module) ? { ...own(at, module!), isModule: true } : null;
   }
   const answer = view.generation.definition(number, request.line, request.column);
   // The name of a declaration means that declaration, even if the token has a second role.
   const declared = declarations[answer.declares - 1];
   if (declared) return own(answer.declares - 1, declared);
-  const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
+  const definition = definitionOf(view, answer);
   if (!definition) return null;
-  return { owned, file: answer.file, decl: answer.decl, definition, provenance: PROVENANCE[answer.how]! };
+  const { file: at, decl, kind } = answer;
+  return { owned, file: at, decl, isModule: kind === MODULE, definition, provenance: provenanceOf(answer) };
 }
 
 /** What a rename asks beside the uses. */
@@ -210,7 +246,9 @@ export function engineReferences(
   if (!target) return { status: "not_found", reason: "Could not resolve definition" };
   const { view } = target.owned;
   const nextName = mode === "rename" ? (newName ?? target.definition.localName) : undefined;
-  const found = view.generation.references(target.file, target.decl, nextName);
+  const found = target.isModule
+    ? view.generation.moduleReferences(target.file, target.decl)
+    : view.generation.references(target.file, target.decl, nextName);
   const uses = readSites(view, found, target.definition, mode);
   const twins: SymbolDef[] = [];
   for (let at = 0; at < found.twins.length; at += 2) {
@@ -222,7 +260,9 @@ export function engineReferences(
     for (const twin of twins) includeCounterpart?.(twin, origin);
     readObstacles(view, found, nextName!, rename);
   }
-  const sites = mode === "all" ? withDeclarations(uses, [...twins, target.definition]) : uses;
+  // The start of a file writes no name.
+  const declared = target.isModule && !target.decl ? [] : [...twins, target.definition];
+  const sites = mode === "all" ? withDeclarations(uses, declared) : uses;
   const truncated = maxReferences !== undefined && sites.length > maxReferences;
   return {
     status: "ok",
@@ -305,9 +345,10 @@ function readObstacles(
 /** The engine accounts for every name it reads. Script that no parser reads can still hold a use. */
 function completeCoverage(index: ProjectIndex, definition: SymbolDef): ReferenceCoverage {
   const exports = index.byFile.get(fileIdentityKey(definition.file))?.exports ?? [];
-  // A module hides what it does not export. A script exports nothing, and shares its names.
+  // A module hides what it does not export, but not itself. A script exports nothing, and shares its names.
   const isExported = exports.some((entry) => entry.type === "local" && entry.target.localName === definition.localName);
-  const isHidden = !definition.isMember && !!exports.length && !isExported;
+  const canHide = !definition.isMember && definition.kind !== SymbolKind.Module;
+  const isHidden = canHide && !!exports.length && !isExported;
   const unread = isHidden ? undefined : findUnreadScriptUse(index, definition);
   return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };
 }

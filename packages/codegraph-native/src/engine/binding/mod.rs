@@ -13,7 +13,7 @@ use napi::bindgen_prelude::{BufferSlice, Error, Result, Uint32Array, Uint8Array}
 use napi::Env;
 use napi_derive::napi;
 
-use super::answers::{self, Answer, Declared, Extent, Purpose};
+use super::answers::{self, Answer, Declared, Extent, ModuleName, Purpose};
 use super::arena::Id;
 use super::facts::Language;
 use super::generation::{Generation, Kept, UpdateStats};
@@ -52,11 +52,13 @@ pub struct EngineWork {
     pub unsettled: u32,
 }
 
-/// `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
+/// `kind` is 0 for a declaration, 1 for a whole module, 2 for something outside the project, 3 for nothing, 4 for an open
 /// question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
 /// that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
 /// that plus one, and `exported` the name there. If the asked name is that of a declaration of the file, `declares` is the
-/// number of the declaration plus one.
+/// number of the declaration plus one. A module opens at the start of `file`, or if it is a package of several files at
+/// the import there whose number plus one is `decl`.
+#[derive(Default)]
 #[napi(object)]
 pub struct EngineDefinition {
     pub kind: u32,
@@ -297,18 +299,17 @@ impl EngineGeneration {
         let answer = guarded(|| answers::definition(&self.generation, file, line, column))?;
         let declares = guarded(|| answers::declared_at(&self.generation, file, line, column))?;
         let declares = declares.map_or(0, |decl| decl.index() as u32 + 1);
-        let none = EngineDefinition { kind: 3, file: 0, decl: 0, how: 0, reason: 0, from: 0, exported: None, declares };
+        let way = if let Answer::Found(_, _, way) | Answer::Module(_, way) = answer { way } else { None };
+        let (from, exported) = (way.map_or(0, |way| way.from.0 + 1), way.map(|way| way.name.to_string()));
+        let none = EngineDefinition { kind: 3, from, exported, declares, ..Default::default() };
         Ok(match answer {
-            Answer::Found(to, how, taken) => EngineDefinition {
-                kind: 0,
-                file: to.file.0,
-                decl: to.decl.index() as u32,
-                how: how as u32,
-                from: taken.map_or(0, |taken| taken.from.0 + 1),
-                exported: taken.map(|taken| taken.name.to_string()),
-                ..none
-            },
-            Answer::Module => EngineDefinition { kind: 1, ..none },
+            Answer::Found(to, how, _) => {
+                EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
+            }
+            Answer::Module(to, _) => {
+                let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
+                EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
+            }
             Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
             Answer::External => EngineDefinition { kind: 2, ..none },
             Answer::Nothing => none,
@@ -328,6 +329,15 @@ impl EngineGeneration {
                 None => answers::references(&self.generation, target, Purpose::Read, self.threads),
             };
             columns::references(&self.generation, &found)
+        })
+    }
+
+    /// The places that write the name of a module, by the `file` and `decl` of its definition.
+    #[napi]
+    pub fn module_references(&self, file: u32, decl: u32) -> Result<EngineReferences> {
+        let module = ModuleName { file: FileId(file), import: decl.checked_sub(1).map(|at| Id::new(at as usize)) };
+        guarded(|| {
+            columns::references(&self.generation, &answers::module_references(&self.generation, module, self.threads))
         })
     }
 }

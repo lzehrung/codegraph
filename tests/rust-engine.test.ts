@@ -478,6 +478,105 @@ describe("the Rust engine behind its switch", () => {
     expect(await everything(moved)).toEqual(await fresh());
   });
 
+  /** The names of whole modules: a file, a file of each build, and a package of several files. */
+  const MODULES: Readonly<Record<string, string>> = {
+    "app/dot.go": 'package main\n\nimport . "example.com/store"\n\nvar opened = Open("b")\n',
+    "store/more.go": "package store\n\nfunc More() {}\n",
+    "web/browser.ts": "export function run(): void {}\n",
+    "web/build.ts": 'import * as kit from "#kit";\nkit.run();\n',
+    "web/more.ts": "export function third(): void {}\n",
+    "web/names.ts":
+      'import * as tools from "./tools";\nimport * as more from "./more";\n' +
+      'export * as again from "./tools";\ntools.second();\nmore.third();\n',
+    "web/node.ts": "export function run(): void {}\n",
+    "web/old.js": 'const tools = require("./tools");\ntools.first();\n',
+    "web/package.json": '{ "imports": { "#kit": { "browser": "./browser.ts", "default": "./node.ts" } } }\n',
+    "web/tools.ts": "export function first(): void {}\nexport function second(): void {}\n",
+    "web/user.ts": 'import { again } from "./names";\nagain.first();\n',
+  };
+
+  it("opens a whole module by any name for it, and lists the places that write one", async () => {
+    for (const [file, text] of Object.entries(MODULES)) {
+      files.set(file, text);
+      await fsp.writeFile(path.join(root, file), text);
+    }
+    const listed = async ({ index }: State, definition: SymbolDef): Promise<string[]> => {
+      const result = await findReferences(index, { def: definition });
+      if (result.status !== "ok") return [result.reason];
+      const places = result.references.map((each) => show(each.file, each.range));
+      return [result.referenceCoverage.state, ...places];
+    };
+    const check = async (state: State, moved: 1 | 2): Promise<void> => {
+      const tools = [
+        "complete",
+        ...[`names.ts:${moved}:13`, `names.ts:${moved}:25`, "names.ts:3:13", "names.ts:3:25", "names.ts:4:1"],
+        ...["old.js:1:7", "old.js:1:24", "old.js:2:1", "user.ts:1:10", "user.ts:2:1"],
+      ].map((place, at) => (at ? `web/${place}` : place));
+      const builds = ["web/build.ts:1:13", "web/build.ts:1:23", "web/build.ts:2:1"];
+      const store = ["complete", "app/main.go:3:8", "app/main.go:10:11"];
+      const names: [file: string, quote: string, opens: string, list: string[]][] = [
+        ["web/names.ts", "as |tools", "web/tools.ts:1:1 tools", tools],
+        ["web/names.ts", 'tools from "|./tools', "web/tools.ts:1:1 tools", tools],
+        ["web/names.ts", "|tools.second", "web/tools.ts:1:1 tools", tools],
+        ["web/names.ts", "as |again", "web/tools.ts:1:1 tools", tools],
+        ["web/old.js", "|tools = ", "web/tools.ts:1:1 tools", tools],
+        ["web/old.js", '("|./tools', "web/tools.ts:1:1 tools", tools],
+        ["web/user.ts", "|again.first", "web/tools.ts:1:1 tools", tools],
+        ["web/build.ts", "|kit.run", "web/node.ts:1:1 node", ["complete", ...builds]],
+        ["app/main.go", "|store.Open", "app/main.go:3:8 store", store],
+        ["app/main.go", '"example.com/|store"', "app/main.go:3:8 store", store],
+        ["app/dot.go", '"example.com/|store"', "app/dot.go:3:10 store", ["complete", "app/dot.go:3:10"]],
+      ];
+      for (const [file, quote, opens, list] of names) {
+        const source = files.get(file)!;
+        const place = placeAt(file, source, source.indexOf(quote.replace("|", "")) + quote.indexOf("|"));
+        const found = await goToDefinition(state.index, place);
+        if (found.status !== "ok") throw new Error(`${file} ${quote}: ${found.reason}`);
+        const { definition } = found;
+        expect(show(definition.file, definition.range, definition.localName), quote).toBe(opens);
+        expect(definition.kind, quote).toBe("module");
+        expect(await listed(state, definition), quote).toEqual(list);
+        const here = await findReferences(state.index, place);
+        expect(here, quote).toEqual({
+          ...(await findReferences(state.index, { def: definition })),
+          provenance: found.provenance,
+        });
+      }
+      // What a module declares has its own uses, and none of these.
+      const first = declared(state, "web/tools.ts", "first");
+      expect(await listed(state, first)).toEqual([
+        ...["complete", "web/old.js:2:7", "web/tools.ts:1:17", "web/user.ts:2:7"],
+      ]);
+      expect(await ask(state, "app/dot.go", "|Open(")).toBe("store/store.go:14:6 Open");
+    };
+    const state = await load();
+    await check(state, 1);
+    const [tools, more, ...rest] = MODULES["web/names.ts"]!.split("\n");
+    const swapped = await edit("web/names.ts", [more, tools, ...rest].join("\n"));
+    await check(swapped, 2);
+    expect(await everything(swapped)).toEqual(await fresh());
+    session.invalidate();
+    session = openSession();
+    await check(await load(), 2);
+  });
+
+  it("refuses to rename a whole module, and says that it renames no files", async () => {
+    await load();
+    const state = await edit("web/page.ts", `import * as all from "./client";\n${FILES["web/page.ts"]}all;\n`);
+    const preview = async (handle: string): Promise<unknown> =>
+      await previewRenameInSnapshot(state.snapshot, { root, handle, newName: "server" });
+    for (const [place, name] of [
+      ["web/page.ts:1:13", "client"],
+      ["web/page.ts:1:27", "client"],
+      ["app/main.go:10:11", "store"],
+    ] as const) {
+      await expect(preview(place), place).rejects.toThrow(
+        `"${name}" names a whole module, and this needs a symbol that code declares. Nothing here renames files.`,
+      );
+    }
+    await expect(preview("web/page.ts:1:1")).rejects.toThrow("was not found");
+  });
+
   it("gives each generation its own answers, and an edited project those of a fresh build", async () => {
     const published: { state: State; owned: string[]; step: string }[] = [];
     const publish = async (step: string, state: State): Promise<State> => {
@@ -716,10 +815,14 @@ func main() {
       status: "ok",
       definition: { file: util, localName: "F" },
     });
+    // The name of a package opens its import, also of one that is not there.
+    expect(await goToDefinition(index, { file: main!, line: 10, column: 2 })).toMatchObject({
+      definition: { file: main, kind: "module", range: { start: { line: 4, column: 2 } } },
+    });
     // What a refused manifest holds is unknown, so the package may be in the project. A missing one would not be.
-    expect(await goToDefinition(index, { file: main!, line: 10, column: 2 })).toEqual({
+    expect(await goToDefinition(index, { file: main!, line: 10, column: 9 })).toEqual({
       status: "not_found",
-      reason: "The imported module was not found",
+      reason: "The type of the receiver is not known",
     });
   });
 

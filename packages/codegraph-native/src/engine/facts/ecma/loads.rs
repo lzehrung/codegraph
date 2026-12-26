@@ -59,6 +59,9 @@ impl Ecma<'_, '_> {
                 *term = Term::Unknown;
             }
         }
+        let is_lost =
+            |each: &&mut Use| matches!(each.place, Place::Address(Some(import)) if facts.imports[import].by_require);
+        facts.uses.as_mut_slice().iter_mut().filter(is_lost).for_each(|each| each.place = Place::Unplaced);
     }
 
     /// `require("./other")` and `require("./other").name`: the specifier, the call, and the name.
@@ -75,7 +78,9 @@ impl Ecma<'_, '_> {
         let (from, by_require) = self.loaded(node)?;
         self.note_module(by_require);
         let form = Form { by_require, ..Form::clause(false) };
-        Some(self.load(from, ImportKind::Dynamic, form))
+        let import = self.load(from, ImportKind::Dynamic, form);
+        self.address(node.child_by_field_name("arguments").and_then(first_part), Some(import));
+        Some(import)
     }
 
     /// Whether a name behind the node is a type: `import("./other").Name` in a written type.
@@ -122,18 +127,14 @@ impl Ecma<'_, '_> {
         let field = |name| node.child_by_field_name(name);
         let (Some(pattern), Some(value), None) = (field("name"), field("value"), field("type")) else { return false };
         let Some((from, call, name)) = self.required(value) else { return false };
-        call.child_by_field_name("arguments").and_then(first_part).into_iter().for_each(|address| self.text(address));
         let form = Form::require(scope);
-        match (pattern.kind(), name) {
-            ("identifier", None) => {
-                self.bind(&from, ImportKind::Whole, None, pattern, form);
-            }
+        let import = match (pattern.kind(), name) {
+            ("identifier", None) => self.bind(&from, ImportKind::Whole, None, pattern, form),
             ("identifier", Some(name)) => {
                 let kind = ImportKind::Named(self.b.spelled(name).1);
                 let import = self.bind(&from, kind, None, pattern, form);
                 self.b.facts.imports[import].imported_span = Some(self.b.span(name));
-                self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
-                self.b.add_use(name, Place::Import(import), Usage::Either);
+                import
             }
             ("object_pattern", None) => {
                 let source = self.b.term(Term::Unknown);
@@ -156,13 +157,14 @@ impl Ecma<'_, '_> {
                 }
                 let import = known.unwrap_or_else(|| self.load(from, ImportKind::Dynamic, form));
                 self.b.facts.terms[source] = Term::Loaded(import);
+                import
             }
             _ => return false,
-        }
+        };
         self.note_module(true);
-        if name.is_none() {
-            self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
-        }
+        self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
+        self.address(call.child_by_field_name("arguments").and_then(first_part), Some(import));
+        self.b.add_name(name, Place::Import(import), Usage::Either);
         true
     }
 
@@ -261,6 +263,7 @@ impl Ecma<'_, '_> {
             };
             self.b.facts.exports[export].target = ExportTarget::From { from, imported };
             self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
+            self.address(call.child_by_field_name("arguments").and_then(first_part), None);
             self.b.add_name(name, Place::ReExport(export), Usage::Either);
             return Builder::unknown();
         }
