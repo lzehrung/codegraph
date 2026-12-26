@@ -23,7 +23,6 @@ pub(crate) enum Row {
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
     Constraint(Arc<TermShape>),
-    Given(Arc<TermShape>),
     Import(Arc<ImportShape>),
     Export(Arc<ExportRow>),
     Unit {
@@ -268,9 +267,8 @@ impl Rows<'_> {
     }
 
     fn given(&mut self) {
-        let facts = self.facts;
-        for (name, value) in &facts.given {
-            self.push(Key::Given(facts.name(*name)), Row::Given(Arc::new(facts.term_shape(*value))));
+        for name in &self.facts.given {
+            self.push(Key::Given(self.facts.name(*name)), Row::Open);
         }
     }
 

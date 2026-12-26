@@ -6,7 +6,6 @@ mod declarations;
 mod expressions;
 mod loads;
 mod types;
-mod values;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -103,7 +102,6 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         prefix: None,
         import_type: None,
         given: Vec::new(),
-        stirred: Vec::new(),
         loaders: Vec::new(),
         factory: None,
         has_documented_types: false,
@@ -213,8 +211,6 @@ struct Ecma<'b, 's> {
     import_type: Option<TermId>,
     /// The names that code gives a value, with the value.
     given: Vec<(UseId, TermId)>,
-    /// The objects that code gives names which nothing here spells, with what it takes them from.
-    stirred: Vec<(TermId, Vec<TermId>)>,
     /// The scopes that declare a `require` of their own which loads what the one of the platform does.
     loaders: Vec<ScopeId>,
     /// The last argument of a `define` that is being read, by the id of its node.

@@ -250,9 +250,6 @@ pub(crate) struct Resolver<'g> {
     depth: Cell<u32>,
 }
 
-/// How many values of names with one spelling are looked at before nobody knows what such a name holds.
-const MAX_GIVEN: usize = 8;
-
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 

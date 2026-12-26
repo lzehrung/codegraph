@@ -307,7 +307,7 @@ impl Flags {
     pub(crate) const AUGMENTS: Self = Self(1 << 15);
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
-    /// Holds more than the value it starts with, if any file gives it another one ([`FileFacts::given`]).
+    /// A class whose name gets another value later, or a variable that every script can give one ([`FileFacts::given`]).
     pub(crate) const LOOSE: Self = Self(1 << 17);
     /// Written with `private` or `protected`, so that no value of another type can stand in for one that has it.
     pub(crate) const GUARDED: Self = Self(1 << 18);
@@ -839,9 +839,9 @@ pub(crate) struct FileFacts {
     pub passes_on: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
-    /// The values that code gives to names of objects that nobody here knows, and to names that no scope declares. Another
-    /// file can declare what is meant.
-    pub given: Vec<(NameId, TermId)>,
+    /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
+    /// `window.app = new App()`.
+    pub given: Vec<NameId>,
     /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.

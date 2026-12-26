@@ -72,7 +72,7 @@ pub(crate) enum Key {
     Bases(TypeKey),
     /// Kind, written type and signature of a declaration.
     Item(Symbol),
-    /// What code gives to names spelled like this, whatever objects they belong to.
+    /// Whether code gives a value to a name spelled like this, for an object or a scope that nobody knows.
     Given(Name),
     Export(FileId, Name),
     Imports(FileId),

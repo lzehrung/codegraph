@@ -639,7 +639,7 @@ impl<'g> Resolver<'g> {
             return Ty::Module(Module::Globals);
         }
         // Typed code gives an outside name no other value, so nobody there has to ask which import binds the name.
-        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.is_given(name.name) {
+        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.reader.is_given(name.name) {
             return Ty::Unknown;
         }
         Ty::Outside(match receiver {
