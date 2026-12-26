@@ -29,6 +29,8 @@ export async function openEngine(dist) {
         const support = languages.supportForFileWithoutHeaderSample(file, index.languageExtensions);
         if (support) families.add(dependency.dependencyFamilyOfLanguage(support.id));
       }
+      // No engine answers for a project without files.
+      if (!families.size && !index.byFile.size) return;
       const mode = process.env.CODEGRAPH_ENGINE === "rust" ? "rust" : "off";
       requireEngineReport(index.buildReport, addon, mode, context, families);
     },

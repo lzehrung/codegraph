@@ -227,6 +227,8 @@ const fieldUses = [
   at(CLIENT, 11, "Label", 2),
   at(MODEL, 17),
 ];
+const embeddedType = at(MODEL, 2, "Diagnostic");
+const embeddedKey = at(PEER, 10, "Diagnostic");
 const known = [
   [field, [...fieldUses, alias]],
   [end, []],
@@ -244,7 +246,7 @@ const known = [
   [at(MODEL, 13, "Diagnostics"), [at(CLIENT, 9, "Diagnostics")]],
   [at(TAG_DECOY, 2, "Analyzer"), [at(TAG_DECOY, 6, "Analyzer"), at(TAG_ALIASES, 6, "Analyzer", 2)]],
   [
-    at(MODEL, 2, "Diagnostic"),
+    embeddedType,
     [
       at(MODEL, 4, "Diagnostic"),
       at(MODEL, 7, "Diagnostic"),
@@ -255,7 +257,7 @@ const known = [
       at(PEER, 3, "Diagnostic"),
       at(PEER, 4, "Diagnostic"),
       at(PEER, 7, "Diagnostic"),
-      ...byEngine("an embedded field", [at(PEER, 10, "Diagnostic")], []),
+      ...byEngine("an embedded field", [embeddedKey], []),
       at(PEER, 10, "Diagnostic", 2),
       at(CLIENT, 4, "Diagnostic"),
       at(CLIENT, 7, "Diagnostic"),
@@ -320,7 +322,12 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
   const { root } = fixture;
   const snapshot = await snapshotOf(root, index);
   const cases = [
-    ...known.map(([origin, uses]) => ({ origin, declarations: [origin], uses })),
+    ...known.map(([origin, uses]) => ({
+      origin,
+      declarations: [origin],
+      // The key of an embedded field is no use of its type, but it has to take the new name of the type.
+      uses: RUST_ENGINE && origin === embeddedType ? [...uses, embeddedKey] : uses,
+    })),
     ...tagPairs.flatMap((pair) => {
       const { nominal, counterpart, nominalUses, counterpartUses } = pair;
       const group = { declarations: [nominal, counterpart], uses: [...nominalUses, ...counterpartUses] };

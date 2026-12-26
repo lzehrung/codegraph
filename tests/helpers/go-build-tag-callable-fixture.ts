@@ -383,7 +383,7 @@ export async function expectGoBuildTagCallableCacheTransitions(cache: "memory" |
         located ? [DEFAULT, DEFAULT] : ["not_found", "not_found"],
       );
       expect(warm.references).toMatchObject(
-        Array.from({ length: declarations.length }, () => ({ coverage: located ? "complete" : "partial" })),
+        Array.from({ length: declarations.length }, () => ({ coverage: proven ? "complete" : "partial" })),
       );
       const safe = proven && byEngine("a Go name selected under different build conditions", true, !paired);
       expect(warm.renames).toMatchObject(declarations.map(() => ({ safe })));
