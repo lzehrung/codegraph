@@ -2,7 +2,15 @@
 
 The Go compiler's own type checker says what every name in these projects refers to. The scorer asks Codegraph the same questions and compares.
 
-## Current results
+## What counts now
+
+Every listed site of a partial reference list must belong to its target; missing uses are allowed. `wrongPartialSites` counts wrong sites, not lists. A safe preview must cover its linked declarations and uses, still type-check and preserve every binding of both spellings, including in unedited files. A different binding or new error is `falseSafe`; `unknownReasons` counts checks the judge cannot decide, such as a declaration outside the checked build.
+
+The judge chooses available names from the same scope, intervening scopes, free reads, other files or packages and dot imports, plus a builtin and a keyword. It also tries a fresh name. Small projects get all challenges and each safe preview runs alone. Gin gets challenges at 24 hash-selected declarations per view; disjoint previews run together with up to five hash-selected isolated controls per view. The isolated verdict wins. The audit measures misses on these controls only, not a bound on other interactions.
+
+On Gin's four builds, each in production and test views, the grouped checks missed zero false-safe requests in 40 isolated controls on the current engine and zero in 40 on the Rust engine. Both found the same four method renames that break external interface contracts in each test view.
+
+## Historical results
 
 Gin, default build with tests:
 
@@ -28,16 +36,18 @@ Regenerate the corpus and compare a built engine against it:
 
 ```sh
 node scripts/accuracy/go/generate.mjs <pinned-corpora>
-node scripts/accuracy/go/score.mjs [--compile] <dist> <pinned-corpora> <report.json.gz>
+node scripts/accuracy/go/prove-gate.mjs
+node scripts/accuracy/go/score.mjs <dist> <pinned-corpora> <report.json.gz> [small|gin|project-id]
+node scripts/accuracy/shared/gate.mjs <base.json.gz> <report.json.gz> [reviewed.json]
 ```
 
-`--compile` also applies every safe rename of the default build to a copy of its project and compiles the copy in the sealed container. The report lists those that add an error under `breaks`. A project that does not compile without a rename has no such list.
+Both generation and scoring require Docker and the pinned `gin` checkout in `scripts/benchmarks/corpus.json`. The scorer checks every selected build in the sealed runner, not just the default one. `prove-gate.mjs` checks an untouched capture, a fresh control and a keyword. Maintainers run corpus work under the shared heavy lock.
 
-The first command requires Docker and a clean `gin` checkout at the pin in `scripts/benchmarks/corpus.json`. The scorer takes an optional project ID after the report path and uses scratch copies of exactly the files the compiler checked. Maintainers run full corpus work under the shared heavy lock.
+Keep a compressed score for the same inputs as the baseline. The [claim gate](../typescript/README.md#how-to-compare-runs) exits nonzero on each unreviewed lost right answer or new wrong claim; totals do not matter.
 
 ## Data and scoring
 
-[`answers/manifest.json`](answers/manifest.json) identifies each source revision, input digest, collector digest and build configuration. The 27 retained gzip documents and manifest total 1,690,001 bytes; the retained documents matched byte-for-byte across two sealed regenerations. The 22 inputs provide 50,214 production and 203,389 test-view positions. A test view includes its production context.
+[`answers/manifest.json`](answers/manifest.json) identifies each source revision, input digest, collector digest, build configuration and SHA-256 of the uncompressed answer text. The scorer rejects a substituted answer even if its shape and counts still fit. The 27 retained gzip documents cover 22 inputs with 50,214 production and 203,389 test-view positions. A test view includes its production context.
 
 Each document contains a sorted project-relative file table. Positions are triples of file-table index and 1-based physical line and UTF-16 column. Identifier rows label declarations, uses, dual-role embeds, package qualifiers, members, keys, labels, blanks and package clauses.
 
@@ -54,6 +64,8 @@ A source audit selected 30 Gin default production sites by sorting the SHA-256 o
 `corpus:compile -- go-answers` uses the existing sealed runner with a pinned Linux/amd64 image (Go 1.27.5). Dependency preparation archives only `go.sum`, downloads explicit locked versions with checksum verification and runs no project code. The offline stage uses a non-root user, dropped capabilities, no bind mounts, a read-only root and dependency volume, tmpfs scratch and resource limits.
 
 Only the in-repository collector is built and run. It uses `go list` for membership and standard-library `go/types` for checking source, including internal/external test variants. No corpus binary or Go test is built or run; cgo is disabled. Invalid paths, invalid records and stdout beyond 16 MiB fail the command rather than yielding partial answers.
+
+The rename check accepts identifier replacements, not arbitrary rewrites. It changes the parsed identifiers, preserving source positions, and repeats checking of the selected packages against the unchanged dependency set. It compares `go/types` definitions and uses, not runtime reflection, downstream callers, link output or the behavior of tests.
 
 Gin retains the default and `nomsgpack` views, plus `jsoniter` and `sonic`. Each of the latter tags has a distinct wrong position in its own `codec/json/<tag>.go` package clause, and each misbinds the shared clause in `codec/json/api.go`. Dropping `appengine` and `go_json` loses no distinct wrong answer, false completeness claim or false safety claim.
 

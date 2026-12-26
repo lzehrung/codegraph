@@ -2,7 +2,28 @@
 
 The TypeScript compiler gives every identifier in these projects a verdict, and Codegraph's go-to-definition, references and rename preview are scored against it. Comparing one engine with another cannot show an answer that was always wrong; this can.
 
-## Main baseline
+## How to compare runs
+
+Use the same project selection and answer files on both engines. Keep the first compressed score as the baseline. `small` selects the fixtures and the short programs; `hono`, `zod` and `programs` are separate selections.
+
+```sh
+node scripts/accuracy/typescript/score.mjs <base-dist> <pinned-corpora> base.json.gz small
+node scripts/accuracy/typescript/score.mjs <new-dist> <pinned-corpora> run.json.gz small
+node scripts/accuracy/shared/gate.mjs base.json.gz run.json.gz [reviewed.json]
+```
+
+The gate works with all three scorers. It prints one JSON object per lost right answer or new wrong claim and exits nonzero if any remain. An optional reviewed file is a JSON array of those exact objects, each with a nonempty `reason`. A reason covers only that project, build tags and view, file, line, column, question and, where present, site or proposed name. A win elsewhere never cancels a loss. The older baseline below predates the claim ledger and cannot be used as gate input.
+
+## What counts now
+
+- Check every reported reference, including in a partial list. Omissions are allowed only in partial lists. `wrongPartialSites` counts proven extras; an undecidable same-name use counts in `unknownSites`, not as a proven reference.
+- Apply every safe preview, even when it matches the compiler's own edits. Compare diagnostics and what every identifier spelling either name refers to in **all** input files, mapping positions back through the edits. New errors, damaged keys, unrelated edits or changed bindings count as `falseSafe`. `exact` and `equivalent` require the effects to pass; `unknownReasons` counts remaining doubts such as an untyped receiver.
+- Alongside a fresh name, challenge each declaration with available names from its scope, an intervening scope, a free read it could capture, a sibling file and a shared star export, plus a reserved word. Equal spellings are asked only once. Large projects use 24 declarations ranked by a hash of source position and name, independent of engine answers.
+- Small previews run alone. On large projects the judge groups disjoint edits and splits failures. `audit` compares up to five hash-selected grouped requests per view with isolated checks and uses the isolated verdicts. Groups can hide interacting errors outside the sample. Neither engine offered a safe preview on Hono or zod in the measured run: zero controls, not evidence of zero misses. The two-rename `keyof` control in `breaks.test.ts` exposes two misses out of two.
+
+This checks the selected sources, not external consumers, generated names or arbitrary runtime behavior. Diagnostics are compared by code and mapped location; an existing error can mask another of the same code there.
+
+## Historical main baseline
 
 Engine revision `1ce207c2f665ddb04be989886c6a0c78318731bf`, judged by TypeScript 5.9.3.
 
@@ -22,7 +43,7 @@ Engine revision `1ce207c2f665ddb04be989886c6a0c78318731bf`, judged by TypeScript
 
 A reference list is **false complete** when Codegraph calls it complete and it differs from the compiler's list. A rename preview is **false safe** when Codegraph calls it safe and applying it breaks or changes the program.
 
-The compiler's own rename can break a program as well: `keyof`, a mapped type or an assignment between two types can need a member that nothing there spells. So the scorer also applies every safe preview to the project by itself, whoever agrees with its edits, and type-checks the result. The report lists those that add an error under `breaks`. Previews that touch different places are checked together, and only a group with errors is taken apart.
+The compiler's own rename can break a program as well: `keyof`, a mapped type or an assignment between two types can need a member that nothing there spells. The historical report lists new errors under `breaks`. It checked disjoint edits together and split only groups with errors.
 
 | Project  | Complete lists | False complete | Exact renames | Harmless differences | Refused | No handle | Compiler cannot say | False safe |
 | -------- | -------------: | -------------: | ------------: | -------------------: | ------: | --------: | ------------------: | ---------: |
@@ -90,14 +111,14 @@ The judge is the `typescript` package this repository pins, used only as a type 
 - Any declaration of a merged or overloaded name is a right answer.
 - For an imported name the original declaration is right, which is what Codegraph documents (`via.importedFrom`). The import binding is also accepted. The report counts which one each answer used (`conventions`).
 - A property that forwards a value (`{ value }`, `exports.name = value`) also accepts the value's declaration.
-- References and renames are compared with the compiler's `findReferences` and `findRenameLocations`. When a preview's edits differ from the compiler's, they are applied and checked again. They are harmless if there is no new error, every name still binds as before and no property key changes.
+- References and rename edits are compared with the compiler's `findReferences` and `findRenameLocations`. Agreement is not itself a passing verdict.
 
 A random sample of 30 sites and up to three sites of every cause were read against the source. All 30 sample verdicts were right.
 
 ## Inputs and files
 
 - `answers/`: the verdicts, 66 gzip files and `manifest.json`, 1.76 MB. Two regenerations are byte-identical. `manifest.json` records each input's commit and digest, and the compiler diagnostics of each project.
-- `programs.json`: 58 programs of a few lines, one for each way to depend on a name. Their verdicts are not stored. The project-id `programs` scores only these, in under a minute.
+- `programs.json`: 61 programs of a few lines, one for each way to depend on a name. Their verdicts are not stored. The project-id `programs` scores only these.
 - `main-828.json.gz` (127 kB): the baseline report, with every failure record under `reports`, the grouping by cause under `causes`, and the run without the limit under `renameWithoutTestCap`.
 - Projects: every TypeScript, TSX and JavaScript scenario under `tests/edge-corpus/typescript` and `tests/samples` (two files with syntax errors are left out), the scorer's own `cases/navigation`, and hono `f6fbaf0299c48eea9e656e03e2ffe7ac755e8823` and zod `19c40d2072288b4cafec851e9d056a72a88e5973` from `scripts/accuracy/corpus.json`.
 
