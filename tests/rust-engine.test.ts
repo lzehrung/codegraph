@@ -263,7 +263,7 @@ describe("the Rust engine behind its switch", () => {
     await edit("app/dots.go", 'package main\n\nimport . "example.com/store"\n\nvar opened = Open("b")\n');
     await edit("web/whole.ts", 'import * as kit from "./client";\nnew kit.Client();\n');
     const barrel = 'export { Client as Customer } from "./client";\nexport { Client as default } from "./client";\n';
-    await edit("web/barrel.ts", barrel);
+    await edit("web/barrel.js", barrel);
     const state = await edit(
       "web/shop.ts",
       'import Buyer, { Customer as Guest } from "./barrel";\nnew Buyer();\nnew Guest();\n',
@@ -289,10 +289,10 @@ describe("the Rust engine behind its switch", () => {
       "app/platform_slow.go:5:6",
     ]);
     expect(await uses("web/client.ts", "Client")).toEqual([
-      "web/barrel.ts:1:10 reexport",
-      "web/barrel.ts:1:20 reexport",
-      "web/barrel.ts:2:10 reexport",
-      "web/barrel.ts:2:20 reexport",
+      "web/barrel.js:1:10 reexport",
+      "web/barrel.js:1:20 reexport",
+      "web/barrel.js:2:10 reexport",
+      "web/barrel.js:2:20 reexport",
       "web/client.ts:1:14",
       "web/page.ts:1:10 named ./client imported",
       "web/page.ts:3:20 named ./client import",
@@ -312,20 +312,31 @@ describe("the Rust engine behind its switch", () => {
       "web/whole.ts:2:9",
     ]);
 
-    const origin = async (file: string, quote: string): Promise<string> => {
-      const source = state.sources.get(file)!;
-      const at = source.indexOf(quote.replace("|", "")) + quote.indexOf("|");
-      const result = await goToDefinition(state.index, placeAt(file, source, at));
-      if (result.status !== "ok" || !result.via) return result.status;
-      return `${result.via.exportedName} of ${normalizePath(path.relative(root, result.via.importedFrom!))}`;
+    const assertOrigins = async ({ index, sources }: State): Promise<void> => {
+      const origin = async (file: string, quote: string): Promise<string> => {
+        const source = sources.get(file)!;
+        const at = source.indexOf(quote.replace("|", "")) + quote.indexOf("|");
+        const result = await goToDefinition(index, placeAt(file, source, at));
+        if (result.status !== "ok" || !result.via) return result.status;
+        return `${result.via.exportedName} of ${normalizePath(path.relative(root, result.via.importedFrom!))}`;
+      };
+      expect(await origin("web/shop.ts", "new |Buyer")).toBe("default of web/barrel.js");
+      expect(await origin("web/shop.ts", "new |Guest")).toBe("Customer of web/barrel.js");
+      expect(await origin("web/barrel.js", "{ |Client as Customer")).toBe("Client of web/client.ts");
+      expect(await origin("app/dots.go", "= |Open")).toBe("Open of store/store.go");
+      expect(await origin("app/main.go", "store.|Open")).toBe("Open of store/store.go");
+      expect(await origin("web/whole.ts", "kit.|Client")).toBe("Client of web/client.ts");
+      // An import edge still needs a single representative for the package.
+      const from = normalizePath(path.join(root, "app/main.go"));
+      const targets = index.graph.edges.flatMap((edge) =>
+        edge.from === from && edge.to.type === "file" ? [normalizePath(path.relative(root, edge.to.path))] : [],
+      );
+      expect(targets).toEqual(["store/a.go"]);
     };
-    // The module that the import names, which does not have to declare the name.
-    expect(await origin("web/shop.ts", "new |Buyer")).toBe("default of web/barrel.ts");
-    expect(await origin("web/shop.ts", "new |Guest")).toBe("Customer of web/barrel.ts");
-    expect(await origin("web/barrel.ts", "{ |Client as Customer")).toBe("Client of web/client.ts");
-    expect(await origin("app/dots.go", "= |Open")).toBe("Open of store/a.go");
-    expect(await origin("app/main.go", "store.|Open")).toBe("Open of store/a.go");
-    expect(await origin("web/whole.ts", "kit.|Client")).toBe("Client of web/client.ts");
+    await assertOrigins(state);
+    session.invalidate();
+    session = openSession();
+    await assertOrigins(await load());
   });
 
   it("lists nothing for blank functions and for type parameters that a receiver repeats", async () => {

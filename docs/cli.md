@@ -479,6 +479,8 @@ Resolved via src/pricing.ts as priceWithTax
 
 The first line is the definition. Here `src/invoice.ts:6:19` is the call in `renderInvoice`, and `Resolved via` names the import it came through. With a multi-definition file alone, `goto` returns candidate locations instead of guessing. Exits `1` on `not_found`.
 
+For an imported Go declaration resolved by the Rust engine, `Resolved via` names the file that declares the selected symbol. For a single-file module such as a JavaScript barrel, it still names the imported file.
+
 #### `refs`
 
 Finds every proven use of one symbol, or of every definition in a file when only a file is passed. Run it before you change or delete a symbol.

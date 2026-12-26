@@ -163,6 +163,8 @@ Resolve a user or search target to an exact declaration, list symbols in a file,
 
 Use `resolveSymbolTarget(index, input)` with a symbol handle, `file::symbol`, `file:line[:column]`, or an exact name. Inside agent snapshots, use `requireSemanticSymbol()` to throw a clear error instead of checking a status union.
 
+When `goToDefinition` follows an import, `via.importedFrom` names the file imported, including a barrel that re-exports the declaration. For a Go package resolved by the Rust engine, it names the file that declares the selected symbol instead of a representative package file.
+
 For workspace-wide search on a `ProjectIndex`, call `queryWorkspaceSymbols(index, request)` (exported as `workspaceSymbols` on `/indexer` and `/agent`). For one file, call `listSymbols(index, { file, includeImports })` and pass its returned IDs to `goToDefinitionById` and `findReferencesById`.
 
 ```ts

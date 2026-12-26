@@ -2,6 +2,7 @@ use super::{qualifier, Declared, How, ModuleName, Through};
 use crate::engine::facts::{DeclId, ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Target};
+use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +88,14 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
             let target = target.fitting(generation, facts.uses[id].usage);
-            Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id))
+            let via = taken(generation, file, facts, id).map(|mut taken| {
+                // A package has no file of its own. Unlike a barrel, it takes its place from the declaration.
+                if facts.rules().sharing == Sharing::Package {
+                    taken.from = target.file;
+                }
+                taken
+            });
+            Answer::Found(target, How::of(generation, file, id, target), via)
         }
     }
 }
