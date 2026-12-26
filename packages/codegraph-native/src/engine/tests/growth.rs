@@ -359,7 +359,7 @@ fn measure(files: &Files, edited: &str) -> Vec<Counts> {
 }
 
 /// Whether twice the project takes far more than twice the work. Finding things by halving takes a little more.
-fn grows_faster([_, before, after]: [usize; 3]) -> bool {
+pub(super) fn grows_faster([_, before, after]: [usize; 3]) -> bool {
     after > before * 5 / 2 + 16
 }
 

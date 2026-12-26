@@ -88,8 +88,17 @@ impl<'g> Resolver<'g> {
             let symbol = Symbol { file: at.file(), stable: index as u64 };
             return Ty::Parameter { symbol, index, constraint: Rc::new(Ty::Unknown) }.type_name();
         }
-        if let Some(narrowed) = at.is_own().then(|| self.narrowed(id)).flatten() {
-            return self.type_of_item(Item::own(self.file, self.facts, narrowed));
+        match at.is_own().then(|| self.facts.uses[id].lexical) {
+            // This declaration only narrows the type of the one that the name means.
+            Some(Lexical::Local(decl)) if self.facts.decls[decl].narrows.is_some() => {
+                return self.type_of_item(Item::own(self.file, self.facts, decl));
+            }
+            Some(Lexical::Among(among)) => {
+                let Among { each, is_open } = &self.facts.among[among];
+                let types = each.iter().map(|binder| self.type_of(self.bound(*binder, name.usage)));
+                return self.per_build(types.chain(is_open.then_some(Ty::Unknown)).collect());
+            }
+            _ => {}
         }
         let resolution = self.meaning(at, id);
         if resolution == Resolution::External {
@@ -167,14 +176,6 @@ impl<'g> Resolver<'g> {
             (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
             (None, Bound::Import(import)) => (self.rules.written_import)(self, at, import, name.usage),
             (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
-        }
-    }
-
-    /// The declaration that only narrows the type of the one the name means.
-    fn narrowed(&self, id: UseId) -> Option<DeclId> {
-        match self.facts.uses[id].lexical {
-            Lexical::Local(decl) if self.facts.decls[decl].narrows.is_some() => Some(decl),
-            _ => None,
         }
     }
 

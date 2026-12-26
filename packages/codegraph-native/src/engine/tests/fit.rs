@@ -20,7 +20,7 @@ use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
 /// The facts of one file by the rules of a test. The tree is gone when this returns.
-fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
+pub(super) fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
     let parser = language_for_id(grammar).unwrap();
     let tree = parse_source(source, grammar, &parser).unwrap();
     let tokens = Tokens::of_tree(
@@ -35,8 +35,8 @@ fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> Fil
     builder.finish()
 }
 
-struct Project {
-    tables: Tables,
+pub(super) struct Project {
+    pub tables: Tables,
     files: Vec<(&'static str, Arc<FileFacts>)>,
     passed: Passed,
 }
@@ -60,7 +60,7 @@ impl Modules for Project {
 }
 
 impl Project {
-    fn new(files: Vec<(&'static str, FileFacts)>) -> Self {
+    pub(super) fn new(files: Vec<(&'static str, FileFacts)>) -> Self {
         let tables = Tables::new(PathRules::default());
         let mut project = Self { tables, files: Vec::new(), passed: Passed::default() };
         for (path, facts) in files {
@@ -70,7 +70,7 @@ impl Project {
     }
 
     /// Adds or replaces a file and returns the keys that changed with it.
-    fn put(&mut self, path: &'static str, facts: FileFacts) -> crate::engine::tables::ChangedKeys {
+    pub(super) fn put(&mut self, path: &'static str, facts: FileFacts) -> crate::engine::tables::ChangedKeys {
         let known = self.files.iter().position(|(each, _)| *each == path);
         let file = FileId(known.unwrap_or(self.files.len()) as u32);
         let rows = Row::of_file(self.tables.rules(), file, path, Some(Language::TypeScript), Some(&facts));
@@ -86,14 +86,25 @@ impl Project {
     }
 
     /// Line and target of every use of `name` in a file, the target as file and line.
-    fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
+    pub(super) fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
         let facts = &self.files[file].1;
         let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables), self);
         let uses = facts.uses.iter().filter(|(_, each)| facts.text(each.name) == name);
         uses.map(|(id, each)| {
-            (facts.lines.line_and_column(each.span.start).0, self.show(file, results.uses[id.index()]))
+            let shown = match results.set(id) {
+                Some(set) => {
+                    let each = set.symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(set.rest);
+                    each.map(|each| self.show(file, each)).collect::<Vec<_>>().join(" + ")
+                }
+                None => self.show(file, results.uses[id.index()]),
+            };
+            (facts.lines.line_and_column(each.span.start).0, shown)
         })
         .collect()
+    }
+
+    pub(super) fn facts_of(&self, file: u32) -> &FileFacts {
+        &self.files[file as usize].1
     }
 
     fn show(&self, file: usize, resolution: Resolution) -> String {
@@ -269,97 +280,6 @@ fn a_python_attribute_assigned_in_the_constructor_is_a_member_with_a_type() {
     let project = Project::new(vec![("service.py", lower_with("python", PYTHON, python))]);
     assert_eq!(project.targets(0, "repo"), [(7, "service.py:7".into()), (10, "service.py:7".into())]);
     assert_eq!(project.targets(0, "save"), [(2, "service.py:2".into()), (10, "service.py:2".into())]);
-}
-
-const REPO: &str = "class Repo:\n    def save(self):\n        pass\n";
-const KIT: &str = "from a import Repo
-box = Repo()
-held = box
-box.save()
-from b import Repo
-box = Repo()
-box.save()
-";
-
-/// The statements of a module, which shows all of its names.
-fn python_module(node: Node, b: &mut Builder) {
-    b.facts.is_module = true;
-    let field = |name| node.child_by_field_name(name);
-    let shown = match node.kind() {
-        "import_from_statement" => {
-            let (span, name) = b.spelled(field("name").unwrap());
-            let from = format!("./{}", b.text(field("module_name").unwrap())).into();
-            b.arrive(node);
-            b.import(Import {
-                local: Some(name),
-                local_span: Some(span),
-                imported_span: Some(span),
-                ..Import::new(from, ImportKind::Named(name), b.scope())
-            });
-            name
-        }
-        "assignment" => {
-            let decl = b.declare(field("left").unwrap(), DeclKind::Variable, Flags::EXPORTED);
-            let value = python_value(field("right").unwrap(), b);
-            b.facts.decls[decl].typing = Typing::Value(value);
-            b.facts.decls[decl].name
-        }
-        "class_definition" => {
-            python(node, b);
-            b.spelled(field("name").unwrap()).1
-        }
-        "call" => {
-            python_value(node, b);
-            return;
-        }
-        _ => return parts(node).into_iter().for_each(|part| python_module(part, b)),
-    };
-    if b.facts.exports.iter().all(|(_, export)| export.name != Some(shown)) {
-        b.facts.exports.push(Export { name: Some(shown), target: ExportTarget::Local(shown), type_only: false });
-    }
-}
-
-/// [`KIT`], in which the second binding of a name takes the place of the first from the second import on.
-fn kit(first: &str) -> FileFacts {
-    let source = KIT.replacen("from a", &format!("from {first}"), 1);
-    let mut facts = lower_with("python", &source, python_module);
-    let boxes: Vec<_> = facts.decls.iter().filter(|(_, decl)| facts.text(decl.name) == "box").collect();
-    let [first, second] = boxes[..] else { panic!("the name is given two values") };
-    let (first, second, later) = (first.0, second.0, facts.imports[Id::new(1)].place);
-    facts.imports[Id::new(0)].standing = Standing::Replaced;
-    facts.decls[first].flags |= Flags::REPLACED;
-    for each in facts.uses.as_mut_slice().iter_mut().filter(|each| each.span.start > later) {
-        each.lexical = match each.lexical {
-            Lexical::Import(_) => Lexical::Import(Id::new(1)),
-            Lexical::Local(_) => Lexical::Local(second),
-            other => other,
-        };
-    }
-    facts
-}
-
-#[test]
-fn a_python_value_keeps_the_binding_that_its_name_had_when_it_was_made() {
-    // The module rules of ECMAScript stand in for those of Python, so the files have an ending that those know.
-    let lower = |source: &str| lower_with("python", source, python_module);
-    let [held, last] = ["held", "box"].map(|name| lower(&format!("from kit import {name}\n{name}.save()\n")));
-    let files = [("/a.ts", lower(REPO)), ("/b.ts", lower(REPO)), ("/c.ts", lower(REPO)), ("/kit.ts", kit("a"))];
-    let mut project = Project::new(files.into_iter().chain([("/held.ts", held), ("/last.ts", last)]).collect());
-    let targets = |project: &Project| [3, 4, 5].map(|file| project.targets(file, "save"));
-    let expected = |first: &str| {
-        let (first, second) = (format!("/{first}.ts:2"), "/b.ts:2".to_string());
-        [vec![(4, first.clone()), (7, second.clone())], vec![(2, first)], vec![(2, second)]]
-    };
-    assert_eq!(targets(&project), expected("a"));
-    let reads = |project: &Project, file: u32| {
-        resolve_file(FileId(file), &project.files[file as usize].1, Reader::new(&project.tables), project).reads
-    };
-    let (of_held, of_last) = (reads(&project, 4), reads(&project, 5));
-    // Whoever asks for the value hears of the import, and whoever only asks for the name does not.
-    let changed = project.put("/kit.ts", kit("c"));
-    assert!(of_held.iter().any(|key| changed.contains(key)));
-    assert!(!of_last.iter().any(|key| changed.contains(key)));
-    assert_eq!(targets(&project), expected("c"));
 }
 
 /// Functions whose parameters are functions themselves, which take any number of values.
