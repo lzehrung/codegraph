@@ -3,10 +3,8 @@
 use super::parts::parts;
 use super::renames::is_global;
 use super::{Declared, DoubtKind, Purpose, Twins};
-use crate::engine::facts::{is_inner, Decl, DeclId, DeclKind, FileFacts, Flags, Usage, UseId};
+use crate::engine::facts::{is_inner, Decl, DeclId, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
-use crate::engine::resolve;
-use crate::engine::tables::FileId;
 
 /// Overloads and merged declarations, also in other modules, and whatever one token declares together.
 pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Twins {
@@ -56,13 +54,4 @@ pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     // The platform can declare more of a global type, `interface Window {}` for example.
     let is_mergeable = matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace);
     (is_mergeable && is_global(facts, decl)).then_some(DoubtKind::Linked)
-}
-
-/// A type from outside can ask for any member, unless it only carries another type. Nobody knows what a function from
-/// outside asks for, and most take anything.
-pub(crate) fn asks_for(generation: &Generation, file: FileId, id: UseId, _: &str) -> bool {
-    generation.facts(file).is_none_or(|facts| {
-        let each = &facts.uses[id];
-        !matches!(each.usage, Usage::Call(_)) && !resolve::ecma::is_carrier(facts.name(each.name))
-    })
 }

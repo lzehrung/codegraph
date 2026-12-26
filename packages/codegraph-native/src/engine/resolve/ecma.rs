@@ -16,64 +16,6 @@ use crate::engine::tables::{Candidates, ExportRow, FoundBase};
 pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
     LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
 
-/// What applying an outside generic type to types of the project gives nobody knows, because it can pass on their members.
-const PASS_ON: [&str; 14] = [
-    "Awaited",
-    "ConstructorParameters",
-    "Exclude",
-    "Extract",
-    "InstanceType",
-    "NoInfer",
-    "Omit",
-    "OmitThisParameter",
-    "Parameters",
-    "Pick",
-    "Record",
-    "ReturnType",
-    "ThisParameterType",
-    "ThisType",
-];
-const PROMISES: [&str; 2] = ["Promise", "PromiseLike"];
-const SEQUENCES: [&str; 6] = ["Array", "ReadonlyArray", "Set", "ReadonlySet", "Iterable", "IterableIterator"];
-const SAME_MEMBERS: [&str; 4] = ["Readonly", "Partial", "Required", "NonNullable"];
-/// Other types of the platform that hold values of any type, take any value or are only text.
-const HOLDERS: [&str; 20] = [
-    "ArrayLike",
-    "AsyncGenerator",
-    "AsyncIterable",
-    "AsyncIterableIterator",
-    "AsyncIterator",
-    "Capitalize",
-    "Function",
-    "Generator",
-    "Iterator",
-    "Lowercase",
-    "Map",
-    "Object",
-    "PropertyKey",
-    "ReadonlyMap",
-    "TemplateStringsArray",
-    "Uncapitalize",
-    "Uppercase",
-    "WeakMap",
-    "WeakRef",
-    "WeakSet",
-];
-
-fn is_one_of(name: Name, names: &[&str]) -> bool {
-    names.iter().any(|each| Name::new(each) == name)
-}
-
-/// Types of the platform that only carry others and have no members to compare with.
-static CARRIERS: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
-    let all = [&PASS_ON[..], &PROMISES, &SEQUENCES, &SAME_MEMBERS, &HOLDERS];
-    all.into_iter().flatten().map(|name| Name::new(name)).collect()
-});
-
-pub(crate) fn is_carrier(name: Name) -> bool {
-    CARRIERS.contains(&name)
-}
-
 /// The names of modules that a lookup is in the middle of. Most ways between modules are known by name alone. A lookup
 /// only goes on to the next module by itself where the type of a value decides, or the meaning of a name with several
 /// clauses.
@@ -716,17 +658,33 @@ impl<'g> Resolver<'g> {
     /// understood, and a class of the platform has members of its own. Everything else can pass on members of its
     /// arguments, so nothing is known: `Pick<T, K>`, or a type from a package.
     fn ecma_applied(&self, file: FileId, name: Name, args: &[Ty<'g>]) -> Ty<'g> {
-        let is = |names: &[&str]| is_one_of(name, names);
+        const PASS_ON: [&str; 14] = [
+            "Awaited",
+            "ConstructorParameters",
+            "Exclude",
+            "Extract",
+            "InstanceType",
+            "NoInfer",
+            "Omit",
+            "OmitThisParameter",
+            "Parameters",
+            "Pick",
+            "Record",
+            "ReturnType",
+            "ThisParameterType",
+            "ThisType",
+        ];
+        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name);
         let is_imported = self.unit_of(file).is_none_or(|unit| self.reader.binding(unit, name).is_some());
         if is_imported || is(&PASS_ON) {
             return Ty::Unknown;
         }
         let first = args.first().cloned().unwrap_or(Ty::Unknown);
-        if is(&PROMISES) {
+        if is(&["Promise", "PromiseLike"]) {
             Ty::Promised(std::rc::Rc::new(first))
-        } else if is(&SEQUENCES) {
+        } else if is(&["Array", "ReadonlyArray", "Set", "ReadonlySet", "Iterable", "IterableIterator"]) {
             Ty::Sequence(std::rc::Rc::new(first))
-        } else if is(&SAME_MEMBERS) {
+        } else if is(&["Readonly", "Partial", "Required", "NonNullable"]) {
             first.as_written()
         } else {
             Ty::Outside(Origin::Carrier)

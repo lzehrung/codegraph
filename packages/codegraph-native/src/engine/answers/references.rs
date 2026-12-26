@@ -997,7 +997,7 @@ fn is_property(facts: &FileFacts, place: Place) -> bool {
 }
 
 /// All roles of the token of a use. `{ name }` for a value of a known type has three.
-pub(super) fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
+fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
     let (before, from) = facts.uses.as_slice().split_at(id.index());
     let is_one = |each: &&Use| each.span == from[0].span;
     let first = before.len() - before.iter().rev().take_while(is_one).count();

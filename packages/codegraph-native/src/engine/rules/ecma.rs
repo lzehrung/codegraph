@@ -59,7 +59,6 @@ pub(super) static RULES: Rules = Rules {
     is_shown: None,
     twins: answers::ecma::twins,
     related: Some(answers::members::related),
-    asks_for: answers::ecma::asks_for,
     unproven: answers::ecma::unproven,
     opaque_package_doubts: false,
     rename_twins: true,

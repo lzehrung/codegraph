@@ -209,60 +209,16 @@ fn a_global_type_can_be_a_part_of_one_that_the_platform_declares() {
     assert_eq!(against(&[("a.ts", "interface Shape { a: 1 }\nexport {}")], "|Shape"), [""; 0]);
 }
 
-/// Nobody here knows which members a type from outside has, so a value that meets one keeps the names of its own.
+/// `suite.Run` looks for `SetupTest`, and no name here says so.
 #[test]
-fn a_member_keeps_its_name_where_a_value_meets_a_type_from_outside() {
-    let source = "export interface Box { run: number }\ndeclare const box: Box\n";
-    for text in [
-        "export const all: IteratorResult<number> = |box",
-        "export const all: IteratorResult<number> =\n  |box",
-        "export function give(): IteratorResult<number> {\n  if (box.run) {\n    return |box\n  }\n}",
-        "function take(of: IteratorResult<number>) {}\ntake(|box)",
-        "export function give<T extends Box>(of: T) {\n  take(|of)\n}\nfunction take(of: Response | Promise<Response>) {}",
-        "interface All { last: IteratorResult<number> }\nexport const all: All = { last: |box }",
-        "type Last = IteratorResult<number>\nexport const all: Last[] = [|box]",
-        // Whatever carries values of another type asks for nothing.
-        "console.log(box, JSON.stringify(box))",
-        "export const all: Promise<Box> = Promise.resolve(box)",
-        "export const all: Map<string, Box> = new Map([['a', box]])",
-        "export function keep(of: Box, into: Response): Box {\n  return of\n}",
-        "export function open(): Response {\n  const own = box\n  return new Response(own.run)\n}",
-    ] {
-        against_run(&format!("{source}{text}"));
-    }
-    let go_method = |name: &str, text: &str| {
-        let imports = "import (\n\t\"example.test/codec\"\n\t\"fmt\"\n\t\"github.com/stretchr/testify/assert\"\n)";
-        let source = format!("package a\n\n{imports}\n\ntype Box struct{{}}\n\nfunc (b Box) {name}() {{}}\n\n{text}\n");
-        against(&[("a.go", &source), ("go.mod", "module a\n")], &format!("|{name}"))
-    };
-    let go = |text: &str| go_method("Run", text);
-    for text in [
-        "func Make() codec.Encoder {\n\treturn Box{}\n}",
-        "var shared = &Box{}\n\nfunc Make() codec.Encoder { return shared }",
-        "var _ codec.Encoder = Box{}",
-        "var _ = []codec.Encoder{Box{}}",
-        "var kit = codec.Kit{Encoder: Box{}}",
-        "type Outer struct{ Box }\n\nvar _ codec.Encoder = Outer{}",
-        "func Use() { codec.Take(Box{}) }",
-        "func Use() {\n\tout := codec.New()\n\tout.Take(Box{})\n}",
-    ] {
-        assert_eq!(go(text).len(), 1, "{text} {:?}", go(text));
-    }
-    // Go's own library only asks for the methods of its interfaces, and a check in a test looks at the value.
-    for text in [
-        "func Use() { fmt.Println(Box{}) }",
-        "func Use(t any) { assert.Equal(t, Box{}, nil) }",
-        "type Kit struct{ out fmt.State }\n\nfunc (k Kit) Use() { k.out.Write(Box{}) }",
-    ] {
-        assert_eq!(go(text), [""; 0], "{text}");
-        assert_eq!(go_method("String", text).len(), 1, "{text}");
-    }
-    for text in [
-        "func Make() *Box {\n\tcodec.Start()\n\treturn &Box{}\n}",
-        "func Fail() error {\n\tBox{}.Run()\n\treturn nil\n}",
-        "var kit = codec.Kit{}\n\nvar box = Box{}",
-    ] {
-        assert_eq!(go(text), [""; 0], "{text}");
+fn another_module_can_need_an_exported_go_method() {
+    let source = "package a\n\ntype Box struct{ Size int }\n\nfunc (b *Box) SetupTest() {}\n\nfunc (b *Box) size() int { return b.Size }\n\n\
+        type Kit interface{ Open() }\n\nfunc Open() {}\n";
+    let to = |quote| against(&[("a.go", source)], quote);
+    assert_eq!(to("|SetupTest"), ["Outside a.go:5:15 SetupTest"]);
+    assert_eq!(to("|Open() }"), ["Outside a.go:9:21 Open"]);
+    for quote in ["|Size int", "|size", "func |Open"] {
+        assert_eq!(to(quote), [""; 0], "{quote}");
     }
 }
 

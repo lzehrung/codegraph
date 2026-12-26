@@ -120,8 +120,6 @@ pub(crate) struct Rules {
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
-    /// Can a type from outside the project, or a function there, ask for a member of this name? The use names it.
-    pub asks_for: fn(&Generation, FileId, UseId, &str) -> bool,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have?
