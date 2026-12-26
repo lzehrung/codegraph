@@ -633,7 +633,8 @@ impl<'g> Resolver<'g> {
         if name.of.is_none() && GLOBAL_OBJECTS.contains(&name.name) && is_free() {
             return Ty::Module(Module::Globals);
         }
-        if (name.of.is_some() || is_free()) && self.is_given(name.name) {
+        // Typed code gives an outside name no other value, so nobody there has to ask which import binds the name.
+        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.is_given(name.name) {
             return Ty::Unknown;
         }
         Ty::Outside(match receiver {

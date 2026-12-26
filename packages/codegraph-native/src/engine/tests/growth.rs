@@ -465,7 +465,7 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
     let expected = [
         [0, 0, 4, 51],
         [1, 1, 1, 2],
-        [1, 1, 1, 5],
+        [1, 1, 1, 4],
         [1, 1, 1, 2],
         [1, 1, 1, 2],
         // Only the importer looks for the module again, under every path that it could have.
