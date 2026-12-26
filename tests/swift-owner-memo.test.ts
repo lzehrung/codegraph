@@ -35,6 +35,7 @@ it.each(["memory", "disk"] as const)("refreshes Swift owners on %s builds", asyn
       "}\n",
     ].join("\n"),
     "unchanged.ts": "export function unchanged() {}\n",
+    "unrelated.py": "def unrelated():\n    return 1\n",
   });
   const tokens = ["extra", "inherited", "aliased", "viaProtocol"] as const;
   const uses = await Promise.all(tokens.map((token, i) => requestAt(root, { file: "Use.swift", line: i + 2, token })));

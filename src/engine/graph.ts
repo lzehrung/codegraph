@@ -1,6 +1,6 @@
 /** Gives the detailed symbol graph the edges of the files that the Rust engine owns, as units like any other file's. */
 import type { FileUnit } from "../graphs/symbol-graph-detailed/file-units.js";
-import { defNodeId, type CallerContextOrigin } from "../graphs/symbol-graph.js";
+import { defNodeId, nodeForDef, type CallerContextOrigin, type SymbolNode } from "../graphs/symbol-graph.js";
 import type { ProjectIndex } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { readRange } from "./modules.js";
@@ -14,6 +14,7 @@ export function engineGraphUnits(
   index: ProjectIndex,
   fileKeys: ReadonlySet<string> | undefined,
   membersOnly: boolean,
+  baseNodes: ReadonlyMap<string, SymbolNode>,
 ): ReadonlyMap<string, FileUnit> | undefined {
   const view = engineViewOf(index);
   if (!view) return undefined;
@@ -29,8 +30,17 @@ export function engineGraphUnits(
   }
   const columns = view.generation.graph(Uint32Array.from(byNumber.keys()), membersOnly);
   const idOf = nodeIds(view);
-  addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf);
-  addOuterCalls(columns.calls, byNumber, idOf);
+  const requireTarget = fileKeys
+    ? (unit: FileUnit, file: number, decl: number, id: string): void => {
+        if (baseNodes.has(id) || unit.newNodes?.has(id)) return;
+        const def = view.files.get(file)!.declarations[decl]!;
+        const node = nodeForDef(def);
+        if (view.files.get(file)!.callables.includes(def)) node.callable = true;
+        (unit.newNodes ??= new Map()).set(id, node);
+      }
+    : undefined;
+  addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf, requireTarget);
+  addOuterCalls(columns.calls, byNumber, idOf, requireTarget);
   return units;
 }
 
@@ -59,12 +69,14 @@ function addEdges(
   view: EngineView,
   units: ReadonlyMap<number, FileUnit>,
   idOf: (file: number, decl: number) => string | undefined,
+  requireTarget: ((unit: FileUnit, file: number, decl: number, id: string) => void) | undefined,
 ): void {
   for (let at = 0; at < words.length; at += EDGE_WORDS) {
     const unit = units.get(words[at]!);
     const from = idOf(words[at]!, words[at + 1]!);
     const to = idOf(words[at + 2]!, words[at + 3]!);
     if (!unit || from === undefined || to === undefined) continue;
+    requireTarget?.(unit, words[at + 2]!, words[at + 3]!, to);
     const label = labels[words[at + 4]!]!;
     unit.edgeFrom.push(from);
     unit.edgeTo.push(to);
@@ -86,11 +98,13 @@ function addOuterCalls(
   words: Uint32Array,
   units: ReadonlyMap<number, FileUnit>,
   idOf: (file: number, decl: number) => string | undefined,
+  requireTarget: ((unit: FileUnit, file: number, decl: number, id: string) => void) | undefined,
 ): void {
   for (let at = 0; at < words.length; at += CALL_WORDS) {
     const unit = units.get(words[at]!);
     const to = idOf(words[at + 8]!, words[at + 9]!);
     if (!unit || to === undefined) continue;
+    requireTarget?.(unit, words[at + 8]!, words[at + 9]!, to);
     const range = readRange(words, at + 1);
     const unnamed = words[at + 7]!;
     const origin: CallerContextOrigin = unnamed

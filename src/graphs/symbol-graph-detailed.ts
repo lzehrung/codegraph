@@ -601,8 +601,9 @@ async function buildDetailedGraph(
   // Each file's unit replays as soon as its passes finish, in `index.byFile` order. A unit reads only the base graph,
   // the index, and its own writes, so the order its passes run in does not change the graph.
   let reusedFileKeys: Set<string> | undefined;
+  const engineUnits = engineGraphUnits(index, unitInputs.optionFileKeys, membersOnly, nodes);
   if (unitOrder) {
-    await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, async () => {
+    await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, engineUnits, async () => {
       const reading = new DetailedGraphAssembly(
         maxEdges,
         hasPhpModules,
@@ -613,7 +614,6 @@ async function buildDetailedGraph(
       return reading;
     });
   } else {
-    const engineUnits = engineGraphUnits(index, unitInputs.optionFileKeys, membersOnly);
     for (const indexedModule of index.byFile.values()) {
       debug?.beginFile(indexedModule.file);
       const engineUnit = engineUnits?.get(fileIdentityKey(indexedModule.file));
@@ -1000,6 +1000,7 @@ async function buildFileUnitsInOrder(
   inputs: FileUnitInputs,
   assembly: DetailedGraphAssembly,
   order: FileUnitBuildOrder,
+  engineUnits: ReadonlyMap<string, FileUnit> | undefined,
   createReadingAssembly: () => Promise<DetailedGraphAssembly>,
 ): Promise<void> {
   const modules = [...inputs.index.byFile.values()];
@@ -1007,7 +1008,9 @@ async function buildFileUnitsInOrder(
   const units = new Map<ModuleIndex, FileUnit>();
   for (const indexedModule of unitBuildOrder(modules, order)) {
     inputs.debug?.beginFile(indexedModule.file);
-    const unit = await buildFileUnit(inputs, indexedModule, reading ?? assembly);
+    const native = engineUnits?.get(fileIdentityKey(indexedModule.file));
+    if (native && !isInGraphScope(inputs, indexedModule)) continue;
+    const unit = native ?? (await buildFileUnit(inputs, indexedModule, reading ?? assembly));
     if (!unit) continue;
     units.set(indexedModule, unit);
     reading?.replay(unit);

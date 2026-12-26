@@ -17,6 +17,8 @@ use super::answers::{self, Answer, Declared, Extent, Purpose};
 use super::arena::Id;
 use super::facts::Language;
 use super::generation::{Generation, Kept, UpdateStats};
+use super::mentions::About;
+use super::name::Name;
 use super::parallel;
 use super::tables::{FileId, PathRules};
 use super::update::{Listing, Reading, Update, UpdateError};
@@ -229,6 +231,15 @@ impl EngineGeneration {
     #[napi]
     pub fn modules(&self, files: Uint32Array) -> Result<ModuleColumns> {
         guarded(|| columns::modules(&self.generation, files.iter().map(|file| FileId(*file))))
+    }
+
+    /// The files with an occurrence that code outside the file could name. A caller still needs to resolve each site.
+    #[napi]
+    pub fn spelling_candidates(&self, name: String) -> Result<Uint32Array> {
+        guarded(|| {
+            let files = self.generation.mentions_with(self.threads).of([About::Name(Name::new(&name))]);
+            files.into_iter().map(|file| file.0).collect::<Vec<_>>().into()
+        })
     }
 
     /// The edges that start in these files. Without `members_only` they include the names that functions import.

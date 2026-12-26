@@ -5,6 +5,7 @@ import os from "node:os";
 import fsp from "node:fs/promises";
 import { runGit } from "./helpers/git.js";
 import { copyFixtureSubset, readOnlySamplePath } from "./helpers/filesystem.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 
 let sampleRoot = "";
 beforeAll(async () => {
@@ -398,7 +399,10 @@ export function summarizeOrders(rows: Array<{ amount: number; tax: number }>) {
           stdin: diffText,
         });
 
-        expect(stdout).toContain("resolution confidence: medium");
+        const discount = "resolution confidence: medium";
+        if (RUST_ENGINE) expect(stdout).not.toContain(discount);
+        else expect(stdout).toContain(discount);
+        expect(stdout).toContain("run: src/consumer.ts:3 passes 1 argument; new signature requires 2.");
         expect(stdout).toContain(
           "Note: limited receiver-call resolution for: c; consumers reached only through a receiver (e.g. obj.method()) may be missing from this report.",
         );
