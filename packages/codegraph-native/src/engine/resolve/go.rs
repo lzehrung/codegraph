@@ -200,7 +200,7 @@ impl<'g> Resolver<'g> {
 
     /// What a use means in every build, from what it means in each. The first one decides whether there is an answer, and
     /// a build where the name certainly means nothing is none that anybody makes.
-    fn each_build(&self, results: impl Iterator<Item = Resolution>) -> Resolution {
+    pub(super) fn each_build(&self, results: impl Iterator<Item = Resolution>) -> Resolution {
         let nothing = Resolution::Unresolved(Reason::NoSuchMember);
         let results: Vec<_> = results.filter(|each| *each != nothing).collect();
         let mut symbols = Vec::new();

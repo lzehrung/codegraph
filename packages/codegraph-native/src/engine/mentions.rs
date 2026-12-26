@@ -143,20 +143,22 @@ pub(crate) fn renames<'f>(
 /// What the import and export clauses of a file have to do with modules.
 fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About)) {
     for (id, import) in facts.imports.iter().filter(|(_, import)| import.kind != ImportKind::Effect) {
-        let ImportTarget::File(module) = leads.targets[id.index()] else {
-            add(About::TakesFromOutside(&import.from));
-            continue;
-        };
-        add(About::Takes(module));
-        match import.kind {
-            ImportKind::Namespace => add(About::Holds(module)),
-            ImportKind::Default => add(About::TakesValue(module)),
-            ImportKind::Whole => {
-                add(About::Holds(module));
-                add(About::TakesValue(module));
+        for target in leads.targets_of(id) {
+            let ImportTarget::File(module) = target else {
+                add(About::TakesFromOutside(&import.from));
+                continue;
+            };
+            add(About::Takes(module));
+            match import.kind {
+                ImportKind::Namespace => add(About::Holds(module)),
+                ImportKind::Default => add(About::TakesValue(module)),
+                ImportKind::Whole => {
+                    add(About::Holds(module));
+                    add(About::TakesValue(module));
+                }
+                ImportKind::Dynamic => add(About::Loads(module)),
+                _ => {}
             }
-            ImportKind::Dynamic => add(About::Loads(module)),
-            _ => {}
         }
     }
     if facts.exports.len() == 0 {
@@ -164,24 +166,27 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
     }
     let bound: HashMap<_, _> = facts.imports.iter().map(|(id, import)| (import.local, id)).collect();
     for (id, export) in facts.exports.iter() {
-        let lead = leads.exports[id.index()];
-        let (lead, is_whole) = match &export.target {
+        let mut pass_on = |target: ImportTarget, is_whole: bool| {
+            let ImportTarget::File(module) = target else { return };
+            add(About::PassesOn(module));
+            if matches!(export.target, ExportTarget::Star { .. }) {
+                add(About::PassesOnAll(module));
+            }
+            if is_whole {
+                add(About::HandsOut(module));
+            }
+        };
+        let is_whole = match &export.target {
             ExportTarget::Local(name) => {
                 let Some(import) = bound.get(&Some(*name)) else { continue };
                 let is_whole = matches!(facts.imports[*import].kind, ImportKind::Namespace | ImportKind::Whole);
-                (Some(leads.targets[import.index()]), is_whole)
+                leads.targets_of(*import).for_each(|target| pass_on(target, is_whole));
+                continue;
             }
-            ExportTarget::From { imported, .. } => (lead, facts.text(*imported) == WHOLE),
-            target => (lead, matches!(target, ExportTarget::Namespace { .. })),
+            ExportTarget::From { imported, .. } => facts.text(*imported) == WHOLE,
+            target => matches!(target, ExportTarget::Namespace { .. }),
         };
-        let Some(ImportTarget::File(module)) = lead else { continue };
-        add(About::PassesOn(module));
-        if matches!(export.target, ExportTarget::Star { .. }) {
-            add(About::PassesOnAll(module));
-        }
-        if is_whole {
-            add(About::HandsOut(module));
-        }
+        leads.exports_of(id).for_each(|target| pass_on(target, is_whole));
     }
 }
 
@@ -246,7 +251,9 @@ impl Importers {
         for &file in listed {
             let Some(leads) = leads(file) else { continue };
             count(Work::ClausesSeen, leads.targets.len() + leads.exports.len());
-            for lead in leads.targets.iter().chain(leads.exports.iter().flatten()) {
+            let others = leads.other_targets.iter().map(|(_, other)| other);
+            let others = others.chain(leads.other_exports.iter().map(|(_, other)| other));
+            for lead in leads.targets.iter().chain(leads.exports.iter().flatten()).chain(others) {
                 match lead {
                     ImportTarget::File(to) => importers.of.entry(unit(*to)).or_default().push(unit(file)),
                     ImportTarget::Missing => importers.anywhere.push(unit(file)),

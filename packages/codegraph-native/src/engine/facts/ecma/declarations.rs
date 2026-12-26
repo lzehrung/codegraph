@@ -46,13 +46,15 @@ impl Ecma<'_, '_> {
             _ => {
                 let target = self.node(node);
                 self.b.set_usage(target, Usage::Write);
+                self.give(target, source);
             }
         }
     }
 
     fn pattern_name(&mut self, node: Node, value: TermId, binding: Option<Binding>) {
         let Some(Binding { flags, scope }) = binding else {
-            self.b.add_use(node, Place::Bare, Usage::Write);
+            let id = self.b.add_use(node, Place::Bare, Usage::Write);
+            self.given.push((id, value));
             return;
         };
         let decl = self.b.declare_in(node, DeclKind::Variable, flags, scope, self.b.container());
@@ -76,6 +78,9 @@ impl Ecma<'_, '_> {
         if !self.bind_required(node, scope) {
             self.variable_of(name, field("type"), field("value"), scope);
         }
+        if self.b.text(name) == "require" && field("value").is_some_and(|value| self.is_own_loader(value)) {
+            self.loaders.push(scope);
+        }
     }
 
     fn variable_of(&mut self, name: Node, written: Option<Node>, value: Option<Node>, scope: ScopeId) {
@@ -85,10 +90,15 @@ impl Ecma<'_, '_> {
         let is_single = name.kind() == "identifier";
         // What the value declares belongs to the variable, so its identity does not depend on what stands before.
         self.b.enter_value(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });
-        let written = written.map(|written| self.node(written));
+        let written = written.map(|written| self.node(written)).or_else(|| self.documented(name));
         let value = value.map(|value| self.value_of(value, is_single.then_some(decl), written));
         self.b.leave_container();
         self.b.facts.terms[source] = self.typed(written, value);
+        // A name that starts with nothing gets its type from what it holds later.
+        let is_empty = value.is_none_or(|value| self.b.facts.terms[value] == Term::Literal(Literal::Nothing));
+        if is_single && written.is_none() && is_empty && !(self.b.facts.is_untyped && value.is_some()) {
+            self.b.facts.decls[decl].typing = Typing::Unknown;
+        }
     }
 
     /// `using file = open()`, which the TypeScript grammar reads as an assignment that starts with the word. Those behind
@@ -133,10 +143,13 @@ impl Ecma<'_, '_> {
     }
 
     /// The term of something with a written type, a value, both or neither.
-    fn typed(&self, written: Option<TermId>, value: Option<TermId>) -> Term {
+    fn typed(&mut self, written: Option<TermId>, value: Option<TermId>) -> Term {
         match (written, value) {
             (Some(ty), _) => Term::Cast(ty),
-            (None, Some(value)) => self.b.facts.terms[value],
+            (None, Some(value)) => {
+                let value = self.held(value);
+                self.b.facts.terms[value]
+            }
             (None, None) => Term::Unknown,
         }
     }
@@ -152,6 +165,9 @@ impl Ecma<'_, '_> {
     pub(super) fn callable(&mut self, node: Node, decl: Option<DeclId>, receiver: Receiver) -> SignatureId {
         let outer = std::mem::replace(&mut self.receiver, receiver);
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
+        if self.factory == Some(node.id()) {
+            self.loaders.push(scope);
+        }
         self.b.facts.scopes[scope].decl = decl;
         self.b.facts.scopes[scope].is_arrow = node.kind() == "arrow_function";
         self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
@@ -385,14 +401,14 @@ impl Ecma<'_, '_> {
         }
         let decl = self.member(node, DeclKind::Variable, receiver);
         let outer = std::mem::replace(&mut self.receiver, receiver);
-        let written = self.field(node, "type");
+        let written = self.field(node, "type").or_else(|| self.documented(node));
         let value = self.first_value(node, decl, written);
         self.receiver = outer;
         let Some(decl) = decl else { return };
         let typed = self.typed(written, value);
         let source = self.b.term(typed);
         let decl = &mut self.b.facts.decls[decl];
-        decl.typing = Typing::Value(source);
+        decl.typing = if typed == Term::Unknown { Typing::Unknown } else { Typing::Value(source) };
         if node.kind() == "property_signature" {
             decl.flags |= Flags::STRUCTURAL;
         }

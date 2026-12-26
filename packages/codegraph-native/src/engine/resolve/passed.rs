@@ -36,10 +36,14 @@ pub(crate) struct Passes {
     pub is_open: bool,
     /// Whether one value holds its exports and takes in what others have: `module.exports = { ...other }`.
     pub spreads: bool,
+    /// For each clause that passes on all names of another module in every build: those modules. Nothing stands for one
+    /// that nobody can read.
+    pub versions: Vec<Box<[Option<FileId>]>>,
 }
 
 impl Passes {
-    pub(crate) const NOTHING: Self = Self { names: Vec::new(), all_of: Vec::new(), is_open: false, spreads: false };
+    pub(crate) const NOTHING: Self =
+        Self { names: Vec::new(), all_of: Vec::new(), is_open: false, spreads: false, versions: Vec::new() };
 
     /// Where the module has a name from, if its only clause for the name takes it from another module.
     pub(crate) fn source(&self, name: Name) -> Option<Given> {
@@ -73,6 +77,9 @@ pub(crate) enum End {
     Clause(Given),
     /// No module has one.
     Nobody(Rest),
+    /// Clauses of the module lead every build to a module of its own ([`Passes::versions`]), which can have the name. What
+    /// that is in all builds together, only a lookup can say.
+    Versions(Given, Box<[Box<[Option<FileId>]>]>),
 }
 
 /// A few names, sorted. Nothing if there are more than anybody writes, which can then be any.
@@ -133,8 +140,8 @@ enum Step {
     Take(Given),
     /// Only this module behind the stars can have it.
     Star(FileId),
-    /// It comes from each of these, which stand behind the stars.
-    Fork(Vec<FileId>),
+    /// It comes from each of these, which stand behind the stars, and can come from the ends.
+    Fork(Vec<FileId>, Vec<End>),
 }
 
 /// The names of all modules behind the stars of one.
@@ -146,6 +153,7 @@ struct Behind {
     others: HashedMap<Name, Vec<FileId>>,
     is_open: bool,
     spreading: Vec<FileId>,
+    has_versions: bool,
 }
 
 /// What is known so far about the names that modules pass on.
@@ -216,8 +224,9 @@ impl Passed {
                 Step::End(end) => places.push(end_from_here(end)),
                 Step::Take(from) => open.push((from, Some(from))),
                 Step::Star(module) => open.push((Given { module, ..at }, taken)),
-                Step::Fork(modules) => {
+                Step::Fork(modules, ends) => {
                     is_forked = true;
+                    places.extend(ends.into_iter().map(end_from_here));
                     open.extend(modules.into_iter().map(|module| (Given { module, ..at }, taken)));
                 }
             }
@@ -242,27 +251,32 @@ impl Passed {
         if modules.exports(at) {
             return Step::End(End::Clause(at));
         }
-        let nobody = |is_open, spreading: &[FileId]| {
-            Step::End(End::Nobody(Rest { taken: None, is_open, spreading: spreading.into() }))
-        };
+        let nobody =
+            |is_open, spreading: &[FileId]| End::Nobody(Rest { taken: None, is_open, spreading: spreading.into() });
         let kept = modules.facts(at.module).map(|facts| facts.rules().kept_from_stars);
         if kept.is_none_or(|kept| kept.contains(&at.name)) {
-            return nobody(false, &[]);
+            return Step::End(nobody(false, &[]));
         }
         match (&passes.all_of[..], passes.is_open, passes.spreads) {
+            _ if !passes.versions.is_empty() => {}
             (&[only], false, false) => return Step::Star(only),
             ([], is_open, spreads) => {
-                return nobody(is_open, if spreads { std::slice::from_ref(&at.module) } else { &[] })
+                let spreading = if spreads { std::slice::from_ref(&at.module) } else { &[] };
+                return Step::End(nobody(is_open, spreading));
             }
             _ => {}
         }
         let behind = self.behind(modules, at.module);
-        match (behind.names.get(&at.name), behind.others.get(&at.name)) {
-            (None, _) => nobody(behind.is_open, &behind.spreading),
-            (Some(only), None) => Step::Star(*only),
-            (Some(first), Some(others)) => {
-                Step::Fork(nearest(modules, at.module, std::iter::once(first).chain(others).copied().collect()))
-            }
+        let first = behind.names.get(&at.name);
+        let holders = || first.into_iter().chain(behind.others.get(&at.name).into_iter().flatten()).copied().collect();
+        if behind.has_versions {
+            let nobody = first.is_none().then(|| nobody(behind.is_open, &behind.spreading));
+            return with_versions(modules, at, holders(), nobody);
+        }
+        match (first, behind.others.contains_key(&at.name)) {
+            (None, _) => Step::End(nobody(behind.is_open, &behind.spreading)),
+            (Some(only), false) => Step::Star(*only),
+            (Some(_), true) => Step::Fork(nearest(modules, at.module, holders()), Vec::new()),
         }
     }
 
@@ -274,6 +288,7 @@ impl Passed {
         for at in all_behind(modules, module, |_| true) {
             let passes = modules.passes(at);
             behind.is_open |= passes.is_open;
+            behind.has_versions |= !passes.versions.is_empty();
             if passes.spreads {
                 behind.spreading.push(at);
             }
@@ -323,6 +338,17 @@ fn nearest(modules: &dyn Modules, module: FileId, holders: Vec<FileId>) -> Vec<F
     found
 }
 
+/// Where a name comes from behind a module if stars there lead every build to a module of its own. A nearer holder of the
+/// name hides those as well.
+fn with_versions(modules: &dyn Modules, at: Given, holders: Vec<FileId>, nobody: Option<End>) -> Step {
+    let near = all_behind(modules, at.module, |module| !holders.contains(&module));
+    let (holders, others): (Vec<_>, Vec<_>) = near.into_iter().partition(|module| holders.contains(module));
+    let varying = others.into_iter().map(|module| (module, &modules.passes(module).versions));
+    let varying = varying.filter(|(_, versions)| !versions.is_empty());
+    let ends = varying.map(|(module, versions)| End::Versions(Given { module, ..at }, versions.clone().into()));
+    Step::Fork(holders, ends.chain(nobody).collect())
+}
+
 /// What an edit changes about the names that modules give.
 #[derive(Default)]
 pub(crate) struct News {
@@ -335,7 +361,8 @@ impl News {
     /// Compares a module before and after the edit.
     pub(crate) fn note(&mut self, was: (Option<&FileFacts>, &Passes), is: (Option<&FileFacts>, &Passes)) {
         let rest = |passes: &Passes| (passes.is_open, passes.spreads);
-        self.is_all |= was.1.all_of != is.1.all_of || rest(was.1) != rest(is.1);
+        let has_other_stars = was.1.all_of != is.1.all_of || was.1.versions != is.1.versions;
+        self.is_all |= has_other_stars || rest(was.1) != rest(is.1);
         let [was, is] = [was, is].map(|(facts, passes)| {
             let exports = facts.into_iter().flat_map(|facts| facts.exports.iter().map(move |(_, each)| (facts, each)));
             let names = exports.filter_map(|(facts, export)| Some(facts.name(export.name?)));

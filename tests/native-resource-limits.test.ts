@@ -20,6 +20,7 @@ import { TS_SUPPORT } from "../src/languages.js";
 import { BloomFilter, buildBloomFilterFromSource } from "../src/util/bloom-filter.js";
 
 import type { NativeBinding, NativeSyntaxTree } from "../src/native/contracts.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 import { writeToCache } from "./helpers/module-cache.js";
 import type { BuildReport } from "../src/indexer/types.js";
@@ -142,6 +143,7 @@ describe("native extraction resource limits", () => {
   });
 
   it("uses the main-thread bloom path when native workers are disabled", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-main-thread-bloom-"));
     const file = path.join(root, "main-thread.ts");
     await fsp.writeFile(file, "export const mainThreadBloomIdentifier = 1;\n", "utf8");
@@ -257,6 +259,7 @@ describe("native extraction resource limits", () => {
 
 describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache behavior", () => {
   it("skips oversized source without extracting imports or symbols and reports sourceTooLarge", async () => {
+    useTypeScriptEngine("native workers");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-oversized-source-skip-"));
     const file = path.join(root, "oversized.ts");
     const dependency = path.join(root, "dependency.ts");
@@ -289,6 +292,7 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
   }, 30_000);
 
   it("does not persist or reuse an empty module after a byte-limit fallback", async () => {
+    useTypeScriptEngine("native workers");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-resource-limit-cache-"));
     const file = path.join(root, "oversized.ts");
     const normalizedFile = normalizePath(file);
@@ -328,6 +332,7 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
   }, 30_000);
 
   it("hydrates a worker-built bloom filter through Piscina", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-worker-bloom-"));
     const file = path.join(root, "worker-bloom.ts");
     const source = "export const workerPiscinaBloom = 1;\n";
@@ -360,6 +365,7 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
 
 describe.runIf(isNativeTreeSitterAvailable())("module cache upgrade behavior", () => {
   it("rejects an older empty cache artifact whose implementation fingerprint differs", async () => {
+    useTypeScriptEngine("native workers");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-resource-limit-upgrade-"));
     const file = path.join(root, "sample.ts");
     const normalizedFile = normalizePath(file);

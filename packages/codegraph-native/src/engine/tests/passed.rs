@@ -4,6 +4,7 @@ use super::support::{ask, everything, file_id, uses_of, Fixture};
 use super::updates::{texts, try_edits};
 use crate::engine::answers::{references, Declared, DoubtKind, Purpose};
 use crate::engine::arena::Id;
+use crate::engine::generation::Generation;
 
 const USER: &str = "import { x } from './index'\nx()\n";
 const X: &str = "export function x() {}\n";
@@ -324,6 +325,128 @@ fn a_name_with_two_values_is_open() {
     assert_eq!(ask(&now, "user.ts", user, "|x('')"), ["index.ts:3:25 x"]);
 }
 
+const WEB: &str = "export function run() {}\nexport default function build() {}\n";
+const NODE: &str = "export function run() {}\nexport function only() {}\nexport default function make() {}\n";
+/// Leads browsers to `web.js` and everybody else to `node.js`.
+const BY_BUILD: &str =
+    r##"{ "type": "module", "imports": { "#kit": { "browser": "./web.js", "default": "./node.js" } } }"##;
+
+/// A clause can lead every build to a module of its own. The name means something in each of them, whatever way it takes.
+#[test]
+fn a_name_from_another_module_in_each_build_means_all_of_them() {
+    let user = "import { run, only, gone } from './index'\nrun(); only(); gone()\n";
+    let project = |others: &[(&'static str, &'static str)]| {
+        let mut files = vec![("package.json", BY_BUILD), ("node.js", NODE), ("web.js", WEB), ("user.js", user)];
+        files.retain(|(path, _)| others.iter().all(|(other, _)| other != path));
+        files.extend_from_slice(others);
+        Fixture::new(&files)
+    };
+    let of =
+        |now: &Generation| ["|run()", "|only()", "|gone()"].map(|quote| ask(now, "user.js", user, quote).join(" "));
+    let (both, only) = ("node.js:1:17 run + web.js:1:17 run", "node.js:2:17 only");
+    let (nothing, open) = ("Unresolved(UnknownName)", "Ambiguous(SeveralMembers)");
+    let (star, near) = (("index.js", "export * from '#kit'\n"), ("near.js", "export * from '#kit'\n"));
+    let more = "export * from './more'\nexport * from '#kit'\n";
+    for (others, expected) in [
+        (&[star][..], [both, only, nothing]),
+        (&[("index.js", "export * from './near'\n"), near], [both, only, nothing]),
+        (&[("index.js", "export { run, only } from '#kit'\n")], [both, only, nothing]),
+        (&[("index.js", "import { run, only } from '#kit'\nexport { run, only }\n")], [both, only, nothing]),
+        // One of the modules leads back.
+        (&[star, ("web.js", "export function run() {}\nexport * from './index'\n")], [both, only, nothing]),
+        // Another star has the name as well, or another name.
+        (&[("index.js", more), ("more.js", X), ("web.js", WEB)], [both, only, nothing]),
+        (&[("index.js", more), ("more.js", "export function run() {}\n")], [open, only, nothing]),
+        // A nearer clause hides what the star has.
+        (&[("index.js", "export function run() {}\nexport * from '#kit'\n")], ["index.js:1:17 run", only, nothing]),
+        (
+            &[
+                ("index.js", "export * from './near'\nexport * from './other'\n"),
+                ("near.js", "export function run() {}\nexport * from './deep'\n"),
+                ("deep.js", "export * from '#kit'\n"),
+                ("other.js", "export {}\n"),
+            ],
+            ["near.js:1:17 run", only, nothing],
+        ),
+        // Beside a star that leads nowhere, a name that nobody has can be there.
+        (
+            &[("index.js", "export * from './nowhere'\nexport * from '#kit'\n")],
+            [both, only, "Unresolved(IncompleteUnit)"],
+        ),
+    ] {
+        assert_eq!(of(&project(others).now()), expected, "{others:?}");
+    }
+    // Both lists have every use, also under other names, and neither name is free.
+    let renamed = "import make from '#kit'\nimport { go } from './index'\ngo(make)\n";
+    let now = project(&[("index.js", "export { run as go } from '#kit'\n"), ("user.js", renamed)]).now();
+    for (path, text) in [("node.js", NODE), ("web.js", WEB)] {
+        let uses = uses_of(&now, path, text, "|run", Purpose::Read);
+        assert_eq!(uses, ["index.js:1:10 run", "index.js:1:17 go", "user.js:2:10 go", "user.js:3:1 go"], "{path}");
+        let default = if path == "node.js" { "|make" } else { "|build" };
+        assert_eq!(uses_of(&now, path, text, default, Purpose::Read), ["user.js:1:8 make", "user.js:3:4 make"]);
+        let shared = uses_of(&now, path, text, "|run", Purpose::Rename);
+        assert!(shared.iter().any(|line| line == "SharedToken index.js:1:10 run"), "{shared:?}");
+    }
+    // A module that hands on all names, and one that is loaded as a value, are another one in each build as well.
+    let whole = "import * as all from './index'\nimport('#kit').then(all)\n";
+    let now = project(&[star, ("user.js", whole)]).now();
+    let against = uses_of(&now, "web.js", WEB, "|run", Purpose::Rename);
+    assert_eq!(against, ["UnresolvedImport user.js", "HandedOn user.js:2:21 all"]);
+}
+
+#[test]
+fn every_sequence_of_edits_to_builds_equals_a_fresh_build() {
+    let user = |from: &str| {
+        format!("import make, {{ run, only as one, more }} from '{from}'\nimport * as all from '{from}'\nrun(one, more, make, all.run, all)\n")
+    };
+    let users = ["./index", "./near", "#kit"].map(user);
+    let clauses = "export * from './near'\nexport { run as more } from '#kit'\n";
+    let files = [
+        ("package.json", BY_BUILD),
+        ("node.js", NODE),
+        ("web.js", WEB),
+        ("index.js", clauses),
+        ("near.js", "export * from '#kit'\nexport * from './far'\n"),
+        ("far.js", "export function more() {}\n"),
+        ("a.js", &*users[0]),
+        ("b.js", &*users[1]),
+        ("c.js", &*users[2]),
+    ];
+    let swapped = BY_BUILD.replace("web.js", "far.js");
+    let one = BY_BUILD.replace("./web.js", "./none.js");
+    let variants = [
+        ("package.json", texts([Some(BY_BUILD), Some(&swapped), Some(&one), None])),
+        (
+            "web.js",
+            texts([Some(WEB), None, Some("export * from './index'\nexport function only() {}\n"), Some("export {}\n")]),
+        ),
+        ("node.js", texts([Some(NODE), Some("export { run, make as default } from './far'\n"), None, Some(NODE)])),
+        (
+            "near.js",
+            texts([
+                Some(files[4].1),
+                Some("export * from '#kit'\n"),
+                Some("import make, { run } from '#kit'\nexport { run as only, make as default }\n"),
+                None,
+            ]),
+        ),
+        (
+            "far.js",
+            texts([
+                Some(files[5].1),
+                Some("export function run() {}\nexport function make() {}\n"),
+                Some("module.exports = require('#kit')\n"),
+                None,
+            ]),
+        ),
+        (
+            "index.js",
+            texts([Some(clauses), Some("export * from '#kit'\nexport * from './near'\n"), None, Some("export {}\n")]),
+        ),
+    ];
+    try_edits(Fixture::new(&files), &variants);
+}
+
 /// Names that a user asks for in vain can be behind a star that leads nowhere, also behind one of several, and also when
 /// the star comes with an edit.
 #[test]
@@ -369,6 +492,14 @@ fn an_edit_in_the_middle_of_a_way_is_heard() {
     assert_eq!(show(&project), "d.ts:1:17 q");
     project.edit("c.ts", Some("export { q as y, r as z } from './d'\n"));
     assert_eq!(show(&project), "Ambiguous(SeveralMembers)");
+    // Only the conditions of the package change, and with them the module of one build.
+    let index = ("index.ts", "export * from '#kit'\n");
+    let manifest = BY_BUILD.replace("node.js", "one.ts").replace("web.js", "two.ts");
+    let files = [("package.json", &*manifest), index, ("one.ts", X), ("two.ts", X), ("three.ts", X), ("user.ts", USER)];
+    let mut project = Fixture::new(&files);
+    assert_eq!(show(&project), "one.ts:1:17 x + two.ts:1:17 x");
+    project.edit("package.json", Some(&manifest.replace("two.ts", "three.ts")));
+    assert_eq!(show(&project), "one.ts:1:17 x + three.ts:1:17 x");
     // In a circle.
     let mut project = Fixture::new(&[
         ("index.ts", "export { a as x } from './one'\n"),

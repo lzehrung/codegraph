@@ -256,7 +256,7 @@ fn binds_all_names(generation: &Generation, file: FileId, module: FileId) -> boo
     let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return false };
     count(Work::ClausesSeen, facts.imports.len());
     let mut all = facts.imports.iter().filter(|(_, import)| import.kind == ImportKind::Namespace);
-    all.any(|(id, _)| leads.targets[id.index()] == ImportTarget::File(module))
+    all.any(|(id, _)| leads.targets_of(id).any(|target| target == ImportTarget::File(module)))
 }
 
 /// Whether a file has `export * from` a module that is not there.
@@ -264,7 +264,7 @@ fn passes_on_the_unknown(generation: &Generation, file: FileId) -> bool {
     let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return false };
     count(Work::ClausesSeen, facts.exports.len());
     let mut stars = facts.exports.iter().filter(|(_, export)| matches!(export.target, ExportTarget::Star { .. }));
-    stars.any(|(id, _)| leads.exports[id.index()] == Some(ImportTarget::Missing))
+    stars.any(|(id, _)| leads.exports_of(id).any(|target| target == ImportTarget::Missing))
 }
 
 /// The modules from which others can take what these modules have: they themselves, and step by step those that export
@@ -309,9 +309,9 @@ fn spellings(
             for file in generation.mentions().of(ways.iter().map(|way| About::TakesValue(*way))) {
                 let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
                 count(Work::ClausesSeen, facts.imports.len());
-                let is_way = |id: ImportId| match leads.targets[id.index()] {
-                    ImportTarget::File(module) => ways.contains(&module),
-                    _ => false,
+                let is_way = |id: ImportId| {
+                    let mut targets = leads.targets_of(id);
+                    targets.any(|target| matches!(target, ImportTarget::File(module) if ways.contains(&module)))
                 };
                 let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_way(*id));
                 given.extend(taken.filter_map(|(_, import)| Some((facts.name(import.local?), false))));

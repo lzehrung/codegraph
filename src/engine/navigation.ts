@@ -56,6 +56,9 @@ const OPEN_REASONS: readonly string[] = [
   "The syntax around the name is not supported",
 ];
 
+/** The kind of a doubt about another declaration. */
+const LINKED = 3;
+
 /** The kinds of a doubt below 16; from 16 on it is an open use with a reason. */
 const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
   "parser_degraded",
@@ -148,24 +151,20 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   if (!owned) return undefined;
   const { view, number } = owned;
   const { declarations } = view.files.get(number)!;
-  // A position on the name of a declaration means that declaration, even if the token has a second role.
-  const isRequested = (each: SymbolDef | undefined): boolean => {
-    if (!each) return false;
-    const { start, end } = each.range;
-    if ("def" in request)
-      return start.index === request.def.range.start.index && each.localName === request.def.localName;
-    // A quoted name can continue on the next line.
-    const isFromStart = request.line > start.line || (request.line === start.line && request.column >= start.column);
-    const isToEnd = request.line < end.line || (request.line === end.line && request.column < end.column);
-    return isFromStart && isToEnd;
+  const own = (decl: number, definition: SymbolDef): Target => {
+    return { owned, file: number, decl, definition, provenance: PROVENANCE[0]! };
   };
-  const declared = declarations.findIndex(isRequested);
-  if (declared >= 0) {
-    const definition = declarations[declared]!;
-    return { owned, file: number, decl: declared, definition, provenance: PROVENANCE[0]! };
+  if ("def" in request) {
+    const { localName, range } = request.def;
+    const isRequested = (each: SymbolDef | undefined): boolean =>
+      each?.localName === localName && each.range.start.index === range.start.index;
+    const decl = declarations.findIndex(isRequested);
+    return decl < 0 ? null : own(decl, declarations[decl]!);
   }
-  if ("def" in request) return null;
   const answer = view.generation.definition(number, request.line, request.column);
+  // The name of a declaration means that declaration, even if the token has a second role.
+  const declared = declarations[answer.declares - 1];
+  if (declared) return own(answer.declares - 1, declared);
   const definition = answer.kind === 0 ? declarationAt(view, answer.file, answer.decl) : undefined;
   if (!definition) return null;
   return { owned, file: answer.file, decl: answer.decl, definition, provenance: PROVENANCE[answer.how]! };
@@ -219,6 +218,8 @@ export function engineReferences(
 function withDeclarations(uses: readonly Reference[], declarations: readonly SymbolDef[]): Reference[] {
   const sites = [...uses];
   for (const { file, range } of declarations) {
+    // One token can declare a parameter and a field.
+    if (sites.some((site) => site.file === file && site.range.start.index === range.start.index)) continue;
     const isBehind = (site: Reference): boolean =>
       site.file === file ? site.range.start.index! > range.start.index! : site.file > file;
     const next = sites.findIndex(isBehind);
@@ -293,7 +294,9 @@ function readCoverage(
     const kind = doubts[at]!;
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
     affected.set(fileIdentityKey(file), file);
-    if (kind >= 16) unaccounted ??= { file, range: readRange(doubts, at + 2) };
+    const range = readRange(doubts, at + 2);
+    // A declaration that may belong to this one is no occurrence to look at. Every other doubt is about one.
+    if (kind !== LINKED && range.start.line) unaccounted ??= { file, range };
   }
   if (truncated) reasons.add("truncated");
   if (!reasons.size) return undefined;

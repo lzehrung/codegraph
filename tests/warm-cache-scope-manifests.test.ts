@@ -32,6 +32,7 @@ import {
 } from "../src/util/paths.js";
 import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import { detailedSidecarPath } from "./helpers/detailed-sidecar.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -673,6 +674,7 @@ describe("warm builds re-resolve the files below a manifest that changes, like a
         it.each(checked)(
           name,
           async (warm) => {
+            if (fixture.language.startsWith("Go")) useTypeScriptEngine("parsed files");
             const root = await createProject(fixture.files, discovery);
             await expectUses(warm, root, fixture, { name: "seed", resolved: fixture.seeded, untouched: [] });
             let previous = fixture.seeded;

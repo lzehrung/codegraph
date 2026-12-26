@@ -45,7 +45,10 @@ impl Ecma<'_, '_> {
             "arrow_function" => Term::Function(self.callable(node, None, self.receiver)),
             "function_expression" | "generator_function" => return self.function_value(node),
             "object" | "array" => return self.in_context(node, Builder::unknown()),
-            "parenthesized_expression" => return self.content(node),
+            "parenthesized_expression" => {
+                let value = self.content(node);
+                return self.documented(node).unwrap_or(value);
+            }
             "non_null_expression" => {
                 let Some(inner) = first_part(node) else { return Builder::unknown() };
                 let (term, prefix) = self.link(inner);
@@ -214,7 +217,12 @@ impl Ecma<'_, '_> {
         let (callee, prefix) = function.map_or((Builder::unknown(), None), |function| self.callee(function));
         let applied = self.applied(node.child_by_field_name("type_arguments"), callee);
         let loaded = self.load_of(node);
+        // `define((require, exports) => …)` is how a module for the loader of a browser gets its own `require`.
+        if function.is_some_and(|function| self.b.text(function) == "define") {
+            self.factory = node.child_by_field_name("arguments").and_then(|all| parts(all).last().map(Node::id));
+        }
         let (args, spread) = self.arguments(node);
+        self.note_added(function, &args);
         self.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !spread)));
         let args = self.b.list(&args);
         let term = self.b.term(loaded.map_or(Term::Call { callee: applied, args }, Term::Loaded));
@@ -261,7 +269,7 @@ impl Ecma<'_, '_> {
     fn one_of(&mut self, node: Node, left: &str, right: &str) -> TermId {
         let either = [left, right].map(|field| self.field(node, field).unwrap_or(Builder::unknown()));
         let either = self.b.list(&either);
-        self.b.term(Term::Union(either))
+        self.b.term(Term::OneOf(either))
     }
 
     fn binary(&mut self, node: Node) -> TermId {
@@ -300,12 +308,40 @@ impl Ecma<'_, '_> {
                 let element = Term::Element { of: expected, part: Part::Value };
                 let expected = if is_asked { self.b.term(element) } else { expected };
                 let elements: Vec<_> = parts(node).into_iter().map(|part| self.in_context(part, expected)).collect();
+                if elements.is_empty() {
+                    // What an array holds that starts without anything is not written here.
+                    return self.b.term(Term::Sequence(Builder::unknown()));
+                }
                 let elements = self.b.list(&elements);
-                let element = self.b.term(Term::Union(elements));
+                let element = self.b.term(Term::OneOf(elements));
+                let element = self.b.term(Term::TypeOf(element));
                 self.b.term(Term::Sequence(element))
             }
             _ => self.node(node),
         }
+    }
+
+    /// The type that a comment gives a declaration or a value, which nobody here reads: `/** @type {Row} */ const row`.
+    pub(super) fn documented(&self, node: Node) -> Option<TermId> {
+        const AROUND: [&str; 9] = [
+            "assignment_expression",
+            "export_statement",
+            "expression_statement",
+            "field_definition",
+            "lexical_declaration",
+            "pair",
+            "parenthesized_expression",
+            "variable_declaration",
+            "variable_declarator",
+        ];
+        let mut around = std::iter::successors(Some(node).filter(|_| self.has_documented_types), |node| {
+            node.parent().filter(|around| AROUND.contains(&around.kind()))
+        });
+        let is_typed = around.any(|node| {
+            let comment = self.b.docs.before(node.start_byte(), self.b.source);
+            comment.is_some_and(comments::gives_type)
+        });
+        is_typed.then(Builder::unknown)
     }
 
     /// Whether anything can ask for the properties of a literal that stands for a value of the type `expected`. Without a
@@ -327,7 +363,9 @@ impl Ecma<'_, '_> {
                         continue;
                     };
                     let (expected, decl) = self.key(key, expected);
-                    let value = self.in_context(value, expected);
+                    let documented = self.documented(part);
+                    let value = self.in_context(value, documented.unwrap_or(expected));
+                    let value = documented.unwrap_or_else(|| self.held(value));
                     if let Some(decl) = decl {
                         self.b.facts.decls[decl].typing = Typing::Value(value);
                     }

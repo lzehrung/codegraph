@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 /**
@@ -177,6 +178,7 @@ async function prepareWriterSources(
 
 describe("disk cache multi-process concurrency", () => {
   it("survives concurrent readers and writers against one cache directory", async () => {
+    useTypeScriptEngine("module rows");
     expect(fs.existsSync(distIndex), "dist/index.js must exist (run ensure-dist / build first)").toBe(true);
 
     const projectRoot = await mkTmpDir("dg-disk-cache-concurrency-");

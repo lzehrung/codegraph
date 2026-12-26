@@ -14,6 +14,7 @@ import * as buildCache from "../src/indexer/build-cache.js";
 import { clearMemoryCache, closeDiskCacheDatabase, peekCachedModule } from "../src/indexer/build-cache.js";
 import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import type { BuildOptions } from "../src/indexer/types.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { isFilePathWithinRoot, normalizePath } from "../src/util/paths.js";
@@ -215,6 +216,7 @@ describe("a directory import after its target is deleted and restored", () => {
   }
 
   it.each(MATRIX)("answers like a cold build at every step ($mode cache, Git $git)", async ({ mode, git }) => {
+    if (mode === "memory") useTypeScriptEngine("parsed files");
     const fixture = await createFixture(FILES, { mode, git });
     const target = path.join(fixture.root, "pkg/index.ts");
     expectTargetBound((await checkList(fixture, "seed", ALL, PRESENT)).answers, "seed");
@@ -386,6 +388,7 @@ describe("a directory import after its target is deleted and restored", () => {
   });
 
   it("keeps project rows reusable after a scoped and then a whole read-only list", async () => {
+    useTypeScriptEngine("parsed files");
     const files = {
       ...FILES_WITH_PACKAGE,
       "extra/tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"demo":["./other"]}}}\n',
@@ -449,6 +452,7 @@ describe("a forwarding barrel with a neighboring path import", () => {
   }
 
   it.each(CACHE_MODES)("reuses the barrel until its exact target returns (%s)", async (mode) => {
+    if (mode === "memory") useTypeScriptEngine("parsed files");
     const fixture = await createFixture(FILES, { mode, git: false });
     const withoutTarget = Object.keys(FILES);
     const all = [...withoutTarget, TARGET.file];
@@ -477,6 +481,7 @@ describe("a forwarding barrel with a neighboring path import", () => {
   ]);
 
   it.each(workCases)("collects edges and probes paths once on a $step list ($mode)", async ({ mode, changed }) => {
+    useTypeScriptEngine("parsed files");
     async function measure(barrel: string) {
       const fixture = await createFixture({ ...FILES, "barrel.ts": barrel }, { mode, git: false });
       const listed = Object.keys(FILES);
@@ -542,6 +547,7 @@ it.each(CACHE_MODES)("does not probe omitted C headers on a one-file hit (%s)", 
 });
 
 it.each(CACHE_MODES)("retires a deleted target without listing cache rows again (%s)", async (mode) => {
+  useTypeScriptEngine("parsed files");
   const fixture = await createFixture(
     {
       "main.ts": 'import { greet } from "./target.js";\nexport const value = greet();\n',
@@ -572,6 +578,7 @@ it.each(CACHE_MODES)("retires a deleted target without listing cache rows again 
 });
 
 it.each(["disk", "disk reopened"] as const)("rebinds a non-JSON import beside a JSON binding (%s)", async (mode) => {
+  useTypeScriptEngine("parsed files");
   const importer = "src/main.ts";
   const target = "pkg/index.ts";
   const decoy = "decoy/index.ts";
@@ -1012,6 +1019,7 @@ describe("a deletion that no cached module imported", () => {
   const ABSENT: ProbeSites = { ...PRESENT, declarations: [DECOY] };
 
   it.each(CACHE_MODES)("rebinds a late importer when the restored file is already a cache hit (%s)", async (mode) => {
+    useTypeScriptEngine("parsed files");
     const fixture = await createFixture({ "pkg/index.ts": GREET(1) }, { mode, git: false });
     await listBuild(fixture, ["pkg/index.ts"]);
     await fsp.rm(path.join(fixture.root, "pkg/index.ts"));

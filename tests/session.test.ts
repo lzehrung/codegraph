@@ -219,7 +219,7 @@ index 1234567..abcdef0 100644
     const result = await session.goToDefinition({
       file: "main.ts",
       line: 7,
-      column: 25,
+      column: 27,
     });
 
     expect(result.status).toBe("ok");
@@ -234,7 +234,7 @@ index 1234567..abcdef0 100644
     const result = await session.goToDefinition({
       file: path.join(sampleRoot, "main.ts"),
       line: 7,
-      column: 25,
+      column: 27,
     });
 
     expect(result.status).toBe("ok");

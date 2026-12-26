@@ -29,6 +29,8 @@ pub(super) static RULES: Rules = Rules {
     telling_decls: 1,
     import_target: |resolver, import| resolver.ecma_import_target(import),
     export_target: |resolver, from| resolver.ecma_export_target(from),
+    // The conditions of a package decide.
+    module_versions: |resolver, at, id| resolver.ecma_module_versions(at, id),
     imported: |resolver, import, usage| resolver.ecma_import(import, usage),
     passes: |resolver| resolver.ecma_passes(),
     kept_from_stars: &DEFAULT,

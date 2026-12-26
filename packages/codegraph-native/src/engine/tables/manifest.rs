@@ -33,6 +33,14 @@ impl Manifest {
         }
     }
 
+    /// The files that a build for browsers takes in place of others.
+    pub(super) fn replaced(&self) -> &[(Box<str>, Box<str>)] {
+        match self {
+            Self::Package(package) => &package.replaced,
+            _ => &[],
+        }
+    }
+
     /// The name under which others import what the manifest at a path stands for.
     pub(super) fn name(&self, path: &str) -> Option<ManifestName> {
         match self {

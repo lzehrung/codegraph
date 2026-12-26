@@ -113,6 +113,12 @@ fn replaced_bytes_are_a_doubt_where_code_can_see_the_declaration() {
         let own = ("kit.ts", "function own() {}\nown()\nexport function walk() {}\n");
         assert_eq!(used(own, &[barrel, user], "|own() "), ["kit.ts:2:1 own"], "{user:?}");
     }
+    // Only the build for browsers leads there.
+    let conditions =
+        r##"{ "type": "module", "imports": { "#kit": { "browser": "./kit.ts", "default": "./other.ts" } } }"##;
+    let user = ("user.ts", "import { walk } from '#kit' // \u{FFFD}\n");
+    let files = [("package.json", conditions), ("other.ts", "export let walk = 1\n"), user];
+    assert_eq!(used(kit, &files, "|run"), ["UnreadableFile user.ts"]);
     let lone = ("lone.ts", "import { other } from './other' // \u{FFFD}\n");
     assert_eq!(used(kit, &[barrel, lone, ("other.ts", "export let other = 1\n")], "|run"), [""; 0]);
     let kit = ("kit/a.go", "package kit\n\nfunc Run() {}\n\nfunc own() {}\n");

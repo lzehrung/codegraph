@@ -4,7 +4,7 @@
 
 use std::sync::LazyLock;
 
-use super::ecma_modules::EcmaTarget;
+use super::ecma_modules::{EcmaTarget, Loading};
 use super::passed::{End, Rest};
 use super::ty::{Module, Origin, Ty};
 use super::*;
@@ -19,18 +19,44 @@ pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
 /// The names of modules that a lookup is in the middle of. Most ways between modules are known by name alone. A lookup
 /// only goes on to the next module by itself where the type of a value decides, or the meaning of a name with several
 /// clauses.
-type Seen = Vec<Given>;
+type Seen = Vec<(Given, Look)>;
+
+/// What of a module a lookup is in the middle of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    Clauses,
+    /// The one value that it exports.
+    Value,
+    /// The modules that its stars lead to in different builds.
+    Versions,
+}
 
 /// Goes on to a name of a module, or says what the lookup finds there without another look.
-fn enter(seen: &mut Seen, at: Given) -> Result<(), Option<Resolution>> {
-    if seen.contains(&at) {
+fn enter(seen: &mut Seen, at: Given, look: Look) -> Result<(), Option<Resolution>> {
+    if seen.contains(&(at, look)) {
         return Err(None);
     }
     if seen.len() >= MAX_STEPS as usize {
         return Err(Some(Resolution::Unresolved(Reason::TooFar)));
     }
-    seen.push(at);
+    seen.push((at, look));
     Ok(())
+}
+
+/// What a name means that can come from two places.
+fn either(found: Option<Resolution>, next: Option<Resolution>) -> Option<Resolution> {
+    match (found, next) {
+        (known, None) => known,
+        // The places have no order, so neither may the reasons.
+        (Some(Resolution::Unresolved(known)), Some(Resolution::Unresolved(next))) => {
+            Some(Resolution::Unresolved(known.max(next)))
+        }
+        // A type and a value can be exported under one name by two clauses.
+        (Some(Resolution::Unresolved(_)) | None, next) => next,
+        (known, Some(Resolution::Unresolved(_))) => known,
+        (known, next) if known == next => known,
+        _ => Some(Resolution::Ambiguous(Reason::SeveralMembers)),
+    }
 }
 
 impl<'g> Resolver<'g> {
@@ -40,11 +66,37 @@ impl<'g> Resolver<'g> {
             return Resolution::Ambiguous(Reason::SeveralMembers);
         }
         let kind = each.kind.shared(self.facts);
-        let target = self.ecma_module(self.file, &each.from, each.by_require);
-        self.each_meaning(usage, |meaning| self.imported(target, kind, meaning, &mut Vec::new()))
+        let loading = Loading::of(kind, each.by_require);
+        let taken = |meaning| self.imported(self.file, &each.from, loading, kind, meaning, &mut Vec::new());
+        self.each_meaning(usage, taken)
     }
 
-    fn imported(&self, target: EcmaTarget, kind: ImportKind<Name>, meaning: Meaning, seen: &mut Seen) -> Resolution {
+    /// What an import takes from the module that it leads to. If other builds have another module there, the name means
+    /// something in each of them.
+    fn imported(
+        &self,
+        file: FileId,
+        from: &str,
+        loading: Loading,
+        kind: ImportKind<Name>,
+        meaning: Meaning,
+        seen: &mut Seen,
+    ) -> Resolution {
+        let lead = self.ecma_lead(file, from, loading);
+        if lead.others.is_none() {
+            return self.taken(lead.target, kind, meaning, seen);
+        }
+        self.each_version(lead.each().map(|target| self.taken(target, kind, meaning, &mut seen.clone())))
+    }
+
+    /// What a name means in every build, from what it means in each. One that a module lacks means nothing there.
+    fn each_version(&self, results: impl Iterator<Item = Resolution>) -> Resolution {
+        let nothing = Resolution::Unresolved(Reason::NoSuchMember);
+        let is_missing = |found| found == nothing || found == Resolution::Unresolved(Reason::UnknownName);
+        self.each_build(results.map(|found| if is_missing(found) { nothing } else { found }))
+    }
+
+    fn taken(&self, target: EcmaTarget, kind: ImportKind<Name>, meaning: Meaning, seen: &mut Seen) -> Resolution {
         match kind {
             ImportKind::Namespace => target.module(),
             ImportKind::Named(name) => self.export_of(target, name, meaning, seen),
@@ -59,6 +111,34 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// The module that an import binds to a name, if it is another one in each build.
+    pub(crate) fn ecma_module_versions(&self, at: Written<'g>, id: UseId) -> Option<Ty<'g>> {
+        if !self.memory.ecma.has_versions.get() {
+            return None;
+        }
+        let name = at.name(id);
+        let (from, kind, by_require) = if at.is_own() {
+            let Lexical::Import(import) = self.facts.uses[id].lexical else { return None };
+            let import = &self.facts.imports[import];
+            (&import.from, import.kind.shared(self.facts), import.by_require)
+        } else {
+            let unit = self.unit_of(at.file()).filter(|_| name.of.is_none())?;
+            let import = self.reader.binding(unit, name.name)?;
+            (&import.from, import.kind, import.by_require)
+        };
+        let lead = self.ecma_lead(at.file(), from, Loading::of(kind, by_require));
+        lead.others.is_some().then(|| self.versions(&lead, kind))
+    }
+
+    /// The type of what an import takes, in each build.
+    fn versions(&self, lead: &Lead<EcmaTarget>, kind: ImportKind<Name>) -> Ty<'g> {
+        let types = lead.each().map(|target| match self.taken(target, kind, Meaning::VALUE, &mut Vec::new()) {
+            Resolution::External => Ty::Outside(self.origin()),
+            found => self.type_of(found),
+        });
+        self.per_build(types.collect())
+    }
+
     /// What an entry of an export clause stands for.
     pub(crate) fn ecma_exported(&self, export: ExportId) -> Resolution {
         self.each_meaning(Usage::Either, |meaning| match &self.facts.exports[export].target {
@@ -69,7 +149,7 @@ impl<'g> Resolver<'g> {
             ExportTarget::From { from, imported } => {
                 self.passed_on(self.file, from, self.facts.name(*imported), meaning, &mut Vec::new())
             }
-            ExportTarget::Namespace { from } => self.ecma_module(self.file, from, false).module(),
+            ExportTarget::Namespace { from } => self.namespace(self.file, from),
             ExportTarget::Star { .. } => Resolution::NotAReference,
         })
     }
@@ -88,11 +168,21 @@ impl<'g> Resolver<'g> {
         added.collect()
     }
 
+    /// The module that `export * as name from` hands out. A name for another one in each build is not followed.
+    fn namespace(&self, file: FileId, from: &str) -> Resolution {
+        let lead = self.ecma_lead(file, from, Loading::Clause);
+        match lead.others {
+            Some(_) => Resolution::Ambiguous(Reason::BuildVariants),
+            None => lead.target.module(),
+        }
+    }
+
     fn addition(&self, module: &str, decl: &Decl) -> Addition {
-        let module = match self.ecma_module(self.file, module, false) {
-            EcmaTarget::Outside | EcmaTarget::Data(_) => return Addition::Outside,
-            EcmaTarget::Foreign(_) | EcmaTarget::Missing => return Addition::Open,
-            module @ EcmaTarget::File(_) => module,
+        let module = match self.ecma_lead(self.file, module, Loading::Clause) {
+            Lead { others: Some(_), .. } => return Addition::Open,
+            Lead { target: EcmaTarget::Outside | EcmaTarget::Data(_), .. } => return Addition::Outside,
+            Lead { target: EcmaTarget::Foreign(_) | EcmaTarget::Missing, .. } => return Addition::Open,
+            Lead { target, .. } => target,
         };
         let name = self.facts.name(decl.name);
         let mut found = decl.meaning.each().map(|meaning| self.export_of(module, name, meaning, &mut Vec::new()));
@@ -117,7 +207,8 @@ impl<'g> Resolver<'g> {
     fn passed_on(&self, file: FileId, from: &str, name: Name, meaning: Meaning, seen: &mut Seen) -> Resolution {
         let is_whole = name == Name::new(WHOLE);
         let kind = if is_whole { ImportKind::Whole } else { ImportKind::Named(name) };
-        self.imported(self.ecma_module(file, from, is_whole), kind, meaning, seen)
+        // Only `module.exports = require("./other")` takes the one value of a module.
+        self.imported(file, from, if is_whole { Loading::Require } else { Loading::Clause }, kind, meaning, seen)
     }
 
     /// A name of the one value that a module exports in place of names: a property of it, or the value itself for
@@ -138,12 +229,8 @@ impl<'g> Resolver<'g> {
     /// The type of `require("./other")` and of `import("./other")`.
     pub(super) fn loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
         let (from, by_require) = at.load(import);
-        let target = self.ecma_module(at.file(), from, by_require);
-        let kind = if by_require { ImportKind::Whole } else { ImportKind::Namespace };
-        let ty = match self.imported(target, kind, Meaning::VALUE, &mut Vec::new()) {
-            Resolution::External => Ty::Outside(Origin::Open),
-            found => self.type_of(found),
-        };
+        let lead = self.ecma_lead(at.file(), from, if by_require { Loading::Require } else { Loading::Call });
+        let ty = self.versions(&lead, if by_require { ImportKind::Whole } else { ImportKind::Namespace });
         if by_require {
             ty
         } else {
@@ -170,17 +257,11 @@ impl<'g> Resolver<'g> {
                     Some(taken) if taken.name == Name::new(WHOLE) => Some(EcmaTarget::File(taken.module).module()),
                     taken => self.by_value(taken.unwrap_or(asked), rest, meaning, seen),
                 },
+                End::Versions(at, stars) => self.by_versions(*at, stars, meaning, seen),
             };
-            found = match (found, next) {
-                (known, None) => known,
-                // The places have no order, so neither may the reasons.
-                (Some(Resolution::Unresolved(known)), Some(Resolution::Unresolved(next))) => {
-                    Some(Resolution::Unresolved(known.max(next)))
-                }
-                (Some(Resolution::Unresolved(_)) | None, next) => next,
-                (known, Some(Resolution::Unresolved(_))) => known,
-                (known, next) if known == next => known,
-                _ => return Some(Resolution::Ambiguous(Reason::SeveralMembers)),
+            found = either(found, next);
+            if found == Some(Resolution::Ambiguous(Reason::SeveralMembers)) {
+                break;
             }
         }
         found
@@ -200,7 +281,7 @@ impl<'g> Resolver<'g> {
         meaning: Meaning,
         seen: &mut Seen,
     ) -> Option<Resolution> {
-        if let Err(found) = enter(seen, at) {
+        if let Err(found) = enter(seen, at, Look::Clauses) {
             return found;
         }
         let file = at.module;
@@ -215,21 +296,36 @@ impl<'g> Resolver<'g> {
                 ExportRow::Own(..) => Resolution::Unresolved(Reason::UnknownName),
                 ExportRow::Open => Resolution::Unresolved(Reason::Unsupported),
                 ExportRow::From(from, name) => self.passed_on(file, from, *name, meaning, seen),
-                ExportRow::Namespace(from) => self.ecma_module(file, from, false).module(),
+                ExportRow::Namespace(from) => self.namespace(file, from),
             };
-            found = match (found, next) {
-                // A type and a value can be exported under one name by two clauses.
-                (Some(Resolution::Target(_) | Resolution::Module(_)), Resolution::Unresolved(_)) => found,
-                // Each overload of a function is exported. But of `exports.name = one` and `exports.name = other` nobody
-                // knows which one counts.
-                (Some(known @ (Resolution::Target(_) | Resolution::Module(_))), next) if known == next || is_own => {
-                    found
-                }
-                (Some(Resolution::Target(_) | Resolution::Module(_)), _) => {
-                    return Some(Resolution::Ambiguous(Reason::SeveralMembers));
-                }
-                _ => Some(next),
-            };
+            // Each overload of a function is exported. But of `exports.name = one` and `exports.name = other` nobody knows
+            // which one counts.
+            let is_known = matches!(found, Some(Resolution::Target(_)));
+            found = if is_own && is_known { found } else { either(found, Some(next)) };
+        }
+        found
+    }
+
+    /// What a name is behind the stars of a module that lead every build to a module of its own.
+    fn by_versions(
+        &self,
+        at: Given,
+        stars: &[Box<[Option<FileId>]>],
+        meaning: Meaning,
+        seen: &mut Seen,
+    ) -> Option<Resolution> {
+        if let Err(found) = enter(seen, at, Look::Versions) {
+            return found;
+        }
+        let missing = Resolution::Unresolved(Reason::NoSuchMember);
+        let mut found = None;
+        for modules in stars {
+            let each = modules.iter().map(|module| match module {
+                Some(module) => self.exported(*module, at.name, meaning, &mut seen.clone()).unwrap_or(missing),
+                // The name could come from there.
+                None => Resolution::Unresolved(Reason::IncompleteUnit),
+            });
+            found = either(found, Some(self.each_version(each)).filter(|found| *found != missing));
         }
         found
     }
@@ -243,7 +339,7 @@ impl<'g> Resolver<'g> {
         if name == Name::new(WHOLE) {
             return None;
         }
-        if let Err(found) = enter(seen, at) {
+        if let Err(found) = enter(seen, at, Look::Value) {
             return found;
         }
         // `module.exports = { ...other }`
@@ -271,18 +367,22 @@ impl<'g> Resolver<'g> {
             }
         }
         let is_whole = |name: Name| name == Name::new(WHOLE);
+        let module_of = |target| if let EcmaTarget::File(module) = target { Some(module) } else { None };
         for (_, export) in facts.exports.iter() {
-            let (target, from) = match &export.target {
+            let (lead, from) = match &export.target {
                 ExportTarget::Star { from } => {
-                    match self.ecma_module(self.file, from, false) {
-                        EcmaTarget::File(module) => passes.all_of.push(module),
-                        _ => passes.is_open = true,
+                    let lead = self.ecma_lead(self.file, from, Loading::Clause);
+                    match module_of(lead.target) {
+                        _ if lead.others.is_some() => passes.versions.push(lead.each().map(module_of).collect()),
+                        Some(module) => passes.all_of.push(module),
+                        None => passes.is_open = true,
                     }
                     continue;
                 }
                 ExportTarget::From { from, imported } => {
                     let name = facts.name(*imported);
-                    (self.ecma_module(self.file, from, is_whole(name)), name)
+                    let loading = if is_whole(name) { Loading::Require } else { Loading::Clause };
+                    (self.ecma_lead(self.file, from, loading), name)
                 }
                 ExportTarget::Local(name) => {
                     let Some(id) = bound.get(&facts.name(*name)) else { continue };
@@ -294,11 +394,14 @@ impl<'g> Resolver<'g> {
                         ImportKind::Whole => Name::new(WHOLE),
                         _ => continue,
                     };
-                    (self.ecma_module(self.file, &import.from, import.by_require), name)
+                    let loading = Loading::of(import.kind.shared(facts), import.by_require);
+                    (self.ecma_lead(self.file, &import.from, loading), name)
                 }
                 _ => continue,
             };
-            if let (EcmaTarget::File(module), Some(name)) = (target, export.name) {
+            // Where builds differ, only a lookup tells what the name is in each of them.
+            let module = module_of(lead.target).filter(|_| lead.others.is_none());
+            if let Some((module, name)) = module.zip(export.name) {
                 passes.names.push((facts.name(name), Given { module, name: from }));
             }
         }
@@ -326,8 +429,8 @@ impl<'g> Resolver<'g> {
                 return found;
             }
             if let Some(import) = self.reader.binding(unit, name) {
-                let target = self.ecma_module(file, &import.from, import.by_require);
-                return self.imported(target, import.kind, meaning, seen);
+                let loading = Loading::of(import.kind, import.by_require);
+                return self.imported(file, &import.from, loading, import.kind, meaning, seen);
             }
             if own.is_open {
                 return Resolution::Unresolved(Reason::Unsupported);
@@ -381,6 +484,7 @@ impl<'g> Resolver<'g> {
         };
         match receiver {
             Ty::Module(Module::File(file)) => self.export_of(EcmaTarget::File(*file), name, meaning, &mut Vec::new()),
+            Ty::PerBuild(types) => self.each_version(types.iter().map(|ty| self.member_of(ty, name, meaning))),
             Ty::Module(Module::Globals) => self.global_name(name, meaning),
             Ty::TypeName(ty) => match ty.as_ref() {
                 Ty::Named { key, .. } | Ty::Inline(key) => member(*key, TypeKey::of_name),
@@ -516,8 +620,16 @@ impl<'g> Resolver<'g> {
         if name.of.is_none() && GLOBAL_OBJECTS.contains(&name.name) && is_free() {
             return Ty::Module(Module::Globals);
         }
-        // An outside member can hand out what its receiver holds: `stores.pop()`.
-        Ty::Outside(if receiver.is_some_and(Ty::touches_project) { Origin::Carrier } else { Origin::Open })
+        if (name.of.is_some() || is_free()) && self.is_given(name.name) {
+            return Ty::Unknown;
+        }
+        Ty::Outside(match receiver {
+            // An outside member can hand out what its receiver holds: `stores.pop()`.
+            Some(receiver) if receiver.touches_project() => Origin::Carrier,
+            // Whatever a number or a string gives back is one as well, or a list of them.
+            Some(Ty::Plain) => Origin::Open,
+            _ => self.origin(),
+        })
     }
 
     pub(crate) fn ecma_outside_applied(&self, base: Written<'g>, args: &[Ty<'g>]) -> Ty<'g> {
@@ -559,7 +671,7 @@ impl<'g> Resolver<'g> {
         } else if is(&["Array", "ReadonlyArray", "Set", "ReadonlySet", "Iterable", "IterableIterator"]) {
             Ty::Sequence(std::rc::Rc::new(first))
         } else if is(&["Readonly", "Partial", "Required", "NonNullable"]) {
-            first
+            first.as_written()
         } else {
             Ty::Outside(Origin::Carrier)
         }

@@ -78,6 +78,42 @@ fn a_type_is_read_with_the_names_of_the_place_where_it_is_written() {
 
 /// Inside its declaration a type parameter has the members of its constraint. Outside, an argument or a default stands
 /// in its place, and a nearer member of the same name can come with it.
+/// The compiler reads a type in a comment as a written one. Nobody here does, so the value behind it proves nothing.
+#[test]
+fn a_type_in_a_comment_is_not_the_one_of_the_value() {
+    let types = "export interface Row { size: number }\n";
+    let typed = "/** @type {import('./types').Row} */";
+    let row = "{ size: 1 }";
+    let seen = |user: &str| {
+        let now = Fixture::new(&[("types.ts", types), ("user.js", user)]).now();
+        let doubts = uses_of(&now, "types.ts", types, "|size", Purpose::Read);
+        (ask(&now, "user.js", user, ".|size").join(", "), doubts.iter().filter(|line| line.contains("user.js")).count())
+    };
+    for (user, tokens) in [
+        (format!("{typed}\nconst row = {row}\nuse(row.size)\n"), 2),
+        (format!("{typed}\nexport const row = {row}\nuse(row.size)\n"), 2),
+        (format!("{typed} let row\nrow = {row}\nuse(row.size)\n"), 2),
+        (format!("const row = {typed} ({row})\nuse(row.size)\n"), 2),
+        (format!("class Kit {{ {typed} row = {row}; go() {{ return this.row.size }} }}\n"), 2),
+        (format!("class Kit {{ constructor() {{ {typed} this.row = {row} }} go() {{ return this.row.size }} }}\n"), 2),
+        (format!("const kit = {{ {typed} row: {row} }}\nuse(kit.row.size)\n"), 2),
+        (format!("const row = /** @satisfies {{Row}} */ ({row})\nuse(row.size)\n"), 2),
+        (format!("{typed}\nmodule.exports = {row}\nuse(module.exports.size)\n"), 2),
+    ] {
+        let (read, listed) = seen(&user);
+        assert!(read.starts_with("Unresolved"), "{user} {read}");
+        assert!(listed > 0, "{user} {tokens}");
+    }
+    let own = format!("/** A row. */\nconst row = {row}\nuse(row.size)\n");
+    assert_eq!(seen(&own), ("user.js:2:15 size".to_string(), 0));
+    let fixed = format!("const row = /** @type {{const}} */ ({row})\nuse(row.size)\n");
+    assert_eq!(seen(&fixed).0, "user.js:1:37 size");
+    // TypeScript does not read them.
+    let now = Fixture::new(&[("user.ts", &format!("{typed}\nconst row = {row}\nuse(row.size)\n"))]).now();
+    let user = format!("{typed}\nconst row = {row}\nuse(row.size)\n");
+    assert_eq!(ask(&now, "user.ts", &user, ".|size"), ["user.ts:2:15 size"]);
+}
+
 #[test]
 fn a_type_parameter_is_its_constraint_only_where_it_is_declared() {
     let source = "interface Base { size: number }
@@ -259,6 +295,124 @@ fn a_type_and_a_value_of_one_name_are_renamed_together() {
     assert_eq!(uses("type |local", Purpose::Rename), ["kit.ts:5:23 local"]);
 }
 
+/// Nobody checks the values of a JavaScript name, so it has a type only if all that code gives it have the same.
+#[test]
+fn a_name_without_a_type_holds_whatever_code_gives_it() {
+    let kinds = "export class First { run() {} }\nexport class Second { run() {} }\n";
+    let at = |path: &str, body: &str| {
+        let source = format!("import {{ First, Second }} from './kinds'\n{body}\n");
+        let now = Fixture::new(&[("kinds.js", kinds), (path, &source)]).now();
+        ask(&now, path, &source, ".|run()").join(", ")
+    };
+    let (first, unknown) = ("kinds.js:1:22 run", "Unresolved(UnknownReceiver)");
+    let agreed = [
+        "let w = new First()\nw = new First()\nw.run()",
+        "let w\nfunction set() { w = new First() }\nw.run()",
+        "let w = null\nw ??= new First()\nw.run()",
+        "class S { w\n constructor() { this.w = new First() }\n go() { this.w.run() } }",
+        "class S { w = new First()\n go() { this.w.run() } }\nclass T { w = 1\n set(v) { this.w = v } }",
+        "const kit = { w: new First() }, other = {}\nother.w = new Second()\nkit.w.run()",
+        "class S { w = new First() }\nconst s = new S()\ns.w = new First()\ns.w.run()",
+    ];
+    for body in agreed {
+        assert_eq!(at("main.js", body), first, "{body}");
+    }
+    let open = [
+        "let w = new First()\nif (flag) w = new Second()\nw.run()",
+        "var w = new First()\nif (flag) { var w = new Second() }\nw.run()",
+        "let w = new First()\nconst set = () => { [w] = [new Second()] }\nw.run()",
+        "let w = new First()\nw &&= new Second()\nw.run()",
+        "let w = new First()\nfor (w of all) {}\nw.run()",
+        "let w = new First()\nfor (;;) w = w.next()\nw.run()",
+        "function go(w = new First()) { w.run() }",
+        "let Kind = First\nKind = Second\nnew Kind().run()",
+        "class Own { run() {} }\nOwn = Second\nnew Own().run()",
+        "class S { w = new First()\n set(v) { this.w = v }\n go() { this.w.run() } }",
+        "class S { #w = new First()\n set(v) { this.#w = v }\n go() { this.#w.run() } }",
+        "class S { static w = new First()\n static go() { S.w.run() } }\nS.w = new Second()",
+        "class S { w = new First()\n constructor(o) { Object.assign(this, o) }\n go() { this.w.run() } }",
+        "class S { w = new First()\n set(k, v) { this[k] = v }\n go() { this.w.run() } }",
+        "const kit = { w: new First() }\nkit['w'] = new Second()\nkit.w.run()",
+        "const all = []\nall.push(new First())\nall[0].run()",
+        "const all = [new First()]\nall.push(new Second())\nall[1].run()",
+        "const all = new Map()\nall.get(1).run()",
+        "const later = new Promise(start)\n;(await later).run()",
+        "const app = require('outside')()\napp.get('store').run()",
+        "process.w = new First()\nprocess.w.run()",
+    ];
+    for body in open {
+        assert_eq!(at("main.js", body), unknown, "{body}");
+    }
+    // What a string gives back is none of the project, and neither is a name of an outside object.
+    for body in ["'a,b'.split(',').run()", "const all = []\nall.run()", "process.run()", "new Map().run()"] {
+        assert_eq!(at("main.js", body), "External", "{body}");
+    }
+    // The compiler of TypeScript lets a name take nothing that lacks the members of its first value.
+    for body in [open[0], open[2], open[6], "let w\nw = new First()\nw.run()", "let w = null\nw = new First()\nw.run()"]
+    {
+        assert_eq!(at("main.ts", body), first, "{body}");
+    }
+    assert_eq!(at("main.ts", "let w\nif (flag) w = new First()\nelse w = new Second()\nw.run()"), unknown);
+    assert_eq!(at("main.ts", "const all = []\nall.push(new First())\nall[0].run()"), unknown);
+}
+
+/// An object of a module, a global name of a script and one of the platform can take a value in any file.
+#[test]
+fn a_value_from_another_file_counts_as_well() {
+    let kinds = "export class First { run() {} }\nexport class Second { run() {} }\n";
+    let kit = "import { First } from './kinds'\nexport const kit = { w: new First() }\nkit.w.run()\napp.run()\n";
+    let script = "var app = make()\nfunction go() { page.run() }\n";
+    let mut project = Fixture::new(&[("kinds.js", kinds), ("kit.js", kit), ("page.js", script)]);
+    let asked = |project: &Fixture| {
+        let now = project.now();
+        assert_eq!(everything(&now), everything(&project.fresh()));
+        let page = ask(&now, "page.js", script, "page.|run").join(", ");
+        (ask(&now, "kit.js", kit, "kit.w.|run").join(", "), page)
+    };
+    let given = |value: &str| {
+        let user = "import { First, Second } from './kinds'\nimport { kit } from './kit'\n";
+        format!("{user}kit.w = new {value}()\nwindow.page = new {value}()\n")
+    };
+    let (first, unknown) = ("kinds.js:1:22 run".to_string(), "Unresolved(UnknownReceiver)".to_string());
+    assert_eq!(asked(&project), (first.clone(), "External".into()));
+    project.edit("user.js", Some(&given("Second")));
+    assert_eq!(asked(&project), (unknown.clone(), unknown.clone()));
+    project.edit("user.js", Some(&given("First")));
+    assert_eq!(asked(&project), (first.clone(), unknown.clone()));
+    project.edit("user.js", Some("export {}\nfor (const each of all) { each.w = each; each.w = 1 }\n"));
+    assert_eq!(asked(&project), (unknown, "External".into()));
+    project.edit("user.js", None);
+    assert_eq!(asked(&project), (first, "External".into()));
+}
+
+/// Whoever counts columns from 0, or points behind a word, touches the name that is meant.
+#[test]
+fn a_place_that_touches_a_name_means_it() {
+    let source =
+        "export function load(first, second) { return first.size }\nconst other = load (1)  // load\nload(\"load\")\n";
+    let go = "package main\n\nfunc load() int { return 1 }\n\nvar one = load()\n";
+    let now = Fixture::new(&[("main.js", source), ("main.go", go)]).now();
+    let at = |quote: &str| ask(&now, "main.js", source, quote).join(", ");
+    let load = "main.js:1:17 load";
+    for quote in ["function| load", "load|(first", "= |load", "=| load (", "load| (1", "\n|load(", "load|(\""] {
+        assert_eq!(at(quote), load, "{quote}");
+    }
+    assert_eq!(at("first|,"), "main.js:1:22 first");
+    assert_eq!(at(",| second"), "main.js:1:29 second");
+    // The name that ends there comes before the one behind the blank or the dot.
+    assert_eq!(at("first|.size"), "main.js:1:22 first");
+    assert_eq!(at("other| ="), "main.js:2:7 other");
+    // No name: a word of the language, a sign, a comment, a string, and the end of the line before a name.
+    for quote in ["func|tion", "retur|n", "//| load", "// l|oad", "// load|", "\"l|oad", "= load (|1"] {
+        assert_eq!(at(quote), "", "{quote}");
+    }
+    let at = |quote: &str| ask(&now, "main.go", go, quote).join(", ");
+    for quote in ["func| load", "load|() int", "=| load", "load|()\n"] {
+        assert_eq!(at(quote), "main.go:3:6 load", "{quote}");
+    }
+    assert_eq!((at("fun|c load"), at("retur|n"), at(")| int").is_empty()), (String::new(), String::new(), false));
+}
+
 #[test]
 fn a_key_is_never_a_variable() {
     let source = "function run(use: any) {\n  const size = 1\n  use({ size: 2 })\n  return size\n}\n";
@@ -368,6 +522,54 @@ fn an_overload_takes_types_for_its_function() {
     let now = Fixture::new(&[("kit.ts", "export interface Box {}\n"), ("user.ts", user)]).now();
     let edges = everything(&now).into_iter().filter(|line| line.contains(" Uses ")).collect::<Vec<_>>();
     assert_eq!(edges, ["user.ts:3:17 open Uses kit.ts:1:18 Box"]);
+}
+
+#[test]
+fn a_class_as_a_value_has_the_members_of_the_class_itself() {
+    let kit = "export class Kit {\n  static make(): void {}\n  make(): void {}\n}\nexport enum Way { Up }\n\
+               export type Kind = typeof Kit\nexport interface Box { kind: typeof Kit; way: typeof Way }\n";
+    let meant = |body: &str, quote: &str| {
+        let source =
+            format!("import {{ Kit, Way, type Kind, type Box }} from './kit'\ndeclare const any: any\n{body}\n");
+        ask(&Fixture::new(&[("kit.ts", kit), ("user.ts", &source)]).now(), "user.ts", &source, quote).join(", ")
+    };
+    let [own, of_value] = ["kit.ts:2:10 make", "kit.ts:3:3 make"];
+    let classes = [
+        "function f(kit: typeof Kit) { kit.make() }",
+        "function f(kit: typeof Kit | undefined) { kit.make() }",
+        "function f<T extends typeof Kit>(kit: T) { kit.make() }",
+        "async function f(kit: Promise<typeof Kit>) { (await kit).make() }",
+        "async function f(kit: typeof Kit) { (await kit).make() }",
+        "const kit: Kind = Kit; kit.make()",
+        "const kit: Readonly<typeof Kit> = Kit; kit.make()",
+        "const kit: Box['kind'] = Kit; kit.make()",
+        "const kit = any as typeof Kit; kit.make()",
+        "const kits: (typeof Kit)[] = []; kits[0].make()",
+        "const kits = [Kit]; kits[0].make()",
+        "for (const kit of [Kit]) kit.make()",
+        "const box: Box = any; box.kind.make()",
+        "const kit = any ?? Kit; const own = Kit ?? Kit; own.make()",
+    ];
+    for body in classes {
+        assert_eq!(meant(body, ".|make()"), own, "{body}");
+    }
+    let values = [
+        "function f(kit: typeof Kit) { new kit().make() }",
+        "function f<T extends typeof Kit>(kit: T) { new kit().make() }",
+        "function f(kit: new () => Kit) { new kit().make() }",
+        "const kit = new Kit(); const other: typeof kit = kit; other.make()",
+        "const kits = [new Kit()]; kits[0].make()",
+        "const kit: Readonly<Kit> = new Kit(); kit.make()",
+        "const kit: Kit | null = new Kit(); kit.make()",
+    ];
+    for body in values {
+        assert_eq!(meant(body, ".|make()"), of_value, "{body}");
+    }
+    // What an index of a class gives, nobody knows.
+    assert_eq!(meant("Kit[any].make()", ".|make()"), "Unresolved(UnknownReceiver)");
+    assert_eq!(meant("type Make = (typeof Kit)['make']", "['|make']"), own);
+    assert_eq!(meant("const way: typeof Way = Way; way.Up", "way.|Up"), "kit.ts:5:19 Up");
+    assert_eq!(meant("const box: Box = any; box.way.Up", ".|Up"), "kit.ts:5:19 Up");
 }
 
 #[test]

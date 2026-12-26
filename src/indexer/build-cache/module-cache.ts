@@ -1148,7 +1148,9 @@ export function engineFactsStore(
       });
       return files.map((each) => {
         const row = rows.get(toRelative(each.file));
-        return each.signature && row?.sig === keyOf(each) ? row.payload : undefined;
+        const isKept = !!each.signature && row?.sig === keyOf(each);
+        // Another program can have written anything into the row.
+        return isKept && row.payload instanceof Uint8Array ? row.payload : undefined;
       });
     },
     keep: (files) => {

@@ -1,0 +1,876 @@
+/**
+ * Where the engines answer differently on purpose: a program for each difference, why the answer of the Rust engine is
+ * right, and what each engine says. `engine-differences.test.ts` holds both engines to it. A test elsewhere that states
+ * the answer of the TypeScript engine names the difference.
+ */
+import type { Site } from "./warm-builds.js";
+
+/** What an engine says: where each use leads, the kinds found there, the list and the rename of each declaration, and the calls. */
+export type EngineAnswer = { gotos: string[]; kinds: string[]; references: string[]; safe: boolean[]; calls: string[] };
+
+export type EngineDifferenceProgram = {
+  why: string;
+  files: Record<string, string>;
+  uses: Site[];
+  declarations: Site[];
+  typescript: EngineAnswer;
+  rust: EngineAnswer;
+};
+
+const table = <Id extends string>(programs: Record<Id, EngineDifferenceProgram>) => programs;
+
+export const ENGINE_DIFFERENCES = table({
+  "a call with too many arguments": {
+    why: "The compiler reports the number of arguments and still finds the function, so the call is one of it.",
+    files: {
+      "box.ts":
+        "export class Box {\n  target(value = 1) { return value; }\n  over() { return this.target(1, 2); }\n}\n",
+    },
+    uses: [
+      {
+        file: "box.ts",
+        line: 3,
+        token: "target",
+      },
+    ],
+    declarations: [
+      {
+        file: "box.ts",
+        line: 2,
+        token: "target",
+      },
+    ],
+    typescript: {
+      gotos: ["box.ts:2:3"],
+      kinds: ["function"],
+      references: ["complete box.ts:2:3 box.ts:3:24"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["box.ts:2:3"],
+      kinds: ["function"],
+      references: ["complete box.ts:2:3 box.ts:3:24"],
+      safe: [false],
+      calls: ["box.ts:over -> box.ts:target @box.ts:3:24"],
+    },
+  },
+  "a call through a property": {
+    why: "A property can hold any of several functions, so a call through it names the property and calls none of its own.",
+    files: {
+      "router.ts":
+        'export function route(value: string) { return value; }\nexport class Router {\n  match: typeof route = route;\n}\nexport function run(router: Router) { return router.match("a"); }\n',
+    },
+    uses: [
+      {
+        file: "router.ts",
+        line: 5,
+        token: "match",
+      },
+    ],
+    declarations: [
+      {
+        file: "router.ts",
+        line: 3,
+        token: "match",
+      },
+    ],
+    typescript: {
+      gotos: ["router.ts:3:3"],
+      kinds: ["variable"],
+      references: ["complete router.ts:3:3 router.ts:5:53"],
+      safe: [true],
+      calls: ["router.ts:run -> router.ts:match @router.ts:5:53"],
+    },
+    rust: {
+      gotos: ["router.ts:3:3"],
+      kinds: ["variable"],
+      references: ["complete router.ts:3:3 router.ts:5:53"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "an outside Go package": {
+    why: "The import path starts with no module of the project, so its names are none of the project.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "api/api.go": "package api\n\nfunc Load() {}\n",
+      "main.go": 'package main\n\nimport "example.com/other/api"\n\nfunc main() { api.Load() }\n',
+    },
+    uses: [
+      {
+        file: "main.go",
+        line: 5,
+        token: "Load",
+      },
+    ],
+    declarations: [
+      {
+        file: "api/api.go",
+        line: 3,
+        token: "Load",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial api/api.go:3:6"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete api/api.go:3:6"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a type parameter": {
+    why: "A member of a value of a type parameter is the one of its constraint.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "t.go":
+        "package m\n\ntype I interface{ Hello() int }\n\ntype T struct{}\n\nfunc (T) Hello() int { return 1 }\n\nfunc Bounded[T I](x T) int { return x.Hello() }\n",
+    },
+    uses: [
+      {
+        file: "t.go",
+        line: 9,
+        token: "Hello",
+      },
+    ],
+    declarations: [
+      {
+        file: "t.go",
+        line: 3,
+        token: "Hello",
+      },
+      {
+        file: "t.go",
+        line: 7,
+        token: "Hello",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial t.go:3:19", "partial t.go:7:10"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["t.go:3:19"],
+      kinds: ["function"],
+      references: ["complete t.go:3:19 t.go:9:39", "complete t.go:7:10"],
+      safe: [false, false],
+      calls: ["t.go:Bounded -> t.go:Hello @t.go:9:39"],
+    },
+  },
+  "a type switch": {
+    why: "In a case with one type the variable has that type.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "a.go":
+        "package m\n\ntype file struct{}\n\nfunc (f *file) stop() {}\n\nfunc end(v any) {\n\tswitch f := v.(type) {\n\tcase *file:\n\t\tf.stop()\n\t}\n}\n",
+    },
+    uses: [
+      {
+        file: "a.go",
+        line: 10,
+        token: "stop",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.go",
+        line: 5,
+        token: "stop",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.go:5:16"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.go:5:16"],
+      kinds: ["function"],
+      references: ["complete a.go:10:5 a.go:5:16"],
+      safe: [true],
+      calls: ["a.go:end -> a.go:stop @a.go:10:5"],
+    },
+  },
+  "an implemented interface": {
+    why: "The same in TypeScript: every use is in the list, and only the rename has to reach the other declaration.",
+    files: {
+      "a.ts":
+        "export interface Runner { run(): void }\nexport class Job implements Runner { run() {} }\nexport function use(job: Job) { job.run(); }\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "run",
+      },
+      {
+        file: "a.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:2:38"],
+      kinds: ["function"],
+      references: ["partial a.ts:1:27", "partial a.ts:2:38 a.ts:3:37"],
+      safe: [true, false],
+      calls: ["a.ts:use -> a.ts:run @a.ts:3:37"],
+    },
+    rust: {
+      gotos: ["a.ts:2:38"],
+      kinds: ["function"],
+      references: ["complete a.ts:1:27", "complete a.ts:2:38 a.ts:3:37"],
+      safe: [false, false],
+      calls: ["a.ts:use -> a.ts:run @a.ts:3:37"],
+    },
+  },
+  "a file with a syntax error": {
+    why: "The engine reads every name of the broken text, and the wanted one is not there.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "core.go": "package m\n\ntype Base struct{}\n\nfunc (Base) Save() {}\n",
+      "outer.go": "package m\n\ntype Outer struct{ Base }\n\nfunc use(o Outer) { o.Save() }\n",
+      "broken.go": "package m\n\nfunc (\n",
+    },
+    uses: [
+      {
+        file: "outer.go",
+        line: 5,
+        token: "Save",
+      },
+    ],
+    declarations: [
+      {
+        file: "core.go",
+        line: 5,
+        token: "Save",
+      },
+    ],
+    typescript: {
+      gotos: ["core.go:5:13"],
+      kinds: ["function"],
+      references: ["partial core.go:5:13 outer.go:5:23"],
+      safe: [false],
+      calls: ["outer.go:use -> core.go:Save @outer.go:5:23"],
+    },
+    rust: {
+      gotos: ["core.go:5:13"],
+      kinds: ["function"],
+      references: ["complete core.go:5:13 outer.go:5:23"],
+      safe: [true],
+      calls: ["outer.go:use -> core.go:Save @outer.go:5:23"],
+    },
+  },
+  "a rename of a member": {
+    why: "Code can need a member by key or by the shape of a type, where nothing spells its name.",
+    files: {
+      "a.ts": "export interface Line { sku: string }\nexport function read(line: Line) { return line.sku; }\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "sku",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "sku",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:1:25"],
+      kinds: ["variable"],
+      references: ["complete a.ts:1:25 a.ts:2:48"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:1:25"],
+      kinds: ["variable"],
+      references: ["complete a.ts:1:25 a.ts:2:48"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a member read by key": {
+    why: 'The compiler lists object["name"] like object.name.',
+    files: {
+      "a.ts":
+        'export class Host { constructor(readonly repo: string) {} }\nexport function read(host: Host) { return host["repo"] + host.repo; }\n',
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "repo",
+        occurrence: 2,
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "repo",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:1:42"],
+      kinds: ["variable"],
+      references: ["partial a.ts:1:42 a.ts:2:63"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:1:42"],
+      kinds: ["variable"],
+      references: ["complete a.ts:1:42 a.ts:2:49 a.ts:2:63"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a dereferenced method expression": {
+    why: "The package has one type of the name, so the parentheses hold no value.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "a.go": "package m\n\ntype Widget struct{}\n\nfunc (*Widget) Run() {}\n\nvar run = (*Widget).Run\n",
+    },
+    uses: [
+      {
+        file: "a.go",
+        line: 7,
+        token: "Run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.go",
+        line: 5,
+        token: "Run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.go:5:16"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.go:5:16"],
+      kinds: ["function"],
+      references: ["complete a.go:5:16 a.go:7:21"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "builds that can overlap": {
+    why: "The default build has the first declaration. Every use is in both lists, and no rename is safe.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "one.go": "//go:build !fast\n\npackage m\n\nfunc Speed() int { return 1 }\n",
+      "two.go": "//go:build other\n\npackage m\n\nfunc Speed() int { return 2 }\n",
+      "use.go": "package m\n\nvar speed = Speed()\n",
+    },
+    uses: [
+      {
+        file: "use.go",
+        line: 3,
+        token: "Speed",
+      },
+    ],
+    declarations: [
+      {
+        file: "one.go",
+        line: 5,
+        token: "Speed",
+      },
+      {
+        file: "two.go",
+        line: 5,
+        token: "Speed",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial one.go:5:6", "partial two.go:5:6"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["one.go:5:6"],
+      kinds: ["function"],
+      references: ["complete one.go:5:6 use.go:3:13", "complete two.go:5:6 use.go:3:13"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
+  "a name on two lines": {
+    why: "The engine puts a member back together that the parser library cuts behind its name.",
+    files: {
+      "a.ts": "export class Child {\n  static make\n  <T>(): void {}\n}\nChild.make();\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 5,
+        token: "make",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "make",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:2:10"],
+      kinds: ["function"],
+      references: ["partial a.ts:2:10 a.ts:5:7"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:2:10"],
+      kinds: ["function"],
+      references: ["complete a.ts:2:10 a.ts:5:7"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a local name like a package": {
+    why: "The scopes prove which uses belong to the package of the platform.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "a.go": 'package m\n\nimport "bytes"\n\ntype Buffer struct{}\n\nvar outside bytes.Buffer\n\nvar own Buffer\n',
+    },
+    uses: [
+      {
+        file: "a.go",
+        line: 7,
+        token: "Buffer",
+      },
+      {
+        file: "a.go",
+        line: 9,
+        token: "Buffer",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.go",
+        line: 5,
+        token: "Buffer",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "a.go:5:6"],
+      kinds: ["not_found", "type"],
+      references: ["partial a.go:5:6 a.go:9:9"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "a.go:5:6"],
+      kinds: ["not_found", "type"],
+      references: ["complete a.go:5:6 a.go:9:9"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "an embedded field": {
+    why: "An embedded field is a declaration of its own, which a selector names.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "store/repo.go": "package store\n\ntype Repo struct{}\n\nfunc (*Repo) Save() {}\n",
+      "main.go":
+        'package main\n\nimport "m/store"\n\ntype holder struct{ *store.Repo }\n\nfunc main() { holder{}.Repo.Save() }\n',
+    },
+    uses: [
+      {
+        file: "main.go",
+        line: 7,
+        token: "Repo",
+      },
+    ],
+    declarations: [
+      {
+        file: "store/repo.go",
+        line: 3,
+        token: "Repo",
+      },
+    ],
+    typescript: {
+      gotos: ["store/repo.go:3:6"],
+      kinds: ["type"],
+      references: ["complete main.go:5:28 main.go:7:24 store/repo.go:3:6 store/repo.go:5:8"],
+      safe: [true],
+      calls: ["main.go:main -> store/repo.go:Save @main.go:7:29"],
+    },
+    rust: {
+      gotos: ["main.go:5:28"],
+      kinds: ["variable"],
+      references: ["complete main.go:5:28 store/repo.go:3:6 store/repo.go:5:8"],
+      safe: [true],
+      calls: ["main.go:main -> store/repo.go:Save @main.go:7:29"],
+    },
+  },
+  "an interface method": {
+    why: "A call through an interface belongs to the interface, so both lists are whole. No rename is safe.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "main.go": "package m\n\nfunc (T) Run() {}\n\ntype T struct{}\n\nfunc Use(r Runner) { r.Run() }\n",
+      "contract.go": "package m\n\ntype Runner interface{ Run() }\n",
+    },
+    uses: [
+      {
+        file: "main.go",
+        line: 7,
+        token: "Run",
+      },
+    ],
+    declarations: [
+      {
+        file: "contract.go",
+        line: 3,
+        token: "Run",
+        occurrence: 2,
+      },
+      {
+        file: "main.go",
+        line: 3,
+        token: "Run",
+      },
+    ],
+    typescript: {
+      gotos: ["contract.go:3:6"],
+      kinds: ["type"],
+      references: ["partial contract.go:3:24 main.go:7:24", "complete main.go:3:10"],
+      safe: [false, false],
+      calls: ["main.go:Use -> contract.go:Run @main.go:7:24"],
+    },
+    rust: {
+      gotos: ["contract.go:3:6"],
+      kinds: ["type"],
+      references: ["complete contract.go:3:24 main.go:7:24", "complete main.go:3:10"],
+      safe: [false, false],
+      calls: ["main.go:Use -> contract.go:Run @main.go:7:24"],
+    },
+  },
+  "a promoted key": {
+    why: "Since Go 1.27 a literal can name a promoted field, and the types prove which one.",
+    files: {
+      "go.mod": "module m\n\ngo 1.27\n",
+      "base/inner.go": "package base\n\ntype Inner struct{ Size int }\n",
+      "outer/outer.go": 'package outer\n\nimport b "m/base"\n\ntype Outer struct{ b.Inner }\n',
+      "main.go": 'package main\n\nimport "m/outer"\n\nvar literal = outer.Outer{Size: 1}\n',
+    },
+    uses: [
+      {
+        file: "main.go",
+        line: 5,
+        token: "Size",
+      },
+    ],
+    declarations: [
+      {
+        file: "base/inner.go",
+        line: 3,
+        token: "Size",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial base/inner.go:3:20"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["base/inner.go:3:20"],
+      kinds: ["variable"],
+      references: ["complete base/inner.go:3:20 main.go:5:27"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a base of an outside module": {
+    why: "The base comes from another module, so it is another class.",
+    files: {
+      "package.json": '{ "dependencies": { "outside": "1" } }',
+      "other.js": "export class Base { shared() {} }\n",
+      "ext.js": 'import * as ext from "outside";\nexport class Child extends ext.Base {}\n',
+    },
+    uses: [
+      {
+        file: "ext.js",
+        line: 2,
+        token: "Base",
+      },
+    ],
+    declarations: [
+      {
+        file: "other.js",
+        line: 1,
+        token: "Base",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial other.js:1:14"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete other.js:1:14"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a name without a mapping": {
+    why: "Neither the config nor a manifest says anything about the name, so for the compiler it is one of a package that is not there.",
+    files: {
+      "tsconfig.json": '{ "compilerOptions": { "baseUrl": "." } }',
+      "lib/thing.ts": "export function value() {}\n",
+      "app/main.ts": 'import { value } from "@lib/thing";\nvalue();\n',
+    },
+    uses: [
+      {
+        file: "app/main.ts",
+        line: 2,
+        token: "value",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib/thing.ts",
+        line: 1,
+        token: "value",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial lib/thing.ts:1:17"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete lib/thing.ts:1:17"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a local value": {
+    why: "The scopes and types of the package prove which value the name stands for, whatever type has the same one.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "types.go": "package m\n\ntype box struct{}\n\nfunc (box) Run() {}\n",
+      "use.go":
+        "package m\n\ntype other struct{}\n\nfunc (other) Run() {}\n\nfunc Call(o other) {\n\tbox := o\n\tbox.Run()\n}\n",
+    },
+    uses: [
+      {
+        file: "use.go",
+        line: 9,
+        token: "Run",
+      },
+    ],
+    declarations: [
+      {
+        file: "types.go",
+        line: 5,
+        token: "Run",
+      },
+      {
+        file: "use.go",
+        line: 5,
+        token: "Run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial types.go:5:12", "partial use.go:5:14"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["use.go:5:14"],
+      kinds: ["function"],
+      references: ["complete types.go:5:12", "complete use.go:5:14 use.go:9:6"],
+      safe: [true, true],
+      calls: ["use.go:Call -> use.go:Run @use.go:9:6"],
+    },
+  },
+  "a field of a script class": {
+    why: "Everything that the project gives the field has one type.",
+    files: {
+      "a.js":
+        "class Repo {\n  save() {}\n}\nclass Service {\n  repo = new Repo();\n  run() {\n    this.repo.save();\n  }\n}\nnew Service().run();\n",
+    },
+    uses: [
+      {
+        file: "a.js",
+        line: 7,
+        token: "save",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.js",
+        line: 2,
+        token: "save",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.js:2:3"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.js:2:3"],
+      kinds: ["function"],
+      references: ["complete a.js:2:3 a.js:7:15"],
+      safe: [false],
+      calls: ["a.js:run -> a.js:save @a.js:7:15"],
+    },
+  },
+  "a static member of the same name": {
+    why: "A static member and a member of the values are two things.",
+    files: {
+      "a.ts":
+        "export class Base {\n  run() {}\n}\nexport class Child extends Base {\n  static run() {}\n}\nnew Child().run();\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 7,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:2:3"],
+      kinds: ["function"],
+      references: ["partial a.ts:2:3 a.ts:7:13"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:2:3"],
+      kinds: ["function"],
+      references: ["complete a.ts:2:3 a.ts:7:13"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a namespace": {
+    why: "The name stands for a module, which is no declaration, and not for the first name that the module exports.",
+    files: {
+      "lib.ts": "export function first() {}\nexport function second() {}\n",
+      "main.ts": 'import * as lib from "./lib";\nlib.second();\n',
+    },
+    uses: [
+      {
+        file: "main.ts",
+        line: 2,
+        token: "lib",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 1,
+        token: "first",
+      },
+    ],
+    typescript: {
+      gotos: ["lib.ts:1:17"],
+      kinds: ["function"],
+      references: ["complete lib.ts:1:17"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete lib.ts:1:17"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "an exported default": {
+    why: "The kind is the one of the declaration, not of its export.",
+    files: {
+      "a.js": "function original() {}\nexport default original;\n",
+      "b.js": 'import renamed from "./a.js";\nrenamed();\n',
+    },
+    uses: [
+      {
+        file: "b.js",
+        line: 2,
+        token: "renamed",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.js",
+        line: 1,
+        token: "original",
+      },
+    ],
+    typescript: {
+      gotos: ["a.js:1:10"],
+      kinds: ["default"],
+      references: ["complete a.js:1:10 a.js:2:16 b.js:1:8 b.js:2:1"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.js:1:10"],
+      kinds: ["function"],
+      references: ["complete a.js:1:10 a.js:2:16 b.js:1:8 b.js:2:1"],
+      safe: [true],
+      calls: [],
+    },
+  },
+});
+
+export type EngineDifference = keyof typeof ENGINE_DIFFERENCES;

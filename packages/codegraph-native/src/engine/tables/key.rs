@@ -72,6 +72,8 @@ pub(crate) enum Key {
     Bases(TypeKey),
     /// Kind, written type and signature of a declaration.
     Item(Symbol),
+    /// What code gives to names spelled like this, whatever objects they belong to.
+    Given(Name),
     Export(FileId, Name),
     Imports(FileId),
     /// The unit a file belongs to, and the conditions for building the file.
@@ -91,6 +93,8 @@ pub(crate) enum Key {
     Named(ManifestName),
     /// Whether other packages can import the one in a directory by its name.
     Linked(PathKey),
+    /// The file that a build for browsers takes in place of the one at a path.
+    Replaced(PathKey),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

@@ -52,6 +52,15 @@ pub(super) fn names<'s>(comments: impl Iterator<Item = &'s str>, has_types: bool
     found
 }
 
+/// Whether a comment says which type the declaration or the value behind it has. `{const}` only keeps it as it is.
+pub(super) fn gives_type(comment: &str) -> bool {
+    let type_behind = |tag: &str| {
+        let written = tag.strip_prefix("type").or_else(|| tag.strip_prefix("satisfies"))?.trim_start();
+        Some(written.starts_with('{') && !written.starts_with("{const}"))
+    };
+    comment.starts_with("/**") && comment.split('@').skip(1).any(|tag| type_behind(tag).unwrap_or(false))
+}
+
 /// `{ name: Type }` and `(name: Type) => void` name a part of the written type itself. A line can start with a `*`.
 fn is_label(written: &str, word: &Range<usize>) -> bool {
     let before = written[..word.start].trim_end().chars().next_back();

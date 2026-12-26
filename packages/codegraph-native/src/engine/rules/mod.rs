@@ -19,7 +19,7 @@ use super::answers::{Declared, Doubt, DoubtKind, Purpose};
 use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
-use super::resolve::{self, ImportTarget, Passes, Resolution, Resolver, Ty};
+use super::resolve::{self, ImportTarget, Lead, Passes, Resolution, Resolver, Ty};
 use super::tables::{FileId, Written};
 
 impl Family {
@@ -67,10 +67,12 @@ pub(crate) struct Rules {
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
     pub telling_decls: usize,
-    /// Where does an import lead?
-    pub import_target: fn(&Resolver, ImportId) -> ImportTarget,
+    /// Where does an import lead, in every build?
+    pub import_target: fn(&Resolver, ImportId) -> Lead<ImportTarget>,
     /// Where does the module lead that an export clause of the file names?
-    pub export_target: fn(&Resolver, &str) -> ImportTarget,
+    pub export_target: fn(&Resolver, &str) -> Lead<ImportTarget>,
+    /// What does a name stand for that means another module in each build? Nothing if it is the same in all of them.
+    pub module_versions: for<'g> fn(&Resolver<'g>, Written<'g>, UseId) -> Option<Ty<'g>>,
     /// What does a name mean that an import binds, or that an import clause takes?
     pub imported: fn(&Resolver, ImportId, Usage) -> Resolution,
     /// What can others take from the file although it comes from elsewhere?
@@ -118,8 +120,9 @@ pub(crate) struct Rules {
     pub has_overloads: bool,
     /// Which names of a framework make Node read a text once more?
     pub frameworks: &'static [&'static str],
-    /// Which files can a path in an import stand for, best first?
-    pub files_behind: fn(&str) -> Vec<String>,
+    /// Which files that nobody lists could stand behind a path in an import, although none of the first ones that the path
+    /// can mean is listed?
+    pub files_behind: fn(&str, usize) -> Vec<String>,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.

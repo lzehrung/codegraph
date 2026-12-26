@@ -6,7 +6,7 @@ use super::{Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Origin, Passes, Reason, Resolution, Ty};
+use crate::engine::resolve::{ImportTarget, Lead, Origin, Passes, Reason, Resolution, Ty};
 use crate::engine::tables::go_condition::conditions_of;
 
 static NO_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
@@ -23,9 +23,11 @@ pub(super) static RULES: Rules = Rules {
     // A constraint, a platform in the file name, and `_test.go`.
     conditions: conditions_of,
     telling_decls: 2,
-    import_target: |resolver, import| resolver.go_import_target(import),
+    import_target: |resolver, import| Lead::only(resolver.go_import_target(import)),
     // Go has no export clauses, so nobody asks.
-    export_target: |_, _| ImportTarget::Missing,
+    export_target: |_, _| Lead::only(ImportTarget::Missing),
+    // An import means the package with the files of all builds.
+    module_versions: |_, _, _| None,
     imported: |resolver, import, _| resolver.go_import(import),
     // A package gives away nothing but its own declarations.
     passes: |_| Passes::NOTHING,
@@ -52,7 +54,7 @@ pub(super) static RULES: Rules = Rules {
     has_overloads: false,
     frameworks: &[],
     // The engine finds packages among the files that it has, and never asks for another one.
-    files_behind: |_| Vec::new(),
+    files_behind: |_, _| Vec::new(),
     global_objects: &NO_NAMES,
     // No string of Go does.
     spells_name: |_, _| true,

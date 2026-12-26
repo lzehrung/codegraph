@@ -15,10 +15,11 @@ mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use super::facts::{
-    Base, DeclId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term, TermId,
-    Usage, UseId,
+    Base, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
+    TermId, Usage, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Rules};
@@ -169,11 +170,54 @@ pub(crate) struct ImportResults {
     pub targets: Box<[ImportTarget]>,
     /// By export, for those that name another module.
     pub exports: Box<[Option<ImportTarget>]>,
+    /// Where other builds lead an import, or an export that names another module. Few packages do that.
+    pub other_targets: Box<[(ImportId, ImportTarget)]>,
+    pub other_exports: Box<[(ExportId, ImportTarget)]>,
     /// What others can take from here although it comes from elsewhere.
     pub passes: Passes,
-    /// What the imports without a target stand for. A file there can be one that nobody listed.
-    pub sought: Box<[Box<str>]>,
+    /// The paths that stand for no listed file, or for one behind better places. A file there can be one that nobody
+    /// lists. The number says how many of the files that a path stands for were looked for in vain.
+    pub sought: Box<[(Box<str>, usize)]>,
     pub reads: Box<[KeyHash]>,
+}
+
+impl ImportResults {
+    /// Where an import leads, in whichever build.
+    pub(crate) fn targets_of(&self, id: ImportId) -> impl Iterator<Item = ImportTarget> + '_ {
+        let others = self.other_targets.iter().filter(move |(import, _)| *import == id);
+        std::iter::once(self.targets[id.index()]).chain(others.map(|(_, target)| *target))
+    }
+
+    /// The same for an export that names another module.
+    pub(crate) fn exports_of(&self, id: ExportId) -> impl Iterator<Item = ImportTarget> + '_ {
+        let others = self.other_exports.iter().filter(move |(export, _)| *export == id);
+        self.exports[id.index()].into_iter().chain(others.map(|(_, target)| *target))
+    }
+}
+
+/// Where an import leads. A package can lead every build to a file of its own.
+#[derive(Clone)]
+pub(crate) struct Lead<T> {
+    /// The place that a reader is shown.
+    pub target: T,
+    /// Where other builds get, if that is somewhere else.
+    pub others: Option<Rc<[T]>>,
+}
+
+impl<T: Copy> Lead<T> {
+    /// A place that every build gets to.
+    pub(crate) fn only(target: T) -> Self {
+        Self { target, others: None }
+    }
+
+    fn each(&self) -> impl Iterator<Item = T> + '_ {
+        std::iter::once(self.target).chain(self.others.iter().flat_map(|others| others.iter().copied()))
+    }
+
+    fn map<U>(&self, change: impl Fn(T) -> U) -> Lead<U> {
+        let others = self.others.as_ref().map(|others| others.iter().map(|other| change(*other)).collect());
+        Lead { target: change(self.target), others }
+    }
 }
 
 pub(crate) struct Resolver<'g> {
@@ -192,12 +236,15 @@ pub(crate) struct Resolver<'g> {
     /// The number of each set by its hash.
     set_numbers: RefCell<HashedMap<u64, u32>>,
     imports: RefCell<Vec<(UseId, ImportId)>>,
-    /// The paths where modules without a target were looked for.
-    sought: RefCell<Vec<Box<str>>>,
+    /// See [`ImportResults::sought`].
+    sought: RefCell<Vec<(Box<str>, usize)>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
 }
+
+/// How many values of names with one spelling are looked at before nobody knows what such a name holds.
+const MAX_GIVEN: usize = 8;
 
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
@@ -207,7 +254,18 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader, modu
     let resolver = Resolver::new(file, facts, reader, modules);
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
-    let handed_on = handed_on(facts, &uses);
+    let mut handed_on = handed_on(facts, &uses);
+    // Another build hands on another module.
+    for at in 0..handed_on.len() {
+        let (id, _) = handed_on[at];
+        let Lexical::Import(import) = facts.uses[id].lexical else { continue };
+        let lead = (resolver.rules.import_target)(&resolver, import);
+        handed_on.extend(lead.each().skip(1).filter_map(|other| match other {
+            ImportTarget::File(file) => Some((id, Module::File(file))),
+            _ => None,
+        }));
+    }
+    let handed_on = handed_on.into();
     let additions = resolver.additions();
     let Resolver { sets, imports, reader, given, .. } = resolver;
     let mut imports = imports.into_inner();
@@ -217,7 +275,7 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader, modu
     FileResults { sets, uses, imports, owners, handed_on, additions, reads: reader.into_reads(), given }
 }
 
-fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]> {
+fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> {
     let modules = facts.uses.iter().filter_map(|(id, each)| match (results[id.index()], each.place) {
         // An export clause passes the module on to files that follow it from there.
         _ if each.usage == Usage::Either => None,
@@ -237,23 +295,33 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]
             before_dot.filter_map(|term| if let Term::Name(id) = term { Some(id) } else { None }).collect();
         found.retain(|(id, _)| !opened.contains(id));
     }
-    found.into()
+    found
 }
 
 /// Asks the modules for nothing, because what they pass on comes from here.
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader, modules: &dyn Modules) -> ImportResults {
     let resolver = Resolver::new(file, facts, reader, modules);
-    let targets = facts.imports.ids().map(|id| (resolver.rules.import_target)(&resolver, id)).collect();
-    let exports = facts.exports.iter().map(|(_, export)| match &export.target {
+    let (mut other_targets, mut other_exports) = (Vec::new(), Vec::new());
+    let targets = facts.imports.ids().map(|id| {
+        let lead = (resolver.rules.import_target)(&resolver, id);
+        other_targets.extend(lead.each().skip(1).map(|other| (id, other)));
+        lead.target
+    });
+    let targets = targets.collect();
+    let exports = facts.exports.iter().map(|(id, export)| match &export.target {
         ExportTarget::Local(_) | ExportTarget::Own(_) | ExportTarget::Open => None,
         ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
-            Some((resolver.rules.export_target)(&resolver, from))
+            let lead = (resolver.rules.export_target)(&resolver, from);
+            other_exports.extend(lead.each().skip(1).map(|other| (id, other)));
+            Some(lead.target)
         }
     });
     let exports = exports.collect();
     let passes = (resolver.rules.passes)(&resolver);
     let sought = resolver.sought.take().into();
-    ImportResults { targets, exports, passes, sought, reads: resolver.reader.into_reads() }
+    let (other_targets, other_exports) = (other_targets.into(), other_exports.into());
+    let reads = resolver.reader.into_reads();
+    ImportResults { targets, exports, other_targets, other_exports, passes, sought, reads }
 }
 
 impl<'g> Resolver<'g> {
@@ -342,11 +410,19 @@ impl<'g> Resolver<'g> {
             return find(meaning);
         }
         let found: Vec<_> = meaning.each().map(find).collect();
-        let symbols = found.iter().filter_map(|each| match each {
-            Resolution::Target(symbol) => Some(*symbol),
-            _ => None,
-        });
-        self.several(symbols, None).unwrap_or_else(|| {
+        let (mut symbols, mut rest) = (Vec::new(), None);
+        for each in &found {
+            match *each {
+                Resolution::Target(symbol) => symbols.push(symbol),
+                Resolution::Several(set) => {
+                    let set = &self.sets.borrow()[set as usize];
+                    symbols.extend_from_slice(&set.symbols);
+                    rest = rest.or(set.rest);
+                }
+                _ => {}
+            }
+        }
+        self.several(symbols.into_iter(), rest).unwrap_or_else(|| {
             let is_open = |each: &&Resolution| **each != Resolution::External;
             *found.iter().find(is_open).unwrap_or(&Resolution::External)
         })

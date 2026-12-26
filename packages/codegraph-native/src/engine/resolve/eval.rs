@@ -34,11 +34,7 @@ impl<'g> Resolver<'g> {
             Term::This { class, instance } => self.this(at, class, instance),
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
-            Term::Construct(ty) => match part(ty) {
-                // `new () => Type`
-                Ty::Function(place, id, _) => self.results(place, id),
-                ty => ty,
-            },
+            Term::Construct(ty) => self.constructed(part(ty)),
             Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
             Term::Item { of, index } => self.item(part(of), index),
             Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
@@ -50,16 +46,17 @@ impl<'g> Resolver<'g> {
                 Ty::Unknown | Ty::Plain => part(right),
                 known => known,
             },
-            Term::Await(of) => self.awaited(part(of)),
+            Term::Await(of) => self.awaited(self.eval(at.at(of))),
             Term::Function(signature) => Ty::Function(at, signature, None),
             Term::Inline(path) => self.type_key(at.file(), path).map_or(Ty::Unknown, Ty::Inline),
             Term::Pointer(of) => Ty::Pointer(Rc::new(part(of))),
             Term::Sequence(of) => Ty::Sequence(Rc::new(part(of))),
             Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
             Term::Map(key, value) => Ty::Map(Rc::new(part(key)), Rc::new(part(value))),
-            Term::Union(list) => self.union(at, list),
+            Term::Union(list) => self.union(at, list).as_written(),
+            Term::OneOf(list) => self.any_of(at.list(list).map(|value| self.eval(value))),
             Term::Applied { base, args } => self.applied(at, base, args),
-            Term::TypeOf(value) => part(value),
+            Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
             Term::Loaded(import) => self.loaded(at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
         }
@@ -81,7 +78,7 @@ impl<'g> Resolver<'g> {
         // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
         let receiver = name.of.map(|of| self.eval_value(at.at(of)));
         if let Some(outside @ Ty::Outside(_)) = receiver {
-            return outside;
+            return if self.is_given(name.name) { Ty::Unknown } else { outside };
         }
         if let (Bound::Parameter(index), false) = (name.bound, at.is_own()) {
             let symbol = Symbol { file: at.file(), stable: index as u64 };
@@ -100,8 +97,17 @@ impl<'g> Resolver<'g> {
                     let ty = self.type_of_item(item);
                     self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
                 };
-                let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return known() };
-                self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
+                match item.typing {
+                    // What code in other files gives to the member decides here as well.
+                    _ if item.flags.has(Flags::LOOSE) => known(),
+                    Typing::Unknown => known(),
+                    Typing::Written(term) | Typing::Value(term) => {
+                        self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
+                    }
+                }
+            }
+            _ if matches!(resolution, Resolution::Module(_)) => {
+                (self.rules.module_versions)(self, at, id).unwrap_or_else(|| self.type_of(resolution))
             }
             _ => self.type_of(resolution),
         }
@@ -183,8 +189,36 @@ impl<'g> Resolver<'g> {
     }
 
     /// The one type that all of them are, or another one in each build.
-    fn per_build(&self, types: Rc<[Ty<'g>]>) -> Ty<'g> {
+    pub(super) fn per_build(&self, types: Rc<[Ty<'g>]>) -> Ty<'g> {
         self.common(types.iter().cloned()).unwrap_or(Ty::PerBuild(types))
+    }
+
+    /// What an outside function can hand back. Where nothing is written about a value, it can hold what code put there.
+    pub(super) fn origin(&self) -> Origin {
+        if self.facts.is_untyped {
+            Origin::Carrier
+        } else {
+            Origin::Open
+        }
+    }
+
+    /// Whether code gives something of the project to an outside name: `window.app = new App()`.
+    pub(super) fn is_given(&self, name: Name) -> bool {
+        let is_own = |(at, value)| at == MAX_GIVEN || !self.eval(value).is_of_platform();
+        self.facts.is_untyped && self.reader.given(name).enumerate().any(is_own)
+    }
+
+    /// The type of what starts with a value of the type `own` and takes any other one that code gives it. Who gives it to
+    /// which object, nobody here follows, so every value for a name of the same spelling has to agree.
+    fn kept(&self, own: Ty<'g>, name: Name) -> Ty<'g> {
+        let mut values = self.reader.given(name).enumerate();
+        let kept = values.try_fold(own, |own, (at, value)| match self.eval(value) {
+            _ if at == MAX_GIVEN => None,
+            value if self.is_same(&own, &value) => Some(own),
+            value if own.is_of_platform() && value.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
+            _ => None,
+        });
+        kept.unwrap_or(Ty::Unknown)
     }
 
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
@@ -229,15 +263,20 @@ impl<'g> Resolver<'g> {
                 _ => typing(),
             },
             DeclKind::Variable => match item.typing {
-                Typing::Value(value) if self.rules.holds_types => self.eval(item.written(value)),
+                Typing::Value(value) if self.rules.holds_types => match self.eval(item.written(value)) {
+                    own if flags.has(Flags::LOOSE) && !matches!(own, Ty::Unknown) => self.kept(own, item.name),
+                    own => own,
+                },
                 _ => typing(),
             },
+            // Its name stands for another value later.
+            _ if flags.has(Flags::LOOSE) => Ty::Unknown,
             _ if flags.has(Flags::TYPE_PARAMETER) => {
                 let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
                 let index = own.map_or(0, |decl| self.facts.position(decl));
                 Ty::Parameter { symbol, index, constraint: Rc::new(typing()) }.type_name()
             }
-            _ if flags.has(Flags::ALIAS) => typing().type_name(),
+            _ if flags.has(Flags::ALIAS) => typing().as_written(),
             kind => match self.type_key(symbol.file, path) {
                 Some(key) => Ty::Named { symbol, key, kind }.type_name(),
                 None => Ty::Unknown,
@@ -258,7 +297,7 @@ impl<'g> Resolver<'g> {
                     Ty::Unknown
                 }
             }
-            Ty::TypeName(ty) => self.seen_from(scope, ty.as_ref().clone()).type_name(),
+            Ty::TypeName(ty) => self.seen_from(scope, ty.as_ref().clone()).as_written(),
             Ty::Pointer(ty) => Ty::Pointer(Rc::new(self.seen_from(scope, ty.as_ref().clone()))),
             other => other,
         }
@@ -303,6 +342,20 @@ impl<'g> Resolver<'g> {
                 }
             }
             _ => Ty::Unknown,
+        }
+    }
+
+    /// What `new` gives for a class, or for something with this type.
+    fn constructed(&self, class: Ty<'g>) -> Ty<'g> {
+        match class {
+            // `new () => Type`
+            Ty::Function(place, id, _) => self.results(place, id),
+            // `<T extends typeof Class>(type: T)`
+            Ty::Parameter { symbol, index, constraint } => {
+                let constraint = Rc::new(self.constructed(constraint.as_ref().clone().value()));
+                Ty::Parameter { symbol, index, constraint }
+            }
+            ty => ty,
         }
     }
 
@@ -359,7 +412,7 @@ impl<'g> Resolver<'g> {
 
     pub(super) fn element(&self, of: Ty<'g>, part: Part) -> Ty<'g> {
         // `F[int]` and `T[int]` are written like an index.
-        if let Ty::TypeName(ty) = &of {
+        if let (Ty::TypeName(ty), true) = (&of, self.rules.applies_types) {
             if !matches!(ty.as_ref(), Ty::Sequence(_) | Ty::Map(..) | Ty::Pointer(_)) {
                 let inner = self.structure(ty.as_ref().clone());
                 return if matches!(inner, Ty::Sequence(_) | Ty::Map(..)) { self.element(inner, part) } else { of };
@@ -398,6 +451,19 @@ impl<'g> Resolver<'g> {
 
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
         self.one_of(at.list(list).map(|part| self.eval_value(part)))
+    }
+
+    /// The type of a name that holds each of these values at some time, if they agree on their members.
+    fn any_of(&self, mut values: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+        let first = values.next().unwrap_or(Ty::Plain);
+        let agreed = values.try_fold(first, |all, next| match (&all, &next) {
+            (_, Ty::Plain) => Some(all),
+            (Ty::Plain, _) => Some(next),
+            _ if self.is_same(&all, &next) => Some(all),
+            _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
+            _ => None,
+        });
+        agreed.unwrap_or(Ty::Unknown)
     }
 
     /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.

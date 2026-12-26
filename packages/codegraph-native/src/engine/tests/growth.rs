@@ -463,13 +463,13 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
     costs.push(cost(&mut project, "size.ts", None));
     costs.push(cost(&mut project, "lone.ts", None));
     let expected = [
-        [0, 0, 4, 49],
+        [0, 0, 4, 51],
         [1, 1, 1, 2],
-        [1, 1, 1, 4],
+        [1, 1, 1, 5],
         [1, 1, 1, 2],
         [1, 1, 1, 2],
         // Only the importer looks for the module again, under every path that it could have.
-        [0, 0, 1, 78],
+        [0, 0, 1, 80],
         [0, 0, 0, 0],
     ];
     assert_eq!(costs, expected);

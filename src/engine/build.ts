@@ -1,5 +1,6 @@
 /** Indexes the files that the Rust engine owns, for the build of a project index. */
 import { isUtf8 } from "node:buffer";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
@@ -127,14 +128,14 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const staleAt = update.stale();
   const finished = update.finish(texts, signed, utf8, manifests, threads);
   clock("engine-commit");
-  // Discovery leaves out data files and what the project ignores, and an import can lead to one all the same.
+  // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
+  // of a listed file that it would find later.
   const sought = finished.sought();
-  const unlisted = await mapLimit(sought, READ_CONCURRENCY, async (file) => {
-    const isThere = await fileExists(file);
-    inputs.set(file, isThere ? SOME_FILE : NO_FILE);
-    return isThere ? confineResolvedPath(projectRoot, file) : null;
-  });
-  const beside = unlisted.filter((file) => file !== null);
+  const present = await presentFiles(sought);
+  for (const file of sought) inputs.set(file, NO_FILE);
+  for (const file of present) inputs.set(file, SOME_FILE);
+  const confined = await mapLimit(present, READ_CONCURRENCY, (file) => confineResolvedPath(projectRoot, file));
+  const beside = confined.filter((file) => file !== null);
   const generation = beside.length ? finished.beside(beside) : finished;
   clock("engine-unlisted");
   const { factsUs, tablesUs, unsettled } = generation.work();
@@ -207,6 +208,26 @@ function directoriesOf(root: string, listed: readonly ListedFile[], manifests: M
     }
   }
   return directories;
+}
+
+/** The files that there are among some paths. */
+async function presentFiles(paths: string[]): Promise<string[]> {
+  const inDirectories = new Map<string, string[]>();
+  for (const file of paths) {
+    const directory = path.posix.dirname(file);
+    const known = inDirectories.get(directory);
+    if (known) known.push(file);
+    else inDirectories.set(directory, [file]);
+  }
+  // One import can ask for twenty files, and hardly any is there. Its directory tells that at once.
+  const named = await mapLimit([...inDirectories], READ_CONCURRENCY, async ([directory, files]) => {
+    const names = await readdir(directory).catch(() => []);
+    const present = new Set(names.map((name) => fileIdentityKey(`${directory}/${name}`)));
+    return files.filter((file) => present.has(fileIdentityKey(file)));
+  });
+  const candidates = named.flat();
+  const isThere = await mapLimit(candidates, READ_CONCURRENCY, fileExists);
+  return candidates.filter((_, at) => isThere[at]);
 }
 
 /** Reads the manifests among some paths. */

@@ -14,7 +14,7 @@ export declare class EngineGeneration {
   files(): Uint32Array
   /** The path of a file by its number. */
   path(file: number): string
-  /** The paths where imports without a target look for one, best first for each import. */
+  /** The paths of files that nobody lists and that an import would take before the one it leads to, if they were there. */
   sought(): Array<string>
   /** The same state with files that nobody lists, some of those that were sought. Imports can lead to them. */
   beside(paths: Array<string>): EngineGeneration
@@ -74,7 +74,8 @@ export interface CompactQueryResults {
  * `kind` is 0 for a declaration, 1 for a module, 2 for something outside the project, 3 for nothing, 4 for an open
  * question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
  * that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
- * that plus one, and `exported` the name there.
+ * that plus one, and `exported` the name there. If the asked name is that of a declaration of the file, `declares` is the
+ * number of the declaration plus one.
  */
 export interface EngineDefinition {
   kind: number
@@ -84,6 +85,7 @@ export interface EngineDefinition {
   reason: number
   from: number
   exported?: string
+  declares: number
 }
 
 /** The names of the labels, in the order of [`EdgeLabel`]. */
@@ -149,7 +151,8 @@ export interface GraphColumns {
 }
 
 /**
- * `files`: [file, outcome, declarations, imports, exports, errors, build tag, family].
+ * `files`: [file, outcome, declarations, imports, exports, errors, build tag, marks]. The marks are 1 for a file with
+ * export clauses, and 2 for one that names a framework.
  * `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
  * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
  * `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
