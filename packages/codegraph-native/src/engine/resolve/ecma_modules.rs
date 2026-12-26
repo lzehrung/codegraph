@@ -7,7 +7,7 @@ use super::*;
 use crate::engine::facts::{Family, Import, ImportKind, Language};
 use crate::engine::name::hash_of;
 use crate::engine::tables::{
-    best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package, Standing,
+    best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package, Standing, DATA,
 };
 
 /// What an import may leave out, in the order TypeScript code tries it (`JS_RESOLUTION_EXTENSIONS`).
@@ -30,15 +30,6 @@ const WRITTEN: [(&str, &[&str]); 8] = [
 
 /// A declaration file describes the script beside it, which is what a program runs.
 const DECLARED: [(&str, &[&str]); 3] = [(".d.ts", &[".js", ".jsx"]), (".d.mts", &[".mjs"]), (".d.cts", &[".cjs"])];
-
-/// The ends of files without code. Any other file can pass on what the project declares, also one with an end that only
-/// a config of the project knows.
-pub(crate) const DATA: [&str; 40] = [
-    ".avif", ".bmp", ".css", ".csv", ".eot", ".flac", ".gif", ".glsl", ".gql", ".graphql", ".ico", ".jpeg", ".jpg",
-    ".json", ".json5", ".jsonc", ".less", ".md", ".mp3", ".mp4", ".node", ".ogg", ".otf", ".pcss", ".pdf", ".png",
-    ".postcss", ".sass", ".scss", ".sql", ".styl", ".svg", ".toml", ".ttf", ".txt", ".wasm", ".webp", ".woff",
-    ".woff2", ".yaml",
-];
 
 /// The modules of Node itself.
 const BUILT_IN: [&str; 42] = [

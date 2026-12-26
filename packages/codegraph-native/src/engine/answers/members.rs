@@ -32,8 +32,8 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
-use crate::engine::resolve::{ecma_modules::DATA, Resolution};
-use crate::engine::tables::FileId;
+use crate::engine::resolve::Resolution;
+use crate::engine::tables::{FileId, DATA};
 use crate::engine::work::{count, Work};
 
 /// A type by its file and its path there. Not every type has a declaration.
