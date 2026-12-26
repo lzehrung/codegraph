@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::accounting::every_source;
-use super::support::{everything, file_id, language_of, on_deep_stack, Fixture};
+use super::support::{ask, everything, file_id, language_of, on_deep_stack, Fixture};
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::with_broken_rule;
 use crate::engine::facts::{lower, FileFacts, Opening, Stored};
@@ -95,6 +95,38 @@ fn a_project_from_a_store_is_the_one_that_was_read() {
     let (reopened, stale) = reopen(&project, &bytes);
     assert_eq!(stale.len(), 1);
     assert_eq!(everything(&reopened), everything(&project.fresh()));
+}
+
+#[test]
+fn a_browser_replacement_appears_and_disappears_without_changing_the_importer() {
+    let user = "import * as kit from './kit/node'\nkit.run()\n";
+    let run = "export function run() {}\n";
+    let manifest = "kit/package.json";
+    let mut project = Fixture::new(&[("user.js", user), ("kit/node.js", run), ("kit/web.js", run), (manifest, "{}")]);
+    let check = |project: &Fixture, want: &[&str]| {
+        let warm = project.now();
+        let (reopened, stale) = reopen(project, &kept(&warm));
+        assert!(stale.is_empty());
+        let fresh = everything(&project.fresh());
+        for generation in [warm, reopened] {
+            assert_eq!(ask(&generation, "user.js", user, "kit.|run()"), want);
+            assert_eq!(everything(&generation), fresh);
+        }
+    };
+    let node = "kit/node.js:1:17 run";
+    let both = "kit/node.js:1:17 run + kit/web.js:1:17 run";
+    let browser = r#"{ "browser": { "./node": "./web" } }"#;
+    check(&project, &[node]);
+    project.edit(manifest, Some(browser));
+    check(&project, &[both]);
+    project.edit("other/package.json", Some(browser));
+    assert_eq!(project.last.dropped_results, 0, "the other package does not replace this import");
+    check(&project, &[both]);
+    project.edit("other/package.json", None);
+    project.edit(manifest, Some("{}"));
+    check(&project, &[node]);
+    project.edit(manifest, Some(browser));
+    check(&project, &[both]);
 }
 
 #[test]

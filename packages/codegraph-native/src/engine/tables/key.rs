@@ -95,6 +95,8 @@ pub(crate) enum Key {
     Linked(PathKey),
     /// The file that a build for browsers takes in place of the one at a path.
     Replaced(PathKey),
+    /// Whether any package has a browser replacement.
+    Replacing,
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

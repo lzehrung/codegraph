@@ -159,9 +159,10 @@ impl Row {
                 rows.extend(packages.iter().map(|each| (Key::Linked(rules.key(each)).into(), Row::Open)));
             }
             Some(manifest) => {
-                let replaced = manifest.replaced().iter();
+                let replaced = manifest.replaced();
                 let row = |by: &str| Row::Replaced(by.into());
-                rows.extend(replaced.map(|(path, by)| (Key::Replaced(rules.key(path)).into(), row(by))));
+                rows.extend(replaced.iter().map(|(path, by)| (Key::Replaced(rules.key(path)).into(), row(by))));
+                rows.extend((!replaced.is_empty()).then(|| (Key::Replacing.into(), Row::Open)));
                 let keys = [Some(Key::Manifest(rules.key(path))), manifest.name(path).map(Key::Named)];
                 let manifest = Arc::new(manifest);
                 rows.extend(keys.into_iter().flatten().map(|key| (key.into(), Row::Manifest(manifest.clone()))));

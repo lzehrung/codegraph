@@ -273,6 +273,8 @@ pub(crate) struct Memory {
     modules: RefCell<HashedMap<(FileId, u64), Lead<EcmaTarget>>>,
     /// Whether one of them is another module in other builds.
     pub(super) has_versions: Cell<bool>,
+    /// Whether to look for browser replacements of each imported file.
+    has_replaced: OnceCell<bool>,
 }
 
 impl<'g> Resolver<'g> {
@@ -305,7 +307,7 @@ impl<'g> Resolver<'g> {
             self.named_module(importer, specifier, loading, &mut places)
         };
         let lead = places.lead(otherwise);
-        let Memory { modules, has_versions } = &self.memory.ecma;
+        let Memory { modules, has_versions, .. } = &self.memory.ecma;
         has_versions.set(has_versions.get() || lead.others.is_some());
         modules.borrow_mut().insert(key, lead.clone());
         lead
@@ -358,7 +360,9 @@ impl<'g> Resolver<'g> {
             _ => EcmaTarget::Foreign(file),
         };
         places.add(target, is_usual);
-        let replaced = names_of(&path).flat_map(|name| self.reader.replaced(name));
+        let has_replaced = self.memory.ecma.has_replaced.get_or_init(|| self.reader.has_replaced());
+        let names = has_replaced.then(|| names_of(&path)).into_iter().flatten();
+        let replaced = names.flat_map(|name| self.reader.replaced(name));
         let replaced = replaced.filter_map(|path| candidates(path).find_map(|path| self.reader.file_at(&path)));
         for (other, language) in script.into_iter().chain(replaced) {
             if language.is_some() {

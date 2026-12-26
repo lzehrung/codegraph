@@ -222,6 +222,17 @@ impl<'g> Reader<'g> {
         self.rows(Key::Linked(self.rules().key(directory))).next().is_some()
     }
 
+    /// Whether a browser build can replace any file. Remember a miss: a first map invalidates skipped path lookups.
+    /// On a hit, the individual path reads already track the relevant edits.
+    pub(crate) fn has_replaced(&self) -> bool {
+        let key = Key::Replacing.into();
+        let found = self.tables.rows(key).next().is_some();
+        if !found {
+            self.reads.borrow_mut().insert(key);
+        }
+        found
+    }
+
     /// What a build for browsers takes in place of the file at a path.
     pub(crate) fn replaced(&self, path: &str) -> impl Iterator<Item = &'g str> + use<'g> {
         self.rows(Key::Replaced(self.rules().key(path))).filter_map(|(_, row)| match row {
