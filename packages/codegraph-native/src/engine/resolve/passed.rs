@@ -243,6 +243,36 @@ impl Passed {
         ends
     }
 
+    /// Does this exported name pass through a clause that keeps the old spelling?
+    pub(crate) fn keeps_spelling(&self, modules: &dyn Modules, asked: Given, fixed: &HashedSet<FileId>) -> bool {
+        let mut open = vec![asked];
+        let mut seen = HashedSet::default();
+        while let Some(at) = open.pop() {
+            if !seen.insert(at) {
+                continue;
+            }
+            if at.name == asked.name && fixed.contains(&at.module) {
+                return true;
+            }
+            count(Work::ClausesSeen, 1);
+            match self.step(modules, at) {
+                Step::Take(from) => open.push(from),
+                Step::Star(module) => open.push(Given { module, ..at }),
+                Step::Fork(stars, ends) => {
+                    open.extend(stars.into_iter().map(|module| Given { module, ..at }));
+                    for end in ends {
+                        if let End::Versions(given, variants) = end {
+                            let files = variants.iter().flat_map(|files| files.iter().flatten());
+                            open.extend(files.map(|&module| Given { module, ..given }));
+                        }
+                    }
+                }
+                Step::End(_) => {}
+            }
+        }
+        false
+    }
+
     fn step(&self, modules: &dyn Modules, at: Given) -> Step {
         let passes = modules.passes(at.module);
         if let Some(from) = passes.source(at.name) {

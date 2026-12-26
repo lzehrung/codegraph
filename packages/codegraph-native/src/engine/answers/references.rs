@@ -5,15 +5,15 @@ use std::collections::HashSet;
 
 use super::parts::may_be_part;
 use super::renames::obstacles;
-use super::{is_type, Declared, How, Through};
+use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Use, UseId,
-    EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Use,
+    UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
-use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Reason, Set};
+use crate::engine::name::{HashedMap, HashedSet, Name};
+use crate::engine::resolve::{Given, ImportTarget, Module, Modules, Reason, Resolution, Set};
 use crate::engine::tables::{FileId, UnitId};
 use crate::engine::work::{count, Work};
 
@@ -147,8 +147,18 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
     let targets = targets.into_iter().collect();
     let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
+    let mut fixed = HashedSet::default();
     for &file in &files {
-        search.collect(file, &mut found);
+        search.collect(file, &mut found, &mut fixed);
+    }
+    if !fixed.is_empty() {
+        let mut kept = HashedMap::default();
+        found.sites.retain(|site| {
+            let Some(module) = source_module(generation, site) else { return true };
+            !*kept
+                .entry(module)
+                .or_insert_with(|| generation.passed().keeps_spelling(generation, Given { module, name }, &fixed))
+        });
     }
     if purpose == Purpose::Rename {
         let parted = facts.rules().parted.map(|parted| parted(generation, &search.targets, &files, threads));
@@ -175,6 +185,30 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         found.obstacles.clear();
     }
     found
+}
+
+/// The module whose public spelling an edit would change.
+fn source_module(generation: &Generation, site: &Site) -> Option<FileId> {
+    let (facts, results) = (generation.facts(site.file)?, generation.results(site.file)?);
+    if let Some(module) = qualifier(facts, results, site.at) {
+        if let Resolution::Module(Module::File(file)) = results.uses[module.index()] {
+            return Some(file);
+        }
+    }
+    let imports = generation.imports(site.file)?;
+    let lead = match facts.uses[site.at].place {
+        Place::ReExport(export) => imports.exports[export.index()]?,
+        Place::Member(of) => match facts.terms[of] {
+            Term::Loaded(import) => imports.targets[import.index()],
+            _ => return None,
+        },
+        _ => imports.targets[site.through?.import.index()],
+    };
+    if let ImportTarget::File(file) = lead {
+        Some(file)
+    } else {
+        None
+    }
 }
 
 /// The units whose code can get at what a file declares: its own, and step by step all that import from one of them. An
@@ -358,7 +392,7 @@ struct Search<'g> {
 }
 
 impl Search<'_> {
-    fn collect(&self, file: FileId, found: &mut References) {
+    fn collect(&self, file: FileId, found: &mut References, fixed: &mut HashedSet<FileId>) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
         // Looking up each name once is much faster than looking up every use.
@@ -409,6 +443,7 @@ impl Search<'_> {
                 let is_kept = matches!(each.place, Place::ExportAlias(_)) && facts.name(each.name) == self.name;
                 if !is_renamed && is_kept {
                     found.obstacles.push(doubt(DoubtKind::Linked));
+                    fixed.insert(file);
                 }
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {

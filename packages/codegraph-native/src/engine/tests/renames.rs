@@ -222,6 +222,24 @@ fn a_declaration_that_another_one_can_belong_to_is_not_renamed_alone() {
     assert_eq!(against(&scripts, "|helper"), ["Linked two.js:1:5 helper"]);
 }
 
+#[test]
+fn a_same_spelling_export_alias_keeps_its_consumers_names() {
+    let source = "export function value() {}\n";
+    let user = "import * as kept from './forward'\nkept.value()\nimport * as direct from './a'\ndirect.value()\n";
+    let now = Fixture::new(&[
+        ("a.ts", source),
+        ("b.ts", "export { value as value } from './a'\n"),
+        ("forward.ts", "export * from './b'\n"),
+        ("use.ts", user),
+    ])
+    .now();
+    assert_eq!(
+        uses_of(&now, "a.ts", source, "|value", Purpose::Rename),
+        ["b.ts:1:10 value", "use.ts:4:8 value", "Linked b.ts:1:19 value"]
+    );
+    assert!(uses_of(&now, "a.ts", source, "|value", Purpose::Read).contains(&"use.ts:2:6 value".to_string()));
+}
+
 /// An embedded field has the name of its type, so both take a new one together.
 #[test]
 fn an_embedded_field_is_renamed_with_its_type() {

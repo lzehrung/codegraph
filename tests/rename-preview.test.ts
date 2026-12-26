@@ -2025,7 +2025,17 @@ describe("rename preview", () => {
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
     expect(result.safe).toBe(false);
-    expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(true);
+    const reason = RUST_ENGINE ? "ambiguous_target" : "unresolved_reference";
+    expect(result.unsafeSites.map((site) => site.reason)).toEqual([reason]);
+    expect(result.edits.map(({ file, range, oldText, newText }) => [file, range.start.line, oldText, newText])).toEqual(
+      [
+        ["alias.ts", 1, "value", "renamedValue"],
+        ["consumer.ts", 4, "value", "renamedValue"],
+        ["service.ts", 1, "value", "renamedValue"],
+      ],
+    );
+    expect(await typeErrorsAfter(root, [])).toEqual([]);
+    expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
   });
   it("preserves a differently spelled export alias behind export-star", async () => {
     const root = await mkTmpDir("cg-rename-star-export-alias-");
@@ -2057,6 +2067,7 @@ describe("rename preview", () => {
   it.each([
     {
       name: "a Vue script block",
+      usesComponent: true,
       files: {
         "panel.vue": '<script lang="ts">\nexport { value as value } from "./service.js";\n</script>\n',
         "barrel.ts": 'export * as group from "./panel.vue";\n',
@@ -2064,6 +2075,7 @@ describe("rename preview", () => {
     },
     {
       name: "a Svelte module script",
+      usesComponent: true,
       files: {
         "panel.svelte": '<script context="module">\nexport { value as value } from "./service.js";\n</script>\n',
         "barrel.ts": 'export * as group from "./panel.svelte";\n',
@@ -2099,27 +2111,35 @@ describe("rename preview", () => {
         "consumer.ts": 'import * as everything from "./barrel.js";\neverything.group.value();\n',
       },
     },
-  ])("marks namespace-member rename unsafe when an explicit alias is behind $name", async ({ files }) => {
-    const root = await mkTmpDir("cg-rename-forwarded-export-alias-");
-    await fsp.writeFile(path.join(root, "service.ts"), "export function value(): number { return 1; }\n");
-    await fsp.writeFile(path.join(root, "alias.ts"), 'export { value as value } from "./service.js";\n');
-    const consumer = ['import { group } from "./barrel.js";', "group.value();", ""].join("\n");
-    for (const [name, source] of Object.entries({ "consumer.ts": consumer, ...files })) {
-      await fsp.writeFile(path.join(root, name), source);
-    }
-    const session = createAgentSession({ root, freshness: { policy: "check" } });
-    const symbols = await workspaceSymbolsWithSession(session, { root, query: "value", exportedOnly: true });
-    const target = symbols.symbols.find(
-      (symbol) => symbol.name === "value" && symbol.location.file.endsWith("service.ts"),
-    );
-    expect(target).toBeDefined();
-    const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
+  ])(
+    "marks namespace-member rename unsafe when an explicit alias is behind $name",
+    async ({ files, usesComponent }) => {
+      const root = await mkTmpDir("cg-rename-forwarded-export-alias-");
+      await fsp.writeFile(path.join(root, "service.ts"), "export function value(): number { return 1; }\n");
+      await fsp.writeFile(path.join(root, "alias.ts"), 'export { value as value } from "./service.js";\n');
+      const consumer = ['import { group } from "./barrel.js";', "group.value();", ""].join("\n");
+      for (const [name, source] of Object.entries({ "consumer.ts": consumer, ...files })) {
+        await fsp.writeFile(path.join(root, name), source);
+      }
+      const session = createAgentSession({ root, freshness: { policy: "check" } });
+      const symbols = await workspaceSymbolsWithSession(session, { root, query: "value", exportedOnly: true });
+      const target = symbols.symbols.find(
+        (symbol) => symbol.name === "value" && symbol.location.file.endsWith("service.ts"),
+      );
+      expect(target).toBeDefined();
+      const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    // The public export stays `value`, so `group.value()` must not become `group.renamedValue()`.
-    expect(result.safe).toBe(false);
-    expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(true);
-    expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.newText === "renamedValue")).toBe(false);
-  });
+      // The public export stays `value`, so `group.value()` must not become `group.renamedValue()`.
+      expect(result.safe).toBe(false);
+      const reason = RUST_ENGINE && !usesComponent ? "ambiguous_target" : "unresolved_reference";
+      expect(result.unsafeSites.some((site) => site.reason === reason)).toBe(true);
+      expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.newText === "renamedValue")).toBe(false);
+      if (!usesComponent) {
+        expect(await typeErrorsAfter(root, [])).toEqual([]);
+        expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
+      }
+    },
+  );
   it("renames namespace-member uses through export-star forwarding when no export path is aliased", async () => {
     const root = await mkTmpDir("cg-rename-forwarded-plain-");
     await fsp.writeFile(path.join(root, "service.ts"), "export function value(): number { return 1; }\n");

@@ -586,16 +586,16 @@ fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
     assert_eq!(uses("import other from 'kit'\nother()\n"), default);
 }
 
-/// The preview writes `{ run: other }` for a shorthand, and then other files would ask for a name that is not there.
+/// The property written by a CommonJS assignment keeps its spelling, not the variable's new name.
 #[test]
-fn a_shorthand_that_a_module_exports_refuses_a_new_name() {
+fn a_commonjs_property_keeps_its_spelling_when_its_value_is_renamed() {
     let user = "const lib = require('./lib')\nlib.run()\n";
-    let stands_against = |lib: &str| {
+    let sites = |lib: &str| {
         let now = Fixture::new(&[("lib.js", lib), ("user.js", user)]).now();
-        let found = uses_of(&now, "lib.js", lib, "function |run", Purpose::Rename);
-        assert!(found.contains(&"user.js:2:5 run".to_string()), "{found:?}");
-        found.into_iter().filter(|line| line.starts_with("SharedToken")).collect::<Vec<_>>()
+        uses_of(&now, "lib.js", lib, "function |run", Purpose::Rename)
     };
-    assert_eq!(stands_against("function run() {}\nmodule.exports = { run }\n"), ["SharedToken lib.js:2:20 run"]);
-    assert_eq!(stands_against("function run() {}\nexports.run = run\n"), [""; 0]);
+    let shorthand = sites("function run() {}\nmodule.exports = { run }\n");
+    assert!(shorthand.contains(&"user.js:2:5 run".to_string()), "{shorthand:?}");
+    assert!(shorthand.contains(&"SharedToken lib.js:2:20 run".to_string()), "{shorthand:?}");
+    assert_eq!(sites("function run() {}\nexports.run = run\n"), ["lib.js:2:15 run", "Linked lib.js:2:9 run"]);
 }
