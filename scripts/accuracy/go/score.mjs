@@ -90,7 +90,9 @@ await withTempTree(async (tree) => {
     reports.push({ project: set.id, commit: set.commit, tags: spec.tags, view: label, ...score });
     console.log(
       `${set.id}/${spec.tags.join(",") || "default"}/${label} ${JSON.stringify(score.counts)} ` +
-        `${score.refCounts.falseComplete} false complete, ${score.refCounts.wrongPartialSites} wrong partial sites, ${score.renameCounts.falseSafe} false safe`,
+        `${score.refCounts.falseComplete} false complete, ${score.refCounts.wrongPartialSites} wrong partial sites, ` +
+        `${score.renameCounts.falseSafe} false safe (${score.safeApartFromTestLimit.falseSafe} behind the limit), ` +
+        `${score.safe} safe and ${score.safeApartFromTestLimit.offered} safe apart from the test limit`,
     );
   }
 });

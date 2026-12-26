@@ -71,7 +71,8 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   const renameFailed = [];
   const judge = model.judge;
   const asked = new Set();
-  const safe = [];
+  const offered = [];
+  const safeApartFromTestLimit = { offered: 0, fresh: 0, falseSafe: 0, unknown: 0 };
   const challenges = {};
 
   for (const site of model.sites) {
@@ -168,17 +169,22 @@ export async function prepareScore(model, probe, counts, renameCounts) {
       else if (preview.failed) {
         renameCounts.failed++;
         renameFailed.push({ at: show(decl.at), name: decl.name, next });
-      } else if (!preview.safe) renameCounts.refused++;
+      } else if (!preview.safe && !preview.safeApartFromTestLimit) renameCounts.refused++;
       else {
         const { at, name, engineOnly } = decl;
         const inspection = engineOnly
           ? { doubt: "no judge declaration" }
           : model.inspect(decl, key, next, preview.edits);
-        safe.push({ at, name, next, kind, edits: preview.edits, ...inspection });
+        const limited = preview.safeApartFromTestLimit;
+        if (limited) {
+          safeApartFromTestLimit.offered++;
+          if (kind === "fresh") safeApartFromTestLimit.fresh++;
+        }
+        offered.push({ at, name, next, kind, edits: preview.edits, limited, ...inspection });
       }
     }
   }
-  const verdicts = judgeRenames(safe, model.files, judge);
+  const verdicts = judgeRenames(offered, model.files, judge);
   // All probes are complete. A sealed runner can now gather every project,
   // release the indexes and start one container before awaiting the scores.
   return finish;
@@ -186,22 +192,26 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   async function finish() {
     const { results, audit } = await verdicts;
     const equivalent = [];
-    for (const [i, item] of safe.entries()) {
-      const { at, name, next, kind, exact, difference, doubt, violation } = item;
+    for (const [i, item] of offered.entries()) {
+      const { at, name, next, kind, exact, difference, doubt, violation, limited } = item;
+      const question = limited ? "renameApartFromTestLimit" : "rename";
       const { verdict, ...detail } = results[i];
       const record = { at: show(at), name, next, kind };
+      if (limited) record.safeApartFromTestLimit = true;
       if (verdict === "falseSafe" || violation) {
         renameCounts.falseSafe++;
-        claims.wrong.push([at, "rename", null, next]);
+        if (limited) safeApartFromTestLimit.falseSafe++;
+        claims.wrong.push([at, question, null, next]);
         falseSafe.push({ ...record, ...difference, ...detail, violation });
         if (detail.errors?.length) breaks.push({ ...record, errors: detail.errors });
       } else if (verdict === "unknown" || doubt) {
         renameCounts.unknown++;
+        if (limited) safeApartFromTestLimit.unknown++;
         const reason = detail.why ?? detail.doubts?.[0]?.[0] ?? doubt;
         if (!reason) throw new Error("An unknown rename verdict needs a reason");
         unknownReasons[reason] = (unknownReasons[reason] ?? 0) + 1;
       } else if (verdict === "equivalent") {
-        claims.right.push([at, "rename", null, next]);
+        claims.right.push([at, question, null, next]);
         if (exact) renameCounts.exact++;
         else {
           renameCounts.equivalent++;
@@ -209,7 +219,7 @@ export async function prepareScore(model, probe, counts, renameCounts) {
         }
       } else throw new Error(`Unexpected rename verdict: ${verdict}`);
     }
-    const renamesChecked = { checked: results.length, of: safe.length };
+    const renamesChecked = { checked: results.length, of: offered.length };
     return {
       counts,
       refCounts,
@@ -224,7 +234,8 @@ export async function prepareScore(model, probe, counts, renameCounts) {
       falseSafe,
       renameFailed,
       equivalent,
-      safe: safe.length,
+      safe: offered.length - safeApartFromTestLimit.offered,
+      safeApartFromTestLimit,
       breaks,
       claims,
     };

@@ -35,13 +35,15 @@ async function score(project, commit, data) {
   const started = performance.now();
   try {
     const found = await withEngine(engine, project.root, { table: data.files, files: indexed, support }, (probe) =>
-      scoreView(data, probe, checker.check, { ...checker, large: Boolean(project.commit) }),
+      scoreView(data, probe, checker.check, { ...checker, large: Boolean(project.commit), controlSize: 40 }),
     );
     reports.push({ project: project.id, commit, ...found });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     console.log(
       `${project.id} ${JSON.stringify(found.counts)} ${found.refCounts.falseComplete} false complete, ` +
-        `${found.renameCounts.falseSafe} false safe, ${found.breaks.length} of ${found.safe} safe renames break it, ${seconds} s`,
+        `${found.safe} safe, ${found.safeApartFromTestLimit.offered} safe apart from the test limit, ` +
+        `${found.renameCounts.falseSafe} false safe (${found.safeApartFromTestLimit.falseSafe} behind the limit), ` +
+        `${found.audit.missed} misses in ${found.audit.checked} controls, ${seconds} s`,
     );
     for (const { at, name, errors } of found.breaks) console.log(`  ${at.join(":")} ${name}: ${errors[0].message}`);
   } finally {
@@ -82,6 +84,7 @@ const total = (count) => reports.reduce((sum, report) => sum + count(report), 0)
 console.log(
   `${reports.length} projects: ${total(({ counts }) => counts.wrong)} wrong, ` +
     `${total(({ refCounts }) => refCounts.falseComplete)} false complete, ` +
-    `${total(({ breaks }) => breaks.length)} of ${total(({ safe }) => safe)} safe renames break a project`,
+    `${total(({ renameCounts }) => renameCounts.falseSafe)} false safe of ` +
+    `${total(({ safe }) => safe)} safe and ${total(({ safeApartFromTestLimit }) => safeApartFromTestLimit.offered)} safe apart from the test limit`,
 );
 writeReport(output, { version: 2, typescript: ts.version, reports });

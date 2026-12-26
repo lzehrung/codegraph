@@ -53,8 +53,8 @@ async function scoreProject(set) {
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     console.log(
       `${set.id} ${JSON.stringify(score.counts)} ${score.refCounts.falseComplete} false complete, ` +
-        `${score.renameCounts.falseSafe} false safe, ` +
-        `checked ${score.renamesChecked.checked} of ${score.renamesChecked.of} safe renames, ${seconds} s`,
+        `${score.renameCounts.falseSafe} false safe (${score.safeApartFromTestLimit.falseSafe} behind the limit), ` +
+        `checked ${score.safe} safe and ${score.safeApartFromTestLimit.offered} safe apart from the test limit, ${seconds} s`,
     );
   } finally {
     await checker.dispose();

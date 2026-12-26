@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { judgeRenames } from "../../../scripts/accuracy/shared/breaks.mjs";
 import { decodeAnswers, encodeAnswers } from "../../../scripts/accuracy/shared/answers.mjs";
+import { renameOffer } from "../../../scripts/accuracy/shared/engine.mjs";
 import { collect } from "../../../scripts/accuracy/typescript/collect.mjs";
 import { createRenameCheck } from "../../../scripts/accuracy/typescript/rename-check.mjs";
 import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
@@ -49,6 +50,57 @@ describe("renames that break a program", () => {
     expect(score.renameCounts).toMatchObject({ exact: 1, falseSafe: 1 });
     expect(score.safe).toBe(2);
     expect(score.breaks).toMatchObject([{ name: "id", at: ["a.ts", 1, 24], errors: [{ file: "a.ts" }] }]);
+  });
+
+  it("checks edits blocked only by the candidate-test limit without calling them safe", async () => {
+    const limit = {
+      reason: "limit_exceeded",
+      provenance: { reason: "Candidate test scan exceeded the response limit." },
+    };
+    const preview = {
+      safe: false,
+      conflicts: [],
+      freshness: { state: "fresh" },
+      unsafeSites: [limit],
+      omittedCounts: { edits: 0, candidateTests: 2 },
+      edits: places("id").map((start) => ({
+        file: start[0],
+        range: { start, end: [start[0], start[1], start[2] + 2] },
+        oldText: "id",
+        newText: "codegraphTruthName",
+      })),
+    };
+    const position = (_file: number, at: Position) => at;
+    for (const other of [
+      { conflicts: [{ reason: "shadowing" }] },
+      { unsafeSites: [limit, { reason: "dynamic_access" }] },
+      { unsafeSites: [{ ...limit, provenance: { reason: "Reference scan exceeded the requested edit limit." } }] },
+      { omittedCounts: { edits: 1, candidateTests: 2 } },
+      { omittedCounts: { edits: 0, candidateTests: 0 } },
+      { freshness: { state: "stale" } },
+    ]) {
+      expect(renameOffer({ ...preview, ...other }, position)).toMatchObject({
+        safe: false,
+        safeApartFromTestLimit: false,
+        edits: [],
+      });
+    }
+    const probe = {
+      definition: () => null,
+      references: () => null,
+      rename: (at: Position) => (String(at) === String(places("id")[0]) ? renameOffer(preview, position) : null),
+    };
+    const score = await scoreView(data, probe, checker.check);
+    expect(score.safe).toBe(0);
+    expect(score.safeApartFromTestLimit).toMatchObject({ offered: 1, falseSafe: 1 });
+    expect(score.renameCounts.falseSafe).toBe(1);
+    expect(score.falseSafe).toMatchObject([{ name: "id", safeApartFromTestLimit: true, errorCount: 1 }]);
+    expect(score.claims.wrong).toContainEqual([
+      places("id")[0],
+      "renameApartFromTestLimit",
+      null,
+      "codegraphTruthName",
+    ]);
   });
 
   it("never acquits two broken requests because they compile together", async () => {
@@ -166,14 +218,14 @@ const ok: Same = 1;`;
       errors: group.filter(({ name }) => failing.has(name)).map(({ name }) => ({ file: "a.ts", message: name })),
       results: group.map(() => ({ verdict: "equivalent" })),
     });
-    const run = () => judgeRenames(renames, ["a.ts"], { check, checkGroup, large: true });
+    const run = () => judgeRenames(renames, ["a.ts"], { check, checkGroup, large: true, controlSize: 40 });
     const score = await run();
     expect(renames.filter((_, i) => score.results[i].verdict === "falseSafe").map(({ name }) => name)).toEqual([
       ...failing,
     ]);
     const first = [...checked].sort();
     expect(first.length).toBeLessThan(renames.length);
-    expect(score.audit.checked).toBeGreaterThan(0);
+    expect(score.audit.checked).toBe(40);
     checked.clear();
     renames.reverse();
     await run();

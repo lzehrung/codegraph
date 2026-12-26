@@ -75,7 +75,9 @@ export async function judgeRenames(renames, files, judge) {
   const single = ({ at, name, next, edits, exact }) => check(at, name, next, edits, exact);
   if (!batch && (!large || !checkGroup)) return { results: await Promise.all(renames.map(single)), audit };
   const groups = large ? disjointGroups(renames) : renames.map((item) => [item]);
-  const controls = large ? sample(groups.filter((g) => g.length > 1).flat(), files, CONTROL_SIZE) : new Set();
+  const controls = large
+    ? sample(groups.filter((g) => g.length > 1).flat(), files, judge.controlSize ?? CONTROL_SIZE)
+    : new Set();
   const answers = new Map();
   const isolated = new Map();
   if (batch) {
