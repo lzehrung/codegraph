@@ -49,8 +49,7 @@ import { RootBucketedLru } from "./memory-row-cache.js";
 import { initCacheReport } from "./reports.js";
 import { cacheRoot } from "./location.js";
 import { clearMemoryJsonCandidates } from "./json-candidates.js";
-import type { EngineHistory } from "../../engine/build.js";
-import type { EngineView } from "../../engine/view.js";
+import type { EngineHistory, EngineView } from "../../engine/view.js";
 import { lruMapGet } from "../../util/lru-map.js";
 
 import { getImplementationFingerprint } from "./options.js";
@@ -117,17 +116,27 @@ export function settleMemoryCacheEvictions(projectRoot: string, sinceSerial: num
 /** What the Rust engine made last of each project that a build with the memory cache asked for, by the key of its root. */
 const memoryEngineStates = new Map<string, EngineView>();
 
+function leavesOutLiveFile(state: EngineView, last: EngineView): boolean {
+  for (const [key, number] of last.numbers) {
+    if (!state.numbers.has(key) && fs.existsSync(last.files.get(number)!.module.file)) return true;
+  }
+  return false;
+}
+
 /**
  * What a build with the memory cache updates from. A state counts for as many entries as it has files, which is what the
- * TypeScript engine keeps of them, and has the same limit. The least recently used one goes first.
+ * TypeScript engine keeps of them, and has the same limit. The least recently used one goes first. A build of a file
+ * list does not take the place of a state with more files that are still there: another build will ask for those.
  */
-export function memoryEngineHistory(projectRoot: string): EngineHistory {
+export function memoryEngineHistory(projectRoot: string, isFileList = false): EngineHistory {
   const root = fileIdentityKey(path.resolve(projectRoot));
   return {
     get newest() {
       return lruMapGet(memoryEngineStates, root);
     },
     set newest(state) {
+      const last = memoryEngineStates.get(root);
+      if (isFileList && last && state && leavesOutLiveFile(state, last)) return;
       memoryEngineStates.delete(root);
       if (!state || state.files.size > MAX_MEMORY_CACHE_ENTRIES) return;
       let entries = state.files.size;

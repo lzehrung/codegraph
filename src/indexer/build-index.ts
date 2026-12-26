@@ -63,13 +63,8 @@ import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { openConfinedReadableFile, readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
-import {
-  buildWithEngine,
-  readsManifests,
-  type EngineBuild,
-  type EngineBuildInput,
-  type EngineHistory,
-} from "../engine/build.js";
+import { buildWithEngine, readsManifests, type EngineBuild, type EngineBuildInput } from "../engine/build.js";
+import type { EngineHistory } from "../engine/view.js";
 import { selectEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
@@ -3205,7 +3200,9 @@ async function buildIndexFromFileListInProbeCache(
         knownText: (file) => trustedSources?.get(file),
         ...engineReads(projectRoot, confinedRoot),
         opts,
-        history: helperOpts.engineHistory ?? (opts?.cache === "memory" ? memoryEngineHistory(projectRoot) : undefined),
+        history:
+          helperOpts.engineHistory ??
+          (opts?.cache === "memory" ? memoryEngineHistory(projectRoot, helperOpts.confineReads) : undefined),
         workspaceConfig,
         onRead: ensureBuildProgressStarted,
       })

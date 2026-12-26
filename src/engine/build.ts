@@ -22,12 +22,9 @@ import type { WorkspaceConfig } from "../util/workspace.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
 import type { EngineSelection } from "./selection.js";
-import { attachEngineView, type EngineView } from "./view.js";
+import { attachEngineView, type EngineHistory, type EngineView } from "./view.js";
 
 const READ_CONCURRENCY = 32;
-
-/** The newest finished state of one owner, such as an agent session. It lives as long as the owner keeps it. */
-export type EngineHistory = { newest: EngineView | undefined };
 
 export type EngineBuildInput = {
   selection: EngineSelection;

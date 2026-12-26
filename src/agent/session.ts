@@ -8,7 +8,7 @@ import {
   emitIndexCheckStart,
   type IndexSourceListing,
 } from "../indexer/build-index.js";
-import type { EngineHistory } from "../engine/build.js";
+import type { EngineHistory } from "../engine/view.js";
 import {
   attachQuerySyntaxViews,
   detachQuerySyntaxViews,

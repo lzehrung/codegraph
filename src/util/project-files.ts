@@ -1853,11 +1853,26 @@ export async function probeDirectoriesAbove(
   return new Map(kinds);
 }
 
-/** The junctions between `root` and some files that Git listed. */
+/** The junctions between `root` and some files that Git listed. One look at a directory tells of all that lie in it. */
 export async function findJunctionsAbove(root: string, files: Iterable<string>): Promise<string[]> {
   if (process.platform !== "win32") return [];
-  const kinds = await probeDirectoriesAbove(root, files);
-  return [...kinds].flatMap(([directory, kind]) => (kind === "link" ? [directory] : []));
+  const top = normalizePath(path.resolve(root));
+  const directories = directoriesAround(top, files);
+  directories.delete(top);
+  const inParents = Map.groupBy(directories, (directory) => path.posix.dirname(directory));
+  const found = await mapLimitSemaphore([...inParents], REALPATH_FILTER_CONCURRENCY, async ([parent, children]) => {
+    let candidates = children;
+    if (children.length > 1) {
+      const entries = await fsp.readdir(parent, { withFileTypes: true }).catch(() => undefined);
+      const links = entries?.filter((entry) => entry.isSymbolicLink());
+      const linked = new Set(links?.map(({ name }) => fileIdentityKey(`${parent}/${name}`)));
+      if (links) candidates = children.filter((child) => linked.has(fileIdentityKey(child)));
+    }
+    // Other things than links can look like one in a listing.
+    const kinds = await Promise.all(candidates.map((candidate) => probeSymlinkCandidate(root, candidate)));
+    return candidates.filter((_, at) => kinds[at] === "link");
+  });
+  return found.flat();
 }
 
 /**
