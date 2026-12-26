@@ -13,11 +13,14 @@ use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind};
 use super::renames::is_global;
 use super::{share_names, Declared};
-use crate::engine::facts::{is_own_file, of_name, of_values, DeclKind, FileFacts, Flags, Place, Term, TermId, UseId};
+use crate::engine::facts::{
+    is_own_file, of_name, of_values, DeclId, DeclKind, FileFacts, Flags, Place, Term, TermId, UseId,
+};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::{ImportTarget, Resolution, Tie};
+use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
 /// Whether several declarations of a name in one place of a file are one thing, and not a mistake.
@@ -55,11 +58,11 @@ pub(super) fn same(generation: &Generation, target: Declared) -> Related {
 fn beside(generation: &Generation, target: Declared, found: &mut Related) {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return };
     let (rules, reader, name) = (facts.rules(), generation.reader(), facts.name(decl.name));
-    let is_seen_elsewhere = !is_own_file(decl.container);
+    let is_shared = !is_own_file(decl.container) && (rules.sharing != Sharing::Scripts || !facts.is_module);
+    let files = if is_shared { generation.mentions().of([About::Name(name)]) } else { vec![target.file] };
     let mut variants = Vec::new();
-    for file in generation.mentions().of([About::Name(name)]) {
-        let is_known = file == target.file && makes_one(facts);
-        if is_known || !share_names(generation, target.file, file) || file != target.file && !is_seen_elsewhere {
+    for file in files {
+        if file == target.file && makes_one(facts) || !share_names(generation, target.file, file) {
             continue;
         }
         let Some(them) = generation.facts(file) else { continue };
@@ -88,6 +91,15 @@ fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution
     Some((of, generation.results(at.file)?.uses[also.index()]))
 }
 
+/// The name of a block that can add to a declaration or repeat it: the one of the type around a member. Nothing for a member
+/// of a type without a name.
+pub(super) fn block_name(facts: &FileFacts, id: DeclId) -> Option<Name> {
+    let decl = &facts.decls[id];
+    let around = || [of_values, of_name].into_iter().find_map(|side| facts.first_with_path(side(decl.container)));
+    let named = if decl.flags.has(Flags::MEMBER) { around()? } else { id };
+    Some(facts.name(facts.decls[named].name))
+}
+
 /// Adds the parts of a thing that blocks add to, whichever of them the target is.
 fn in_blocks(generation: &Generation, target: Declared, found: &mut Related) {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return };
@@ -103,14 +115,11 @@ fn in_blocks(generation: &Generation, target: Declared, found: &mut Related) {
     };
     let there = first.and_then(|first| Some((first, generation.facts(first.file)?, first.get(generation)?)));
     // Nothing looks for blocks under the name that an export gives a thing.
-    let Some((first, there, decl)) = there.filter(|(_, there, decl)| there.name(decl.name) == name) else {
+    let Some((first, there, _)) = there.filter(|(_, there, decl)| there.name(decl.name) == name) else {
         return found.doubts.push(linked(generation, target));
     };
-    // A block has the name of the type, also for the members in it.
-    let around = || [of_values, of_name].into_iter().find_map(|side| there.first_with_path(side(decl.container)));
-    let Some(holder) = (if decl.flags.has(Flags::MEMBER) { around() } else { Some(first.decl) }) else { return };
-    let blocks = generation.reader().adding(there.name(there.decls[holder].name));
-    let mut files: Vec<_> = blocks.map(|(_, written)| written.file()).collect();
+    let Some(block) = block_name(there, first.decl) else { return };
+    let mut files: Vec<_> = generation.reader().adding(block).map(|(_, written)| written.file()).collect();
     files.dedup();
     if files.is_empty() && first == target {
         return;

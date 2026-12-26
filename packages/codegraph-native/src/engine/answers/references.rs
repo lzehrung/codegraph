@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::renames::{new_name_obstacles, obstacles};
-use super::things::{same, together};
+use super::things::{block_name, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId, Typing,
@@ -565,7 +565,14 @@ impl Search<'_> {
                 let mut others = Declared::all(self.generation, file, results, id);
                 // An export can give the thing another name, and nothing looks for blocks under that one.
                 let is_other = !is_part && others.any(|other| self.targets.contains(&other));
-                if is_other || results.open(id).is_some() {
+                // Nobody knows to which type a lost block adds, but only one of its name can have its members.
+                let block = block_name(facts, part);
+                let is_held_alike = |each: &Declared| {
+                    self.generation.facts(each.file).is_some_and(|there| block_name(there, each.decl) == block)
+                };
+                let is_member = facts.decls[part].flags.has(Flags::MEMBER);
+                let can_be = results.open(id).is_some() && (!is_member || self.targets.iter().any(is_held_alike));
+                if is_other || can_be {
                     found.doubts.push(doubt(DoubtKind::Linked));
                 }
                 if !is_other {

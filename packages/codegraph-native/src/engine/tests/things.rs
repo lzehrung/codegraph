@@ -145,7 +145,12 @@ fn a_block_for_an_unknown_module_leaves_lists_open() {
     let doubt = "Linked lost.ts:1:37 Page";
     assert_eq!(uses_of(&now, "kit.ts", kit, "|Page", Purpose::Read), [doubt]);
     assert_eq!(uses_of(&now, "lost.ts", &lost, "|Page", Purpose::Read), [doubt]);
-    // The block can repeat a member of any type of the name.
+    // The block can repeat a member of any type of the name, and of no other type.
+    let other = "export interface Row { far: 1 }\nexport const far = 1\n";
+    let with_other = Fixture::new(&[("lost.ts", &*lost), ("other.ts", other)]).now();
+    for quote in ["|far: 1", "const |far"] {
+        assert_eq!(uses_of(&with_other, "other.ts", other, quote, Purpose::Read), [""; 0], "{quote}");
+    }
     assert_eq!(uses_of(&now, "kit.ts", kit, "|far", Purpose::Read), ["Linked lost.ts:1:44 far"]);
     for purpose in [Purpose::Read, Purpose::Rename] {
         assert_eq!(uses_of(&now, "kit.ts", kit, "|id", purpose), [""; 0], "{purpose:?}");
