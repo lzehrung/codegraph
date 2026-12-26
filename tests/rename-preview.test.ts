@@ -4908,9 +4908,13 @@ describe("names that are not plain identifiers", () => {
       ],
     },
   ])("keeps a $form rename unsafe at its declaration", async ({ form, file, name, uses = [], line, lines }) => {
-    // The address of a module is no name to the Rust engine.
-    if (form === "TypeScript quoted module") useTypeScriptEngine("a quoted name");
-    const result = await preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
+    const answer = preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
+    if (form === "TypeScript quoted module" && byEngine("a quoted name", false, true)) {
+      // The address of a module is no name, so there is no declaration to rename.
+      await expect(answer).rejects.toThrow(`${file}::${name}`);
+      return;
+    }
+    const result = await answer;
     expect(result).toMatchObject({ safe: false, conflicts: [] });
     expect(result.edits).toEqual([line, ...uses].map((each) => `${file}:${each} ${name}->other`));
     expect(result.unsafe).toEqual([`${line}:unsupported_syntax:${name}`]);
