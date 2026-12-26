@@ -24,6 +24,8 @@ For the current-to-Rust comparison, pass `tests/accuracy/typescript/reviewed.jso
 - A response can refuse a rename just because it omitted candidate tests. `safeApartFromTestLimit` counts those offers, fresh-name offers, failures and unknowns separately. The judge requires a fresh or refreshed response, no conflict or omitted edit, and just the candidate-test limit in the unsafe sites. It checks the returned edits without changing the engine or its limits. These are **not** user-visible safe previews: the engine may skip later checks after a refusal. `safe` excludes them; the total `falseSafe` includes failures in both groups. Claims distinguish `rename` from `renameApartFromTestLimit`.
 - Small previews run alone. On large projects the judge groups disjoint edits and splits failures. `audit` compares up to 40 hash-selected grouped requests per project with isolated checks and uses the isolated verdicts. Groups can hide interacting errors outside the sample: the two-rename `keyof` control in `breaks.test.ts` exposes two misses out of two.
 
+On each of Hono and zod, the full Rust run and the sampled current-engine run each had zero missed failures in 40 isolated controls. One Hono current-engine control went the other way: a group reported a failure that disappeared in isolation. These are sample counts, not a guarantee for the other groups.
+
 This checks the selected sources, not external consumers, generated names or arbitrary runtime behavior. Diagnostics are compared by code and mapped location; an existing error can mask another of the same code there.
 
 ## Historical main baseline

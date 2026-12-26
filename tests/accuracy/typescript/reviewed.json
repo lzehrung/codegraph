@@ -1047,5 +1047,13 @@
     "question": "partialSite",
     "site": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 336, 43],
     "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/tests/prototypes.test.ts", 26, 13],
+    "question": "renameApartFromTestLimit",
+    "next": "CodegraphTruthName_332_26_13",
+    "reason": "The interface and all type uses move together. The constructor and its value uses stay together. TypeScript splits the merged declaration set but the renamed type still has the augmented method."
   }
 ]
