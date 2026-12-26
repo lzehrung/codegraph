@@ -65,6 +65,20 @@ describe("per-claim gate", () => {
     ]);
   });
 
+  it("takes one reason for several places, and only for those", async () => {
+    const before = await run(first, second, [first]);
+    const after = await run(second, first, [first]);
+    const lost = { kind: "lostRight", project: "sample", question: "definition", reason: "Reviewed fixture" };
+    const all = compareClaims(before, after);
+    expect(all).toMatchObject([
+      { kind: "lostRight", at: ["unit.py", 2, 1] },
+      { kind: "gainedWrong", at: ["unit.py", 2, 1] },
+    ]);
+    expect(compareClaims(before, after, [{ ...lost, places: { "unit.py": "9:1 2:1" } }])).toEqual([all[1]]);
+    expect(compareClaims(before, after, [{ ...lost, places: { "unit.py": "9:1 3:1" } }])).toEqual(all);
+    expect(compareClaims(before, after, [{ ...lost, places: { "other.py": "2:1" } }])).toEqual(all);
+  });
+
   it("reports the loss and new error when wins elsewhere leave totals unchanged", async () => {
     const before = await run(first, second, [first]);
     const after = await run(second, first, [second]);

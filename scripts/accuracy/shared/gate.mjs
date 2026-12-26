@@ -24,11 +24,19 @@ function key({ kind, project, tags, view, at, question, site, next }) {
   return JSON.stringify([kind, project, tags, view, at, question, site, next]);
 }
 
+// `places` gives one reason for many declarations, whatever the build, the view or the proposed name is.
+function placeKey({ kind, project, question }, file, place) {
+  return JSON.stringify([kind, project, question, file, place]);
+}
+
 export function compareClaims(base, head, reviewed = []) {
   const allowed = new Set();
   for (const change of reviewed) {
     if (typeof change.reason !== "string" || !change.reason.trim()) throw new Error("A reviewed loss needs a reason");
-    allowed.add(key(change));
+    if (!change.places) allowed.add(key(change));
+    for (const [file, places] of Object.entries(change.places ?? {})) {
+      for (const place of places.split(" ")) allowed.add(placeKey(change, file, place));
+    }
   }
   const changes = [];
   function subtract(left, right, side, kind) {
@@ -37,7 +45,9 @@ export function compareClaims(base, head, reviewed = []) {
     for (const claim of entries(left.reports, side)) {
       if (kept.has(key(claim))) continue;
       const change = { kind, ...claim };
-      if (!allowed.has(key(change))) changes.push(change);
+      const [file, ...place] = change.at;
+      const isGrouped = !change.site && allowed.has(placeKey(change, file, place.join(":")));
+      if (!isGrouped && !allowed.has(key(change))) changes.push(change);
     }
   }
   subtract(base, head, "right", "lostRight");
