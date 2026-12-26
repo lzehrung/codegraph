@@ -1,7 +1,7 @@
 //! Every use of a declaration, every place that keeps the list from being called complete, and whatever stands against
 //! a new name although the list is complete. The last two are different questions.
 
-use std::cell::OnceCell;
+use std::cell::{LazyCell, OnceCell};
 use std::collections::HashSet;
 
 use super::members::{files_that_see, form, Form};
@@ -643,6 +643,7 @@ impl Search<'_> {
             let own = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == self.name);
             found.obstacles.extend(own.map(|(_, at)| Doubt { kind: DoubtKind::Quoted(*at), file, at: None }));
         }
+        let is_seen = LazyCell::new(|| self.is_seen_from(file, facts));
         for (id, each) in named {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
@@ -721,7 +722,7 @@ impl Search<'_> {
                 walk.own_keys.extend(is_own.then(|| doubt(DoubtKind::OpenUse(reason))));
                 continue;
             }
-            if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
+            if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each, &|| *is_seen)) {
                 continue;
             }
             found.doubts.push(doubt(match reason {
@@ -774,17 +775,29 @@ impl Search<'_> {
     fn is_seen_from(&self, file: FileId, facts: &FileFacts) -> bool {
         let is_open = |(_, each): (UseId, &Use)| each.place == Place::Unplaced;
         let seeing = self.seeing.get_or_init(|| {
-            let is_added = |each: &Declared| each.get(self.generation).is_none_or(|decl| decl.flags.has(Flags::AUGMENTS));
+            let is_added =
+                |each: &Declared| each.get(self.generation).is_none_or(|decl| decl.flags.has(Flags::AUGMENTS));
             let is_known = !self.targets.iter().any(is_added);
             files_that_see(self.generation, self.targets.iter().map(|each| each.file)).filter(|_| is_known)
         });
         let sees = |seeing: &HashSet<FileId>| seeing.contains(&file);
-        facts.is_untyped || !facts.errors.is_empty() || facts.uses.iter().any(is_open) || seeing.as_ref().is_none_or(sees)
+        if facts.is_untyped || !facts.errors.is_empty() || seeing.as_ref().is_none_or(sees) {
+            return true;
+        }
+        count(Work::UsesSeen, facts.uses.len());
+        facts.uses.iter().any(is_open)
     }
 
     /// Whether the place of a name without a target proves that the declaration is not meant. Only proof keeps the name
     /// from being a doubt.
-    fn is_ruled_out(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
+    fn is_ruled_out(
+        &self,
+        decl: &Decl,
+        file: FileId,
+        facts: &FileFacts,
+        each: &Use,
+        is_seen: &dyn Fn() -> bool,
+    ) -> bool {
         let is_member = decl.flags.has(Flags::MEMBER);
         let has_no_role = each.place == Place::Unplaced;
         if is_inner(decl) {
@@ -808,7 +821,7 @@ impl Search<'_> {
         let is_hidden = rules.hides_unexported && !is_member && !decl.flags.has(Flags::EXPORTED);
         // What a module exports is a member of no type.
         let is_of_type = is_member && decl.container != EXPORTS_PATH && rules.has_module_values;
-        let is_unseen = || is_of_type && !self.is_seen_from(file, facts);
+        let is_unseen = || is_of_type && !is_seen();
         match each.place {
             // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
             // object.
