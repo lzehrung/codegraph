@@ -44,6 +44,7 @@ import {
   isAbsoluteFilePath,
   isFilePathWithinRoot,
   normalizePath,
+  relativeAsSpelled,
 } from "../../util/paths.js";
 import { RootBucketedLru } from "./memory-row-cache.js";
 import { initCacheReport } from "./reports.js";
@@ -206,10 +207,11 @@ export function resetDiskModuleCacheSqliteStateForTests(): void {
 }
 
 export function cacheRelativePath(projectRoot: string, file: string): string {
+  const spelled = relativeAsSpelled(projectRoot, file);
+  if (spelled !== undefined) return spelled;
   const root = path.resolve(projectRoot);
   const absolute = path.isAbsolute(file) ? file : path.resolve(root, file);
-  const relative = path.relative(root, absolute).replace(/\\/g, "/");
-  return relative || ".";
+  return path.relative(root, absolute).replace(/\\/g, "/") || ".";
 }
 
 export function cacheAbsolutePath(projectRoot: string, file: string): string {

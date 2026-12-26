@@ -25,6 +25,7 @@ import {
   setFileIdentityCaseInsensitive,
 } from "../src/util/paths.js";
 import { createAgentFileLookup, resolveAgentSnapshotFile } from "../src/agent/normalize.js";
+import { cacheRelativePath } from "../src/indexer/build-cache/module-cache.js";
 import { getDependencies, getShortestPath } from "../src/graphs/traversal.js";
 import { createGraphFileResolver, createImpactIncludeMatcher, normalizeImpactFilePath } from "../src/impact/path.js";
 import type { Graph } from "../src/types.js";
@@ -371,6 +372,9 @@ describe("files spelled below their root", () => {
 
       expect(toProjectRelativePath(root, file), file).toBe(relativePath);
       expect(isFilePathWithinRoot(root, file), file).toBe(isFilePathWithinRoot(root, roundabout));
+      // A cache only has roots of its own host.
+      const stored = path.relative(root, file).replace(/\\/g, "/") || ".";
+      if (path.isAbsolute(root)) expect(cacheRelativePath(root, file), file).toBe(stored);
       if (relativePath === null) {
         expect(() => assertFilePathWithinRoot(root, file), file).toThrow(/outside/);
         continue;
@@ -388,6 +392,7 @@ describe("files spelled below their root", () => {
   ])("are not those of a sibling whose name starts like the root's: %s, %s", (root, file) => {
     expect(isFilePathWithinRoot(root, file)).toBe(false);
     expect(toProjectRelativePath(root, file)).toBe(null);
+    if (path.isAbsolute(root)) expect(cacheRelativePath(root, file)).toBe(`..${file.slice(file.indexOf("/repo"))}`);
   });
 });
 
