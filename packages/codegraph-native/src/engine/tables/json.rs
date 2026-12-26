@@ -37,9 +37,9 @@ impl Json {
         match node.kind() {
             _ if depth > MAX_DEPTH => Self::Other,
             "string" => Self::Text(unquoted(&source[node.byte_range()])),
-            "array" => Self::List(parts(node).into_iter().map(|part| Self::of(part, source, depth + 1)).collect()),
+            "array" => Self::List(parts(node).map(|part| Self::of(part, source, depth + 1)).collect()),
             "object" => {
-                let pairs = parts(node).into_iter().filter_map(|pair| {
+                let pairs = parts(node).filter_map(|pair| {
                     let key = pair.child_by_field_name("key").filter(|key| key.kind() == "string")?;
                     let value = pair.child_by_field_name("value")?;
                     Some((unquoted(&source[key.byte_range()]), Self::of(value, source, depth + 1)))
