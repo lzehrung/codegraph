@@ -147,7 +147,13 @@ impl Through {
 fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseId> {
     let Place::Member(of) = facts.uses[id].place else { return None };
     let Term::Name(module) = facts.terms[of] else { return None };
-    results.modules(module).next().is_some().then_some(module)
+    // The graph asks for every use, and few names stand for several things.
+    let is_module = match results.uses[module.index()] {
+        Resolution::Module(_) => true,
+        Resolution::Several(_) => results.modules(module).next().is_some(),
+        _ => false,
+    };
+    is_module.then_some(module)
 }
 
 /// Whether a name at the top of one file is a name at the top of the other one as well.
