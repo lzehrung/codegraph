@@ -904,7 +904,10 @@ describe("rename preview", () => {
           if (!field) throw new Error("Missing field rename target");
           const result = await previewRenameInSnapshot(snapshot, { root, handle: field.handle, newName: "storage" });
           if (doubt) expectRenameDoubt(result, doubt);
-          else expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(complete);
+          else expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(false);
+          // The decoy files spell the name in strings, which a rename does not edit.
+          if (complete && !doubt)
+            expect(new Set(result.unsafeSites.map((site) => site.reason))).toEqual(new Set(["unaccounted_occurrence"]));
           expect(
             editSites(result)
               .map((site) => site.join(":"))
@@ -1085,7 +1088,11 @@ describe("rename preview", () => {
       expect(collision.safe).toBe(false);
       expect(collision.conflicts).toContainEqual(expect.objectContaining({ reason: "name_collision" }));
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "renamed" });
-      expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(true);
+      // `unrelated.ts` holds a string that equals the member's name; the rename does not edit it, and says so.
+      expect(result.safe).toBe(false);
+      expect(result.unsafeSites.map((site) => [site.location.file, site.reason])).toEqual([
+        ["unrelated.ts", "unaccounted_occurrence"],
+      ]);
       expect(result.edits.map((edit) => [edit.file, edit.oldText, edit.newText])).toEqual([
         ["line.ts", "tag", "renamed"],
         ["read.ts", "tag", "renamed"],

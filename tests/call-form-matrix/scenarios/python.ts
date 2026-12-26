@@ -116,7 +116,7 @@ print(go(False), go(True))
 `,
     },
     uses: { u: { either: ["first", "second"] } },
-    refs: { first: { optional: ["u"], partial: true }, second: { optional: ["u"], partial: true } },
+    refs: { first: { possible: ["u"] }, second: { possible: ["u"] } },
     renames: [
       { of: "first", to: "start", unsafe: true, edits: ["first", "second", "u"] },
       { of: "second", to: "start", unsafe: true, edits: ["first", "second", "u"] },
@@ -169,7 +169,7 @@ print(start(Job()))
 `,
     },
     uses: { u: null },
-    refs: { run: { optional: ["u"], partial: true } },
+    refs: { run: { possible: ["u"] } },
     renames: [{ of: "run", to: "execute", unsafe: true, edits: ["run", "u"] }],
   },
   "override-rename": {
@@ -442,7 +442,7 @@ print(Store().@[u]save(), run(Store()))
 `,
     },
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], possible: ["s"] } },
+    refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },
   "broken-line": {
@@ -459,7 +459,7 @@ def run():
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {
@@ -516,7 +516,7 @@ print(repo.@[u1]log(), repo.@[u2]table(), Repo.@[u3]table(), Other().@[u4]log())
     uses: { u1: "mix", u2: "st", u3: "st", u4: "decoy" },
     refs: { mix: ["u1"], st: ["u2", "u3"] },
     renames: [
-      { of: "mix", to: "write", edits: ["mix", "u1"] },
+      { of: "mix", to: "write", unsafe: true, edits: ["mix", "u1"] },
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },

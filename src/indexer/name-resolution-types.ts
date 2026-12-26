@@ -231,7 +231,9 @@ export type ReferenceHooks = Readonly<{
     target: SymbolDef,
     declaration: SyntaxNodeLike,
     inTargetFile: boolean,
-  ) => "other" | "multiple" | undefined;
+  ) => "other" | "multiple" | "label" | undefined;
+  /** The callable that takes an argument under this parameter's name, so that a `label` can be a use of it. */
+  labelledParameterOwner?: (parameterName: SyntaxNodeLike) => SyntaxNodeLike | null | undefined;
   /** Choose the identifier token from a normalized reference spelling bucket. */
   occurrenceNameNode?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
   /** Extra identifier tokens distinct from the spellings used by reference collection. */

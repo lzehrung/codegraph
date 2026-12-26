@@ -408,7 +408,9 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
       {
         declaration: { file: "Factory.kt", line: 4, token: "metric" },
         reads: [{ file: "Factory.kt", line: 5, token: "metric", occurrence: 2 }],
-        renameSafe: true,
+        renameSafe: false,
+        // The label names the class of the same name, which a call by name does not tell apart.
+        doubt: "Factory.kt:5:20",
       },
       {
         declaration: { file: "Constructors.kt", line: 3, token: "level" },

@@ -10,6 +10,11 @@ export function definitionIdentityKey(def: SymbolDef): string {
   return `${fileIdentityKey(def.file)}:${def.range.start.index ?? `${def.range.start.line}:${def.range.start.column}`}`;
 }
 
+/** Whether `def` is a member of a type. Go declares a method outside its type, so only the callable says it. */
+export function isMemberDefinition(def: SymbolDef): boolean {
+  return !!def.isMember || def.callable?.kind === "instance-method";
+}
+
 export function sameDef(left: SymbolDef, right: SymbolDef, languageExtensions?: LanguageExtensionMap): boolean {
   const leftIndex = left.range.start.index ?? 0;
   const rightIndex = right.range.start.index ?? 0;

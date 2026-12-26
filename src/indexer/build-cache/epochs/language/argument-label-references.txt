@@ -1,0 +1,1 @@
+An argument label (`area(width=2)`) that is not listed leaves the references of a parameter partial.

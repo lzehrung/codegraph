@@ -1,0 +1,479 @@
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { buildProjectIndex, findReferences, goToDefinition, symbolId, type ProjectIndex } from "../src/index.js";
+import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
+
+const roots = createTempRootRegistry();
+const options = { cache: "off", threads: 1, useNativeWorkers: false, logLevel: "silent" } as const;
+afterEach(async () => {
+  await roots.cleanup();
+});
+
+async function project(files: Record<string, string>) {
+  const root = await roots.create("cg-shared-claims-");
+  await writeFiles(root, files);
+  return { root, index: await buildProjectIndex(root, options) };
+}
+
+/** `safe`, or the conflict and unsafe-site reasons of one rename. */
+async function renaming(files: Record<string, string>, site: Site, names: readonly string[]) {
+  const { root, index } = await project(files);
+  const found = await goToDefinition(index, await requestAt(root, site));
+  if (found.status !== "ok") throw new Error(found.reason);
+  const snapshot = await snapshotOf(root, index);
+  const answers: Record<string, string> = {};
+  for (const newName of names) {
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(found.definition), newName });
+    const reasons = [...preview.conflicts, ...preview.unsafeSites].map((entry) => entry.reason);
+    answers[newName] = preview.safe ? "safe" : [...new Set(reasons)].sort().join();
+  }
+  return answers;
+}
+
+async function referencesAt(root: string, index: ProjectIndex, site: Site) {
+  const refs = await findReferences(index, await requestAt(root, site));
+  if (refs.status !== "ok") throw new Error(refs.reason);
+  return refs;
+}
+
+async function coverageOf(files: Record<string, string>, site: Site) {
+  const { root, index } = await project(files);
+  return (await referencesAt(root, index, site)).referenceCoverage.state;
+}
+
+describe("a new name that the language keeps or another declaration takes", () => {
+  const ts = [
+    "export function load() { return 1; }",
+    "export function run() { const read = 2; return load() + read; }",
+    "export function other() { const spare = 3; return spare; }",
+    "export class Repo { save() { return 1; } }",
+    "export function use(repo: Repo) { let total = 0; total += Math.round(load()); return total + repo.save(); }",
+    "",
+  ].join("\n");
+
+  it("refuses a reserved word, a nearer declaration and a capture in TypeScript", async () => {
+    const files = { "main.ts": ts };
+    const load = { file: "main.ts", line: 1, token: "load" };
+    // `spare` is declared in another function and `delete` names a member fine, so both stay safe.
+    expect(await renaming(files, load, ["delete", "read", "spare"])).toEqual({
+      delete: "invalid_identifier",
+      read: "shadowing",
+      spare: "safe",
+    });
+    expect(await renaming(files, { file: "main.ts", line: 4, token: "save" }, ["delete", "then"])).toEqual({
+      delete: "safe",
+      then: "invalid_identifier",
+    });
+    // A function may take the name of a local in its own body, unless it calls itself there.
+    const own = {
+      "main.ts":
+        "export function load() { const read = 1; return read; }\nexport function walk() { const step = walk; }\n",
+    };
+    expect(await renaming(own, { file: "main.ts", line: 1, token: "load" }, ["read"])).toEqual({ read: "safe" });
+    expect(await renaming(own, { file: "main.ts", line: 2, token: "walk" }, ["step"])).toEqual({ step: "shadowing" });
+    // The renamed local would take over the call of the global `Math`.
+    expect(await renaming(files, { file: "main.ts", line: 5, token: "total" }, ["Math", "sum"])).toEqual({
+      Math: "shadowing",
+      sum: "safe",
+    });
+  });
+
+  it("reads PHP function names without case", async () => {
+    const files = {
+      "main.php": [
+        "<?php",
+        "function load() { return 1; }",
+        "function fetch() { return 2; }",
+        "class Repo { private $size = 1; function save() { return $this->size; } }",
+        "$repo = new Repo();",
+        "echo load() . fetch() . $repo->save();",
+        "",
+      ].join("\n"),
+    };
+    expect(await renaming(files, { file: "main.php", line: 2, token: "load" }, ["FETCH", "list", "read"])).toEqual({
+      FETCH: "shadowing",
+      list: "invalid_identifier",
+      read: "safe",
+    });
+    // A method may take a keyword, and a property is no method.
+    expect(await renaming(files, { file: "main.php", line: 4, token: "save" }, ["list", "size", "__call"])).toEqual({
+      list: "safe",
+      size: "safe",
+      __call: "invalid_identifier",
+    });
+  });
+
+  it("refuses names that Go and Python give a meaning", async () => {
+    const go = {
+      "go.mod": "module example.test/a\n\ngo 1.22\n",
+      "a.go": "package a\n\nfunc Load() int { return 1 }\n\ntype Store struct{}\n\nfunc (Store) run() {}\n",
+    };
+    expect(await renaming(go, { file: "a.go", line: 3, token: "Load" }, ["init", "Read"])).toEqual({
+      init: "invalid_identifier",
+      Read: "safe",
+    });
+    // Only a function called `init` runs by itself.
+    expect(await renaming(go, { file: "a.go", line: 7, token: "run" }, ["init"])).toEqual({ init: "safe" });
+    const python = { "a.py": "def load():\n    return 1\n\n\ndef show():\n    print(load())\n" };
+    expect(await renaming(python, { file: "a.py", line: 1, token: "load" }, ["__add__", "print", "read"])).toEqual({
+      __add__: "invalid_identifier",
+      print: "shadowing",
+      read: "safe",
+    });
+  });
+
+  it("refuses an unexported Go name that another package reads", async () => {
+    const go = {
+      "go.mod": "module example.test/a\n\ngo 1.22\n",
+      "lib/lib.go": "package lib\n\nfunc Load() int { return 1 }\n\nfunc Use() int { return 2 }\n",
+      "lib/peer.go": "package lib\n\nfunc taken() {}\n",
+      "main.go": 'package main\n\nimport "example.test/a/lib"\n\nfunc main() { println(lib.Load()) }\n',
+    };
+    expect(await renaming(go, { file: "lib/lib.go", line: 3, token: "Load" }, ["fetch", "Fetch"])).toEqual({
+      fetch: "invalid_identifier",
+      Fetch: "safe",
+    });
+    // Only the package itself uses `Use`; a sibling file of the package already declares `taken`.
+    expect(await renaming(go, { file: "lib/lib.go", line: 5, token: "Use" }, ["read", "taken"])).toEqual({
+      read: "safe",
+      taken: "name_collision",
+    });
+  });
+
+  it("counts a function's parameters and body as one scope", async () => {
+    const go = {
+      "go.mod": "module example.test/a\n\ngo 1.22\n",
+      "a.go": [
+        "package a",
+        "",
+        "func f(user int, idle string) int {",
+        "\tn := user",
+        "\tif n > 0 {",
+        "\t\tvalue := 1",
+        "\t\treturn value",
+        "\t}",
+        "\treturn n",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    // `n := n` does not compile, and the inner block uses neither name.
+    expect(await renaming(go, { file: "a.go", line: 3, token: "user" }, ["n", "value"])).toEqual({
+      n: "shadowing",
+      value: "safe",
+    });
+    expect(await renaming(go, { file: "a.go", line: 4, token: "n" }, ["idle", "value"])).toEqual({
+      idle: "shadowing",
+      value: "safe",
+    });
+  });
+
+  it.each([
+    [
+      "a TypeScript method and its fields",
+      "a.ts",
+      "export class Repo {\n  save() { return this.path + this.size; }\n  size = 1;\n  constructor(private path: string) {}\n}\nexport class Other { width = 1; }\n",
+      { line: 2, token: "save" },
+    ],
+    [
+      "a JavaScript method and its assigned fields",
+      "a.js",
+      "export class Repo {\n  save() { return 1; }\n  constructor(path, size) { this.path = path; this.size = size; }\n}\nexport class Other { constructor() { this.width = 1; } }\n",
+      { line: 2, token: "save" },
+    ],
+    [
+      "a Python method and its attributes",
+      "a.py",
+      "class Repo:\n    def save(self):\n        return 1\n\n    def __init__(self, path):\n        self.path = path\n        self.size = 1\n\n\nclass Other:\n    def __init__(self):\n        self.width = 1\n",
+      { line: 2, token: "save" },
+    ],
+    [
+      "a C field and its neighbours",
+      "a.c",
+      "struct Repo {\n  int save;\n  int path;\n  int size;\n};\nstruct Other { int width; };\n",
+      { line: 2, token: "save" },
+    ],
+  ])("refuses for %s the name of a member of the same type only", async (_form, file, source, site) => {
+    expect(await renaming({ [file]: source }, { file, ...site }, ["path", "size", "width"])).toEqual({
+      path: "name_collision",
+      size: "name_collision",
+      width: "safe",
+    });
+  });
+});
+
+describe("a string that equals a member's name", () => {
+  const python = {
+    "a.py": [
+      "class Store:",
+      "    def save(self):",
+      "        return 1",
+      "",
+      "    def load(self):",
+      "        return 2",
+      "",
+      "",
+      "def run(store):",
+      '    return getattr(store, "save")()',
+      "",
+      "",
+      'print("load the store", run(Store()), Store().save(), Store().load())',
+      "",
+    ].join("\n"),
+  };
+
+  it("makes that member's rename unsafe, and no other", async () => {
+    expect(await renaming(python, { file: "a.py", line: 2, token: "save" }, ["keep"])).toEqual({
+      keep: "unaccounted_occurrence",
+    });
+    // The text only contains `load`, and the module function `run` is no member.
+    expect(await renaming(python, { file: "a.py", line: 5, token: "load" }, ["keep"])).toEqual({ keep: "safe" });
+    expect(await coverageOf(python, { file: "a.py", line: 2, token: "save" })).toBe("complete");
+  });
+
+  it("does not read strings where no code finds a member by its name", async () => {
+    const rust =
+      'struct Store { save: u8 }\nfn main() { let s = Store { save: 1 }; println!("{} {}", "save", s.save); }\n';
+    const answers = await renaming({ "main.rs": rust }, { file: "main.rs", line: 1, token: "save" }, ["keep"]);
+    expect(answers["keep"]).not.toContain("unaccounted_occurrence");
+    const c = 'struct store { int save; };\nint run(struct store *s) { puts("save"); return s->save; }\n';
+    expect(await renaming({ "main.c": c }, { file: "main.c", line: 1, token: "save" }, ["keep"])).toEqual({
+      keep: "safe",
+    });
+    const cpp = 'struct Store { int save() { return 1; } };\nint run(Store s) { puts("save"); return s.save(); }\n';
+    expect(await renaming({ "main.cpp": cpp }, { file: "main.cpp", line: 1, token: "save" }, ["keep"])).toEqual({
+      keep: "safe",
+    });
+  });
+
+  it("reads a Go template field", async () => {
+    const go = {
+      "go.mod": "module example.test/a\n\ngo 1.22\n",
+      "a.go": [
+        "package a",
+        "",
+        "type Page struct{}",
+        "",
+        'func (Page) Title() string { return "page" }',
+        'func (Page) Body() string  { return "Body text" }',
+        "",
+        'const view = "<h1>{{ .Title }}</h1>"',
+        "",
+      ].join("\n"),
+    };
+    expect(await renaming(go, { file: "a.go", line: 5, token: "Title" }, ["Head"])).toEqual({
+      Head: "unaccounted_occurrence",
+    });
+    expect(await renaming(go, { file: "a.go", line: 6, token: "Body" }, ["Text"])).toEqual({ Text: "safe" });
+  });
+});
+
+describe("a label that can name a parameter", () => {
+  it.each([
+    [
+      "Python",
+      "a.py",
+      "def area(width, height):\n    return width * height\n\n\nprint(area(width=2, height=3))\n",
+      { line: 1, token: "width" },
+    ],
+    [
+      "PHP",
+      "a.php",
+      "<?php\nfunction area($width, $height) { return $width * $height; }\necho area(width: 2, height: 3);\n",
+      { line: 2, token: "width" },
+    ],
+    [
+      "Ruby",
+      "a.rb",
+      "def area(width:, height:)\n  width * height\nend\nputs area(width: 2, height: 3)\n",
+      {
+        line: 1,
+        token: "width",
+      },
+    ],
+    [
+      "Swift",
+      "a.swift",
+      "func area(width: Int, height: Int) -> Int { width * height }\nprint(area(width: 2, height: 3))\n",
+      { line: 1, token: "width" },
+    ],
+    [
+      "Kotlin",
+      "a.kt",
+      "fun area(width: Int, height: Int): Int = width * height\nval size = area(width = 2, height = 3)\n",
+      { line: 1, token: "width" },
+    ],
+  ])(
+    "leaves a %s parameter partial at its label only in a call of its function",
+    async (_language, file, source, site) => {
+      const { root, index } = await project({ [file]: source });
+      const { state, unaccountedOccurrence } = (await referencesAt(root, index, { file, ...site })).referenceCoverage;
+      const called = source.indexOf("width", source.lastIndexOf("area("));
+      expect([state, unaccountedOccurrence?.range.start.index]).toEqual(["partial", called]);
+      const start = source.lastIndexOf("area(");
+      const other = `${source.slice(0, start)}volume${source.slice(start + "area".length)}`;
+      expect(await coverageOf({ [file]: other }, { file, ...site })).toBe("complete");
+    },
+  );
+
+  it("stays complete for a label in a call of another name", async () => {
+    const files = {
+      "a.py": [
+        "def area(width):",
+        "    return width",
+        "",
+        "",
+        "class Box:",
+        "    width = 1",
+        "",
+        "",
+        'print(area(1), Box().width, dict(width=4), "{width}".format(width=5))',
+        "",
+      ].join("\n"),
+    };
+    expect(await coverageOf(files, { file: "a.py", line: 1, token: "width" })).toBe("complete");
+  });
+
+  it("reads a constructor's label under the name of its type and in a subclass", async () => {
+    const box = "class Box:\n    def __init__(self, width=0):\n        self.size = width\n";
+    const target = { file: "box.py", line: 2, token: "width" };
+    const direct = "from box import Box\n\nprint(Box(width=3))\n";
+    expect(await coverageOf({ "box.py": box, "use.py": direct }, target)).toBe("partial");
+    const subclass =
+      "from box import Box\n\n\nclass Frame(Box):\n    def __init__(self):\n        super().__init__(width=3)\n";
+    expect(await coverageOf({ "box.py": box, "use.py": subclass }, target)).toBe("partial");
+    const ruby = {
+      "box.rb": "class Box\n  def initialize(width:)\n    @size = width\n  end\nend\n",
+      "use.rb": "require_relative 'box'\nputs Box.new(width: 3)\n",
+    };
+    expect(await coverageOf(ruby, { file: "box.rb", line: 2, token: "width" })).toBe("partial");
+  });
+});
+
+describe("a component's markup", () => {
+  const helpers = { "helpers.ts": "export function format(value: number) {\n  return value;\n}\n" };
+  const script = '<script setup lang="ts">\nimport { format } from "./helpers";\nconst total = 1;\n</script>\n';
+  const target = { file: "helpers.ts", line: 1, token: "format" };
+
+  it.each([
+    ["an interpolation", "App.vue", "<template>\n  <p>{{ format(total) }}</p>\n</template>\n"],
+    ["a bound attribute", "App.vue", '<template>\n  <p :title="format(total)">x</p>\n</template>\n'],
+    ["an event", "App.vue", '<template>\n  <p @click="format">x</p>\n</template>\n'],
+    ["a style binding", "App.vue", "<style>\np { width: v-bind(format); }\n</style>\n"],
+    ["a Svelte brace", "App.svelte", "<p>{format(total)}</p>\n"],
+    ["a Svelte handler", "App.svelte", "<p on:click={() => format(1)}>x</p>\n"],
+    ["a Svelte action", "App.svelte", "<p use:format>x</p>\n"],
+  ])("leaves a list partial for a use in %s", async (_label, file, markup) => {
+    expect(await coverageOf({ ...helpers, [file]: script + markup }, target)).toBe("partial");
+  });
+
+  it("keeps a list complete for words in the text of a page", async () => {
+    const files = {
+      ...helpers,
+      "App.vue": `${script}<template>\n  <!-- {{ format(total) }} -->\n  <p title="format">format the {{ total }}</p>\n</template>\n`,
+      "App.svelte": `${script}<!-- {format} -->\n<p title="format">format the {total}</p>\n`,
+    };
+    expect(await coverageOf(files, target)).toBe("complete");
+  });
+
+  it("reads a component tag in either spelling", async () => {
+    const files = {
+      "card.ts": "export const MyCard = { name: 'card' };\n",
+      "App.vue":
+        '<script setup>\nimport { MyCard } from "./card";\n</script>\n<template>\n  <my-card />\n</template>\n',
+    };
+    expect(await coverageOf(files, { file: "card.ts", line: 1, token: "MyCard" })).toBe("partial");
+  });
+});
+
+describe("files that share their names without an import", () => {
+  it.each([
+    ["Java", "java", "package app;\nclass %s {}\n", "package other;\nclass %s {}\n", "safe"],
+    ["Kotlin", "kt", "package app\nclass %s\n", "package other\nclass %s\n", "safe"],
+    // Another assembly may use a C# class, so its rename is never safe.
+    ["C#", "cs", "namespace App;\nclass %s {}\n", "namespace Other;\nclass %s {}\n", "unresolved_reference"],
+  ])("refuses a name of the same %s package, not of another", async (_language, extension, own, other, otherwise) => {
+    const files = {
+      [`app/Load.${extension}`]: own.replace("%s", "Load"),
+      [`app/Taken.${extension}`]: own.replace("%s", "Taken"),
+      [`other/Spare.${extension}`]: other.replace("%s", "Spare"),
+    };
+    const site = { file: `app/Load.${extension}`, line: 2, token: "Load" };
+    const Taken = otherwise === "safe" ? "name_collision" : `name_collision,${otherwise}`;
+    expect(await renaming(files, site, ["Taken", "Spare"])).toEqual({ Taken, Spare: otherwise });
+  });
+
+  it("refuses a name that another file of a Swift module declares", async () => {
+    const files = { "Load.swift": "class Load {}\n", "Taken.swift": "class Taken {}\n" };
+    const site = { file: "Load.swift", line: 1, token: "Load" };
+    expect(await renaming(files, site, ["Taken", "Fresh"])).toEqual({ Taken: "name_collision", Fresh: "safe" });
+  });
+});
+
+describe("a doubt that comes and goes with an edit", () => {
+  const helpers = { "helpers.ts": "export function format(value: number) {\n  return value;\n}\n" };
+  const format = { file: "helpers.ts", line: 1, token: "format" };
+  const script = '<script>\nimport { format } from "./helpers";\n</script>\n';
+  const store = "class Store:\n    def save(self):\n        return 1\n";
+  const rows = [
+    {
+      name: "Vue markup",
+      base: helpers,
+      target: format,
+      file: "App.vue",
+      use: `${script}<template><p>{{ format(1) }}</p></template>\n`,
+      plain: `${script}<template><p>format</p></template>\n`,
+      doubt: { coverage: "partial App.vue:4:17", rename: "unsafe App.vue:4:17" },
+    },
+    {
+      name: "Svelte markup",
+      base: helpers,
+      target: format,
+      file: "App.svelte",
+      use: `${script}<p>{format(1)}</p>\n`,
+      plain: `${script}<p>format</p>\n`,
+      doubt: { coverage: "partial App.svelte:4:5", rename: "unsafe App.svelte:4:5" },
+    },
+    {
+      name: "a string that names a member",
+      base: { "store.py": store },
+      target: { file: "store.py", line: 2, token: "save" },
+      file: "use.py",
+      use: 'from store import Store\n\nprint(getattr(Store(), "save")())\n',
+      plain: 'from store import Store\n\nprint(Store(), "save it")\n',
+      doubt: { coverage: "complete", rename: "unsafe use.py:3:25" },
+    },
+  ];
+  type Row = (typeof rows)[number];
+
+  async function answersOf(root: string, index: ProjectIndex, { target }: Row) {
+    const place = (file: string, { start }: { start: { line: number; column: number } }): string =>
+      `${path.relative(root, path.resolve(root, file)).replaceAll("\\", "/")}:${start.line}:${start.column}`;
+    const { definition, referenceCoverage } = await referencesAt(root, index, target);
+    const { state, unaccountedOccurrence: at } = referenceCoverage;
+    const request = { root, handle: symbolId(definition), newName: "fresh" };
+    const { safe, unsafeSites } = await previewRenameInSnapshot(await snapshotOf(root, index), request);
+    const places = unsafeSites.map(({ location }) => place(location.file, location.range));
+    return {
+      coverage: at ? `${state} ${place(at.file, at.range)}` : state,
+      rename: safe ? "safe" : `unsafe ${places.join(" ")}`,
+    };
+  }
+
+  const cases = rows.flatMap((row) => warmBuildsWith(options).map((warm) => ({ row, warm, name: warm.name })));
+  it.each(cases)("matches a cold build for $row.name: $name", async ({ row, warm }) => {
+    const root = await roots.create("cg-shared-claims-warm-");
+    await writeFiles(root, { ...row.base, [row.file]: row.plain });
+    await warm.build(root, { timings: {} });
+    for (const source of [row.use, row.plain, row.use]) {
+      await writeFiles(root, { [row.file]: source });
+      const cold = await answersOf(root, await buildProjectIndex(root, options), row);
+      expect(cold).toEqual(source === row.use ? row.doubt : { coverage: "complete", rename: "safe" });
+      expect(await answersOf(root, await warm.build(root, { timings: {} }), row)).toEqual(cold);
+      // Reopened without an edit, the answers come from the cache alone.
+      expect(await answersOf(root, await warm.build(root, { timings: {} }), row)).toEqual(cold);
+    }
+  });
+});

@@ -191,7 +191,7 @@ fn main() {
     },
     broken: true,
     uses: { u: null },
-    refs: { run: { optional: ["u"], partial: true } },
+    refs: { run: { possible: ["u"] } },
     renames: [{ of: "run", to: "execute", unsafe: true, edits: ["run", "u"] }],
   },
   "override-rename": {
@@ -515,7 +515,7 @@ fn run() -> i32 {
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {
@@ -592,7 +592,7 @@ fn main() {
     uses: { u1: "mix", u2: "st", u3: "st", u4: "decoy" },
     refs: { mix: ["u1"], st: ["u2", "u3"] },
     renames: [
-      { of: "mix", to: "write", edits: ["mix", "u1"] },
+      { of: "mix", to: "write", unsafe: true, edits: ["mix", "u1"] },
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },

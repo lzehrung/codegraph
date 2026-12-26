@@ -180,7 +180,7 @@ func main() { println(start(Job{})) }
 `,
     },
     uses: { u: ["anon", null] },
-    refs: { run: { optional: ["u", "anon"], partial: true } },
+    refs: { run: { optional: ["u", "anon"] } },
     renames: [{ of: "run", to: "Execute", unsafe: true, edits: ["run", "anon", "u"] }],
   },
   "override-rename": {
@@ -412,7 +412,7 @@ func main() {
       u2: "m",
       u3: "m",
     },
-    refs: { type: ["r", "embed", "k", "u1", "t"] },
+    refs: { type: { sites: ["r", "embed", "t"], optional: ["k", "u1"] } },
     renames: [{ of: "type", to: "Writer", edits: ["type", "r", "embed", "k", "u1", "t"] }],
   },
   "two-spellings": "Go spells each identifier one way: it has no escapes and no raw identifiers.",
@@ -441,7 +441,7 @@ func main() {
 `,
     },
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], possible: ["s"] } },
+    refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "Heading", unsafe: true, edits: ["fn", "u", "s"] }],
   },
   "broken-line": {
@@ -462,7 +462,7 @@ func main() { println(run()) }
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {

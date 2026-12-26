@@ -292,7 +292,7 @@ export const SCENARIO_ROW_INFO: Readonly<Record<ScenarioRow, { title: string; wh
   },
   "unknown-receiver": {
     title: "Call on a receiver of unknown type",
-    why: "The call may or may not reach the project method, so the use list cannot be complete.",
+    why: "The call may or may not reach the project method, so a use list that leaves it out cannot be complete.",
   },
   "override-rename": {
     title: "Renaming an override or a required method",
@@ -332,11 +332,11 @@ export const SCENARIO_ROW_INFO: Readonly<Record<ScenarioRow, { title: string; wh
   },
   "unread-text": {
     title: "Use in text the engine does not read",
-    why: "A macro, script or string can name the declaration, so claiming a complete list is a lie.",
+    why: "A macro or script can hold a use that the list misses, and a string that names a member breaks when it is renamed.",
   },
   "broken-line": {
     title: "Broken line next to a use",
-    why: "Code being edited must still navigate, without claiming the list is complete.",
+    why: "Code being edited must still navigate, without calling a list complete that leaves a use out.",
   },
   "rename-target": {
     title: "Rename to a taken, reserved or captured name",
@@ -357,6 +357,8 @@ export type ScenarioRename = {
   to: string;
   /** Tags the edits must change, with the replacement text where it is not `to`. */
   edits?: readonly (string | readonly [string, string, string?])[];
+  /** A second set of edits that is as right as `edits`, where the language allows renaming two declarations together. */
+  alternative?: readonly (string | readonly [string, string, string?])[];
   /** A preview must not call this safe, unless its edits are exactly `edits` (a complete family). */
   unsafe?: true;
 };
@@ -370,8 +372,8 @@ export type ScenarioMeaning = string | readonly (string | null)[] | { either: re
 
 /**
  * The uses a declaration's references must list: `sites` exactly; `optional` may be listed or
- * not; `possible` must be listed or the coverage must be partial; `partial` says the coverage
- * cannot be complete at all. A plain list means `sites` with complete coverage.
+ * not; `possible` must be listed or the coverage must be partial. A plain list means `sites`
+ * with complete coverage.
  */
 export type ScenarioReferences =
   | readonly string[]
@@ -379,7 +381,6 @@ export type ScenarioReferences =
       sites?: readonly string[];
       optional?: readonly string[];
       possible?: readonly string[];
-      partial?: true;
     };
 
 /**

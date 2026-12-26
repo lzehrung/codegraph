@@ -7,10 +7,11 @@ import { SymbolKind } from "../types.js";
 export const swiftReferenceHooks: ReferenceHooks = {
   unprobeableNameScan: "non-token",
   partialOnUnprovenBinding: true,
+  labelledParameterOwner: ({ parent }) => (parent?.type === "parameter" ? parent.parent : undefined),
   occurrenceRole(node, target) {
     if (isSwiftShorthandBindingName(node)) return "multiple";
     if (isSwiftCallArgumentLabel(node)) {
-      return target.isMember && target.kind === SymbolKind.Variable ? "multiple" : "other";
+      return target.isMember && target.kind === SymbolKind.Variable ? "multiple" : "label";
     }
   },
 };

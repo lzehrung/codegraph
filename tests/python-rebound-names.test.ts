@@ -9,6 +9,7 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./helpers/csharp-java-batch3-fixture.js";
+import { expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { markedSource, type MarkedSource } from "./helpers/marked-source.js";
 import {
   PYTHON_MODULE_REBIND,
@@ -49,11 +50,13 @@ async function expectGroup(
   group: readonly Place[],
   declaration: Place,
   renameable: boolean,
+  doubt?: string,
 ): Promise<void> {
   for (const place of group) await expectReferences(fixture, index, place, group, "complete");
   if (!renameable) return;
   const preview = await previewRenameAt(fixture, index, await snapshotOf(fixture.root, index), declaration);
-  expect(preview.safe, "rename is safe").toBe(true);
+  if (doubt) expectRenameDoubt(preview, doubt);
+  else expect(preview.safe, "rename is safe").toBe(true);
   expect(editKeys(fixture, preview)).toEqual(placeKeys(fixture.sources, group));
 }
 
@@ -418,7 +421,8 @@ describe("Python module and class variable rebindings", () => {
       CLASS_LOOPS.at("c", `# ${marker}`),
     );
     await inEveryIndexMode("cg-py-class-loops-", { [CLASS_LOOPS.name]: CLASS_LOOPS.text }, async (fixture, index) => {
-      await expectGroup(fixture, index, sites, sites[0]!, true);
+      // `'c' in vars(Box)` reads the member by its name.
+      await expectGroup(fixture, index, sites, sites[0]!, true, "class_loops.py:10:22");
       await expectGoto(fixture, index, CLASS_LOOPS.at("c", "# second read"), CLASS_LOOPS.at("c", "# second target"));
       const decoy = CLASS_LOOPS.at("c", "# module decoy");
       const read = CLASS_LOOPS.at("c", "# module read");
@@ -479,7 +483,8 @@ it.skipIf(spawnSync("python3", ["--version"], { windowsHide: true, timeout: 5000
           await withBatch3Fixture("cg-py-renamed-rebind-", updated, async (renamed) => {
             expect(runPython(renamed.root, script), `${anchor.file}:${anchor.line}`).toBe(output);
           });
-          expect(preview.safe).toBe(true);
+          // Only the class variable is also read by its name, `'c' in vars(Box)`.
+          expect(preview.safe).toBe(script !== CLASS_LOOPS.name);
         }
       }
     });
