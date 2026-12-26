@@ -22,15 +22,11 @@ pub(crate) enum Family {
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
+pub(crate) const LANGUAGES: [Language; 4] = [Language::Go, Language::JavaScript, Language::TypeScript, Language::Tsx];
+
 impl Language {
     pub(crate) fn from_id(id: &str) -> Option<Self> {
-        match id {
-            "go" => Some(Self::Go),
-            "js" => Some(Self::JavaScript),
-            "ts" => Some(Self::TypeScript),
-            "tsx" => Some(Self::Tsx),
-            _ => None,
-        }
+        LANGUAGES.into_iter().find(|each| each.id() == id)
     }
 
     pub(crate) fn id(self) -> &'static str {

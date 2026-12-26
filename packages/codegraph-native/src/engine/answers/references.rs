@@ -14,6 +14,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
+use crate::engine::rules::{At, Reach};
 use crate::engine::tables::{FileId, Given, Modules, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -163,7 +164,7 @@ fn find(
 ) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
-    if !is_inner(&facts.decls[target.decl]) {
+    if !facts.rules().confines(&facts.decls[target.decl]) {
         generation.mentions_with(threads);
     }
     let twins = (facts.rules().twins)(generation, target, purpose);
@@ -192,7 +193,7 @@ fn find(
     }
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
     let family = facts.language.family();
-    let one_file = decls.iter().all(|decl| is_inner(decl));
+    let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
     let (known_as, public, ways) = {
         found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
             // `exports.run = function run() {}`: others find the function under the name of the export.
@@ -227,6 +228,10 @@ fn find(
     } else {
         let mut files = generation.mentions().of(known_as.iter().map(|name| About::Name(*name)));
         files.retain(|file| generation.facts(*file).is_some_and(|other| other.language.family() == family));
+        // The index leaves out what a file keeps to itself, also a parameter that a call elsewhere can name.
+        if !files.contains(&target.file) {
+            files.insert(0, target.file);
+        }
         files
     };
     generation.resolve(&files, threads);
@@ -310,8 +315,8 @@ fn units_that_see(generation: &Generation, file: FileId, decls: &[&Decl]) -> Has
     let mut units = HashSet::from([own]);
     // Where the spelling decides who sees a name, it does so for members as well.
     let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().is_shown.is_some());
-    let is_shown = |decl: &&Decl| decl.flags.has(Flags::EXPORTED) || !hides_members && decl.flags.has(Flags::MEMBER);
-    if !decls.iter().any(is_shown) {
+    let shown = Flags::EXPORTED | Flags::PARAMETER | if hides_members { Flags::default() } else { Flags::MEMBER };
+    if !decls.iter().any(|decl| decl.flags.has(shown)) {
         return units;
     }
     let importers = generation.importers();
@@ -549,7 +554,7 @@ impl Search<'_> {
     fn unread(&self, facts: &FileFacts, files: &[FileId], decls: &[&Decl], found: &mut References) -> Unread {
         let Self { generation, target, is_global, .. } = *self;
         let family = facts.language.family();
-        let one_file = decls.iter().all(|decl| is_inner(decl));
+        let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
         if !one_file {
             let unread = generation.mentions().of([About::Unread(family)]).into_iter();
             // Whoever imports one of these names gives it another one.
@@ -625,7 +630,7 @@ impl Search<'_> {
             }
             // The parser guessed what stands here, so whatever a rule made of it is a guess as well.
             let is_broken = facts.is_broken(each.span);
-            let is_near = |decl: &&Decl| !is_inner(decl) || self.is_in_scope(decl, file, facts, each);
+            let is_near = |decl: &&Decl| !facts.rules().confines(decl) || self.is_in_scope(decl, file, facts, each);
             if is_broken && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
@@ -705,38 +710,41 @@ impl Search<'_> {
     /// Whether the place of a name without a target proves that the declaration is not meant. Only proof keeps the name
     /// from being a doubt.
     fn is_ruled_out(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
-        let is_member = decl.flags.has(Flags::MEMBER);
-        let has_no_role = each.place == Place::Unplaced;
+        let (rules, has_no_role) = (facts.rules(), each.place == Place::Unplaced);
         if is_inner(decl) {
-            // The scopes of its own file find an inner declaration, unless a name in them is not understood, or the use is
-            // a key that means this variable if it is no field.
+            // The scopes of its own file find an inner declaration, unless a name in them is not understood, something
+            // between the two can have a member of the name, or the use is a key that means this variable if it is no field.
             let is_key = match (each.place, each.lexical) {
                 (Place::KeyOrName(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
                 _ => false,
             };
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
-            let is_open = has_no_role || each.lexical == Lexical::Unsure || is_among || is_key;
-            return !is_open || !self.is_in_scope(decl, file, facts, each);
+            let is_open = has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_key;
+            let is_label = has_no_role || matches!(each.place, Place::Argument(_));
+            return (!is_open || !self.is_in_scope(decl, file, facts, each)) && (!is_label || rules.confines(decl));
         }
         if has_no_role {
             return false;
         }
-        let rules = facts.rules();
         if !decl.meaning.overlaps(each.usage.meaning(rules)) {
             return true;
         }
-        let is_hidden = rules.hides_unexported && !is_member && !decl.flags.has(Flags::EXPORTED);
-        match each.place {
-            // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
-            // object.
-            Place::Member(_) => is_hidden && !self.is_global || !self.public.contains(&facts.name(each.name)),
-            Place::Key(_) => !is_member,
-            // An import that finds nothing asked for a name that the module does not export.
-            Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => is_hidden,
-            Place::Bare if rules.hides_unexported && matches!(each.lexical, Lexical::Import(_)) => is_hidden,
-            Place::Bare => is_member,
-            _ => false,
-        }
+        let own = match () {
+            _ if decl.flags.has(Flags::MEMBER) => Reach::Member,
+            _ if decl.flags.has(Flags::EXPORTED) => Reach::Shown,
+            _ if self.is_global => Reach::Global,
+            _ => Reach::Hidden,
+        };
+        let at = match each.place {
+            // A module or the global object only has names that somebody gives away.
+            Place::Member(_) if !self.public.contains(&facts.name(each.name)) => return true,
+            Place::Member(_) => At::Dot,
+            Place::Key(_) => At::Key,
+            Place::Bare if !matches!(each.lexical, Lexical::Import(_)) => At::Bare,
+            Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
+            _ => return false,
+        };
+        !rules.reaches(at, own)
     }
 
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {

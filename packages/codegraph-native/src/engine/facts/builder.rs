@@ -12,7 +12,7 @@ use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
 use super::*;
 use crate::engine::name::{hash_of, HashedMap};
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::text::Utf16Offsets;
 
 /// The path of everything declared directly in a file or package.
@@ -37,6 +37,8 @@ pub(crate) struct Builder<'s> {
     pub(super) bindings: Bindings,
     pub(crate) flow: Flow,
     path_counts: HashedMap<TypePath, u32>,
+    /// The roles that a name does not have although the syntax allows them, by its start.
+    pub(super) lacking: HashedMap<usize, Roles>,
     pub(super) scope: ScopeId,
     /// Where the node starts that was read last.
     at: usize,
@@ -100,6 +102,7 @@ impl<'s> Builder<'s> {
             bindings: Bindings::default(),
             flow: Flow::default(),
             path_counts: HashedMap::default(),
+            lacking: HashedMap::default(),
             scope,
             at: 0,
             containers: Vec::new(),
@@ -107,7 +110,7 @@ impl<'s> Builder<'s> {
     }
 
     /// The term for "nothing is known", shared by all of them.
-    pub(crate) fn unknown() -> TermId {
+    pub(crate) const fn unknown() -> TermId {
         Id::new(0)
     }
 
@@ -153,9 +156,11 @@ impl<'s> Builder<'s> {
         scopes.find(|(_, each)| is_one(each.kind)).map_or(Self::module_scope(), |(id, _)| id)
     }
 
+    /// Where a bare name can be a member, a function opens some type until the rule says which, or that there is none.
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
         let (parent, container) = (Some(self.scope), self.container());
         let body = span.start;
+        let is_open = kind == ScopeKind::Function && self.facts.rules().reaches(At::Bare, Reach::Member);
         let scope = Scope {
             parent,
             span,
@@ -165,7 +170,7 @@ impl<'s> Builder<'s> {
             is_discarded: false,
             decl: None,
             body,
-            opening: None,
+            opening: is_open.then_some(Opening::Unsaid),
         };
         self.scope = self.facts.scopes.push(scope);
         if self.flow.is_on {
@@ -376,6 +381,13 @@ impl<'s> Builder<'s> {
         if let Some(node) = node {
             self.add_use(node, place, usage);
         }
+    }
+
+    /// Says that the name at `node` has none of the roles here, although the syntax allows them: a string that is only a
+    /// value, or a key where no type is expected.
+    pub(crate) fn lacks(&mut self, node: Node, roles: Roles) {
+        let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
+        self.lacking.insert(range.start, roles);
     }
 
     fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {

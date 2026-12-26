@@ -261,7 +261,7 @@ stored_variants! {
     Binder { 0 Decl(decl), 1 Import(import) }
     Standing { 0 Sole, 1 Shared, 2 Replaced }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
-    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName }
+    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps }
     Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure, 4 Among(among) }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
     Part { 0 Key, 1 Value }

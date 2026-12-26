@@ -648,6 +648,12 @@ fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
     // The package is there, and nobody knows which of its files this is.
     let default = ["UnresolvedImport user.ts:1:8 other", "UnresolvedImport user.ts:2:1 other"];
     assert_eq!(uses("import other from 'kit'\nother()\n"), default);
+    // What a module exports can also be the member of an object.
+    let lib = "module.exports = { run() {}, walk() {} }\n";
+    let now = Fixture::new(&[("lib.js", lib), ("user.js", "const { run } = require('./gone')\nrun()\n")]).now();
+    let of = |quote: &str| uses_of(&now, "lib.js", lib, quote, Purpose::Read);
+    assert_eq!(of("|run"), ["UnresolvedImport user.js:1:9 run", "UnresolvedImport user.js:2:1 run"]);
+    assert_eq!(of("|walk"), [""; 0]);
 }
 
 /// The property written by a CommonJS assignment keeps its spelling. In `{ run }` the property is the variable, and all
