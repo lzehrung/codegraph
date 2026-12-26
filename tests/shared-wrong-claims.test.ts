@@ -412,6 +412,132 @@ describe("files that share their names without an import", () => {
   });
 });
 
+describe("a new name that a star export already gives to someone else", () => {
+  const paint = "export function paint() { return 1; }\n";
+  const draw = "export function draw() { return 2; }\n";
+  const twoStars = 'export * from "./a";\nexport * from "./b";\n';
+
+  it.each(["ts", "js"])("refuses the name in .%s files, also behind other stars", async (extension) => {
+    const at = { file: `b.${extension}`, line: 1, token: "paint" };
+    for (const index of [
+      twoStars,
+      'export * from "./a";\nexport * from "./inner";\n',
+      'export * from "./b";\nexport const draw = 3;\n',
+    ]) {
+      const files = {
+        [`a.${extension}`]: draw,
+        [`b.${extension}`]: paint,
+        [`inner.${extension}`]: 'export * from "./b";\n',
+        [`index.${extension}`]: index,
+      };
+      expect(await renaming(files, at, ["draw", "fresh"]), index).toEqual({ draw: "duplicate_export", fresh: "safe" });
+    }
+  });
+
+  it.each([
+    ["another file has the name", 'export * from "./b";\n'],
+    ["the file is passed on under a name of its own", 'export * from "./a";\nexport * as brush from "./b";\n'],
+    ["the declaration has an alias there", 'export * from "./a";\nexport { paint as brush } from "./b";\n'],
+    [
+      "the alias has the old spelling",
+      'export * from "./a";\nimport { paint as paint } from "./b";\nexport { paint };\n',
+    ],
+    [
+      "the old name belongs to another declaration there",
+      'export * from "./a";\nexport { other as paint } from "./b";\n',
+    ],
+  ])("keeps a rename safe where %s", async (_name, index) => {
+    const files = { "a.ts": draw, "b.ts": `${paint}export function other() {}\n`, "index.ts": index };
+    const at = { file: "b.ts", line: 1, token: "paint" };
+    expect(await renaming(files, at, ["draw"])).toEqual({ draw: "safe" });
+  });
+
+  it("refuses the name at every overload, and not one that a sibling keeps to itself", async () => {
+    const files = {
+      "a.ts":
+        "export const draw = 1;\nconst own = 2;\nconsole.log(own);\ninterface Shape { a: number }\nexport type { Shape as Form };\n",
+      "b.ts": [
+        "export function paint(): void;",
+        "export function paint(size: number): void;",
+        "export function paint(size?: number): void { console.log(size); }",
+        "export type Brush = 1;",
+        "",
+      ].join("\n"),
+      "index.ts": twoStars,
+    };
+    for (const line of [1, 2, 3]) {
+      const answer = await renaming(files, { file: "b.ts", line, token: "paint" }, ["draw"]);
+      expect(answer.draw, String(line)).toBe("duplicate_export");
+    }
+    const brush = { file: "b.ts", line: 4, token: "Brush" };
+    expect(await renaming(files, brush, ["Shape", "own"])).toEqual({ Shape: "safe", own: "safe" });
+  });
+
+  it("leaves a CommonJS spread to the check that finds its unchanged key", async () => {
+    const files = {
+      "a.js": "function draw() { return 2; }\nexports.draw = draw;\n",
+      "b.js": "function paint() { return 1; }\nexports.paint = paint;\n",
+      "index.js": 'const a = require("./a"), b = require("./b");\nmodule.exports = { ...a, ...b };\n',
+    };
+    const answer = await renaming(files, { file: "b.js", line: 1, token: "paint" }, ["draw"]);
+    expect(answer).toEqual({ draw: "unaccounted_occurrence" });
+  });
+
+  it("says nothing about a name that the file does not export", async () => {
+    const files = {
+      "a.ts": draw,
+      "b.ts": `${paint}if (Date.now()) {\n  const paint = 3;\n  console.log(paint);\n}\n`,
+      "main.ts": "export default function paint() { return 1; }\n",
+      "index.ts": `${twoStars}export { default as brush } from "./main";\n`,
+      "other.ts": 'export * from "./a";\nexport { default as paint } from "./main";\n',
+    };
+    expect(await renaming(files, { file: "b.ts", line: 3, token: "paint" }, ["draw"])).toEqual({ draw: "safe" });
+    const main = await renaming(files, { file: "main.ts", line: 1, token: "paint" }, ["draw"]);
+    expect(main.draw).not.toContain("duplicate_export");
+  });
+
+  it("refuses a name that a later Python star import would hide, unless `__all__` stops it", async () => {
+    const files = {
+      "pkg/a.py": "def draw():\n    return 2\n",
+      "pkg/b.py": "def paint():\n    return 1\n",
+      "pkg/inner.py": "from .b import *\n",
+      "pkg/__init__.py": "from .a import *\nfrom .inner import *\n",
+    };
+    const at = { file: "pkg/b.py", line: 1, token: "paint" };
+    expect(await renaming(files, at, ["draw", "fresh"])).toEqual({ draw: "duplicate_export", fresh: "safe" });
+    // `paint` then comes from another file, which this rename leaves alone.
+    const stopped = {
+      ...files,
+      "pkg/inner.py": "from .b import *\n__all__ = []\n",
+      "pkg/other.py": "def paint():\n    return 3\n",
+    };
+    expect(await renaming(stopped, at, ["draw"])).toEqual({ draw: "safe" });
+    const init = "from .a import *\nfrom .inner import *\nfrom .other import *\n";
+    expect(await renaming({ ...stopped, "pkg/__init__.py": init }, at, ["draw"])).toEqual({ draw: "safe" });
+  });
+
+  it.each(warmBuildsWith(options))(
+    "follows an index that starts and stops passing the name on: $name",
+    async (warm) => {
+      const root = await roots.create("cg-shared-claims-star-");
+      await writeFiles(root, { "a.ts": draw, "b.ts": paint, "index.ts": 'export * from "./a";\n' });
+      await warm.build(root, { timings: {} });
+      const answer = async (index: ProjectIndex) => {
+        const { definition } = await referencesAt(root, index, { file: "b.ts", line: 1, token: "paint" });
+        const request = { root, handle: symbolId(definition), newName: "draw" };
+        const { conflicts, edits } = await previewRenameInSnapshot(await snapshotOf(root, index), request);
+        return [...conflicts.map(({ file, reason }) => `${reason} ${file}`), `edits ${edits.length}`];
+      };
+      for (const index of [twoStars, 'export * from "./a";\n', twoStars]) {
+        await writeFiles(root, { "index.ts": index });
+        const expected = index === twoStars ? ["duplicate_export index.ts", "edits 1"] : ["edits 1"];
+        expect(await answer(await warm.build(root, { timings: {} }))).toEqual(expected);
+        expect(await answer(await warm.build(root, { timings: {} }))).toEqual(expected);
+      }
+    },
+  );
+});
+
 describe("a doubt that comes and goes with an edit", () => {
   const helpers = { "helpers.ts": "export function format(value: number) {\n  return value;\n}\n" };
   const format = { file: "helpers.ts", line: 1, token: "format" };
