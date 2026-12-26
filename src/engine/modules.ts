@@ -2,6 +2,7 @@
 import type { ImportBinding } from "../indexer/import-types.js";
 import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
 import type { CallableIdentity } from "../languages/callable-arity.js";
+import type { NativeFallbackReason } from "../native/contracts.js";
 import type { Edge, Range } from "../types.js";
 import type { EngineModuleColumns } from "./contracts.js";
 
@@ -18,6 +19,7 @@ export type EngineModule = {
   edges: Edge[];
   /** Why the file has no symbols. */
   failure?: string;
+  fallbackReason?: NativeFallbackReason;
   /** Whether the file spells `angular`, the global object of AngularJS. */
   hasAngular: boolean;
 };
@@ -30,6 +32,9 @@ export const FAILURES: Readonly<Record<number, string>> = {
   5: "The source is too large to be read",
   6: "The Rust engine failed on the file",
 };
+
+const SOURCE_TOO_LARGE = 5;
+const NO_TEXT = 2;
 
 /** The code of a file that was read although its bytes are not UTF-8 (`SourceFile::code`): its lists are partial. */
 const REPLACED_BYTES = 7;
@@ -94,7 +99,10 @@ export function decodeModules(
     const isEcma = (family & 1) !== 0;
     const hasAngular = (family & 2) !== 0;
     const module: ModuleIndex = { file, exports: [], imports: [], locals: [], parseErrorRanges: [] };
-    if (failure || code === REPLACED_BYTES) module.parserDegraded = true;
+    const tooLarge = code === SOURCE_TOO_LARGE;
+    if ((failure && !tooLarge) || code === REPLACED_BYTES) module.parserDegraded = true;
+    const fallbackReason = tooLarge ? "sourceTooLarge" : failure && code !== NO_TEXT && "queryFailure";
+    if (fallbackReason) module.nativeOutcome = "skipped";
     if (!failure) {
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
@@ -144,8 +152,17 @@ export function decodeModules(
     }
     const tag = files[at + 6]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
-    const failed = failure ? { failure } : {};
-    add(number, { module, declarations, imports, callables, abstracts, edges, hasAngular, ...failed });
+    add(number, {
+      module,
+      declarations,
+      imports,
+      callables,
+      abstracts,
+      edges,
+      hasAngular,
+      ...(failure ? { failure } : {}),
+      ...(fallbackReason ? { fallbackReason } : {}),
+    });
   }
 }
 

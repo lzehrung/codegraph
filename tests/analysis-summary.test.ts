@@ -167,7 +167,6 @@ describe("analysis summary", () => {
   });
 
   it("counts files whose modules the build reused from the module cache", async () => {
-    useTypeScriptEngine("module rows");
     const root = await createProject("cg-analysis-module-cache-", projectFiles());
     const cold = await build(root);
     expect(cold.analysis).toMatchObject({ backend: "native", nativeFilesUsed: 2, nativeFilesFellBack: 0 });

@@ -81,7 +81,7 @@ impl Go<'_, '_> {
 
     fn qualified(&mut self, node: Node) -> TermId {
         let Some(package) = node.child_by_field_name("package") else { return Builder::unknown() };
-        let package = self.b.name_term(package, Place::Bare, Usage::Read);
+        let package = self.b.name_term(package, Place::Bare, Usage::Qualifier);
         match node.child_by_field_name("name") {
             Some(name) => self.b.name_term(name, Place::Member(package), Usage::Type),
             None => package,

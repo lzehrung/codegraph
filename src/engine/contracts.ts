@@ -67,6 +67,8 @@ export type EngineGeneration = {
   /** The same state with files that nobody lists, some of those that were sought. Imports can lead to them. */
   beside(paths: string[]): EngineGeneration;
   modules(files: Uint32Array): EngineModuleColumns;
+  /** Files with a spelling that can name a declaration outside their own local scopes. */
+  spellingCandidates(name: string): Uint32Array;
   /** The edges that start in these files. `membersOnly` leaves out what functions take from imports by a bare name. */
   graph(files: Uint32Array, membersOnly: boolean): EngineGraphColumns;
   /** Names the sources of this engine. What it keeps of a text means nothing to another build. */

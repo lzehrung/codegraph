@@ -1107,10 +1107,14 @@ export function writeModulesToCache(
 
 /** A file of the Rust engine, with what names its content if anything does. */
 type EngineFactsFile = { file: string; language: string; signature: string | undefined };
+type RawEngineFacts = { contentHash: string; facts: Uint8Array };
 
 export type EngineFactsStore = {
-  /** What was kept of these files as they are now, in their order. */
-  find(files: readonly EngineFactsFile[]): (Uint8Array | undefined)[];
+  /** Facts for current signatures, and old raw facts that a newly tracked file can still prove. */
+  find(files: readonly EngineFactsFile[]): {
+    exact: (Uint8Array | undefined)[];
+    unsigned?: ReadonlyMap<string, RawEngineFacts>;
+  };
   /** Keeps the facts of files in place of what was kept of them before. */
   keep(files: readonly (EngineFactsFile & { facts: Uint8Array })[]): void;
 };
@@ -1146,12 +1150,23 @@ export function engineFactsStore(
         // path-identity: spelling -- A row belongs to the spelling that the listing had when it was written.
         for (const row of found as Array<{ file: string; sig: string; payload: Uint8Array }>) rows.set(row.file, row);
       });
-      return files.map((each) => {
+      let unsigned: Map<string, RawEngineFacts> | undefined;
+      const exact = files.map((each) => {
         const row = rows.get(toRelative(each.file));
-        const isKept = !!each.signature && row?.sig === keyOf(each);
-        // Another program can have written anything into the row.
-        return isKept && row.payload instanceof Uint8Array ? row.payload : undefined;
+        if (!(row?.payload instanceof Uint8Array) || !each.signature) return undefined;
+        if (row.sig === keyOf(each)) return row.payload;
+        if (!each.signature.includes(":")) return undefined;
+        const contentHash = row.sig.slice(0, row.sig.indexOf(":"));
+        if (
+          /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(contentHash) &&
+          row.sig === keyOf({ ...each, signature: contentHash })
+        ) {
+          // path-identity: spelling -- The build checks these facts under the same listing spelling.
+          (unsigned ??= new Map()).set(each.file, { contentHash, facts: row.payload });
+        }
+        return undefined;
       });
+      return { exact, ...(unsigned ? { unsigned } : {}) };
     },
     keep: (files) => {
       if (!files.length) return;

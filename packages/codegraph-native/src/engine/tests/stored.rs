@@ -98,6 +98,23 @@ fn a_project_from_a_store_is_the_one_that_was_read() {
 }
 
 #[test]
+fn a_second_restore_can_fill_an_earlier_hole() {
+    let project = project();
+    let rows = kept(&project.now());
+    let mut next = project.unread();
+    let mut started = next.start();
+    let first_pass: Vec<_> = rows.iter().enumerate().map(|(at, row)| {
+        if at % 2 == 0 { None } else { row.as_deref() }
+    }).collect();
+    started.update.restore(&first_pass, 1);
+    let second_pass: Vec<_> = started.update.stale().iter().map(|at| rows[*at].as_deref()).collect();
+    started.update.restore(&second_pass, 1);
+    started.texts.clear();
+    let (restored, _) = next.take_over(&started);
+    assert_eq!(everything(&restored), everything(&project.now()));
+}
+
+#[test]
 fn a_browser_replacement_appears_and_disappears_without_changing_the_importer() {
     let user = "import * as kit from './kit/node'\nkit.run()\n";
     let run = "export function run() {}\n";

@@ -7,6 +7,7 @@ import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import * as parsedCache from "../src/indexer/parsed-cache.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { coldSnapshot, requestAt, siteOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const temps = createTempRootRegistry();
@@ -142,7 +143,7 @@ const TS_FILES = {
   ].join("\n"),
 };
 
-type CallCase = { site: Site; target?: Site };
+type CallCase = { site: Site; target?: Site | undefined; alternate?: Site };
 type ReferenceCase = { target: Site; coverage?: "complete" | "partial" | undefined };
 
 async function actualAnswers(
@@ -153,18 +154,20 @@ async function actualAnswers(
 ) {
   const usePositions = await Promise.all(cases.map(({ site }) => requestAt(root, site)));
   const targetSites = new Map(references.map(({ target, coverage }) => [target, coverage]));
-  for (const { target } of cases) {
+  for (const { target, alternate } of cases) {
     if (target && !targetSites.has(target)) targetSites.set(target, undefined);
+    if (alternate && !targetSites.has(alternate)) targetSites.set(alternate, undefined);
   }
   const expectedReferences = new Map<string, string[]>();
   const where = (request: { file: string; line: number; column: number }) =>
     siteOf(root, request.file, { start: request, end: request });
   for (const target of targetSites.keys()) expectedReferences.set(where(await requestAt(root, target)), []);
   const expected = await Promise.all(
-    cases.map(async ({ target }, i) => {
+    cases.map(async ({ target, alternate }, i) => {
       if (!target) return "not_found";
       const declaration = where(await requestAt(root, target));
       expectedReferences.get(declaration)!.push(where(usePositions[i]!));
+      if (alternate) expectedReferences.get(where(await requestAt(root, alternate)))!.push(where(usePositions[i]!));
       return declaration;
     }),
   );
@@ -200,9 +203,19 @@ async function actualAnswers(
     if (targets) targets.push(edge.to);
     else graphTargets.set(site, [edge.to]);
   }
-  expect(usePositions.map((position) => graphTargets.get(where(position)) ?? [])).toEqual(
-    definitions.map((result) => (result.status === "ok" ? [defNodeId(result.definition)] : [])),
+  const calls = await Promise.all(
+    cases.map(async ({ alternate }, i) => {
+      const result = definitions[i]!;
+      const ids = result.status === "ok" ? [defNodeId(result.definition)] : [];
+      if (alternate) {
+        const other = await goToDefinition(index, await requestAt(root, alternate));
+        if (other.status !== "ok") throw new Error(other.reason);
+        ids.push(defNodeId(other.definition));
+      }
+      return ids.sort();
+    }),
   );
+  expect(usePositions.map((position) => graphTargets.get(where(position))?.sort() ?? [])).toEqual(calls);
   return { locations, coverages, graphTargets };
 }
 
@@ -214,6 +227,7 @@ const tsOther = { file: "model.ts", line: 2, token: "hit" };
 const tsView = { file: "model.ts", line: 3, token: "seen" };
 const goUse = (line: number, token = "Hit"): Site => ({ file: "use/use.go", line, token });
 const tsUse = (line: number, token = "hit"): Site => ({ file: "use.tsx", line, token });
+const provenGo = (target: Site) => byEngine("a Go method or field reached through a known value", undefined, target);
 
 describe("receivers from written call results", () => {
   it("selects the Go result slot and keeps shadowed, ambiguous, and indirect bindings out", async () => {
@@ -226,13 +240,17 @@ describe("receivers from written call results", () => {
       { site: { ...goUse(7), file: "assigned/use.go" }, target: goGood },
       { site: { ...goUse(9), file: "assigned/use.go" }, target: goGood },
       { site: { ...goUse(11), file: "assigned/use.go" }, target: goGood },
-      { site: { ...goUse(13), file: "assigned/use.go" } },
-      ...[10, 20, 23, 24, 26, 29, 30].map((line) => ({ site: goUse(line) })),
+      { site: { ...goUse(13), file: "assigned/use.go" }, target: provenGo(goGood) },
+      ...[10, 23, 24, 30].map((line) => ({ site: goUse(line), target: provenGo(goGood) })),
+      ...[20, 26, 29].map((line) => ({ site: goUse(line) })),
     ];
     await actualAnswers(root, await coldSnapshot(root), cases, [
       { target: goGood, coverage: "partial" },
       { target: goOther, coverage: "partial" },
-      { target: goView, coverage: "partial" },
+      {
+        target: goView,
+        coverage: byEngine("a Go method or field reached through a known value", "partial", "complete"),
+      },
       { target: { ...goView, line: 7 }, coverage: "complete" },
     ]);
   });
@@ -268,7 +286,7 @@ describe("receivers from written call results", () => {
       [
         { site: { file, line: 5, token: "Hit" }, target: goGood },
         { site: { file, line: 7, token: "Hit" }, target: { file, line: 13, token: "Hit" } },
-        { site: { file, line: 8, token: "Hit" } },
+        { site: { file, line: 8, token: "Hit" }, target: provenGo(goOther) },
         { site: { file, line: 10, token: "Seen" }, target: goView },
       ],
       [{ target: goOther }],
@@ -287,8 +305,14 @@ describe("receivers from written call results", () => {
     const snapshot = await coldSnapshot(root);
     const target = { file: "use/impl_linux.go", line: 5, token: "Hit" };
     const call = goUse(4);
-    await actualAnswers(root, snapshot, [{ site: call, target }], []);
     const alternate = { ...target, file: "use/impl_other.go" };
+    const callCase = { site: call, target };
+    await actualAnswers(
+      root,
+      snapshot,
+      [byEngine<CallCase>("a Go name selected under different build conditions", callCase, { ...callCase, alternate })],
+      [],
+    );
     const refs = await findReferences(snapshot.index, await requestAt(root, alternate));
     if (refs.status !== "ok") throw new Error("Expected references to the alternate method");
     const position = await requestAt(root, call);
@@ -298,6 +322,7 @@ describe("receivers from written call results", () => {
   });
 
   it("reads package peer syntax once for different members of the same written Go result type", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await temps.create("declared-return-go-member-table-");
     await writeFiles(root, {
       "go.mod": GO_FILES["go.mod"],
@@ -335,13 +360,21 @@ describe("receivers from written call results", () => {
     }
   });
 
-  it("uses the TS or TSX callee's written type without following inferred types, values, or overload guesses", async () => {
+  it("proves receiver results across TS and TSX without guessing which overload was called", async () => {
     const root = await temps.create("declared-return-tsx-");
     await writeFiles(root, TS_FILES);
+    const proven = byEngine("a TypeScript member reached through a known value", undefined, tsGood);
     const cases = [
       ...[4, 5, 6].map((line) => ({ site: tsUse(line), target: tsGood })),
       { site: tsUse(11, "seen"), target: tsView },
-      ...[7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((line) => ({ site: tsUse(line) })),
+      ...[9, 12, 13, 14, 18].map((line) => ({ site: tsUse(line), target: proven })),
+      {
+        site: tsUse(10),
+        target: proven,
+        ...byEngine("a TypeScript member reached through a known value", {}, { alternate: tsOther }),
+      },
+      { site: tsUse(15), target: byEngine("a TypeScript member reached through a known value", undefined, tsUse(2)) },
+      ...[7, 8, 11, 16, 17].map((line) => ({ site: tsUse(line) })),
     ];
     await actualAnswers(root, await coldSnapshot(root), cases, [
       { target: tsGood, coverage: "partial" },
@@ -423,10 +456,20 @@ describe("receivers from written call results", () => {
     await actualAnswers(
       root,
       await coldSnapshot(root),
-      [{ site: goUse(5, "terminate"), target: cli }, { site: goUse(7, "terminate") }, { site: goUse(8, "terminate") }],
       [
-        { target: cli, coverage: "partial" },
-        { target: other, coverage: "partial" },
+        { site: goUse(5, "terminate"), target: cli },
+        { site: goUse(7, "terminate"), target: provenGo(other) },
+        { site: goUse(8, "terminate"), target: provenGo(other) },
+      ],
+      [
+        {
+          target: cli,
+          coverage: byEngine("a Go method or field reached through a known value", "partial", "complete"),
+        },
+        {
+          target: other,
+          coverage: byEngine("a Go method or field reached through a known value", "partial", "complete"),
+        },
       ],
     );
   });
@@ -459,8 +502,12 @@ describe("receivers from written call results", () => {
         createAgentSession({ root, buildOptions: { ...options, cache, cacheDir }, freshness: { policy: "manual" } });
       const memory = sessionFor("memory");
       let disk = sessionFor("disk");
-      const check = async (expected: Site | undefined, coverage?: "complete" | "partial") => {
-        const cases: CallCase[] = sites.map((site) => (expected ? { site, target: expected } : { site }));
+      const check = async (expected: Site | undefined, coverage?: "complete" | "partial", alternate?: Site) => {
+        const cases: CallCase[] = sites.map((site) => ({
+          site,
+          target: expected,
+          ...(alternate ? { alternate } : {}),
+        }));
         const verify = (snapshot: AgentProjectSnapshot) =>
           actualAnswers(root, snapshot, cases, [
             { target: primary, coverage },
@@ -522,7 +569,9 @@ describe("receivers from written call results", () => {
           await fs.writeFile(taggedAlternate, otherVariant + original);
           await check(primary, "complete");
           await fs.writeFile(taggedAlternate, otherVariant + changed);
-          await check(undefined, "partial");
+          const acrossBuilds = byEngine("a Go name selected under different build conditions", false, true);
+          if (acrossBuilds) await check(primary, "complete", other);
+          else await check(undefined, "partial");
           await fs.writeFile(taggedAlternate, otherVariant + original);
           await check(primary, "complete");
         }

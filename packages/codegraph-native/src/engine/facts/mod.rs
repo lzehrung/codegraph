@@ -163,6 +163,8 @@ pub(crate) struct Scope {
     pub container: TypePath,
     /// Written with `=>`, which callers of the graph are told about functions without a name.
     pub is_arrow: bool,
+    /// Checked by the compiler but never called, such as the body of a Go blank function.
+    pub is_discarded: bool,
     /// The function or class this is the body of; nothing for a function literal.
     pub decl: Option<DeclId>,
     /// Where its own code begins. What a function writes before that is also there for whoever calls it.
@@ -506,6 +508,7 @@ pub(crate) enum Term {
     Item {
         of: TermId,
         index: u32,
+        count: u32,
     },
     Address(TermId),
     Dereference(TermId),

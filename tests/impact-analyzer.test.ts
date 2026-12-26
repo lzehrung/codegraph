@@ -22,6 +22,7 @@ import type { Edge } from "../src/types.js";
 import type { FileChange, ImpactItem } from "../src/impact/types.js";
 import { goToSqlDefinition } from "../src/languages/sql/navigation.js";
 import { createTestIndex } from "./test-utils.js";
+import { byEngine } from "./helpers/engine.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { locateChangedSymbols } from "./helpers/changed-symbols.js";
@@ -3172,15 +3173,17 @@ describe("transitive impact reason/confidence merge", () => {
         throw new Error("Expected full impact report");
       }
 
-      // consumer.ts has both a direct member-access reference to `run` AND an
-      // incoming file-level transitive dependency edge (via the import). The
-      // direct reference is higher priority and carries a resolution-confidence
-      // discount; the transitive pass must not clobber either.
+      // The direct reference must win over the incoming file dependency, even when it is discounted.
       const consumerItem = result.impacted.find((item) => item.file === "src/consumer.ts");
       expect(consumerItem?.reasons).toEqual(expect.arrayContaining(["directRef", "transitive"]));
       expect(consumerItem?.explain?.reason).toBe("directRef");
-      expect(consumerItem?.explain?.resolutionConfidence).toBe("medium");
-      expect(consumerItem?.confidence).toBeCloseTo(0.85, 5);
+      expect(consumerItem?.explain?.resolutionConfidence).toBe(
+        byEngine("a proven member without a confidence discount", "medium", undefined),
+      );
+      expect(consumerItem?.confidence).toBeCloseTo(
+        byEngine("a proven member without a confidence discount", 0.85, 1),
+        5,
+      );
     } finally {
       await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }

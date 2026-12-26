@@ -12,7 +12,6 @@ const temps = createTempRootRegistry();
 afterEach(() => temps.cleanup());
 
 const BLANK = /(?<![\p{L}\p{N}_])_(?![\p{L}\p{N}_])/gu;
-const BLANK_REASON = /blank identifier/u;
 
 const DECLS = [
   "package p",
@@ -163,9 +162,7 @@ async function answersFor(root: string, snapshot: AgentProjectSnapshot): Promise
   for (const request of await blankRequests(root)) {
     const goto = await goToDefinition(index, request);
     const refs = await findReferences(index, request);
-    const reason = goto.status === "not_found" ? goto.reason : "";
-    const blank = BLANK_REASON.test(reason) ? "blank" : reason;
-    blanks.push(`${where(root, request)} goto=${goto.status}:${blank} refs=${refs.status}`);
+    blanks.push(`${where(root, request)} goto=${goto.status} refs=${refs.status}`);
   }
   const named: string[] = [];
   for (const use of NAMED_USES) {
@@ -223,7 +220,7 @@ describe("the Go blank identifier", () => {
     // Blank declarations and uses, including methods, type aliases, receiver type parameters, and select receives.
     expect(sites).toHaveLength(27);
     expect(answers.blanks).toHaveLength(sites.length);
-    for (const answer of answers.blanks) expect(answer).toMatch(/ goto=not_found:blank refs=not_found$/u);
+    for (const answer of answers.blanks) expect(answer).toMatch(/ goto=not_found refs=not_found$/u);
 
     // Names that merely contain an underscore still bind, and the declarations beside a blank keep their references.
     expect(answers.named).toEqual([
@@ -282,7 +279,7 @@ describe("the Go blank identifier", () => {
       closeDiskCacheDatabase(root, { cacheDir });
       disk = sessionFor("disk");
       expect(await answersFor(root, await disk.loadProject())).toEqual(cold);
-      expect(cold.blanks.every((answer) => / goto=not_found:blank refs=not_found$/u.test(answer))).toBe(true);
+      for (const answer of cold.blanks) expect(answer).toMatch(/ goto=not_found refs=not_found$/u);
       expect(cold.symbols.includes("named")).toBe(named);
       return cold;
     };

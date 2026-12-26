@@ -19,6 +19,7 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
+import { byEngine, RUST_ENGINE } from "./engine.js";
 import { detailedEdges, probeAnswers, siteOf, snapshotOf, type Site } from "./warm-builds.js";
 
 const MODEL = "model/types.go";
@@ -333,7 +334,7 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
       const { line, column } = placeOf(fixture.sources, use);
       return { site: `${use.file}:${line}:${column}`, text: use.token };
     });
-    expect(renamed.safe).toBe(true);
+    expect(renamed.safe).toBe(!RUST_ENGINE || declarations.length === 1);
     expect(
       renamed.edits.map((edit) => ({
         site: `${edit.file}:${edit.range.start.line}:${edit.range.start.column}`,
@@ -354,7 +355,13 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
   const { line, column } = placeOf(fixture.sources, at(TAG_CLIENT, 4, "Visit"));
   expect(
     detailedEdges(root, snapshot.symbolGraph, "calls").filter((edge) => edge.startsWith(`${TAG_CLIENT}:Use ->`)),
-  ).toEqual([`${TAG_CLIENT}:Use -> ${TAG_MODEL}:Visit @${TAG_CLIENT}:${line}:${column}`]);
+  ).toEqual(
+    byEngine(
+      "a Go name selected under different build conditions",
+      [`${TAG_CLIENT}:Use -> ${TAG_MODEL}:Visit @${TAG_CLIENT}:${line}:${column}`],
+      [TAG_DECOY, TAG_MODEL].map((file) => `${TAG_CLIENT}:Use -> ${file}:Visit @${TAG_CLIENT}:${line}:${column}`),
+    ),
+  );
 }
 
 export async function expectUnprovenGoLiteralKeys(): Promise<void> {
@@ -622,9 +629,17 @@ export async function expectGoBuildTagCacheTransitions(cache: "memory" | "disk")
         closeDiskCacheDatabase(root, options);
         expect(await collect(await buildProjectIndex(root, options))).toEqual(cold);
       }
-      expect(warm.references).toMatchObject(declarations.map(() => ({ coverage: state })));
-      const safe = state === "complete";
-      expect(warm.renames).toMatchObject(declarations.map(() => ({ safe })));
+      const coverage = byEngine("a Go name selected under different build conditions", state, "complete");
+      expect(warm.references).toMatchObject(declarations.map(() => ({ coverage })));
+      expect(warm.renames).toMatchObject(
+        declarations.map(({ token }) => ({
+          safe: byEngine(
+            "a Go name selected under different build conditions",
+            state === "complete",
+            !hasCounterparts || (state === "partial" && token === "TaggedList"),
+          ),
+        })),
+      );
     };
     try {
       await check("complete");

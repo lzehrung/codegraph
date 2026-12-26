@@ -34,6 +34,7 @@ import {
 import type { ImportBinding, ModuleIndex } from "../src/indexer/types.js";
 import { supportForFile } from "../src/languages.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { getNativeExtractionExecution, type NativeCapture } from "../src/native/tree-sitter-native.js";
 
 const repoRoot = process.cwd();
@@ -134,6 +135,7 @@ afterEach(() => {
 describe("module records", () => {
   for (const root of jsTsRoots) {
     it(`builds the same index and disk cache in native workers as on the main thread: ${slash(path.relative(repoRoot, root))}`, async () => {
+      useTypeScriptEngine("native workers");
       const files = await listProjectFiles(root);
       const cacheDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "codegraph-module-record-parity-"));
       try {
@@ -202,6 +204,7 @@ describe("module records", () => {
   }
 
   it("indexes every JavaScript and TypeScript file as it was indexed without module records", async () => {
+    useTypeScriptEngine("module rows");
     for (const root of jsTsRoots) {
       const files = await listProjectFiles(root);
       const recordSpy = vi.spyOn(moduleRecords, "buildModuleRecord");
@@ -219,6 +222,7 @@ describe("module records", () => {
   }, 120_000);
 
   it("leaves a CommonJS spread of a required module to the main thread", async () => {
+    useTypeScriptEngine("native workers");
     const files = await listProjectFiles(spreadRoot);
     const report: BuildReport = { timings: {} };
     const index = await buildProjectIndexFromFiles(spreadRoot, files, {
@@ -240,6 +244,7 @@ describe("module records", () => {
   }, 60_000);
 
   it("keeps the trees of a keepParsed build whose parsed files fit its parsed-file cache", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = path.join(sampleRoot, "typescript");
     const files = await listProjectFiles(root);
     const parsedFiles = files.filter((file) => JS_TS_FILE.test(file));
@@ -267,6 +272,7 @@ describe("module records", () => {
   }, 60_000);
 
   it("keeps parsed trees when non-parsed files exceed the parsed cache's file limit", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "codegraph-module-record-trees-"));
     try {
       const files = ["first.ts", "second.ts", "settings.json", "notes.md"].map((name) => path.join(root, name));
@@ -298,6 +304,7 @@ describe("module records", () => {
   }, 60_000);
 
   it("counts a SQL syntax tree alongside a TypeScript tree for keepParsed", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "codegraph-module-record-sql-trees-"));
     try {
       const ts = path.join(root, "main.ts");
@@ -324,6 +331,7 @@ describe("module records", () => {
   }, 60_000);
 
   it("keeps the automatic parse window to twice a one-thread worker pool", async () => {
+    useTypeScriptEngine("native workers");
     const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "codegraph-module-record-window-"));
     try {
       const files = Array.from({ length: 10 }, (_, index) => path.join(root, `file-${index}.ts`));

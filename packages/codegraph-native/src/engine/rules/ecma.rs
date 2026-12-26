@@ -60,6 +60,8 @@ pub(super) static RULES: Rules = Rules {
     twins: answers::ecma::twins,
     related: Some(answers::members::related),
     unproven: answers::ecma::unproven,
+    opaque_package_doubts: false,
+    rename_twins: true,
     new_name_obstacle: Some(other_form),
     parted: Some(answers::members::alike),
     has_export_clauses: true,

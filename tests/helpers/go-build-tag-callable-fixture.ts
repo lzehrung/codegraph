@@ -22,6 +22,7 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
+import { byEngine } from "./engine.js";
 import { probeAnswers, siteOf, snapshotOf } from "./warm-builds.js";
 
 const DEFAULT = "binding/binding.go";
@@ -201,7 +202,7 @@ export async function expectGoBuildTagCallableRenameAndCallers(
         handle: symbolId(result.definition),
         newName: `${declaration.token}Updated`,
       });
-      expect(preview.safe).toBe(true);
+      expect(preview.safe).toBe(byEngine("a Go name selected under different build conditions", true, false));
       expect(
         preview.edits
           .filter(({ kind }) => kind === "definition")
@@ -232,7 +233,26 @@ export async function expectGoBuildTagCallableRenameAndCallers(
         })
         .sort(),
     ).toEqual(
-      calls.map((site) => `${location(fixture, site)} -> ${site === alternateCall ? ALTERNATE : DEFAULT}`).sort(),
+      calls
+        .flatMap((site) => {
+          const at = location(fixture, site);
+          if (site.file === DEFAULT) return [`${at} -> ${DEFAULT}`];
+          if (site.file === ALTERNATE) {
+            // Today's method graph uses the default declaration as the representative for both builds.
+            const legacy = site.token === "Check" ? DEFAULT : ALTERNATE;
+            return byEngine(
+              "a Go name selected under different build conditions",
+              [`${at} -> ${legacy}`],
+              [`${at} -> ${ALTERNATE}`],
+            );
+          }
+          return byEngine(
+            "a Go name selected under different build conditions",
+            [`${at} -> ${DEFAULT}`],
+            [`${at} -> ${DEFAULT}`, `${at} -> ${ALTERNATE}`],
+          );
+        })
+        .sort(),
     );
   }
 }
@@ -329,17 +349,23 @@ export async function expectGoBuildTagCallableCacheTransitions(cache: "memory" |
         expect(await collect(await buildProjectIndex(root, options))).toEqual(cold);
       }
       const paired = state === "paired";
-      const safe = state !== "ambiguous";
+      const proven = state !== "ambiguous";
+      const located = byEngine("a Go name selected under different build conditions", proven, true);
       expect(warm.gotos.map((answer) => answer.split(":")[0])).toEqual(
-        safe ? [DEFAULT, DEFAULT] : ["not_found", "not_found"],
+        located ? [DEFAULT, DEFAULT] : ["not_found", "not_found"],
       );
       expect(warm.references).toMatchObject(
-        Array.from({ length: state === "single" ? 2 : 4 }, () => ({ coverage: safe ? "complete" : "partial" })),
+        Array.from({ length: declarations.length }, () => ({ coverage: located ? "complete" : "partial" })),
       );
-      expect(warm.renames).toMatchObject(Array.from({ length: state === "single" ? 2 : 4 }, () => ({ safe })));
-      expect(warm.calls.some((edge) => edge.startsWith(`${USE}:Run -> ${DEFAULT}:Validate `))).toBe(safe);
+      const safe = proven && byEngine("a Go name selected under different build conditions", true, !paired);
+      expect(warm.renames).toMatchObject(declarations.map(() => ({ safe })));
+      expect(warm.calls.some((edge) => edge.startsWith(`${USE}:Run -> ${DEFAULT}:Validate `))).toBe(located);
       expect(warm.calls.some((edge) => edge.startsWith(`${ALTERNATE}:RunAlternate -> ${ALTERNATE}:Validate `))).toBe(
         state !== "single",
+      );
+      const toAlternate = warm.calls.some((edge) => edge.startsWith(`${USE}:Run -> ${ALTERNATE}:Validate `));
+      expect(toAlternate).toBe(
+        byEngine("a Go name selected under different build conditions", false, state !== "single"),
       );
       if (paired) {
         expect(warm.references[0]).toEqual(warm.references[1]);

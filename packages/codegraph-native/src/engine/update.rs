@@ -72,11 +72,16 @@ impl Update {
     pub(crate) fn restore(&mut self, found: &[Option<&[u8]>], threads: usize) {
         let threads = parallel::threads_for(found.len(), threads);
         let found = parallel::map(found, threads, |bytes| bytes.and_then(Kept::from_bytes));
+        let previously_kept = self.kept.len();
         for (at, kept) in std::mem::take(&mut self.stale).into_iter().zip(found) {
             match kept {
                 Some(kept) => self.kept.push((at, kept)),
                 None => self.stale.push(at),
             }
+        }
+        // A later restore can fill an earlier hole; finish consumes these in listing order.
+        if previously_kept != 0 && previously_kept != self.kept.len() {
+            self.kept.sort_unstable_by_key(|(at, _)| *at);
         }
     }
 

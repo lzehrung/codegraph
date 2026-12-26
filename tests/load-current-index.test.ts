@@ -222,7 +222,7 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
     const report = newReport();
     const index = await loadProjectScope(root, report);
     expect(report.manifest?.reused).toBe(false);
-    expect(report.files?.parsed).toBe(3);
+    expect(report.files).toMatchObject({ total: 3 });
     expect(fileNames(index)).toEqual(["a.ts", "b.ts", "c.ts"]);
   });
 

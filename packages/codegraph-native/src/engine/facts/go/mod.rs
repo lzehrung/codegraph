@@ -232,6 +232,7 @@ impl Go<'_, '_> {
             }
             // The compiler checks a blank function like any other, so what it uses is used.
             let is_blank = self.is_blank(name);
+            self.b.facts.scopes[scope].is_discarded = is_blank;
             let decl = (!is_blank).then(|| self.b.declare_in(name, DeclKind::Function, flags, outer, container));
             self.b.facts.scopes[scope].decl = decl;
             self.type_parameters(node, None);
@@ -374,8 +375,11 @@ impl Go<'_, '_> {
         let values: Vec<_> = parts(list).into_iter().map(|value| self.node(value)).collect();
         match values[..] {
             [single] if count > 1 => (0..count)
-                .map(|index| Typing::Value(self.b.term(Term::Item { of: single, index: index as u32 })))
+                .map(|index| {
+                    Typing::Value(self.b.term(Term::Item { of: single, index: index as u32, count: count as u32 }))
+                })
                 .collect(),
+            _ if values.len() != count => vec![Typing::Unknown; count],
             _ => values.into_iter().map(Typing::Value).collect(),
         }
     }

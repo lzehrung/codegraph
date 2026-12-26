@@ -87,7 +87,7 @@ impl Go<'_, '_> {
         let term = |index: usize| match (node.kind(), index) {
             ("range_clause", 0) => Term::Element { of: source, part: Part::Key },
             ("range_clause", _) => Term::Element { of: source, part: Part::Value },
-            _ => Term::Item { of: source, index: index as u32 },
+            _ => Term::Item { of: source, index: index as u32, count: targets.len() as u32 },
         };
         let typing: Vec<_> = (0..targets.len()).map(|index| Typing::Value(self.b.term(term(index)))).collect();
         self.give_types(&targets, &typing, self.b.span(node).end);

@@ -27,6 +27,7 @@ import {
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import {
   coldSnapshot,
   probeAnswers,
@@ -240,6 +241,7 @@ describe("local declaration scope", () => {
         token: "Dir",
         expected: "not_found",
         sameNameDeclaration: { file: "fs.go", line: 3, token: "Dir" },
+        provablyNotAReference: byEngine("a Go selector through an external package", false, true),
         edges: [{ label: "calls", from: { file: "use.go", name: "parent" }, absent: true }],
       },
       {
@@ -326,11 +328,9 @@ describe("local declaration scope", () => {
     const short = fixture.paths["short.go"]!;
     const reassigned = await findReferences(fixture.index, { file: short, line: 6, column: 9 });
     expect(reassigned).toMatchObject({ status: "ok", definition: { range: { start: { line: 5, column: 25 } } } });
-    const symbol = fixture.index.byFile
-      .get(fileIdentityKey(short))!
-      .locals.find((local) => local.range.start.line === 6 && local.localName === "err")!;
+    if (reassigned.status !== "ok") throw new Error(reassigned.reason);
     const resultSites = ["short.go:5:25", "short.go:6:9", "short.go:8:16"];
-    expect(await safeRenameSites(fixture, symbol)).toEqual(resultSites);
+    expect(await safeRenameSites(fixture, reassigned.definition)).toEqual(resultSites);
     expect(await safeRenameSites(fixture, await definitionAt(fixture.index, short, 8, 16))).toEqual(resultSites);
     expect(await safeRenameSites(fixture, await definitionAt(fixture.index, short, 13, 5))).toEqual([
       "short.go:12:5",

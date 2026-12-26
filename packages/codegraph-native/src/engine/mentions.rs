@@ -22,6 +22,8 @@ pub(crate) enum About<'a> {
     Renames(Name),
     /// It belongs to the family, and nobody could read it.
     Unread(Family),
+    /// It belongs to the family, and only a skim of its text was possible.
+    Opaque(Family),
     /// It belongs to the family, and some of its bytes were no text and got replaced.
     Replaced(Family),
     /// It imports something from the module.
@@ -77,7 +79,12 @@ impl Source {
     fn keys(&self) -> Vec<KeyHash> {
         let mut keys = Vec::new();
         match &self.facts {
-            Some(facts) => keys.extend(self.names(facts).map(|name| KeyHash::from(About::Name(name)))),
+            Some(facts) => {
+                keys.extend(self.names(facts).map(|name| KeyHash::from(About::Name(name))));
+                if facts.is_opaque && facts.rules().opaque_package_doubts {
+                    keys.push(About::Opaque(self.family).into());
+                }
+            }
             None => keys.push(About::Unread(self.family).into()),
         }
         if !self.is_utf8 && self.facts.is_some() {

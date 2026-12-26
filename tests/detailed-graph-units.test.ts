@@ -17,6 +17,7 @@ import {
   FileUnitWriter,
 } from "../src/graphs/symbol-graph-detailed/file-units.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 
 const TIMINGS_FLAG = "CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS";
 
@@ -322,20 +323,21 @@ const MULTI_FILE_GRAPH = [
 ];
 
 describe("detailed graph file units", () => {
-  it("records `typeof import()` calls to another file's functions, not to its function-valued constants, in every unit order", async () => {
+  it("proves module-type calls in every unit order", async () => {
     const { graph } = await buildInEveryUnitOrder(await writeProject(IMPORT_TYPE_FIXTURE));
     const calls = edgeNames(graph, "calls");
 
     expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::make");
     expect(calls).toContain("c-use.ts::useLater -> z-lib.ts::make");
-    expect(calls).not.toContain("b-use.ts::useEarlier -> a-lib.ts::helper");
-    expect(calls).not.toContain("c-use.ts::useLater -> z-lib.ts::helper");
+    // A constant assigned a known function is callable through the module's type.
+    expect(calls.includes("b-use.ts::useEarlier -> a-lib.ts::helper")).toBe(RUST_ENGINE);
+    expect(calls.includes("c-use.ts::useLater -> z-lib.ts::helper")).toBe(RUST_ENGINE);
   });
 
   it("assembles a multi-file build into the graph the unsplit build produced, in every unit order", async () => {
     const root = await writeProject(MULTI_FILE_FIXTURE);
 
-    expect(graphRecords((await buildInEveryUnitOrder(root)).graph, root)).toEqual(MULTI_FILE_GRAPH);
+    expect(graphRecords((await buildInEveryUnitOrder(root)).graph, root).sort()).toEqual([...MULTI_FILE_GRAPH].sort());
   });
 
   it("adds a node no base graph holds where its first unit names it, in every unit order", async () => {

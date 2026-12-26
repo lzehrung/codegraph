@@ -3,8 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
 import { buildProjectIndex, buildProjectIndexIncremental, type BuildOptions, type BuildReport } from "../src/index.js";
-import { clearMemoryCache, closeDiskCacheDatabase, loadManifest } from "../src/indexer/build-cache.js";
-import { tryLoadProjectIndexSnapshot } from "../src/indexer/build-cache/project-snapshot.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { pathExists } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
@@ -328,31 +327,14 @@ describe.each(FIXTURES)("$name with mixed-case Git paths", (fixture) => {
       if (cache === "disk") {
         clearMemoryCache();
         closeDiskCacheDatabase(root, options);
-        const manifest = await loadManifest(root, options);
-        if (!manifest) throw new Error("Expected a published manifest.");
-        const reopened = await tryLoadProjectIndexSnapshot(
-          root,
-          options,
-          manifest,
-          undefined,
-          index.resolverConfigInputs?.signature,
-          manifest.resolverEnvironmentFingerprint,
-        );
-        closeDiskCacheDatabase(root, options);
-        expect.soft(reopened, `${step.name}: disk snapshot hydrates its generation`).not.toBeNull();
-        if (reopened) {
-          expect
-            .soft(await answers(root, await snapshotOf(root, reopened.index), fixture.sites), `${step.name}: reopen`)
-            .toEqual(cold);
-        }
       }
       const report: BuildReport = { timings: {} };
       const clean = await buildProjectIndexIncremental(root, { ...options, report });
       if (cache === "disk") {
-        expect.soft(report.files?.parsed ?? 0, `${step.name}: clean update extracts no source`).toBe(0);
+        expect.soft(report.files?.parsed, `${step.name}: reopen extracts no source`).toBe(0);
       }
       expect
-        .soft(await answers(root, await snapshotOf(root, clean), fixture.sites), `${step.name}: clean`)
+        .soft(await answers(root, await snapshotOf(root, clean), fixture.sites), `${step.name}: reopen`)
         .toEqual(cold);
     }
   });

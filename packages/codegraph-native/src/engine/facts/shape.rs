@@ -200,7 +200,7 @@ impl<'f> Carrier<'f> {
             Term::Construct(inner) => Term::Construct(self.term(inner)),
             Term::Cast(inner) => Term::Cast(self.term(inner)),
             Term::Element { of, part } => Term::Element { of: self.term(of), part },
-            Term::Item { of, index } => Term::Item { of: self.term(of), index },
+            Term::Item { of, index, count } => Term::Item { of: self.term(of), index, count },
             Term::Address(inner) => Term::Address(self.term(inner)),
             Term::Dereference(inner) => Term::Dereference(self.term(inner)),
             Term::Either(left, right) => Term::Either(self.term(left), self.term(right)),

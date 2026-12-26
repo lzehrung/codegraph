@@ -20,6 +20,8 @@ export declare class EngineGeneration {
   beside(paths: Array<string>): EngineGeneration
   /** The contents of the module index of these files. */
   modules(files: Uint32Array): ModuleColumns
+  /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */
+  spellingCandidates(name: string): Uint32Array
   /** The edges that start in these files. Without `members_only` they include the names that functions import. */
   graph(files: Uint32Array, membersOnly: boolean): GraphColumns
   /** Names the sources of this engine. What it keeps of a text means nothing to another build. */

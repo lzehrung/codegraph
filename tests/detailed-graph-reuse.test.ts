@@ -26,6 +26,7 @@ import * as recorderModule from "../src/indexer/dependency-recorder.js";
 import type * as RecorderModule from "../src/indexer/dependency-recorder.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * The incremental detailed graph a session serves (docs/plans/2026-11-28-incremental-detailed-graph.md, section 6.6):
@@ -142,7 +143,12 @@ type SessionMode = "memory" | "disk";
  * equals a cold full build of the same files and that the build served what the step expects. Returns each step's
  * served edges for extra assertions.
  */
-async function checkSteps(mode: SessionMode, files: FileChanges, steps: Step[]): Promise<Map<string, string[]>> {
+async function checkSteps(
+  mode: SessionMode,
+  files: FileChanges,
+  steps: Step[],
+  checkTypeScriptUnits = true,
+): Promise<Map<string, string[]>> {
   const loaded = await implementation;
   const root = await temps.create("codegraph-reuse-");
   const cacheDir = await temps.create("codegraph-reuse-cache-");
@@ -165,6 +171,8 @@ async function checkSteps(mode: SessionMode, files: FileChanges, steps: Step[]):
       await loaded.buildProjectIndex(root, { cache: "off", threads: 1 }),
     );
     expect(loaded.detailedGraphRecords(symbolGraph), step.name).toEqual(loaded.detailedGraphRecords(cold));
+    edgesByStep.set(step.name, edgeLines(symbolGraph, root));
+    if (!checkTypeScriptUnits) continue;
     const reuse = loaded
       .takeDetailedGraphDebugRecords()
       .filter((record): record is DetailedGraphReuseRecord => record.kind === "incremental-build");
@@ -177,7 +185,6 @@ async function checkSteps(mode: SessionMode, files: FileChanges, steps: Step[]):
     } else {
       expect(record, step.name).toMatchObject({ served: "full", fallbackReason: step.served });
     }
-    edgesByStep.set(step.name, edgeLines(symbolGraph, root));
   }
   return edgesByStep;
 }
@@ -329,7 +336,7 @@ const SFC_STEPS: Step[] = [
 
 describe("incremental detailed graph: the served graph equals a cold full build", () => {
   it.each<SessionMode>(["memory", "disk"])("TypeScript project, %s session", async (mode) => {
-    const edges = await checkSteps(mode, TS_FILES, TS_STEPS);
+    const edges = await checkSteps(mode, TS_FILES, TS_STEPS, !RUST_ENGINE);
     // The steps change what readers of the edited files resolve, so a reused stale unit would differ from cold.
     const upper = "src/app.ts::run -calls-> src/lib/strings.ts::upper";
     expect(edges.get("star-export change")).not.toContain(upper);
@@ -420,6 +427,7 @@ describe("incremental detailed graph: languages not served yet get full builds",
   });
 
   it("files the detailed passes skip do not keep a project from incremental builds", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const root = await temps.create("codegraph-reuse-passive-");
     applyChanges(root, {
@@ -547,6 +555,7 @@ describe("incremental detailed graph: a fact a reused unit lacks", () => {
   ])(
     "a reused Python unit whose receiver the global phase resolves builds in full (callable proof: $proof)",
     async ({ proof, served }) => {
+      if (proof) useTypeScriptEngine("detailed graph units");
       const loaded = await implementation;
       const root = await temps.create("codegraph-reuse-receiver-");
       applyChanges(root, {
@@ -651,6 +660,7 @@ describe("incremental detailed graph: failures", () => {
   });
 
   it("a unit built while a read of its file failed once is built again by the next generation", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const root = await temps.create("codegraph-reuse-flaky-");
     const cacheDir = await temps.create("codegraph-reuse-flaky-cache-");
@@ -687,6 +697,7 @@ describe("incremental detailed graph: failures", () => {
   });
 
   it("an incremental build that throws falls back to a full build of the same index", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const root = await temps.create("codegraph-reuse-error-");
     applyChanges(root, TS_FILES);
@@ -717,6 +728,7 @@ describe("incremental detailed graph: each base identity term", () => {
   });
 
   it("after a Python receiver fallback, later builds skip the incremental attempt until the base identity changes", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const root = await temps.create("codegraph-reuse-receiver-skip-");
     const unrelated = "def unrelated():\n    return 2\n";

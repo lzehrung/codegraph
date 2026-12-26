@@ -186,6 +186,9 @@ impl<'g> FileGraph<'g> {
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
         let Some(caller) = caller else {
             if label == Some(EdgeLabel::Calls) && self.extent == Extent::All {
+                if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
+                    return;
+                }
                 let function = facts.unnamed_function(each.scope);
                 let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.is_arrow));
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
