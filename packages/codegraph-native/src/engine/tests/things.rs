@@ -41,6 +41,12 @@ fn a_block_adds_to_a_type_of_another_module() {
     }
     // The token declares a part first, and names what the part belongs to.
     assert_eq!(ask(&now, "more.ts", MORE, "interface |User"), ["more.ts:2:13 User", "user.ts:1:18 User"]);
+    // Neither token stands for two things that a rename would have to spell out.
+    let more = file_id(&now, "more.ts");
+    for decl in now.facts(more).unwrap().decls.ids() {
+        let found = rename_references(&now, Declared { file: more, decl }, "other", 1);
+        assert!(found.shorthands.is_empty(), "{:?}", found.shorthands);
+    }
     // The other module has a type of the same name, which has nothing to do with this one.
     assert_eq!(uses_of(&now, "other.ts", USER, "interface |User", Purpose::Rename), [""; 0]);
 
@@ -139,8 +145,14 @@ fn a_block_for_an_unknown_module_leaves_lists_open() {
     assert_eq!(uses_of(&now, "lost.ts", &lost, "|Page", Purpose::Read), [doubt]);
     // The block can repeat a member of any type of the name.
     assert_eq!(uses_of(&now, "kit.ts", kit, "|far", Purpose::Read), ["Linked lost.ts:1:44 far"]);
-    assert_eq!(uses_of(&now, "kit.ts", kit, "|id", Purpose::Read), [""; 0]);
+    for purpose in [Purpose::Read, Purpose::Rename] {
+        assert_eq!(uses_of(&now, "kit.ts", kit, "|id", purpose), [""; 0], "{purpose:?}");
+    }
     assert_eq!(uses_of(&now, "kit.ts", kit, "|Pages", Purpose::Read), [""; 0]);
+    // What the block extends can have any of them.
+    let more = lost.replace("Page {", "Page extends Base {") + "interface Base { id: 1 }\n";
+    let with_base = Fixture::new(&[("kit.ts", kit), ("lost.ts", &more)]).now();
+    assert_eq!(uses_of(&with_base, "kit.ts", kit, "|id", Purpose::Rename)[0], doubt);
     assert_eq!(uses_of(&now, "outside.ts", &outside, "|Page", Purpose::Read), [doubt]);
     let taker = [&files[..], &[("taker.ts", "import * as it from 'outside'\nit.show()\n")]].concat();
     let found = uses_of(&Fixture::new(&taker).now(), "outside.ts", &outside, "|Page", Purpose::Read);
@@ -164,7 +176,27 @@ fn a_block_under_another_name_is_a_doubt() {
     assert_eq!(found, ["kit.ts:2:10 Own", "kit.ts:2:17 Page", "more.ts:1:36 Page", "Linked more.ts:1:36 Page"]);
     let found = uses_of(&now, "kit.ts", kit, "|id", Purpose::Read);
     assert_eq!(found, ["more.ts:1:43 id", "Linked more.ts:1:43 id"]);
-    assert_eq!(uses_of(&now, "more.ts", more, "|id", Purpose::Read), ["Linked more.ts:1:43 id"]);
+    let found = uses_of(&now, "more.ts", more, "|Page", Purpose::Read);
+    assert_eq!(found, ["more.ts:1:56 Page", "Linked more.ts:1:36 Page"]);
+}
+
+/// Whatever stands in a block adds to what has its name in the same place there, however deep.
+#[test]
+fn a_block_reaches_into_a_namespace() {
+    let kit = "export namespace Lib {\n  export interface Box<T> { own: T }\n  export enum Color { Red }\n}\n";
+    let more = "declare module './kit' {\n  namespace Lib {\n    interface Box<T> { own: T; extra: T }\n    enum Color { Blue = 1 }\n    interface Fresh { id: 1 }\n  }\n}\nexport {}\n";
+    let user = "import { Lib } from './kit'\nexport const show = (box: Lib.Box<number>) => [box.own, box.extra, Lib.Color.Red, Lib.Color.Blue]\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("more.ts", more), ("use.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "use.ts", user, quote).join(", ");
+    assert_eq!((at("box.|own"), at("box.|extra")), ("kit.ts:2:29 own".into(), "more.ts:3:32 extra".into()));
+    assert_eq!((at("Color.|Red"), at("Color.|Blue")), ("kit.ts:3:23 Red".into(), "more.ts:4:18 Blue".into()));
+    for (path, text) in [("kit.ts", kit), ("more.ts", more)] {
+        for purpose in [Purpose::Read, Purpose::Rename] {
+            assert_eq!(uses_of(&now, path, text, "|own", purpose), ["use.ts:2:52 own"], "{path} {purpose:?}");
+            assert_eq!(uses_of(&now, path, text, "|Box", purpose), ["use.ts:2:31 Box"], "{path} {purpose:?}");
+        }
+    }
+    assert_eq!(uses_of(&now, "more.ts", more, "|id", Purpose::Rename), [""; 0]);
 }
 
 /// Runs `work` in a language whose classes can have parts in any file of a project, like C#. All files share one table of

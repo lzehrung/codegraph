@@ -1,29 +1,26 @@
 //! Which declarations are one thing, and which have to take a new name together.
 //!
-//! A name in one place finds declarations, and proves nothing about them:
-//!
-//! | Another declaration | What it is |
+//! | Another declaration of the name | What it is |
 //! |---|---|
-//! | of the name in the same place of the file, or at the same token | the same thing, if the language has it so |
-//! | of the name in the same place of another file | what the two say with their files ([`Tie`]) |
-//! | in a block that adds to this one: `declare module "./other" { interface Name {} }` | a part of it |
-//! | a member of the name in a part of its owner | the same member |
+//! | in the same place of the file, or at the same token | the same thing, if the language has it so |
+//! | in the same place of another file | what the two say with their files ([`Tie`]) |
+//! | in a block that adds to this one: `declare module "./other" { interface Name {} }` | the same thing |
 
 use std::collections::HashSet;
 
 use super::members::{of_token, Related};
+use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind};
 use super::renames::is_global;
 use super::{share_names, Declared};
 use crate::engine::facts::{
-    is_own_file, of_name, of_values, BaseKind, DeclKind, FileFacts, Flags, Place, Term, TermId, UseId,
+    is_own_file, of_name, of_values, DeclKind, FileFacts, Flags, Place, Term, TermId, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::{ImportTarget, Resolution, Tie};
 use crate::engine::tables::FileId;
-use crate::engine::work::{count, Work};
 
 /// Whether several declarations of a name in one place of a file are one thing, and not a mistake.
 fn makes_one(facts: &FileFacts) -> bool {
@@ -44,13 +41,15 @@ pub(super) fn same(generation: &Generation, target: Declared) -> Related {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return found };
     if makes_one(facts) {
         let own = facts.namesakes(target.decl).into_iter().chain(of_token(facts, target.decl));
-        found.members.extend(own.map(|decl| Declared { decl, ..target }).filter(|own| *own != target));
+        found.members.extend(own.map(|decl| Declared { decl, ..target }));
     }
     let is_unknown_elsewhere = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::REPLACED);
     if !is_unknown_elsewhere && decl.kind != DeclKind::Label {
         beside(generation, target, &mut found);
         in_blocks(generation, target, &mut found);
     }
+    let mut known = HashSet::from([target]);
+    found.members.retain(|each| known.insert(*each));
     found
 }
 
@@ -72,18 +71,15 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
                 Tie::Part => found.members.push(at),
                 Tie::Variant if own.stable == decl.stable => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
+                // Nobody knows which of two declarations in one build counts, nor what takes whose place.
+                Tie::Rival if !makes_one(facts) => return found.doubts.push(linked(generation, at)),
                 // Two parts are one thing if their files ever belong together. Two classes of one name only collide then.
-                Tie::Rival if makes_one(facts) && !own.flags.has(Flags::PART) => {
-                    found.obstacles.push(linked(generation, at));
-                }
-                Tie::Rival => found.doubts.push(linked(generation, at)),
+                Tie::Rival if own.flags.has(Flags::PART) => found.doubts.push(linked(generation, at)),
+                Tie::Rival => found.obstacles.push(linked(generation, at)),
             }
         }
     }
-    // With a rival in the same build nobody knows what takes whose place.
-    if found.doubts.is_empty() {
-        found.members.extend(variants);
-    }
+    found.members.extend(variants);
 }
 
 /// What the token of a declaration in a block names besides, and the term for what holds that.
@@ -98,20 +94,7 @@ fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution
 fn in_blocks(generation: &Generation, target: Declared, found: &mut Related) {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return };
     let name = facts.name(decl.name);
-    if decl.flags.has(Flags::MEMBER) {
-        let side = if of_name(decl.container) == decl.container { of_name } else { of_values };
-        let mut parts = Related::default();
-        let owners = [of_values, of_name].into_iter().filter_map(|side| facts.first_with_path(side(decl.container)));
-        owners.for_each(|owner| in_blocks(generation, Declared { decl: owner, ..target }, &mut parts));
-        for part in parts.members {
-            let Some((them, owner)) = generation.facts(part.file).zip(part.get(generation)) else { continue };
-            let members = them.declared_in(side(owner.path), name).map(|decl| Declared { decl, ..part });
-            found.members.extend(members);
-        }
-        found.doubts.extend((!parts.doubts.is_empty()).then(|| linked(generation, target)));
-        return;
-    }
-    let origin = match added_to(generation, target) {
+    let first = match added_to(generation, target) {
         None => Some(target),
         Some((_, Resolution::Target(symbol))) => Declared::of_symbol(generation, symbol),
         // Whoever imports the outside module gets the name from there.
@@ -120,47 +103,43 @@ fn in_blocks(generation: &Generation, target: Declared, found: &mut Related) {
         // The block declares something new, or its own token is a doubt already.
         Some(_) => return,
     };
+    let there = first.and_then(|first| Some((first, generation.facts(first.file)?, first.get(generation)?)));
     // Nothing looks for blocks under the name that an export gives a thing.
-    let is_named_alike = |origin: &Declared| {
-        let there = generation.facts(origin.file).zip(origin.get(generation));
-        there.is_some_and(|(facts, decl)| facts.name(decl.name) == name)
-    };
-    let Some((origin, there)) =
-        origin.filter(is_named_alike).and_then(|origin| Some((origin, generation.facts(origin.file)?)))
-    else {
+    let Some((first, there, decl)) = there.filter(|(_, there, decl)| there.name(decl.name) == name) else {
         return found.doubts.push(linked(generation, target));
     };
-    let own: Vec<_> = there.namesakes(origin.decl).into_iter().map(|decl| Declared { decl, ..origin }).collect();
-    let mut files: Vec<_> = generation.reader().adding(name).map(|(_, written)| written.file()).collect();
+    // A block has the name of the type, also for the members in it.
+    let around = || [of_values, of_name].into_iter().find_map(|side| there.first_with_path(side(decl.container)));
+    let Some(holder) = (if decl.flags.has(Flags::MEMBER) { around() } else { Some(first.decl) }) else { return };
+    let blocks = generation.reader().adding(there.name(there.decls[holder].name));
+    let mut files: Vec<_> = blocks.map(|(_, written)| written.file()).collect();
     files.dedup();
-    let blocks = files.into_iter().flat_map(|file| parts_in(generation, file, name, &own));
-    for part in own.iter().copied().chain(blocks).collect::<Vec<_>>() {
-        if part != target && !found.members.contains(&part) {
-            found.members.push(part);
-        }
+    if files.is_empty() && first == target {
+        return;
     }
+    let own: Vec<_> = there.namesakes(first.decl).into_iter().map(|decl| Declared { decl, ..first }).collect();
+    let parts = files.into_iter().flat_map(|file| parts_in(generation, file, name, &own));
+    found.members.extend(own.iter().copied().chain(parts));
 }
 
 /// The declarations of a name in the blocks of a file that add to one of `own`.
 fn parts_in(generation: &Generation, file: FileId, name: Name, own: &[Declared]) -> Vec<Declared> {
     let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { return Vec::new() };
-    count(Work::PartsCompared, facts.bases.len());
-    let parts = facts.bases.iter().filter(|base| base.kind == BaseKind::Adds).filter_map(|base| {
-        let Term::Name(also) = facts.terms[base.term] else { return None };
+    let parts = uses_of(facts, name).filter_map(|also| {
+        let decl = facts.declared_with(also)?;
         let Resolution::Target(symbol) = results.uses[also.index()] else { return None };
-        let is_meant = facts.name(facts.uses[also].name) == name && own.contains(&Declared::of_symbol(generation, symbol)?);
-        facts.declared_with(also).filter(|_| is_meant)
+        own.contains(&Declared::of_symbol(generation, symbol)?).then_some(Declared { file, decl })
     });
-    parts.map(|decl| Declared { file, decl }).collect()
+    parts.collect()
 }
 
 /// Whether some file imports the module to which a block adds. `of` holds there what the target adds to.
 fn is_imported(generation: &Generation, facts: &FileFacts, target: Declared, of: TermId) -> bool {
     let around = |term: &TermId| match facts.terms[*term] {
-        Term::Name(outer) => match facts.uses[outer].place {
-            Place::Also(of) => Some(of),
-            _ => None,
-        },
+        Term::Name(outer) => {
+            if let Place::Also(of) = facts.uses[outer].place { Some(of) } else { None }
+        }
+        Term::Cast(of) => Some(of),
         _ => None,
     };
     let module = std::iter::successors(Some(of), around).last();

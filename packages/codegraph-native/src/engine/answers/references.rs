@@ -689,9 +689,10 @@ impl Search<'_> {
         let is_property = |place: Place| is_property(facts, place);
         let own = is_property(place);
         let is_other = |each: &&Use| {
-            // Two declarations of one token are renamed together, and so is what stands in the targets.
+            // Two declarations of one token are renamed together, and so is what stands in the targets. What a block adds to
+            // has the name of the block.
             let is_renamed = match (each.place, place) {
-                (Place::Declaration(_), Place::Declaration(_)) => true,
+                (Place::Declaration(_), Place::Declaration(_)) | (Place::Also(_), _) | (_, Place::Also(_)) => true,
                 (Place::Declaration(decl), _) | (_, Place::Declaration(decl)) => {
                     let is_embedded = facts.decls[decl].flags.has(Flags::EMBEDDED);
                     // What `module.exports = { name }` exports is what the name stands for, so every use of it is in the

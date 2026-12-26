@@ -294,8 +294,16 @@ impl<'g> Kin<'g> {
                 continue;
             }
             let uses = references(self.generation, name, Purpose::Read, self.threads);
-            // One of these can extend the type.
-            doubts.extend(uses.doubts);
+            // One of these can extend the type. What can be a part of it has a token of its own for each member, so only what
+            // it extends itself says more.
+            let says_more = |doubt: &Doubt| {
+                let there = self.generation.facts(doubt.file).zip(doubt.at);
+                let part = there.and_then(|(facts, at)| Some((facts, &facts.decls[facts.declared_with(at)?])));
+                part.is_none_or(|(facts, decl)| {
+                    facts.bases.iter().any(|base| base.of == of_values(decl.path) && base.kind != BaseKind::Adds)
+                })
+            };
+            doubts.extend(uses.doubts.into_iter().filter(says_more));
             for part in uses.sites.chunk_by(|one, other| one.file == other.file) {
                 let file = part[0].file;
                 let Some(facts) = self.generation.facts(file) else { continue };
