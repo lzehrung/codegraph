@@ -15,7 +15,6 @@ import type { CsharpProjectUsingFacts } from "../util/csharp-project-usings.js";
 import type { JvmFileFacts } from "../util/jvm-tree.js";
 import type { RubyConstantDeclaration } from "../util/ruby-tree.js";
 import type { AngularJsFileFacts } from "../languages/frameworks/angularjs.js";
-import type { EngineBuildReport } from "../engine/selection.js";
 
 export type { ImportBinding } from "./import-types.js";
 
@@ -525,6 +524,22 @@ export type QueryIndexDiagnostics = {
   /** Files dropped from an otherwise successful preparation batch; see workerPool preparation. */
   filesSkipped?: number;
   fallbackReason?: string;
+};
+
+/** @internal Evidence from index routing, not the parser backend. */
+export type EngineBuildReport = {
+  addon?: { layout: number; digest: string };
+  families: Record<
+    string,
+    {
+      engine: "rust" | "typescript";
+      files: number;
+      fallback?: {
+        files: number;
+        reason: "unported-family" | "shared-family" | "resolver-options" | "addon-unavailable";
+      };
+    }
+  >;
 };
 
 export type BuildReport = {

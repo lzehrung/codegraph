@@ -1,5 +1,5 @@
 import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
-import type { BuildOptions, BuildReport } from "../indexer/types.js";
+import type { BuildOptions, BuildReport, EngineBuildReport } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { loadBinding } from "../native/runtime.js";
 import type { EngineBinding } from "./contracts.js";
@@ -14,22 +14,6 @@ export type EngineSelection = {
   languages: ReadonlyMap<string, string>;
   /** The families owned together; the engine reports them only after building them. */
   families: readonly string[];
-};
-
-/** @internal Evidence from index routing, not the parser backend. */
-export type EngineBuildReport = {
-  addon?: { layout: number; digest: string };
-  families: Record<
-    string,
-    {
-      engine: "rust" | "typescript";
-      files: number;
-      fallback?: {
-        files: number;
-        reason: "unported-family" | "shared-family" | "resolver-options" | "addon-unavailable";
-      };
-    }
-  >;
 };
 
 // Ask the loaded binary, not the binary currently on disk. One empty generation per binding is enough.
