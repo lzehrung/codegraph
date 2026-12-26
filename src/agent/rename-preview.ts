@@ -310,6 +310,7 @@ export async function previewRenameInSnapshot(
   const occurrenceProofs: NamedOccurrenceProof[] = [];
   let referenceCounterparts: SymbolDef[] | undefined;
   let declaration: SymbolDef | undefined;
+  let referenceFailureSite: ReferenceCoverage["unaccountedOccurrence"];
   const referenceOptions = {
     maxReferences: maxEdits + 1,
     deferNamedOccurrenceProof(proof: NamedOccurrenceProof) {
@@ -332,6 +333,7 @@ export async function previewRenameInSnapshot(
         const incompleteReason = incompleteReferenceCoverageReason(memberReferences.referenceCoverage);
         referenceFailure ??= incompleteReason;
         if (incompleteReason) {
+          referenceFailureSite ??= memberReferences.referenceCoverage.unaccountedOccurrence;
           for (const file of memberReferences.referenceCoverage.affectedFiles ?? []) uncheckedFiles.add(file);
         }
       } else {
@@ -409,11 +411,11 @@ export async function previewRenameInSnapshot(
   if (referenceFailure) {
     unsafeSites.push({
       location: {
-        file: normalizeAgentFilePath(snapshot.root, resolved.def.file),
-        range: resolved.def.range,
+        file: normalizeAgentFilePath(snapshot.root, referenceFailureSite?.file ?? resolved.def.file),
+        range: referenceFailureSite?.range ?? resolved.def.range,
       },
       text: resolved.def.localName,
-      reason: "unresolved_reference",
+      reason: referenceFailureSite ? "unaccounted_occurrence" : "unresolved_reference",
       provenance: { ...provenance, confidence: "low", reason: referenceFailure },
       ...(uncheckedFiles.size
         ? {
@@ -427,8 +429,8 @@ export async function previewRenameInSnapshot(
   if (implementationAmbiguityReason) {
     unsafeSites.push({
       location: {
-        file: normalizeAgentFilePath(snapshot.root, resolved.def.file),
-        range: resolved.def.range,
+        file: normalizeAgentFilePath(snapshot.root, companions?.unprovenSite?.file ?? resolved.def.file),
+        range: companions?.unprovenSite?.range ?? resolved.def.range,
       },
       text: resolved.def.localName,
       reason: "ambiguous_target",

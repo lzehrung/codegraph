@@ -54,6 +54,7 @@ import {
   innermostNamespaceImport,
   nameNodeForDef,
   isCsharpAliasQualifier,
+  memberLookupDeps,
   memberAcceptsCallAt,
   resolveMemberAccessDefinition,
   resolvePhpObjectCreationTarget,
@@ -3041,16 +3042,25 @@ async function findReferencesInternal(
   const findReceiverGap = receiverCandidates?.findUnprovenFile;
   if (referenceCoverage.state === "complete") {
     const hasReference = (candidate: FileId, range: Range) => seenRefs.has(referenceSiteKey(candidate, range));
-    let file = findReceiverGap ? await findReceiverGap() : undefined;
-    if (!file && findUnprovenFile) {
-      file = await findUnprovenFile(index, referenceDef, referenceDefinitionName, parsedContext, hasReference);
+    let gap: FileId | ReferenceCoverage["unaccountedOccurrence"] = findReceiverGap
+      ? await findReceiverGap()
+      : undefined;
+    if (!gap && findUnprovenFile) {
+      gap = await findUnprovenFile(
+        index,
+        referenceDef,
+        referenceDefinitionName,
+        parsedContext,
+        hasReference,
+        memberLookupDeps,
+      );
     }
-    if (file) {
+    if (gap) {
       referenceCoverage = {
         scope: "indexed_candidates",
         state: "partial",
-        reasons: ["strategy_unavailable"],
-        affectedFiles: [file],
+        reasons: [typeof gap === "string" ? "strategy_unavailable" : "unaccounted_occurrence"],
+        ...(typeof gap === "string" ? { affectedFiles: [gap] } : { unaccountedOccurrence: gap }),
       };
     } else if (verifiesProjectOccurrences) {
       const prove: NamedOccurrenceProof = async (hasEdit, editsDeclaration) => {

@@ -626,7 +626,7 @@ export const memberLookupDeps: MemberLookupDeps = {
   keywordClassRefFromNode: (index, mod, node) => keywordClassRefFromNode(index, mod, node),
   baseOwnersOf: (index, owner, options) =>
     options
-      ? baseRefsFromContainer(index, owner, options.classOnly, options.unresolved)
+      ? baseRefsFromContainer(index, owner, options.classOnly, options.unresolved, options.lexical)
       : keywordBaseRefs(index, owner, false),
   headerParameterMayBeInherited: async (index, owner, name) =>
     (await csharpHeaderParameterOverride(index, owner.module, owner.container, name, true)).status !== "none",
@@ -3381,8 +3381,9 @@ async function positionedMemberContainer(
   scope: ScopeIndex,
   loadParsedFile?: PythonParsedFileLoader,
   readUnresolved = false,
+  valueBinding = false,
 ): Promise<SymbolDef | null | undefined> {
-  const binding = findClosestScopeBinding(scope, name, node, support, true);
+  const binding = findClosestScopeBinding(scope, name, node, support, !valueBinding);
   const imp = binding?.import;
   if (imp?.kind === "named" || imp?.kind === "default") {
     const result = resolveImported(index, imp, imp.kind === "named" ? imp.imported : "default");
@@ -3402,7 +3403,8 @@ async function positionedMemberContainer(
   }
   const start = binding?.def?.start.index;
   if (start === undefined) return undefined;
-  return mod.locals.find((local) => local.range.start.index === start && declaresMembers(local));
+  const candidates = valueBinding ? moduleLocalDefinitionsNamed(index, mod.file, name) : mod.locals;
+  return candidates.find((local) => local.range.start.index === start && declaresMembers(local));
 }
 
 /** Imported declarations in the same module can all be parts of one interface. */
@@ -3969,6 +3971,7 @@ async function baseRefsFromContainer(
   ref: KeywordClassRef,
   superclassOnly: boolean,
   unresolved?: (spelling: string, simpleName?: string) => void,
+  lexical = false,
 ): Promise<KeywordClassRef[]> {
   const { module: mod, container, context: parsed } = ref;
   const { source, sup, tree } = parsed;
@@ -4034,11 +4037,22 @@ async function baseRefsFromContainer(
       }
     } else if (base.kind === "simple") {
       const at =
-        ownerRules?.positionedTypeName && tree.rootNode.descendantForIndex(base.at, base.at + base.name.length);
-      if (at && at.type === ownerRules?.positionedTypeName) {
+        (lexical || ownerRules?.positionedTypeName) &&
+        tree.rootNode.descendantForIndex(base.at, base.at + base.name.length);
+      if (at && (lexical || at.type === ownerRules?.positionedTypeName)) {
         const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-        const positioned = await positionedMemberContainer(index, mod, base.name, at, sup, scope, undefined, report);
-        if (positioned === undefined) {
+        const positioned = await positionedMemberContainer(
+          index,
+          mod,
+          base.name,
+          at,
+          sup,
+          scope,
+          undefined,
+          report,
+          lexical,
+        );
+        if (positioned === undefined || (lexical && !positioned)) {
           reportBase(base, outsideImport);
           continue;
         }

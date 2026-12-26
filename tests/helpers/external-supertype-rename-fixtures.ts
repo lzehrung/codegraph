@@ -212,7 +212,6 @@ class Known:
     def indexed(self): pass
 `,
     ],
-    indexedSafe: true,
     unrelated: ["mine", "objectHelper", "protocolHelper", "genericAliasHelper", "protocolAliasHelper"],
   },
   {
