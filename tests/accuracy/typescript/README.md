@@ -14,7 +14,7 @@ node scripts/accuracy/shared/gate.mjs base.json.gz run.json.gz [reviewed.json]
 
 The gate works with all three scorers. It prints one JSON object per lost right answer or new wrong claim and exits nonzero if any remain. An optional reviewed file is a JSON array of those exact objects, each with a nonempty `reason`. A reason covers only that project, build tags and view, file, line, column, question and, where present, site or proposed name. A win elsewhere never cancels a loss. The older baseline below predates the claim ledger and cannot be used as gate input.
 
-For the current-to-Rust comparison, pass `tests/accuracy/typescript/reviewed.json` as the last argument. It lists individual decisions, not approved totals or patterns. For example, the compiler resolves the quoted keys of zod's `R["_meta"]` and `R["_schema"]` to the registry fields. Those exact reads are accepted. A different extra site on the same list still fails. Genuine losses, including useful renames now refused, remain visible.
+For the current-to-Rust comparison, pass `tests/accuracy/typescript/reviewed.json` as the last argument. It fits a full Rust run against a baseline of today's engine from the same scorer, with `--sample-renames` for `hono` and `zod`. It lists individual decisions, not approved totals or patterns. For example, the compiler resolves the quoted keys of zod's `R["_meta"]` and `R["_schema"]` to the registry fields. Those exact reads are accepted. A different extra site on the same list still fails. Genuine losses, including useful renames now refused, remain visible.
 
 ## What counts now
 

@@ -1,19 +1,139 @@
 [
   {
     "kind": "lostRight",
-    "project": "edge-corpus-typescript-commonjs-namespace",
-    "at": ["decoy.js", 1, 27],
-    "question": "reference",
-    "site": ["decoy-use.js", 2, 35],
-    "reason": "This call reads the CommonJS export, not the private name of the function expression assigned to it."
-  },
-  {
-    "kind": "lostRight",
     "project": "edge-corpus-typescript-modules",
     "at": ["extra.ts", 4, 14],
     "question": "rename",
     "next": "alias",
     "reason": "An explicit export from another file would hide the new name from the star export."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 2, 3],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 2, 3],
+    "question": "rename",
+    "next": "inherited",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 2, 3],
+    "question": "rename",
+    "next": "Consumer",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 2, 3],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 6, 3],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 6, 3],
+    "question": "rename",
+    "next": "repository",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 6, 3],
+    "question": "rename",
+    "next": "Consumer",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-parameter-properties",
+    "at": ["service.ts", 6, 3],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["a.ts", 2, 3],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["a.ts", 2, 3],
+    "question": "rename",
+    "next": "repo",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["a.ts", 2, 3],
+    "question": "rename",
+    "next": "B",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["a.ts", 2, 3],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["b.ts", 2, 3],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["b.ts", 2, 3],
+    "question": "rename",
+    "next": "repo",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["b.ts", 2, 3],
+    "question": "rename",
+    "next": "A",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-receiver-guards-param-prop-shadowed-in-ctor",
+    "at": ["b.ts", 2, 3],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
   },
   {
     "kind": "lostRight",
@@ -221,14 +341,6 @@
     "project": "samples-complex-monorepo",
     "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
     "question": "reference",
-    "site": ["packages/core-logic/src/auth.ts", 3, 17],
-    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
-  },
-  {
-    "kind": "lostRight",
-    "project": "samples-complex-monorepo",
-    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
-    "question": "reference",
     "site": ["packages/core-logic/src/internal.ts", 2, 10],
     "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
   },
@@ -292,14 +404,6 @@
     "project": "samples-complex-monorepo",
     "at": ["packages/web-app/src/main.ts", 4, 19],
     "question": "target",
-    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
-  },
-  {
-    "kind": "lostRight",
-    "project": "samples-complex-monorepo",
-    "at": ["packages/web-app/src/main.ts", 4, 19],
-    "question": "reference",
-    "site": ["packages/core-logic/src/auth.ts", 3, 17],
     "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
   },
   {
@@ -397,6 +501,22 @@
   },
   {
     "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-fallback",
+    "at": ["other.ts", 1, 14],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-fallback",
+    "at": ["other.ts", 1, 14],
+    "question": "rename",
+    "next": "run",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
     "project": "samples-graph-navigation-parity-ts-receivers",
     "at": ["named-face.ts", 2, 3],
     "question": "complete",
@@ -407,8 +527,144 @@
     "project": "samples-graph-navigation-parity-ts-receivers",
     "at": ["base.ts", 1, 21],
     "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["base.ts", 1, 21],
+    "question": "rename",
     "next": "run",
     "reason": "This would turn Derived.run into an override of Base.helper, changing dispatch through a Base."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["base.ts", 1, 21],
+    "question": "rename",
+    "next": "ns",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["base.ts", 1, 21],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 4, 33],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 4, 33],
+    "question": "rename",
+    "next": "ns",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 4, 33],
+    "question": "rename",
+    "next": "Base",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 4, 33],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 5, 41],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 5, 41],
+    "question": "rename",
+    "next": "ns",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 5, 41],
+    "question": "rename",
+    "next": "Base",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 5, 41],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 6, 13],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 6, 13],
+    "question": "rename",
+    "next": "Base",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["calls.ts", 6, 13],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-typeof-import-receiver",
+    "at": ["lifecycle.ts", 1, 17],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-typeof-import-receiver",
+    "at": ["lifecycle.ts", 1, 17],
+    "question": "rename",
+    "next": "flag",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-typeof-import-receiver",
+    "at": ["lifecycle.ts", 1, 17],
+    "question": "rename",
+    "next": "run",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
   },
   {
     "kind": "lostRight",
@@ -428,26 +684,34 @@
   },
   {
     "kind": "lostRight",
-    "project": "defaultvalue",
-    "at": ["lib.ts", 1, 10],
-    "question": "reference",
-    "site": ["b.ts", 1, 8],
-    "reason": "The default import names the result of make(), not the function make."
-  },
-  {
-    "kind": "lostRight",
-    "project": "defaultvalue",
-    "at": ["lib.ts", 1, 10],
-    "question": "reference",
-    "site": ["b.ts", 1, 46],
-    "reason": "The default import names the result of make(), not the function make."
-  },
-  {
-    "kind": "lostRight",
     "project": "global",
     "at": ["b.ts", 1, 11],
     "question": "complete",
     "reason": "Two scripts augment the same global interface; their known references remain, without claiming all contributions are visible."
+  },
+  {
+    "kind": "lostRight",
+    "project": "global",
+    "at": ["b.ts", 1, 24],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Another script declares a global type of the same name. Whether both belong to one program is not known."
+  },
+  {
+    "kind": "lostRight",
+    "project": "global",
+    "at": ["b.ts", 1, 24],
+    "question": "rename",
+    "next": "WindowState",
+    "reason": "Another script declares a global type of the same name. Whether both belong to one program is not known."
+  },
+  {
+    "kind": "lostRight",
+    "project": "global",
+    "at": ["b.ts", 1, 24],
+    "question": "rename",
+    "next": "class",
+    "reason": "Another script declares a global type of the same name. Whether both belong to one program is not known."
   },
   {
     "kind": "lostRight",
@@ -458,11 +722,11 @@
   },
   {
     "kind": "lostRight",
-    "project": "cjsfn",
-    "at": ["lib.cjs", 1, 23],
-    "question": "reference",
-    "site": ["app.cjs", 1, 36],
-    "reason": "This call reads the CommonJS export, not the private name of the function expression assigned to it."
+    "project": "globalthiskey",
+    "at": ["a.ts", 2, 10],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
   },
   {
     "kind": "lostRight",
@@ -560,9 +824,174 @@
   {
     "kind": "lostRight",
     "project": "hono",
+    "at": ["src/adapter/bun/conninfo.test.ts", 18, 7],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/adapter/bun/conninfo.test.ts", 74, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/adapter/bun/websocket.test.ts", 77, 13],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/adapter/bun/websocket.test.ts", 95, 11],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/adapter/bun/websocket.test.ts", 138, 11],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
     "at": ["src/context.ts", 57, 18],
     "question": "complete",
     "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/base.ts", 411, 14],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/base.ts", 505, 14],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/context.ts", 213, 14],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/context.ts", 264, 14],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/dom/context.test.tsx", 5, 67],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/dom/context.test.tsx", 8, 20],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/dom/context.test.tsx", 10, 17],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/middleware/jwt/index.ts", 8, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/middleware/language/index.ts", 11, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/middleware/request-id/index.ts", 6, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/middleware/secure-headers/index.test.ts", 7, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/middleware/secure-headers/index.ts", 7, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/middleware/timing/index.ts", 7, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/utils/types.test.ts", 281, 7],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/adapter/deno/deno.d.ts", 2, 13],
+    "question": "renameApartFromTestLimit",
+    "next": "CodegraphTruthName_33_2_13",
+    "reason": "The name is global, and a package that the project asks for can declare more of it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/hooks/index.ts", 294, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_149_294_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/jsx/hooks/index.ts", 352, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_149_352_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/utils/stream.ts", 19, 3],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_307_19_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
   },
   {
     "kind": "gainedWrong",
@@ -630,10 +1059,24 @@
   {
     "kind": "gainedWrong",
     "project": "hono",
+    "at": ["src/middleware/jwt/index.ts", 8, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
     "at": ["src/middleware/language/index.ts", 11, 13],
     "question": "completeSite",
     "site": ["src/context.ts", 57, 18],
     "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/language/index.ts", 11, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
   },
   {
     "kind": "gainedWrong",
@@ -646,10 +1089,24 @@
   {
     "kind": "gainedWrong",
     "project": "hono",
+    "at": ["src/middleware/request-id/index.ts", 6, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
     "at": ["src/middleware/secure-headers/index.test.ts", 7, 13],
     "question": "completeSite",
     "site": ["src/context.ts", 57, 18],
     "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/secure-headers/index.test.ts", 7, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
   },
   {
     "kind": "gainedWrong",
@@ -662,10 +1119,24 @@
   {
     "kind": "gainedWrong",
     "project": "hono",
+    "at": ["src/middleware/secure-headers/index.ts", 7, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
     "at": ["src/middleware/timing/index.ts", 7, 13],
     "question": "completeSite",
     "site": ["src/context.ts", 57, 18],
     "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/timing/index.ts", 7, 13],
+    "question": "complete",
+    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing."
   },
   {
     "kind": "gainedWrong",
@@ -745,6 +1216,536 @@
     "at": ["src/types.ts", 44, 3],
     "question": "complete",
     "reason": "Input[\"out\"] and I[\"out\"] with I constrained to Input read this property. There are no missing uses."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.test.ts", 306, 9],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_263_306_9",
+    "reason": "Known false safe: a mapped type of the project makes the key `$purge` from the method name `purge`, and nothing spelled ties the two. It breaks tests that write such a key by hand."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/validator/validator.test.ts", 1113, 7],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_315_1113_7",
+    "reason": "Known false safe: a mapped type of the project makes the key `$purge` from the method name `purge`, and nothing spelled ties the two. It breaks tests that write such a key by hand."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/checks.ts", 13, 12],
+    "question": "complete",
+    "reason": "The receiver is a `this` without a known type, which can be the module object. The list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/cyclic-data.test.ts", 88, 15],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/cyclic-data.test.ts", 102, 15],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/cyclic-data.test.ts", 116, 15],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/cyclic-data.test.ts", 184, 15],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/cyclic-data.test.ts", 616, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/cyclic-data.test.ts", 627, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/cyclic-data.test.ts", 867, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/deep-partial.test.ts", 353, 11],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/discriminated-unions.test.ts", 320, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/instance-footprint.test.ts", 149, 5],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/lazy.test.ts", 200, 11],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/record.test.ts", 21, 5],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/record.test.ts", 22, 5],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/record.test.ts", 112, 5],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/record.test.ts", 113, 5],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 204, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 247, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 256, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 281, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 289, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 369, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 399, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 407, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 414, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 442, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 465, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 654, 11],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 687, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/to-json-schema.test.ts", 2295, 11],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 1008, 17],
+    "question": "complete",
+    "reason": "The receiver is a `this` without a known type, which can be the module object. The list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/checks.ts", 15, 12],
+    "question": "complete",
+    "reason": "The receiver is a `this` without a known type, which can be the module object. The list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/tests/index.test.ts", 350, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 181, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 296, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 308, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 320, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 332, 9],
+    "question": "complete",
+    "reason": "The key stands in a literal that a call or another value takes in. Uses behind the inferred type cannot be seen, so the list says partial."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/helpers/parseUtil.ts", 72, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_22_72_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/helpers/parseUtil.ts", 174, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_22_174_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/helpers/util.ts", 81, 18],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_25_81_18",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/types.ts", 5049, 7],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_90_5049_7",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/types.ts", 5062, 7],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_90_5062_7",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/types.ts", 5088, 7],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_90_5088_7",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 748, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_103_748_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/lazy.test.ts", 200, 11],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_151_200_11",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/record.test.ts", 112, 5],
+    "question": "renameApartFromTestLimit",
+    "next": "CodegraphTruthName_175_112_5",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 289, 9],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_176_289_9",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 414, 9],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_176_414_9",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 465, 9],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_176_465_9",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 96, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_96_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 147, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_147_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 318, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_318_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 352, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_352_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 420, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_420_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 488, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_488_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 661, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_661_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 834, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_834_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 1083, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_1083_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/api.ts", 1578, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_195_1578_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/json-schema-processors.ts", 769, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_203_769_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/regexes.ts", 12, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_207_12_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/regexes.ts", 19, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_207_19_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/regexes.ts", 59, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_207_59_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/regexes.ts", 167, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_207_167_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/regexes.ts", 177, 14],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_207_177_14",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/util.ts", 259, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_241_259_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/util.ts", 327, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_241_327_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
+  },
+  {
+    "kind": "lostRight",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/util.ts", 493, 17],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_241_493_17",
+    "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not."
   },
   {
     "kind": "gainedWrong",
@@ -1047,6 +2048,108 @@
     "question": "partialSite",
     "site": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 336, 43],
     "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 31, 32],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 70, 26],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 77, 26],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 81, 26],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 108, 32],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 148, 32],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
+    "question": "complete",
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1998, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/core/schemas.ts", 4931, 31],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1998, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/core/schemas.ts", 4932, 47],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1998, 3],
+    "question": "omittedSite",
+    "site": ["packages/zod/src/v4/core/schemas.ts", 4932, 93],
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 1998, 3],
+    "question": "complete",
+    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_208_28_3",
+    "reason": "Both register methods constrain R to $ZodRegistry, so R[\"_meta\"] and R[\"_schema\"] read these properties and have to change with them. The compiler reports no error after the rename."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 29, 3],
+    "question": "renameApartFromTestLimit",
+    "next": "codegraphTruthName_208_29_3",
+    "reason": "Both register methods constrain R to $ZodRegistry, so R[\"_meta\"] and R[\"_schema\"] read these properties and have to change with them. The compiler reports no error after the rename."
   },
   {
     "kind": "gainedWrong",

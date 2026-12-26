@@ -43,7 +43,7 @@ node scripts/accuracy/shared/gate.mjs <base.json.gz> <report.json.gz> [reviewed.
 
 Both generation and scoring require Docker and the pinned `gin` checkout in `scripts/benchmarks/corpus.json`. The scorer checks every selected build in the sealed runner, not just the default one. `prove-gate.mjs` checks an untouched capture, a fresh control and a keyword. Maintainers run corpus work under the shared heavy lock.
 
-Keep a compressed score for the same inputs as the baseline. The [claim gate](../typescript/README.md#how-to-compare-runs) exits nonzero on each unreviewed lost right answer or new wrong claim; totals do not matter.
+Keep a compressed score for the same inputs as the baseline. The [claim gate](../typescript/README.md#how-to-compare-runs) exits nonzero on each unreviewed lost right answer or new wrong claim; totals do not matter. `reviewed.json` has the decisions for the current-to-Rust comparison of `gin`.
 
 ## Data and scoring
 

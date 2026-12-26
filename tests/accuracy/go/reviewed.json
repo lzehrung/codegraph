@@ -1,0 +1,1402 @@
+[
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_11_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "production",
+    "at": ["routergroup.go", 106, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_84_106_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_5_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 53, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_9_53_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 54, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_9_54_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_11_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/json_test.go", 117, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_117_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/json_test.go", 124, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_124_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/json_test.go", 173, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_173_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/json_test.go", 180, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_180_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["context_test.go", 3618, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_36_3618_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["response_writer.go", 51, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_82_51_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["response_writer_test.go", 39, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_83_39_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 39, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_39_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 105, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_105_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 124, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_124_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 131, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_131_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 138, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_138_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 145, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_145_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 173, 28],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_173_28",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 192, 30],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_192_30",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_11_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "production",
+    "at": ["routergroup.go", 106, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_84_106_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_5_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 53, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_9_53_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 54, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_9_54_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_11_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 117, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_117_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 124, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_124_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 173, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_173_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 180, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_180_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["context_test.go", 3618, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_36_3618_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["response_writer.go", 51, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_82_51_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["response_writer_test.go", 39, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_83_39_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 39, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_39_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 105, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_105_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 124, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_124_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 131, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_131_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 138, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_138_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 145, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_145_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 173, 28],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_173_28",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 192, 30],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_192_30",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_10_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "production",
+    "at": ["routergroup.go", 106, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_79_106_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_4_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 53, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_8_53_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 54, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_8_54_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_10_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 117, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_15_117_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 124, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_15_124_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 173, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_15_173_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 180, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_15_180_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["context_test.go", 3618, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_33_3618_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_43_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["response_writer.go", 51, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_77_51_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["response_writer_test.go", 39, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_78_39_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 39, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_39_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 105, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_105_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 124, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_124_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 131, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_131_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 138, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_138_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 145, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_145_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 173, 28],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_173_28",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 192, 30],
+    "question": "rename",
+    "next": "CodegraphTruthName_83_192_30",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_11_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "production",
+    "at": ["routergroup.go", 106, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_84_106_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_5_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 53, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_9_53_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/default_validator_test.go", 54, 3],
+    "question": "rename",
+    "next": "CodegraphTruthName_9_54_3",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/form_mapping.go", 142, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_11_142_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 117, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_117_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 124, 19],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_124_19",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 173, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_173_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/json_test.go", 180, 27],
+    "question": "rename",
+    "next": "CodegraphTruthName_16_180_27",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["context_test.go", 3618, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_36_3618_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["gin.go", 288, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_288_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["gin.go", 344, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_344_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["gin.go", 371, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_371_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["gin.go", 474, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_474_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["gin.go", 658, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_658_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["gin.go", 673, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_673_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["gin.go", 709, 23],
+    "question": "rename",
+    "next": "CodegraphTruthName_46_709_23",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["response_writer.go", 51, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_82_51_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["response_writer_test.go", 39, 2],
+    "question": "rename",
+    "next": "codegraphTruthName_83_39_2",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 39, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_39_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 105, 14],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_105_14",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 124, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_124_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 131, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_131_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 138, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_138_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 145, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_145_16",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 173, 28],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_173_28",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["testdata/protoexample/test.pb.go", 192, 30],
+    "question": "rename",
+    "next": "CodegraphTruthName_88_192_30",
+    "reason": "A value of the type goes to a type from outside the project, which can ask for the member."
+  }
+]
