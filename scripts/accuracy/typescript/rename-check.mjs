@@ -1,6 +1,4 @@
-// Applies a rename that differs from the compiler's and asks the compiler what
-// changed: new errors, and identifiers that now bind to something else. An
-// edit set that keeps both is equivalent, not unsafe.
+// Check the effects of the preview, even if the compiler proposes identical edits.
 import ts from "typescript";
 import { createJudge } from "./judge.mjs";
 
@@ -57,23 +55,95 @@ export function createRenameCheck(id, options, data, texts) {
   const original = createJudge(id, options, texts, registry);
   const scratch = createJudge(id, options, new Map(texts), registry);
   const tokens = new Map();
+  const sources = new Set(original.sources);
+  const index = new Map(data.files.map((file, i) => [file, i]));
+  const sites = new Map((data.sites ?? []).map((site) => [site.at.join(":"), site]));
+  const byPosition = new Map();
+  const scopeNames = new Map();
+  const captures = new Map();
+  const siblings = new Map();
+  const stars = new Map();
   const errors = new Map();
   const bindings = new Map();
 
-  function tokensNamed(name) {
-    let found = tokens.get(name);
-    if (found) return found;
-    found = [];
-    for (const file of original.sources) {
-      const text = texts.get(file);
-      if (!text.includes(name)) continue;
-      const source = original.sourceFile(file);
-      for (const node of original.identifiers(file)) {
-        if (node.getText(source) === name) found.push({ file, offset: node.getStart(source), node });
+  // Scope owners are compiler nodes. Parameters and the statements in a
+  // function body share one scope; the function's own name lives outside it.
+  function scopeOf(node) {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (parent.name === node) continue;
+      if (ts.isBlock(parent) && ts.isFunctionLike(parent.parent)) return parent.parent;
+      if (
+        ts.isFunctionLike(parent) ||
+        ts.isClassLike(parent) ||
+        ts.isInterfaceDeclaration(parent) ||
+        ts.isTypeLiteralNode(parent) ||
+        ts.isObjectLiteralExpression(parent) ||
+        ts.isBlock(parent) ||
+        ts.isModuleBlock(parent) ||
+        ts.isSourceFile(parent) ||
+        ts.isForStatement(parent) ||
+        ts.isForOfStatement(parent)
+      )
+        return parent;
+    }
+  }
+
+  for (const file of original.sources) {
+    const source = original.sourceFile(file);
+    for (const node of original.identifiers(file)) {
+      const offset = node.getStart(source);
+      const [, line, column] = original.position(file, offset);
+      const key = `${index.get(file)}:${line}:${column}`;
+      const token = { file, offset, node, site: sites.get(key) };
+      byPosition.set(key, token);
+      if (!tokens.has(node.text)) tokens.set(node.text, []);
+      tokens.get(node.text).push(token);
+      if (!token.site?.declares) continue;
+      const scope = scopeOf(node);
+      if (!scopeNames.has(scope)) scopeNames.set(scope, new Set());
+      scopeNames.get(scope).add(node.text);
+      if (scope === source) siblings.set(file, scopeNames.get(scope));
+    }
+    const groups = original.starExports(file);
+    for (const group of groups) {
+      const other = groups.find((entry) => entry !== group && entry.length) ?? group;
+      for (const { anchors, name } of group) {
+        const rival = other.find((entry) => entry.name !== name);
+        if (!rival) continue;
+        for (const [home, line, column] of anchors) stars.set(`${index.get(home)}:${line}:${column}`, rival.name);
       }
     }
-    tokens.set(name, found);
-    return found;
+  }
+  for (const token of byPosition.values()) {
+    if (token.site?.role !== "use" || !token.site.targets.length) continue;
+    const scope = scopeOf(token.node);
+    if (!scopeNames.get(scope)?.has(token.node.text) && !captures.has(scope)) captures.set(scope, token.node.text);
+  }
+
+  function candidates({ name, at }, key, uses) {
+    const token = byPosition.get(key);
+    if (!token) return {};
+    const owner = scopeOf(token.node);
+    const different = (choices) => {
+      for (const choice of choices ?? []) if (choice !== name) return choice;
+    };
+    const same = different(scopeNames.get(owner));
+    let between;
+    for (const use of uses) {
+      const node = byPosition.get(use.join(":"))?.node;
+      if (!node) continue;
+      for (let scope = scopeOf(node); scope && scope !== owner; scope = scopeOf(scope)) {
+        between = different(scopeNames.get(scope));
+        if (between) break;
+      }
+      if (between) break;
+    }
+    let sibling;
+    for (const [file, names] of siblings) {
+      if (file !== data.files[at[0]]) sibling = different(names);
+      if (sibling) break;
+    }
+    return { same, between, capture: captures.get(owner), star: stars.get(key), sibling, reserved: "class" };
   }
 
   function originalErrors(file) {
@@ -93,81 +163,68 @@ export function createRenameCheck(id, options, data, texts) {
       const verdict = original.verdict(node);
       const keys = new Set(offsetsOf(original, verdict.targets).map((a) => `${a.file}:${a.offset}`));
       keys.delete(`${file}:${offset}`);
-      bindings.set(node, (found = { keys, reason: verdict.reason }));
+      bindings.set(node, (found = { keys, reason: verdict.reason, unknown: verdict.unknown }));
     }
     return found;
   }
 
-  // Only the edited files and the files that bind to an edited token can change.
-  function affectedFiles(name, byFile) {
-    const edited = new Set();
-    for (const [file, edits] of byFile) for (const edit of edits) edited.add(`${file}:${edit.offset}`);
-    const affected = new Set(byFile.keys());
-    for (const token of tokensNamed(name)) {
-      if (affected.has(token.file)) continue;
-      if ([...bindingOf(token).keys].some((key) => edited.has(key))) affected.add(token.file);
-    }
-    return affected;
-  }
-
-  function newErrors(changed, next, name) {
-    const counts = new Map();
-    const key = (d) => `${d.file}|${d.code}|${d.message.replaceAll(next, name)}`;
-    for (const file of changed) {
-      for (const d of originalErrors(file)) counts.set(key(d), (counts.get(key(d)) ?? 0) + 1);
-    }
-    const added = [];
-    for (const d of scratch.diagnostics([...changed])) {
-      const left = counts.get(key(d)) ?? 0;
-      if (left) counts.set(key(d), left - 1);
-      else added.push(d);
-    }
-    return added;
-  }
-
-  // Every old-name token must keep its bindings, followed through the edits.
-  function reboundTokens(name, maps, affected) {
-    const rebound = [];
+  // Index the edited tokens once per file, and visit each spelling once per
+  // check, even for thousands of local declarations named `i` or `value`.
+  function bindingsAfter(group, maps, results) {
     const starts = new Map();
-    const tokensAt = (file) => {
-      let found = starts.get(file);
-      if (!found) {
-        const source = scratch.sourceFile(file);
-        found = scratch.identifiers(file).map((node) => [node.getStart(source), node]);
-        starts.set(file, found);
+    const watches = new Map();
+    const owners = new Map();
+    for (const [i, rename] of group.entries()) {
+      for (const name of [rename.name, rename.next]) {
+        if (!watches.has(name)) watches.set(name, new Set());
+        watches.get(name).add(i);
       }
-      return found;
-    };
-    for (const token of tokensNamed(name)) {
-      if (!affected.has(token.file)) continue;
-      const { keys: want, reason: beforeReason } = bindingOf(token);
-      const moved = maps.get(token.file)?.forward(token.offset) ?? { offset: token.offset, length: 1 };
-      const found = tokensAt(token.file).filter(([at]) => at >= moved.offset && at < moved.offset + moved.length);
-      const got = new Set();
-      let reason;
-      for (const [, node] of found) {
-        const verdict = scratch.verdict(node);
-        reason ??= verdict.reason;
-        for (const a of offsetsOf(scratch, verdict.targets)) {
-          got.add(`${a.file}:${maps.get(a.file)?.backward(a.offset) ?? a.offset}`);
+      for (const edit of rename.edits) owners.set(`${edit.file}:${edit.offset}`, i);
+    }
+    for (const [name, watching] of watches) {
+      for (const token of tokens.get(name) ?? []) {
+        const { keys: want, reason: beforeReason, unknown } = bindingOf(token);
+        const moved = maps.get(token.file)?.forward(token.offset) ?? { offset: token.offset, length: 1 };
+        let nodes = starts.get(token.file);
+        if (!nodes) {
+          const source = scratch.sourceFile(token.file);
+          nodes = new Map(scratch.identifiers(token.file).map((node) => [node.getStart(source), node]));
+          starts.set(token.file, nodes);
+        }
+        const got = new Set();
+        let reason;
+        let found = false;
+        for (let at = moved.offset; at < moved.offset + moved.length; at++) {
+          const node = nodes.get(at);
+          if (!node) continue;
+          found = true;
+          const verdict = scratch.verdict(node);
+          reason ??= verdict.reason;
+          for (const a of offsetsOf(scratch, verdict.targets)) {
+            got.add(`${a.file}:${maps.get(a.file)?.backward(a.offset) ?? a.offset}`);
+          }
+        }
+        const here = `${token.file}:${token.offset}`;
+        got.delete(here);
+        const same =
+          found &&
+          want.size === got.size &&
+          [...want].every((anchor) => got.has(anchor)) &&
+          (want.size || beforeReason === reason);
+        if (same && !unknown) continue;
+        const owner = owners.get(here) ?? owners.get([...want].find((key) => owners.has(key)));
+        const affected = !same && owner !== undefined && watching.has(owner) ? [owner] : watching;
+        for (const i of affected) {
+          const result = results[i];
+          if (same) {
+            result.why ??= beforeReason;
+            continue;
+          }
+          const [, line, column] = original.position(token.file, token.offset);
+          result.rebound.push(`${token.file}:${line}:${column}`);
         }
       }
-      got.delete(`${token.file}:${token.offset}`);
-      const same = want.size === got.size && [...want].every((anchor) => got.has(anchor));
-      if (!found.length || !same || (!want.size && beforeReason !== reason)) {
-        const [, line, column] = original.position(token.file, token.offset);
-        rebound.push(`${token.file}:${line}:${column}`);
-      }
     }
-    return rebound;
-  }
-
-  // Positions of new errors are in the edited text.
-  function describe(found) {
-    return found.slice(0, SHOWN).map((d) => {
-      const [, line, column] = scratch.position(d.file, d.start);
-      return `${d.file}:${line}:${column} TS${d.code} ${d.message}`;
-    });
   }
 
   // Applies edits to the scratch program while `use` runs, which gets the offset map of each edited file.
@@ -190,21 +247,20 @@ export function createRenameCheck(id, options, data, texts) {
     }
   }
 
-  function run(name, next, edits) {
-    return applied(edits, (byFile, maps) => {
-      const affected = affectedFiles(name, byFile);
-      const added = newErrors(affected, next, name);
-      return { errors: describe(added), errorCount: added.length, rebound: reboundTokens(name, maps, affected) };
-    });
-  }
-
   /** An edit of a preview by its offset, or why it does not fit the source. */
   function located({ start, end, before, after }) {
     const file = data.files[start[0]];
-    if (file === undefined || !original.sources.includes(file)) return { why: "edits outside" };
+    if (!sources.has(file)) return { why: "edits outside" };
+    if (
+      start[0] !== end[0] ||
+      start[1] !== end[1] ||
+      start[1] < 1 ||
+      start[2] < 1 ||
+      start[1] > original.sourceFile(file).getLineStarts().length
+    )
+      return { why: "invalid edit range" };
     const offset = original.offsetAt(file, start[1], start[2]);
-    const length = original.offsetAt(file, end[1], end[2]) - offset;
-    const fits = length === before.length && texts.get(file).startsWith(before, offset);
+    const fits = end[2] - start[2] === before.length && texts.get(file).startsWith(before, offset);
     return fits ? { file, offset, before, after } : { why: "edit does not match the source" };
   }
 
@@ -224,19 +280,17 @@ export function createRenameCheck(id, options, data, texts) {
     });
   }
 
-  /** Applies several renames at once and checks the whole project, or `files` of it up to the first with an error. */
-  function addedErrors(group, files) {
-    const edits = group.flatMap((rename) => rename.edits.map(located));
-    const unfit = edits.find(({ why }) => why);
-    if (unfit) return [{ file: "", message: unfit.why }];
-    return applied(edits, (_, maps) => {
-      const found = [];
-      for (const file of files?.filter((each) => original.sources.includes(each)) ?? original.sources) {
-        for (const d of errorsAdded(file, maps.get(file))) found.push({ file, message: describe([d])[0] });
-        if (files && found.length) break;
+  function diagnostics(files, maps) {
+    const found = [];
+    for (const file of files ?? original.sources) {
+      if (!sources.has(file)) continue;
+      for (const d of errorsAdded(file, maps.get(file))) {
+        const [, line, column] = scratch.position(file, d.start);
+        found.push({ file, message: `${file}:${line}:${column} TS${d.code} ${d.message}` });
       }
-      return found;
-    });
+      if (files && found.length) break;
+    }
+    return found;
   }
 
   // The compiler's rename of the declaration: its own edit set, and every
@@ -274,10 +328,9 @@ export function createRenameCheck(id, options, data, texts) {
     return offsetsOf(original, [...targets, ...alternates]).some((a) => family.has(`${a.file}:${a.offset}`));
   }
 
-  function check(declaration, name, next, preview) {
-    const edits = preview.map(located);
-    const unfit = edits.find(({ why }) => why);
-    if (unfit) return { verdict: "falseSafe", why: unfit.why };
+  function inspect({ at: declaration, next, edits, exact, doubt }) {
+    const result = { rebound: [] };
+    if (exact || doubt) return result;
     const compiler = compilerRename(declaration, next);
     const expected = new Set(compiler.edits.map((e) => `${e.file}:${e.offset}:${e.after}`));
     const unrelated = [];
@@ -299,27 +352,59 @@ export function createRenameCheck(id, options, data, texts) {
       if (verdict?.unknown) unknownExtra = true;
       else if (!verdict || !belongs(verdict, compiler.family)) unrelated.push(at(edit));
     }
-    const after = run(name, next, edits);
-    if (!unrelated.length && !renamedKeys.length && !after.errorCount && !after.rebound.length) {
-      return { verdict: unknownExtra ? "unknown" : "equivalent" };
+    if (unrelated.length) result.unrelated = unrelated.slice(0, SHOWN);
+    if (renamedKeys.length) result.renamedKeys = renamedKeys.slice(0, SHOWN);
+    if (unknownExtra) result.why = "unknown edit";
+    return result;
+  }
+
+  function checkGroup(group, files) {
+    const requests = group.map((item) => ({ ...item, edits: item.edits.map(located) }));
+    const edits = requests.flatMap((request) => request.edits);
+    const invalid = edits.find((edit) => edit.why);
+    if (invalid) {
+      const results = requests.map((request) => {
+        const bad = request.edits.find((edit) => edit.why);
+        return bad ? { verdict: "falseSafe", why: bad.why } : undefined;
+      });
+      const good = group.filter((_, i) => !results[i]);
+      const rest = good.length ? checkGroup(good, files) : { errors: [] };
+      if (rest.errors.length || files) return rest;
+      let index = 0;
+      return { errors: [], results: results.map((result) => result ?? rest.results[index++]) };
     }
-    // Do not charge a difference the compiler's own rename cannot avoid.
-    const own = run(name, next, compiler.edits);
-    if (own.errorCount || own.rebound.length) return { verdict: "unknown", why: "compiler rename breaks too" };
-    return {
-      verdict: "falseSafe",
-      unrelated: unrelated.slice(0, SHOWN),
-      renamedKeys: renamedKeys.slice(0, SHOWN),
-      errors: after.errors,
-      errorCount: after.errorCount,
-      rebound: after.rebound.slice(0, SHOWN),
-      reboundCount: after.rebound.length,
-    };
+    return applied(edits, (_, maps) => {
+      const errors = diagnostics(files, maps);
+      if (files || (errors.length && group.length > 1)) return { errors };
+      const results = requests.map(inspect);
+      bindingsAfter(requests, maps, results);
+      for (const [i, result] of results.entries()) {
+        const { at, next, edits: preview } = requests[i];
+        const decl = byPosition.get(at.join(":"));
+        const changed = decl
+          ? preview.some((e) => e.file === decl.file && e.offset === decl.offset && e.after.includes(next))
+          : group[i].edits.some((e) => e.start.join(":") === at.join(":") && e.after.includes(next));
+        if (!changed) result.why = "declaration not renamed";
+        result.reboundCount = result.rebound.length;
+        result.rebound.length = Math.min(result.rebound.length, SHOWN);
+        result.errors = errors.slice(0, SHOWN);
+        result.errorCount = errors.length;
+        if (errors.length || result.reboundCount || result.unrelated || result.renamedKeys || !changed)
+          result.verdict = "falseSafe";
+        else result.verdict = result.why ? "unknown" : "equivalent";
+      }
+      return { errors, results };
+    });
+  }
+
+  function check(at, name, next, edits, exact = false) {
+    return checkGroup([{ at, name, next, edits, exact }]).results[0];
   }
 
   return {
     check,
-    addedErrors,
+    checkGroup,
+    candidates,
     dispose() {
       original.dispose();
       scratch.dispose();

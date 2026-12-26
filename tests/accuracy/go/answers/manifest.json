@@ -1,7 +1,7 @@
 {
   "version": 1,
   "image": "golang@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e",
-  "collectorSha256": "8d577ffe05d4316383c536a98ee68ad30e04aa4432f04de7f8cee96e3caad150",
+  "collectorSha256": "c584c41a4499fc44678d9a826f0ac71d25a9bd9123c3180d7d016f508802d9f1",
   "sets": [
     {
       "id": "accuracy-go-cases-external-selector",
@@ -13,7 +13,8 @@
           "file": "accuracy-go-cases-external-selector.default.json.gz",
           "tags": "",
           "production": 14,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "ca04979c97c714a0626bcd8fa2d8869cf1e9cca75fda9dfa35dd890aee134699"
         }
       ]
     },
@@ -27,7 +28,8 @@
           "file": "accuracy-go-cases-lexical.default.json.gz",
           "tags": "",
           "production": 24,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "b5ccc34490b50a50fab5882b4f4249cf17c83a3f722e974724dcbe8ed33842ca"
         }
       ]
     },
@@ -41,13 +43,15 @@
           "file": "accuracy-go-cases-relations.default.json.gz",
           "tags": "",
           "production": 53,
-          "testView": 78
+          "testView": 78,
+          "answerSha256": "a4a8d47d03cafa6e2e029f22d916803e5434d315594a40cb41a459a5cb139004"
         },
         {
           "file": "accuracy-go-cases-relations.alternate.json.gz",
           "tags": "alternate",
           "production": 53,
-          "testView": 78
+          "testView": 78,
+          "answerSha256": "1a9c0a82e79252fa4a38bd97fc8d2534a7d6df15b69ddd19d7aa04c5086493d0"
         }
       ]
     },
@@ -61,7 +65,8 @@
           "file": "edge-corpus-go-block-scopes.default.json.gz",
           "tags": "",
           "production": 34,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "d8588ae019b4cb166b57341b679234f571a80645484d51ba55061e915b9d6930"
         }
       ]
     },
@@ -75,13 +80,15 @@
           "file": "edge-corpus-go-build-tag-variables.default.json.gz",
           "tags": "",
           "production": 22,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "ebfaad7ee9c11a90e87ac01183b3aaa6cc512d36075be314f5a28fcf935a1680"
         },
         {
           "file": "edge-corpus-go-build-tag-variables.small.json.gz",
           "tags": "small",
           "production": 11,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "131af5005c52b013ce42965e736b7329d3ab3ae7dcfd16ce92625d2ae8949588"
         }
       ]
     },
@@ -95,7 +102,8 @@
           "file": "edge-corpus-go-cross-file-receivers.default.json.gz",
           "tags": "",
           "production": 32,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "8fb91cf3ffbc02a2c636c54555da9c8b8c54dd8b6e6ced1d09e9ec45a3215ad4"
         }
       ]
     },
@@ -109,7 +117,8 @@
           "file": "edge-corpus-go-receiver-guards-ambiguous-embedded-promotion.default.json.gz",
           "tags": "",
           "production": 12,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "32f5b727e7b9b9899146de6463e05b6350c56a071df5e60ce5dbc49043de4b0c"
         }
       ]
     },
@@ -123,7 +132,8 @@
           "file": "edge-corpus-go-receiver-guards-double-pointer-invalid.default.json.gz",
           "tags": "",
           "production": 6,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "ceb7bf2d40fa5df53e354c21974649b5afa1dab345779e441812cd3ca272475c"
         }
       ]
     },
@@ -137,7 +147,8 @@
           "file": "edge-corpus-go-receiver-guards-embedded-selectors.default.json.gz",
           "tags": "",
           "production": 118,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "bf76d605ed32ec5e9cdcbadf94504d6b3af19101b56f708026a3a780215c0e35"
         }
       ]
     },
@@ -151,7 +162,8 @@
           "file": "edge-corpus-go-receiver-guards-pkg-name-shadowed-before-var.default.json.gz",
           "tags": "",
           "production": 6,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "ceb7bf2d40fa5df53e354c21974649b5afa1dab345779e441812cd3ca272475c"
         }
       ]
     },
@@ -165,7 +177,8 @@
           "file": "edge-corpus-go-receiver-guards-pointer-to-interface-invalid.default.json.gz",
           "tags": "",
           "production": 4,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "88e2376a9ce14b5f5c65d372c6a902b3310041bff8f67d25401135a8c8f26566"
         }
       ]
     },
@@ -179,7 +192,8 @@
           "file": "edge-corpus-go-receiver-guards-type-definition-no-method-inheritance.default.json.gz",
           "tags": "",
           "production": 8,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "85be5d525641c71049a74fc6148964106298114e076d86441073a0a44bf0f5f2"
         }
       ]
     },
@@ -193,7 +207,8 @@
           "file": "edge-corpus-go-resolution.default.json.gz",
           "tags": "",
           "production": 109,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "a7219e16de8b157b6014a7bb5da7f80f250abde580300b30fe44d8382f13adf8"
         }
       ]
     },
@@ -207,7 +222,8 @@
           "file": "edge-corpus-go-struct-field-indirect-consumer-refs.default.json.gz",
           "tags": "",
           "production": 21,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "b2fbcfb95aa1be670ffe5534a80fa0eb9dbe469015a1364f23845a78a0a49f61"
         }
       ]
     },
@@ -221,7 +237,8 @@
           "file": "edge-corpus-go-var-blocks.default.json.gz",
           "tags": "",
           "production": 46,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "b6a16cc56427395952e641c4bbcbc27fc720bc8ad55b8332f898036a4e4d84c8"
         }
       ]
     },
@@ -235,25 +252,29 @@
           "file": "gin.default.json.gz",
           "tags": "",
           "production": 12416,
-          "testView": 50922
+          "testView": 50922,
+          "answerSha256": "588074d1e0945a2cefb9e0594d3ff3b11b17891ccb686f6c1164d84e45bc431f"
         },
         {
           "file": "gin.jsoniter.json.gz",
           "tags": "jsoniter",
           "production": 12420,
-          "testView": 50926
+          "testView": 50926,
+          "answerSha256": "d77133d84add576a4bbf2f4f33d852e8b3064f015432c891568c4add2fdf7a32"
         },
         {
           "file": "gin.nomsgpack.json.gz",
           "tags": "nomsgpack",
           "production": 12294,
-          "testView": 50460
+          "testView": 50460,
+          "answerSha256": "f270dcbba44e01c09348213d7dd437cd4628eab0a3f0e4a2552a8277dca488fc"
         },
         {
           "file": "gin.sonic.json.gz",
           "tags": "sonic",
           "production": 12419,
-          "testView": 50925
+          "testView": 50925,
+          "answerSha256": "972a07a8f4e71c5cf3562773d7a1727b19367da5dca8422950ed30b275bd1a0d"
         }
       ]
     },
@@ -267,7 +288,8 @@
           "file": "sample-go.default.json.gz",
           "tags": "",
           "production": 0,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "544595d66a96abb7bc13300ef88fd2840f6904ac14a2109bfeefd73ddacce99d"
         }
       ]
     },
@@ -281,7 +303,8 @@
           "file": "sample-go-helpers.default.json.gz",
           "tags": "",
           "production": 5,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "cb2ebaadb284807aa54df821bd8b25f95a24c6e4e5fb7a4ea75aaebe3e857ead"
         }
       ]
     },
@@ -295,7 +318,8 @@
           "file": "sample-go-main-core.default.json.gz",
           "tags": "",
           "production": 74,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "d00f6ce8293f178a42f2464eb9cb07c162c0be98d73389728a887b11c928fdc8"
         }
       ]
     },
@@ -309,7 +333,8 @@
           "file": "sample-go-monorepo.default.json.gz",
           "tags": "",
           "production": 7,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "c9249e6a6ec5a668d3910e5f73228ff085e72ebabddfbc476ce4473ea71fe5ba"
         }
       ]
     },
@@ -323,7 +348,8 @@
           "file": "sample-go-unicode-provider.default.json.gz",
           "tags": "",
           "production": 3,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "f3c4c3c26f0048c2d56745d87631a848a530b23ff02cd43e3b56ea2afb31a627"
         }
       ]
     },
@@ -337,7 +363,8 @@
           "file": "sample-go-unicode-regressions.default.json.gz",
           "tags": "",
           "production": 3,
-          "testView": 0
+          "testView": 0,
+          "answerSha256": "bc668d0cb7f195baf3cc1f33acd5ffe74c37905cc8d79ef0be0815c24f8a7392"
         }
       ]
     }

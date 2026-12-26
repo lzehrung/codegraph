@@ -42,7 +42,7 @@ try {
         const data = JSON.parse(text); // compileCorpus publishes only schema-validated data.
         const production = data.production.sites.length;
         const testView = data.tests?.sites.length ?? 0;
-        entry.variants.push({ file, tags, production, testView });
+        entry.variants.push({ file, tags, production, testView, answerSha256: textDigest(text) });
         output.set(file, packText(text));
         console.log(`${project.id}/${name}: ${production} production sites, ${testView} test-view sites`);
       }

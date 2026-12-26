@@ -35,7 +35,7 @@ async function score(project, commit, data) {
   const started = performance.now();
   try {
     const found = await withEngine(engine, project.root, { table: data.files, files: indexed, support }, (probe) =>
-      scoreView(data, probe, checker.check, { addedErrors: checker.addedErrors }),
+      scoreView(data, probe, checker.check, { ...checker, large: Boolean(project.commit) }),
     );
     reports.push({ project: project.id, commit, ...found });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
@@ -49,10 +49,13 @@ async function score(project, commit, data) {
   }
 }
 
-const sets = only ? manifest.sets.filter(({ id }) => id === only) : manifest.sets;
-const withPrograms = !only || only === PROGRAMS;
+const small = only === "small";
+const sets = manifest.sets.filter(({ id }) => !only || id === only || (small && !["hono", "zod"].includes(id)));
+const withPrograms = !only || only === PROGRAMS || small;
 if (!sets.length && !withPrograms) throw new Error("No matching TypeScript answer sets.");
-const available = new Map(sets.length ? projects(pinned).map((project) => [project.id, project]) : []);
+const available = new Map(
+  sets.length ? projects(small ? undefined : pinned).map((project) => [project.id, project]) : [],
+);
 for (const set of sets) {
   const project = available.get(set.id);
   if (!project) throw new Error(`No input project for answer set ${set.id}.`);
@@ -81,4 +84,4 @@ console.log(
     `${total(({ refCounts }) => refCounts.falseComplete)} false complete, ` +
     `${total(({ breaks }) => breaks.length)} of ${total(({ safe }) => safe)} safe renames break a project`,
 );
-writeReport(output, { version: 1, typescript: ts.version, reports });
+writeReport(output, { version: 2, typescript: ts.version, reports });

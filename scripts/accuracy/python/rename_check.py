@@ -1,21 +1,21 @@
-"""Applies renames to copies of a project, one at a time, and says what breaks.
+"""Recheck the exact edits against Python's compiler, the binding model and mypy.
 
-The first line of standard input is the request that collect.py takes, each further line one rename as
-{"at", "name", "next", "edits"}. Each answer has a verdict: falseSafe with what is broken, unknown with what nobody can
-check, or equivalent. `last` asks for a new process, because mypy keeps memory after each run. No answer depends on the
-renames before it. Files are parsed and type-checked. Only the programs of our own small cases also run.
+One request per line: a declaration, a group of declarations, or a candidate-name query.
+Each starts from the original sources. Only programs in our own cases can run.
 """
 
 import ast
 from collections import Counter, defaultdict
 import copy
 import json
+import keyword
 import os
 from pathlib import Path
 import re
 import subprocess
 import symtable
 import sys
+from unicodedata import normalize
 
 from mypy.build import build
 from mypy.main import process_options
@@ -32,8 +32,7 @@ FORMATTED = re.compile(r"%\((\w+)\)|\{(\w+)[}!:.\[]")
 
 
 class TypeCheck:
-    """mypy's errors after a change. Its incremental server is faster, but it crashes on untyped code and keeps errors
-    of a change that was taken back, so each check is a full run."""
+    """Independent mypy builds. A private per-worker disk cache reuses unchanged modules and typeshed."""
 
     def __init__(self, texts, modules, paths, roots):
         self.texts, self.paths, self.roots = texts, paths, roots
@@ -45,18 +44,40 @@ class TypeCheck:
     def write(self, texts):
         """Replaces these files. The files of the last call get their own text back."""
         for file in self.changed | texts.keys():
-            Path(self.paths[file]).write_text(texts.get(file, self.texts[file]), encoding="utf-8", newline="\n")
+            path = Path(self.paths[file])
+            path.write_text(texts.get(file, self.texts[file]), encoding="utf-8", newline="\n")
+            # Mypy checks size and whole-second mtime before hashing a file.
+            # Give every write (including restoration) a different timestamp.
+            stamp = 1_000_000_000 + self.runs
+            os.utime(path, (stamp, stamp))
         self.changed = set(texts)
 
     def errors(self, texts):
         self.write(texts)
         self.runs += 1
-        _, options = process_options([*flags_for("linux"), "--no-incremental"], require_targets=False)
-        return parse_errors(build(self.sources, with_roots(options, self.roots)).errors, self.paths)
+        _, options = process_options([*flags_for("linux"), "--incremental", "--sqlite-cache",
+                                      "--cache-dir=.judge-cache"], require_targets=False)
+        result = build(self.sources, with_roots(options, self.roots))
+        # The build graph contains cycles. Do not leave an open SQLite handle
+        # until GC: Windows cannot remove the private tree while it is open.
+        result.manager.metastore.db.close()
+        return parse_errors(result.errors, self.paths)
 
-    def added(self, texts, name, renamed):
-        after = Counter((*error[:3], error[3].replace(renamed, name)) for error in self.errors(texts))
-        return sorted((after - self.before).elements())
+    def added(self, texts, group):
+        replacements = {item["next"]: item["name"] for item in group}
+        remaining = self.before.copy()
+        added = []
+        for error in self.errors(texts):
+            if remaining[error]:
+                remaining[error] -= 1
+                continue
+            message = re.sub(r"\w+", lambda match: replacements.get(match[0], match[0]), error[3])
+            known = (*error[:3], message)
+            if remaining[known]:
+                remaining[known] -= 1
+            else:
+                added.append(error)
+        return added
 
 
 class Change:
@@ -67,12 +88,16 @@ class Change:
         self.spans = defaultdict(list)
         for edit in edits:
             (_, line, start), (_, last, end) = edit["start"], edit["end"]
+            if not (1 <= line <= len(analysis.lines) and line == last and 1 <= start < end):
+                raise ValueError("invalid edit range")
             start, end = analysis.character(line, start - 1), analysis.character(last, end - 1)
             if line != last or analysis.lines[line - 1][start:end] != edit["before"]:
                 raise ValueError("the edit does not match the source")
             self.spans[line].append((start, end, edit["after"]))
         for spans in self.spans.values():
             spans.sort()
+            if any(a[1] > b[0] for a, b in zip(spans, spans[1:])):
+                raise ValueError("overlapping edits")
 
     def text(self):
         lines = list(self.analysis.lines)
@@ -104,11 +129,14 @@ class RenameCheck:
         self.types = TypeCheck(texts, modules, paths_of(texts, modules), request["roots"])
         self.files = sorted(self.project.files)
         self.spelled = defaultdict(set)
+        self.locations = {}
         self.private = defaultdict(set)  # `_C__x`, which only the private name `__x` of a class C can mean
         self.formatted = defaultdict(list)
-        for file, analysis in self.project.files.items():
+        for number, file in enumerate(self.files):
+            analysis = self.project.files[file]
             for site in analysis.sites:
-                self.spelled[site.text].add((file, site.index))
+                self.spelled[normalize("NFKC", site.text)].add((file, site.index))
+                self.locations[number, *analysis.position(site)] = file, site.index
                 owner = re.match(r"_+(\w*?[^_])__\w*[^_]$", site.text)
                 if owner:
                     self.private[owner[1]].add((file, site.index))
@@ -130,6 +158,54 @@ class RenameCheck:
                     self.relations[place].append(relation)
         self.expected = self.run() if self.program else None
 
+    def candidates(self, requests):
+        """Use actual scope and star-import bindings, including the reverse capture of a free read."""
+        between, captures, stars = {}, {}, defaultdict(set)
+        for file, analysis in self.project.files.items():
+            for site in analysis.sites:
+                if site.kind != "name" or not site.reads:
+                    continue
+                scope = site.scope
+                if scope is not site.owner and site.name not in scope.names:
+                    captures.setdefault(scope, site.text)
+                while scope and scope is not site.owner:
+                    if scope.kind != "class" and scope.names:
+                        for target in self.project.verdict(file, site.index).targets:
+                            between.setdefault(target, min(scope.names))
+                    scope = scope.parent
+            imports = []
+            for star in sorted(analysis.stars):
+                parts = star.lstrip(".")
+                module = self.project.find(file, len(star) - len(parts), parts.split(".") if parts else [])
+                if isinstance(module, str) and module in self.project.files:
+                    imports.append(module)
+            used = {site.text for site in analysis.sites if site.kind == "name" and site.reads}
+            for module in imports:
+                for other in imports:
+                    if other != module:
+                        exports = self.project.exports(other)[0]
+                        stars[module].update((exports & used) or exports)
+                if len(imports) == 1:
+                    stars[module].update(self.project.exports(module)[0])
+        result = {}
+        for at in requests:
+            place = self.locations.get(tuple(at))
+            if not place:
+                continue
+            file, _ = place
+            site = self.site(place)
+            scope = site.binding.scope if site.binding else site.scope
+            def other(names):
+                return next((x for x in sorted(names) if x != site.text and x.isidentifier() and not keyword.iskeyword(x)), None)
+            sibling = next((name for home in self.files if home != file
+                            if (name := other(self.project.files[home].module.names))), None)
+            star = other(stars[file]) if scope.kind == "module" and site.text in self.project.exports(file)[0] else None
+            result[":".join(map(str, at))] = {
+                "same": other(scope.names), "between": between.get(place), "capture": captures.get(scope),
+                "star": star, "sibling": sibling, "builtin": "len", "reserved": "class",
+            }
+        return result
+
     def run(self):
         """Runs the program of one of our own cases, which has no input and writes only its result."""
         command = [sys.executable, "-E", "-s", "-B", self.program]
@@ -144,44 +220,55 @@ class RenameCheck:
         line, column = analysis.position(analysis.sites[index])
         return f"{file}:{line}:{column}"
 
-    def check(self, rename):
-        name, renamed = rename["name"], rename["next"]
-        by_file = defaultdict(list)
-        for edit in rename["edits"]:
-            if edit["start"][0] < 0:
-                return {"verdict": "falseSafe", "broken": [["edit", "edits a file outside the project"]]}
-            by_file[self.files[edit["start"][0]]].append(edit)
+    def check(self, request):
+        if "candidates" in request:
+            return {"candidates": self.candidates(request["candidates"])}
+        group = request.get("group", [request])
+        by_file, places = defaultdict(list), []
         try:
+            for item in group:
+                edited = set()
+                if not any(edit["start"] == item["at"] and edit["after"] == item["next"] for edit in item["edits"]):
+                    raise ValueError("declaration not renamed")
+                for edit in item["edits"]:
+                    start = tuple(edit["start"])
+                    if not 0 <= start[0] < len(self.files) or start[0] != edit["end"][0]:
+                        raise ValueError("edit outside the project")
+                    by_file[self.files[start[0]]].append(edit)
+                    if start in self.locations:
+                        edited.add(self.locations[start])
+                places.append(edited)
             changes = {file: Change(self.project.files[file], edits) for file, edits in by_file.items()}
             texts = {file: change.text() for file, change in changes.items()}
             after = self.renamed_project(changes, texts)
         except (SyntaxError, ValueError) as error:
+            if "group" in request:
+                return {"errors": [{"file": "", "message": str(error)}]}
             return {"verdict": "falseSafe", "broken": [["syntax", str(error)]]}
-        edited = {
-            (file, site.index)
-            for file, change in changes.items()
-            for site in self.project.files[file].sites
-            if any(start <= site.column < end for start, end, _ in change.spans.get(site.line, ()))
-        }
-        broken, doubts = self.compare(name, edited, after)
-        self.check_family(name, edited, broken, doubts)
-        self.check_strings(name, edited, changes, broken, doubts)
-        # mypy has seconds of work and nothing to add if something is broken already, or if every name kept its meaning
-        # and only one function sees the renamed one: that is the same program.
-        if not broken and not self.is_local(edited):
-            for file, line, code, message in self.types.added(texts, name, renamed):
-                here = [place for place in self.spelled[name] if place[0] == file and self.site(place).line == line]
-                if code == "name-defined" and here:
-                    continue  # Python's rules have judged that name. mypy misses a global that only a function binds.
-                unsure = any(self.project.verdict(*place).unknown for place in here)
-                (doubts if unsure else broken).append(["mypy", f"{file}:{line}: {message}"])
-        if self.program:
-            self.types.write(texts)
-            result = self.run()
-            if result != self.expected:
-                broken.append(["run", f"the program ends with: {result[2] or 'another result'}"])
-        verdict = "falseSafe" if broken else "unknown" if doubts else "equivalent"
-        return {"verdict": verdict, "broken": broken[:SHOWN], "count": len(broken), "doubts": doubts[:SHOWN]}
+        results = []
+        for item, edited in zip(group, places):
+            name = item["name"]
+            broken, doubts = self.compare(name, item["next"], edited, after)
+            self.check_family(name, edited, broken, doubts)
+            self.check_strings(name, edited, changes, broken, doubts)
+            results.append((broken, doubts))
+        errors = []
+        if not all(broken for broken, _ in results):
+            for file, line, code, message in self.types.added(texts, group):
+                errors.append({"file": file, "message": f"{file}:{line} {code}: {message}"})
+        if "group" not in request:
+            broken, doubts = results[0]
+            broken.extend(["mypy", error["message"]] for error in errors)
+            if self.program and not broken:
+                self.types.write(texts)
+                result = self.run()
+                if result != self.expected:
+                    broken.append(["run", f"the program ends with: {result[2] or 'another result'}"])
+        answers = []
+        for broken, doubts in results:
+            verdict = "falseSafe" if broken else "unknown" if doubts else "equivalent"
+            answers.append({"verdict": verdict, "broken": broken[:SHOWN], "count": len(broken), "doubts": doubts[:SHOWN]})
+        return {"errors": errors, "results": answers} if "group" in request else answers[0]
 
     def renamed_project(self, changes, texts):
         """The project with the edits, which keeps the types that mypy found before them, but not its view of names."""
@@ -201,30 +288,30 @@ class RenameCheck:
             self.places[file] = moved, {new: old for old, new in moved.items()}
         return Project(files, self.project.roots, evidence)
 
-    def compare(self, name, edited, after):
-        """Every identifier with the old name, and every edited one, must keep its meaning."""
+    def compare(self, name, renamed, edited, after):
+        """Compare both spellings, including untouched files and mangled class names."""
         broken, doubts = [], []
-        member = any(self.is_member(place) for place in edited)
         classes = {site.text for site in map(self.site, edited) if site.binding and site.binding.kind == "class"}
         if name.startswith("__"):
             classes |= {site.scope.klass for site in map(self.site, edited) if site.scope.klass}
         private = {place for title in classes for place in self.private[title.lstrip("_")]}
-        for place in sorted(self.spelled[name] | edited | private):
+        previous = self.spelled[normalize("NFKC", name)]
+        taken = self.spelled[normalize("NFKC", renamed)]
+        for place in sorted(previous | taken | edited | private):
             file, index = place
             before = self.project.verdict(file, index)
             moved, _ = self.places.get(file, (None, None))
             new_index = moved[index] if moved else index
             if new_index is None:
+                broken.append(["unresolved", f"{self.where(place)} disappeared"])
                 continue
             now = after.verdict(file, new_index)
             targets = set()
             for target_file, target in now.targets:
                 old = self.places[target_file][1].get(target, target) if target_file in self.places else target
                 targets.add((target_file, old))
-            kind = self.project.files[file].sites[index].kind
             if before.unknown:
-                if place in edited or (member and kind in ("attribute", "keyword")):
-                    doubts.append(["use", f"{self.where(place)} may or may not use this name: {before.unknown}"])
+                doubts.append(["use", f"{self.where(place)} may or may not use this name: {before.unknown}"])
             elif targets != set(before.targets) or (now.outside or None) != (before.outside or None):
                 kept = targets & set(before.targets)
                 problem = "unresolved" if not targets and before.targets else "split" if kept else "rebound"
@@ -236,10 +323,6 @@ class RenameCheck:
 
     def described(self, places):
         return ", ".join(sorted(map(self.where, places))[:2]) or "nothing"
-
-    def is_local(self, places):
-        inner = ("function", "comprehension", "type-parameters")
-        return all(site.kind == "name" and site.owner.kind in inner for site in map(self.site, places))
 
     def is_member(self, place):
         site = self.site(place)
@@ -339,7 +422,8 @@ def main():
             answer = checker.check(json.loads(line))
             if memory() > MEMORY_LIMIT:
                 sys.exit(f"The rename check stops: it holds {memory() / 1024**3:.1f} GB after {checker.types.runs} runs of mypy")
-            print(json.dumps({**answer, "last": checker.types.runs > MOST_RUNS}), flush=True)
+            limit = MOST_RUNS if len(texts) > 20 else 160
+            print(json.dumps({**answer, "last": checker.types.runs > limit or memory() > MEMORY_LIMIT // 2}), flush=True)
 
 
 if __name__ == "__main__":

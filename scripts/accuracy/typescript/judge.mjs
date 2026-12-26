@@ -565,13 +565,11 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
   }
 
   function diagnostics(files) {
+    const { program: view } = current();
     const found = [];
     for (const file of files) {
-      const fileName = `${root}/${file}`;
-      for (const diagnostic of [
-        ...service.getSyntacticDiagnostics(fileName),
-        ...service.getSemanticDiagnostics(fileName),
-      ]) {
+      const source = sourceFile(file);
+      for (const diagnostic of [...view.getSyntacticDiagnostics(source), ...view.getSemanticDiagnostics(source)]) {
         if (diagnostic.category !== ts.DiagnosticCategory.Error) continue;
         const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
         const start = diagnostic.start ?? 0;
@@ -593,6 +591,23 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
     identifiers: (file) => identifiersOf(sourceFile(file)),
     brokenFiles: () => sources.filter((file) => service.getSyntacticDiagnostics(`${root}/${file}`).length),
     diagnostics,
+    starExports(file) {
+      const { checker: types } = current();
+      const sources = [];
+      for (const statement of sourceFile(file).statements) {
+        if (!ts.isExportDeclaration(statement) || statement.exportClause || !statement.moduleSpecifier) continue;
+        const target = types.getSymbolAtLocation(statement.moduleSpecifier);
+        if (!target) continue;
+        const names = types.getExportsOfModule(target).filter((symbol) => symbol.name !== "default");
+        sources.push(
+          names.map((symbol) => ({
+            name: symbol.name,
+            anchors: anchorsOfAll(resolveAlias(symbol).target?.declarations ?? []),
+          })),
+        );
+      }
+      return sources;
+    },
     nodeAt: (file, offset) => nodeAt(sourceFile(file), offset),
     verdict,
     references,

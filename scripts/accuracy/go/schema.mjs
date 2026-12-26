@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { requireRegularInput } from "../shared/projects.mjs";
+import { requireRegularInput, textDigest } from "../shared/projects.mjs";
 
 export const ORACLE_FILE = ".codegraph-go-truth.go";
 export const ANSWER_LIMIT = 16 * 1024 * 1024;
 export const SKIPPED_ROOT = new Set([".git", "target", ".codegraph"]);
+export const CHECK_TAG = "codegraph_rename_checks";
 const ROLES = new Set([
   "def",
   "use",
@@ -59,9 +60,35 @@ function samePosition(left, right) {
   return left[0] === right[0] && left[1] === right[1] && left[2] === right[2];
 }
 
+export function readAnswer(text, files, variant) {
+  if (textDigest(text) !== variant.answerSha256)
+    throw new Error(`Answers for ${variant.file} do not match the manifest.`);
+  return parseAnswer(text, files, variant.tags ? variant.tags.split(",") : []);
+}
+
+// The same sealed collector also accepts a batch of edits. Unlike stored
+// answers its response contains only names and verdicts, no host paths.
+function checkedViews(document) {
+  const candidate = (choices) =>
+    shape(choices, [], ["same", "between", "capture", "sibling", "star"]) &&
+    Object.values(choices).every((name) => typeof name === "string" && /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name));
+  const verdict = (result) =>
+    shape(result, ["verdict"], ["why", "message"]) &&
+    ["equivalent", "falseSafe", "unknown"].includes(result.verdict) &&
+    (result.verdict === "equivalent" || typeof result.why === "string") &&
+    (result.message === undefined || typeof result.message === "string");
+  for (const view of document) {
+    const names = shape(view, ["candidates"]) && isList(view.candidates, candidate);
+    const answers = shape(view, ["results"]) && isList(view.results, (row) => isList(row, verdict));
+    requireAnswer(names || answers, "rename check");
+  }
+  return document;
+}
+
 export function parseAnswer(text, inputFiles, tags) {
   if (Buffer.byteLength(text) > ANSWER_LIMIT) throw new Error("Go answer data exceeded its size limit.");
   const data = JSON.parse(text);
+  if (tags.length === 1 && tags[0] === CHECK_TAG && Array.isArray(data)) return checkedViews(data);
   requireAnswer(shape(data, ["version", "go", "platform", "tags", "files", "production", "tests"]), "envelope");
   requireAnswer(data.version === 1, "schema version");
   requireAnswer(typeof data.go === "string" && /^go\d+\.\d+\.\d+$/.test(data.go), "Go version");

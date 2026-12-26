@@ -1,5 +1,26 @@
 [
   {
+    "id": "masked",
+    "files": {
+      "a.ts": "type A = { a: number }; type B = { b: number };\ntype Same = 'a' extends keyof A ? ('b' extends keyof B ? 1 : 0) : ('b' extends keyof B ? 0 : 1);\nconst ok: Same = 1;\n"
+    }
+  },
+  {
+    "id": "capture",
+    "files": {
+      "a.ts": "const next = 1; function f(old: number) { return old + next; }\n"
+    }
+  },
+  {
+    "id": "sibling-star",
+    "files": {
+      "a.ts": "export const old = 1;\n",
+      "b.ts": "export const next = 2;\n",
+      "index.ts": "export * from './a'; export * from './b';\n",
+      "use.ts": "import {next} from './index'; next;\n"
+    }
+  },
+  {
     "id": "accessor",
     "files": {
       "a.ts": "class Store { private data=1; get count() { return this.data } set count(x:number){this.data=x} }\nconst s=new Store(); s.count++;\n"

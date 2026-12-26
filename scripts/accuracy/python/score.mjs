@@ -21,9 +21,9 @@ if (manifest.version !== FORMAT_VERSION) throw new Error("The answers have anoth
 const engine = await openEngine(dist);
 const available = new Map(projects(pinned).map((project) => [project.id, project]));
 const reports = [];
-const sets = only ? manifest.sets.filter(({ id }) => id === only) : manifest.sets;
+const sets = manifest.sets.filter(({ id }) => !only || only === id || (only === "small" && !available.get(id)?.commit));
 if (!sets.length) throw new Error("No matching Python answer sets.");
-for (const set of sets) {
+async function scoreProject(set) {
   const project = available.get(set.id);
   if (!project) throw new Error(`No input project for answer set ${set.id}.`);
   if (inputDigest(project.root, project.files) !== set.inputSha256) {
@@ -36,8 +36,17 @@ for (const set of sets) {
   const started = performance.now();
   try {
     const input = { table: data.files, files: data.files, support: [] };
+    const candidates = await checker.choices(data);
+    const large = project.id === "cpython";
     const score = await withEngine(engine, project.root, input, (probe) =>
-      scoreView(data, probe, checker.check, { checkAll: true, renamed, sampleRenames }),
+      scoreView(data, probe, checker.check, {
+        ...checker,
+        renamed,
+        large,
+        candidates,
+        sampleChallenges: Boolean(project.commit),
+        sampleRenames: large && sampleRenames,
+      }),
     );
     reports.push({ project: set.id, commit: set.commit, ...score });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
@@ -50,4 +59,15 @@ for (const set of sets) {
     await checker.dispose();
   }
 }
-writeReport(output, { version: 1, python: manifest.python, mypy: manifest.mypy, reports });
+// Bounded by four live interpreters, whether judging small projects or a
+// single large project with four workers.
+const small = sets.filter(({ id }) => !available.get(id)?.commit);
+const pending = small.values();
+await Promise.all(
+  Array.from({ length: Math.min(4, small.length) }, async () => {
+    for (const set of pending) await scoreProject(set);
+  }),
+);
+for (const set of sets) if (available.get(set.id)?.commit) await scoreProject(set);
+reports.sort((a, b) => (a.project < b.project ? -1 : Number(a.project > b.project)));
+writeReport(output, { version: 2, python: manifest.python, mypy: manifest.mypy, reports });

@@ -2,6 +2,7 @@
 // Shows the rename check renames whose effect is known, listed in tests/accuracy/python/renames.json. A check that
 // calls one of them wrong must not judge the engine.
 import fs from "node:fs";
+import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeAnswers, usesByDeclaration } from "../shared/answers.mjs";
@@ -36,6 +37,41 @@ function editsFor({ rename, leave, alone }, data, texts) {
   return { at, name, next, edits };
 }
 
+async function proveCapture() {
+  const root = path.join(REPO, "tests/accuracy/python/repros/capture");
+  const checker = createRenameCheck({ id: "capture", root, files: ["a.py", "b.py", "use.py"], roots: [""] });
+  const edit = (start, before, after) => ({
+    start,
+    before,
+    after,
+    end: [start[0], start[1], start[2] + before.length],
+  });
+  const local = [0, 4, 7];
+  const outer = [1, 1, 1];
+  try {
+    const candidates = await checker.choices({ declarations: [{ at: local }, { at: outer }] });
+    assert.equal(candidates(null, positionKey(local)).capture, "next_value");
+    assert.equal(candidates(null, positionKey(outer)).star, "next_value");
+    for (const next of ["next_value", "fresh"]) {
+      const result = await checker.check(
+        local,
+        "old",
+        next,
+        [local, [0, 5, 12]].map((p) => edit(p, "old", next)),
+      );
+      assert.equal(result.verdict, next === "fresh" ? "equivalent" : "falseSafe");
+      const star = await checker.check(outer, "old_value", next, [edit(outer, "old_value", next)]);
+      assert.equal(star.verdict, next === "fresh" ? "equivalent" : "falseSafe");
+      if (next === "next_value") {
+        assert.equal(result.broken[0][0], "rebound");
+        assert.match(star.broken[0][1], /use.py:4:/);
+      }
+    }
+  } finally {
+    await checker.dispose();
+  }
+}
+
 export async function proveGate(answers = ANSWERS) {
   const known = Map.groupBy(JSON.parse(fs.readFileSync(KNOWN, "utf8")), (entry) => entry.case);
   const available = new Map(projects().map((project) => [path.basename(project.dir), project]));
@@ -62,6 +98,7 @@ export async function proveGate(answers = ANSWERS) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await proveCapture();
   const { count, failures } = await proveGate(process.argv[2]);
   for (const failure of failures) console.log(failure);
   console.log(`${count - failures.length} of ${count} known renames judged right`);

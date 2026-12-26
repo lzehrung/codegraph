@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -39,9 +40,9 @@ type selector struct {
 }
 
 type implementation struct {
-	Concrete  position     `json:"concrete"`
-	Interface position     `json:"interface"`
-	Mode      string       `json:"mode"`
+	Concrete  position      `json:"concrete"`
+	Interface position      `json:"interface"`
+	Mode      string        `json:"mode"`
 	Methods   [][2]position `json:"methods"`
 }
 
@@ -73,18 +74,18 @@ type census struct {
 // No -export or -compiled: even dependencies are read and type-checked from source.
 type listed struct {
 	Dir, ImportPath, Name, ForTest string
-	GoFiles, InvalidGoFiles       []string
-	Imports                       []string
-	DepOnly                       bool
-	ImportMap                     map[string]string
-	Module                        *struct{ GoVersion string }
-	Error                         *struct{ Err string }
-	local                         bool
-	started                       bool
-	stage                         string
-	pkg                           *types.Package
-	info                          *types.Info
-	syntax                        []*ast.File
+	GoFiles, InvalidGoFiles        []string
+	Imports                        []string
+	DepOnly                        bool
+	ImportMap                      map[string]string
+	Module                         *struct{ GoVersion string }
+	Error                          *struct{ Err string }
+	local                          bool
+	started                        bool
+	stage                          string
+	pkg                            *types.Package
+	info                           *types.Info
+	syntax                         []*ast.File
 }
 
 type sourceFile struct {
@@ -157,25 +158,28 @@ func (l *loader) check(p *listed) *types.Package {
 		p.stage = "list"
 		return nil
 	}
-	var files []*ast.File
-	for _, name := range p.GoFiles {
-		filename := filepath.Join(p.Dir, name)
-		var source interface{}
-		if file, ok := l.files[filename]; ok {
-			source = file.data
+	files := p.syntax
+	if files == nil {
+		for _, name := range p.GoFiles {
+			filename := filepath.Join(p.Dir, name)
+			var source interface{}
+			if file, ok := l.files[filename]; ok {
+				source = file.data
+			}
+			f, err := parser.ParseFile(l.fset, filename, source, parser.SkipObjectResolution|parser.ParseComments)
+			if err != nil {
+				p.stage = "parse"
+				return nil
+			}
+			files = append(files, f)
 		}
-		f, err := parser.ParseFile(l.fset, filename, source, parser.SkipObjectResolution|parser.ParseComments)
-		if err != nil {
-			p.stage = "parse"
-			return nil
-		}
-		files = append(files, f)
 	}
 	if p.local {
 		p.info = &types.Info{
 			Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 			Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
 			Types: map[ast.Expr]types.TypeAndValue{}, Instances: map[*ast.Ident]types.Instance{},
+			Scopes: map[ast.Node]*types.Scope{},
 		}
 	}
 	cfg := types.Config{
@@ -452,7 +456,235 @@ func (l *loader) collect(pkgs []*listed) (view, error) {
 	return out, nil
 }
 
-func run(root string, tags []string) (census, error) {
+type edit struct {
+	Start, End    position
+	Before, After string
+}
+
+type rename struct {
+	At         position
+	Name, Next string
+	Edits      []edit
+}
+
+type review struct {
+	Dir         string
+	Tags, Files []string
+	Tests       bool
+	Requests    []position
+	Jobs        [][]rename
+	Candidates  []map[string]string `json:"candidates,omitempty"`
+	Results     [][]effect          `json:"results,omitempty"`
+}
+
+type effect struct {
+	Verdict string `json:"verdict"`
+	Why     string `json:"why,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+type identifier struct {
+	node *ast.Ident
+	pkg  *listed
+}
+
+// Source anchors are stable even across generic instantiations. The external
+// packages are immutable and shared across checks, so their positions are too.
+func binding(obj types.Object) token.Pos {
+	if obj == nil {
+		return token.NoPos
+	}
+	return obj.Pos()
+}
+
+// Pick names from the compiler's scopes, never from an engine answer. Dot
+// imports have the same capture risk as star imports in other languages.
+func (l *loader) candidates(at position, id identifier, ids map[position]identifier) map[string]string {
+	names := map[string]string{}
+	if id.node == nil {
+		return names
+	}
+	p, name := id.pkg, id.node.Name
+	object := p.info.Defs[id.node]
+	var owner *types.Scope
+	if object != nil {
+		owner = object.Parent()
+	}
+	choose := func(kind, candidate string) {
+		if candidate != name && candidate != "_" && token.IsIdentifier(candidate) && (names[kind] == "" || candidate < names[kind]) {
+			names[kind] = candidate
+		}
+	}
+	if owner != nil {
+		for _, candidate := range owner.Names() {
+			choose("same", candidate)
+		}
+	}
+	for pos, other := range ids {
+		def := other.pkg.info.Defs[other.node]
+		if def != nil && pos[0] != at[0] && def.Parent() == other.pkg.pkg.Scope() {
+			choose("sibling", other.node.Name)
+		}
+		use := other.pkg.info.Uses[other.node]
+		if use == nil {
+			continue
+		}
+		scope := other.pkg.pkg.Scope().Innermost(other.node.Pos())
+		if scope == nil {
+			continue
+		}
+		if owner != nil && scope == owner && use.Parent() != owner && use.Pkg() != nil {
+			choose("capture", other.node.Name)
+		}
+		if use != object {
+			continue
+		}
+		for ; scope != nil && scope != owner && scope != types.Universe; scope = scope.Parent() {
+			for _, candidate := range scope.Names() {
+				_, lookup := scope.LookupParent(candidate, other.node.Pos())
+				if lookup == nil {
+					continue
+				}
+				choose("between", candidate)
+				if lookup.Pkg() != nil && lookup.Pkg() != other.pkg.pkg {
+					choose("star", candidate)
+				}
+			}
+		}
+	}
+	return names
+}
+
+func (l *loader) judge(r *review, packages []*listed) {
+	ids := map[position]identifier{}
+	var active []*listed
+	for _, p := range packages {
+		if l.check(p) == nil {
+			continue
+		}
+		active = append(active, p)
+		for _, f := range p.syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					ids[*l.position(id.Pos())] = identifier{id, p}
+				}
+				return true
+			})
+		}
+	}
+	if r.Jobs == nil {
+		for _, at := range r.Requests {
+			r.Candidates = append(r.Candidates, l.candidates(at, ids[at], ids))
+		}
+		return
+	}
+	// Production and test variants can contain the same physical file. Apply
+	// its edits to both syntax trees when a dependency uses the other view.
+	nodes := map[position][]*ast.Ident{}
+	for _, p := range l.pkgs {
+		for _, f := range p.syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					pos := *l.position(id.Pos())
+					nodes[pos] = append(nodes[pos], id)
+				}
+				return true
+			})
+		}
+	}
+	for _, group := range r.Jobs {
+		r.Results = append(r.Results, l.isolate(active, ids, nodes, group))
+	}
+}
+
+// Identifier replacements preserve AST shape and original token.Pos. Refuse
+// anything else instead of checking a substitute or losing a damaged token.
+func (l *loader) apply(active []*listed, ids map[position]identifier, nodes map[position][]*ast.Ident, group []rename) effect {
+	changed := map[*ast.Ident]string{}
+	defer func() {
+		for id, name := range changed {
+			id.Name = name
+		}
+	}()
+	watch := map[string]bool{}
+	for _, request := range group {
+		watch[request.Name], watch[request.Next] = true, true
+		if !token.IsIdentifier(request.Next) || request.Next == "_" {
+			return effect{"falseSafe", "syntax", request.Next}
+		}
+		decl := ids[request.At]
+		if decl.node == nil {
+			return effect{"unknown", "not in checked view", ""}
+		}
+		if decl.pkg.Name == "main" && decl.node.Name == "main" && decl.pkg.info.Defs[decl.node] == decl.pkg.pkg.Scope().Lookup("main") {
+			return effect{"falseSafe", "entry point", "main.main"}
+		}
+		for _, edit := range request.Edits {
+			end := edit.Start
+			end[2] += len(utf16.Encode([]rune(edit.Before)))
+			if edit.End != end || edit.After != request.Next || ids[edit.Start].node == nil {
+				return effect{"falseSafe", "invalid edit", edit.Before}
+			}
+			for _, node := range nodes[edit.Start] {
+				if node.Name != edit.Before {
+					return effect{"falseSafe", "wrong source", edit.Before}
+				}
+				changed[node] = node.Name
+				node.Name = edit.After
+			}
+		}
+		if decl.node.Name != request.Next {
+			return effect{"falseSafe", "declaration not renamed", request.Name}
+		}
+	}
+	after := *l
+	after.pkgs = make(map[string]*listed, len(l.pkgs))
+	for name, p := range l.pkgs {
+		if p.local {
+			fresh := *p
+			fresh.started, fresh.pkg, fresh.info = false, nil, nil
+			after.pkgs[name] = &fresh
+		} else {
+			after.pkgs[name] = p
+		}
+	}
+	for _, p := range active {
+		if after.check(after.pkgs[p.ImportPath]) == nil {
+			return effect{"falseSafe", "type", p.ImportPath}
+		}
+	}
+	var first *position
+	for at, id := range ids {
+		if !watch[id.node.Name] && !watch[changed[id.node]] {
+			continue
+		}
+		before, now := id.pkg.info, after.pkgs[id.pkg.ImportPath].info
+		if binding(before.Uses[id.node]) != binding(now.Uses[id.node]) || binding(before.Defs[id.node]) != binding(now.Defs[id.node]) {
+			if first == nil || comparePosition(at, *first) < 0 {
+				first = &at
+			}
+		}
+	}
+	if first != nil {
+		return effect{"falseSafe", "rebound", fmt.Sprint(*first)}
+	}
+	return effect{Verdict: "equivalent"}
+}
+
+func (l *loader) isolate(active []*listed, ids map[position]identifier, nodes map[position][]*ast.Ident, group []rename) []effect {
+	result := l.apply(active, ids, nodes, group)
+	if len(group) > 1 && result.Verdict != "equivalent" {
+		mid := len(group) / 2
+		return append(l.isolate(active, ids, nodes, group[:mid]), l.isolate(active, ids, nodes, group[mid:])...)
+	}
+	out := make([]effect, len(group))
+	for i := range out {
+		out[i] = result
+	}
+	return out
+}
+
+func run(root string, tags []string, request *review) (census, error) {
 	out := census{Version: 1, Go: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH, Tags: tags, Files: []string{}}
 	cmd := exec.Command("go", "list", "-e", "-deps", "-test", "-json", "-tags="+strings.Join(tags, ","), "./...")
 	cmd.Dir = root
@@ -532,6 +764,15 @@ func run(root string, tags []string) (census, error) {
 		slices.SortFunc(pkgs, func(a, b *listed) int { return strings.Compare(a.ImportPath, b.ImportPath) })
 	}
 	sortPackages(production)
+	if request != nil {
+		if !slices.Equal(request.Files, out.Files) {
+			return out, fmt.Errorf("file table changed for %s", request.Dir)
+		}
+		if !request.Tests {
+			l.judge(request, production)
+			return out, nil
+		}
+	}
 	out.Production, err = l.collect(production)
 	if err != nil {
 		return out, err
@@ -543,6 +784,10 @@ func run(root string, tags []string) (census, error) {
 			}
 		}
 		sortPackages(withTests)
+		if request != nil {
+			l.judge(request, withTests)
+			return out, nil
+		}
 		tests, err := l.collect(withTests)
 		if err != nil {
 			return out, err
@@ -550,6 +795,33 @@ func run(root string, tags []string) (census, error) {
 		out.Tests = &tests
 	}
 	return out, nil
+}
+
+func checks(root string) error {
+	input, err := os.ReadFile(filepath.Join(root, ".codegraph-renames.json"))
+	if err != nil {
+		return err
+	}
+	var reviews []review
+	if err := json.Unmarshal(input, &reviews); err != nil {
+		return err
+	}
+	results := make([]map[string]interface{}, 0, len(reviews))
+	for i := range reviews {
+		r := &reviews[i]
+		if !filepath.IsLocal(r.Dir) {
+			return fmt.Errorf("invalid input directory")
+		}
+		if _, err := run(filepath.Join(root, r.Dir), r.Tags, r); err != nil {
+			return err
+		}
+		if r.Jobs == nil {
+			results = append(results, map[string]interface{}{"candidates": append([]map[string]string{}, r.Candidates...)})
+		} else {
+			results = append(results, map[string]interface{}{"results": append([][]effect{}, r.Results...)})
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(results)
 }
 
 func main() {
@@ -562,9 +834,11 @@ func main() {
 		tags = strings.Split(os.Args[1], ",")
 	}
 	root, err := os.Getwd()
-	if err == nil {
+	if err == nil && os.Args[1] == "codegraph_rename_checks" {
+		err = checks(root)
+	} else if err == nil {
 		var output census
-		output, err = run(root, tags)
+		output, err = run(root, tags, nil)
 		if err == nil {
 			err = json.NewEncoder(os.Stdout).Encode(output)
 		}
