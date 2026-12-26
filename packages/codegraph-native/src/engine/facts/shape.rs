@@ -203,11 +203,8 @@ impl<'f> Carrier<'f> {
         let items: Vec<_> = self.facts.list(list).iter().map(|&term| self.term(term)).collect();
         let start = self.lists.len() as u32;
         self.lists.extend_from_slice(&items);
-        for (item, Tag { label, parameter, marks }) in tags_in(&self.facts.tags, list) {
-            let label = label.map(|label| self.facts.name(label));
-            let parameter = parameter.map(|id| self.facts.decls[id].stable);
-            self.tags.push((item - list.start + start, Tag { label, parameter, marks: *marks }));
-        }
+        let tags = tags_in(&self.facts.tags, list).iter();
+        self.tags.extend(tags.map(|(item, tag)| (item - list.start + start, tag.shared(self.facts))));
         List { start, len: list.len }
     }
 

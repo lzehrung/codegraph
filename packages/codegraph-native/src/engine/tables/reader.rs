@@ -8,8 +8,8 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List, Meaning,
-    NameShape, Signature, SignatureId, Term, TermId, TypePath, Typing, UseId, Words,
+    tags_in, BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List,
+    Meaning, NameShape, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId, Words,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -393,6 +393,17 @@ impl<'g> Written<'g> {
             Source::Carried(words) => &words.lists,
         };
         lists[list.range()].iter().map(move |&term| place.at(term))
+    }
+
+    /// What items of a list say besides their term, by their place in it.
+    pub(crate) fn tags(&self, list: List) -> Vec<(usize, Tag<Name, u64>)> {
+        let at = |item: &u32| *item as usize - list.range().start;
+        match self.source {
+            Source::Own(facts) => {
+                tags_in(&facts.tags, list).iter().map(|(item, tag)| (at(item), tag.shared(facts))).collect()
+            }
+            Source::Carried(words) => tags_in(&words.tags, list).iter().map(|(item, tag)| (at(item), *tag)).collect(),
+        }
     }
 
     pub(crate) fn signature(&self, id: SignatureId) -> &'g Signature {

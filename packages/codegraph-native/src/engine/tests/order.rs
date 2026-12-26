@@ -14,7 +14,7 @@ use crate::engine::tables::{FileId, Reader};
 use crate::engine::work::{counted, Work};
 
 /// Python in one line: `|` ends a line, and each `>` indents it.
-fn code(short: &str) -> String {
+pub(super) fn code(short: &str) -> String {
     let line = |line: &str| {
         let text = line.trim_start_matches('>');
         "    ".repeat(line.len() - text.len()) + text + "\n"
@@ -241,7 +241,7 @@ const JOB: &str =
     "def job(c):|>import base as codec|>if c:|>>import a as codec|>else:|>>import b as codec|>codec.send(1)";
 
 /// A project in this language that the whole engine reads.
-fn engine(files: &[(&str, &str)]) -> Fixture {
+pub(super) fn engine(files: &[(&str, &str)]) -> Fixture {
     let files: Vec<_> = files.iter().map(|(path, short)| (*path, code(short))).collect();
     Fixture::new(&files.iter().map(|(path, text)| (*path, text.as_str())).collect::<Vec<_>>())
 }

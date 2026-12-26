@@ -30,6 +30,7 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::Scripts,
     conditions: |_, _| Vec::new(),
     can_meet: |_, _| true,
+    constructor: None,
     telling_decls: 1,
     import_target: |resolver, import| resolver.ecma_import_target(import),
     export_target: |resolver, from| resolver.ecma_export_target(from),

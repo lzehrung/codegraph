@@ -451,11 +451,14 @@ impl<'s> Builder<'s> {
             self.flow.finish(&mut self.facts, &self.bindings);
         }
         lexical::link(&mut self.facts, self.bindings, self.flow.is_on.then_some(&self.flow));
-        // A set names its declarations as other files do.
-        let in_sets: HashSet<_> = self.facts.among.iter().flat_map(|(_, among)| &among.each).collect();
+        own_parameters(&mut self.facts);
+        // A set names its declarations as other files do, and so does a call the parameters.
+        let in_sets = self.facts.among.iter().flat_map(|(_, among)| among.each.iter().copied());
+        let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
+        let named: HashSet<_> = in_sets.chain(in_calls).collect();
         let in_tables = |id: DeclId, decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
-            !(variable && decl.flags.has(Flags::LOCAL)) || in_sets.contains(&Binder::Decl(id))
+            !(variable && decl.flags.has(Flags::LOCAL)) || named.contains(&Binder::Decl(id))
         };
         let nameable = self.facts.decls.iter().filter(|(id, decl)| in_tables(*id, decl) && decl.narrows.is_none());
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
@@ -472,6 +475,18 @@ impl<'s> Builder<'s> {
         self.facts.tags.shrink_to_fit();
         self.facts.signatures.shrink();
         self.facts
+    }
+}
+
+/// Gives each parameter that a call can name an identity that hangs on its function alone. Other code of the file can declare
+/// the same name before it.
+fn own_parameters(facts: &mut FileFacts) {
+    for function in facts.decls.ids() {
+        let Decl { signature: Some(signature), stable, .. } = facts.decls[function] else { continue };
+        let params = tags_in(&facts.tags, facts.signatures[signature].params);
+        for parameter in params.iter().filter_map(|(_, tag)| tag.parameter) {
+            facts.decls[parameter].stable = hash_of((stable, facts.name(facts.decls[parameter].name)));
+        }
     }
 }
 

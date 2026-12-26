@@ -29,6 +29,7 @@ pub(super) static RULES: Rules = Rules {
     // A constraint, a platform in the file name, and `_test.go`.
     conditions: conditions_of,
     can_meet,
+    constructor: None,
     telling_decls: 2,
     import_target: |resolver, import| Lead::only(resolver.go_import_target(import)),
     // Go has no export clauses, so nobody asks.

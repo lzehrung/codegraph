@@ -578,6 +578,14 @@ impl<N, D> Default for Tag<N, D> {
     }
 }
 
+impl Tag {
+    /// The tag as other files know it.
+    pub(crate) fn shared(&self, facts: &FileFacts) -> Tag<Name, u64> {
+        let parameter = self.parameter.map(|id| facts.decls[id].stable);
+        Tag { label: self.label.map(|label| facts.name(label)), parameter, marks: self.marks }
+    }
+}
+
 /// How a value gets from a call to a parameter, combined with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks(u8);
@@ -594,10 +602,24 @@ impl Marks {
     pub(crate) const ANY_NAME: Self = Self(1 << 3);
     /// The argument stands behind the brackets and goes to the last parameter.
     pub(crate) const BEHIND: Self = Self(1 << 4);
+    /// What stands before the dot of the callee takes the parameter, if it is a value.
+    pub(crate) const RECEIVER: Self = Self(1 << 5);
+
+    pub(crate) fn has(self, mark: Self) -> bool {
+        self.0 & mark.0 != 0
+    }
+}
+
+impl std::ops::BitOr for Marks {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
 }
 
 /// The tags of the items of one list, out of those of all lists by the place of the item.
-fn tags_in<T>(tags: &[(u32, T)], list: List) -> &[(u32, T)] {
+pub(crate) fn tags_in<T>(tags: &[(u32, T)], list: List) -> &[(u32, T)] {
     let first = tags.partition_point(|(item, _)| *item < list.start);
     let count = tags[first..].partition_point(|(item, _)| *item < list.start + list.len);
     &tags[first..first + count]
