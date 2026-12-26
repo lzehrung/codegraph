@@ -52,6 +52,9 @@ async function proveCapture() {
     const candidates = await checker.choices({ declarations: [{ at: local }, { at: outer }] });
     assert.equal(candidates(null, positionKey(local)).capture, "next_value");
     assert.equal(candidates(null, positionKey(outer)).star, "next_value");
+    const method = [0, 11, 9];
+    const early = await checker.check(method, "size", "range", [edit(method, "size", "range")]);
+    assert.equal(early.verdict, "equivalent");
     for (const next of ["next_value", "fresh"]) {
       const result = await checker.check(
         local,
