@@ -9,12 +9,10 @@ use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored, Typ
 use super::mentions::{Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
-use super::resolve::{
-    has_member, resolve_file, resolve_imports, taken_behind_dot, FileResults, Given, ImportResults, Modules, News,
-    Passed, Passes,
-};
+use super::resolve::{has_member, resolve_file, resolve_imports, taken_behind_dot, FileResults, ImportResults};
 use super::tables::{
-    ChangedKeys, Contribution, FileId, FileState, KeyHash, PathKey, PathRules, Reader, Row, Tables, UnitId,
+    ChangedKeys, Contribution, FileId, FileState, KeyHash, Modules, News, Passed, Passes, PathKey, PathRules, Reader,
+    Row, Tables, UnitId,
 };
 use super::work::{count, Work};
 
@@ -254,12 +252,9 @@ impl Generation {
         };
         let news = LazyCell::new(|| self.news(&next));
         next.results = carry_over(&self.results, next.files.len(), |index, old| {
-            // What modules pass on is asked for again, and the results only fall if the answer is another one.
-            let is_found_again = || {
-                old.given.iter().all(|(asked, ends)| !news.concern(ends) || next.passed.ends(&next, *asked) == *ends)
-            };
             let is_same = next.files[index].has_facts_of(self.files.get(index));
-            let holds = is_same && !touched(&old.reads, &changed) && is_found_again();
+            // What modules give is asked for again, and the results only fall if the answer is another one.
+            let holds = is_same && !touched(&old.reads.keys, &changed) && news.leaves(&old.reads, &next);
             stats.kept_results += u32::from(holds);
             stats.dropped_results += u32::from(!holds);
             holds
@@ -274,8 +269,7 @@ impl Generation {
         for index in 0..next.files.len() {
             let file = FileId(index as u32);
             if !is_kept(&self.imports, &next.imports, index) {
-                let [was, is] = [self, next].map(|each| (each.facts(file), each.passes(file)));
-                news.note(was, is);
+                news.note(self.passes(file), next.passes(file));
             }
         }
         news
@@ -458,24 +452,24 @@ impl Generation {
     /// The results of one file, worked out on the first request.
     pub(crate) fn results(&self, id: FileId) -> Option<&Arc<FileResults>> {
         let facts = self.facts(id)?;
-        let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables), self));
+        let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables, self)));
         Some(self.results[id.index()].get_or_init(resolve))
     }
 
     /// The first of some uses in a file that would mean something else behind its dot if it had another name.
     pub(crate) fn taken_behind_dot(&self, id: FileId, uses: impl Iterator<Item = UseId>, name: Name) -> Option<UseId> {
-        taken_behind_dot(id, self.facts(id)?, Reader::new(&self.tables), self, uses, name)
+        taken_behind_dot(id, self.facts(id)?, Reader::new(&self.tables, self), uses, name)
     }
 
     /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
     pub(crate) fn has_member(&self, id: FileId, ty: TypePath, name: Name) -> bool {
-        self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables), self, ty, name))
+        self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables, self), ty, name))
     }
 
     /// Where the imports of one file lead.
     pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
         let facts = self.facts(id)?;
-        let resolve = || Arc::new(resolve_imports(id, facts, Reader::new(&self.tables), self));
+        let resolve = || Arc::new(resolve_imports(id, facts, Reader::new(&self.tables, self)));
         Some(self.imports[id.index()].get_or_init(resolve))
     }
 
@@ -528,21 +522,9 @@ impl Generation {
 }
 
 impl Modules for Generation {
-    fn facts(&self, module: FileId) -> Option<&FileFacts> {
-        self.facts(module)
-    }
-
     fn passes(&self, module: FileId) -> &Passes {
         const NOTHING: &Passes = &Passes::NOTHING;
-        let known = self.imports.get(module.index()).and_then(OnceLock::get);
-        // Most modules pass on nothing, which their facts tell without a look at where their imports lead.
-        let is_needed = || self.facts(module).is_some_and(|facts| facts.passes_on);
-        let leads = known.or_else(|| if is_needed() { self.imports(module) } else { None });
-        leads.map_or(NOTHING, |leads| &leads.passes)
-    }
-
-    fn exports(&self, given: Given) -> bool {
-        self.tables.exports(given.module, given.name)
+        self.imports(module).map_or(NOTHING, |leads| &leads.passes)
     }
 
     fn passed(&self) -> &Passed {

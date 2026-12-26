@@ -3,20 +3,35 @@
 use std::cell::RefCell;
 
 use super::{
-    Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, ManifestName, Package, PathRules, Row, Symbol,
-    Tables, TypeKey, UnitId,
+    Clause, Contribution, Ends, ExportRow, FileId, Given, ImportRow, Key, KeyHash, Manifest, ManifestName, Modules,
+    Package, PathRules, Row, Symbol, Tables, TypeKey, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
     BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, Language, List, Meaning, NameShape, Signature,
     SignatureId, Term, TermId, TypePath, Typing, UseId, Words,
 };
-use crate::engine::name::{HashedSet, Name};
+use crate::engine::name::{HashedMap, HashedSet, Name};
 
-/// Looks things up on behalf of one file and remembers every question.
+/// Looks things up on behalf of one file and remembers every question. Whoever resolves a file has nothing else that
+/// leads to another one.
 pub(crate) struct Reader<'g> {
     tables: &'g Tables,
+    modules: &'g dyn Modules,
     reads: RefCell<HashedSet<KeyHash>>,
+    own: RefCell<HashedSet<Given>>,
+    ends: RefCell<HashedMap<Given, Ends>>,
+}
+
+/// What a result rests on. It holds as long as all of this is found again.
+#[derive(Debug)]
+pub(crate) struct Reads {
+    /// Every key asked for, found or not, sorted.
+    pub keys: Box<[KeyHash]>,
+    /// The names of which a module says itself what they are.
+    pub own: Box<[Given]>,
+    /// Every other name that a module was asked for, with the places where it comes from, also if nobody has it.
+    pub ends: Box<[(Given, Ends)]>,
 }
 
 /// A declaration that a lookup found. What it means takes another lookup: [`Reader::item`].
@@ -60,15 +75,16 @@ pub(crate) struct FoundBase<'g> {
 }
 
 impl<'g> Reader<'g> {
-    pub(crate) fn new(tables: &'g Tables) -> Self {
-        Self { tables, reads: RefCell::default() }
+    pub(crate) fn new(tables: &'g Tables, modules: &'g dyn Modules) -> Self {
+        Self { tables, modules, reads: RefCell::default(), own: RefCell::default(), ends: RefCell::default() }
     }
 
-    /// Every key asked for, found or not.
-    pub(crate) fn into_reads(self) -> Box<[KeyHash]> {
-        let mut reads: Vec<_> = self.reads.into_inner().into_iter().collect();
-        reads.sort_unstable();
-        reads.into()
+    pub(crate) fn into_reads(self) -> Reads {
+        let Self { reads, own, ends, .. } = self;
+        let mut keys: Vec<_> = reads.into_inner().into_iter().collect();
+        keys.sort_unstable();
+        let (own, ends) = (own.into_inner().into_iter().collect(), ends.into_inner().into_iter().collect());
+        Reads { keys: keys.into(), own, ends }
     }
 
     pub(crate) fn rules(&self) -> &'g PathRules {
@@ -151,6 +167,16 @@ impl<'g> Reader<'g> {
             Row::Export(export) => Some(export.as_ref()),
             _ => None,
         })
+    }
+
+    /// Where a name comes from that a module gives to others, or nothing if the clauses of the module say it.
+    pub(crate) fn ends(&self, asked: Given) -> Option<Ends> {
+        if self.modules.passes(asked.module).clause(asked.name) == Some(Clause::Own) {
+            self.own.borrow_mut().insert(asked);
+            return None;
+        }
+        let find = || self.modules.passed().ends(self.modules, asked);
+        Some(self.ends.borrow_mut().entry(asked).or_insert_with(find).clone())
     }
 
     pub(crate) fn imports(&self, file: FileId) -> impl Iterator<Item = &'g ImportRow> + use<'g> {

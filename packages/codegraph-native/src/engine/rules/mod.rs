@@ -19,8 +19,8 @@ use super::answers::{Declared, Doubt, DoubtKind, Purpose, Related, Site, Twins};
 use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
-use super::resolve::{self, ImportTarget, Lead, Passes, Resolution, Resolver, Ty};
-use super::tables::{FileId, Written};
+use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Ty};
+use super::tables::{FileId, Passes, Written};
 
 impl Family {
     pub(crate) fn rules(self) -> &'static Rules {
@@ -79,10 +79,8 @@ pub(crate) struct Rules {
     pub module_versions: for<'g> fn(&Resolver<'g>, Written<'g>, UseId) -> Option<Ty<'g>>,
     /// What does a name mean that an import binds, or that an import clause takes?
     pub imported: fn(&Resolver, ImportId, Usage) -> Resolution,
-    /// What can others take from the file although it comes from elsewhere?
+    /// What does a file give to others, and which of it comes from elsewhere?
     pub passes: fn(&Resolver) -> Passes,
-    /// Which names does a clause leave out that passes on all names of a module?
-    pub kept_from_stars: &'static LazyLock<HashedSet<Name>>,
     /// What does an entry of an export clause stand for?
     pub exported: fn(&Resolver, ExportId) -> Resolution,
     /// What does a bare name mean that the file does not bind?

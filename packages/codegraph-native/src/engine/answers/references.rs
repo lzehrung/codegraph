@@ -13,8 +13,8 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{Given, ImportTarget, Module, Modules, Reason, Resolution, Set};
-use crate::engine::tables::{FileId, UnitId};
+use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
+use crate::engine::tables::{FileId, Given, Modules, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
 

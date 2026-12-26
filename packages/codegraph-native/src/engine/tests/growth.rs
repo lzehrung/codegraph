@@ -207,7 +207,7 @@ const SHAPES: [Shape; 28] = [
             each(n, |at| (format!("f{at}.ts"), text(at))).collect()
         },
         // Each module asks for a name of its own that stands half a circle away.
-        faster: &[("resolve", Work::ClausesSeen), ("resolve", Work::TableReads)],
+        faster: &[("resolve", Work::ClausesSeen)],
     },
     Shape {
         name: "TypeScript: one name behind every star",

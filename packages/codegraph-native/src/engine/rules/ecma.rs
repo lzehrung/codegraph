@@ -10,8 +10,6 @@ use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve;
 
-static DEFAULT: LazyLock<HashedSet<Name>> = LazyLock::new(|| HashedSet::from_iter([Name::new("default")]));
-
 pub(super) static RULES: Rules = Rules {
     lower: ecma::lower,
     skim: ecma::skim,
@@ -39,7 +37,6 @@ pub(super) static RULES: Rules = Rules {
     module_versions: |resolver, at, id| resolver.ecma_module_versions(at, id),
     imported: |resolver, import, usage| resolver.ecma_import(import, usage),
     passes: |resolver| resolver.ecma_passes(),
-    kept_from_stars: &DEFAULT,
     exported: |resolver, export| resolver.ecma_exported(export),
     // The scopes of the file hold its own names and those of its imports.
     free: |resolver, _, name, usage| resolver.ecma_global(name, usage),

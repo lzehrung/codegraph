@@ -9,13 +9,15 @@
 //! difference, also not in a circle. All of this belongs to one generation, and is worked out when somebody asks. A file
 //! that asked keeps the answer, and after an edit that changes clauses the next generation is asked again ([`News`]). So
 //! nobody has to note which modules a walk went through, and nothing of an earlier state can get into an answer.
+//!
+//! A walk sees the [`Passes`] of a module and nothing else of it, and an edit is news as far as they are others. So no
+//! answer can rest on something whose change nobody hears of.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use crate::engine::facts::FileFacts;
+use super::{FileId, Reads};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
 
 /// A name as a module gives it to others. So far a module is a whole file.
@@ -26,10 +28,25 @@ pub(crate) struct Given {
 }
 
 /// What a module gives to others and has from elsewhere.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Passes {
-    /// The names that it takes from another module each, sorted.
-    pub names: Vec<(Name, Given)>,
+    /// What its clauses say of each name, sorted by the names.
+    clauses: Vec<(Name, Clause)>,
+    pub stars: Stars,
+}
+
+/// What a module says itself of a name that it exports.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Clause {
+    /// Its only clause for the name takes it from another module.
+    Taken(Given),
+    /// Whatever the clauses stand for is known in the module itself.
+    Own,
+}
+
+/// Where a module has names from for which it has no clause.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Stars {
     /// The modules of which it passes on all names, in the order of its clauses.
     pub all_of: Vec<FileId>,
     /// Whether it also passes on all names of something that nobody can read.
@@ -39,25 +56,42 @@ pub(crate) struct Passes {
     /// For each clause that passes on all names of another module in every build: those modules. Nothing stands for one
     /// that nobody can read.
     pub versions: Vec<Box<[Option<FileId>]>>,
+    /// The names that its clauses of this kind leave out. Without this it has only names with a clause.
+    pub kept: Option<&'static HashedSet<Name>>,
+}
+
+impl Stars {
+    pub(crate) const NONE: Self =
+        Self { all_of: Vec::new(), is_open: false, spreads: false, versions: Vec::new(), kept: None };
 }
 
 impl Passes {
-    pub(crate) const NOTHING: Self =
-        Self { names: Vec::new(), all_of: Vec::new(), is_open: false, spreads: false, versions: Vec::new() };
+    pub(crate) const NOTHING: Self = Self { clauses: Vec::new(), stars: Stars::NONE };
 
-    /// Where the module has a name from, if its only clause for the name takes it from another module.
-    pub(crate) fn source(&self, name: Name) -> Option<Given> {
-        let index = self.names.binary_search_by_key(&name, |(name, _)| *name).ok()?;
-        Some(self.names[index].1)
+    /// The clauses can come in any order.
+    pub(crate) fn new(mut clauses: Vec<(Name, Clause)>, stars: Stars) -> Self {
+        clauses.sort_unstable_by_key(|(name, _)| *name);
+        clauses.dedup_by(|(name, _), (known, clause)| {
+            let is_known = name == known;
+            if is_known {
+                // Only a lookup by meaning tells which of two things a name is.
+                *clause = Clause::Own;
+            }
+            is_known
+        });
+        clauses.shrink_to_fit();
+        Self { clauses, stars }
+    }
+
+    pub(crate) fn clause(&self, name: Name) -> Option<Clause> {
+        let index = self.clauses.binary_search_by_key(&name, |(name, _)| *name).ok()?;
+        Some(self.clauses[index].1)
     }
 }
 
-/// What a lookup may ask a generation about any module.
+/// What anybody may ask a generation about any module.
 pub(crate) trait Modules {
-    fn facts(&self, module: FileId) -> Option<&FileFacts>;
     fn passes(&self, module: FileId) -> &Passes;
-    /// Whether the module has a clause for the name.
-    fn exports(&self, given: Given) -> bool;
     fn passed(&self) -> &Passed;
 }
 
@@ -275,20 +309,19 @@ impl Passed {
 
     fn step(&self, modules: &dyn Modules, at: Given) -> Step {
         let passes = modules.passes(at.module);
-        if let Some(from) = passes.source(at.name) {
-            return Step::Take(from);
-        }
-        if modules.exports(at) {
-            return Step::End(End::Clause(at));
+        match passes.clause(at.name) {
+            Some(Clause::Taken(from)) => return Step::Take(from),
+            Some(Clause::Own) => return Step::End(End::Clause(at)),
+            None => {}
         }
         let nobody =
             |is_open, spreading: &[FileId]| End::Nobody(Rest { taken: None, is_open, spreading: spreading.into() });
-        let kept = modules.facts(at.module).map(|facts| facts.rules().kept_from_stars);
+        let Stars { all_of, is_open, spreads, versions, kept } = &passes.stars;
         if kept.is_none_or(|kept| kept.contains(&at.name)) {
             return Step::End(nobody(false, &[]));
         }
-        match (&passes.all_of[..], passes.is_open, passes.spreads) {
-            _ if !passes.versions.is_empty() => {}
+        match (&all_of[..], *is_open, *spreads) {
+            _ if !versions.is_empty() => {}
             (&[only], false, false) => return Step::Star(only),
             ([], is_open, spreads) => {
                 let spreading = if spreads { std::slice::from_ref(&at.module) } else { &[] };
@@ -316,20 +349,18 @@ impl Passed {
         }
         let mut behind = Behind::default();
         for at in all_behind(modules, module, |_| true) {
-            let passes = modules.passes(at);
-            behind.is_open |= passes.is_open;
-            behind.has_versions |= !passes.versions.is_empty();
-            if passes.spreads {
+            let Passes { clauses, stars } = modules.passes(at);
+            behind.is_open |= stars.is_open;
+            behind.has_versions |= !stars.versions.is_empty();
+            if stars.spreads {
                 behind.spreading.push(at);
             }
-            let Some(facts) = modules.facts(at).filter(|_| at != module) else { continue };
-            let kept = facts.rules().kept_from_stars;
-            let names = facts.exports.iter().filter_map(|(_, export)| Some(facts.name(export.name?)));
-            for name in names.inspect(|_| count(Work::NamesSeen, 1)).filter(|name| !kept.contains(name)) {
-                let first = *behind.names.entry(name).or_insert(at);
-                if first != at {
-                    let others = behind.others.entry(name).or_default();
-                    others.extend((others.last() != Some(&at)).then_some(at));
+            let Some(kept) = stars.kept.filter(|_| at != module) else { continue };
+            for (name, _) in
+                clauses.iter().inspect(|_| count(Work::NamesSeen, 1)).filter(|(name, _)| !kept.contains(name))
+            {
+                if *behind.names.entry(*name).or_insert(at) != at {
+                    behind.others.entry(*name).or_default().push(at);
                 }
             }
         }
@@ -347,7 +378,7 @@ fn all_behind(modules: &dyn Modules, module: FileId, open: impl Fn(FileId) -> bo
     while let Some(at) = next.pop_front() {
         found.push(at);
         if at == module || open(at) {
-            let stars = &modules.passes(at).all_of;
+            let stars = &modules.passes(at).stars.all_of;
             count(Work::ClausesSeen, stars.len());
             next.extend(stars.iter().copied().filter(|star| seen.insert(*star)));
         }
@@ -359,7 +390,7 @@ fn all_behind(modules: &dyn Modules, module: FileId, open: impl Fn(FileId) -> bo
 /// is behind it. They come with the nearest first.
 fn nearest(modules: &dyn Modules, module: FileId, holders: Vec<FileId>) -> Vec<FileId> {
     // Most modules that declare something pass on nothing, and hide nothing.
-    if holders.iter().all(|holder| modules.passes(*holder).all_of.is_empty()) {
+    if holders.iter().all(|holder| modules.passes(*holder).stars.all_of.is_empty()) {
         return holders;
     }
     let holders: HashedSet<_> = holders.into_iter().collect();
@@ -373,7 +404,7 @@ fn nearest(modules: &dyn Modules, module: FileId, holders: Vec<FileId>) -> Vec<F
 fn with_versions(modules: &dyn Modules, at: Given, holders: Vec<FileId>, nobody: Option<End>) -> Step {
     let near = all_behind(modules, at.module, |module| !holders.contains(&module));
     let (holders, others): (Vec<_>, Vec<_>) = near.into_iter().partition(|module| holders.contains(module));
-    let varying = others.into_iter().map(|module| (module, &modules.passes(module).versions));
+    let varying = others.into_iter().map(|module| (module, &modules.passes(module).stars.versions));
     let varying = varying.filter(|(_, versions)| !versions.is_empty());
     let ends = varying.map(|(module, versions)| End::Versions(Given { module, ..at }, versions.clone().into()));
     Step::Fork(holders, ends.chain(nobody).collect())
@@ -388,23 +419,30 @@ pub(crate) struct News {
 }
 
 impl News {
+    /// Whether whoever asked an earlier generation gets the same answers from the next one.
+    pub(crate) fn leaves(&self, reads: &Reads, next: &dyn Modules) -> bool {
+        // The keys belong to the rows, which nobody compares here.
+        let Reads { keys: _, own, ends } = reads;
+        let is_own = |asked: &Given| next.passes(asked.module).clause(asked.name) == Some(Clause::Own);
+        own.iter().all(|asked| !self.names.contains(&asked.name) || is_own(asked))
+            && ends.iter().all(|(asked, ends)| !self.concern(ends) || next.passed().ends(next, *asked) == *ends)
+    }
+
     /// Compares a module before and after the edit.
-    pub(crate) fn note(&mut self, was: (Option<&FileFacts>, &Passes), is: (Option<&FileFacts>, &Passes)) {
-        let rest = |passes: &Passes| (passes.is_open, passes.spreads);
-        let has_other_stars = was.1.all_of != is.1.all_of || was.1.versions != is.1.versions;
-        self.is_all |= has_other_stars || rest(was.1) != rest(is.1);
-        let [was, is] = [was, is].map(|(facts, passes)| {
-            let exports = facts.into_iter().flat_map(|facts| facts.exports.iter().map(move |(_, each)| (facts, each)));
-            let names = exports.filter_map(|(facts, export)| Some(facts.name(export.name?)));
-            names.map(|name| (name, passes.source(name))).collect::<HashedMap<_, _>>()
-        });
-        let changed = was.iter().filter(|(name, from)| is.get(name) != Some(from));
-        let added = is.iter().filter(|(name, _)| !was.contains_key(name));
-        self.names.extend(changed.chain(added).map(|(name, _)| *name));
+    pub(crate) fn note(&mut self, was: &Passes, is: &Passes) {
+        let [Passes { clauses: was, stars: before }, Passes { clauses: is, stars: after }] = [was, is];
+        self.is_all |= before != after;
+        for (some, others) in [(was, is), (is, was)] {
+            let is_there = |each: &&(Name, Clause)| {
+                let known = others.binary_search_by_key(&each.0, |(name, _)| *name);
+                known.is_ok_and(|at| others[at] == **each)
+            };
+            self.names.extend(some.iter().filter(|each| !is_there(each)).map(|(name, _)| *name));
+        }
     }
 
     /// Whether an answer can be another one now.
-    pub(crate) fn concern(&self, ends: &Ends) -> bool {
+    fn concern(&self, ends: &Ends) -> bool {
         let is_new = |names: &Arc<[Name]>| names.iter().any(|name| self.names.contains(name));
         self.is_all || ends.names.0.as_ref().map_or(!self.names.is_empty(), is_new)
     }
