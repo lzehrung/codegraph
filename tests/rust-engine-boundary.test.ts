@@ -405,6 +405,20 @@ describe("an index with files of the Rust engine", () => {
     }
   });
 
+  it("calls a list complete only if the engine does", async () => {
+    const root = await project(FILES);
+    const index = await build(root, "rust");
+    const send = declared(index, "send");
+    const all = await findReferences(index, { def: send });
+    expect(all).toMatchObject({ referenceCoverage: { state: "complete" } });
+    const { generation } = engineViewOf(index)!;
+    const references = generation.references.bind(generation);
+    // An engine that leaves a step out of its search has no doubts to show for it.
+    vi.spyOn(generation, "references").mockImplementation((...asked) => ({ ...references(...asked), complete: false }));
+    const open = { state: "partial", reasons: ["strategy_unavailable"] };
+    expect(await findReferences(index, { def: send })).toMatchObject({ ...all, referenceCoverage: open });
+  });
+
   it("places calls over several lines and after every kind of line break as today", async () => {
     const root = await project({
       "api.ts": API,

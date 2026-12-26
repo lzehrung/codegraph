@@ -100,11 +100,13 @@ pub(crate) struct Doubt {
     pub at: Option<UseId>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct References {
     pub sites: Vec<Site>,
     /// What keeps the list from being complete.
     pub doubts: Vec<Doubt>,
+    /// What the steps of the search gave. Without all of them no list is complete.
+    steps: Option<(Ways, Walked, Unread)>,
     /// For a rename: what depends on the name without being a use, or could. A rename is safe only without any.
     pub obstacles: Vec<Doubt>,
     /// Declarations that belong to the same name, such as the twin for another build.
@@ -114,6 +116,19 @@ pub(crate) struct References {
     pub shorthands: Vec<(FileId, u32, bool)>,
     /// For a rename: whether something without an owner takes the new name, such as the parameter that declares a field.
     pub is_variable: bool,
+}
+
+/// The steps of a search: the ways to a declaration that nobody follows, the uses that could mean it, and the files that
+/// nobody could read. Each leaves its doubts in the list and gives one of these.
+struct Ways;
+struct Walked;
+struct Unread;
+
+impl References {
+    /// Whether nothing else can be a use.
+    pub(crate) fn is_complete(&self) -> bool {
+        self.steps.is_some() && self.doubts.is_empty()
+    }
 }
 
 /// What other declarations could mean the same name before a use is even read.
@@ -178,29 +193,32 @@ fn find(
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
     let family = facts.language.family();
     let one_file = decls.iter().all(|decl| is_inner(decl));
-    found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
-        // `exports.run = function run() {}`: others find the function under the name of the export.
-        let is_same =
-            |other: &Decl| own.signature.is_some() && other.signature == own.signature && other.span != own.span;
-        let export = facts.decls.iter().find(|(_, other)| other.flags.has(Flags::EXPORTED) && is_same(other));
-        let at = export.and_then(|(decl, _)| facts.declaring_use(decl));
-        let several = DoubtKind::OpenUse(Reason::SeveralMembers);
-        let kind = if at.is_some() { several } else { DoubtKind::UnresolvedImport };
-        Doubt { kind, file: target.file, at }
-    }));
-    let mut known_as = HashedSet::from_iter([name]);
-    let mut public = known_as.clone();
-    if facts.rules().renames_imports && !one_file {
-        let modules = targets.iter().map(|each| each.file).collect();
-        let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
-        found.doubts.extend(unfollowed(generation, target.file, &decls, false));
-        // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
-        if purpose == Purpose::Rename {
-            found.obstacles.extend(unfollowed(generation, target.file, &decls, true));
+    let (known_as, public, ways) = {
+        found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
+            // `exports.run = function run() {}`: others find the function under the name of the export.
+            let is_same =
+                |other: &Decl| own.signature.is_some() && other.signature == own.signature && other.span != own.span;
+            let export = facts.decls.iter().find(|(_, other)| other.flags.has(Flags::EXPORTED) && is_same(other));
+            let at = export.and_then(|(decl, _)| facts.declaring_use(decl));
+            let several = DoubtKind::OpenUse(Reason::SeveralMembers);
+            let kind = if at.is_some() { several } else { DoubtKind::UnresolvedImport };
+            Doubt { kind, file: target.file, at }
+        }));
+        let mut known_as = HashedSet::from_iter([name]);
+        let mut public = known_as.clone();
+        if facts.rules().renames_imports && !one_file {
+            let modules = targets.iter().map(|each| each.file).collect();
+            let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
+            found.doubts.extend(unfollowed(generation, target.file, &decls, false));
+            // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
+            if purpose == Purpose::Rename {
+                found.obstacles.extend(unfollowed(generation, target.file, &decls, true));
+            }
+            let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
+            found.obstacles.extend(is_renamed_back.then_some(linked));
         }
-        let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
-        found.obstacles.extend(is_renamed_back.then_some(linked));
-    }
+        (known_as, public, Ways)
+    };
     if purpose == Purpose::Rename {
         found.obstacles.extend(obstacles(generation, &targets, threads));
     }
@@ -223,19 +241,7 @@ fn find(
     let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
     let targets = targets.into_iter().collect();
     let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
-    let mut fixed = HashedSet::default();
-    for &file in &files {
-        search.collect(file, &mut found, &mut fixed);
-    }
-    if !fixed.is_empty() {
-        let mut kept = HashedMap::default();
-        found.sites.retain(|site| {
-            let Some(module) = source_module(generation, site) else { return true };
-            !*kept
-                .entry(module)
-                .or_insert_with(|| generation.passed().keeps_spelling(generation, Given { module, name }, &fixed))
-        });
-    }
+    let walked = search.walk(&files, &mut found);
     if purpose == Purpose::Rename {
         let mut decls = search.targets.iter().filter_map(|each| each.get(generation));
         found.is_variable = decls.any(|decl| !decl.flags.has(Flags::MEMBER));
@@ -247,42 +253,8 @@ fn find(
             found.obstacles.extend(own);
         }
     }
-    if !one_file {
-        let unread = generation.mentions().of([About::Unread(family)]).into_iter();
-        // Whoever imports one of these names gives it another one.
-        let is_unnamed = ["default", WHOLE].iter().any(|name| search.public.contains(&Name::new(name)));
-        let renaming = if is_unnamed { unread_takers(generation, target.file) } else { Vec::new() };
-        let unread = unread.chain(renaming.into_iter().filter(|file| !files.contains(file)));
-        found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
-        if facts.rules().opaque_package_doubts {
-            // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
-            let named: HashSet<_> = found
-                .doubts
-                .iter()
-                .filter(|each| each.kind == DoubtKind::UnreadableFile)
-                .map(|each| each.file)
-                .collect();
-            let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
-            let unit = generation.unit(target.file);
-            let opaque = generation.mentions().of([About::Opaque(family)]).into_iter();
-            let visible =
-                opaque.filter(|file| !named.contains(file) && (is_exported || generation.unit(*file) == unit));
-            found.doubts.extend(visible.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
-        }
-    }
-    // Where bytes were replaced, the name itself can have stood, so there its spelling says nothing about a file.
-    let replaced = if one_file {
-        Some(target.file).filter(|file| !generation.file(*file).is_utf8).into_iter().collect()
-    } else {
-        generation.mentions().of([About::Replaced(family)])
-    };
-    if !replaced.is_empty() {
-        let can_see = if one_file { HashSet::new() } else { units_that_see(generation, target.file, &decls) };
-        let is_near =
-            |file: &FileId| one_file || files.contains(file) || is_global || can_see.contains(&generation.unit(*file));
-        let near = replaced.into_iter().filter(is_near);
-        found.doubts.extend(near.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
-    }
+    let unread = search.unread(facts, &files, &decls, &mut found);
+    found.steps = Some((ways, walked, unread));
     if purpose == Purpose::Read {
         found.obstacles.clear();
     }
@@ -555,6 +527,69 @@ struct Search<'g> {
 }
 
 impl Search<'_> {
+    fn walk(&self, files: &[FileId], found: &mut References) -> Walked {
+        let mut fixed = HashedSet::default();
+        for &file in files {
+            self.collect(file, found, &mut fixed);
+        }
+        if !fixed.is_empty() {
+            let (generation, name) = (self.generation, self.name);
+            let mut kept = HashedMap::default();
+            found.sites.retain(|site| {
+                let Some(module) = source_module(generation, site) else { return true };
+                !*kept
+                    .entry(module)
+                    .or_insert_with(|| generation.passed().keeps_spelling(generation, Given { module, name }, &fixed))
+            });
+        }
+        Walked
+    }
+
+    /// Takes note of the files that nobody could read, or not all of it, and that can hold a use.
+    fn unread(&self, facts: &FileFacts, files: &[FileId], decls: &[&Decl], found: &mut References) -> Unread {
+        let Self { generation, target, is_global, .. } = *self;
+        let family = facts.language.family();
+        let one_file = decls.iter().all(|decl| is_inner(decl));
+        if !one_file {
+            let unread = generation.mentions().of([About::Unread(family)]).into_iter();
+            // Whoever imports one of these names gives it another one.
+            let is_unnamed = ["default", WHOLE].iter().any(|name| self.public.contains(&Name::new(name)));
+            let renaming = if is_unnamed { unread_takers(generation, target.file) } else { Vec::new() };
+            let unread = unread.chain(renaming.into_iter().filter(|file| !files.contains(file)));
+            found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
+            if facts.rules().opaque_package_doubts {
+                // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
+                let named: HashSet<_> = found
+                    .doubts
+                    .iter()
+                    .filter(|each| each.kind == DoubtKind::UnreadableFile)
+                    .map(|each| each.file)
+                    .collect();
+                let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
+                let unit = generation.unit(target.file);
+                let opaque = generation.mentions().of([About::Opaque(family)]).into_iter();
+                let visible =
+                    opaque.filter(|file| !named.contains(file) && (is_exported || generation.unit(*file) == unit));
+                found.doubts.extend(visible.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
+            }
+        }
+        // Where bytes were replaced, the name itself can have stood, so there its spelling says nothing about a file.
+        let replaced = if one_file {
+            Some(target.file).filter(|file| !generation.file(*file).is_utf8).into_iter().collect()
+        } else {
+            generation.mentions().of([About::Replaced(family)])
+        };
+        if !replaced.is_empty() {
+            let can_see = if one_file { HashSet::new() } else { units_that_see(generation, target.file, decls) };
+            let is_near = |file: &FileId| {
+                one_file || files.contains(file) || is_global || can_see.contains(&generation.unit(*file))
+            };
+            let near = replaced.into_iter().filter(is_near);
+            found.doubts.extend(near.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
+        }
+        Unread
+    }
+
     fn collect(&self, file: FileId, found: &mut References, fixed: &mut HashedSet<FileId>) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());

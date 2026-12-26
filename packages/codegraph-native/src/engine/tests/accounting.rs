@@ -199,7 +199,7 @@ fn lists(generation: &Generation, purpose: Purpose, with_open: bool) -> BTreeMap
     for &file in generation.listed() {
         for (decl, each) in generation.facts(file).into_iter().flat_map(|facts| facts.decls.iter()) {
             let found = references(generation, Declared { file, decl }, purpose, 1);
-            if each.narrows.is_some() || !with_open && !found.doubts.is_empty() {
+            if each.narrows.is_some() || !with_open && !found.is_complete() {
                 continue;
             }
             let used = found.sites.iter().map(|site| {
