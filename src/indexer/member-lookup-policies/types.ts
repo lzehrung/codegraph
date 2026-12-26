@@ -151,7 +151,11 @@ export type MemberLookupDeps = {
   baseOwnersOf(
     index: ProjectIndex,
     owner: MemberOwnerRef,
-    options?: { classOnly: boolean; unresolved(this: void, spelling: string, simpleName?: string): void },
+    options?: {
+      classOnly: boolean;
+      lexical?: boolean;
+      unresolved(this: void, spelling: string, simpleName?: string): void;
+    },
   ): Promise<readonly MemberOwnerRef[]>;
   /** Whether another part or a base may provide a header parameter's property instead of synthesizing it here. */
   headerParameterMayBeInherited(index: ProjectIndex, owner: MemberOwnerRef, name: string): Promise<boolean>;
@@ -782,7 +786,8 @@ export type MemberLookupPolicy = {
     definitionName: SyntaxNodeLike,
     context: ParsedFileContext,
     hasReference: (file: FileId, range: Range) => boolean,
-  ): Promise<FileId | undefined>;
+    deps: MemberLookupDeps,
+  ): Promise<FileId | Pick<Reference, "file" | "range"> | undefined>;
   /** An import token excluded from the ordinary occurrence walk may itself name the member. */
   unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;
   /** A bounded receiver scan, including extra sites of a declaration that is otherwise lexical. */
@@ -937,6 +942,7 @@ export type RenameCompanions = {
   unprovenReason?: string;
   /** An outside or unproven supertype contract that can keep a member rename unsafe. */
   supertypeReason?: string;
+  unprovenSite?: Pick<Reference, "file" | "range">;
 };
 
 /** File/query-owned facts passed through receiver and binding walks. */

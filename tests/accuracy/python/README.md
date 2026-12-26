@@ -30,6 +30,18 @@ A reference list is **false complete** when Codegraph calls it complete and it d
 
 Codegraph offers no rename preview for parameters and imported names.
 
+### Rename partner checks
+
+`score.mjs` against the post-#843 baseline (`aeb6e4a900`), with the same sample and a replay of the affected declarations on the final build. The reference lists were all checked.
+
+| Project           | False safe: override | False safe: `__all__` | False safe: shared attribute | False safe: other | False complete: shared attribute | False complete: other |
+| ----------------- | -------------------: | --------------------: | ---------------------------: | ----------------: | -------------------------------: | --------------------: |
+| Flask             |               4 to 0 |                0 to 0 |                       3 to 0 |          45 to 45 |                           1 to 0 |              17 to 17 |
+| CPython selection |              16 to 0 |               17 to 0 |                       6 to 0 |            0 to 0 |                          30 to 0 |              47 to 47 |
+| 42 small projects |               2 to 0 |                1 to 0 |                       4 to 0 |          25 to 25 |                           2 to 0 |              34 to 34 |
+
+The judge checked 725 to 718 safe previews in Flask, 579 to 540 in CPython, and 347 to 340 in the small projects. No correct checked rename became unsafe. Definitions, known reference sites, rename edits, and graph edges stayed unchanged. Reading 35 newly unsafe previews confirmed that each left behind a declaration or export string that needed the old name.
+
 ## Causes
 
 Positions are counted once per project. The rows start with the most ordinary code. Each directory under `repros/` shows the failure on the baseline.
@@ -39,9 +51,6 @@ Positions are counted once per project. The rows start with the most ordinary co
 | `import shapes` or `from . import shapes`: the module name opens the first class, function or variable of its file |                              1,118 |             23 |          0 | [module-name](repros/module-name)                         |
 | `draw(color="red")`: the list of the parameter `color` lacks the call                                              |                                  0 |            172 |          0 | [keyword-argument](repros/keyword-argument)               |
 | A rename of `__init__`, `__all__`, `__slots__` or another name that Python looks for                               |                                  0 |              0 |        129 | [special-name](repros/special-name)                       |
-| A rename of a public name leaves the old name in `__all__`                                                         |                                  0 |              0 |        184 | [all-list](repros/all-list)                               |
-| A rename of a method leaves the method that it overrides, or that overrides it                                     |                                  0 |              0 |        200 | [override](repros/override)                               |
-| `self.x` is set in a base class and in its subclass, and counts as two attributes                                  |                                  0 |             33 |         73 | [attribute-of-base-class](repros/attribute-of-base-class) |
 | A function defined in an `if`, `try` or loop of another function is not found outside that block                   |                                  3 |             14 |         17 | [function-in-block](repros/function-in-block)             |
 | A variable is set in both arms of an `if` or `try`: the list and the rename lack the other arm                     |                                  0 |             20 |          2 | [variable-in-both-arms](repros/variable-in-both-arms)     |
 | `label = label()`: the name on the right opens the new variable instead of the old function                        |                                  5 |              7 |          7 | [rebound-name](repros/rebound-name)                       |
@@ -59,7 +68,7 @@ Positions are counted once per project. The rows start with the most ordinary co
 | `__limit` used as `_Account__limit` is left out                                                                    |                                  0 |              1 |          2 | [private-name](repros/private-name)                       |
 | `class Stack[T]`: `T` opens a module variable of that name                                                         |                                  1 |              0 |          0 | [type-parameter](repros/type-parameter)                   |
 
-Three rules would settle 586 of the 672 false safe renames: never call a rename of `__x__` safe (129), read `__all__` (184), and link the members of a class with those of its base classes and subclasses (273). Counting the labels of keyword arguments would settle 172 of the 293 false complete lists.
+The historical report also includes 184 unsafe renames that leave `__all__` strings, 200 that split method overrides, and 73 that split attributes of a base and subclass (also 33 false complete lists). The minimal projects for those forms are now regression tests in `tests/rename-preview.test.ts` and `tests/languages/python.test.ts`.
 
 ## What Codegraph does not answer
 

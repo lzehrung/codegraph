@@ -44,7 +44,7 @@ import {
   JAVA_SELECTOR_SCOPE_SOURCES,
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { coldSnapshot, snapshotOf, WARM_BUILDS } from "./helpers/warm-builds.js";
+import { coldSnapshot, moveFile, snapshotOf, warmBuildsWith, WARM_BUILDS } from "./helpers/warm-builds.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
 import {
   parameterPropertyRedeclarationFixture,
@@ -252,6 +252,250 @@ async function expectWarmSupertypeRenames(
     closeDiskCacheDatabase(root);
   }
 }
+
+it("points at Python rename partners without editing them, including after warm rebuilds", async () => {
+  const base = "pkg/base.py";
+  const partner = "pkg/one.py";
+  const moved = "pkg/two.py";
+  const sources = {
+    [base]: [
+      'note = "own"',
+      '__all__ = ["own", "Reader"]',
+      "def own(): return 1",
+      "def entry(): return 2",
+      "def plain(): return 3",
+      "class Reader:",
+      "    def read(self): return 1",
+      "    def __init__(self): self.stream = 0",
+    ].join("\n"),
+    "pkg/__init__.py": "",
+    "pkg/mid.py": "from .base import Reader\nclass Middle(Reader): pass\n",
+    [partner]: "",
+    "unrelated.py": "class Other:\n    def read(self): return 9\n    def __init__(self): self.stream = 1\n",
+  };
+  // The listed entry belongs to the package, not the original module. The ordinary
+  // string with the same spelling must not be reported as its partner.
+  const imports = 'from .base import entry\nfrom .mid import Middle as Parent\nnote = "entry"\n__all__ = []\n';
+  const added = `${imports}__all__.append("entry")\nclass Child(Parent):\n    def read(self, size=1): return size\n    stream: int\n`;
+  await withBatch3Fixture("cg-python-rename-partners-", sources, async ({ root }) => {
+    const cases = [
+      [base, "own", base, 2, 13],
+      [base, "entry", partner, 5, 17],
+      [base, "read", partner, 7, 9],
+      [base, "stream", partner, 8, 5],
+    ] as const;
+    const previews = (snapshot: AgentProjectSnapshot) =>
+      Promise.all(cases.map(([file, name]) => previewMember(snapshot, file, name)));
+    try {
+      let previous = partner;
+      for (const [present, current] of [
+        [false, partner],
+        [true, partner],
+        [true, moved],
+        [false, partner],
+        [true, partner],
+      ] as const) {
+        if (current !== previous) await moveFile(root, previous, current);
+        previous = current;
+        await fsp.writeFile(path.join(root, current), present ? added : imports);
+        const snapshot = await coldSnapshot(root);
+        const cold = await previews(snapshot);
+        for (const [i, [, , expectedFile, line, column]] of cases.entries()) {
+          const file = expectedFile === partner ? current : expectedFile;
+          const preview = cold[i]!;
+          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(i !== 0 && !present);
+          if (i === 0 || present) {
+            expect(preview.unsafeSites).toContainEqual(
+              expect.objectContaining({
+                location: {
+                  file,
+                  range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
+                },
+              }),
+            );
+            expect(preview.edits).not.toContainEqual(
+              expect.objectContaining({
+                file,
+                range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
+              }),
+            );
+          }
+        }
+        expect((await previewMember(snapshot, base, "plain")).safe).toBe(true);
+        for (const name of ["read", "stream"])
+          expect((await previewMember(snapshot, "unrelated.py", name)).safe).toBe(true);
+        for (const warm of warmBuildsWith()) {
+          if (warm.name === "disk-cache full build") closeDiskCacheDatabase(root);
+          const built = await snapshotOf(root, await warm.build(root, { timings: {} }));
+          expect(await previews(built), warm.name).toEqual(cold);
+        }
+      }
+      const derived = await previewMember(await coldSnapshot(root), partner, "read");
+      expect(derived.unsafeSites).toContainEqual(
+        expect.objectContaining({
+          reason: "ambiguous_target",
+          location: {
+            file: base,
+            range: expect.objectContaining({ start: expect.objectContaining({ line: 7, column: 9 }) }),
+          },
+        }),
+      );
+    } finally {
+      closeDiskCacheDatabase(root);
+    }
+  });
+});
+
+it("does not confuse mangled class slots and checks __all__ from either arm of a module write", async () => {
+  const file = "exports.py";
+  const sources = {
+    [file]: ['__all__ = ["result"]', "try:", "    result = 1", "except LookupError:", "    result = 0"].join("\n"),
+    "private.py": "class Base:\n    __limit = 1\n    def __init__(self): self.__x = 1\n",
+    "derived.py":
+      "from private import Base\nclass Derived(Base):\n    __limit = 2\n    def __init__(self): self.__x = 2\n",
+  };
+  await withBatch3Fixture("cg-python-rename-binding-partners-", sources, async ({ root }) => {
+    const snapshot = await coldSnapshot(root);
+    for (const line of [3, 5]) {
+      const result = await navigationModule.goToDefinition(snapshot.index, {
+        file: path.join(root, file),
+        ...placeOf(sources, { file, line, token: "result" }),
+      });
+      if (result.status !== "ok") throw new Error("Expected a module binding");
+      const preview = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(result.definition),
+        newName: "renamedResult",
+      });
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites).toContainEqual(
+        expect.objectContaining({
+          location: {
+            file,
+            range: expect.objectContaining({ start: expect.objectContaining({ line: 1, column: 13 }) }),
+          },
+          provenance: expect.objectContaining({ reason: expect.stringContaining("__all__") }),
+        }),
+      );
+    }
+    for (const owner of ["private.py", "derived.py"]) {
+      for (const name of ["__limit", "__x"]) {
+        const preview = await previewMember(snapshot, owner, name);
+        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+      }
+    }
+  });
+});
+
+it.each(["def factory():", "class Outer:"])(
+  "uses the visible base under %s, not the module's namesake",
+  async (outer) => {
+    const file = "members.py";
+    const sources = {
+      [file]: [
+        "class Base:",
+        "    def run(self): return 1",
+        outer,
+        "    class Base:",
+        "        def run(self): return 2",
+        "    class Child(Base):",
+        "        def run(self): return 3",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-python-lexical-partners-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [line, partner] of [
+        [2, undefined],
+        [5, 7],
+        [7, 5],
+      ] as const) {
+        const position = placeOf(sources, { file, line, token: "run" });
+        const result = await navigationModule.goToDefinition(snapshot.index, {
+          file: path.join(root, file),
+          ...position,
+        });
+        if (result.status !== "ok") throw new Error(`Missing method on line ${line}`);
+        const preview = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: symbolId(result.definition),
+          newName: "execute",
+        });
+        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(partner === undefined);
+        if (partner !== undefined) {
+          expect(preview.unsafeSites).toContainEqual(
+            expect.objectContaining({
+              location: {
+                file,
+                range: expect.objectContaining({ start: expect.objectContaining({ line: partner, column: 13 }) }),
+              },
+            }),
+          );
+          expect(preview.edits.map((edit) => edit.range.start.line)).toEqual([line]);
+        }
+      }
+    });
+  },
+);
+
+it.each([
+  ["tuple", '__all__ = ("entry",)', 2, 13],
+  ["augmented assignment", '__all__ = []\n__all__ += ["entry"]', 3, 14],
+  ["extend", '__all__ = []\n__all__.extend(["entry"])', 3, 18],
+  ["concatenation", '__all__ = ["x"] + ["entry"]', 2, 21],
+  ["annotated assignment", '__all__: list[str] = ["entry"]', 2, 24],
+] as const)("points at the __all__ string written using %s", async (_form, all, line, column) => {
+  const file = "api.py";
+  const sources = { [file]: `def entry(): return 1\n${all}\n` };
+  await withBatch3Fixture("cg-python-literal-export-rename-", sources, async ({ root }) => {
+    const preview = await previewMember(await coldSnapshot(root), file, "entry");
+    expect(preview.safe).toBe(false);
+    expect(preview.unsafeSites).toContainEqual(
+      expect.objectContaining({
+        location: { file, range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }) },
+      }),
+    );
+  });
+});
+
+it.each(["entry", "*"])("checks literal __all__ through a conditional import of %s", async (imported) => {
+  const api = "pkg/__init__.py";
+  const sources = {
+    [api]: `try:\n    from .fast import ${imported}\nexcept ImportError:\n    from .slow import ${imported}\n__all__ = ["entry"]\n`,
+    "pkg/fast.py": "def entry(): return 1\n",
+    "pkg/slow.py": "def entry(): return 2\n",
+  };
+  await withBatch3Fixture("cg-python-conditional-export-rename-", sources, async ({ root }) => {
+    const snapshot = await coldSnapshot(root);
+    for (const file of ["pkg/fast.py", "pkg/slow.py"]) {
+      const preview = await previewMember(snapshot, file, "entry");
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites).toContainEqual(
+        expect.objectContaining({
+          location: {
+            file: api,
+            range: expect.objectContaining({ start: expect.objectContaining({ line: 5, column: 13 }) }),
+          },
+        }),
+      );
+    }
+  });
+});
+
+it("does not warn on an aliased Python re-export when a different definition owns the listed name", async () => {
+  const sources = {
+    "pkg/__init__.py": 'from .base import entry as public\nfrom .other import other as entry\n__all__ = ["entry"]\n',
+    "pkg/base.py": "def entry(): return 1\n",
+    "pkg/other.py": "def other(): return 2\n",
+  };
+  await withBatch3Fixture("cg-python-export-alias-decoy-", sources, async ({ root }) => {
+    const preview = await previewMember(await coldSnapshot(root), "pkg/base.py", "entry");
+    expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+    expect(preview.edits.map(({ file, range }) => [file, range.start.line])).toEqual([
+      ["pkg/__init__.py", 1],
+      ["pkg/base.py", 1],
+    ]);
+  });
+});
 
 describe("outside supertype member rename safety", () => {
   it.each(EXTERNAL_SUPERTYPE_RENAME_ROWS)("$language keeps outside member names intact", async (row) => {
