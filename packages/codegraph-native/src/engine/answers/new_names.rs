@@ -318,8 +318,10 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
             let is_clause = |place: Place| place == Place::ReExport(export) || place == Place::ExportAlias(export);
             facts.uses.iter().any(|(at, each)| is_clause(each.place) && is_meant(at))
         };
-        let mut public = facts.exports.iter().filter(|(_, each)| each.name.is_some_and(|name| facts.name(name) == new));
-        if ways.contains(&file) && public.any(|(export, _)| !is_own(export)) {
+        let public = |wanted| facts.exports.iter().filter(move |(_, each)| each.name.is_some_and(|name| facts.name(name) == wanted));
+        // Only what a star gives can have both names. Two clauses cannot export one name.
+        let is_spelled = public(old).next().is_some();
+        if ways.contains(&file) && public(new).any(|(export, _)| is_spelled || !is_own(export)) {
             return Some(Doubt { kind: DoubtKind::Exported, file, at: uses_of(facts, new).next() });
         }
         let found = uses_of(facts, new).filter(|at| !is_meant(*at)).find(|at| match facts.uses[*at].place {

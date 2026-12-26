@@ -14,7 +14,7 @@ fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<Doubt
         .obstacles
         .into_iter()
         .map(|doubt| doubt.kind)
-        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken))
+        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken | DoubtKind::Exported))
 }
 
 #[test]
@@ -517,6 +517,16 @@ fn a_new_name_is_free_whatever_the_other_one_means() {
     }
     let nested = "export const two = 2\nexport function run(one: number) { return one }";
     assert_eq!(changing_to(&[("a.ts", nested)], "two", "one"), None);
+}
+
+/// Also if both exports lead to one thing.
+#[test]
+fn a_module_exports_a_name_once() {
+    let other = ("b.ts", "export { own as other } from './a'\n");
+    let twice = ("a.ts", "export function own() {}\nexport { other as taken } from './b'\n");
+    assert_eq!(changing_to(&[twice, other], "own", "taken"), Some(DoubtKind::Exported));
+    let through_a_star = ("c.ts", "export * from './a'\nexport { own as taken } from './a'\n");
+    assert_eq!(changing_to(&[("a.ts", "export function own() {}\n"), through_a_star], "own", "taken"), None);
 }
 
 #[test]
