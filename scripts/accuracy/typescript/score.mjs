@@ -12,10 +12,12 @@ import { ANSWERS, indexedFiles, programs, projects, projectTexts } from "./proje
 import { createRenameCheck } from "./rename-check.mjs";
 
 const PROGRAMS = "programs";
-const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2);
+const SAMPLE = "--sample-renames";
+const sampleRenames = process.argv.includes(SAMPLE);
+const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2).filter((arg) => arg !== SAMPLE);
 if (!dist || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/typescript/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory]\n" +
+    `Usage: node scripts/accuracy/typescript/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory] [${SAMPLE}]\n` +
       `The project-id ${PROGRAMS} scores only the small programs in tests/accuracy/typescript/programs.json.`,
   );
 }
@@ -34,10 +36,12 @@ async function score(project, commit, data) {
   const checker = createRenameCheck(project.id, project.options, data, texts);
   const started = performance.now();
   try {
+    const large = Boolean(project.commit);
+    const sampled = large && sampleRenames;
     const found = await withEngine(engine, project.root, { table: data.files, files: indexed, support }, (probe) =>
-      scoreView(data, probe, checker.check, { ...checker, large: Boolean(project.commit), controlSize: 40 }),
+      scoreView(data, probe, checker.check, { ...checker, large, sampleRenames: sampled, controlSize: 40 }),
     );
-    reports.push({ project: project.id, commit, ...found });
+    reports.push({ project: project.id, commit, sampleRenames: sampled, ...found });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     console.log(
       `${project.id} ${JSON.stringify(found.counts)} ${found.refCounts.falseComplete} false complete, ` +

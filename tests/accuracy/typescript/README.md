@@ -131,7 +131,7 @@ A random sample of 30 sites and up to three sites of every cause were read again
 
 ```sh
 node scripts/accuracy/typescript/generate.mjs <pinned-corpora>
-node scripts/accuracy/typescript/score.mjs <dist> <pinned-corpora> <report.json.gz> [project-id]
+node scripts/accuracy/typescript/score.mjs <dist> <pinned-corpora> <report.json.gz> [project-id] [answer-directory] [--sample-renames]
 ```
 
-zod takes most of the time: about 7 minutes to generate and 7 to score. `scorer.test.ts` checks the judge and the scorer on the small project in `cases/` in seconds.
+The default scores every fresh-name question. For expensive pinned projects, `--sample-renames` selects about one in eleven declarations for fresh names by hashing the path, line, column and spelling **before** asking the engine. It keeps the same 24-declaration challenge set, all definitions and reference lists, and checks every offered edit set. `sampleRenames` records this choice on the project. Match the option on both sides of the gate. It has no effect on the small projects.
