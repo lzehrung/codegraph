@@ -1,0 +1,1051 @@
+[
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-commonjs-namespace",
+    "at": ["decoy.js", 1, 27],
+    "question": "reference",
+    "site": ["decoy-use.js", 2, 35],
+    "reason": "This call reads the CommonJS export, not the private name of the function expression assigned to it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-typescript-modules",
+    "at": ["extra.ts", 4, 14],
+    "question": "rename",
+    "next": "alias",
+    "reason": "An explicit export from another file would hide the new name from the star export."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 1, 10],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 42],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 10],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 3, 15],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 6, 44],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 1, 10],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 2, 15],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 10],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 11, 15],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 11, 22],
+    "question": "definition",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 1, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 4, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 4, 19],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 11, 22],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "reference",
+    "site": ["packages/web-app/src/UserProfile.tsx", 2, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "reference",
+    "site": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "complete",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "reference",
+    "site": ["packages/core-logic/src/auth.ts", 1, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "reference",
+    "site": ["packages/core-logic/src/auth.ts", 3, 42],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 2, 15],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 11, 15],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "reference",
+    "site": ["packages/web-app/src/UserProfile.tsx", 3, 15],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "reference",
+    "site": ["packages/web-app/src/UserProfile.tsx", 6, 44],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "complete",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "target",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/core-logic/src/auth.ts", 3, 17],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/core-logic/src/internal.ts", 2, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/core-logic/src/internal.ts", 5, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 1, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 4, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 4, 19],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 11, 22],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/UserProfile.tsx", 2, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "question": "complete",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "target",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/core-logic/src/auth.ts", 3, 17],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/core-logic/src/internal.ts", 2, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/core-logic/src/internal.ts", 5, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 1, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 4, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/main.ts", 11, 22],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/UserProfile.tsx", 2, 10],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "reference",
+    "site": ["packages/web-app/src/UserProfile.tsx", 2, 19],
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/web-app/src/main.ts", 4, 19],
+    "question": "complete",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/core-logic/src/auth.ts", 3, 17],
+    "question": "rename",
+    "next": "codegraphTruthName",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-complex-monorepo",
+    "at": ["packages/shared-types/src/user.ts", 1, 18],
+    "question": "rename",
+    "next": "CodegraphTruthName",
+    "reason": "The judge combines path maps. The nearer tsconfig replaces those paths, so these imports do not resolve to the inferred files."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-frameworks-angularjs-baseline",
+    "at": ["user.service.js", 3, 5],
+    "question": "complete",
+    "reason": "The untyped shadowing controller argument can be the service. Its load call warrants a partial list."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-frameworks-angularjs-bracket-access",
+    "at": ["user.service.js", 3, 5],
+    "question": "complete",
+    "reason": "The untyped shadowing controller argument can be the service. Its load call warrants a partial list."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["named-face.ts", 2, 3],
+    "question": "complete",
+    "reason": "This class claims to implement the method but does not. Neither its call nor a complete list is proved."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-graph-navigation-parity-ts-receivers",
+    "at": ["base.ts", 1, 21],
+    "question": "rename",
+    "next": "run",
+    "reason": "This would turn Derived.run into an override of Base.helper, changing dispatch through a Base."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-pathological-deeply-nested",
+    "at": ["level5.ts", 2, 14],
+    "question": "rename",
+    "next": "level1Fn",
+    "reason": "The explicit export would hide the existing level1Fn from the star export."
+  },
+  {
+    "kind": "lostRight",
+    "project": "samples-pathological-deeply-nested",
+    "at": ["level5.ts", 3, 14],
+    "question": "rename",
+    "next": "level1Fn",
+    "reason": "The explicit export would hide the existing level1Fn from the star export."
+  },
+  {
+    "kind": "lostRight",
+    "project": "defaultvalue",
+    "at": ["lib.ts", 1, 10],
+    "question": "reference",
+    "site": ["b.ts", 1, 8],
+    "reason": "The default import names the result of make(), not the function make."
+  },
+  {
+    "kind": "lostRight",
+    "project": "defaultvalue",
+    "at": ["lib.ts", 1, 10],
+    "question": "reference",
+    "site": ["b.ts", 1, 46],
+    "reason": "The default import names the result of make(), not the function make."
+  },
+  {
+    "kind": "lostRight",
+    "project": "global",
+    "at": ["b.ts", 1, 11],
+    "question": "complete",
+    "reason": "Two scripts augment the same global interface; their known references remain, without claiming all contributions are visible."
+  },
+  {
+    "kind": "lostRight",
+    "project": "subesc",
+    "at": ["a.ts", 1, 11],
+    "question": "complete",
+    "reason": "The escaped string in the subscript evaluates to run and selects the method."
+  },
+  {
+    "kind": "lostRight",
+    "project": "cjsfn",
+    "at": ["lib.cjs", 1, 23],
+    "question": "reference",
+    "site": ["app.cjs", 1, 36],
+    "reason": "This call reads the CommonJS export, not the private name of the function expression assigned to it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "jsxpragma",
+    "at": ["types.d.ts", 1, 73],
+    "question": "rename",
+    "next": "CodegraphTruthName",
+    "reason": "JSX implicitly looks up Element. This fixture still checks after losing that hook."
+  },
+  {
+    "kind": "lostRight",
+    "project": "jsxpragma",
+    "at": ["types.d.ts", 1, 73],
+    "question": "rename",
+    "next": "view",
+    "reason": "JSX implicitly looks up Element. This fixture still checks after losing that hook."
+  },
+  {
+    "kind": "lostRight",
+    "project": "jsxfragment",
+    "at": ["types.d.ts", 1, 73],
+    "question": "rename",
+    "next": "CodegraphTruthName",
+    "reason": "JSX implicitly looks up Element. This fixture still checks after losing that hook."
+  },
+  {
+    "kind": "lostRight",
+    "project": "jsxfragment",
+    "at": ["types.d.ts", 1, 73],
+    "question": "rename",
+    "next": "make",
+    "reason": "JSX implicitly looks up Element. This fixture still checks after losing that hook."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "edge-corpus-typescript-commonjs",
+    "at": ["widget-ts.ts", 1, 7],
+    "question": "rename",
+    "next": "CodegraphTruthName",
+    "reason": "These CommonJS .ts files are checked as globals and already redeclare WidgetTs. Renaming separates the globals; require still receives the same class."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "edge-corpus-typescript-commonjs",
+    "at": ["widget-ts.ts", 1, 7],
+    "question": "rename",
+    "next": "renamedCount",
+    "reason": "These CommonJS .ts files are checked as globals and already redeclare WidgetTs. Renaming separates the globals; require still receives the same class."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "subesc",
+    "at": ["a.ts", 1, 11],
+    "question": "completeSite",
+    "site": ["a.ts", 1, 30],
+    "reason": "The escaped string in the subscript evaluates to run and selects the method."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "subesc",
+    "at": ["a.ts", 1, 11],
+    "question": "complete",
+    "reason": "The escaped string in the subscript evaluates to run and selects the method."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "cjskey",
+    "at": ["lib.cjs", 1, 7],
+    "question": "completeSite",
+    "site": ["app.cjs", 1, 40],
+    "reason": "The string subscript reads the cap export, which forwards the local cap. Both may list the read."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "cjskey",
+    "at": ["lib.cjs", 1, 7],
+    "question": "complete",
+    "reason": "The string subscript reads the cap export, which forwards the local cap. Both may list the read."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "cjskey",
+    "at": ["lib.cjs", 1, 29],
+    "question": "completeSite",
+    "site": ["app.cjs", 1, 40],
+    "reason": "The string subscript reads the cap export, which forwards the local cap. Both may list the read."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "cjskey",
+    "at": ["lib.cjs", 1, 29],
+    "question": "complete",
+    "reason": "The string subscript reads the cap export, which forwards the local cap. Both may list the read."
+  },
+  {
+    "kind": "lostRight",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "complete",
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "completeSite",
+    "site": ["src/middleware/jwt/index.ts", 8, 13],
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "completeSite",
+    "site": ["src/middleware/language/index.ts", 11, 13],
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "completeSite",
+    "site": ["src/middleware/request-id/index.ts", 6, 13],
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "completeSite",
+    "site": ["src/middleware/secure-headers/index.test.ts", 7, 13],
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "completeSite",
+    "site": ["src/middleware/secure-headers/index.ts", 7, 13],
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "completeSite",
+    "site": ["src/middleware/timing/index.ts", 7, 13],
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/context.ts", 57, 18],
+    "question": "complete",
+    "reason": "The barrel augmentations each include this original interface declaration. The list includes the actual uses and only adds those declarations."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/jwt/index.ts", 8, 13],
+    "question": "completeSite",
+    "site": ["src/context.ts", 57, 18],
+    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/language/index.ts", 11, 13],
+    "question": "completeSite",
+    "site": ["src/context.ts", 57, 18],
+    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/request-id/index.ts", 6, 13],
+    "question": "completeSite",
+    "site": ["src/context.ts", 57, 18],
+    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/secure-headers/index.test.ts", 7, 13],
+    "question": "completeSite",
+    "site": ["src/context.ts", 57, 18],
+    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/secure-headers/index.ts", 7, 13],
+    "question": "completeSite",
+    "site": ["src/context.ts", 57, 18],
+    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/middleware/timing/index.ts", 7, 13],
+    "question": "completeSite",
+    "site": ["src/context.ts", 57, 18],
+    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 31, 3],
+    "question": "partialSite",
+    "site": ["src/context.ts", 241, 11],
+    "reason": "E extends Env. The quoted Bindings in E[\"Bindings\"] reads this property, even though it is not an identifier."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 31, 3],
+    "question": "partialSite",
+    "site": ["src/context.ts", 315, 11],
+    "reason": "E extends Env. The quoted Bindings in E[\"Bindings\"] reads this property, even though it is not an identifier."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 31, 3],
+    "question": "partialSite",
+    "site": ["src/hono-base.ts", 46, 71],
+    "reason": "E extends Env. The quoted Bindings in E[\"Bindings\"] reads this property, even though it is not an identifier."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 31, 3],
+    "question": "partialSite",
+    "site": ["src/hono-base.ts", 428, 13],
+    "reason": "E extends Env. The quoted Bindings in E[\"Bindings\"] reads this property, even though it is not an identifier."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 31, 3],
+    "question": "partialSite",
+    "site": ["src/hono-base.ts", 500, 14],
+    "reason": "E extends Env. The quoted Bindings in E[\"Bindings\"] reads this property, even though it is not an identifier."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 31, 3],
+    "question": "partialSite",
+    "site": ["src/hono-base.ts", 521, 14],
+    "reason": "E extends Env. The quoted Bindings in E[\"Bindings\"] reads this property, even though it is not an identifier."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 44, 3],
+    "question": "completeSite",
+    "site": ["src/context.ts", 301, 27],
+    "reason": "Input[\"out\"] and I[\"out\"] with I constrained to Input read this property. There are no missing uses."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 44, 3],
+    "question": "completeSite",
+    "site": ["src/context.ts", 366, 32],
+    "reason": "Input[\"out\"] and I[\"out\"] with I constrained to Input read this property. There are no missing uses."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 44, 3],
+    "question": "completeSite",
+    "site": ["src/request.ts", 34, 67],
+    "reason": "Input[\"out\"] and I[\"out\"] with I constrained to Input read this property. There are no missing uses."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "hono",
+    "at": ["src/types.ts", 44, 3],
+    "question": "complete",
+    "reason": "Input[\"out\"] and I[\"out\"] with I constrained to Input read this property. There are no missing uses."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/types.ts", 161, 12],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v3/tests/preprocess.test.ts", 12, 37],
+    "reason": "The compiler resolves this indexed type key to the listed _input declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/types.ts", 162, 12],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v3/helpers/partialUtil.ts", 16, 12],
+    "reason": "The compiler resolves this indexed type key to the listed _def declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v3/types.ts", 162, 12],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v3/helpers/partialUtil.ts", 17, 12],
+    "reason": "The compiler resolves this indexed type key to the listed _def declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 47, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess.test.ts", 8, 33],
+    "reason": "The compiler resolves this indexed type key to the listed _input declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 1585, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 184, 35],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 1585, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 208, 43],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 1585, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 215, 41],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 1585, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 222, 45],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 1585, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 230, 49],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 1585, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/recursive-types.test.ts", 237, 51],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 2617, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 14, 41],
+    "reason": "The compiler resolves this indexed type key to the listed _zod declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 2617, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 15, 41],
+    "reason": "The compiler resolves this indexed type key to the listed _zod declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 2617, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 18, 35],
+    "reason": "The compiler resolves this indexed type key to the listed _zod declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 2617, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 19, 35],
+    "reason": "The compiler resolves this indexed type key to the listed _zod declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 2617, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 43, 30],
+    "reason": "The compiler resolves this indexed type key to the listed _zod declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/checks.ts", 23, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/core/api.ts", 37, 38],
+    "reason": "The compiler resolves this indexed type key to the listed issc declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/checks.ts", 730, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/core/api.ts", 46, 46],
+    "reason": "The compiler resolves this indexed type key to the listed issc declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/checks.ts", 730, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/core/api.ts", 53, 38],
+    "reason": "The compiler resolves this indexed type key to the listed issc declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/classic/schemas.ts", 60, 30],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_meta\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/classic/schemas.ts", 61, 29],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_meta\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/classic/schemas.ts", 62, 29],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_meta\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/mini/schemas.ts", 21, 30],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_meta\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/mini/schemas.ts", 22, 29],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_meta\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/mini/schemas.ts", 23, 29],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_meta\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 28, 3],
+    "question": "complete",
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_meta\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 29, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/classic/schemas.ts", 59, 30],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_schema\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 29, 3],
+    "question": "completeSite",
+    "site": ["packages/zod/src/v4/mini/schemas.ts", 20, 30],
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_schema\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/registries.ts", 29, 3],
+    "question": "complete",
+    "reason": "Both register methods constrain R to $ZodRegistry. R[\"_schema\"] reads this property. No uses are missing."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/schemas.ts", 380, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/core/api.ts", 46, 26],
+    "reason": "The compiler resolves this indexed type key to the listed isst declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/schemas.ts", 4600, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 14, 49],
+    "reason": "The compiler resolves this indexed type key to the listed optin declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/schemas.ts", 4600, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 18, 43],
+    "reason": "The compiler resolves this indexed type key to the listed optin declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/schemas.ts", 4600, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 43, 38],
+    "reason": "The compiler resolves this indexed type key to the listed optin declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/schemas.ts", 4601, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 15, 49],
+    "reason": "The compiler resolves this indexed type key to the listed optout declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/schemas.ts", 4601, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/preprocess-types.test.ts", 19, 43],
+    "reason": "The compiler resolves this indexed type key to the listed optout declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 911, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 300, 33],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 911, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 312, 42],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 911, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 324, 40],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 911, 3],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/mini/tests/recursive-types.test.ts", 336, 43],
+    "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
+  }
+]
