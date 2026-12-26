@@ -18,7 +18,7 @@ use super::lowering::Lowering;
 use super::*;
 
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 34] = [
+const TRANSPARENT: [&str; 32] = [
     "adding_type_annotation",
     "break_statement",
     "continue_statement",
@@ -29,7 +29,6 @@ const TRANSPARENT: [&str; 34] = [
     "finally_clause",
     "flow_maybe_type",
     "if_statement",
-    "index_type_query",
     "jsx_element",
     "jsx_expression",
     "omitting_type_annotation",
@@ -41,7 +40,6 @@ const TRANSPARENT: [&str; 34] = [
     "switch_case",
     "switch_default",
     "switch_statement",
-    "template_literal_type",
     "template_substitution",
     "template_type",
     "throw_statement",
@@ -109,6 +107,9 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         loaders: Vec::new(),
         factory: None,
         has_documented_types: false,
+        keys: Vec::new(),
+        key_owner: None,
+        is_spelling: false,
     };
     ecma.has_documented_types =
         ecma.b.facts.is_untyped && ecma.b.docs.comments(ecma.b.source).any(comments::gives_type);
@@ -220,6 +221,12 @@ struct Ecma<'b, 's> {
     factory: Option<usize>,
     /// Whether some comment of the file gives a type.
     has_documented_types: bool,
+    /// The type parameters that stand for the keys of a type, by their names.
+    keys: Vec<(&'s str, TermId)>,
+    /// The type behind the last `keyof`.
+    key_owner: Option<TermId>,
+    /// Whether the current type makes names out of other ones: a template, `Capitalize<K>`.
+    is_spelling: bool,
 }
 
 /// An operator that the parser library takes for a part of the callee although it applies to the whole expression behind

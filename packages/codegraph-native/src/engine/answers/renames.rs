@@ -9,13 +9,16 @@
 //! | at the top of a file | others name it in imports, in exports and behind the object that holds it, which is the module or for a script `globalThis`, as long as that object itself is not used as a value |
 //! | anything that the language or the platform can need by its name | `unproven` in the file of the family |
 
+use std::collections::HashSet;
+
+use super::new_names::conflicts;
 use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
-use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning, UseId};
+use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
+use crate::engine::name::Name;
 use crate::engine::resolve::Module;
-use crate::engine::tables::FileId;
 
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
     let known = |target: &Declared| Some((*target, generation.facts(target.file)?, target.get(generation)?));
@@ -39,26 +42,26 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
     })
 }
 
-/// Whether the proposed spelling is invalid here or makes the declaration unavailable to one of its uses.
-pub(super) fn new_name_obstacle(
+/// Why a new name is invalid at one of the uses, means something there already, or hides the declaration from it.
+/// `is_taken` says that a type around the members has the name.
+pub(super) fn new_name_obstacles(
     generation: &Generation,
     target: Declared,
+    targets: &HashSet<Declared>,
     sites: &[Site],
     new_name: &str,
-    mentions: &[(FileId, UseId)],
-) -> Option<Doubt> {
-    let facts = generation.facts(target.file)?;
-    let obstacle = facts.rules().new_name_obstacle.and_then(|rule| rule(generation, target, sites, new_name, mentions));
-    if let Some(doubt) = obstacle {
-        return Some(doubt);
+    is_taken: bool,
+) -> Vec<Doubt> {
+    let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return Vec::new() };
+    let names = (facts.name(decl.name), Name::new(new_name));
+    let mut found = conflicts(generation, targets, sites, names, is_taken);
+    found.extend(facts.rules().new_name_obstacle.and_then(|rule| rule(generation, sites, new_name)));
+    if facts.rules().is_shown.is_some_and(|is_shown| decl.flags.has(Flags::EXPORTED) && !is_shown(new_name)) {
+        let unit = generation.unit(target.file);
+        let outside = sites.iter().find(|site| generation.unit(site.file) != unit);
+        found.extend(outside.map(|site| Doubt { kind: DoubtKind::Hidden, file: site.file, at: Some(site.at) }));
     }
-    let is_shown = facts.rules().is_shown?;
-    if !target.get(generation)?.flags.has(Flags::EXPORTED) || is_shown(new_name) {
-        return None;
-    }
-    let unit = generation.unit(target.file);
-    let outside = sites.iter().find(|site| generation.unit(site.file) != unit)?;
-    Some(Doubt { kind: DoubtKind::Hidden, file: outside.file, at: Some(outside.at) })
+    found
 }
 
 /// Whether a script declares it for every file.

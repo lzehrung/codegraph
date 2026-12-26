@@ -7,7 +7,7 @@ use napi::bindgen_prelude::Uint32Array;
 use napi_derive::napi;
 
 use super::{EngineReferences, Generation, Id};
-use crate::engine::answers::{Declared, Doubt, EdgeLabel, Graph, Origin, References};
+use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
     BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId, Usage, WHOLE,
 };
@@ -313,12 +313,14 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         sites.extend([site.how as u32, place(each.place), import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
+    let shorthands: Vec<_> = found.shorthands.iter().flat_map(|(file, start)| [file.0, *start]).collect();
     EngineReferences {
         names: names.list,
         sites: sites.into(),
         doubts: doubt_rows(generation, &found.doubts).into(),
         obstacles: doubt_rows(generation, &found.obstacles).into(),
         twins: twins.into(),
+        shorthands: shorthands.into(),
     }
 }
 
@@ -326,7 +328,9 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
 fn doubt_rows(generation: &Generation, doubts: &[Doubt]) -> Vec<u32> {
     let mut rows = Vec::with_capacity(doubts.len() * 8);
     for doubt in doubts {
-        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| range(facts, facts.uses[at].span));
+        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| facts.uses[at].span);
+        let quoted = if let DoubtKind::Quoted(at) = doubt.kind { Some(at) } else { None };
+        let at = at.or(quoted).zip(generation.facts(doubt.file)).map(|(at, facts)| range(facts, at));
         rows.extend([doubt.kind.code(), doubt.file.0]);
         rows.extend(at.unwrap_or_default());
     }
@@ -346,7 +350,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    8
+    9
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

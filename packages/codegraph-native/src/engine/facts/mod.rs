@@ -285,6 +285,12 @@ impl Flags {
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
     /// Holds more than the value it starts with, if any file gives it another one ([`FileFacts::given`]).
     pub(crate) const LOOSE: Self = Self(1 << 17);
+    /// Written with `private` or `protected`, so that no value of another type can stand in for one that has it.
+    pub(crate) const GUARDED: Self = Self(1 << 18);
+    /// A class with such a member or one with a `#`.
+    pub(crate) const NOMINAL: Self = Self(1 << 19);
+    /// Written with `?`, so that a value of the type can lack it.
+    pub(crate) const OPTIONAL: Self = Self(1 << 20);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -688,6 +694,8 @@ pub(crate) struct FileFacts {
     pub errors: Vec<Span>,
     /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
     pub documented: Vec<(NameId, bool)>,
+    /// The names that strings spell, by which code can look for a member.
+    pub quotes: Vec<(NameId, Span)>,
     /// The name in the package clause.
     pub package: Option<NameId>,
     pub build_tag: Option<BuildTag>,
@@ -702,6 +710,8 @@ pub(crate) struct FileFacts {
     /// The values that code gives to names of objects that nobody here knows, and to names that no scope declares. Another
     /// file can declare what is meant.
     pub given: Vec<(NameId, TermId)>,
+    /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
+    pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }

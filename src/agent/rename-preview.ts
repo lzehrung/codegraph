@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isAnalysisComplete } from "../analysis-summary.js";
-import type { RenameObstacle } from "../engine/navigation.js";
-import { engineHoldsSource } from "../engine/view.js";
+import type { NewNameConflict, RenameObstacle } from "../engine/navigation.js";
+import { engineFileOf, engineHoldsSource } from "../engine/view.js";
 import type { FileStamp } from "../util/file-state.js";
 import { boundList } from "../presentation/bounds.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
@@ -24,6 +24,7 @@ import { ecmaPrivateNameKey } from "../util/identifiers.js";
 import {
   findImplementations as queryImplementations,
   findTypeHierarchy as queryTypeHierarchy,
+  type ImplementationsResult,
 } from "../indexer/type-hierarchy.js";
 import {
   SymbolKind,
@@ -241,9 +242,13 @@ export async function previewRenameInSnapshot(
     resolved.def,
     resolved.id,
   );
-  const implementationResult = unprovenLinkage
-    ? { status: "unsupported_target" as const, reason: unprovenLinkage.unsupportedReason }
-    : queryImplementations(snapshot.index, snapshot.symbolGraph, resolved.id, { limit: 500 });
+  // The Rust engine finds the members of related types itself and hands them out with the references.
+  const findsRelatives = isJsTsLanguage(targetLanguage) && !!engineFileOf(snapshot.index, resolved.def.file);
+  let implementationResult: ImplementationsResult = { status: "unsupported_target", reason: "" };
+  if (unprovenLinkage) implementationResult = { ...implementationResult, reason: unprovenLinkage.unsupportedReason };
+  else if (!findsRelatives) {
+    implementationResult = queryImplementations(snapshot.index, snapshot.symbolGraph, resolved.id, { limit: 500 });
+  }
   let omittedImplementations = implementationResult.status === "ok" ? implementationResult.omitted : 0;
   let missingImplementationDefinitions = 0;
   let implementationAmbiguityReason: string | undefined = unprovenLinkage?.ambiguityReason;
@@ -314,6 +319,7 @@ export async function previewRenameInSnapshot(
   let referenceCounterparts: SymbolDef[] | undefined;
   let declaration: SymbolDef | undefined;
   const obstacles = new Map<string, RenameObstacle>();
+  const shorthands = new Set<string>();
   const referenceOptions = {
     maxReferences: maxEdits + 1,
     newName,
@@ -327,6 +333,15 @@ export async function previewRenameInSnapshot(
     refuseRename(obstacle: RenameObstacle) {
       const { file, range, message } = obstacle;
       obstacles.set(`${file}:${range?.start.index ?? ""}:${message}`, obstacle);
+    },
+    refuseNewName({ file, range, reason, message }: NewNameConflict) {
+      const shown = normalizeAgentFilePath(snapshot.root, file);
+      const isKnown = conflicts.some((known) => known.file === shown && known.message === message);
+      if (isKnown) return;
+      conflicts.push({ file: shown, ...(range ? { location: { file: shown, range } } : {}), reason, message });
+    },
+    noteShorthand(file: string, start: number) {
+      shorthands.add(`${fileIdentityKey(file)}:${start}`);
     },
     // A rename can cover more declarations than a reference walk of one method can.
     ...(semanticDefinitions.size > 1
@@ -597,7 +612,7 @@ export async function previewRenameInSnapshot(
       continue;
     }
     // A shorthand names both a key and a binding. Keep whichever side is not being renamed.
-    if (!isScssFile(snapshot.index, resolved.def.file) && (await isShorthandPropertySite(snapshot, candidate))) {
+    if (!isScssFile(snapshot.index, resolved.def.file) && (await isShorthandPropertySite(snapshot, candidate, shorthands))) {
       const renamesKey = reference?.provenance?.resolution === "member-access";
       newText = renamesKey ? `${newText}: ${oldText}` : `${oldText}: ${newText}`;
     }
@@ -777,11 +792,19 @@ async function callsMemberPair(snapshot: AgentProjectSnapshot, site: Reference):
   return support.siteCallsMemberPair(parsed.tree.rootNode.descendantForIndex(start, site.range.end.index ?? start));
 }
 
-/** Whether a candidate is a shorthand property or destructuring name, which stands for a property and a variable. */
-async function isShorthandPropertySite(snapshot: AgentProjectSnapshot, candidate: CandidateEdit): Promise<boolean> {
+/**
+ * Whether a candidate is a shorthand property or destructuring name, which stands for a property and a variable. The Rust
+ * engine says so for its files.
+ */
+async function isShorthandPropertySite(
+  snapshot: AgentProjectSnapshot,
+  candidate: CandidateEdit,
+  known: ReadonlySet<string>,
+): Promise<boolean> {
   const start = candidate.range.start.index;
   const end = candidate.range.end.index;
   if (start === undefined || end === undefined) return false;
+  if (engineFileOf(snapshot.index, candidate.file)) return known.has(`${fileIdentityKey(candidate.file)}:${start}`);
   try {
     const parsed = await ensureParsedContextForIndex(snapshot.index, candidate.file);
     const { identifier, shorthandPropertyIdentifier, shorthandPropertyParent } = parsed.sup.nodeTypes;
@@ -802,6 +825,8 @@ function addExportDeclarationConflicts(
   conflicts: RenameConflict[],
 ): void {
   for (const moduleIndex of modulesExporting(snapshot.index, newName)) {
+    // The Rust engine has looked at the exports of its files.
+    if (engineFileOf(snapshot.index, moduleIndex.file)) continue;
     const editedExport = moduleIndex.exports.some((entry) => {
       if (entry.type === "local") {
         return definitions.has(defNodeId(entry.target)) && entry.exportedAs === entry.target.localName;
@@ -1104,6 +1129,8 @@ async function addScopeConflicts(
   // Scope checks parse indexed source. A failed verified load already reports
   // an unsafe site and must not be followed by parsing the replaced text.
   if ((await loadSource(target.file)) === null) return;
+  // The Rust engine has looked at the new name where it found the uses.
+  if (engineFileOf(snapshot.index, target.file)) return;
   const support = supportForFileWithoutHeaderSample(target.file, snapshot.index.languageExtensions);
   const ecmaScriptLanguage = !!support && isJsTsLanguage(support.id);
   const privateMember = target.isMember && target.localName.startsWith("#");

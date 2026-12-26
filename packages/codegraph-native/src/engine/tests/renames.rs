@@ -14,25 +14,14 @@ fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<Doubt
         .obstacles
         .into_iter()
         .map(|doubt| doubt.kind)
-        .find(|kind| matches!(kind, DoubtKind::Fixed | DoubtKind::Collision))
-}
-
-#[test]
-fn typescript_type_keywords_cannot_become_type_names() {
-    let class = "export class Box {}\nexport const box = new Box();\n";
-    for name in ["unknown", "number"] {
-        assert_eq!(changing_to(&[("a.ts", class)], "Box", name), Some(DoubtKind::Fixed));
-        assert_eq!(changing_to(&[("a.js", class)], "Box", name), None);
-        assert_eq!(changing_to(&[("a.ts", "export function Box() {}")], "Box", name), None);
-    }
-    assert_eq!(changing_to(&[("a.ts", class)], "Box", "Crate"), None);
+        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken))
 }
 
 #[test]
 fn a_component_tag_cannot_change_to_an_intrinsic_tag() {
     let component = ("component.tsx", "export function Button() { return null; }\n");
     let direct = ("use.tsx", "import { Button } from './component';\nexport const view = <Button />;\n");
-    assert_eq!(changing_to(&[component, direct], "Button", "widget"), Some(DoubtKind::Fixed));
+    assert_eq!(changing_to(&[component, direct], "Button", "widget"), Some(DoubtKind::Tag));
     assert_eq!(changing_to(&[component, direct], "Button", "Panel"), None);
     for user in [
         "import { Button as Panel } from './component';\nexport const view = <Panel />;\n",
@@ -51,7 +40,7 @@ fn a_rename_cannot_take_a_parameter_or_let_a_block_capture_a_use() {
         "export function greet(message: string) { if (true) { const taken = 1; return message + taken; } }",
         "const taken = 'outside'; export function greet(message: string) { return message + taken; }",
     ] {
-        assert_eq!(changing_to(&[("a.ts", code)], "message", "taken"), Some(DoubtKind::Collision), "{code}");
+        assert_eq!(changing_to(&[("a.ts", code)], "message", "taken"), Some(DoubtKind::Captured), "{code}");
     }
     let isolated = "export function greet(message: string) { { const taken = 1; void taken; } return message; }";
     assert_eq!(changing_to(&[("a.ts", isolated)], "message", "taken"), None);
@@ -63,8 +52,8 @@ fn a_rename_cannot_take_a_parameter_or_let_a_block_capture_a_use() {
 fn a_new_spelling_cannot_duplicate_an_import_or_a_declaration_beside_an_import() {
     let module = ("a.ts", "export const source = 1;");
     let collision = ("b.ts", "import { source } from './a';\nexport const existing = source + 1;");
-    assert_eq!(changing_to(&[module, collision], "source", "existing"), Some(DoubtKind::Collision));
-    assert_eq!(changing_to(&[collision, module], "existing", "source"), Some(DoubtKind::Collision));
+    assert_eq!(changing_to(&[module, collision], "source", "existing"), Some(DoubtKind::Captured));
+    assert_eq!(changing_to(&[collision, module], "existing", "source"), Some(DoubtKind::Taken));
     let alias = ("b.ts", "import { source as local } from './a';\nexport const existing = local + 1;");
     assert_eq!(changing_to(&[module, alias], "source", "existing"), None);
 }
@@ -81,32 +70,51 @@ fn against(files: &[(&str, &str)], quote: &str) -> Vec<String> {
     lines(Purpose::Rename).filter(is_kind).collect()
 }
 
+/// What stands against a new name for the first `run` of a module, where `|` marks the reason.
+fn against_run(source: &str) {
+    let text = source.replacen('|', "", 1);
+    let line = |before: &str| before.matches('\n').count() + 1;
+    let reason = source.find('|').map(|at| format!("{}", line(&source[..at])));
+    let found = against(&[("a.ts", &text)], "|run");
+    let lines: Vec<_> = found.iter().map(|found| found.split(':').nth(1).unwrap().to_string()).collect();
+    assert_eq!(lines, reason.into_iter().collect::<Vec<_>>(), "{text}\n{found:?}");
+}
+
 #[test]
-fn only_a_hash_proves_that_nothing_else_needs_a_member() {
-    for (source, reason) in [
-        ("class Box { run() {} }", "Member a.ts:1:13 run"),
-        ("class Box { protected run() {} }", "Member a.ts:1:23 run"),
-        ("class Box { static run() {} }", "Member a.ts:1:20 run"),
-        ("interface Box { run: number }", "Member a.ts:1:17 run"),
-        ("enum Box { run }", "Member a.ts:1:12 run"),
-        ("class Box { constructor(public run: number) {} }", "Member a.ts:1:32 run"),
-        ("export namespace Box { export function run() {} }", "Member a.ts:1:40 run"),
-        // The compiler lets `box[key]` pass outside the class, whatever the type of the key says.
-        (
-            "class Box { private run = 1 }\nfunction get(box: Box, key: 'run') { return box[key] }",
-            "Member a.ts:1:21 run",
-        ),
-        ("class Box { constructor(private run: number) {} }", "Member a.ts:1:33 run"),
+fn a_member_that_nothing_else_needs_takes_a_new_name() {
+    for source in [
+        "export class Box { run() {} }",
+        "export class Box { static run() {} }",
+        "export interface Box { run: number }",
+        "export enum Box { run }",
+        "export class Box { constructor(public run: number) { this.run = run } }",
+        "export namespace Box { export function run() {} }",
+        "export class Box { run() {} size = 1 }\nexport class Can { run() {} color = 1 }",
+        "export class Box { private run() {} }\nexport interface Can { run(): void }",
+        "export class Box { private run() {} }\nexport const get = (box: Box) => box['run']",
     ] {
-        assert_eq!(against(&[("a.ts", source)], "|run"), [reason], "{source}");
+        against_run(source);
     }
-    for (source, quote) in [
-        ("class Box { #run = 1; get(key: string) { return this[key] } }", "|#run"),
-        ("export namespace Box { export interface run {} }", "|run"),
-        ("function get(run: number) { return run }", "|run"),
+    assert_eq!(against(&[("a.ts", "export class Box { #run = 1; get(key: string) { return this[key] } }")], "|#run"), [""; 0]);
+}
+
+/// The compiler compares types by their members, and code can look for one by a string.
+#[test]
+fn a_member_keeps_its_name_where_something_else_has_to_have_it_too() {
+    for source in [
+        "export interface Box { run: number }\nexport interface Can { |run: number }",
+        "export interface Box { run: number }\nexport const can = { |run: 1 }",
+        "export interface Box { run(): void }\nexport class Can { |run() {} }",
+        "export class Box { run() {} }\nexport const can = { |run() {} }",
+        "export class Box { run() {} size?: number }\nexport class Can { |run() {} color = 1 }",
+        "export class Box { run() {} }\nexport const get = (box: Box, key: '|run') => box[key]",
+
+        "export interface Box { run: number }\nexport type Getters = { [K in keyof Box as `get${Capitalize<K>}`]: |Box[K] }",
     ] {
-        assert_eq!(against(&[("a.ts", source)], quote), [""; 0], "{source}");
+        against_run(source);
     }
+    // An object cannot take the place of a class with a member that only its own code sees.
+    against_run("export class Box { run() {} #own = 1 }\nexport const can = { run() {} }");
 }
 
 /// `import * as kit` gives every exported name a second life as the member of an object.
@@ -136,7 +144,7 @@ fn a_module_that_is_used_as_a_value_holds_the_names_of_its_values() {
     let script = |text: &str| against(&[("kit.ts", kit), ("user.js", text)], "|run");
     assert_eq!(script("const all = require('./kit')\nuse(all)"), ["HandedOn user.js:2:5 all"]);
     assert_eq!(script("const all = require('./kit')\nall.run()"), [""; 0]);
-    assert_eq!(script("import('./kit').then(use)"), ["UnresolvedImport user.js"]);
+    assert_eq!(script("import('./kit').then(use)"), ["HandedOn user.js"]);
 }
 
 /// The top of a script declares members of the global object.

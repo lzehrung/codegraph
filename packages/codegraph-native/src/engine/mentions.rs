@@ -42,6 +42,10 @@ pub(crate) enum About<'a> {
     TakesFromOutside(&'a str),
     /// It adds to the declaration of another module: `declare module "./module" { interface Name {} }`.
     AddsTo(Symbol),
+    /// It belongs to the family, and one of its types makes names out of those of members.
+    Derives(Family),
+    /// It belongs to the family, and one of its imports leads nowhere.
+    Misses(Family),
 }
 
 impl From<About<'_>> for KeyHash {
@@ -79,9 +83,15 @@ impl Source {
         if !self.is_utf8 && self.facts.is_some() {
             keys.push(About::Replaced(self.family).into());
         }
+        if self.facts.as_ref().is_some_and(|facts| !facts.derived.is_empty()) {
+            keys.push(About::Derives(self.family).into());
+        }
         if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
             keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
             clauses(facts, leads, |about| keys.push(about.into()));
+            let mut targets = leads.targets.iter().chain(leads.exports.iter().flatten());
+            let is_lost = targets.any(|target| *target == ImportTarget::Missing);
+            keys.extend(is_lost.then(|| KeyHash::from(About::Misses(self.family))));
         }
         let additions = self.additions.iter().flat_map(|results| &results.additions);
         keys.extend(additions.filter_map(|(_, addition)| match addition {
@@ -102,7 +112,8 @@ impl Source {
         for (_, each) in facts.uses.iter() {
             is_open[each.name.index()] |= !facts.is_confined(each);
         }
-        for (name, _) in &facts.documented {
+        let quoted = facts.quotes.iter().map(|(name, _)| name);
+        for name in facts.documented.iter().map(|(name, _)| name).chain(quoted) {
             is_open[name.index()] = true;
         }
         facts.names.iter().filter(move |(id, _)| is_open[id.index()]).map(|(_, text)| text.name)

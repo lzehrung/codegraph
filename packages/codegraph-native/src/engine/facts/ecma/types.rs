@@ -98,7 +98,7 @@ impl Ecma<'_, '_> {
         for parameter in node.child_by_field_name("type_parameters").into_iter().flat_map(parts) {
             let Some(name) = parameter.child_by_field_name("name") else { continue };
             let decl = self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER);
-            if let Some(constraint) = self.field(parameter, "constraint") {
+            if let Some(constraint) = self.keyed(Some(name), parameter.child_by_field_name("constraint")) {
                 self.b.facts.decls[decl].typing = Typing::Written(constraint);
             }
             self.field(parameter, "value");
@@ -107,7 +107,11 @@ impl Ecma<'_, '_> {
 
     pub(super) fn written_type(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
-            "type_identifier" => return self.b.name_term(node, Place::Bare, Usage::Type),
+            "type_identifier" => {
+                let of = self.keys.iter().rev().find(|(name, _)| self.is_spelling && *name == self.b.text(node));
+                self.b.facts.derived.extend(of.map(|(_, of)| *of));
+                return self.b.name_term(node, Place::Bare, Usage::Type);
+            }
             "nested_type_identifier" => {
                 let module = node.child_by_field_name("module");
                 let of = module.map_or(Builder::unknown(), |module| self.qualifier(module));
@@ -117,8 +121,27 @@ impl Ecma<'_, '_> {
             "type_annotation" | "parenthesized_type" | "readonly_type" | "constraint" | "default_type"
             | "optional_type" => return self.content(node),
             "generic_type" => {
-                let base = self.field(node, "name").unwrap_or(Builder::unknown());
-                return self.applied(node.child_by_field_name("type_arguments"), base);
+                let base = node.child_by_field_name("name");
+                const CHANGES: [&str; 4] = ["Capitalize", "Lowercase", "Uncapitalize", "Uppercase"];
+                let is_changed = base.is_some_and(|base| CHANGES.contains(&self.b.text(base)));
+                let base = base.map_or(Builder::unknown(), |base| self.node(base));
+                let outer = self.is_spelling;
+                self.is_spelling |= is_changed;
+                let ty = self.applied(node.child_by_field_name("type_arguments"), base);
+                self.is_spelling = outer;
+                return ty;
+            }
+            "template_literal_type" => {
+                let outer = std::mem::replace(&mut self.is_spelling, true);
+                self.children(node);
+                self.is_spelling = outer;
+                return Builder::unknown();
+            }
+            "index_type_query" => {
+                let of = self.content(node);
+                self.b.facts.derived.extend(self.is_spelling.then_some(of));
+                self.key_owner = Some(of);
+                return Builder::unknown();
             }
             "array_type" => Term::Sequence(self.content(node)),
             "union_type" => {
@@ -167,7 +190,7 @@ impl Ecma<'_, '_> {
                     let (scope, path) = (self.b.scope(), self.b.unnamed_path());
                     self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, scope, path);
                 }
-                self.field(node, "type");
+                self.keyed(node.child_by_field_name("name"), node.child_by_field_name("type"));
                 self.field(node, "alias");
                 return Builder::unknown();
             }
@@ -216,6 +239,16 @@ impl Ecma<'_, '_> {
             _ => return Builder::unknown(),
         };
         self.b.term(term)
+    }
+
+    /// Reads what a type parameter stands for, and takes note of the type whose keys it means: `K` in
+    /// `[K in keyof Model]` and in `<K extends keyof Model>`.
+    fn keyed(&mut self, name: Option<Node>, written: Option<Node>) -> Option<TermId> {
+        self.key_owner = None;
+        let term = self.node(written?);
+        let owner = self.key_owner.take();
+        self.keys.extend(name.zip(owner).map(|(name, of)| (self.b.text(name), of)));
+        Some(term)
     }
 
     /// Reads a form in which the name in `field` only describes a part of a type.

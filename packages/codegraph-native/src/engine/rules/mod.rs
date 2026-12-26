@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 use tree_sitter::Node;
 
-use super::answers::{Declared, Doubt, DoubtKind, Purpose, Site};
+use super::answers::{Declared, Doubt, DoubtKind, Purpose, Related, Site};
 use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
@@ -47,7 +47,7 @@ pub(crate) struct Memory {
     pub ecma: resolve::ecma_modules::Memory,
 }
 
-type NewNameObstacle = fn(&Generation, Declared, &[Site], &str, &[(FileId, UseId)]) -> Option<Doubt>;
+type NewNameObstacle = fn(&Generation, &[Site], &str) -> Option<Doubt>;
 
 pub(crate) struct Rules {
     /// Reads a syntax tree.
@@ -111,12 +111,15 @@ pub(crate) struct Rules {
     pub is_shown: Option<fn(&str) -> bool>,
     /// Which other declarations are one thing with this one, although no use connects them?
     pub twins: fn(&Generation, Declared, Purpose) -> Vec<Declared>,
+    /// Which members of other types take a new name together with these, because the declarations of the types say so? And
+    /// what stands against a new name for all of them?
+    pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
-    /// Is the proposed spelling reserved, or does it change which binding a token means?
+    /// Is the proposed spelling one that a use cannot have?
     pub new_name_obstacle: Option<NewNameObstacle>,
-    /// Which members of other types keep one of these from a new name, because the types are one as long as both write
-    /// the same? All of them stand in the given files, which spell the name.
+    /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
+    /// both write the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,
     /// Does a file say in clauses what it exports? Without them every declaration that is not local is an export.
     pub has_export_clauses: bool,

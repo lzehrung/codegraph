@@ -4,7 +4,7 @@
 //! needs the source text to answer a question about positions.
 
 /// A half-open range of UTF-16 offsets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Span {
     pub start: u32,
     pub end: u32,

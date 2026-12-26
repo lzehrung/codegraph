@@ -224,7 +224,8 @@ impl Ecma<'_, '_> {
         let class = self.b.facts.scopes[scope].parent.filter(|_| is_property).zip(self.receiver.class);
         if let Some((body, path)) = class {
             // `constructor(private store: Store)` declares a field with the same token.
-            let field = self.b.declare_in(pattern, DeclKind::Variable, Flags::MEMBER, body, path);
+            let flags = Flags::MEMBER | self.modifiers(node);
+            let field = self.b.declare_in(pattern, DeclKind::Variable, flags, body, path);
             self.b.facts.decls[field].typing = Typing::Value(source);
         }
         let listed = if class.is_some() { Flags::PARAMETER | Flags::UNLISTED } else { Flags::PARAMETER };
@@ -286,9 +287,16 @@ impl Ecma<'_, '_> {
                 (name.kind() == "private_property_identifier").then(|| self.b.spelled(name).1)
             });
             let private: Vec<_> = private.collect();
-            let names = private.into_iter().map(|name| self.b.facts.name(name)).collect();
+            let names: HashSet<_> = private.into_iter().map(|name| self.b.facts.name(name)).collect();
+            let (has_private, first) = (!names.is_empty(), self.b.facts.decls.len());
             self.classes.push((path, names));
             self.members(body, path, decl, base);
+            let own = self.b.facts.decls.as_slice()[first..].iter();
+            let is_nominal = has_private
+                || own.into_iter().any(|own| own.flags.has(Flags::GUARDED) && of_values(own.container) == path);
+            if let Some(decl) = decl.filter(|_| is_nominal) {
+                self.b.facts.decls[decl].flags |= Flags::NOMINAL;
+            }
             self.classes.pop();
         }
         self.b.leave_container();
@@ -363,7 +371,21 @@ impl Ecma<'_, '_> {
         let is_private = name.kind() == "private_property_identifier";
         let container = self.b.container();
         let container = if receiver.is_static && !is_private { of_name(container) } else { container };
-        Some(self.b.declare_in(name, kind, Flags::MEMBER, self.b.scope(), container))
+        Some(self.b.declare_in(name, kind, Flags::MEMBER | self.modifiers(node), self.b.scope(), container))
+    }
+
+    /// What the words around the name of a member say about it: `private name?`.
+    fn modifiers(&self, member: Node) -> Flags {
+        let mut flags = Flags::default();
+        let mut cursor = member.walk();
+        for word in member.children(&mut cursor) {
+            match word.kind() {
+                "accessibility_modifier" if self.b.text(word) != "public" => flags |= Flags::GUARDED,
+                "?" => flags |= Flags::OPTIONAL,
+                _ => {}
+            }
+        }
+        flags
     }
 
     /// A method. `named` holds its name, which is `node` itself unless the name stands on a line of its own.

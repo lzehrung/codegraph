@@ -59,7 +59,7 @@ const OPEN_REASONS: readonly string[] = [
 /** The kind of a doubt about another declaration. */
 const LINKED = 3;
 
-/** The kinds of a doubt below 16; from 16 on it is an open use with a reason. */
+/** The kinds of a doubt below 32; from 32 on it is an open use with a reason. */
 const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
   "parser_degraded",
   "parse_error",
@@ -75,33 +75,38 @@ export type RenameObstacle = {
   message: string;
 };
 
+/** What a new name already means where a rename would write it. */
+export type NewNameConflict = Omit<RenameObstacle, "reason"> & {
+  reason: "duplicate_export" | "invalid_identifier" | "name_collision" | "shadowing";
+};
+
 /** By the kind of a doubt: what stands against a new name although every use is known. */
 const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "message">>> = {
   3: { reason: "ambiguous_target", message: "Another declaration can belong to this one, and no use connects them." },
   4: { reason: "unsupported_syntax", message: "This name stands for the declaration and for another one at once." },
   5: { reason: "unsupported_syntax", message: "The language itself looks for this name." },
-  6: {
-    reason: "dynamic_access",
-    message: "Code can need this member by key or by the shape of a type, where nothing spells its name.",
-  },
+  6: { reason: "ambiguous_target", message: "A type from outside the project can have this member as well." },
   7: { reason: "unaccounted_occurrence", message: "A comment that the compiler reads has this name." },
   8: {
     reason: "dynamic_access",
     message:
       "The object that holds this name is used as a value here, so code can need the name by key or by the shape of a type.",
   },
-  9: {
-    reason: "unsupported_syntax",
-    message: "Another package uses this name, and only sees names that start with a capital letter.",
-  },
   10: {
     reason: "ambiguous_target",
-    message: "Values of this type can become values of the type of the field, as long as both write the same fields.",
+    message: "Values of one type can become values of the other one as long as both have this name.",
   },
-  11: {
-    reason: "ambiguous_target",
-    message: "The proposed name would collide with a binding or change what a use means.",
-  },
+  13: { reason: "dynamic_access", message: "A type makes other names out of this one." },
+  14: { reason: "unaccounted_occurrence", message: "A string equals this name, and code can look for a member by it." },
+};
+
+/** By the kind of a doubt: why the new name itself does not fit. */
+const CONFLICTS: Readonly<Record<number, { reason: NewNameConflict["reason"]; message: (name: string) => string }>> = {
+  9: { reason: "invalid_identifier", message: (name) => `This package cannot see "${name}".` },
+  11: { reason: "shadowing", message: (name) => `"${name}" already has a meaning here.` },
+  12: { reason: "name_collision", message: (name) => `"${name}" already has a meaning here.` },
+  15: { reason: "invalid_identifier", message: (name) => `An element "${name}" is one of the page and no component.` },
+  16: { reason: "duplicate_export", message: (name) => `The edited export module already exports "${name}".` },
 };
 
 /** The engine's answer, or undefined when another engine must answer. */
@@ -174,13 +179,21 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   return { owned, file: answer.file, decl: answer.decl, definition, provenance: PROVENANCE[answer.how]! };
 }
 
-type EngineReferencesOptions = {
+/** What a rename asks beside the uses. */
+export type NewNameOptions = {
+  /** Takes everything that stands against a new name. Without any, a complete list is all that a rename has to edit. */
+  refuseRename?: (obstacle: RenameObstacle) => void;
+  /** Takes everything that `newName` already means where the rename would write it. */
+  refuseNewName?: (conflict: NewNameConflict) => void;
+  /** Takes the start of each name to edit that stands for a property and a variable at once. */
+  noteShorthand?: (file: string, start: number) => void;
+  newName?: string;
+};
+
+type EngineReferencesOptions = NewNameOptions & {
   maxReferences?: number;
   /** Takes each other declaration that must change its name together with the requested one. */
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
-  /** Takes everything that stands against a new name. Without any, a complete list is all that a rename has to edit. */
-  refuseRename?: (obstacle: RenameObstacle) => void;
-  newName?: string;
 };
 
 /** The engine's reference list with its coverage, or undefined when another engine must answer. */
@@ -188,7 +201,7 @@ export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,
   mode: "all" | "usages" | "rename",
-  { maxReferences, includeCounterpart, refuseRename, newName }: EngineReferencesOptions = {},
+  { maxReferences, includeCounterpart, newName, ...rename }: EngineReferencesOptions = {},
 ): FindReferencesResult | undefined {
   const target = requestedTarget(index, request);
   if (target === undefined) return undefined;
@@ -205,7 +218,7 @@ export function engineReferences(
   if (mode === "rename") {
     const origin = "def" in request ? request.def : target.definition;
     for (const twin of twins) includeCounterpart?.(twin, origin);
-    if (refuseRename) readObstacles(view, found.obstacles, refuseRename);
+    readObstacles(view, found, nextName!, rename);
   }
   const sites = mode === "all" ? withDeclarations(uses, [...twins, target.definition]) : uses;
   const truncated = maxReferences !== undefined && sites.length > maxReferences;
@@ -267,11 +280,22 @@ function viaOf(place: number, binding: ImportBinding | undefined, member: string
   return { import: binding, importBinding: place === PLACE.imported ? "imported" : "local" };
 }
 
-function readObstacles(view: EngineView, words: Uint32Array, add: (obstacle: RenameObstacle) => void): void {
-  for (let at = 0; at < words.length; at += DOUBT_WORDS) {
-    const range = readRange(words, at + 2);
-    const { file } = view.files.get(words[at + 1]!)!.module;
-    add({ file, ...(range.start.line ? { range } : {}), ...OBSTACLES[words[at]!]! });
+function readObstacles(
+  view: EngineView,
+  { obstacles, shorthands }: EngineReferences,
+  newName: string,
+  { refuseRename, refuseNewName, noteShorthand }: NewNameOptions,
+): void {
+  for (let at = 0; at < obstacles.length; at += DOUBT_WORDS) {
+    const range = readRange(obstacles, at + 2);
+    const { file } = view.files.get(obstacles[at + 1]!)!.module;
+    const place = { file, ...(range.start.line ? { range } : {}) };
+    const conflict = CONFLICTS[obstacles[at]!];
+    if (conflict) refuseNewName?.({ ...place, reason: conflict.reason, message: conflict.message(newName) });
+    else refuseRename?.({ ...place, ...OBSTACLES[obstacles[at]!]! });
+  }
+  for (let at = 0; at < shorthands.length; at += 2) {
+    noteShorthand?.(view.files.get(shorthands[at]!)!.module.file, shorthands[at + 1]!);
   }
 }
 

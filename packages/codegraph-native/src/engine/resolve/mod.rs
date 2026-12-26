@@ -324,6 +324,25 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> 
     found
 }
 
+/// The first of some uses that would mean something else behind its dot if it had another name.
+pub(crate) fn taken_behind_dot(
+    file: FileId,
+    facts: &FileFacts,
+    reader: Reader,
+    modules: &dyn Modules,
+    mut uses: impl Iterator<Item = UseId>,
+    name: Name,
+) -> Option<UseId> {
+    let resolver = Resolver::new(file, facts, reader, modules);
+    uses.find(|id| {
+        let each = &facts.uses[*id];
+        let Place::Member(of) = each.place else { return false };
+        let receiver = resolver.seen_from(each.scope, resolver.eval(resolver.own(of)));
+        let found = resolver.member(&receiver, name, each.usage, file);
+        matches!(found, Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_))
+    })
+}
+
 /// Asks the modules for nothing, because what they pass on comes from here.
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader, modules: &dyn Modules) -> ImportResults {
     let resolver = Resolver::new(file, facts, reader, modules);
