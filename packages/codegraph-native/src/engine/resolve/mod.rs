@@ -474,8 +474,8 @@ impl<'g> Resolver<'g> {
         Resolution::Target(Symbol { file: self.file, stable: decl.stable })
     }
 
-    /// What the name of a declaration in a block stands for besides: what it adds to, which is whatever has the name there
-    /// under the first meaning of the declaration that finds something. Without that the declaration is all there is.
+    /// What the name of a declaration in a block stands for besides: whatever has the name in what the block adds to, under
+    /// the first meaning of the declaration that finds something. Without that the declaration is all there is.
     fn added_to(&self, id: UseId, of: TermId, name: Name) -> Resolution {
         // What a new namespace or type holds is new as well.
         let holder = if let Term::Cast(of) = self.facts.terms[of] { of } else { of };
@@ -483,7 +483,7 @@ impl<'g> Resolver<'g> {
             matches!(self.facts.terms[holder], Term::Name(around) if self.resolve(around) == Resolution::NotAReference);
         let Some(decl) = self.facts.declared_with(id).filter(|_| !is_in_new) else { return Resolution::NotAReference };
         let holder = self.eval(self.own(of));
-        let mut found = self.facts.decls[decl].meaning.each().map(|meaning| {
+        let found = self.facts.decls[decl].meaning.each().map(|meaning| {
             let usage = match meaning {
                 Meaning::TYPE => Usage::Type,
                 Meaning::NAMESPACE => Usage::Qualifier,
@@ -491,7 +491,10 @@ impl<'g> Resolver<'g> {
             };
             self.member(&holder, name, usage, self.file)
         });
-        found.find(|found| !found.is_missing()).unwrap_or(Resolution::NotAReference)
+        let found: Vec<_> = found.filter(|found| !found.is_missing()).collect();
+        // What a module does not declare as a value can be one of the platform, although it is a type of the module.
+        let known = found.iter().find(|found| found.is_found()).or(found.first());
+        known.copied().unwrap_or(Resolution::NotAReference)
     }
 
     /// A declaration that a lookup found. One inside a function keeps its local identity.

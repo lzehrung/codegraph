@@ -286,27 +286,29 @@ const SHAPES: [Shape; 28] = [
         faster: &[],
     },
     Shape {
-        name: "TypeScript: additions to one module",
+        name: "TypeScript: blocks that add to one module",
         edited: "kit.ts",
         files: |n| {
-            let part = |at| format!("import './kit'\ndeclare module './kit' {{ interface Pad {{ a{at}: 1 }} }}\n");
+            let part = |at| {
+                format!("import {{ Pad }} from './kit'\ndeclare module './kit' {{ interface Pad {{ a{at}: 1 }} }}\nlet pad: Pad\npad.a{at}\n")
+            };
             let kit = file("kit.ts", "export interface Pad {}\nlet pad: Pad\n");
             each(n, |at| (format!("f{at}.ts"), part(at))).chain([kit]).collect()
         },
         faster: &[],
     },
     Shape {
-        name: "TypeScript: additions of one name to many modules",
+        name: "TypeScript: blocks that add to one name in many modules",
         edited: "k1.ts",
         files: |n| {
-            let kit = |at| (format!("k{at}.ts"), "export interface Pad {}\nlet pad: Pad\n".into());
+            let kit = |at| (format!("k{at}.ts"), format!("export interface Pad {{}}\nlet pad: Pad\npad.a{at}\n"));
             let part = |at| format!("import './k{at}'\ndeclare module './k{at}' {{ interface Pad {{ a{at}: 1 }} }}\n");
             each(n, kit).chain(each(n, |at| (format!("f{at}.ts"), part(at)))).collect()
         },
         faster: &[],
     },
     Shape {
-        name: "TypeScript: additions of one file",
+        name: "TypeScript: blocks of one file",
         edited: "more.ts",
         files: |n| {
             let more = many(n, |at| format!("declare module 'k{at}' {{ interface Pad {{ a{at}: 1 }} }}\n"));

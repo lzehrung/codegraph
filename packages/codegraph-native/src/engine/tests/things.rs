@@ -165,6 +165,11 @@ fn a_block_for_an_unknown_module_leaves_lists_open() {
         &["Linked outside.ts:1:38 Page".into(), doubt.into()][..],
         &["Linked outside.ts:1:45 far".into(), far.into()][..],
     ));
+    // Nobody else can name what belongs to one declaration in the block.
+    let cell = "declare module './gone' { interface Cell<T> { set(value: T): void } }\nexport {}\n";
+    let now = Fixture::new(&[("cell.ts", cell)]).now();
+    assert_eq!(uses_of(&now, "cell.ts", cell, "|T>", Purpose::Read), ["cell.ts:1:58 T"]);
+    assert_eq!(uses_of(&now, "cell.ts", cell, "|value", Purpose::Rename), [""; 0]);
     // The platform can declare more of whatever stands in `declare global`, but nothing adds to an alias.
     let global = "declare global { interface Window { app: 1 } type Alias = 1 }\nexport {}\n";
     let now = Fixture::new(&[("global.ts", global)]).now();
@@ -196,7 +201,7 @@ fn a_block_under_another_name_is_a_doubt() {
 #[test]
 fn a_block_reaches_into_a_namespace() {
     let kit = "export namespace Lib {\n  export interface Box<T> { own: T }\n  export enum Color { Red }\n}\n";
-    let more = "declare module './kit' {\n  namespace Lib {\n    interface Box<T> { own: T; extra: T }\n    enum Color { Blue = 1 }\n    interface Fresh { id: 1 }\n  }\n}\nexport {}\n";
+    let more = "declare module './kit' {\n  namespace Lib {\n    interface Box<T> { own: T; extra: T }\n    enum Color { Blue = 1 }\n  }\n  interface Fresh { id: 1; none: Fresh['lost'] }\n}\nexport {}\n";
     let user = "import { Lib } from './kit'\nexport const show = (box: Lib.Box<number>) => [box.own, box.extra, Lib.Color.Red, Lib.Color.Blue]\n";
     let now = Fixture::new(&[("kit.ts", kit), ("more.ts", more), ("use.ts", user)]).now();
     let at = |quote: &str| ask(&now, "use.ts", user, quote).join(", ");
@@ -208,7 +213,13 @@ fn a_block_reaches_into_a_namespace() {
             assert_eq!(uses_of(&now, path, text, "|Box", purpose), ["use.ts:2:31 Box"], "{path} {purpose:?}");
         }
     }
+    // A namespace with values adds to one that holds types only.
+    let (plain, made) = ("export namespace Lib { interface Own { id: 1 } }\n", "declare module './kit' { namespace Lib { const made: 1 } }\nexport {}\n");
+    let types = Fixture::new(&[("kit.ts", plain), ("more.ts", made)]).now();
+    assert_eq!(ask(&types, "more.ts", made, "|Lib"), ["more.ts:1:36 Lib", "kit.ts:1:18 Lib"]);
+    // What the module does not have is all in the block.
     assert_eq!(uses_of(&now, "more.ts", more, "|id", Purpose::Rename), [""; 0]);
+    assert_eq!(ask(&now, "more.ts", more, "Fresh['|lost"), ["Unresolved(NoSuchMember)"]);
 }
 
 /// Runs `work` in a language whose classes can have parts in any file of a project, like C#. All files share one table of
@@ -298,7 +309,7 @@ fn a_class_that_may_belong_to_another_project_is_a_doubt() {
             assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["Ambiguous(SeveralMembers)"]);
         });
         let waits = "export namespace Lib { export class R { async run() { (await this).stop() } stop() {} } }\n";
-        let promise = "export namespace Lib { export class R extends Promise<1> {} }\n";
+        let promise = "class Held { stop() {} }\nexport namespace Lib { export class R extends Promise<Held> {} }\n";
         let empty = "export namespace Lib { export class R {} }\n";
         for (text, stop) in [(empty, "a_two.ts:1:77 stop"), (promise, "Unresolved(UnknownReceiver)")] {
             let now = Fixture::new(&[("a_two.ts", waits), ("b_decoy.ts", text)]).now();
