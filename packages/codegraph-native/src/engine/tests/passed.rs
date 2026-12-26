@@ -432,14 +432,15 @@ fn a_clause_hands_on_the_module_of_every_build() {
     }
 }
 
-/// In one build a module is none of the project. What that one hands back can be whatever it was given.
+/// In one build a module is none of the project. Nothing is written about what that one hands back, so it can be anything.
 #[test]
 fn an_outside_module_of_one_build_can_hand_back_anything() {
     let manifest = r##"{ "type": "module", "imports": { "#kit": { "browser": "outside", "default": "./node.js" } }, "dependencies": { "outside": "1" } }"##;
-    let user = "import * as kit from '#kit'\nclass Own { save() {} }\nkit.wrap(new Own()).save()\n";
-    let files = [("package.json", manifest), ("node.js", "export function wrap() { return 1 }\n"), ("user.js", user)];
+    let user = "import * as kit from '#kit'\nclass Own { save() {} }\nkit.make().save()\n";
+    let node = "export function make() { return 1 }\n";
+    let files = [("package.json", manifest), ("node.js", node), ("user.js", user)];
     let uses = uses_of(&Fixture::new(&files).now(), "user.js", user, "|save", Purpose::Read);
-    assert_eq!(uses, ["OpenUse(UnknownReceiver) user.js:3:21 save"]);
+    assert_eq!(uses, ["OpenUse(UnknownReceiver) user.js:3:12 save"]);
 }
 
 #[test]
