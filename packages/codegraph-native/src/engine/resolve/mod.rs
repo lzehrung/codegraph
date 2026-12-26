@@ -265,6 +265,7 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader, modu
             _ => None,
         }));
     }
+    handed_on.extend(resolver.unfollowed_modules(&uses));
     let handed_on = handed_on.into();
     let additions = resolver.additions();
     let Resolver { sets, imports, reader, given, .. } = resolver;
@@ -273,6 +274,31 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader, modu
     let (sets, imports) = (sets.into_inner().into(), imports.into());
     let given = given.into_inner().into_iter().collect();
     FileResults { sets, uses, imports, owners, handed_on, additions, reads: reader.into_reads(), given }
+}
+
+impl Resolver<'_> {
+    /// The modules that an export clause hands on under one name, another one in each build. Nobody follows such a name, so
+    /// each of the modules can be used as a value behind it.
+    fn unfollowed_modules(&self, results: &[Resolution]) -> Vec<(UseId, Module)> {
+        let open = self.facts.uses.iter().filter(|(id, each)| {
+            let is_clause = each.usage == Usage::Either || matches!(each.place, Place::ExportAlias(_));
+            is_clause && results[id.index()] == Resolution::Ambiguous(Reason::BuildVariants)
+        });
+        let leads = open.filter_map(|(id, each)| match (each.place, each.lexical) {
+            (Place::ExportAlias(export), _) => match &self.facts.exports[export].target {
+                ExportTarget::Namespace { from } => Some((id, (self.rules.export_target)(self, from))),
+                _ => None,
+            },
+            (_, Lexical::Import(import)) => Some((id, (self.rules.import_target)(self, import))),
+            _ => None,
+        });
+        let modules = leads.flat_map(|(id, lead)| lead.each().map(|target| (id, target)).collect::<Vec<_>>());
+        let files = modules.filter_map(|(id, target)| match target {
+            ImportTarget::File(file) => Some((id, Module::File(file))),
+            _ => None,
+        });
+        files.collect()
+    }
 }
 
 fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> {

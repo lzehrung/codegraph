@@ -67,7 +67,13 @@ impl<'g> Resolver<'g> {
         }
         let kind = each.kind.shared(self.facts);
         let loading = Loading::of(kind, each.by_require);
-        let taken = |meaning| self.imported(self.file, &each.from, loading, kind, meaning, &mut Vec::new());
+        let taken = |meaning| match self.imported(self.file, &each.from, loading, kind, meaning, &mut Vec::new()) {
+            // The file itself can follow the module of each build ([`Self::ecma_module_versions`]), and shows the first.
+            Resolution::Ambiguous(Reason::BuildVariants) => {
+                self.taken(self.ecma_lead(self.file, &each.from, loading).target, kind, meaning, &mut Vec::new())
+            }
+            found => found,
+        };
         self.each_meaning(usage, taken)
     }
 
@@ -89,11 +95,18 @@ impl<'g> Resolver<'g> {
         self.each_version(lead.each().map(|target| self.taken(target, kind, meaning, &mut seen.clone())))
     }
 
-    /// What a name means in every build, from what it means in each. One that a module lacks means nothing there.
+    /// What a name means in every build, from what it means in each. One that a module lacks means nothing there. Nobody
+    /// follows a name that is another module in each.
     fn each_version(&self, results: impl Iterator<Item = Resolution>) -> Resolution {
         let nothing = Resolution::Unresolved(Reason::NoSuchMember);
         let is_missing = |found| found == nothing || found == Resolution::Unresolved(Reason::UnknownName);
-        self.each_build(results.map(|found| if is_missing(found) { nothing } else { found }))
+        let results: Vec<_> = results.filter(|found| !is_missing(*found)).collect();
+        if let [Resolution::Module(first), others @ ..] = &results[..] {
+            if others.iter().any(|other| *other != Resolution::Module(*first)) {
+                return Resolution::Ambiguous(Reason::BuildVariants);
+            }
+        }
+        self.each_build(results.into_iter())
     }
 
     fn taken(&self, target: EcmaTarget, kind: ImportKind<Name>, meaning: Meaning, seen: &mut Seen) -> Resolution {

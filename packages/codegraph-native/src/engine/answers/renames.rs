@@ -70,7 +70,7 @@ fn handed_on(generation: &Generation, holder: Module, family: Family, threads: u
         // Whoever takes names from a module that gives one of the ways a name can have that way by it.
         let handing_out = mentions.of(ways.iter().map(|way| About::HandsOut(*way)));
         let given = ways_out(generation, &handing_out, About::PassesOn);
-        let held = ways.iter().map(|way| About::Holds(*way));
+        let held = ways.iter().flat_map(|way| [About::Holds(*way), About::HandsOut(*way)]);
         mentions.of(held.chain(given.into_iter().map(About::Takes)))
     };
     generation.resolve(&files, threads);
