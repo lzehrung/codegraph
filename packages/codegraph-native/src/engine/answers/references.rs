@@ -116,6 +116,14 @@ pub(crate) struct References {
     pub is_variable: bool,
 }
 
+/// What other declarations could mean the same name before a use is even read.
+#[derive(Default)]
+pub(crate) struct Twins {
+    pub paired: Vec<Declared>,
+    /// A name declared twice in a build that could contain both declarations.
+    pub rival: Option<Declared>,
+}
+
 /// Whether the caller wants to read about the uses or to change them all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {
@@ -143,7 +151,12 @@ fn find(
     if !is_inner(&facts.decls[target.decl]) {
         generation.mentions_with(threads);
     }
-    found.twins = (facts.rules().twins)(generation, target, purpose);
+    let twins = (facts.rules().twins)(generation, target, purpose);
+    found.twins = twins.paired;
+    if let Some(rival) = twins.rival {
+        let at = generation.facts(rival.file).and_then(|other| other.declaring_use(rival.decl));
+        found.doubts.push(Doubt { kind: DoubtKind::Linked, file: rival.file, at });
+    }
     if purpose == Purpose::Rename && !facts.rules().rename_twins {
         if let Some(twin) = found.twins.first() {
             let at = generation.facts(twin.file).and_then(|other| other.declaring_use(twin.decl));

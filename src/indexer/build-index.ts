@@ -1705,6 +1705,7 @@ async function prepareFileSignatures(args: {
   cacheEnabled: boolean;
   signatureStrict: boolean | undefined;
   concurrency: number;
+  observedStats?: ReadonlyMap<string, string | null>;
   confinedRoot?: string;
   trustedSources?: Map<string, string> | undefined;
 }): Promise<Map<string, FileSignature>> {
@@ -1717,8 +1718,11 @@ async function prepareFileSignatures(args: {
       args.trustedSources?.set(file, read.source);
       return [file, fileSignatureFromSource(read.source, read.size, gitSig)] as const;
     }
+    // path-identity: spelling -- The update probed this exact listed spelling.
+    const observedStat = args.observedStats?.get(file) ?? undefined;
     const sigInfo = await fileSignature(file, args.signatureStrict, gitSig, {
       forceContentHash: args.cacheEnabled && !gitSig,
+      observedStat,
     });
     return [file, sigInfo] as const;
   });
@@ -5258,6 +5262,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             gitSigMap: new Map(),
             cacheEnabled,
             signatureStrict: opts.cacheStrict,
+            observedStats: untrackedSignatures,
             concurrency: conc,
           })
         : undefined;
@@ -5299,6 +5304,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         gitSigMap,
         cacheEnabled,
         signatureStrict: opts?.cacheStrict,
+        observedStats: untrackedSignatures,
         concurrency: conc,
       });
       // Share the existing workspace-manifest pass with scope signing. An unchanged snapshot need not list either.

@@ -198,9 +198,14 @@ impl<'c> Constraint<'c> {
     }
 
     fn one(&mut self, having: &mut dyn FnMut(&'c str) -> u128) -> Option<u128> {
-        if self.take("!") {
-            return self.one(having).map(|found| !found);
+        let negated = self.take("!");
+        if negated && self.0.trim_start().starts_with('!') {
+            return None;
         }
+        self.atom(having).map(|found| if negated { !found } else { found })
+    }
+
+    fn atom(&mut self, having: &mut dyn FnMut(&'c str) -> u128) -> Option<u128> {
         if self.take("(") {
             let found = self.any(having)?;
             return self.take(")").then_some(found);
@@ -234,10 +239,32 @@ pub(crate) fn conditions_of(path: &str, constraint: Option<&BuildTag>) -> Vec<Bu
     found
 }
 
-/// Whether every build that has what both files need has exactly one of them.
-pub(crate) fn are_opposite(left: &[BuildTag], right: &[BuildTag]) -> bool {
-    let common: Vec<_> = left.iter().filter(|each| right.contains(each)).cloned().collect();
-    Builds::of(&[left, right]).is_some_and(|builds| builds.with(left) ^ builds.with(right) == builds.with(&common))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BuildRelation {
+    /// Both files can declare the name in one build, or their conditions cannot be proved disjoint.
+    Rival,
+    /// Every build that has what both files need has exactly one of them.
+    Paired,
+    /// Some builds have each file, but they never appear together and need not supply one shared name.
+    Separate,
+}
+
+pub(crate) fn relation(left: &[BuildTag], right: &[BuildTag]) -> BuildRelation {
+    if left.is_empty() && right.is_empty() {
+        return BuildRelation::Rival;
+    }
+    let Some(builds) = Builds::of(&[left, right]) else { return BuildRelation::Rival };
+    let (left_builds, right_builds) = (builds.with(left), builds.with(right));
+    if left_builds & right_builds != 0 {
+        return BuildRelation::Rival;
+    }
+    if left_builds != 0 && right_builds != 0 {
+        let common: Vec<_> = left.iter().filter(|each| right.contains(each)).cloned().collect();
+        if left_builds | right_builds == builds.with(&common) {
+            return BuildRelation::Paired;
+        }
+    }
+    BuildRelation::Separate
 }
 
 /// Whether one build can have two files with these conditions.
@@ -252,7 +279,7 @@ mod tests {
     #[test]
     fn a_constraint_is_the_set_of_the_builds_that_it_allows() {
         let written = |text: &str| vec![BuildTag::Other(format!("//go:build {text}").into())];
-        let opposite = |left: &str, right: &str| are_opposite(&written(left), &written(right));
+        let opposite = |left: &str, right: &str| relation(&written(left), &written(right)) == BuildRelation::Paired;
         for (left, right) in [
             ("linux || darwin", "!linux && !darwin"),
             ("!a && !b && !(c && (linux || windows))", "a || b || c && (windows || linux)"),
@@ -274,6 +301,7 @@ mod tests {
             ("a b", "!(a b)"),
             ("(a", "!a"),
             ("a || ", "!a"),
+            ("!!a", "!a"),
             // Too many builds.
             ("a && b && c && d && e && f && g && h", "!(a && b && c && d && e && f && g && h)"),
         ] {

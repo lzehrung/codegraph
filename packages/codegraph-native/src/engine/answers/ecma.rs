@@ -2,13 +2,13 @@
 
 use super::parts::parts;
 use super::renames::is_global;
-use super::{Declared, DoubtKind, Purpose};
+use super::{Declared, DoubtKind, Purpose, Twins};
 use crate::engine::facts::{is_inner, Decl, DeclId, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
 
 /// Overloads and merged declarations, also in other modules, and whatever one token declares together.
-pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Vec<Declared> {
-    let Some(facts) = generation.facts(target.file) else { return Vec::new() };
+pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Twins {
+    let Some(facts) = generation.facts(target.file) else { return Twins::default() };
     let decl = &facts.decls[target.decl];
     // `constructor(private store: Store)` declares a parameter and a field with one token.
     let same_token = facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id);
@@ -22,7 +22,7 @@ pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose)
     if !is_inner(decl) && !decl.flags.has(Flags::MEMBER) {
         others.extend(parts(generation, target).into_iter().filter(|part| part.file != target.file));
     }
-    others
+    Twins { paired: others, rival: None }
 }
 
 /// Names that the compiler or the platform looks for. What else needs a member says `members`.

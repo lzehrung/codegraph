@@ -380,17 +380,24 @@ async function fileContentHash(file: string): Promise<string> {
 
 async function fileStatSignature(
   file: string,
-  strict?: boolean,
-  opts?: { includeContentHash?: boolean },
+  strict: boolean,
+  shouldHash: boolean,
+  observed: string | undefined,
 ): Promise<{ sig: string; size: number; contentHash?: string }> {
   try {
-    const stat = await fsp.stat(file);
-    const useStrict = strict ?? true;
-    const shouldHash = useStrict || !!opts?.includeContentHash;
+    let statSig = observed;
+    let size: number;
+    if (statSig === undefined) {
+      const stat = await fsp.stat(file);
+      size = stat.size;
+      statSig = `${stat.mtimeMs}:${size}`;
+    } else {
+      // Discovery already recorded `${mtimeMs}:${size}` for this exact spelling.
+      size = Number(statSig.slice(statSig.indexOf(":") + 1));
+    }
     const contentHash = shouldHash ? await fileContentHash(file) : undefined;
-    const statSig = `${stat.mtimeMs}:${stat.size}`;
-    const sig = useStrict && contentHash ? `${statSig}:${contentHash}` : statSig;
-    return { sig, size: stat.size, ...(contentHash ? { contentHash } : {}) };
+    const sig = strict && contentHash ? `${statSig}:${contentHash}` : statSig;
+    return { sig, size, ...(contentHash ? { contentHash } : {}) };
   } catch {
     return { sig: "0:0", size: 0 };
   }
@@ -425,13 +432,11 @@ export async function fileSignature(
   file: string,
   strict?: boolean,
   blobId?: string,
-  opts?: { forceContentHash?: boolean },
+  opts?: { forceContentHash?: boolean; observedStat?: string | undefined },
 ): Promise<FileSignature> {
-  const hasGitSignature = !!blobId;
-  const includeContentHash = !hasGitSignature && !!opts?.forceContentHash;
-  const statOpts = includeContentHash ? { includeContentHash: true } : undefined;
-  const signatureStrict = hasGitSignature ? strict === true : strict;
-  const { sig, size, contentHash } = await fileStatSignature(file, signatureStrict, statOpts);
+  const signatureStrict = strict ?? !blobId;
+  const shouldHash = signatureStrict || (!blobId && !!opts?.forceContentHash);
+  const { sig, size, contentHash } = await fileStatSignature(file, signatureStrict, shouldHash, opts?.observedStat);
   if (blobId) {
     const gitSig = qualifyGitSignature(blobId, size);
     return { sig, size, gitSig, cacheSig: gitSig, ...(contentHash ? { contentHash } : {}) };
