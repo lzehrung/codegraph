@@ -337,6 +337,20 @@ fn a_name_with_a_variant_means_both() {
     }
 }
 
+/// One build can have a type where another one has a function of the name. Neither takes the place of the other.
+#[test]
+fn a_type_and_a_function_of_one_name_are_no_variants() {
+    let kit = |tag: &str, conn: &str| format!("//go:build {tag}\n\npackage kit\n\n{conn}\n\nfunc Open() {{}}\n");
+    let (fast, slow) = (kit("fast", "type Conn struct{}"), kit("!fast", "func Conn() {}"));
+    let now = Fixture::new(&[("go.mod", "module kit\n"), ("fast.go", &fast), ("slow.go", &slow)]).now();
+    let twins = |at: &str| {
+        let line = everything(&now).into_iter().find(|line| line.starts_with(&format!("{at} used"))).unwrap();
+        line.split_once("twins ").unwrap().1.to_string()
+    };
+    assert_eq!((twins("fast.go:5:6 Conn"), twins("slow.go:5:6 Conn")), ("[]".into(), "[]".into()));
+    assert_eq!(twins("fast.go:7:6 Open"), "[\"slow.go:7:6 Open\"]");
+}
+
 /// A lookup of a name that many blocks add to must not look at all of them. A list goes through every file with the name.
 #[test]
 fn too_many_blocks_of_one_name_leave_a_doubt() {
