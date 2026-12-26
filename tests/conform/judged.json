@@ -62,10 +62,7 @@
           "p/use.go:27:50 definition inside the name 2c6afede318772f7",
           "unicode_nfd_consumer.go:import graph 560a7cb8df9b06ba"
         ],
-        "tests/graph-navigation-parity.test.ts": [
-          "c4 q1 modules 931681eb7cc2191c",
-          "c4 q2 fileGraph 54d7a861f440e257"
-        ],
+        "tests/graph-navigation-parity.test.ts": ["c4 q1 modules 931681eb7cc2191c", "c4 q2 fileGraph 54d7a861f440e257"],
         "tests/import-language-extensions.test.ts": [
           "c2 q1 modules 7e0c7fca61ea2add",
           "c2 q2 fileGraph 77bfd759d2c34270",
@@ -874,9 +871,7 @@
           "zzelsewhere/decoy.go:3:6 references be1a69b1f61b372d",
           "zzelsewhere/decoy.go:3:6 references f5588b7d5d812638"
         ],
-        "tests/cross-consumer-agreement.test.ts": [
-          "main/main.go:5:6 references 99b3e1ee5d778a5b"
-        ],
+        "tests/cross-consumer-agreement.test.ts": ["main/main.go:5:6 references 99b3e1ee5d778a5b"],
         "tests/declared-return-receivers.test.ts": [
           "assigned/use.go:10:20 references from a use 7ef3dacf3c4bc934",
           "c1 q27 findReferences 38f9ef70be721500",
@@ -907,9 +902,7 @@
           "use/use.go:28:8 references from a use fefc7de6a859d9e4",
           "use/use.go:5:9 references from a use 6cf7238223cee7ec"
         ],
-        "tests/detailed-graph-call-edges.test.ts": [
-          "main/main.go:5:6 references 99b3e1ee5d778a5b"
-        ],
+        "tests/detailed-graph-call-edges.test.ts": ["main/main.go:5:6 references 99b3e1ee5d778a5b"],
         "tests/edge-corpus.test.ts": [
           "app/main.go:7:46 references from a use d7257c404708a5b0",
           "c28 q3 findReferences f71aedf136f9e59d",
@@ -956,9 +949,7 @@
           "widget/types.go:10:6 references 1c050d1a179c2865",
           "widget/types.go:22:2 references 21bc24b60552b469"
         ],
-        "tests/go-blank-identifier.test.ts": [
-          "p/decls.go:3:19 references 7546075bd400ef1d"
-        ],
+        "tests/go-blank-identifier.test.ts": ["p/decls.go:3:19 references 7546075bd400ef1d"],
         "tests/go-unreadable-package-file.test.ts": [
           "p/methods.go:2:7 references 143188e813bd3769",
           "p/methods.go:2:7 references 2fef46cfc33c62fc",
@@ -990,9 +981,7 @@
           "r/decoy.go:4:40 references from a use 26668a144a0ea575",
           "r/decoy.go:4:40 references from a use 94c808f832d1b52d"
         ],
-        "tests/go-workspace-resolution.test.ts": [
-          "ws/app/main.go:5:6 references dbe03ca8f843e06e"
-        ],
+        "tests/go-workspace-resolution.test.ts": ["ws/app/main.go:5:6 references dbe03ca8f843e06e"],
         "tests/goto.test.ts": [
           ".regressions/unicode_consumer.go:5:6 references 427f2231ea12c793",
           "alt/alternate.go:4:24 references 230bd3adcf09d60a",
@@ -1982,9 +1971,7 @@
           "types.go:3:6 references d34ddb5981115cfd",
           "types.go:4:6 references 4075712ee04d6281"
         ],
-        "tests/rust-go-zig-navigation.test.ts": [
-          "main/main.go:5:6 references 99b3e1ee5d778a5b"
-        ],
+        "tests/rust-go-zig-navigation.test.ts": ["main/main.go:5:6 references 99b3e1ee5d778a5b"],
         "tests/type-hierarchy-language-parity.test.ts": [
           "hierarchy.go:4:3 references 8052bdfe31e7482f",
           "hierarchy.go:8:3 references ffed6f32a63921d3",
@@ -1993,9 +1980,7 @@
           "q/decoy.go:4:2 references 3e96d3777d572ea2",
           "t.go:2:24 references b367735671e82f19"
         ],
-        "tests/warm-cache-file-list-restore.test.ts": [
-          "main.go:5:6 references a002060666f8e5e0"
-        ],
+        "tests/warm-cache-file-list-restore.test.ts": ["main.go:5:6 references a002060666f8e5e0"],
         "tests/warm-cache-scope-manifests.test.ts": [
           "WORKSPACE/main.go:5:6 references 6a1b9eea52632272",
           "c1 q17 findReferences d4fb2fd438560305",
@@ -2327,9 +2312,7 @@
           "store/types.go:2:6 references 0e1834389157f15a",
           "store/types.go:4:24 references 9a1651e0b2301902"
         ],
-        "tests/receiver-call-edges.test.ts": [
-          "host.go:3:14 references f20e4ed30605d253"
-        ],
+        "tests/receiver-call-edges.test.ts": ["host.go:3:14 references f20e4ed30605d253"],
         "tests/references.test.ts": [
           "a.go:2:6 references f17eae38f104840b",
           "b.go:2:25 references from a use f17eae38f104840b",
@@ -2734,12 +2717,8 @@
           "q/q.go:3:6 rename to Run 5143480a13e09536",
           "utils.go:13:6 rename dcebec5f498316a2"
         ],
-        "tests/graph-navigation-parity.test.ts": [
-          "utils.go:13:6 rename dcebec5f498316a2"
-        ],
-        "tests/graph.test.ts": [
-          "utils.go:13:6 rename dcebec5f498316a2"
-        ],
+        "tests/graph-navigation-parity.test.ts": ["utils.go:13:6 rename dcebec5f498316a2"],
+        "tests/graph.test.ts": ["utils.go:13:6 rename dcebec5f498316a2"],
         "tests/languages/go.test.ts": [
           "alias/resource.go:3:6 rename 48e24873a05c5e13",
           "api/api.go:2:6 rename 02bdad38c80874a7",
@@ -2939,9 +2918,7 @@
           "tags/types.go:8:6 rename 128eb0de8717edd3",
           "utils.go:13:6 rename 2333086e1a6ef670"
         ],
-        "tests/receiver-ownership.test.ts": [
-          "main.go:2:22 rename c420279b096aad6f"
-        ],
+        "tests/receiver-ownership.test.ts": ["main.go:2:22 rename c420279b096aad6f"],
         "tests/references.test.ts": [
           "api/api.go:2:6 rename 02bdad38c80874a7",
           "app/app.go:10:6 rename 3b6afb3c287bd4e4",
@@ -3006,9 +2983,7 @@
           "model/model.go:3:14 rename b8f5a1dbbdea0653",
           "model/model.go:3:14 rename eb14f040001b6e25"
         ],
-        "tests/edge-corpus.test.ts": [
-          "embedded-selectors/store/repo.go:9:16 rename 4f53db13288c66f2"
-        ],
+        "tests/edge-corpus.test.ts": ["embedded-selectors/store/repo.go:9:16 rename 4f53db13288c66f2"],
         "tests/goto.test.ts": [
           "alt/alternate.go:4:24 rename 4f55c80ff2a761dc",
           "alt/default.go:4:24 rename 381c7edcc2ccf07f",
@@ -3131,9 +3106,7 @@
           "p/types.go:4:20 references from a use f546b36f7e121dd9",
           "p/types.go:4:21 references from a use a4bcd26e86c5c2f3"
         ],
-        "tests/goto.test.ts": [
-          "outer/wrapper.go:3:22 references from a use 6f6bd4334b4946b4"
-        ],
+        "tests/goto.test.ts": ["outer/wrapper.go:3:22 references from a use 6f6bd4334b4946b4"],
         "tests/languages/go.test.ts": [
           "mid/mid.go:3:24 references from a use 92542325b291a695",
           "outer/wrapper.go:3:22 references from a use 6f6bd4334b4946b4",
@@ -3148,12 +3121,8 @@
           "p/widget.go:2:21 references from a use 951234b2e8461d4f",
           "q/decoy.go:12:2 references from a use 8e5dfd2cc13fcba4"
         ],
-        "tests/qualified-base.test.ts": [
-          "app/w.go:19:2 references from a use 1101f5d3c0ba193e"
-        ],
-        "tests/references.test.ts": [
-          "outer/wrapper.go:3:22 references from a use 6f6bd4334b4946b4"
-        ],
+        "tests/qualified-base.test.ts": ["app/w.go:19:2 references from a use 1101f5d3c0ba193e"],
+        "tests/references.test.ts": ["outer/wrapper.go:3:22 references from a use 6f6bd4334b4946b4"],
         "tests/rename-preview.test.ts": [
           "decoy/item.go:4:26 references from a use e93fd7c04a3930d8",
           "duplicate.go:4:19 references from a use 31f5a5f5824c64b9",
@@ -4139,9 +4108,7 @@
           "c6 q3 buildSymbolGraphDetailed 32ea9588cbf9268d",
           "use/use.go:7:7 graph f005a14ef3bd901e"
         ],
-        "tests/goto.test.ts": [
-          "p/use.go:4:52 graph c2e4be5d563f34e3"
-        ],
+        "tests/goto.test.ts": ["p/use.go:4:52 graph c2e4be5d563f34e3"],
         "tests/languages/go.test.ts": [
           "c19 q7 buildSymbolGraphDetailed 2d5f6748968d6d93",
           "c22 q7 buildSymbolGraphDetailed 2d5f6748968d6d93",
@@ -4162,9 +4129,7 @@
           "main.go:11:4 graph b732b8227aabaeb3",
           "peer.go:5:7 graph af08a9c63536c39b"
         ],
-        "tests/references.test.ts": [
-          "p/use.go:4:52 graph c2e4be5d563f34e3"
-        ]
+        "tests/references.test.ts": ["p/use.go:4:52 graph c2e4be5d563f34e3"]
       }
     },
     "import_name": {
@@ -5106,9 +5071,7 @@
           "a.go:8:6 rename to usefOnly d71fad1e947c6098",
           "a.go:9:6 rename to fFirst 4b41add7ca2c8107"
         ],
-        "tests/cross-consumer-agreement.test.ts": [
-          "util/util.go:3:6 rename to x 9699773cc108f19b"
-        ],
+        "tests/cross-consumer-agreement.test.ts": ["util/util.go:3:6 rename to x 9699773cc108f19b"],
         "tests/declaration-order-visibility.test.ts": [
           "forward.go:3:6 rename to b 6c6aba8b006d60b2",
           "forward.go:4:6 rename to decoy 2add3e0154e9a459",
@@ -5180,9 +5143,7 @@
           "use/use.go:4:3 rename to cli 04aadb8f02721576",
           "use/use.go:5:3 rename to v f5d12b4d83ad04eb"
         ],
-        "tests/detailed-graph-call-edges.test.ts": [
-          "util/util.go:3:6 rename to x a75234e948686bc7"
-        ],
+        "tests/detailed-graph-call-edges.test.ts": ["util/util.go:3:6 rename to x a75234e948686bc7"],
         "tests/edge-corpus.test.ts": [
           "ambiguous-embedded-promotion/a/repo.go:3:6 rename to r 9b3da0129dfb1031",
           "ambiguous-embedded-promotion/b/repo.go:3:6 rename to r 9dcc2311bd737437",
@@ -5446,6 +5407,9 @@
           "p/wrapper.go:4:6 rename to UseBox daedd28453ea9046",
           "q/q.go:3:24 rename to UseOwn 62f422da3cc4a259",
           "q/q.go:8:30 rename to Private 5c04dd7076c88a05",
+          "range-variables.go:3:18 rename to total 513149ce74c8a93b",
+          "range-variables.go:4:2 rename to i f02cc14ae9f35b9e",
+          "range-variables.go:5:6 rename to v b025999860ea7380",
           "run.go:4:6 rename to Run ed388b67170f53fb",
           "shadow/local.go:2:6 rename to Opt 0d62228e267836fd",
           "shadow/local.go:4:3 rename to empty 661b708ba617afb9",
@@ -5470,6 +5434,16 @@
           "taguse/use.go:3:5 rename to Use eed9f3835b74dde7",
           "taguse/use.go:5:5 rename to S daf745760cb8a3e1",
           "taguse/use.go:6:5 rename to A e0c5f35e0e90fb1c"
+        ],
+        "tests/graph-navigation-parity.test.ts": [
+          "range-variables.go:3:18 rename to total 513149ce74c8a93b",
+          "range-variables.go:4:2 rename to i f02cc14ae9f35b9e",
+          "range-variables.go:5:6 rename to v b025999860ea7380"
+        ],
+        "tests/graph.test.ts": [
+          "range-variables.go:3:18 rename to total 513149ce74c8a93b",
+          "range-variables.go:4:2 rename to i f02cc14ae9f35b9e",
+          "range-variables.go:5:6 rename to v b025999860ea7380"
         ],
         "tests/languages/callable-consumer-matrix.test.ts": [
           "box.go:5:6 rename to target ef61247dd6fbe456",
@@ -5626,6 +5600,9 @@
           "pkg/pkg.go:7:6 rename to bytes 8539b736e676ff0b",
           "q/q.go:3:24 rename to UseOwn 62f422da3cc4a259",
           "q/q.go:8:30 rename to Private 5c04dd7076c88a05",
+          "range-variables.go:3:18 rename to total 513149ce74c8a93b",
+          "range-variables.go:4:2 rename to i f02cc14ae9f35b9e",
+          "range-variables.go:5:6 rename to v b025999860ea7380",
           "shadow.go:13:6 rename to bytes 64236c97cba9a0e0",
           "shadow.go:18:6 rename to bug 8ab4c6eb19df92da",
           "shadow/local.go:2:6 rename to Opt 0d62228e267836fd",
@@ -5993,6 +5970,9 @@
           "p/wrapper.go:4:6 rename to UseBox daedd28453ea9046",
           "q/q.go:3:24 rename to UseOwn 62f422da3cc4a259",
           "q/q.go:8:30 rename to Private 5c04dd7076c88a05",
+          "range-variables.go:3:18 rename to total 513149ce74c8a93b",
+          "range-variables.go:4:2 rename to i f02cc14ae9f35b9e",
+          "range-variables.go:5:6 rename to v b025999860ea7380",
           "shadow/local.go:2:6 rename to Opt 0d62228e267836fd",
           "shadow/local.go:4:3 rename to empty 661b708ba617afb9",
           "shadow/local.go:5:7 rename to Opt 0ec1350c093dcaf3",
@@ -6229,6 +6209,24 @@
           "factory/factory.go:9:37 definition 6f1619921cad6cb6",
           "factory/factory.go:9:37 definition from the old index 6f1619921cad6cb6",
           "factory/factory.go:9:41 definition inside the name 6f1619921cad6cb6",
+          "factory/other.go:5:15 definition aeaab86bc072aef6",
+          "factory/other.go:5:15 definition from the old index aeaab86bc072aef6",
+          "factory/other.go:5:19 definition inside the name aeaab86bc072aef6",
+          "factory/other.go:6:20 definition aeaab86bc072aef6",
+          "factory/other.go:6:20 definition from the old index aeaab86bc072aef6",
+          "factory/other.go:6:24 definition inside the name aeaab86bc072aef6",
+          "factory/other.go:7:17 definition aeaab86bc072aef6",
+          "factory/other.go:7:17 definition from the old index aeaab86bc072aef6",
+          "factory/other.go:7:21 definition inside the name aeaab86bc072aef6",
+          "factory/other.go:7:36 definition aeaab86bc072aef6",
+          "factory/other.go:7:36 definition from the old index aeaab86bc072aef6",
+          "factory/other.go:7:40 definition inside the name aeaab86bc072aef6",
+          "factory/other.go:9:15 definition aeaab86bc072aef6",
+          "factory/other.go:9:15 definition from the old index aeaab86bc072aef6",
+          "factory/other.go:9:19 definition inside the name aeaab86bc072aef6",
+          "factory/other.go:9:37 definition aeaab86bc072aef6",
+          "factory/other.go:9:37 definition from the old index aeaab86bc072aef6",
+          "factory/other.go:9:41 definition inside the name aeaab86bc072aef6",
           "moved.go:3:15 definition af03895da7d17f08",
           "moved.go:3:15 definition from the old index af03895da7d17f08",
           "moved.go:3:19 definition inside the name af03895da7d17f08",
@@ -6411,14 +6409,24 @@
           ".regressions/unicode_consumer.go:3:8 definition inside the name 87915bde7d3faba1",
           ".regressions/unicode_nfd_consumer.go:3:17 definition inside the name 1da50e335d260714",
           ".regressions/unicode_nfd_consumer.go:3:8 definition 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:11 definition inside the name 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:2 definition 1da50e335d260714",
+          "aliased-imports.go:10:15 definition inside the name 3b03add47fd34a85",
+          "aliased-imports.go:10:7 definition 3b03add47fd34a85",
           "aliased-imports.go:4:11 definition inside the name 3b03add47fd34a85",
           "aliased-imports.go:4:3 definition 3b03add47fd34a85",
           "aliased-imports.go:5:3 definition f73ce4aef47b26ba",
           "aliased-imports.go:5:9 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:13 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:7 definition f73ce4aef47b26ba",
+          "aliased-types.go:12:15 definition inside the name b94f5a2bd3a67f88",
+          "aliased-types.go:12:7 definition b94f5a2bd3a67f88",
           "aliased-types.go:4:11 definition inside the name b94f5a2bd3a67f88",
           "aliased-types.go:4:3 definition b94f5a2bd3a67f88",
           "aliased-types.go:5:3 definition 68fb66f5c29c586e",
           "aliased-types.go:5:9 definition inside the name 68fb66f5c29c586e",
+          "aliased-types.go:9:14 definition 68fb66f5c29c586e",
+          "aliased-types.go:9:20 definition inside the name 68fb66f5c29c586e",
           "app/app.go:12:21 definition da5eed3911e5f92c",
           "app/app.go:12:25 definition inside the name da5eed3911e5f92c",
           "app/app.go:12:43 definition da5eed3911e5f92c",
@@ -6532,6 +6540,22 @@
           "holder/types.go:3:38 definition inside the name 7122aef786de7748",
           "interfaces.go:3:14 definition inside the name 75ebf38799973551",
           "interfaces.go:3:8 definition 75ebf38799973551",
+          "interfaces.go:9:28 definition 75ebf38799973551",
+          "interfaces.go:9:34 definition inside the name 75ebf38799973551",
+          "main.go:10:12 definition inside the name d0647450c661c4f0",
+          "main.go:10:8 definition d0647450c661c4f0",
+          "main.go:12:14 definition d0647450c661c4f0",
+          "main.go:12:18 definition inside the name d0647450c661c4f0",
+          "main.go:15:3 definition d0647450c661c4f0",
+          "main.go:15:7 definition inside the name d0647450c661c4f0",
+          "main.go:16:3 definition 48eda0e0e77240c8",
+          "main.go:16:9 definition inside the name 48eda0e0e77240c8",
+          "main.go:17:11 definition d0647450c661c4f0",
+          "main.go:17:15 definition inside the name d0647450c661c4f0",
+          "main.go:18:14 definition 48eda0e0e77240c8",
+          "main.go:18:20 definition inside the name 48eda0e0e77240c8",
+          "main.go:9:3 definition d0647450c661c4f0",
+          "main.go:9:7 definition inside the name d0647450c661c4f0",
           "outer/wrapper.go:2:8 definition d6b25fd7f7facf64",
           "outer/wrapper.go:2:8 definition inside the name d6b25fd7f7facf64",
           "outer/wrapper.go:3:20 definition d6b25fd7f7facf64",
@@ -6563,58 +6587,132 @@
           "taguse/use.go:6:10 definition inside the name 32368dfa474f2208",
           "taguse/use.go:6:7 definition 32368dfa474f2208",
           "unicode_nfd_consumer.go:3:17 definition inside the name 4f7ff255aafcba66",
-          "unicode_nfd_consumer.go:3:8 definition 4f7ff255aafcba66"
+          "unicode_nfd_consumer.go:3:8 definition 4f7ff255aafcba66",
+          "unicode_nfd_consumer.go:6:11 definition inside the name 4f7ff255aafcba66",
+          "unicode_nfd_consumer.go:6:2 definition 4f7ff255aafcba66",
+          "utils.go:28:10 definition 1dd00e056155f85a",
+          "utils.go:28:16 definition inside the name 1dd00e056155f85a"
         ],
         "tests/graph-navigation-parity.test.ts": [
           ".regressions/unicode_consumer.go:3:8 definition 87915bde7d3faba1",
           ".regressions/unicode_consumer.go:3:8 definition inside the name 87915bde7d3faba1",
+          ".regressions/unicode_consumer.go:6:2 definition 87915bde7d3faba1",
+          ".regressions/unicode_consumer.go:6:2 definition inside the name 87915bde7d3faba1",
           ".regressions/unicode_nfd_consumer.go:3:17 definition inside the name 1da50e335d260714",
           ".regressions/unicode_nfd_consumer.go:3:8 definition 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:11 definition inside the name 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:2 definition 1da50e335d260714",
+          "aliased-imports.go:10:15 definition inside the name 3b03add47fd34a85",
+          "aliased-imports.go:10:7 definition 3b03add47fd34a85",
           "aliased-imports.go:4:11 definition inside the name 3b03add47fd34a85",
           "aliased-imports.go:4:3 definition 3b03add47fd34a85",
           "aliased-imports.go:5:3 definition f73ce4aef47b26ba",
           "aliased-imports.go:5:9 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:13 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:7 definition f73ce4aef47b26ba",
+          "aliased-types.go:12:15 definition inside the name b94f5a2bd3a67f88",
+          "aliased-types.go:12:7 definition b94f5a2bd3a67f88",
           "aliased-types.go:4:11 definition inside the name b94f5a2bd3a67f88",
           "aliased-types.go:4:3 definition b94f5a2bd3a67f88",
           "aliased-types.go:5:3 definition 68fb66f5c29c586e",
           "aliased-types.go:5:9 definition inside the name 68fb66f5c29c586e",
+          "aliased-types.go:9:14 definition 68fb66f5c29c586e",
+          "aliased-types.go:9:20 definition inside the name 68fb66f5c29c586e",
           "interfaces.go:3:14 definition inside the name 75ebf38799973551",
-          "interfaces.go:3:8 definition 75ebf38799973551"
+          "interfaces.go:3:8 definition 75ebf38799973551",
+          "interfaces.go:9:28 definition 75ebf38799973551",
+          "interfaces.go:9:34 definition inside the name 75ebf38799973551",
+          "main.go:10:12 definition inside the name d0647450c661c4f0",
+          "main.go:10:8 definition d0647450c661c4f0",
+          "main.go:12:14 definition d0647450c661c4f0",
+          "main.go:12:18 definition inside the name d0647450c661c4f0",
+          "main.go:15:3 definition d0647450c661c4f0",
+          "main.go:15:7 definition inside the name d0647450c661c4f0",
+          "main.go:16:3 definition 48eda0e0e77240c8",
+          "main.go:16:9 definition inside the name 48eda0e0e77240c8",
+          "main.go:17:11 definition d0647450c661c4f0",
+          "main.go:17:15 definition inside the name d0647450c661c4f0",
+          "main.go:18:14 definition 48eda0e0e77240c8",
+          "main.go:18:20 definition inside the name 48eda0e0e77240c8",
+          "main.go:9:3 definition d0647450c661c4f0",
+          "main.go:9:7 definition inside the name d0647450c661c4f0",
+          "utils.go:28:10 definition 1dd00e056155f85a",
+          "utils.go:28:16 definition inside the name 1dd00e056155f85a"
         ],
         "tests/graph.test.ts": [
           ".regressions/unicode_consumer.go:3:8 definition 87915bde7d3faba1",
           ".regressions/unicode_consumer.go:3:8 definition inside the name 87915bde7d3faba1",
+          ".regressions/unicode_consumer.go:6:2 definition 87915bde7d3faba1",
+          ".regressions/unicode_consumer.go:6:2 definition inside the name 87915bde7d3faba1",
           ".regressions/unicode_nfd_consumer.go:3:17 definition inside the name 1da50e335d260714",
           ".regressions/unicode_nfd_consumer.go:3:8 definition 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:11 definition inside the name 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:2 definition 1da50e335d260714",
+          "aliased-imports.go:10:15 definition inside the name 3b03add47fd34a85",
+          "aliased-imports.go:10:7 definition 3b03add47fd34a85",
           "aliased-imports.go:4:11 definition inside the name 3b03add47fd34a85",
           "aliased-imports.go:4:3 definition 3b03add47fd34a85",
           "aliased-imports.go:5:3 definition f73ce4aef47b26ba",
           "aliased-imports.go:5:9 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:13 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:7 definition f73ce4aef47b26ba",
+          "aliased-types.go:12:15 definition inside the name b94f5a2bd3a67f88",
+          "aliased-types.go:12:7 definition b94f5a2bd3a67f88",
           "aliased-types.go:4:11 definition inside the name b94f5a2bd3a67f88",
           "aliased-types.go:4:3 definition b94f5a2bd3a67f88",
           "aliased-types.go:5:3 definition 68fb66f5c29c586e",
           "aliased-types.go:5:9 definition inside the name 68fb66f5c29c586e",
+          "aliased-types.go:9:14 definition 68fb66f5c29c586e",
+          "aliased-types.go:9:20 definition inside the name 68fb66f5c29c586e",
           "interfaces.go:3:14 definition inside the name 75ebf38799973551",
-          "interfaces.go:3:8 definition 75ebf38799973551"
+          "interfaces.go:3:8 definition 75ebf38799973551",
+          "interfaces.go:9:28 definition 75ebf38799973551",
+          "interfaces.go:9:34 definition inside the name 75ebf38799973551",
+          "main.go:10:12 definition inside the name d0647450c661c4f0",
+          "main.go:10:8 definition d0647450c661c4f0",
+          "main.go:12:14 definition d0647450c661c4f0",
+          "main.go:12:18 definition inside the name d0647450c661c4f0",
+          "main.go:15:3 definition d0647450c661c4f0",
+          "main.go:15:7 definition inside the name d0647450c661c4f0",
+          "main.go:16:3 definition 48eda0e0e77240c8",
+          "main.go:16:9 definition inside the name 48eda0e0e77240c8",
+          "main.go:17:11 definition d0647450c661c4f0",
+          "main.go:17:15 definition inside the name d0647450c661c4f0",
+          "main.go:18:14 definition 48eda0e0e77240c8",
+          "main.go:18:20 definition inside the name 48eda0e0e77240c8",
+          "main.go:9:3 definition d0647450c661c4f0",
+          "main.go:9:7 definition inside the name d0647450c661c4f0",
+          "utils.go:28:10 definition 1dd00e056155f85a",
+          "utils.go:28:16 definition inside the name 1dd00e056155f85a"
         ],
-        "tests/import-language-extensions.test.ts": [
-          "main.go:2:9 definition of a mention aded1789ffd6bc6a"
-        ],
+        "tests/import-language-extensions.test.ts": ["main.go:2:9 definition of a mention aded1789ffd6bc6a"],
         "tests/languages/go.test.ts": [
           ".regressions/unicode_consumer.go:3:8 definition 87915bde7d3faba1",
           ".regressions/unicode_consumer.go:3:8 definition inside the name 87915bde7d3faba1",
+          ".regressions/unicode_consumer.go:6:2 definition 87915bde7d3faba1",
+          ".regressions/unicode_consumer.go:6:2 definition inside the name 87915bde7d3faba1",
           ".regressions/unicode_nfd_consumer.go:3:17 definition inside the name 1da50e335d260714",
           ".regressions/unicode_nfd_consumer.go:3:8 definition 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:11 definition inside the name 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:2 definition 1da50e335d260714",
           "alias/resource.go:3:17 definition f6baebdf65a0c325",
           "alias/resource.go:3:21 definition inside the name f6baebdf65a0c325",
+          "aliased-imports.go:10:15 definition inside the name 3b03add47fd34a85",
+          "aliased-imports.go:10:7 definition 3b03add47fd34a85",
           "aliased-imports.go:4:11 definition inside the name 3b03add47fd34a85",
           "aliased-imports.go:4:3 definition 3b03add47fd34a85",
           "aliased-imports.go:5:3 definition f73ce4aef47b26ba",
           "aliased-imports.go:5:9 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:13 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:7 definition f73ce4aef47b26ba",
+          "aliased-types.go:12:15 definition inside the name b94f5a2bd3a67f88",
+          "aliased-types.go:12:7 definition b94f5a2bd3a67f88",
           "aliased-types.go:4:11 definition inside the name b94f5a2bd3a67f88",
           "aliased-types.go:4:3 definition b94f5a2bd3a67f88",
           "aliased-types.go:5:3 definition 68fb66f5c29c586e",
           "aliased-types.go:5:9 definition inside the name 68fb66f5c29c586e",
+          "aliased-types.go:9:14 definition 68fb66f5c29c586e",
+          "aliased-types.go:9:20 definition inside the name 68fb66f5c29c586e",
           "aliased.go:3:13 definition inside the name 20d2b2460ca468d4",
           "aliased.go:3:8 definition 20d2b2460ca468d4",
           "aliased.go:5:30 definition 20d2b2460ca468d4",
@@ -6744,6 +6842,22 @@
           "holder/holder.go:4:47 definition inside the name 38d5bcad7e6f482a",
           "interfaces.go:3:14 definition inside the name 75ebf38799973551",
           "interfaces.go:3:8 definition 75ebf38799973551",
+          "interfaces.go:9:28 definition 75ebf38799973551",
+          "interfaces.go:9:34 definition inside the name 75ebf38799973551",
+          "main.go:10:12 definition inside the name d0647450c661c4f0",
+          "main.go:10:8 definition d0647450c661c4f0",
+          "main.go:12:14 definition d0647450c661c4f0",
+          "main.go:12:18 definition inside the name d0647450c661c4f0",
+          "main.go:15:3 definition d0647450c661c4f0",
+          "main.go:15:7 definition inside the name d0647450c661c4f0",
+          "main.go:16:3 definition 48eda0e0e77240c8",
+          "main.go:16:9 definition inside the name 48eda0e0e77240c8",
+          "main.go:17:11 definition d0647450c661c4f0",
+          "main.go:17:15 definition inside the name d0647450c661c4f0",
+          "main.go:18:14 definition 48eda0e0e77240c8",
+          "main.go:18:20 definition inside the name 48eda0e0e77240c8",
+          "main.go:9:3 definition d0647450c661c4f0",
+          "main.go:9:7 definition inside the name d0647450c661c4f0",
           "mid/mid.go:3:18 definition 807d05c3ae1b4f81",
           "mid/mid.go:3:22 definition inside the name 807d05c3ae1b4f81",
           "outer/wrapper.go:2:8 definition d6b25fd7f7facf64",
@@ -6806,23 +6920,35 @@
           "use/use.go:3:21 definition 69c4165a5e02367a",
           "use/use.go:3:25 definition inside the name 69c4165a5e02367a",
           "use/use.go:3:7 definition c9e05c8b5094349c",
-          "use/use.go:3:8 definition inside the name c9e05c8b5094349c"
+          "use/use.go:3:8 definition inside the name c9e05c8b5094349c",
+          "utils.go:28:10 definition 1dd00e056155f85a",
+          "utils.go:28:16 definition inside the name 1dd00e056155f85a"
         ],
         "tests/mixed-case-scope-inputs.test.ts": [
           "Nested/app/main.go:3:11 definition inside the name 2dd1dd416dc8d60c",
           "Nested/app/main.go:3:8 definition 2dd1dd416dc8d60c",
           "Nested/app/main.go:3:8 definition from the old index 2dd1dd416dc8d60c",
+          "Nested/app/main.go:5:25 definition 2dd1dd416dc8d60c",
+          "Nested/app/main.go:5:25 definition from the old index 2dd1dd416dc8d60c",
+          "Nested/app/main.go:5:28 definition inside the name 2dd1dd416dc8d60c",
           "ws/app/main.go:3:11 definition inside the name 7e7ec7b7c52899ee",
           "ws/app/main.go:3:8 definition 7e7ec7b7c52899ee",
-          "ws/app/main.go:3:8 definition from the old index 7e7ec7b7c52899ee"
+          "ws/app/main.go:3:8 definition from the old index 7e7ec7b7c52899ee",
+          "ws/app/main.go:5:25 definition 7e7ec7b7c52899ee",
+          "ws/app/main.go:5:25 definition from the old index 7e7ec7b7c52899ee",
+          "ws/app/main.go:5:28 definition inside the name 7e7ec7b7c52899ee"
         ],
         "tests/native-semantic-parity.test.ts": [
           ".regressions/unicode_consumer.go:3:8 definition 87915bde7d3faba1",
           ".regressions/unicode_consumer.go:3:8 definition inside the name 87915bde7d3faba1",
+          "aliased-types.go:12:15 definition inside the name b94f5a2bd3a67f88",
+          "aliased-types.go:12:7 definition b94f5a2bd3a67f88",
           "aliased-types.go:4:11 definition inside the name b94f5a2bd3a67f88",
           "aliased-types.go:4:3 definition b94f5a2bd3a67f88",
           "aliased-types.go:5:3 definition 68fb66f5c29c586e",
           "aliased-types.go:5:9 definition inside the name 68fb66f5c29c586e",
+          "aliased-types.go:9:14 definition 68fb66f5c29c586e",
+          "aliased-types.go:9:20 definition inside the name 68fb66f5c29c586e",
           "app/app.go:12:21 definition da5eed3911e5f92c",
           "app/app.go:12:25 definition inside the name da5eed3911e5f92c",
           "app/app.go:12:43 definition da5eed3911e5f92c",
@@ -6971,6 +7097,22 @@
           "holder/types.go:3:47 definition inside the name 7122aef786de7748",
           "interfaces.go:3:14 definition inside the name 75ebf38799973551",
           "interfaces.go:3:8 definition 75ebf38799973551",
+          "interfaces.go:9:28 definition 75ebf38799973551",
+          "interfaces.go:9:34 definition inside the name 75ebf38799973551",
+          "main.go:10:12 definition inside the name d0647450c661c4f0",
+          "main.go:10:8 definition d0647450c661c4f0",
+          "main.go:12:14 definition d0647450c661c4f0",
+          "main.go:12:18 definition inside the name d0647450c661c4f0",
+          "main.go:15:3 definition d0647450c661c4f0",
+          "main.go:15:7 definition inside the name d0647450c661c4f0",
+          "main.go:16:3 definition 48eda0e0e77240c8",
+          "main.go:16:9 definition inside the name 48eda0e0e77240c8",
+          "main.go:17:11 definition d0647450c661c4f0",
+          "main.go:17:15 definition inside the name d0647450c661c4f0",
+          "main.go:18:14 definition 48eda0e0e77240c8",
+          "main.go:18:20 definition inside the name 48eda0e0e77240c8",
+          "main.go:9:3 definition d0647450c661c4f0",
+          "main.go:9:7 definition inside the name d0647450c661c4f0",
           "outer/wrapper.go:2:8 definition d6b25fd7f7facf64",
           "outer/wrapper.go:2:8 definition from the old index d6b25fd7f7facf64",
           "outer/wrapper.go:2:8 definition inside the name d6b25fd7f7facf64",
@@ -6990,6 +7132,15 @@
           "q/q.go:7:20 definition inside the name 9747620752b790c2",
           "q/q.go:9:24 definition 9747620752b790c2",
           "q/q.go:9:26 definition inside the name 9747620752b790c2",
+          "tags/aliases.go:6:14 definition 7781680dcebcc2df",
+          "tags/aliases.go:6:14 definition from the old index 7781680dcebcc2df",
+          "tags/aliases.go:6:21 definition inside the name 7781680dcebcc2df",
+          "tags/aliases.go:7:10 definition 7781680dcebcc2df",
+          "tags/aliases.go:7:10 definition from the old index 7781680dcebcc2df",
+          "tags/aliases.go:7:17 definition inside the name 7781680dcebcc2df",
+          "tags/aliases.go:8:16 definition 7781680dcebcc2df",
+          "tags/aliases.go:8:16 definition from the old index 7781680dcebcc2df",
+          "tags/aliases.go:8:23 definition inside the name 7781680dcebcc2df",
           "taguse/use.go:3:12 definition inside the name 32368dfa474f2208",
           "taguse/use.go:3:9 definition 32368dfa474f2208",
           "taguse/use.go:3:9 definition from the old index 32368dfa474f2208",
@@ -7001,7 +7152,9 @@
           "taguse/use.go:5:9 definition from the old index 32368dfa474f2208",
           "taguse/use.go:6:10 definition inside the name 32368dfa474f2208",
           "taguse/use.go:6:7 definition 32368dfa474f2208",
-          "taguse/use.go:6:7 definition from the old index 32368dfa474f2208"
+          "taguse/use.go:6:7 definition from the old index 32368dfa474f2208",
+          "utils.go:28:10 definition 1dd00e056155f85a",
+          "utils.go:28:16 definition inside the name 1dd00e056155f85a"
         ],
         "tests/qualified-base.test.ts": [
           "app/w.go:13:2 definition 08994c0854e4927c",
@@ -7014,14 +7167,24 @@
           ".regressions/unicode_consumer.go:3:8 definition inside the name 87915bde7d3faba1",
           ".regressions/unicode_nfd_consumer.go:3:17 definition inside the name 1da50e335d260714",
           ".regressions/unicode_nfd_consumer.go:3:8 definition 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:11 definition inside the name 1da50e335d260714",
+          ".regressions/unicode_nfd_consumer.go:6:2 definition 1da50e335d260714",
+          "aliased-imports.go:10:15 definition inside the name 3b03add47fd34a85",
+          "aliased-imports.go:10:7 definition 3b03add47fd34a85",
           "aliased-imports.go:4:11 definition inside the name 3b03add47fd34a85",
           "aliased-imports.go:4:3 definition 3b03add47fd34a85",
           "aliased-imports.go:5:3 definition f73ce4aef47b26ba",
           "aliased-imports.go:5:9 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:13 definition inside the name f73ce4aef47b26ba",
+          "aliased-imports.go:9:7 definition f73ce4aef47b26ba",
+          "aliased-types.go:12:15 definition inside the name b94f5a2bd3a67f88",
+          "aliased-types.go:12:7 definition b94f5a2bd3a67f88",
           "aliased-types.go:4:11 definition inside the name b94f5a2bd3a67f88",
           "aliased-types.go:4:3 definition b94f5a2bd3a67f88",
           "aliased-types.go:5:3 definition 68fb66f5c29c586e",
           "aliased-types.go:5:9 definition inside the name 68fb66f5c29c586e",
+          "aliased-types.go:9:14 definition 68fb66f5c29c586e",
+          "aliased-types.go:9:20 definition inside the name 68fb66f5c29c586e",
           "app/app.go:12:21 definition da5eed3911e5f92c",
           "app/app.go:12:25 definition inside the name da5eed3911e5f92c",
           "app/app.go:12:43 definition da5eed3911e5f92c",
@@ -7143,6 +7306,22 @@
           "holder/types.go:3:38 definition inside the name 7122aef786de7748",
           "interfaces.go:3:14 definition inside the name 75ebf38799973551",
           "interfaces.go:3:8 definition 75ebf38799973551",
+          "interfaces.go:9:28 definition 75ebf38799973551",
+          "interfaces.go:9:34 definition inside the name 75ebf38799973551",
+          "main.go:10:12 definition inside the name d0647450c661c4f0",
+          "main.go:10:8 definition d0647450c661c4f0",
+          "main.go:12:14 definition d0647450c661c4f0",
+          "main.go:12:18 definition inside the name d0647450c661c4f0",
+          "main.go:15:3 definition d0647450c661c4f0",
+          "main.go:15:7 definition inside the name d0647450c661c4f0",
+          "main.go:16:3 definition 48eda0e0e77240c8",
+          "main.go:16:9 definition inside the name 48eda0e0e77240c8",
+          "main.go:17:11 definition d0647450c661c4f0",
+          "main.go:17:15 definition inside the name d0647450c661c4f0",
+          "main.go:18:14 definition 48eda0e0e77240c8",
+          "main.go:18:20 definition inside the name 48eda0e0e77240c8",
+          "main.go:9:3 definition d0647450c661c4f0",
+          "main.go:9:7 definition inside the name d0647450c661c4f0",
           "model/fields.go:6:16 definition a8ac7c748e65d6f7",
           "model/fields.go:6:22 definition inside the name a8ac7c748e65d6f7",
           "model/fields.go:7:25 definition a8ac7c748e65d6f7",
@@ -7165,6 +7344,12 @@
           "q/q.go:7:20 definition inside the name 9747620752b790c2",
           "q/q.go:9:24 definition 9747620752b790c2",
           "q/q.go:9:26 definition inside the name 9747620752b790c2",
+          "tags/aliases.go:6:14 definition 7781680dcebcc2df",
+          "tags/aliases.go:6:21 definition inside the name 7781680dcebcc2df",
+          "tags/aliases.go:7:10 definition 7781680dcebcc2df",
+          "tags/aliases.go:7:17 definition inside the name 7781680dcebcc2df",
+          "tags/aliases.go:8:16 definition 7781680dcebcc2df",
+          "tags/aliases.go:8:23 definition inside the name 7781680dcebcc2df",
           "taguse/use.go:3:12 definition inside the name 32368dfa474f2208",
           "taguse/use.go:3:9 definition 32368dfa474f2208",
           "taguse/use.go:4:12 definition 32368dfa474f2208",
@@ -7174,7 +7359,11 @@
           "taguse/use.go:6:10 definition inside the name 32368dfa474f2208",
           "taguse/use.go:6:7 definition 32368dfa474f2208",
           "unicode_nfd_consumer.go:3:17 definition inside the name 4f7ff255aafcba66",
-          "unicode_nfd_consumer.go:3:8 definition 4f7ff255aafcba66"
+          "unicode_nfd_consumer.go:3:8 definition 4f7ff255aafcba66",
+          "unicode_nfd_consumer.go:6:11 definition inside the name 4f7ff255aafcba66",
+          "unicode_nfd_consumer.go:6:2 definition 4f7ff255aafcba66",
+          "utils.go:28:10 definition 1dd00e056155f85a",
+          "utils.go:28:16 definition inside the name 1dd00e056155f85a"
         ],
         "tests/rename-preview.test.ts": [
           "item.go:10:25 definition c19b51ef0cb60d99",
@@ -7206,12 +7395,18 @@
           "main.go:5:17 definition inside the name ebd7cbf1231dede8"
         ],
         "tests/warm-cache-scope-manifests.test.ts": [
+          "WORKSPACE/main.go:5:15 definition 134975dcb01b9c43",
+          "WORKSPACE/main.go:5:15 definition from the old index 134975dcb01b9c43",
+          "WORKSPACE/main.go:5:17 definition inside the name 134975dcb01b9c43",
           "mod/main.go:5:15 definition fd165902f449db90",
           "mod/main.go:5:15 definition from the old index fd165902f449db90",
           "mod/main.go:5:18 definition inside the name fd165902f449db90",
           "ws/app/main.go:3:11 definition inside the name 7e7ec7b7c52899ee",
           "ws/app/main.go:3:8 definition 7e7ec7b7c52899ee",
-          "ws/app/main.go:3:8 definition from the old index 7e7ec7b7c52899ee"
+          "ws/app/main.go:3:8 definition from the old index 7e7ec7b7c52899ee",
+          "ws/app/main.go:5:25 definition 7e7ec7b7c52899ee",
+          "ws/app/main.go:5:25 definition from the old index 7e7ec7b7c52899ee",
+          "ws/app/main.go:5:28 definition inside the name 7e7ec7b7c52899ee"
         ]
       }
     },
@@ -9209,9 +9404,7 @@
           "utils.go:21:24 rename 2d8dc656f4d358b2",
           "utils.go:21:24 rename 5d51c4c54a0c8f64"
         ],
-        "tests/qualified-base.test.ts": [
-          "other/base.go:5:13 rename 14902812e6aac168"
-        ],
+        "tests/qualified-base.test.ts": ["other/base.go:5:13 rename 14902812e6aac168"],
         "tests/receiver-call-edges.test.ts": [
           "gox.go:3:16 rename 6fe3af29c501a7ee",
           "host.go:5:19 rename 4cb594725e9c91ff",
@@ -9266,11 +9459,6 @@
       "reason": "The Go checker preserves the bindings after these edits. The old scope conflict is not a collision; the preview still refuses to promise that the rename is safe.",
       "cases": {
         "tests/call-form-matrix.go.test.ts": [
-          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
-          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
-          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
-          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
-          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
           "binding/use.go:12:14 rename to RunInspect e9348d3b519ecff5",
           "binding/use.go:4:14 rename to Run 4b22f4c137e41993",
           "binding/use.go:8:18 rename to RunReceiver 1a5601775ae3fc93",
@@ -9355,14 +9543,7 @@
           "r/decoy.go:4:16 rename to Widget 7a1f250e0ff346c4"
         ],
         "tests/goto.test.ts": [
-          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
-          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
           "app/app.go:8:14 rename to Buffer e2e6ec87f5156811",
-          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
-          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
-          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
-          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
-          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
           "binding/use.go:12:14 rename to RunInspect e9348d3b519ecff5",
           "binding/use.go:4:14 rename to Run 4b22f4c137e41993",
           "binding/use.go:8:18 rename to RunReceiver 1a5601775ae3fc93",
@@ -9388,21 +9569,11 @@
           "run.go:3:14 rename to other 8517862c02f9ccfa",
           "store/types.go:4:24 rename to Repo 5f7e95554bbc65b8",
           "tags/types.go:4:23 rename to Pass bac28217491ca290",
-          "tags/types.go:4:6 rename to Mode 7c89f86c4a8e04e2",
-          "tags/types.go:5:6 rename to Visit 64eb9fcecaa376ed",
           "tags/types.go:6:13 rename to Diagnostic f84d5d613c4dccba",
-          "tags/types.go:7:25 rename to TaggedList c484be3d1396b22f",
-          "tags/types.go:7:6 rename to Where 99299f706ad503e2"
+          "tags/types.go:7:25 rename to TaggedList c484be3d1396b22f"
         ],
         "tests/languages/go.test.ts": [
-          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
-          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
           "app/app.go:8:14 rename to Buffer e2e6ec87f5156811",
-          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
-          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
-          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
-          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
-          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
           "binding/use.go:12:14 rename to RunInspect e9348d3b519ecff5",
           "binding/use.go:4:14 rename to Run 4b22f4c137e41993",
           "binding/use.go:8:18 rename to RunReceiver 1a5601775ae3fc93",
@@ -9447,21 +9618,12 @@
           "t.go:5:10 rename to I 605e5e9fd0f07eff",
           "t.go:7:19 rename to T d121e2aaef26367b",
           "tags/types.go:4:23 rename to Pass bac28217491ca290",
-          "tags/types.go:4:6 rename to Mode 7c89f86c4a8e04e2",
-          "tags/types.go:5:6 rename to Visit 64eb9fcecaa376ed",
           "tags/types.go:6:13 rename to Diagnostic f84d5d613c4dccba",
-          "tags/types.go:7:25 rename to TaggedList c484be3d1396b22f",
-          "tags/types.go:7:6 rename to Where 99299f706ad503e2"
+          "tags/types.go:7:25 rename to TaggedList c484be3d1396b22f"
         ],
         "tests/native-semantic-parity.test.ts": [
-          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
-          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
           "app/app.go:8:14 rename to Buffer e2e6ec87f5156811",
           "base/inner.go:2:20 rename to Inner dd9e554affbee8e2",
-          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
-          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
-          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
-          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
           "binding/use.go:12:14 rename to RunInspect e9348d3b519ecff5",
           "binding/use.go:4:14 rename to Run 4b22f4c137e41993",
           "binding/use.go:8:18 rename to RunReceiver 1a5601775ae3fc93",
@@ -9503,15 +9665,10 @@
           "t.go:5:10 rename to I 605e5e9fd0f07eff",
           "t.go:7:19 rename to T d121e2aaef26367b",
           "tags/types.go:4:23 rename to Pass bac28217491ca290",
-          "tags/types.go:4:6 rename to Mode 7c89f86c4a8e04e2",
-          "tags/types.go:5:6 rename to Visit 64eb9fcecaa376ed",
           "tags/types.go:6:13 rename to Diagnostic f84d5d613c4dccba",
-          "tags/types.go:7:25 rename to TaggedList c484be3d1396b22f",
-          "tags/types.go:7:6 rename to Where 99299f706ad503e2"
+          "tags/types.go:7:25 rename to TaggedList c484be3d1396b22f"
         ],
-        "tests/qualified-base.test.ts": [
-          "other/base.go:5:13 rename to Base 18d18dfa7d791339"
-        ],
+        "tests/qualified-base.test.ts": ["other/base.go:5:13 rename to Base 18d18dfa7d791339"],
         "tests/receiver-call-edges.test.ts": [
           "factory.go:3:16 rename to Face 13fb3891a5fea955",
           "factory.go:4:23 rename to makeBox 2fe00c7df3525fb2",
@@ -9530,15 +9687,8 @@
           "main.go:3:23 rename to Decoy 98b3272eebff36af"
         ],
         "tests/references.test.ts": [
-          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
-          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
           "app/app.go:8:14 rename to Buffer e2e6ec87f5156811",
           "b.go:5:18 rename to Triple fa343936d2f3aedf",
-          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
-          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
-          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
-          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
-          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
           "binding/use.go:12:14 rename to RunInspect e9348d3b519ecff5",
           "binding/use.go:4:14 rename to Run 4b22f4c137e41993",
           "binding/use.go:8:18 rename to RunReceiver 1a5601775ae3fc93",
@@ -9576,29 +9726,17 @@
           "tags/types.go:4:23 rename to Pass 53c8bfc531dd75ee",
           "tags/types.go:4:23 rename to Pass 8cd17a48a12d22f3",
           "tags/types.go:4:23 rename to Pass bac28217491ca290",
-          "tags/types.go:4:6 rename to Mode 20daf7c8056ddd37",
-          "tags/types.go:4:6 rename to Mode 7c89f86c4a8e04e2",
-          "tags/types.go:4:6 rename to Mode d493fa78af19451e",
           "tags/types.go:5:23 rename to Pass 6b7c9ddd0ebda08d",
-          "tags/types.go:5:6 rename to Mode 46626c36ef0ca07a",
-          "tags/types.go:5:6 rename to Visit 28dae24d5faed2c5",
-          "tags/types.go:5:6 rename to Visit 64eb9fcecaa376ed",
-          "tags/types.go:5:6 rename to Visit fc1406b5fcfe8347",
           "tags/types.go:6:13 rename to Diagnostic 27c4ecb8c0b4371e",
           "tags/types.go:6:13 rename to Diagnostic 8a784782629c9d08",
           "tags/types.go:6:13 rename to Diagnostic b3dd7a74dc273563",
           "tags/types.go:6:13 rename to Diagnostic f84d5d613c4dccba",
-          "tags/types.go:6:6 rename to Visit 5549c4d0b94dc621",
           "tags/types.go:7:13 rename to Diagnostic 51efd25a8d448dbd",
           "tags/types.go:7:25 rename to TaggedList 5df583872778252a",
           "tags/types.go:7:25 rename to TaggedList 8ace962ba94e8df2",
           "tags/types.go:7:25 rename to TaggedList c484be3d1396b22f",
           "tags/types.go:7:25 rename to TaggedList caa6ebd238370c9a",
-          "tags/types.go:7:6 rename to Where 7763d0afa796e021",
-          "tags/types.go:7:6 rename to Where 99299f706ad503e2",
-          "tags/types.go:7:6 rename to Where c7364f45dab649ac",
-          "tags/types.go:8:25 rename to TaggedList 832b69976952cc26",
-          "tags/types.go:8:6 rename to Where 831451c92c3f753c"
+          "tags/types.go:8:25 rename to TaggedList 832b69976952cc26"
         ],
         "tests/rename-preview.test.ts": [
           "decoy/item.go:5:20 rename to Owner fe6b3ad46acfc4f0",
@@ -9614,9 +9752,7 @@
           "other.go:6:33 rename to TakenMethod 6cbd2a5c564ca923",
           "owner.go:4:14 rename to Owner 3ea3e3c8b0ec4631"
         ],
-        "tests/rust-go-zig-navigation.test.ts": [
-          "pkg/t.go:5:10 rename to T a7a7a0831a254182"
-        ],
+        "tests/rust-go-zig-navigation.test.ts": ["pkg/t.go:5:10 rename to T a7a7a0831a254182"],
         "tests/type-hierarchy-language-parity.test.ts": [
           "hierarchy.go:4:3 rename to GoWorker 8777a43008ffa981",
           "hierarchy.go:8:3 rename to GoStruct 6ef8a4958f254bf6",
@@ -10198,6 +10334,498 @@
         ]
       }
     },
+    "go_scope_collision": {
+      "reason": "The new spelling is already declared in the same Go parameter list or an active file of the same package. The language disallows both declarations there.",
+      "cases": {
+        "tests/call-form-matrix.go.test.ts": [
+          "calc.go:3:10 rename to b cdd66e117b117aec",
+          "calc.go:7:6 rename to add 8e07743256567252",
+          "decoy.go:3:10 rename to b dbbd7f08bb1117b4"
+        ],
+        "tests/comments-in-calls.test.ts": [
+          "a.go:12:6 rename to fOnly b416c0cd2ef824a3",
+          "a.go:14:6 rename to usefOnly a155aa44c32eea66",
+          "a.go:16:6 rename to fFirst 4b41add7ca2c8107",
+          "a.go:3:2 rename to p2 54c47c95914f5f97",
+          "a.go:4:6 rename to fMiddle 249b558d6ef00754",
+          "a.go:6:14 rename to p2 3b5dbfa4f9adc656",
+          "a.go:8:6 rename to fLast 57878d64e55d547f"
+        ],
+        "tests/declared-return-receivers.test.ts": [
+          "factory/other.go:7:14 rename to b 5d46fd07e5b4d989",
+          "factory/other.go:7:14 rename to b b4e8226e5bc70cc6",
+          "factory/other.go:7:30 rename to c aa3bc899de7b9f3a",
+          "factory/other.go:7:30 rename to c e6998f37d1d3df00",
+          "factory/other.go:8:14 rename to a 9cab5a1ad3997063",
+          "factory/other.go:8:14 rename to a bd66da7d59c41cbf"
+        ],
+        "tests/goto.test.ts": [
+          "contracts.go:11:19 rename to value 282e6f89f32f7f2e",
+          "helpers.go:3:6 rename to AnotherHelper 0d0a94cee459b2d7",
+          "helpers.go:7:6 rename to HelperFromHelpers 04afbd9b3d993d56",
+          "utils.go:25:7 rename to ReExportedHelper bbac6dd28fd7d57f",
+          "utils.go:27:6 rename to HelperFunction 6bd3e0ac98af17d2",
+          "utils.go:5:6 rename to UtilityClass 4c75e880c14d2fde"
+        ],
+        "tests/graph-navigation-parity.test.ts": [
+          "contracts.go:11:19 rename to value 282e6f89f32f7f2e",
+          "helpers.go:3:6 rename to AnotherHelper 0d0a94cee459b2d7",
+          "helpers.go:7:6 rename to HelperFromHelpers 04afbd9b3d993d56",
+          "utils.go:25:7 rename to ReExportedHelper bbac6dd28fd7d57f",
+          "utils.go:27:6 rename to HelperFunction 6bd3e0ac98af17d2",
+          "utils.go:5:6 rename to UtilityClass 4c75e880c14d2fde"
+        ],
+        "tests/graph.test.ts": [
+          "contracts.go:11:19 rename to value 282e6f89f32f7f2e",
+          "helpers.go:3:6 rename to AnotherHelper 0d0a94cee459b2d7",
+          "helpers.go:7:6 rename to HelperFromHelpers 04afbd9b3d993d56",
+          "utils.go:25:7 rename to ReExportedHelper bbac6dd28fd7d57f",
+          "utils.go:27:6 rename to HelperFunction 6bd3e0ac98af17d2",
+          "utils.go:5:6 rename to UtilityClass 4c75e880c14d2fde"
+        ],
+        "tests/languages/go.test.ts": [
+          "contracts.go:11:19 rename to value 282e6f89f32f7f2e",
+          "helpers.go:3:6 rename to AnotherHelper 0d0a94cee459b2d7",
+          "helpers.go:7:6 rename to HelperFromHelpers 04afbd9b3d993d56",
+          "utils.go:25:7 rename to ReExportedHelper bbac6dd28fd7d57f",
+          "utils.go:27:6 rename to HelperFunction 6bd3e0ac98af17d2",
+          "utils.go:5:6 rename to UtilityClass 4c75e880c14d2fde"
+        ],
+        "tests/mixed-case-scope-inputs.test.ts": [
+          "NESTED-decoy/calc/add.go:3:10 rename to b 4aabf80a661350fe",
+          "SHARED-decoy/calc/add.go:3:10 rename to b 3c747959fa60f186",
+          "WS-decoy/bravo/calc/add.go:3:10 rename to b af64715f5d9fac35",
+          "new/calc/add.go:3:10 rename to b b362ae8e6d17906a",
+          "old/calc/add.go:3:10 rename to b cfdac6ec404a1071",
+          "shared/calc/add.go:3:10 rename to b 98b90739853f00e1",
+          "ws/alpha/calc/add.go:3:10 rename to b 393787213cfdefd1",
+          "ws/app/calc/add.go:3:10 rename to b 11eac222f8a7df5d",
+          "ws/bravo/calc/add.go:3:10 rename to b 32179473a02e5d53"
+        ],
+        "tests/native-semantic-parity.test.ts": [
+          "helpers.go:3:6 rename to AnotherHelper 0d0a94cee459b2d7",
+          "helpers.go:7:6 rename to HelperFromHelpers 04afbd9b3d993d56",
+          "tags/aliases.go:10:5 rename to TaggedList 1461cc9f689edc84",
+          "tags/aliases.go:11:6 rename to After ef32e687362058fc",
+          "tags/aliases.go:13:6 rename to After ef32e687362058fc",
+          "tags/aliases.go:14:5 rename to Analyzer fb238f704fa6545f",
+          "tags/aliases.go:6:3 rename to Pass 1c8298c9d6c6882d",
+          "tags/aliases.go:7:3 rename to Diagnostic a099947425411559",
+          "tags/aliases.go:8:3 rename to FromAlias 28d7cab7e6c91e68",
+          "utils.go:25:7 rename to ReExportedHelper bbac6dd28fd7d57f",
+          "utils.go:27:6 rename to HelperFunction 6bd3e0ac98af17d2",
+          "utils.go:5:6 rename to UtilityClass 4c75e880c14d2fde"
+        ],
+        "tests/references.test.ts": [
+          "contracts.go:11:19 rename to value 282e6f89f32f7f2e",
+          "helpers.go:3:6 rename to AnotherHelper 0d0a94cee459b2d7",
+          "helpers.go:7:6 rename to HelperFromHelpers 04afbd9b3d993d56",
+          "tags/aliases.go:10:5 rename to TaggedList 1461cc9f689edc84",
+          "tags/aliases.go:11:6 rename to After ef32e687362058fc",
+          "tags/aliases.go:13:6 rename to After ef32e687362058fc",
+          "tags/aliases.go:14:5 rename to Analyzer fb238f704fa6545f",
+          "tags/aliases.go:6:3 rename to Pass 1c8298c9d6c6882d",
+          "tags/aliases.go:7:3 rename to Diagnostic a099947425411559",
+          "tags/aliases.go:8:3 rename to FromAlias 28d7cab7e6c91e68",
+          "tags/peer.go:2:5 rename to Shadow d58376b267bcddaf",
+          "tags/peer.go:3:13 rename to value da56e7f19cb8c164",
+          "tags/peer.go:3:6 rename to Analyzer 7d602d44e76ca40c",
+          "tags/types.go:10:6 rename to Before 17438ae044804eaf",
+          "tags/types.go:8:6 rename to Before 17438ae044804eaf",
+          "utils.go:25:7 rename to ReExportedHelper bbac6dd28fd7d57f",
+          "utils.go:27:6 rename to HelperFunction 6bd3e0ac98af17d2",
+          "utils.go:5:6 rename to UtilityClass 4c75e880c14d2fde"
+        ],
+        "tests/warm-cache-scope-manifests.test.ts": [
+          "other/calc/add.go:3:10 rename to b fb4ff90bf130d810",
+          "shared/calc/add.go:3:10 rename to b 98b90739853f00e1",
+          "ws/alpha/calc/add.go:3:10 rename to b 393787213cfdefd1",
+          "ws/app/calc/add.go:3:10 rename to b 11eac222f8a7df5d",
+          "ws/bravo/calc/add.go:3:10 rename to b 32179473a02e5d53",
+          "ws/other/calc/add.go:3:10 rename to b 6377e963d180245f"
+        ]
+      }
+    },
+    "go_local_rename": {
+      "reason": "The compiler confirms the edits preserve bindings inside the defining function. An unrelated package problem cannot change these local bindings.",
+      "cases": {
+        "tests/call-form-matrix.go.test.ts": [
+          "calc.go:3:13 rename to sumPair b76f1f1067aac7ee",
+          "decoy.go:3:13 rename to add 7417522c7795e921"
+        ],
+        "tests/declared-return-receivers.test.ts": [
+          "assigned/use.go:12:3 rename to run 91d4c12e3819ef82",
+          "factory/factory.go:5:33 rename to Generic 3a2769d8c9c03681",
+          "factory/factory.go:6:21 rename to AsView 2f7de74dbba0370a",
+          "moved.go:5:33 rename to Generic 17b6f3f3ca580cd7",
+          "moved.go:6:21 rename to AsView 915211c5a5628194"
+        ],
+        "tests/edge-corpus.test.ts": [
+          "other/repo.go:4:22 rename to Make 5954ff1004856683",
+          "other/repo.go:4:7 rename to Save 9c404c93a9a739de",
+          "store/repo.go:5:7 rename to Save 79a5bdf4ffb2429a",
+          "store/repo.go:6:7 rename to secret 3a33ad5ad717f5f6",
+          "store/small.go:10:2 rename to Mode cde0c9849d124c1f",
+          "widget/methods.go:14:7 rename to GetName 4b0f9e2295445dca",
+          "widget/methods.go:19:7 rename to Run 0a2b332c1353e88f",
+          "widget/methods.go:24:7 rename to whisper f1427d1e90a7f4c8",
+          "widget/methods.go:4:7 rename to Value 6823a832f3bb24b2",
+          "widget/methods.go:9:7 rename to Pointer 1dd2314eb2c014e0"
+        ],
+        "tests/goto.test.ts": [
+          "contracts.go:11:26 rename to Runner 465a63f4a4e1e40d",
+          "embedding.go:16:7 rename to ValueReceiverMethod 358ea18ed6ed379c",
+          "embedding.go:21:2 rename to EmbeddedInner d1326a85f7e9cee2",
+          "embedding.go:7:7 rename to GetName 50419fadd8e53ad9",
+          "range-variables.go:5:9 rename to rangeValues 6bb2202083be9787",
+          "range-variables.go:8:9 rename to rangeValues 6bb2202083be9787"
+        ],
+        "tests/graph-navigation-parity.test.ts": [
+          "contracts.go:11:26 rename to Runner 465a63f4a4e1e40d",
+          "embedding.go:16:7 rename to ValueReceiverMethod 358ea18ed6ed379c",
+          "embedding.go:21:2 rename to EmbeddedInner d1326a85f7e9cee2",
+          "embedding.go:7:7 rename to GetName 50419fadd8e53ad9",
+          "range-variables.go:5:9 rename to rangeValues 6bb2202083be9787",
+          "range-variables.go:8:9 rename to rangeValues 6bb2202083be9787"
+        ],
+        "tests/graph.test.ts": [
+          "contracts.go:11:26 rename to Runner 465a63f4a4e1e40d",
+          "embedding.go:16:7 rename to ValueReceiverMethod 358ea18ed6ed379c",
+          "embedding.go:21:2 rename to EmbeddedInner d1326a85f7e9cee2",
+          "embedding.go:7:7 rename to GetName 50419fadd8e53ad9",
+          "range-variables.go:5:9 rename to rangeValues 6bb2202083be9787",
+          "range-variables.go:8:9 rename to rangeValues 6bb2202083be9787"
+        ],
+        "tests/languages/go.test.ts": [
+          "contracts.go:11:26 rename to Runner 465a63f4a4e1e40d",
+          "embedding.go:16:7 rename to ValueReceiverMethod 358ea18ed6ed379c",
+          "embedding.go:21:2 rename to EmbeddedInner d1326a85f7e9cee2",
+          "embedding.go:7:7 rename to GetName 50419fadd8e53ad9",
+          "range-variables.go:5:9 rename to rangeValues 6bb2202083be9787",
+          "range-variables.go:8:9 rename to rangeValues 6bb2202083be9787",
+          "shadow.go:14:6 rename to callback 70bc13395c9808b9"
+        ],
+        "tests/mixed-case-scope-inputs.test.ts": [
+          "NESTED-decoy/calc/add.go:3:13 rename to Add 82621c447c5405b1",
+          "SHARED-decoy/calc/add.go:3:13 rename to Add ccbf40e014367592",
+          "WS-decoy/bravo/calc/add.go:3:13 rename to Add fe45cb40e555cecd",
+          "new/calc/add.go:3:13 rename to Add f7a92df6596b769e",
+          "old/calc/add.go:3:13 rename to Add 34c51f21b9793943",
+          "shared/calc/add.go:3:13 rename to Add 1f4e3957a58564d7",
+          "ws/alpha/calc/add.go:3:13 rename to Add f3c48f930dbaeb03",
+          "ws/app/calc/add.go:3:13 rename to Add 385b7799c718158e",
+          "ws/bravo/calc/add.go:3:13 rename to Add 7bd7896093fdf4ba"
+        ],
+        "tests/references.test.ts": [
+          "contracts.go:11:26 rename to Runner 465a63f4a4e1e40d",
+          "embedding.go:16:7 rename to ValueReceiverMethod 358ea18ed6ed379c",
+          "embedding.go:21:2 rename to EmbeddedInner d1326a85f7e9cee2",
+          "embedding.go:7:7 rename to GetName 50419fadd8e53ad9",
+          "range-variables.go:5:9 rename to rangeValues 6bb2202083be9787",
+          "range-variables.go:8:9 rename to rangeValues 6bb2202083be9787"
+        ],
+        "tests/rust-go-zig-navigation.test.ts": ["util/util.go:3:13 rename to hidden 3c922ecdb22dff04"],
+        "tests/warm-cache-scope-manifests.test.ts": [
+          "other/calc/add.go:3:13 rename to Add 50a1e7aebff7bd9b",
+          "shared/calc/add.go:3:13 rename to Add 1f4e3957a58564d7",
+          "ws/alpha/calc/add.go:3:13 rename to Add f3c48f930dbaeb03",
+          "ws/app/calc/add.go:3:13 rename to Add 385b7799c718158e",
+          "ws/bravo/calc/add.go:3:13 rename to Add 7bd7896093fdf4ba",
+          "ws/other/calc/add.go:3:13 rename to Add f173c6c3ccfc8b51"
+        ]
+      }
+    },
+    "go_build_shared_rename": {
+      "reason": "The Go checker confirms the two declarations in mutually exclusive builds. A rename cannot be called safe when the name is shared by those builds.",
+      "cases": {
+        "tests/call-form-matrix.go.test.ts": [
+          "binding/Zeta.go:4:6 rename 27e287497826344a",
+          "binding/alpha.go:4:6 rename 27e287497826344a",
+          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
+          "binding/binding.go:7:6 rename 22f6d6f126a203f0",
+          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
+          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
+          "binding/binding_nomsgpack.go:4:6 rename 22f6d6f126a203f0",
+          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
+          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25"
+        ],
+        "tests/edge-corpus.test.ts": [
+          "store/full.go:11:7 rename 60dc6b72877a9efa",
+          "store/full.go:7:2 rename 3e2ff06b1a3bb173",
+          "store/small.go:5:5 rename ee353cb00408bb44",
+          "store/small.go:7:7 rename ef997eed62423a19"
+        ],
+        "tests/goto.test.ts": [
+          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
+          "alt/alternate.go:4:6 rename 009b04c204bd6abf",
+          "alt/alternate.go:4:6 rename to Run b6ae3987912b1026",
+          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
+          "alt/default.go:4:6 rename 009b04c204bd6abf",
+          "alt/default.go:4:6 rename to Run b6ae3987912b1026",
+          "binding/Zeta.go:4:6 rename 27e287497826344a",
+          "binding/alpha.go:4:6 rename 27e287497826344a",
+          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
+          "binding/binding.go:7:6 rename 22f6d6f126a203f0",
+          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
+          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
+          "binding/binding_nomsgpack.go:4:6 rename 22f6d6f126a203f0",
+          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
+          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
+          "tags/aliases.go:11:6 rename 3972f55eaa4c42a2",
+          "tags/aliases.go:13:6 rename 7cad656451111bc2",
+          "tags/aliases.go:6:3 rename 078a5b202d29d0bc",
+          "tags/aliases.go:7:3 rename f28fb5b3e3ba2ca0",
+          "tags/aliases.go:8:3 rename 6ea451904ef5f828",
+          "tags/types.go:10:6 rename 7cad656451111bc2",
+          "tags/types.go:4:6 rename 078a5b202d29d0bc",
+          "tags/types.go:4:6 rename to Mode 7c89f86c4a8e04e2",
+          "tags/types.go:5:6 rename f28fb5b3e3ba2ca0",
+          "tags/types.go:5:6 rename to Visit 64eb9fcecaa376ed",
+          "tags/types.go:7:6 rename 6ea451904ef5f828",
+          "tags/types.go:7:6 rename to Where 99299f706ad503e2",
+          "tags/types.go:8:6 rename 3972f55eaa4c42a2"
+        ],
+        "tests/languages/go.test.ts": [
+          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
+          "alt/alternate.go:4:6 rename 009b04c204bd6abf",
+          "alt/alternate.go:4:6 rename to Run b6ae3987912b1026",
+          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
+          "alt/default.go:4:6 rename 009b04c204bd6abf",
+          "alt/default.go:4:6 rename to Run b6ae3987912b1026",
+          "binding/Zeta.go:4:6 rename 27e287497826344a",
+          "binding/alpha.go:4:6 rename 27e287497826344a",
+          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
+          "binding/binding.go:7:6 rename 22f6d6f126a203f0",
+          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
+          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
+          "binding/binding_nomsgpack.go:4:6 rename 22f6d6f126a203f0",
+          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
+          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
+          "c11 q20 previewRenameInSnapshot 992a2e97ba54105f",
+          "c11 q22 previewRenameInSnapshot f8d248c5e4b831bb",
+          "c11 q35 previewRenameInSnapshot 992a2e97ba54105f",
+          "c11 q37 previewRenameInSnapshot f8d248c5e4b831bb",
+          "c11 q5 previewRenameInSnapshot 992a2e97ba54105f",
+          "c11 q7 previewRenameInSnapshot f8d248c5e4b831bb",
+          "c31 q100 previewRenameInSnapshot 95286cacc017a35c",
+          "c31 q102 previewRenameInSnapshot 1ad53bec7cad699f",
+          "c31 q139 previewRenameInSnapshot f995948d02cda0f6",
+          "c31 q141 previewRenameInSnapshot 54d3089933160e91",
+          "c31 q143 previewRenameInSnapshot f4bb6aa7ee52bb15",
+          "c31 q145 previewRenameInSnapshot 15308719de362a20",
+          "c31 q147 previewRenameInSnapshot ad6de105ae3c1cc6",
+          "c31 q149 previewRenameInSnapshot a83509b683dbfd53",
+          "c31 q151 previewRenameInSnapshot 95286cacc017a35c",
+          "c31 q153 previewRenameInSnapshot 1ad53bec7cad699f",
+          "c31 q37 previewRenameInSnapshot f995948d02cda0f6",
+          "c31 q39 previewRenameInSnapshot 54d3089933160e91",
+          "c31 q41 previewRenameInSnapshot f4bb6aa7ee52bb15",
+          "c31 q43 previewRenameInSnapshot 15308719de362a20",
+          "c31 q45 previewRenameInSnapshot ad6de105ae3c1cc6",
+          "c31 q47 previewRenameInSnapshot a83509b683dbfd53",
+          "c31 q49 previewRenameInSnapshot 95286cacc017a35c",
+          "c31 q51 previewRenameInSnapshot 1ad53bec7cad699f",
+          "c31 q88 previewRenameInSnapshot f995948d02cda0f6",
+          "c31 q90 previewRenameInSnapshot 54d3089933160e91",
+          "c31 q92 previewRenameInSnapshot f4bb6aa7ee52bb15",
+          "c31 q94 previewRenameInSnapshot 15308719de362a20",
+          "c31 q96 previewRenameInSnapshot ad6de105ae3c1cc6",
+          "c31 q98 previewRenameInSnapshot a83509b683dbfd53",
+          "tags/aliases.go:11:6 rename 3972f55eaa4c42a2",
+          "tags/aliases.go:13:6 rename 7cad656451111bc2",
+          "tags/aliases.go:6:3 rename 078a5b202d29d0bc",
+          "tags/aliases.go:7:3 rename f28fb5b3e3ba2ca0",
+          "tags/aliases.go:8:3 rename 6ea451904ef5f828",
+          "tags/types.go:10:6 rename 7cad656451111bc2",
+          "tags/types.go:4:6 rename 078a5b202d29d0bc",
+          "tags/types.go:4:6 rename to Mode 7c89f86c4a8e04e2",
+          "tags/types.go:5:6 rename f28fb5b3e3ba2ca0",
+          "tags/types.go:5:6 rename to Visit 64eb9fcecaa376ed",
+          "tags/types.go:7:6 rename 6ea451904ef5f828",
+          "tags/types.go:7:6 rename to Where 99299f706ad503e2",
+          "tags/types.go:8:6 rename 3972f55eaa4c42a2"
+        ],
+        "tests/native-semantic-parity.test.ts": [
+          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
+          "alt/alternate.go:4:6 rename 009b04c204bd6abf",
+          "alt/alternate.go:4:6 rename to Run b6ae3987912b1026",
+          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
+          "alt/default.go:4:6 rename 009b04c204bd6abf",
+          "alt/default.go:4:6 rename to Run b6ae3987912b1026",
+          "binding/Zeta.go:4:6 rename 27e287497826344a",
+          "binding/alpha.go:4:6 rename 27e287497826344a",
+          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
+          "binding/binding.go:7:6 rename 22f6d6f126a203f0",
+          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
+          "binding/binding_nomsgpack.go:4:6 rename 22f6d6f126a203f0",
+          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
+          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
+          "c16 q101 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c16 q103 previewRenameInSnapshot a2512dc12f1179b8",
+          "c16 q105 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c16 q11 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c16 q110 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c16 q112 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c16 q114 previewRenameInSnapshot a2512dc12f1179b8",
+          "c16 q116 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c16 q16 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c16 q18 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c16 q20 previewRenameInSnapshot a2512dc12f1179b8",
+          "c16 q22 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c16 q5 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c16 q7 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c16 q9 previewRenameInSnapshot a2512dc12f1179b8",
+          "c16 q99 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c17 q11 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c17 q146 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c17 q148 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c17 q150 previewRenameInSnapshot a2512dc12f1179b8",
+          "c17 q152 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c17 q157 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c17 q159 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c17 q16 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c17 q161 previewRenameInSnapshot a2512dc12f1179b8",
+          "c17 q163 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c17 q168 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c17 q170 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c17 q172 previewRenameInSnapshot a2512dc12f1179b8",
+          "c17 q174 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c17 q18 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c17 q20 previewRenameInSnapshot a2512dc12f1179b8",
+          "c17 q22 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c17 q27 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c17 q29 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c17 q31 previewRenameInSnapshot a2512dc12f1179b8",
+          "c17 q33 previewRenameInSnapshot f39f8d4a6e4746cc",
+          "c17 q5 previewRenameInSnapshot 02dc3dd562b86b0b",
+          "c17 q7 previewRenameInSnapshot f9b9791ed4f8463d",
+          "c17 q9 previewRenameInSnapshot a2512dc12f1179b8",
+          "c18 q153 previewRenameInSnapshot 970fa0a881df275e",
+          "c18 q155 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c18 q170 previewRenameInSnapshot 970fa0a881df275e",
+          "c18 q172 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c18 q24 previewRenameInSnapshot 970fa0a881df275e",
+          "c18 q26 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c18 q7 previewRenameInSnapshot 970fa0a881df275e",
+          "c18 q9 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c19 q226 previewRenameInSnapshot 970fa0a881df275e",
+          "c19 q228 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c19 q24 previewRenameInSnapshot 970fa0a881df275e",
+          "c19 q243 previewRenameInSnapshot 970fa0a881df275e",
+          "c19 q245 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c19 q26 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c19 q260 previewRenameInSnapshot 970fa0a881df275e",
+          "c19 q262 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c19 q41 previewRenameInSnapshot 970fa0a881df275e",
+          "c19 q43 previewRenameInSnapshot 2965ae99e2d8be40",
+          "c19 q7 previewRenameInSnapshot 970fa0a881df275e",
+          "c19 q9 previewRenameInSnapshot 2965ae99e2d8be40",
+          "tags/aliases.go:11:6 rename 3972f55eaa4c42a2",
+          "tags/aliases.go:13:6 rename 7cad656451111bc2",
+          "tags/aliases.go:6:3 rename 078a5b202d29d0bc",
+          "tags/aliases.go:7:3 rename f28fb5b3e3ba2ca0",
+          "tags/aliases.go:8:3 rename 6ea451904ef5f828",
+          "tags/types.go:10:6 rename 7cad656451111bc2",
+          "tags/types.go:4:6 rename 078a5b202d29d0bc",
+          "tags/types.go:5:6 rename f28fb5b3e3ba2ca0",
+          "tags/types.go:7:6 rename 6ea451904ef5f828",
+          "tags/types.go:8:6 rename 3972f55eaa4c42a2"
+        ],
+        "tests/references.test.ts": [
+          "alt/alternate.go:4:24 rename to Runner ece83389c652570b",
+          "alt/alternate.go:4:6 rename 009b04c204bd6abf",
+          "alt/alternate.go:4:6 rename to Run b6ae3987912b1026",
+          "alt/default.go:4:24 rename to Runner 673b33d65589bf43",
+          "alt/default.go:4:6 rename 009b04c204bd6abf",
+          "alt/default.go:4:6 rename to Run b6ae3987912b1026",
+          "binding/Zeta.go:4:6 rename 27e287497826344a",
+          "binding/alpha.go:4:6 rename 27e287497826344a",
+          "binding/binding.go:10:15 rename to Validate 27bf49f7b26bad25",
+          "binding/binding.go:7:6 rename 22f6d6f126a203f0",
+          "binding/binding.go:7:6 rename to Check a25e9b483893443b",
+          "binding/binding.go:8:18 rename 13055784d4024033",
+          "binding/binding.go:8:18 rename to RunDefault 9283f679be3d9e93",
+          "binding/binding_nomsgpack.go:4:6 rename 22f6d6f126a203f0",
+          "binding/binding_nomsgpack.go:5:21 rename 13055784d4024033",
+          "binding/binding_nomsgpack.go:5:21 rename to RunAlternate f21da77d820d83a6",
+          "binding/binding_nomsgpack.go:7:18 rename to Validate 27bf49f7b26bad25",
+          "c164 q11 previewRenameInSnapshot 051b2e8f2f39812b",
+          "c164 q6 previewRenameInSnapshot 7eeedb84d7de29d5",
+          "c164 q9 previewRenameInSnapshot fc3111b2d2cdec6a",
+          "c165 q11 previewRenameInSnapshot bdc0770951a605dd",
+          "c165 q6 previewRenameInSnapshot 27fa096a1c4d36ce",
+          "c165 q9 previewRenameInSnapshot 720df168cabdf8d5",
+          "c169 q11 previewRenameInSnapshot fb4bdfe2f4778bfe",
+          "c169 q6 previewRenameInSnapshot 1b296411ccacdc35",
+          "c169 q9 previewRenameInSnapshot 4916ff527e0220ab",
+          "c174 q6 previewRenameInSnapshot 27f92cd4d161fe3e",
+          "c174 q9 previewRenameInSnapshot f728daadf9ddab51",
+          "tags/aliases.go:11:6 rename 2fffa81aebdb235b",
+          "tags/aliases.go:11:6 rename 3972f55eaa4c42a2",
+          "tags/aliases.go:11:6 rename 41b024080f6b8e49",
+          "tags/aliases.go:11:6 rename ff5f2861429a9aac",
+          "tags/aliases.go:13:6 rename 18c8f52f98f5140d",
+          "tags/aliases.go:13:6 rename 30e7ac1ce42678ad",
+          "tags/aliases.go:13:6 rename 7cad656451111bc2",
+          "tags/aliases.go:13:6 rename cc6d716f1c905b17",
+          "tags/aliases.go:6:3 rename 078a5b202d29d0bc",
+          "tags/aliases.go:6:3 rename fbd3430b862ea683",
+          "tags/aliases.go:6:3 rename fdfe790095f14d9d",
+          "tags/aliases.go:6:3 rename ffd57474b212e3ea",
+          "tags/aliases.go:7:3 rename 80ddb97f12a739d2",
+          "tags/aliases.go:7:3 rename 80ea75adf9329e92",
+          "tags/aliases.go:7:3 rename cc2fa86eec19bfcf",
+          "tags/aliases.go:7:3 rename f28fb5b3e3ba2ca0",
+          "tags/aliases.go:8:3 rename 6ea451904ef5f828",
+          "tags/aliases.go:8:3 rename 7655fb4c556415af",
+          "tags/aliases.go:8:3 rename 82082fe039c39af6",
+          "tags/aliases.go:8:3 rename 9bdabadf558bea41",
+          "tags/types.go:10:6 rename 518c0a17d661f229",
+          "tags/types.go:10:6 rename 7cad656451111bc2",
+          "tags/types.go:10:6 rename d7d828468ee2293d",
+          "tags/types.go:11:6 rename fe7e78d3c3571292",
+          "tags/types.go:4:6 rename 078a5b202d29d0bc",
+          "tags/types.go:4:6 rename 1907441b6afdf712",
+          "tags/types.go:4:6 rename a1c4c91703c4ae12",
+          "tags/types.go:4:6 rename to Mode 20daf7c8056ddd37",
+          "tags/types.go:4:6 rename to Mode 7c89f86c4a8e04e2",
+          "tags/types.go:5:6 rename 7f1b55b97ffc112c",
+          "tags/types.go:5:6 rename 93ff17e4e80f3e5c",
+          "tags/types.go:5:6 rename e428e99ddb8eb576",
+          "tags/types.go:5:6 rename f28fb5b3e3ba2ca0",
+          "tags/types.go:5:6 rename to Mode 46626c36ef0ca07a",
+          "tags/types.go:5:6 rename to Visit 28dae24d5faed2c5",
+          "tags/types.go:5:6 rename to Visit 64eb9fcecaa376ed",
+          "tags/types.go:6:6 rename b1a1d0e8d3993a39",
+          "tags/types.go:6:6 rename to Visit 5549c4d0b94dc621",
+          "tags/types.go:7:6 rename 1927f117be6fc424",
+          "tags/types.go:7:6 rename 6ea451904ef5f828",
+          "tags/types.go:7:6 rename 8f689ddc10ecb74d",
+          "tags/types.go:7:6 rename to Where 7763d0afa796e021",
+          "tags/types.go:7:6 rename to Where 99299f706ad503e2",
+          "tags/types.go:8:6 rename 3972f55eaa4c42a2",
+          "tags/types.go:8:6 rename 3f6403cbcb954da4",
+          "tags/types.go:8:6 rename 4d3be595be13eef5",
+          "tags/types.go:8:6 rename b7346a757d503a8a",
+          "tags/types.go:8:6 rename to Where 831451c92c3f753c",
+          "tags/types.go:9:6 rename 0387ac33a9e51017"
+        ],
+        "tests/rename-preview.test.ts": [
+          "host_linux.go:6:6 rename 60d1f5a35fa4db52",
+          "host_other.go:5:6 rename 60d1f5a35fa4db52"
+        ]
+      }
+    },
+    "go_edit_proof_with_open_scope": {
+      "reason": "The Go checker confirms the listed edits in the selected build. Neither preview claims a safe rename beyond the proven scope.",
+      "cases": {
+        "tests/call-form-matrix.go.test.ts": ["use.go:3:14 rename 0d3f7f8a3a72123b"],
+        "tests/declared-return-receivers.test.ts": ["model/model.go:5:15 rename 4658edb1675a4e68"],
+        "tests/languages/go.test.ts": ["main.go:3:19 rename ef2985f166749794"],
+        "tests/native-semantic-parity.test.ts": ["main.go:3:19 rename ef2985f166749794"],
+        "tests/references.test.ts": ["tags/types.go:10:6 rename c6cef2deb3f31f31"]
+      }
+    },
     "go_compiler_references": {
       "reason": "The Go checker confirms these exact reference sites in the indexed files. The changed coverage or import metadata describes those sites.",
       "cases": {
@@ -10392,15 +11020,21 @@
       }
     },
     "go_rename_diagnostics_preserved": {
-      "reason": "In these intentionally ill-typed fixtures, the Go checker preserves the established bindings and issues no new diagnostics after the name substitution.",
+      "reason": "The Go checker confirms these edits preserve the established bindings and add no diagnostics, including in fixtures with an existing type error.",
       "cases": {
         "tests/declared-return-receivers.test.ts": [
-          "assigned/use.go:12:3 rename to run 91d4c12e3819ef82",
-          "factory/factory.go:5:33 rename to Generic 3a2769d8c9c03681",
-          "factory/factory.go:6:21 rename to AsView 2f7de74dbba0370a",
-          "moved.go:5:33 rename to Generic 17b6f3f3ca580cd7",
-          "moved.go:6:21 rename to AsView 915211c5a5628194",
-          "use/use.go:33:10 rename to run 03b68e3913d75d82"
+          "factory/factory.go:5:33 rename to Generic 40439f4fd463b52f",
+          "factory/factory.go:5:33 rename to Generic f31ee9dcdbdf321e",
+          "factory/factory.go:6:21 rename to AsView 0f838389a4844e3f",
+          "factory/factory.go:6:21 rename to AsView 3d5bf07e91caef32",
+          "model/model.go:2:6 rename to Hit 6ff98e55c468e1c2",
+          "model/model.go:4:6 rename to Hit 6ff98e55c468e1c2",
+          "model/model.go:6:6 rename to Seen 171562429f9e15e9",
+          "model/model.go:8:6 rename to Make 8a237fe880c3d1f8",
+          "model/model.go:9:6 rename to Make 8a237fe880c3d1f8",
+          "other/use.go:3:14 rename to run 8b04bd7426951e3c",
+          "use/use.go:33:10 rename to run 03b68e3913d75d82",
+          "use/use.go:3:14 rename to run eefd41590ace226b"
         ],
         "tests/declared-type-receivers.test.ts": [
           "main.go:3:6 rename to Len d9356492653eccf8",
@@ -10456,26 +11090,27 @@
           "main_type.go:5:6 rename to repo 3a3fac24e9374f45",
           "main_type.go:6:2 rename to Alias 5b189ab498cc558c",
           "other/repo.go:3:6 rename to Count a00ff67996bd90f2",
-          "other/repo.go:4:22 rename to Make 5954ff1004856683",
-          "other/repo.go:4:7 rename to Save 9c404c93a9a739de",
           "pkg-name-shadowed-before-var/main.go:8:6 rename to run 3a3c4eff0990b830",
           "pkg-name-shadowed-before-var/store/repo.go:5:7 rename to Save ab31bc3fb9ff29d8",
           "pointer-to-interface-invalid/main.go:5:10 rename to run 34a2b2f1a2033a13",
-          "store/repo.go:5:7 rename to Save 79a5bdf4ffb2429a",
-          "store/repo.go:6:7 rename to secret 3a33ad5ad717f5f6",
-          "store/small.go:10:2 rename to Mode cde0c9849d124c1f",
           "type-definition-no-method-inheritance/main.go:7:10 rename to MyRepo 0622ae017af01505",
           "type-definition-no-method-inheritance/store/repo.go:5:7 rename to Save e6ec9ae0b373e9f0",
-          "widget/methods.go:14:7 rename to GetName 4b0f9e2295445dca",
-          "widget/methods.go:19:7 rename to Run 0a2b332c1353e88f",
-          "widget/methods.go:24:7 rename to whisper f1427d1e90a7f4c8",
-          "widget/methods.go:4:7 rename to Value 6823a832f3bb24b2",
-          "widget/methods.go:9:7 rename to Pointer 1dd2314eb2c014e0",
           "widget/promoted_literal.go:6:2 rename to application 6098c81d780cda03",
           "widget/types.go:11:2 rename to Outer 857087eb9fcb0270",
           "widget/types.go:15:6 rename to extra 70213db982a24f6b",
           "widget/types.go:17:2 rename to Runner 3c79245972d20775",
           "widget/types.go:4:6 rename to Label 50e589b0b177314b"
+        ],
+        "tests/go-blank-identifier.test.ts": [
+          "p/decls.go:3:6 rename to M 60897bc78b327648",
+          "p/decls.go:5:6 rename to kept 1af406726e522a5d",
+          "p/generic.go:10:15 rename to generic 639a63a9498a6554",
+          "p/generic.go:5:21 rename to Box 8bae51b6520d2446",
+          "p/generic.go:7:6 rename to size d076f5f20929e686",
+          "p/use.go:12:2 rename to h 84c2bf0f0cd3da75",
+          "p/use.go:17:8 rename to useNamed bf2cfc26a2833aa2",
+          "p/use.go:21:14 rename to receive e948ed6b3740d6c6",
+          "p/use.go:23:14 rename to g dae70b0e09cfbec2"
         ],
         "tests/goto.test.ts": [
           "p/types.go:2:6 rename to terminate cf68cd453be5e0a8",
@@ -10510,6 +11145,8 @@
           "bug/bug.go:3:6 rename to Report b1ae6a08d83b6d7e",
           "example.go:14:8 rename to Box dcf0676e3fd6834c",
           "example.go:4:2 rename to B a75e13b2fef7a009",
+          "p/a.go:5:7 rename to Run 5db15ff28f55f9c8",
+          "p/b.go:3:10 rename to Use a52f1711c06b9ac2",
           "p/types.go:2:6 rename to terminate cf68cd453be5e0a8",
           "p/types.go:4:6 rename to terminate cf68cd453be5e0a8",
           "p/use.go:10:17 rename to viaTypeSwitch a468253e377f0ef3",
@@ -10537,7 +11174,6 @@
           "p/use.go:7:49 rename to viaVarGroup abc29482385ed93a",
           "p/use.go:8:47 rename to viaRange 637ec3de59b5c489",
           "p/use.go:9:37 rename to viaReceive 54666d1fc0c48fd2",
-          "shadow.go:14:6 rename to callback 70bc13395c9808b9",
           "shadow.go:9:6 rename to Report c4c925c43f9c7c2f"
         ],
         "tests/member-selector-resolution.test.ts": [
@@ -10546,9 +11182,62 @@
           "use.go:3:3 rename to run 495d3f2cacb21fe4"
         ],
         "tests/native-semantic-parity.test.ts": [
+          "app/main.go:3:12 rename to Promoted 5e9fbfe8380660e3",
+          "app/main.go:4:15 rename to Explicit 5dcfba30fcd35227",
+          "app/main.go:5:15 rename to Field a652ce482075c5e7",
+          "base/inner.go:2:6 rename to X c3790713c433f8b6",
+          "binding/binding.go:9:17 rename to Inspect ad498222747b49b9",
           "binding/binding_nomsgpack.go:5:7 rename to Check 572cd0c92252d345",
           "binding/binding_nomsgpack.go:7:7 rename to Inspect 742df963ecb70610",
-          "main.go:2:14 rename to run 7ef5a21b2e6d6081"
+          "binding/use.go:11:10 rename to Inspect 82fcee398aa1dfa0",
+          "binding/use.go:13:17 rename to RunInspectDecoy c726c7ed80e64624",
+          "binding/use.go:14:22 rename to Validator bc86a29cd570f26e",
+          "binding/use.go:5:10 rename to Value e8a9edabd9f2a6d4",
+          "binding/use.go:7:24 rename to RunReceiver 5c21d29da70c137a",
+          "binding/use.go:9:18 rename to RunSelect de9f0bff67898b39",
+          "client/use.go:3:13 rename to Literal 61f0f04aba85e67b",
+          "decoy/inner.go:2:6 rename to X c6e62d196f384bd7",
+          "decoy/inner.go:3:13 rename to Inner cc1261acbdc1fa85",
+          "direct/closer.go:3:6 rename to Close 1c0630b9efd8a009",
+          "direct/closer.go:6:29 rename to File 0d19ce15ac4f9fb5",
+          "direct/direct.go:3:13 rename to Direct 69568291e8faa2e7",
+          "foreign/types.go:2:6 rename to Label b6f24a6b5fa2f796",
+          "holder/types.go:3:22 rename to Holder 2221aa819dd56fb2",
+          "holder/types.go:3:6 rename to Named 5826b4de57f0a7b7",
+          "main.go:2:14 rename to run 7ef5a21b2e6d6081",
+          "main.go:2:18 rename to run 7ef5a21b2e6d6081",
+          "main.go:2:6 rename to Run c8b8d1075ba0cc2f",
+          "main.go:4:10 rename to Widget ceb06e4aa849acf3",
+          "model/types.go:11:45 rename to Keyed 97c221fdb32d3903",
+          "model/types.go:11:6 rename to RemoteListenTimeout 016d02d2b823a136",
+          "model/types.go:12:15 rename to Diagnostics 438f30e77cc7f3b6",
+          "model/types.go:14:25 rename to DiagnosticList 094db99ba3192500",
+          "model/types.go:2:32 rename to Decoy 3f6f60764d96b039",
+          "model/types.go:3:6 rename to Label 6a9efe8c2662293f",
+          "model/types.go:4:24 rename to Entries 9e69720698d43561",
+          "model/types.go:4:6 rename to Inner 701ee100ea560de9",
+          "model/types.go:8:26 rename to Application 7b3188f522a519a8",
+          "model/use.go:14:10 rename to Local 20a0c284073190f1",
+          "model/use.go:15:27 rename to Browse 743749ab8a085b79",
+          "model/use.go:16:13 rename to Maps 4cf328c27a8191a2",
+          "model/use.go:17:11 rename to Print 5e6c5882bcf1f6b2",
+          "model/use.go:2:12 rename to Pointer 3559d0a8d309aa3f",
+          "model/use.go:6:10 rename to Read 40ee7203a276d2a1",
+          "model/use.go:7:11 rename to Ranger 078510e64613304b",
+          "model/use.go:9:12 rename to WithEmbedded cea0016dfdf27e06",
+          "other/other.go:3:6 rename to Save b083f63832c9da89",
+          "outside/outside.go:3:6 rename to Check 853be2d7ecd813fb",
+          "outside/outside.go:5:17 rename to Validator d2d74f918ce2e1c1",
+          "owner.go:2:6 rename to terminate b3fd9d7efd14d77c",
+          "shadow/local.go:10:11 rename to Make 693873263b2f03c7",
+          "shadow/local.go:3:8 rename to Label 89c913dc45ad78a8",
+          "shadow/local.go:8:6 rename to Label 44d2b5cfc5f6a9ba",
+          "tagdecoy/types.go:2:6 rename to Mode df87e2874c0918f4",
+          "tagdecoy/types.go:3:6 rename to Visit b8cd358ebadf7145",
+          "tagdecoy/types.go:5:6 rename to Where 8e1fdfacc12992d1",
+          "tags/peer.go:3:27 rename to Shared b1e6e65a3e4d3bf1",
+          "tags/types.go:10:27 rename to BeforeStruct 4d46d7174d5e84ae",
+          "taguse/use.go:4:10 rename to D 6449d90d7863901e"
         ],
         "tests/receiver-call-edges.test.ts": [
           "host.go:3:7 rename to LibTarget 1bf455b5f4c7c67d",
@@ -10556,6 +11245,22 @@
         ],
         "tests/references.test.ts": [
           "default.go:5:6 rename to CompoundMethod ad6f27e2de241d15",
+          "foreign/types.go:2:6 rename to Label b6f24a6b5fa2f796",
+          "model/types.go:11:6 rename to RemoteListenTimeout 016d02d2b823a136",
+          "model/types.go:12:15 rename to Diagnostics 438f30e77cc7f3b6",
+          "model/types.go:14:25 rename to DiagnosticList 094db99ba3192500",
+          "model/types.go:2:32 rename to Decoy 3f6f60764d96b039",
+          "model/types.go:3:6 rename to Label 6a9efe8c2662293f",
+          "model/types.go:4:24 rename to Entries 9e69720698d43561",
+          "model/types.go:4:6 rename to Inner 701ee100ea560de9",
+          "model/use.go:14:10 rename to Local 20a0c284073190f1",
+          "model/use.go:15:27 rename to Browse 743749ab8a085b79",
+          "model/use.go:16:13 rename to Maps 4cf328c27a8191a2",
+          "model/use.go:17:11 rename to Print 5e6c5882bcf1f6b2",
+          "model/use.go:2:12 rename to Pointer 3559d0a8d309aa3f",
+          "model/use.go:6:10 rename to Read 40ee7203a276d2a1",
+          "model/use.go:7:11 rename to Ranger 078510e64613304b",
+          "model/use.go:9:12 rename to WithEmbedded cea0016dfdf27e06",
           "other.go:4:6 rename to CompoundMethod ac2b0db3ef2b4150",
           "p/types.go:2:6 rename to terminate cf68cd453be5e0a8",
           "p/types.go:4:6 rename to terminate cf68cd453be5e0a8",
@@ -10584,30 +11289,29 @@
           "p/use.go:7:49 rename to viaVarGroup abc29482385ed93a",
           "p/use.go:8:47 rename to viaRange 637ec3de59b5c489",
           "p/use.go:9:37 rename to viaReceive 54666d1fc0c48fd2",
-          "tags/types.go:10:27 rename to BeforeStruct 0be286b2e0ea1a63"
+          "shadow/local.go:10:11 rename to Make 693873263b2f03c7",
+          "shadow/local.go:3:8 rename to Label 89c913dc45ad78a8",
+          "shadow/local.go:8:6 rename to Label 44d2b5cfc5f6a9ba",
+          "tags/types.go:10:27 rename to BeforeStruct 0be286b2e0ea1a63",
+          "tags/types.go:10:27 rename to BeforeStruct 4d46d7174d5e84ae",
+          "taguse/use.go:4:10 rename to D 6449d90d7863901e"
         ],
         "tests/rust-go-zig-navigation.test.ts": [
-          "pkg/t.go:9:3 rename to T c9ae12088b6f384a",
-          "util/util.go:3:13 rename to hidden 3c922ecdb22dff04"
+          "main.go:6:3 rename to run 497a2f358636f570",
+          "pkg/t.go:9:3 rename to T c9ae12088b6f384a"
         ]
       }
     },
     "go_entry_point_rename": {
       "reason": "The Go language runs the main and init functions by these names. The preview cannot promise that renaming either is safe.",
       "cases": {
-        "tests/cross-consumer-agreement.test.ts": [
-          "main/main.go:5:6 rename 0dd13bc4b7f465ce"
-        ],
-        "tests/detailed-graph-call-edges.test.ts": [
-          "main/main.go:5:6 rename 0dd13bc4b7f465ce"
-        ],
+        "tests/cross-consumer-agreement.test.ts": ["main/main.go:5:6 rename 0dd13bc4b7f465ce"],
+        "tests/detailed-graph-call-edges.test.ts": ["main/main.go:5:6 rename 0dd13bc4b7f465ce"],
         "tests/edge-corpus.test.ts": [
           "forms.go:13:6 rename 237127e2173779ff",
           "forms.go:13:6 rename to typed 921e8e361b04443e"
         ],
-        "tests/go-workspace-resolution.test.ts": [
-          "ws/app/main.go:5:6 rename e0af9057999e68a9"
-        ],
+        "tests/go-workspace-resolution.test.ts": ["ws/app/main.go:5:6 rename e0af9057999e68a9"],
         "tests/goto.test.ts": [
           ".regressions/unicode_consumer.go:5:6 rename 360ad805d31a4417",
           ".regressions/unicode_consumer.go:5:6 rename aa31797215de9058",
@@ -10651,12 +11355,8 @@
           "main.go:8:6 rename to u cde5deebb630bfca",
           "unicode_nfd_consumer.go:5:6 rename c4518048e2e4760d"
         ],
-        "tests/rust-go-zig-navigation.test.ts": [
-          "main/main.go:5:6 rename 0dd13bc4b7f465ce"
-        ],
-        "tests/warm-cache-file-list-restore.test.ts": [
-          "main.go:5:6 rename d5a40ae34ae4dee4"
-        ],
+        "tests/rust-go-zig-navigation.test.ts": ["main/main.go:5:6 rename 0dd13bc4b7f465ce"],
+        "tests/warm-cache-file-list-restore.test.ts": ["main.go:5:6 rename d5a40ae34ae4dee4"],
         "tests/warm-cache-scope-manifests.test.ts": [
           "WORKSPACE/main.go:5:6 rename 72f1eb77edd7482a",
           "mod/main.go:5:6 rename e9fac0ba7f7e8eb5"
@@ -10677,6 +11377,31 @@
         "tests/languages/go.test.ts": [
           "p/a.go:7:6 references 81f8cc7c49185ea5",
           "p/b.go:3:13 references from a use 81f8cc7c49185ea5"
+        ]
+      }
+    },
+    "go_package_clause_references": {
+      "reason": "A Go package clause names the package, not a function with the same spelling. The reference result omits that clause.",
+      "cases": {
+        "tests/goto.test.ts": [
+          ".regressions/unicode_consumer.go:5:6 references 95898c5847e2b20f",
+          ".regressions/unicode_nfd_consumer.go:5:6 references d08d398fc23e0fdb"
+        ],
+        "tests/graph-navigation-parity.test.ts": [
+          ".regressions/unicode_consumer.go:5:6 references 95898c5847e2b20f",
+          ".regressions/unicode_nfd_consumer.go:5:6 references d08d398fc23e0fdb"
+        ],
+        "tests/graph.test.ts": [
+          ".regressions/unicode_consumer.go:5:6 references 95898c5847e2b20f",
+          ".regressions/unicode_nfd_consumer.go:5:6 references d08d398fc23e0fdb"
+        ],
+        "tests/languages/go.test.ts": [
+          ".regressions/unicode_consumer.go:5:6 references 95898c5847e2b20f",
+          ".regressions/unicode_nfd_consumer.go:5:6 references d08d398fc23e0fdb"
+        ],
+        "tests/references.test.ts": [
+          ".regressions/unicode_consumer.go:5:6 references 95898c5847e2b20f",
+          ".regressions/unicode_nfd_consumer.go:5:6 references d08d398fc23e0fdb"
         ]
       }
     },
@@ -10750,15 +11475,33 @@
           "tags/aliases.go:12:5 rename to TaggedStruct b2084dacf4d1feb3",
           "tags/types.go:9:5 rename to TaggedStruct b708199d7997f1a3"
         ],
-        "tests/native-semantic-parity.test.ts": [
-          "tags/aliases.go:12:5 rename to TaggedStruct b2084dacf4d1feb3"
-        ],
+        "tests/native-semantic-parity.test.ts": ["tags/aliases.go:12:5 rename to TaggedStruct b2084dacf4d1feb3"],
         "tests/references.test.ts": [
           "tags/aliases.go:12:5 rename to TaggedStruct b2084dacf4d1feb3",
           "tags/types.go:10:5 rename to TaggedStruct c1e55c067e9777f5",
           "tags/types.go:9:5 rename to TaggedStruct 0950dbb334d96432",
           "tags/types.go:9:5 rename to TaggedStruct b708199d7997f1a3",
           "tags/types.go:9:5 rename to TaggedStruct e99f4a89aed615a7"
+        ]
+      }
+    },
+    "go_hidden_name": {
+      "reason": "The edit would change an exported name to an unexported one at a use in another Go package. That spelling cannot be used from there.",
+      "cases": {
+        "tests/mixed-case-scope-inputs.test.ts": [
+          "new/calc/add.go:3:6 rename to a d42bc13b1b1eea71",
+          "old/calc/add.go:3:6 rename to a d42bc13b1b1eea71",
+          "other/calc/add.go:3:6 rename to a 74d76fb15e647747",
+          "shared/calc/add.go:3:6 rename to a 74d76fb15e647747",
+          "ws/alpha/calc/add.go:3:6 rename to a 74d76fb15e647747",
+          "ws/app/calc/add.go:3:6 rename to a 74d76fb15e647747",
+          "ws/bravo/calc/add.go:3:6 rename to a 74d76fb15e647747"
+        ],
+        "tests/warm-cache-scope-manifests.test.ts": [
+          "other/calc/add.go:3:6 rename to a 74d76fb15e647747",
+          "shared/calc/add.go:3:6 rename to a 74d76fb15e647747",
+          "ws/alpha/calc/add.go:3:6 rename to a 74d76fb15e647747",
+          "ws/bravo/calc/add.go:3:6 rename to a 74d76fb15e647747"
         ]
       }
     },
