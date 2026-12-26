@@ -299,6 +299,17 @@ describe("an index that follows files beside its listing", () => {
       leads: ["nowhere", "gen/lib/index.ts"],
     },
     {
+      name: "a name that a star stops to pass on",
+      engines: ["rust"],
+      files: { "main.ts": LOADS, "gen/lib.ts": 'export * from "./far";\n', "gen/far.ts": load(1) },
+      // The file still declares and exports it, and only a star makes a difference between the two ways.
+      start: (root) =>
+        Promise.resolve(
+          async () => await write(root, { "gen/far.ts": load(1).replace("export", "export default") }, false),
+        ),
+      leads: ["gen/far.ts", "nowhere"],
+    },
+    {
       name: "a tracked folder that a junction led out of the project",
       engines: ["", "rust"],
       files: { "main.ts": LOADS, "gen/lib.ts": load(1) },
