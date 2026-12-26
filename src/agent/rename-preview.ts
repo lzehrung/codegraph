@@ -497,10 +497,19 @@ export async function previewRenameInSnapshot(
   const boundedCandidates = boundList(allCandidates, maxEdits);
   const candidateLimitExceeded = boundedCandidates.omitted > 0;
   const candidates = boundedCandidates.items;
-  await addScopeConflicts(snapshot, resolved.def, newName, selectedReferences, conflicts, unsafeSites, provenance);
+  await addScopeConflicts(
+    snapshot,
+    resolved.def,
+    newName,
+    selectedReferences,
+    conflicts,
+    unsafeSites,
+    provenance,
+    loadSource,
+  );
   for (const definition of semanticDefinitions.values()) {
     if (defNodeId(definition) === resolved.id) continue;
-    await addScopeConflicts(snapshot, definition, newName, [], conflicts, unsafeSites, provenance);
+    await addScopeConflicts(snapshot, definition, newName, [], conflicts, unsafeSites, provenance, loadSource);
   }
   // Terraform exports inputs and outputs in separate namespaces; addTerraformConflicts checks them.
   if (!isTerraformFile(snapshot.index, resolved.def.file) && !isScssFile(snapshot.index, resolved.def.file)) {
@@ -1081,7 +1090,11 @@ async function addScopeConflicts(
   conflicts: RenameConflict[],
   unsafeSites: RenameUnsafeSite[],
   provenance: SemanticProvenance,
+  loadSource: RenameSourceLoader,
 ): Promise<void> {
+  // Scope checks parse indexed source. A failed verified load already reports
+  // an unsafe site and must not be followed by parsing the replaced text.
+  if ((await loadSource(target.file)) === null) return;
   const support = supportForFileWithoutHeaderSample(target.file, snapshot.index.languageExtensions);
   const ecmaScriptLanguage = !!support && isJsTsLanguage(support.id);
   const privateMember = target.isMember && target.localName.startsWith("#");
@@ -1262,7 +1275,7 @@ async function addScopeConflicts(
     if (!activeImport || !localImportWillChange || seenImportFiles.has(fileIdentityKey(reference.file))) continue;
     seenImportFiles.add(fileIdentityKey(reference.file));
     const consumer = snapshot.index.byFile.get(fileIdentityKey(reference.file));
-    if (!consumer) continue;
+    if (!consumer || (await loadSource(reference.file)) === null) continue;
     let collides = false;
     try {
       const parsed = await ensureParsedContextForIndex(snapshot.index, reference.file);

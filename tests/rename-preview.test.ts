@@ -22,6 +22,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -214,6 +215,15 @@ async function typeErrorsAfter(root: string, edits: readonly RenameEdit[]): Prom
     .getPreEmitDiagnostics(program)
     .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+}
+
+function expectRenameProvenByRust(preview: RenamePreviewResponse, witness: string): void {
+  if (!RUST_ENGINE) {
+    expectRenameDoubt(preview, witness);
+    return;
+  }
+  expect(preview.safe).toBe(true);
+  expect(preview.unsafeSites).toEqual([]);
 }
 
 async function previewMember(snapshot: AgentProjectSnapshot, file: string, name: string) {
@@ -1176,7 +1186,7 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.location.file === "x.ts");
       if (!target) throw new Error("Missing shorthand rename target");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "Renamed" });
-      expectRenameDoubt(result, "use.ts:3:30");
+      expectRenameProvenByRust(result, "use.ts:3:30");
       expect(
         result.edits
           .map((edit) => [edit.file, edit.range.start.line, edit.oldText, edit.newText] as const)
@@ -1783,9 +1793,9 @@ describe("rename preview", () => {
     expect(result.edits.map(({ file, kind }) => [file, kind])).toEqual([["types.go", "definition"]]);
   });
 
-  it("cannot report safe after live source drift", async () => {
-    const { root, serviceFile, session, target } = await renameFixture();
-    await fsp.writeFile(serviceFile, "export function changed(): number { return 1; }\n");
+  it.each(["service.ts", "consumer.ts"])("cannot report safe after live source drift in %s", async (file) => {
+    const { root, session, target } = await renameFixture();
+    await fsp.writeFile(path.join(root, file), "export function changed(): number { return 1; }\n");
     const result = await previewRenameWithSession(session, {
       root,
       handle: target.handle,
@@ -1794,7 +1804,7 @@ describe("rename preview", () => {
     expect(result.safe).toBe(false);
     expect(result.freshness.state).toBe("stale");
     expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(true);
-    expect(result.edits.some((edit) => edit.file === "service.ts")).toBe(false);
+    expect(result.edits.some((edit) => edit.file === file)).toBe(false);
   });
 
   it("forces unsafe output when the semantic reference set exceeds the edit limit", async () => {
@@ -1970,7 +1980,7 @@ describe("rename preview", () => {
       newName: "renamedValue",
     });
 
-    expectRenameDoubt(result, "consumer.ts:3:19");
+    expectRenameProvenByRust(result, "consumer.ts:3:19");
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -1980,6 +1990,8 @@ describe("rename preview", () => {
       [4, "value", "renamedValue"],
     ]);
     expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.kind === "import")).toBe(false);
+    expect(await typeErrorsAfter(root, [])).toEqual([]);
+    expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
   });
   it("marks namespace-member rename unsafe when a sibling export path preserves an alias", async () => {
     const root = await mkTmpDir("cg-rename-explicit-export-alias-");
@@ -2007,7 +2019,7 @@ describe("rename preview", () => {
     expect(result.safe).toBe(false);
     expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(true);
   });
-  it("marks namespace-member rename unsafe when an aliased export is behind export-star", async () => {
+  it("preserves a differently spelled export alias behind export-star", async () => {
     const root = await mkTmpDir("cg-rename-star-export-alias-");
     await fsp.writeFile(path.join(root, "service.ts"), "export function value(): number { return 1; }\n");
     await fsp.writeFile(path.join(root, "forward.ts"), 'export * from "./service.js";\n');
@@ -2025,8 +2037,14 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expect(result.safe).toBe(false);
-    expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(true);
+    expect(result.safe).toBe(RUST_ENGINE);
+    expect(result.unsafeSites.map((site) => site.reason)).toEqual(RUST_ENGINE ? [] : ["unresolved_reference"]);
+    expect(result.edits.map(({ file, oldText, newText }) => [file, oldText, newText])).toEqual([
+      ["alias.ts", "value", "renamedValue"],
+      ["service.ts", "value", "renamedValue"],
+    ]);
+    expect(await typeErrorsAfter(root, [])).toEqual([]);
+    expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
   });
   it.each([
     {
@@ -2159,7 +2177,7 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expectRenameDoubt(result, "barrel.ts:1:13");
+    expectRenameProvenByRust(result, "barrel.ts:1:13");
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -2169,6 +2187,8 @@ describe("rename preview", () => {
       [4, "value", "renamedValue"],
     ]);
     expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.kind === "import")).toBe(false);
+    expect(await typeErrorsAfter(root, [])).toEqual([]);
+    expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
   });
   it("does not report namespace-member bindings as renamed import collisions", async () => {
     const root = await mkTmpDir("cg-rename-namespace-import-conflict-");
@@ -2186,13 +2206,15 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expectRenameDoubt(result, "consumer.ts:1:19");
+    expectRenameProvenByRust(result, "consumer.ts:1:19");
     expect(result.conflicts).toEqual([]);
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts")
         .map((edit) => [edit.file, edit.oldText, edit.newText, edit.kind]),
     ).toEqual([["consumer.ts", "value", "renamedValue", "reference"]]);
+    expect(await typeErrorsAfter(root, [])).toEqual([]);
+    expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
   });
 
   it("does not charge preserved alias sites against the edit limit", async () => {
