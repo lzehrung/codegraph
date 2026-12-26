@@ -21,7 +21,7 @@ impl Go<'_, '_> {
                 if let Some(label) = node.child_by_field_name("label") {
                     self.b.declare(label, DeclKind::Label, Flags::default());
                 }
-                for child in parts(node).into_iter().skip(1) {
+                for child in parts(node).skip(1) {
                     self.node(child);
                 }
             }

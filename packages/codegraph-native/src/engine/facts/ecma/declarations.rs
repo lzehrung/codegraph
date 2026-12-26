@@ -376,7 +376,7 @@ impl Ecma<'_, '_> {
         self.b.enter_container(path);
         self.type_parameters(node);
         let mut base = None;
-        for clause in parts(node).into_iter().filter(|part| part.kind() == "class_heritage").flat_map(parts) {
+        for clause in parts(node).filter(|part| part.kind() == "class_heritage").flat_map(parts) {
             match clause.kind() {
                 "implements_clause" => self.bases(clause, path, BaseKind::Implements),
                 "extends_clause" => {
@@ -393,7 +393,7 @@ impl Ecma<'_, '_> {
             }
         }
         if let Some(body) = node.child_by_field_name("body") {
-            let private = parts(body).into_iter().filter_map(|part| {
+            let private = parts(body).filter_map(|part| {
                 let name = part.child_by_field_name("name").or_else(|| part.child_by_field_name("property"))?;
                 (name.kind() == "private_property_identifier").then(|| self.b.spelled(name).1)
             });
@@ -440,7 +440,7 @@ impl Ecma<'_, '_> {
         self.b.enter_container(path);
         // Elsewhere the word is a mistake, and the member is an ordinary one.
         let can_be_static = body.kind() == "class_body";
-        let mut rest = parts(body).into_iter().peekable();
+        let mut rest = parts(body).peekable();
         while let Some(part) = rest.next() {
             let is_static = can_be_static && has_token(part, "static");
             let receiver = Receiver { class: Some(path), base, is_static };

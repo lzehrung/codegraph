@@ -20,7 +20,7 @@ pub(super) trait Lowering<'s>: Sized {
         }
         if node.is_error() {
             // Whole forms keep their meaning in broken text. The loose words around them have none.
-            for part in parts(node).into_iter().filter(|part| part.named_child_count() > 0) {
+            for part in parts(node).filter(|part| part.named_child_count() > 0) {
                 self.node(part);
             }
             return Builder::unknown();
@@ -52,7 +52,7 @@ pub(super) trait Lowering<'s>: Sized {
     /// `base` with the type arguments in a list, if there is one.
     fn applied(&mut self, list: Option<Node>, base: TermId) -> TermId {
         let Some(arguments) = list else { return base };
-        let args: Vec<_> = parts(arguments).into_iter().map(|argument| self.type_argument(argument)).collect();
+        let args: Vec<_> = parts(arguments).map(|argument| self.type_argument(argument)).collect();
         let args = self.builder().list(&args);
         self.builder().term(Term::Applied { base, args })
     }

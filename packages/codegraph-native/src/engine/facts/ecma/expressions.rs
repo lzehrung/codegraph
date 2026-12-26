@@ -72,7 +72,7 @@ impl Ecma<'_, '_> {
             },
             "string" | "template_string" => {
                 self.text(node);
-                for hole in parts(node).into_iter().filter(|part| part.kind() == "template_substitution") {
+                for hole in parts(node).filter(|part| part.kind() == "template_substitution") {
                     self.node(hole);
                 }
                 Term::Literal(Literal::String)
@@ -85,13 +85,13 @@ impl Ecma<'_, '_> {
             }
             "null" => Term::Literal(Literal::Nothing),
             "sequence_expression" => {
-                let values: Vec<_> = parts(node).into_iter().map(|part| self.node(part)).collect();
+                let values: Vec<_> = parts(node).map(|part| self.node(part)).collect();
                 return values.last().copied().unwrap_or(Builder::unknown());
             }
             // `<Type>value`
             "type_assertion" => {
-                let ty = parts(node).first().map(|arguments| self.content(*arguments));
-                for value in parts(node).into_iter().skip(1) {
+                let ty = first_part(node).map(|arguments| self.content(arguments));
+                for value in parts(node).skip(1) {
                     self.node(value);
                 }
                 Term::Cast(ty.unwrap_or(Builder::unknown()))
@@ -105,7 +105,7 @@ impl Ecma<'_, '_> {
             "jsx_opening_element" | "jsx_self_closing_element" | "jsx_closing_element" => return self.element(node),
             "jsx_attribute" => {
                 // A property of the component, whose type is not worked out here.
-                for (index, part) in parts(node).into_iter().enumerate() {
+                for (index, part) in parts(node).enumerate() {
                     if index == 0 && part.kind() == "property_identifier" {
                         self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Read);
                     } else {
@@ -167,14 +167,14 @@ impl Ecma<'_, '_> {
     /// `value as Type`. The parser library takes the last dot of `value as space.Type` for one behind the whole
     /// conversion, and `longer` is the name that it leaves outside.
     fn converted(&mut self, node: Node, longer: Option<Node>) -> TermId {
-        let parts = parts(node);
-        let Some(value) = parts.first() else { return Builder::unknown() };
+        let mut parts = parts(node);
+        let Some(value) = parts.next() else { return Builder::unknown() };
         // The type stands behind the value, and an object literal in front of it is read against the type.
         let expected = self.b.term(Term::Unknown);
-        let value = self.in_context(*value, expected);
+        let value = self.in_context(value, expected);
         // `as const` has no type.
-        let Some(ty) = parts.get(1) else { return value };
-        let mut ty = self.node(*ty);
+        let Some(ty) = parts.next() else { return value };
+        let mut ty = self.node(ty);
         if let Some(name) = longer {
             self.b.set_usage(ty, Usage::Qualifier);
             ty = self.b.name_term(name, Place::Member(ty), Usage::Type);
@@ -220,7 +220,8 @@ impl Ecma<'_, '_> {
         let loaded = self.load_of(node);
         // `define((require, exports) => …)` is how a module for the loader of a browser gets its own `require`.
         if function.is_some_and(|function| self.b.text(function) == "define") {
-            self.factory = node.child_by_field_name("arguments").and_then(|all| parts(all).last().map(Node::id));
+            self.factory =
+                node.child_by_field_name("arguments").and_then(|all| parts(all).last()).map(|last| last.id());
         }
         let before = self.b.facts.decls.len();
         let (args, spread) = self.arguments(node);
@@ -318,7 +319,7 @@ impl Ecma<'_, '_> {
                 let is_asked = self.is_asked(expected);
                 let element = Term::Element { of: expected, part: Part::Value };
                 let expected = if is_asked { self.b.term(element) } else { expected };
-                let elements: Vec<_> = parts(node).into_iter().map(|part| self.in_context(part, expected)).collect();
+                let elements: Vec<_> = parts(node).map(|part| self.in_context(part, expected)).collect();
                 if elements.is_empty() {
                     // What an array holds that starts without anything is not written here.
                     return self.b.term(Term::Sequence(Builder::unknown()));

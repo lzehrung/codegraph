@@ -164,7 +164,7 @@ impl Go<'_, '_> {
     /// The types that a constraint allows, or the interface that another one embeds. Code that has any of them converts
     /// from one to the other without their names, so each counts as called.
     pub(super) fn elements(&mut self, node: Node) -> TermId {
-        let terms: Vec<_> = parts(node).into_iter().map(|part| self.node(part)).collect();
+        let terms: Vec<_> = parts(node).map(|part| self.node(part)).collect();
         for &callee in &terms {
             let args = self.b.list(&[Builder::unknown()]);
             self.b.term(Term::Call { callee, args });

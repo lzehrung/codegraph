@@ -14,7 +14,7 @@ impl Ecma<'_, '_> {
         self.b.enter(ScopeKind::Head, whole);
         self.b.enter_container(path);
         self.type_parameters(node);
-        for clause in parts(node).into_iter().filter(|part| part.kind() == "extends_type_clause") {
+        for clause in parts(node).filter(|part| part.kind() == "extends_type_clause") {
             self.bases(clause, path, BaseKind::Extends);
         }
         match node.child_by_field_name("value") {
@@ -151,7 +151,7 @@ impl Ecma<'_, '_> {
             }
             "array_type" => Term::Sequence(self.content(node)),
             "union_type" => {
-                let parts: Vec<_> = parts(node).into_iter().map(|part| self.node(part)).collect();
+                let parts: Vec<_> = parts(node).map(|part| self.node(part)).collect();
                 Term::Union(self.b.list(&parts))
             }
             // A value of `A & B` has the members of both.
@@ -191,7 +191,7 @@ impl Ecma<'_, '_> {
                     let (scope, container) = self.conditional.unwrap_or((self.b.scope(), self.b.container()));
                     self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED, scope, container);
                 }
-                for constraint in parts(node).into_iter().skip(1) {
+                for constraint in parts(node).skip(1) {
                     self.node(constraint);
                 }
                 return Builder::unknown();
@@ -233,10 +233,10 @@ impl Ecma<'_, '_> {
             }
             // `Type["name"]` is the type of a member.
             "lookup_type" => {
-                let parts = parts(node);
-                let of = parts.first().map_or(Builder::unknown(), |of| self.node(*of));
+                let mut parts = parts(node);
+                let of = parts.next().map_or(Builder::unknown(), |of| self.node(of));
                 let of = self.b.term(Term::Cast(of));
-                let index = parts.get(1).copied();
+                let index = parts.next();
                 let name = index.filter(|index| index.kind() == "literal_type").and_then(first_part);
                 if let Some(name) = name.or(index).filter(|name| quoted(*name).is_some()) {
                     let member = self.b.name_term(name, Place::Member(of), Usage::Read);

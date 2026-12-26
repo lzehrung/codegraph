@@ -265,7 +265,7 @@ impl Go<'_, '_> {
     /// Declares the receiver and returns the type that owns the method: its path and its written name. `T`, `*T` and
     /// `T[P]` are one owner, and `P` is declared here, not used.
     fn receiver(&mut self, list: Node, visible_from: u32) -> Option<(TypePath, TermId)> {
-        let parameter = parts(list).into_iter().next()?;
+        let parameter = parts(list).next()?;
         let names = parts_of(parameter, "name");
         let declared: Vec<_> =
             names.into_iter().filter_map(|name| self.declare(name, DeclKind::Variable, Flags::PARAMETER)).collect();
@@ -383,7 +383,7 @@ impl Go<'_, '_> {
 
     /// The types of `count` targets assigned from `list`: one value each, or the results of a single call.
     fn values(&mut self, list: Node, count: usize) -> Vec<Typing> {
-        let values: Vec<_> = parts(list).into_iter().map(|value| self.node(value)).collect();
+        let values: Vec<_> = parts(list).map(|value| self.node(value)).collect();
         match values[..] {
             [single] if count > 1 => (0..count)
                 .map(|index| {
