@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::members::{form, importers, Form};
 use super::parts::{is_on_way, may_be_part, own_way};
-use super::renames::{can_be_in_a_value, new_name_obstacles, obstacles};
+use super::renames::{can_be_in_a_value, near_open_loads, new_name_obstacles, obstacles};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
@@ -254,6 +254,7 @@ fn find(
         seeing,
         ways,
         in_values: RefCell::default(),
+        near_loads: OnceCell::new(),
         threads,
     };
     let mut walk = Walk::default();
@@ -630,6 +631,8 @@ struct Search<'g> {
     ways: OnceCell<HashSet<FileId>>,
     /// Whether an unknown value can be a module that gives one of the targets out, by the name that it gives it.
     in_values: RefCell<HashedMap<Name, bool>>,
+    /// See [`near_open_loads`].
+    near_loads: OnceCell<HashSet<FileId>>,
     threads: usize,
 }
 
@@ -744,7 +747,9 @@ impl Search<'_> {
             }
             let is_known = match reason {
                 Reason::MissingModule => self.is_of_another_module(facts, each),
-                Reason::UnknownReceiver => self.is_no_module(file, facts, each),
+                // A module is no value of a type that is declared here.
+                Reason::NoSuchMember => !facts.is_untyped && self.wanted_module(facts, each).is_some(),
+                Reason::UnknownReceiver => self.is_no_module(file, facts, id),
                 _ => false,
             };
             if is_known {
@@ -813,18 +818,34 @@ impl Search<'_> {
         self.purpose == Purpose::Rename || !is_named && !segments(&import.from).any(is_part)
     }
 
+    /// The value in front of a name, if it has to be a module to give one of the targets.
+    fn wanted_module(&self, facts: &FileFacts, each: &Use) -> Option<TermId> {
+        let Place::Member(of) = each.place else { return None };
+        // An export without a name of its own is a member of the exports. Untyped code can use their object as well.
+        let has_object = self.generation.facts(self.target.file).is_none_or(|own| own.is_untyped);
+        let is_of_type = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && (has_object || decl.container != EXPORTS_PATH);
+        let has_member = self.unlike.iter().any(is_of_type);
+        (!has_member && !self.is_global && facts.rules().has_module_values).then_some(of)
+    }
+
     /// Whether the unknown value in front of a name cannot be a module that gives one of the targets out by it. Only the
     /// type of the value may be unknown, not where it comes from.
-    fn is_no_module(&self, file: FileId, facts: &FileFacts, each: &Use) -> bool {
-        let Place::Member(of) = each.place else { return false };
-        let has_member = self.unlike.iter().any(|decl| decl.flags.has(Flags::MEMBER));
-        if has_member || self.is_global || !facts.rules().has_module_values || !self.is_followed(file, of, 0) {
+    fn is_no_module(&self, file: FileId, facts: &FileFacts, id: UseId) -> bool {
+        let Some(of) = self.wanted_module(facts, &facts.uses[id]) else { return false };
+        // Untyped code can pass a loaded module on to anywhere.
+        let near = self.near_loads.get_or_init(|| near_open_loads(self.generation, facts.language.family()));
+        if near.contains(&file) || facts.is_untyped && !near.is_empty() {
             return false;
         }
-        let name = facts.name(each.name);
+        // `({ name }) => name` takes a parameter apart.
+        let is_parameter = |role: &Use| matches!(role.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::PARAMETER));
+        if !roles(facts, id).iter().any(is_parameter) && !self.is_followed(file, of, 0) {
+            return false;
+        }
+        let name = facts.name(facts.uses[id].name);
         let known = self.in_values.borrow().get(&name).copied();
         !known.unwrap_or_else(|| {
-            let is_in = can_be_in_a_value(self.generation, &self.targets, name, facts.language.family(), self.threads);
+            let is_in = can_be_in_a_value(self.generation, &self.targets, name, self.threads);
             self.in_values.borrow_mut().insert(name, is_in);
             is_in
         })
@@ -844,11 +865,15 @@ impl Search<'_> {
                 Resolution::Module(_) => false,
                 Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
                     let is_followed = |each: Declared| {
-                        each.get(self.generation).is_some_and(|decl| match decl.typing {
+                        let Some(them) = self.generation.facts(each.file) else { return false };
+                        let decl = &them.decls[each.decl];
+                        let is_parameter = decl.flags.has(Flags::PARAMETER);
+                        match decl.typing {
                             Typing::Written(_) => true,
+                            Typing::Value(value) if is_parameter && them.terms[value] == Term::Unknown => true,
                             Typing::Value(value) => self.is_followed(each.file, value, depth + 1),
-                            Typing::Unknown => decl.kind != DeclKind::Variable || decl.flags.has(Flags::PARAMETER),
-                        })
+                            Typing::Unknown => is_parameter || decl.kind != DeclKind::Variable || decl.signature.is_some(),
+                        }
                     };
                     Declared::all(self.generation, file, results, id).all(is_followed)
                 }

@@ -512,11 +512,44 @@ fn only_a_public_name_can_be_meant_from_elsewhere() {
     assert_eq!(uses, ["user.ts:1:18 show", "user.ts:1:26 path", "user.ts:3:1 path", open]);
 }
 
-/// An unknown value can be a module only if some code uses that module as a value, or loads one without saying which.
+/// A module that code loads without saying which one goes to the files next to it, and in untyped code to any file.
+#[test]
+fn a_module_loaded_by_any_path_goes_to_the_files_around() {
+    let lib = "export function show() {}\n";
+    let get = "export function get(it) { return it.show }\n";
+    let is_open = |user: (&str, &str), rest: &str| {
+        let now = Fixture::new(&[("lib.ts", lib), user, ("rest.ts", rest)]).now();
+        let found = uses_of(&now, "lib.ts", lib, "|show", Purpose::Read);
+        found.iter().any(|line| line.starts_with("OpenUse"))
+    };
+    let takes = format!("import {{ load }} from './rest'\nexport const all = [load]\n{get}");
+    for load in [
+        "export const load = (path: string) => import(path)",
+        "export const load = (path: string) => require(path)",
+        "export const load = require.context('.')",
+        "export const load = import.meta.glob('./*.ts')",
+        "export const load = vi.importActual('./lib')",
+        "vi.mock('./lib', async (original) => ({ ...(await original()) }))",
+        "define(['./lib'], (lib) => lib)",
+    ] {
+        assert!(!is_open(("user.ts", get), load), "{load}");
+        assert!(is_open(("user.js", get), load), "{load}");
+        assert!(is_open(("user.ts", &takes), load), "{load}");
+        let calls = format!("import {{ get }} from './user'\n{load}\nget(1)\n");
+        assert!(is_open(("user.ts", get), &calls), "{load}");
+    }
+    // A value of a class that has no such member is no module, unless untyped code changes the value.
+    let own = "class Box {}\nexport const found = new Box().show\n";
+    assert!(!is_open(("user.ts", own), "export {}"));
+    assert!(is_open(("user.js", own), "export {}"));
+}
+
+/// An unknown value can be a module only if some code uses that module as a value.
 #[test]
 fn an_unknown_value_is_no_module_unless_one_is_used_as_a_value() {
     let lib = "export function show() {}\n";
-    let user = "function open(it) { return it }\nexport const found = open().show\n";
+    let user = "function open(it) { return it }\nexport const found = open().show\nopen(({ show }) => show)\n\
+        class Kit { static make = (it) => it }\nexport const made = Kit.make(1).show\n";
     let barrel = "export { show as other } from './lib'\n";
     let uses = |rest: &str| {
         let files = [("lib.ts", lib), ("user.ts", user), ("barrel.ts", barrel), ("rest.ts", rest)];
@@ -541,16 +574,18 @@ fn an_unknown_value_is_no_module_unless_one_is_used_as_a_value() {
     for rest in [
         "import * as lib from './lib'\nexport const all = [lib]",
         "export const load = () => import('./lib')",
-        "export const load = (path: string) => import(path)",
-        "export const load = (path: string) => require(path)",
-        "export const all = require.context('.')",
-        "export const all = import.meta.glob('./*.ts')",
-        "export const actual = vi.importActual('./lib')",
-        "vi.mock('./lib', async (original) => ({ ...(await original()) }))",
-        "define(['./lib'], (lib) => lib)",
     ] {
-        assert_eq!(uses(rest), ["OpenUse(UnknownReceiver) user.ts:2:29 show"], "{rest}");
+        let open = ["2:29", "3:9", "5:33"].map(|at| format!("OpenUse(UnknownReceiver) user.ts:{at} show"));
+        assert_eq!(uses(rest), open, "{rest}");
     }
+    let lib = "export default function () {}\n";
+    let uses = |rest: &str| {
+        let files = [("lib.ts", lib), ("user.ts", "function open(it) { return it }\nopen().default\n"), ("rest.ts", rest)];
+        uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|export", Purpose::Read)
+    };
+    assert_eq!(uses("export {}"), [""; 0]);
+    let held = "import * as lib from './lib'\nexport const all = [lib]";
+    assert_eq!(uses(held), ["OpenUse(UnknownReceiver) user.ts:2:8 default"]);
 }
 
 /// Every manifest and every file that a lookup missed reaches exactly the files that asked for it.

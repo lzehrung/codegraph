@@ -250,6 +250,7 @@ impl<'g> Kin<'g> {
                 return self.behind(file, base, depth + 1);
             }
             Term::Literal(_) => return Behind::default(),
+            Term::Sequence(_) => return Behind { is_outside: true, ..Behind::default() },
             _ => return open,
         };
         let Some(results) = self.generation.results(file) else { return open };

@@ -11,6 +11,7 @@
 
 use std::collections::HashSet;
 
+use super::members::importers;
 use super::new_names::{conflicts, ways_by_name};
 use super::references::{hands_on_loaded, ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
@@ -109,23 +110,31 @@ fn first_value(generation: &Generation, files: Vec<FileId>, is_held: impl Fn(&Mo
     })
 }
 
+/// The files that can get a module which code loads without saying which one, as `import(path)` does: they load it, take
+/// something from a file that does, or declare what such a file uses.
+pub(super) fn near_open_loads(generation: &Generation, family: Family) -> HashSet<FileId> {
+    let loading = generation.mentions().of([About::LoadsAny(family)]);
+    let mut near: HashSet<_> = loading.iter().copied().collect();
+    for file in loading {
+        near.extend(importers(generation, file));
+        let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { continue };
+        near.extend(facts.uses.iter().flat_map(|(id, _)| Declared::all(generation, file, results, id)).map(|used| used.file));
+    }
+    near
+}
+
 /// Whether a value that nobody follows can be a module from which others take a declaration by this name. Some code has to
-/// use such a module as a value, or load one without saying which.
+/// use such a module as a value.
 pub(super) fn can_be_in_a_value(
     generation: &Generation,
     targets: &HashSet<Declared>,
     name: Name,
-    family: Family,
     threads: usize,
 ) -> bool {
-    let mentions = generation.mentions();
-    if !mentions.of([About::LoadsAny(family)]).is_empty() {
-        return true;
-    }
     let ways = ways_by_name(generation, targets, name);
     let named_by = named_by(generation, &ways);
     let is_loaded = |module: &FileId| {
-        let mut loading = mentions.of([About::Loads(*module)]).into_iter();
+        let mut loading = generation.mentions().of([About::Loads(*module)]).into_iter();
         loading.any(|file| hands_on_loaded(generation, file, *module))
     };
     ways.iter().chain(&named_by).any(is_loaded) || modules_as_values(generation, &ways, &named_by, threads).is_some()

@@ -91,6 +91,7 @@ fn a_member_that_nothing_else_needs_takes_a_new_name() {
         "export class Box { run() {} }\nexport class Can { run() {} }\nexport const box = new Box()",
         "export class Box { private run() {} }\nexport interface Can { run(): void }",
         "export class Box { private run() {} }\nexport const get = (box: Box) => box['run']",
+        "export class Box { run() {} }\nexport type Texts<T extends string[]> = { [K in keyof T]: `${T[K]}` }",
     ] {
         against_run(source);
     }
