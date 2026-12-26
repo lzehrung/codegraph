@@ -1421,15 +1421,8 @@ describe("Go to Definition", () => {
       const mainFile = path.join(samplePath, "main.ts").replace(/\\/g, "/");
       const utilsFile = path.join(samplePath, "utils.ts").replace(/\\/g, "/");
 
-      // Test go-to-definition on helperFunction() call on line 7
-      const result = await testGoToDefinition(index, mainFile, 7, 25);
-
-      if (result.status === "ok") {
-        expect(result.definition.file).toBe(utilsFile);
-        expect(result.definition.range.start.line).toBe(1); // helperFunction definition
-        expect(result.provenance?.resolution).toBe("namespace");
-        expect(result.provenance?.confidence).toBe("medium");
-      }
+      // Line 11 calls the named import directly, rather than qualifying it with `utils`.
+      await testGoToDefinition(index, mainFile, 11, 16, utilsFile, 1);
     });
 
     it("should find definition of imported class", async () => {
@@ -1453,13 +1446,8 @@ describe("Go to Definition", () => {
       const mainFile = path.join(samplePath, "main.ts").replace(/\\/g, "/");
       const utilsFile = path.join(samplePath, "utils.ts").replace(/\\/g, "/");
 
-      // Test go-to-definition on utils.helperFunction() call on line 7
-      const result = await testGoToDefinition(index, mainFile, 7, 25);
-
-      if (result.status === "ok") {
-        expect(result.definition.file).toBe(utilsFile);
-        expect(result.definition.range.start.line).toBe(1); // helperFunction definition
-      }
+      // Point at `helperFunction`, not at the namespace `utils`.
+      await testGoToDefinition(index, mainFile, 7, 27, utilsFile, 1);
     });
 
     it("should find definition of alias import", async () => {
@@ -2387,13 +2375,7 @@ describe("Go to Definition", () => {
       const mainFile = path.join(samplePath, "main.js").replace(/\\/g, "/");
       const utilsFile = path.join(samplePath, "utils.js").replace(/\\/g, "/");
 
-      // Test go-to-definition on helperFunction() call on line 7
-      const result = await testGoToDefinition(index, mainFile, 7, 25);
-
-      if (result.status === "ok") {
-        expect(result.definition.file).toBe(utilsFile);
-        expect(result.definition.range.start.line).toBe(1); // helperFunction definition
-      }
+      await testGoToDefinition(index, mainFile, 11, 16, utilsFile, 1);
     });
 
     it("should find definition of imported class", async () => {
@@ -2417,13 +2399,7 @@ describe("Go to Definition", () => {
       const mainFile = path.join(samplePath, "main.js").replace(/\\/g, "/");
       const utilsFile = path.join(samplePath, "utils.js").replace(/\\/g, "/");
 
-      // Test go-to-definition on utils.helperFunction() call on line 7
-      const result = await testGoToDefinition(index, mainFile, 7, 25);
-
-      if (result.status === "ok") {
-        expect(result.definition.file).toBe(utilsFile);
-        expect(result.definition.range.start.line).toBe(1); // helperFunction definition
-      }
+      await testGoToDefinition(index, mainFile, 7, 27, utilsFile, 1);
     });
 
     it("should find definition of alias import", async () => {
