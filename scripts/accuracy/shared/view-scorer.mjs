@@ -131,7 +131,10 @@ export async function scoreView(data, probe, check, options = {}) {
       ]);
       want.delete(key);
       want.delete(targetKey);
-      return { want, optional, unknown: unknownByName.get(site.name) };
+      const unknown = unknownByName.get(site.name);
+      if (!followed || base) return { want, optional, unknown };
+      // No declaration stands there, so it is a whole module. Paths name one as well, and no string is stored.
+      return { want, optional, unknown: { has: (id) => !sites.has(id) || !!unknown?.has(id) } };
     },
     isTarget: ({ site }, key) => accepted(site, key),
     newName: ({ name }, suffix) =>
