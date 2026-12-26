@@ -5261,8 +5261,12 @@ async function buildProjectIndexIncrementalInProbeCache(
             concurrency: conc,
           })
         : undefined;
-      // path-identity: spelling -- The listing takes the spelling of each entry that it keeps.
-      const snapshot = await reuseUnchangedSnapshot((file) => signatures?.get(file) ?? trackedEntries[file]);
+      const snapshot = await reuseUnchangedSnapshot((file) => {
+        // path-identity: spelling -- Signatures use the spellings of this listing.
+        const signature = signatures?.get(file);
+        // path-identity: spelling -- The listing takes the spelling of each entry that it keeps.
+        return signature ?? trackedEntries[file];
+      });
       if (snapshot) {
         if (timings) timings.totalMs = Math.round(performance.now() - totalStart);
         completeCheckProgress(allFiles.size);

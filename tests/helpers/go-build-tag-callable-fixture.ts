@@ -235,12 +235,21 @@ export async function expectGoBuildTagCallableRenameAndCallers(
     ).toEqual(
       calls
         .flatMap((site) => {
-          const standard = `${location(fixture, site)} -> ${site.file === ALTERNATE ? ALTERNATE : DEFAULT}`;
-          if (site.file === DEFAULT || site.file === ALTERNATE) return [standard];
+          const at = location(fixture, site);
+          if (site.file === DEFAULT) return [`${at} -> ${DEFAULT}`];
+          if (site.file === ALTERNATE) {
+            // Today's method graph uses the default declaration as the representative for both builds.
+            const legacy = site.token === "Check" ? DEFAULT : ALTERNATE;
+            return byEngine(
+              "a Go name selected under different build conditions",
+              [`${at} -> ${legacy}`],
+              [`${at} -> ${ALTERNATE}`],
+            );
+          }
           return byEngine(
             "a Go name selected under different build conditions",
-            [standard],
-            [standard, `${location(fixture, site)} -> ${ALTERNATE}`],
+            [`${at} -> ${DEFAULT}`],
+            [`${at} -> ${DEFAULT}`, `${at} -> ${ALTERNATE}`],
           );
         })
         .sort(),

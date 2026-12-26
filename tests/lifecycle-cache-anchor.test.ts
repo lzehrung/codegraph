@@ -89,7 +89,6 @@ describe("lifecycle cache anchoring", () => {
   it.each(["init", "sync --init"] as const)(
     "%s warms the subproject cache reused by status, sync, and a new library session",
     async (command) => {
-      useTypeScriptEngine("native workers");
       const { repository, root } = await createGitProject();
       const initialReport: BuildReport = { timings: {} };
       const options = { buildOptions: { report: initialReport } };
@@ -125,7 +124,6 @@ describe("lifecycle cache anchoring", () => {
   );
 
   it.each([undefined, "repo"])("keeps the Git-root cache path with cacheLocation %s", async (cacheLocation) => {
-    useTypeScriptEngine("native workers");
     const { root } = await createGitProject(true);
     const buildOptions: BuildOptions = cacheLocation ? { cacheLocation } : {};
     const before = resolveCacheLocation(root, buildOptions).path;
@@ -149,7 +147,6 @@ describe("lifecycle cache anchoring", () => {
     "config-user",
     "config-absolute",
   ] as const)("preserves the configured %s cache path and option identity", async (setting) => {
-    useTypeScriptEngine("native workers");
     const { repository, root } = await createGitProject();
     const target = path.join(repository, "cache-target");
     const buildOptions: BuildOptions = {};
@@ -185,7 +182,6 @@ describe("lifecycle cache anchoring", () => {
   it.each(["option", "config"] as const)(
     "keeps the repo setting's manifest-relative namespace when selected by %s",
     async (setting) => {
-      useTypeScriptEngine("native workers");
       const { repository, root } = await createGitProject();
       const buildOptions: BuildOptions = {};
       if (setting === "option") {
@@ -224,7 +220,6 @@ describe("lifecycle cache anchoring", () => {
   });
 
   it("warms a subproject independently of its initialized parent's cache", async () => {
-    useTypeScriptEngine("native workers");
     const { repository, root } = await createGitProject();
     await initCodegraphLifecycle(repository);
     const parentCache = resolveCacheLocation(repository).path;
@@ -257,7 +252,6 @@ describe("lifecycle cache anchoring", () => {
   });
 
   it("CLI init --force replaces a corrupt manifest without changing the warmed subproject anchor", async () => {
-    useTypeScriptEngine("native workers");
     const { repository, root } = await createGitProject();
     await fsp.mkdir(path.join(root, ".codegraph"), { recursive: true });
     await fsp.writeFile(path.join(root, ".codegraph", "manifest.json"), "{invalid JSON\n", "utf8");
@@ -308,7 +302,6 @@ describe("lifecycle cache anchoring", () => {
   });
 
   it("leaves existing repository caches in place and keeps non-lifecycle anchor selection", async () => {
-    useTypeScriptEngine("native workers");
     const { repository, root } = await createGitProject();
     const previous = resolveCacheLocation(root).path;
     expect(previous).toBe(
@@ -334,7 +327,6 @@ describe("lifecycle cache anchoring", () => {
   it.each(["init", "sync --init"] as const)(
     "the built CLI %s warms the next query without a parent cache or status drift",
     async (command) => {
-      useTypeScriptEngine("native workers");
       const { repository, root } = await createGitProject();
       const initializeArgs = command === "init" ? ["init", "sub"] : ["sync", "sub", "--init"];
       const initialized = JSON.parse(
