@@ -329,7 +329,7 @@ describe("an index with files of the Rust engine", () => {
     for (const [line, via] of [
       [3, { exportedName: "run", importedFrom: from }],
       [4, { exportedName: "send", importedFrom: from }],
-      [5, undefined],
+      [5, { exportedName: "send", importedFrom: at(root, "lib.ts") }],
     ] as const) {
       const place = { file: "main.ts", line, column: 5 };
       const found = await goToDefinition(index, { ...place, file: at(root, "main.ts") });
