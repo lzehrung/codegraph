@@ -1216,78 +1216,6 @@
     "reason": "The compiler resolves this indexed type key to the listed shape declaration. A quoted key is still a use."
   },
   {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 31, 32],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 70, 26],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 77, 26],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 81, 26],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 108, 32],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1997, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/classic/tests/function.test.ts", 148, 32],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1998, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/core/schemas.ts", 4931, 31],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1998, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/core/schemas.ts", 4932, 47],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/schemas.ts", 1998, 3],
-    "question": "omittedSite",
-    "site": ["packages/zod/src/v4/core/schemas.ts", 4932, 93],
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
-  },
-  {
     "kind": "lostRight",
     "project": "edge-corpus-typescript-parameter-properties",
     "question": "rename",
@@ -1414,7 +1342,7 @@
     "question": "renameApartFromTestLimit",
     "reason": "Known false safe: a value of this interface goes to a function that takes a Response. Only extends and implements are looked at for types from outside.",
     "places": {
-      "src/client/types.ts": "134:12 140:3 147:3"
+      "src/client/types.ts": "140:3"
     }
   },
   {
@@ -1423,7 +1351,6 @@
     "question": "renameApartFromTestLimit",
     "reason": "Known false safe: a mapped type of the project makes the key `$purge` from the method name `purge`, and nothing spelled ties the two. It breaks tests that write such a key by hand.",
     "places": {
-      "src/types.test.ts": "306:9",
       "src/validator/validator.test.ts": "1113:7"
     }
   },
@@ -1505,19 +1432,66 @@
   {
     "kind": "gainedWrong",
     "project": "zod",
-    "question": "complete",
-    "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration.",
-    "places": {
-      "packages/zod/src/v4/mini/schemas.ts": "1997:3 1998:3"
-    }
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "zod",
     "question": "renameApartFromTestLimit",
     "reason": "Both register methods constrain R to $ZodRegistry, so R[\"_meta\"] and R[\"_schema\"] read these properties and have to change with them. The compiler reports no error after the rename.",
     "places": {
       "packages/zod/src/v4/core/registries.ts": "28:3 29:3"
     }
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/classic/schemas.ts", 5, 13],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
+    "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/checks.ts", 5, 13],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
+    "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/compile.ts", 6, 13],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
+    "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/index.ts", 10, 13],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
+    "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/json-schema-processors.ts", 3, 13],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
+    "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/core/schemas.ts", 9, 13],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
+    "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "zod",
+    "at": ["packages/zod/src/v4/mini/schemas.ts", 3, 13],
+    "question": "partialSite",
+    "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
+    "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
   }
 ]
