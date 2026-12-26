@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "source": "tests/languages/*.test.ts via vitest",
   "numTotalTests": 1903,
-  "numFailedTests": 1,
+  "numFailedTests": 0,
   "languages": [
     {
       "language": "AsciiDoc",
@@ -76,10 +76,10 @@
         "tests/languages/go.test.ts"
       ],
       "tests": 53,
-      "passed": 52,
-      "failed": 1,
+      "passed": 53,
+      "failed": 0,
       "skipped": 0,
-      "status": "failing"
+      "status": "passing"
     },
     {
       "language": "Handlebars",

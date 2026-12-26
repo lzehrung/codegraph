@@ -4,6 +4,7 @@
 //! |---|---|
 //! | of anything in a scope | the scope declares or imports it, or a use of either name would find the other declaration |
 //! | at the top of a file whose names others share | one of these files has it |
+//! | in a namespace | another part of the namespace has it, or a use there would find the other declaration |
 //! | of a member | its type has it, or the type behind the dot of a use |
 //! | of an export | a file takes it from the module, or from one that passes on what the module has |
 //!
@@ -15,7 +16,8 @@ use std::collections::HashSet;
 use super::references::{Doubt, DoubtKind, Site};
 use super::Declared;
 use crate::engine::facts::{
-    Builder, Decl, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, ScopeId, ScopeKind, Term, UseId,
+    Builder, Decl, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId, ScopeKind, Term,
+    UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -147,27 +149,42 @@ fn between(facts: &FileFacts, at: UseId) -> Option<impl Iterator<Item = ScopeId>
     Some(facts.scopes_from(each.scope).map(|(scope, _)| scope).take_while(move |scope| Some(*scope) != holder))
 }
 
+/// The scopes that share the names of the one around a declaration, in the files that have the name: the tops of a
+/// package or of all scripts, and the parts of a namespace.
+fn beside(generation: &Generation, file: FileId, decl: &Decl, name: Name) -> Vec<(FileId, ScopeId)> {
+    let Some(facts) = generation.facts(file) else { return Vec::new() };
+    let kind = facts.scopes[decl.scope].kind;
+    if !matches!(kind, ScopeKind::Module | ScopeKind::Namespace) {
+        return Vec::new();
+    }
+    let shares = |other: FileId, them: &FileFacts| match facts.rules().sharing {
+        _ if other == file => true,
+        Sharing::Package => generation.unit(other) == generation.unit(file),
+        Sharing::Scripts => !facts.is_module && !them.is_module,
+    };
+    let mut found = Vec::new();
+    for other in generation.mentions().of([About::Name(name)]) {
+        let Some(them) = generation.facts(other).filter(|them| shares(other, them)) else { continue };
+        if kind == ScopeKind::Module {
+            found.push((other, decl.scope));
+            continue;
+        }
+        let is_part = |scope: &Scope| scope.kind == kind && scope.container == decl.container;
+        found.extend(them.scopes.iter().filter(|(_, scope)| is_part(scope)).map(|(id, _)| (other, id)));
+    }
+    found
+}
+
 fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], name: Name) -> Option<Doubt> {
     let own = own.iter().filter(|(file, decl)| generation.facts(*file).is_some_and(|facts| is_lexical(facts, decl)));
     let own: Vec<_> = own.copied().collect();
     let meaning = own.iter().map(|(_, decl)| decl.meaning).reduce(|one, other| one | other)?;
     let mut scopes: HashSet<_> = own.iter().map(|(file, decl)| (*file, decl.scope)).collect();
     let mut files: Vec<_> = own.iter().map(|(file, _)| *file).chain(sites.iter().map(|site| site.file)).collect();
-    // The files of a package and all scripts share the names at their top.
-    let module = Builder::module_scope();
-    for (file, _) in own.iter().filter(|(_, decl)| decl.scope == module) {
-        let shares = |other: &FileId| {
-            let sharing = generation.facts(*file).map(|facts| (facts.rules().sharing, facts.is_module));
-            match (sharing, generation.facts(*other)) {
-                (Some((Sharing::Package, _)), _) => generation.unit(*other) == generation.unit(*file),
-                (Some((Sharing::Scripts, is_module)), Some(facts)) => !is_module && !facts.is_module,
-                _ => false,
-            }
-        };
-        let others = generation.mentions().of([About::Name(name)]).into_iter().filter(shares);
-        let others: Vec<_> = others.collect();
-        scopes.extend(others.iter().map(|other| (*other, module)));
-        files.extend(others);
+    for (file, decl) in &own {
+        let others = beside(generation, *file, decl, name);
+        files.extend(others.iter().map(|(other, _)| *other));
+        scopes.extend(others);
     }
     let declaring = scopes.clone();
     for site in sites {

@@ -405,3 +405,23 @@ fn a_lower_case_go_field_is_only_the_same_in_its_package() {
     assert_eq!(against(&[row, module, ("kit/view.go", &near)], "|count"), ["Alike kit/view.go:2:20 count"]);
     assert_eq!(against(&[row, module, ("main.go", &far)], "|count"), [""; 0]);
 }
+
+/// The parts of a namespace share what they export, in one file or in several scripts.
+#[test]
+fn a_new_name_is_free_in_every_part_of_a_namespace() {
+    let two = "namespace Kit { export const two = 2 }";
+    let beside = |other: &str| format!("export const none = 0\nexport {two}\nexport {other}");
+    for (other, name, expected) in [
+        ("namespace Kit { export const one = 1 }", "one", Some(DoubtKind::Taken)),
+        ("namespace Kit { export const three = none }", "none", Some(DoubtKind::Captured)),
+        ("namespace Kit { export type One = 1 }", "One", None),
+        ("namespace Kit { export const one = 1 }", "free", None),
+        ("namespace Other { export const one = 1 }", "one", None),
+    ] {
+        assert_eq!(changing_to(&[("a.ts", &beside(other))], "two", name), expected, "{other} {name}");
+    }
+    let one = "namespace Kit { export const one = 1 }";
+    assert_eq!(changing_to(&[("a.ts", two), ("b.ts", one)], "two", "one"), Some(DoubtKind::Taken));
+    let modules = [("a.ts", &*format!("export {two}")), ("b.ts", &*format!("export {one}"))];
+    assert_eq!(changing_to(&modules, "two", "one"), None);
+}
