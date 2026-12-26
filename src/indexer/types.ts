@@ -15,6 +15,7 @@ import type { CsharpProjectUsingFacts } from "../util/csharp-project-usings.js";
 import type { JvmFileFacts } from "../util/jvm-tree.js";
 import type { RubyConstantDeclaration } from "../util/ruby-tree.js";
 import type { AngularJsFileFacts } from "../languages/frameworks/angularjs.js";
+import type { EngineBuildReport } from "../engine/selection.js";
 
 export type { ImportBinding } from "./import-types.js";
 
@@ -534,6 +535,8 @@ export type BuildReport = {
   backend?: BackendReport;
   workerPool?: WorkerPoolReport;
   queryIndex?: QueryIndexDiagnostics;
+  /** @internal Source-checkout conformance evidence. */
+  engine?: EngineBuildReport;
 };
 
 export type GraphDeltaReport = {

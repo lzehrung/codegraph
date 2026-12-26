@@ -2782,7 +2782,7 @@ async function buildIndexFromFileListInProbeCache(
   if (fileReport) fileReport.total = normalizedFiles.length;
   // The Rust engine indexes its files beside the others. It compares contents itself, so no module row, cached edge or
   // worker of this build is about them. Everything after the per-file work is the same for both.
-  const engineSelection = selectEngine(normalizedFiles, opts);
+  const engineSelection = selectEngine(normalizedFiles, opts, report);
   // path-identity: spelling -- The selection and every caller use the spellings of the one listing.
   const isEngineFile = (file: string): boolean => !!engineSelection?.languages.has(file);
   const manifestStart = performance.now();
@@ -4940,7 +4940,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     const allFiles = new Set(files);
     // A changed file is listed once as an entry of the manifest and once as a change.
     const listing = files.length === allFiles.size ? files : [...allFiles];
-    const engineSelection = selectEngine(listing, opts);
+    const engineSelection = selectEngine(listing, opts, report);
     // path-identity: spelling -- The selection uses the spellings of the one listing.
     const isEngineFile = (file: string): boolean => !!engineSelection?.languages.has(file);
     if (resolverEnvironment.hasPythonSourceLayout) {
