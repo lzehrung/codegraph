@@ -1,7 +1,7 @@
 // Verdicts over the scoring core for judges that store the answers of
 // answers.mjs: several acceptable targets, unknown where the judge cannot see a
 // type or a package, and renames judged by their effect.
-import { describePosition, editKey, freshName, positionKey, scoreAnswers } from "./scorer.mjs";
+import { describePosition, editKey, freshName, positionKey, prepareScore } from "./scorer.mjs";
 import { usesByDeclaration } from "./answers.mjs";
 
 const includes = (positions, key) => positions.some((p) => positionKey(p) === key);
@@ -152,7 +152,7 @@ export async function scoreView(data, probe, check, options = {}) {
       return { exact, difference: { missing: [...expected.values()].map(show), extra } };
     },
   };
-  const score = await scoreAnswers(
+  const finish = await prepareScore(
     model,
     probe,
     {
@@ -166,5 +166,5 @@ export async function scoreView(data, probe, check, options = {}) {
     },
     { exact: 0, equivalent: 0, refused: 0, unavailable: 0, unknown: 0, falseSafe: 0, failed: 0 },
   );
-  return { ...score, conventions, missingByRole, unknownClaims };
+  return { ...(await finish()), conventions, missingByRole, unknownClaims };
 }

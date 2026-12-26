@@ -1,4 +1,4 @@
-import { describePosition, editKey, freshName, positionKey, scoreAnswers } from "../shared/scorer.mjs";
+import { describePosition, editKey, freshName, positionKey, prepareScore } from "../shared/scorer.mjs";
 
 const DECLARATIONS = new Set(["def", "label-def", "embedded", "switch"]);
 
@@ -64,12 +64,12 @@ function renameFamily(model, root, next) {
 }
 
 /** The compiler checks actual edits. Without a live checker, edit agreement alone cannot earn a pass. */
-export async function scoreView(data, view, probe, judge = {}) {
+export async function prepareView(data, view, probe, judge = {}) {
   const show = (pos) => describePosition(data.files, pos);
   const model = expectedModel(view);
   const exported = freshName("CodegraphTruthName", model.spellings);
   const unexported = freshName("codegraphTruthName", model.spellings);
-  return scoreAnswers(
+  return prepareScore(
     {
       judge: { check: () => ({ verdict: "unknown", why: "not compiled" }), ...judge },
       files: data.files,

@@ -27,7 +27,7 @@ from scopes import STRING_GETTERS, Analysis, last_name
 
 SHOWN = 5
 MOST_RUNS = 12  # The CPython selection starts at 0.6 GB, and each run of mypy leaves up to 0.09 GB behind.
-MEMORY_LIMIT = 3 * 1024**3
+GIB = 1024**3
 FORMATTED = re.compile(r"%\((\w+)\)|\{(\w+)[}!:.\[]")
 
 
@@ -416,14 +416,18 @@ def main():
     request = json.loads(sys.stdin.buffer.readline())
     texts = request["files"]
     modules = module_names(texts, request["roots"], request.get("package"), request.get("aside", []))
+    large = len(texts) > 20
+    memory_limit = 3 * GIB if large else GIB
+    run_limit = MOST_RUNS if large else 160
     with checked_tree(texts, modules) as paths:
         checker = RenameCheck(request, lambda *_: paths)
         for line in sys.stdin.buffer:
             answer = checker.check(json.loads(line))
-            if memory() > MEMORY_LIMIT:
-                sys.exit(f"The rename check stops: it holds {memory() / 1024**3:.1f} GB after {checker.types.runs} runs of mypy")
-            limit = MOST_RUNS if len(texts) > 20 else 160
-            print(json.dumps({**answer, "last": checker.types.runs > limit or memory() > MEMORY_LIMIT // 2}), flush=True)
+            used = memory()
+            if used > memory_limit:
+                sys.exit(f"The rename check stops: it holds {used / GIB:.1f} GB after {checker.types.runs} runs of mypy")
+            recycle = checker.types.runs > run_limit or used > memory_limit // 2
+            print(json.dumps({**answer, "last": recycle}), flush=True)
 
 
 if __name__ == "__main__":

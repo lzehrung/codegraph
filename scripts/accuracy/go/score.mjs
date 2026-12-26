@@ -9,7 +9,7 @@ import { positionKey } from "../shared/scorer.mjs";
 import { checkViews } from "./break-check.mjs";
 import { ANSWERS, lockFiles, projects, withProject } from "./projects.mjs";
 import { ANSWER_LIMIT, readAnswer, sourceFiles } from "./schema.mjs";
-import { declarationsOf, scoreView } from "./scorer.mjs";
+import { declarationsOf, prepareView } from "./scorer.mjs";
 
 const positional = process.argv.slice(2).filter((arg) => arg !== "--compile");
 const [dist, pinned, output, only, answers = ANSWERS, ...extra] = positional;
@@ -70,8 +70,7 @@ await withTempTree(async (tree) => {
     const completion = Promise.withResolvers();
     task.resolve = completion.resolve;
     task.finish = await withEngine(engine, root, input, (probe) =>
-      scoreView(data, view, probe, {
-        defer: true,
+      prepareView(data, view, probe, {
         large,
         candidates: (_decl, key) => ({ ...names.get(key), builtin: "len", reserved: "func" }),
         batch(jobs) {

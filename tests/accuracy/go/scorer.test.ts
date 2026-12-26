@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { scoreView } from "../../../scripts/accuracy/go/scorer.mjs";
+import { prepareView } from "../../../scripts/accuracy/go/scorer.mjs";
 import { parseAnswer, readAnswer, sourceFiles } from "../../../scripts/accuracy/go/schema.mjs";
 import { textDigest } from "../../../scripts/accuracy/shared/projects.mjs";
 import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
@@ -72,7 +72,8 @@ describe("Go compiler answer scorer", () => {
         edits: [edit(value, "Value", next), edit(call, "Value", next), edit(decoy, "Value", next)],
       }),
     };
-    const score = await scoreView({ files }, view, observed);
+    const finish = await prepareView({ files }, view, observed);
+    const score = await finish();
     expect(score.counts).toEqual({ right: 3, wrong: 1, missing: 1, refusesCorrectly: 1, claimsNonProject: 1 });
     expect(score.wrong).toMatchObject([
       { at: ["fixture.go", 4, 1], expected: ["fixture.go", 1, 6], actual: ["fixture.go", 2, 6], result: "wrong" },

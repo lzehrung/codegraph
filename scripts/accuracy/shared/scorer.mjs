@@ -50,7 +50,7 @@ export function freshName(base, spellings) {
  * The probe returns positions in the compiler file table, or file -1 for a
  * target outside the input. It must not use the expected answer to query.
  */
-export async function scoreAnswers(model, probe, counts, renameCounts) {
+export async function prepareScore(model, probe, counts, renameCounts) {
   const show = (position) => describePosition(model.files, position);
   const refCounts = {
     complete: 0,
@@ -179,9 +179,9 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
     }
   }
   const verdicts = judgeRenames(safe, model.files, judge);
-  // A sealed runner gathers every project before starting one container.
-  if (judge.defer) return finish;
-  return finish();
+  // All probes are complete. A sealed runner can now gather every project,
+  // release the indexes and start one container before awaiting the scores.
+  return finish;
 
   async function finish() {
     const { results, audit } = await verdicts;

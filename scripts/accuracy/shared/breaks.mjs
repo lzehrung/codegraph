@@ -69,9 +69,11 @@ function suspects(group, errors, key) {
 }
 
 /** checkGroup returns {errors, results}: project diagnostics and one binding verdict per request. */
-export async function judgeRenames(renames, files, { check, checkGroup, batch, large }) {
+export async function judgeRenames(renames, files, judge) {
+  const { check, checkGroup, batch, large } = judge;
   const audit = { checked: 0, missed: 0, disagreements: [] };
   const single = ({ at, name, next, edits, exact }) => check(at, name, next, edits, exact);
+  if (!batch && (!large || !checkGroup)) return { results: await Promise.all(renames.map(single)), audit };
   const groups = large ? disjointGroups(renames) : renames.map((item) => [item]);
   const controls = large ? sample(groups.filter((g) => g.length > 1).flat(), files, CONTROL_SIZE) : new Set();
   const answers = new Map();
@@ -85,8 +87,6 @@ export async function judgeRenames(renames, files, { check, checkGroup, batch, l
       if (found[i]?.length !== group.length) throw new Error("Missing rename verdicts");
       group.forEach((item, j) => (i < groups.length ? answers : isolated).set(item, found[i][j]));
     }
-  } else if (!large || !checkGroup) {
-    return { results: await Promise.all(renames.map(single)), audit };
   } else {
     async function failing(suspected) {
       const failures = new Set();

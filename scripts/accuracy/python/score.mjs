@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { ANSWER_LIMIT, decodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
 import { openEngine, withEngine } from "../shared/engine.mjs";
@@ -59,12 +60,12 @@ async function scoreProject(set) {
     await checker.dispose();
   }
 }
-// Bounded by four live interpreters, whether judging small projects or a
-// single large project with four workers.
+// The fixtures have independent caches and a 1 GiB worker ceiling.
+// Start the longest first so a single busy worker cannot hold up the rest.
 const small = sets.filter(({ id }) => !available.get(id)?.commit);
-const pending = small.values();
+const pending = small.sort((a, b) => b.declarations - a.declarations).values();
 await Promise.all(
-  Array.from({ length: Math.min(4, small.length) }, async () => {
+  Array.from({ length: Math.min(10, availableParallelism(), small.length) }, async () => {
     for (const set of pending) await scoreProject(set);
   }),
 );
