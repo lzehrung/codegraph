@@ -714,7 +714,7 @@ impl<'g> Resolver<'g> {
                 Opening::Unsaid => Ty::Unknown,
             };
             let found = self.member(&ty, name, each.usage, self.file);
-            (found != Resolution::Unresolved(Reason::NoSuchMember)).then_some(found)
+            (!found.is_missing()).then_some(found)
         })
     }
 

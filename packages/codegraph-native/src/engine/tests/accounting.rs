@@ -670,6 +670,47 @@ fn a_key_of_one_literal_is_no_use_of_another() {
     assert_eq!(used(&typed, "{ |size: 2", Purpose::Read), ["OpenUse(UnknownReceiver) a.ts:3:8 size"]);
 }
 
+/// A file can only have a value of a type that it gets by an import, or that another file gives away without one.
+#[test]
+fn a_value_comes_by_an_import_or_from_a_file_that_gives_it_away() {
+    let kit = ("kit.ts", "export interface Box { size: number }\nexport declare function make(): Box\n");
+    let user = ("user.ts", "import { pick } from 'outside'\npick((it) => it.size)\n");
+    let seen = |more: &[(&str, &str)], purpose| used(&[&[kit, user], more].concat(), "|size", purpose);
+    let doubt = ["OpenUse(UnknownReceiver) user.ts:2:17 size"];
+    let apart =
+        [("own.ts", "import type { Box } from './kit'\nexport type Own = Box\n"), ("one.d.ts", "declare var one: 1\n")];
+    assert_eq!(seen(&apart, Purpose::Read), [""; 0]);
+    // Typed code can have the value as `any`, which the compiler does not follow and a new name still breaks.
+    assert_eq!(seen(&apart, Purpose::Rename), doubt);
+    let deep = format!("export const deep = {}{}", "[".repeat(5000), "]".repeat(5000));
+    let space = "import type { Box } from './kit'\nexport namespace Own { export type A = Box }\n";
+    let ways: [&[(&str, &str)]; 8] = [
+        &[("all.d.ts", "declare var own: import('./kit').Box\n")],
+        &[("all.ts", "import type { Box } from './kit'\ndeclare global { type Own = Box }\n")],
+        &[("all.ts", "import type { Box } from './kit'\ndeclare module 'outside' { interface Own { it: Box } }\n")],
+        &[("all.d.ts", "export { Box } from './kit'\nexport as namespace Kit\n")],
+        &[("own.ts", &space.replace("Own", "JSX"))],
+        &[("own.ts", space), ("jsx-runtime.ts", "export type { Own as JSX } from './own'\n")],
+        &[("own.ts", space), ("jsx-runtime.ts", "export * as JSX from './own'\n")],
+        &[("deep.ts", &deep)],
+    ];
+    for way in ways {
+        assert_eq!(seen(way, Purpose::Read), doubt, "{}", way[0].0);
+    }
+    // A block can use what the module exports to which it adds.
+    let block = "export {}\ndeclare module './kit' { interface More { one: Box['size']; two: ReturnType<typeof make>['size'] } }\n";
+    let inside = ["more.ts:2:53 size", "OpenUse(UnknownReceiver) more.ts:2:91 size"];
+    assert_eq!(seen(&[("more.ts", block)], Purpose::Read), inside);
+    // A type from outside can hold what every file gets, and a class from outside hands on what it is given.
+    let window = [
+        ("all.ts", "import type { Box } from './kit'\ndeclare global { interface Window { own: Box } }\n"),
+        ("page.ts", "export const own = document.body.size\n"),
+    ];
+    assert_eq!(seen(&window, Purpose::Read)[0], "OpenUse(UnknownReceiver) page.ts:1:34 size");
+    let map = "import type { Box } from './kit'\nexport const read = (it: Box) => new Map([['a', it]]).get('a').size\n";
+    assert_eq!(seen(&[("map.ts", map)], Purpose::Read), ["OpenUse(UnknownReceiver) map.ts:2:64 size"]);
+}
+
 /// A module that nobody can name from here is `External` only when the project proves that it is not its own.
 #[test]
 fn a_project_that_imports_itself_by_name_leaves_a_doubt() {

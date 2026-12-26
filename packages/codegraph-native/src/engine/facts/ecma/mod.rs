@@ -123,6 +123,12 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ecma.settle_exports();
     ecma.settle_values();
     ecma.mark_published();
+    let facts = &mut builder.facts;
+    let is_block = |scope: &Scope| scope.kind == ScopeKind::Namespace && scope.decl.is_none();
+    let given = facts.exports.iter().filter_map(|(_, export)| export.name);
+    // The compiler looks for a namespace `JSX` in the module that makes the elements.
+    let has_jsx = given.chain(facts.decls.iter().map(|(_, decl)| decl.name)).any(|name| facts.text(name) == "JSX");
+    facts.shares = !facts.is_module || has_jsx || facts.scopes.iter().any(|(_, scope)| is_block(scope));
     let has_types = builder.facts.language == Language::JavaScript;
     if has_types || builder.facts.language == Language::Tsx {
         for (name, is_parameter) in comments::names(builder.docs.comments(builder.source), has_types) {

@@ -90,6 +90,9 @@ impl Ecma<'_, '_> {
         let Some(body) = body else { return };
         let scope = self.b.enter(ScopeKind::Namespace, self.b.span(node));
         self.b.facts.scopes[scope].decl = decl;
+        // What the module exports needs no import in a block for it. A path can lead to one of the project.
+        let is_near = node.child_by_field_name("name").is_some_and(|name| self.string(name).starts_with('.'));
+        self.b.facts.scopes[scope].opening = module.filter(|_| is_near).map(Opening::MembersOf);
         match decl {
             Some(_) => self.b.enter_container(path),
             None => self.b.enter_block(path, Some(module.unwrap_or(Builder::unknown()))),

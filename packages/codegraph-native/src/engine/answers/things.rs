@@ -84,7 +84,7 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
 }
 
 /// What the token of a declaration in a block names besides, and the term for what holds that.
-pub(super) fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution)> {
+fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution)> {
     let facts = generation.facts(at.file)?;
     let also = UseId::new(facts.declaring_use(at.decl)?.index() + 1);
     let Place::Also(of) = facts.uses.as_slice().get(also.index())?.place else { return None };

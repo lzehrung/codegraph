@@ -236,7 +236,7 @@ impl<'f> Carrier<'f> {
             Term::Loaded(import) => Term::Loaded(self.import(import)),
             term @ (Term::This { .. } | Term::Literal(_) | Term::Inline(_) | Term::Exports) => term,
             Term::Call { callee, args } => Term::Call { callee: self.term(callee), args: self.list(args) },
-            Term::Construct(inner) => Term::Construct(self.term(inner)),
+            Term::Construct(of, args) => Term::Construct(self.term(of), self.list(args)),
             Term::Cast(inner) => Term::Cast(self.term(inner)),
             Term::Element { of, part } => Term::Element { of: self.term(of), part },
             Term::Item { of, index, count } => Term::Item { of: self.term(of), index, count },

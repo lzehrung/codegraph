@@ -243,7 +243,7 @@ pub(crate) struct Scope {
 
 /// Why a scope binds names its own text does not list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "the two languages of this phase have no open scopes; the fit tests construct them")]
+#[allow(dead_code, reason = "only the fit tests construct those of functions so far")]
 pub(crate) enum Opening {
     /// Members of whatever type the term has are visible: a Kotlin lambda with receiver, C++ `using namespace`.
     MembersOf(TermId),
@@ -661,8 +661,8 @@ pub(crate) enum Term {
         callee: TermId,
         args: List,
     },
-    /// `new T()`
-    Construct(TermId),
+    /// `new T()`. A class from outside can hand on what it is given: `new Map([["app", app]])`.
+    Construct(TermId, List),
     /// A value of the written type: a cast, an assertion, a composite literal.
     Cast(TermId),
     Element {
@@ -903,6 +903,8 @@ pub(crate) struct FileFacts {
     pub is_opaque: bool,
     /// Whether others can take something from the file that comes from elsewhere.
     pub passes_on: bool,
+    /// Whether others can get something from the file without an import.
+    pub shares: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:

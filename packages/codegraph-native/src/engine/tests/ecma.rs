@@ -571,8 +571,9 @@ interface Job { run(): void }
     assert_eq!(at("own = { |run"), "main.ts:1:15 run");
     assert_eq!((at("|deep"), at("|item")), ("main.ts:1:33 deep".into(), "main.ts:1:53 item".into()));
     assert_eq!(at("Proxy = { |run"), "External, main.ts:2:24 run");
+    // Every file sees the interface of a script, so the type from outside can have to do with it.
     let uses = uses_of(&now, "main.ts", source, "Job { |run", Purpose::Read);
-    assert_eq!(uses, ["OpenUse(UnknownReceiver) main.ts:3:8 run"]);
+    assert_eq!(uses, ["OpenUse(UnknownReceiver) main.ts:2:24 run", "OpenUse(UnknownReceiver) main.ts:3:8 run"]);
 }
 
 /// What the signature of an overload takes from other modules, the function takes.

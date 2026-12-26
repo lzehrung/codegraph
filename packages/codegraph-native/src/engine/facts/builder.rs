@@ -99,6 +99,7 @@ impl<'s> Builder<'s> {
                 is_module: language.rules().sharing != Sharing::Scripts,
                 is_opaque: false,
                 passes_on: false,
+                shares: false,
                 is_untyped: false,
                 given: Vec::new(),
                 derived: Vec::new(),

@@ -52,6 +52,10 @@ pub(crate) enum About<'a> {
     Strays(Family),
     /// It has the word in a text that no rule took, where it can name anything.
     Lost(Name),
+    /// It belongs to the family, and has a form that nobody understands, which can be an import or give something away.
+    Unclear(Family),
+    /// It belongs to the family, and gives others something without an import ([`FileFacts::shares`]).
+    Shares(Family),
 }
 
 impl From<About<'_>> for KeyHash {
@@ -83,9 +87,11 @@ impl Source {
         match &self.facts {
             Some(facts) => {
                 keys.extend(self.names(facts).map(|name| KeyHash::from(About::Name(name))));
-                let lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced);
+                let mut lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced).peekable();
+                keys.extend(lost.peek().map(|_| KeyHash::from(About::Unclear(self.family))));
                 keys.extend(lost.map(|(_, each)| KeyHash::from(About::Lost(facts.name(each.name)))));
-                if facts.is_opaque && facts.rules().opaque_package_doubts {
+                keys.extend(facts.shares.then(|| KeyHash::from(About::Shares(self.family))));
+                if facts.is_opaque {
                     keys.push(About::Opaque(self.family).into());
                 }
             }

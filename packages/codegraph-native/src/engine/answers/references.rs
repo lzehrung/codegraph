@@ -1,12 +1,12 @@
 //! Every use of a declaration, every place that keeps the list from being called complete, and whatever stands against
 //! a new name although the list is complete. The last two are different questions.
 
-use std::cell::{LazyCell, OnceCell};
+use std::cell::OnceCell;
 use std::collections::HashSet;
 
 use super::members::{files_that_see, form, Form};
 use super::renames::{new_name_obstacles, obstacles};
-use super::things::{added_to, block_name, keep_way, same, together};
+use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, Export, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId,
@@ -15,7 +15,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Module, Reason, Set};
+use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
 use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::tables::{FileId, Given, Modules, UnitId};
 use crate::engine::text::Span;
@@ -250,6 +250,8 @@ fn find(
     let targets: HashSet<_> = targets.into_iter().collect();
     let form_of = |each: &Declared| form(generation.facts(each.file)?, each.get(generation)?);
     let is_in_literal = targets.iter().all(|each| form_of(each) == Some(Form::Object));
+    let is_member = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && decl.container != EXPORTS_PATH;
+    let is_in_type = facts.rules().sharing == Sharing::Scripts && unlike.iter().any(is_member);
     let search = Search {
         generation,
         purpose,
@@ -261,6 +263,7 @@ fn find(
         target,
         is_global,
         is_in_literal,
+        is_in_type,
         way,
         seeing: OnceCell::new(),
     };
@@ -570,6 +573,8 @@ struct Search<'g> {
     is_global: bool,
     /// Whether all of them are properties of object literals.
     is_in_literal: bool,
+    /// Whether a type declares them that comes with an import. What a module exports is a member of no type.
+    is_in_type: bool,
     /// See [`keep_way`].
     way: Option<FileId>,
     /// The files that can have a value of the types around the targets, or nothing if all can.
@@ -682,7 +687,6 @@ impl Search<'_> {
             let own = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == self.name);
             found.obstacles.extend(own.map(|(_, at)| Doubt { kind: DoubtKind::Quoted(*at), file, at: None }));
         }
-        let is_seen = LazyCell::new(|| self.is_seen_from(file, facts));
         for (id, each) in named {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
@@ -724,7 +728,10 @@ impl Search<'_> {
                     is_shared = true;
                 }
             }
-            let open = results.open(id);
+            // An outside type can hold what every file gets: `declare global { interface Window { app: App } }`.
+            let is_held =
+                self.is_in_type && results.uses[id.index()] == Resolution::External && self.seeing().is_none();
+            let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
             if meant.is_some() {
                 let is_rename = self.purpose == Purpose::Rename;
                 let is_renamed = !is_rename || self.takes_new_name(facts, each);
@@ -771,7 +778,7 @@ impl Search<'_> {
                 gathered.own_keys.extend(is_own.then(|| doubt(DoubtKind::OpenUse(reason))));
                 continue;
             }
-            if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each, &|| *is_seen)) {
+            if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
             found.doubts.push(doubt(DoubtKind::of(reason)));
@@ -808,35 +815,20 @@ impl Search<'_> {
         facts.exports.iter().filter(|(_, export)| is_own(export)).count() > keeping
     }
 
-    /// Whether code in a file can have a value of one of the types that declare the targets. A type comes with what the file
-    /// imports, but untyped code can get any value, and a form that nobody understands can be an import or a block.
+    /// Whether code in a file can have a value of one of the types that declare the targets: [`files_that_see`] says why.
+    /// Untyped code can have any value, and a new name also breaks typed code that has it as `any`.
     fn is_seen_from(&self, file: FileId, facts: &FileFacts) -> bool {
-        let is_open = |facts: &FileFacts| {
-            count(Work::UsesSeen, facts.uses.len());
-            facts.uses.iter().any(|(_, each)| each.place == Place::Unplaced)
-        };
-        let seeing = self.seeing.get_or_init(|| {
-            // Whoever sees the type to which a block adds sees what it adds.
-            let is_added = |each: &Declared| added_to(self.generation, *each).is_some();
-            let files: HashSet<_> = self.targets.iter().map(|each| each.file).collect();
-            let is_known = !self.targets.iter().any(is_added)
-                && files.iter().all(|file| self.generation.facts(*file).is_some_and(|facts| !is_open(facts)));
-            files_that_see(self.generation, files.into_iter()).filter(|_| is_known)
-        });
-        let sees = |seeing: &HashSet<FileId>| seeing.contains(&file);
-        facts.is_untyped || !facts.errors.is_empty() || seeing.as_ref().is_none_or(sees) || is_open(facts)
+        let is_open = self.purpose == Purpose::Rename || facts.is_untyped || !facts.errors.is_empty();
+        is_open || self.seeing().is_none_or(|seeing| seeing.contains(&file))
+    }
+
+    fn seeing(&self) -> Option<&HashSet<FileId>> {
+        self.seeing.get_or_init(|| files_that_see(self.generation, self.targets.iter().map(|each| each.file))).as_ref()
     }
 
     /// Whether the place of a name without a target proves that the declaration is not meant. Only proof keeps the name
     /// from being a doubt.
-    fn is_ruled_out(
-        &self,
-        decl: &Decl,
-        file: FileId,
-        facts: &FileFacts,
-        each: &Use,
-        is_seen: &dyn Fn() -> bool,
-    ) -> bool {
+    fn is_ruled_out(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
         let (rules, has_no_role) = (facts.rules(), each.place == Place::Unplaced);
         if is_inner(decl) {
             // The scopes of its own file find an inner declaration, unless a name in them is not understood, something
@@ -873,10 +865,7 @@ impl Search<'_> {
             Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
             _ => return false,
         };
-        // What a module exports is a member of no type. Files that share their names need no import for a type.
-        let is_of_type = decl.flags.has(Flags::MEMBER) && decl.container != EXPORTS_PATH;
-        let needs_import = is_of_type && rules.sharing == Sharing::Scripts;
-        !rules.reaches(at, own) || needs_import && matches!(at, At::Dot | At::Key) && !is_seen()
+        !rules.reaches(at, own) || self.is_in_type && matches!(at, At::Dot | At::Key) && !self.is_seen_from(file, facts)
     }
 
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {

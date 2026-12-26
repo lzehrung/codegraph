@@ -40,7 +40,7 @@ impl Ecma<'_, '_> {
                 let applied = self.applied(node.child_by_field_name("type_arguments"), class);
                 let (args, spread) = self.arguments(node);
                 self.b.set_usage(class, Usage::Construct(count(args.len()).filter(|_| !spread)));
-                Term::Construct(applied)
+                Term::Construct(applied, self.b.list(&args))
             }
             "arrow_function" => Term::Function(self.callable(node, None, self.receiver)),
             "function_expression" | "generator_function" => return self.function_value(node),
@@ -67,7 +67,7 @@ impl Ecma<'_, '_> {
             // In a static member `super` is the base itself, elsewhere a value of it.
             "super" => match self.receiver {
                 Receiver { base: Some(base), is_static: true, .. } => return base,
-                Receiver { base: Some(base), .. } => Term::Construct(base),
+                Receiver { base: Some(base), .. } => Term::Construct(base, List::default()),
                 _ => return Builder::unknown(),
             },
             "string" | "template_string" => {

@@ -244,7 +244,7 @@ stored_fields! {
     FileFacts {
         language, lines, names, scopes, decls, uses, terms, lists, tags, among, signatures, bases, constraints, imports,
         exports, errors, documented, quotes, package, build_tag, is_module, is_opaque, passes_on, is_untyped,
-        given, derived, by_stable
+        shares, given, derived, by_stable
     }
 }
 
@@ -267,7 +267,7 @@ stored_variants! {
     Part { 0 Key, 1 Value }
     Term {
         0 Unknown, 1 Name(name), 2 This { class, instance }, 3 Literal(literal), 4 Call { callee, args },
-        5 Construct(term), 6 Cast(term), 7 Element { of, part }, 8 Item { of, index, count }, 9 Address(term),
+        5 Construct(of, args), 6 Cast(term), 7 Element { of, part }, 8 Item { of, index, count }, 9 Address(term),
         10 Dereference(term), 11 Either(left, right), 12 Await(term), 13 Function(signature), 14 Inline(path),
         15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),

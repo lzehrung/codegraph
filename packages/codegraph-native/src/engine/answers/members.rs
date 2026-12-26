@@ -32,7 +32,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
-use crate::engine::resolve::Resolution;
+use crate::engine::resolve::{ecma_modules::DATA, Resolution};
 use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
 
@@ -513,9 +513,12 @@ impl<'g> Meeting<'g> {
     }
 }
 
-/// The files whose code can get at values of the types of some modules: they themselves, and step by step all that take
-/// something from one of them or pass it on. An import that leads nowhere can lead to any of them. Nothing if every file
-/// sees one of them.
+/// The files whose code can have a value of the types of some modules, or nothing if every file can.
+///
+/// Such a value starts at something that code names: an import in any form, also `import()`, a block that adds to a module,
+/// or a name that needs neither. So whoever imports from an importer counts, whatever makes the value there: a call, a
+/// callback, inference, `Type["key"]`. If one of them gives something away without an import, every file counts. A file or a
+/// form that nobody can read, and an import that leads nowhere, can lead to each module; only a global in them is not seen.
 pub(super) fn files_that_see(
     generation: &Generation,
     modules: impl Iterator<Item = FileId>,
@@ -523,12 +526,19 @@ pub(super) fn files_that_see(
     let mut open: Vec<_> = modules.collect();
     let facts = open.iter().map(|file| generation.facts(*file).filter(|facts| facts.is_module));
     let family = facts.collect::<Option<Vec<_>>>()?.first()?.language.family();
-    open.extend(generation.mentions().of([About::Misses(family)]));
+    let mentions = generation.mentions();
+    let is_code = |file: &&FileId| !DATA.iter().any(|end| generation.file(**file).path.ends_with(end));
+    open.extend(generation.unlisted().iter().filter(is_code));
+    open.extend(mentions.of([About::Misses(family), About::Opaque(family)]));
     let mut seeing: HashSet<_> = open.iter().copied().collect();
     while let Some(file) = open.pop() {
         open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));
     }
-    Some(seeing)
+    let (unclear, shared) = (mentions.of([About::Unclear(family)]), mentions.of([About::Shares(family)]));
+    let is_known = !unclear.iter().chain(&shared).any(|file| seeing.contains(file));
+    let blocks = mentions.of(seeing.iter().map(|file| About::Runs(*file)));
+    seeing.extend(unclear.into_iter().chain(blocks));
+    is_known.then_some(seeing)
 }
 
 /// The files that take something from a module or pass it on.

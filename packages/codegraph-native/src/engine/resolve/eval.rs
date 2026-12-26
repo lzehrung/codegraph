@@ -34,7 +34,10 @@ impl<'g> Resolver<'g> {
             Term::This { class, instance } => self.this(at, class, instance),
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
-            Term::Construct(ty) => self.constructed(part(ty)),
+            Term::Construct(of, args) => match self.constructed(part(of)) {
+                outside @ Ty::Outside(Origin::Open) => self.called(at, of, args, outside),
+                ty => ty,
+            },
             Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
             Term::Item { of, index, count } => {
                 let comma_ok = count <= 2 && !matches!(at.at(of).term(), Term::Call { .. });
