@@ -281,16 +281,45 @@ describe("an update of the Rust engine", () => {
       files: new Map(Array.from({ length: files }, (_, at) => [at, some!] as const)),
     });
     clearMemoryCache();
-    const [first, second, third] = ["first", "second", "third"].map((name) =>
-      memoryEngineHistory(path.join(root, name)),
-    );
-    const kept = (): number[] => [first, second, third].map((each) => each!.newest?.files.size ?? 0);
+    const histories = (): EngineHistory[] =>
+      ["first", "second", "third"].map((name) => memoryEngineHistory(path.join(root, name)));
+    const [first, second, third] = histories();
+    const kept = (): number[] => histories().map((each) => each.newest?.files.size ?? 0);
     first!.newest = state(2_000);
     second!.newest = state(2_500);
-    expect(first!.newest?.files.size).toBe(2_000);
+    expect(histories()[0]!.newest?.files.size).toBe(2_000);
     third!.newest = state(3_000);
     expect(kept(), "the one that nobody asked for since makes room").toEqual([2_000, 0, 3_000]);
     third!.newest = state(5_001);
-    expect(kept(), "one that is too large takes nothing from the others").toEqual([2_000, 0, 0]);
+    expect(kept(), "the newest one stays, however large it is").toEqual([0, 0, 5_001]);
+    expect(first!.newest?.files.size, "an owner has its own last state all the same").toBe(2_000);
+    first!.newest = state(1);
+    expect(kept(), "and makes room like any other").toEqual([1, 0, 0]);
+  });
+
+  it.each(["disk", "memory"] as const)("starts a new session from what the last one left, %s cache", async (cache) => {
+    clearMemoryCache();
+    /** How many files keep their results from the session before, and whether the answers are those of a new engine. */
+    const open = async (options: BuildOptions = {}): Promise<unknown[]> => {
+      const buildOptions = { ...BUILD, cache, ...options };
+      const session = createAgentSession({ root, buildOptions, freshness: { policy: "auto" } });
+      const { index } = await session.loadProject();
+      session.invalidate();
+      indexes.push(index);
+      const isRight = JSON.stringify(await answers(index)) === JSON.stringify(await freshAnswers());
+      return [engineViewOf(index)!.generation.work().keptResults, isRight];
+    };
+    const indexes: ProjectIndex[] = [];
+    expect(await open()).toEqual([0, true]);
+    expect(await open()).toEqual([2, true]);
+    await write("lib.ts", `// moved\n${LIB}`);
+    expect(await open()).toEqual([1, true]);
+    // One that lists a part of the project leaves the state of the whole one in place.
+    await open({ discovery: { ignoreGlobs: ["user.ts"] } });
+    expect(await open()).toEqual([2, true]);
+    expect((await answers(indexes[0]!)).slice(-2), "the first index answers as before").toEqual([
+      "2:1 1:17",
+      "3:1 2:17",
+    ]);
   });
 });

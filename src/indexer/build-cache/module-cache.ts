@@ -113,7 +113,7 @@ export function settleMemoryCacheEvictions(projectRoot: string, sinceSerial: num
   if (lastEviction !== undefined && lastEviction <= sinceSerial) rootsWithEvictedPayloads.delete(root);
 }
 
-/** What the Rust engine made last of each project that a build with the memory cache asked for, by the key of its root. */
+/** What the Rust engine made last of a project, by the key of its root. */
 const memoryEngineStates = new Map<string, EngineView>();
 
 function leavesOutLiveFile(state: EngineView, last: EngineView): boolean {
@@ -124,21 +124,24 @@ function leavesOutLiveFile(state: EngineView, last: EngineView): boolean {
 }
 
 /**
- * What a build with the memory cache updates from. A state counts for as many entries as it has files, which is what the
- * TypeScript engine keeps of them, and has the same limit. The least recently used one goes first. A build of a file
+ * What a session or a build with the memory cache updates from: its own last state, and at first the one that another
+ * left in the process. A state counts for as many entries as it has files, which is what the TypeScript engine keeps of
+ * them, and has the same limit. The least recently used one goes first, and the newest always stays. A build of a file
  * list does not take the place of a state with more files that are still there: another build will ask for those.
  */
 export function memoryEngineHistory(projectRoot: string, isFileList = false): EngineHistory {
   const root = fileIdentityKey(path.resolve(projectRoot));
+  let own: EngineView | undefined;
   return {
     get newest() {
-      return lruMapGet(memoryEngineStates, root);
+      return (own ??= lruMapGet(memoryEngineStates, root));
     },
     set newest(state) {
+      own = state;
       const last = memoryEngineStates.get(root);
       if (isFileList && last && state && leavesOutLiveFile(state, last)) return;
       memoryEngineStates.delete(root);
-      if (!state || state.files.size > MAX_MEMORY_CACHE_ENTRIES) return;
+      if (!state) return;
       let entries = state.files.size;
       for (const { files } of memoryEngineStates.values()) entries += files.size;
       for (const [oldest, { files }] of memoryEngineStates) {
@@ -176,7 +179,6 @@ export function clearMemoryCache(): void {
 function clearMemoryCacheForProject(projectRoot: string): void {
   rootsWithEvictedPayloads.delete(normalizePath(projectRoot));
   memoryCache.clearRoot(normalizePath(projectRoot));
-  memoryEngineStates.delete(fileIdentityKey(path.resolve(projectRoot)));
 }
 const diskModuleCaches = new Map<string, DiskModuleCache>();
 let warnedMissingNodeSqlite = false;
