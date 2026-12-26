@@ -54,10 +54,11 @@ pub(super) fn link(facts: &mut FileFacts, mut bindings: Bindings, flow: Option<&
     let linker = Linker { facts, bindings, flow, sets: RefCell::default(), open, labels, parts };
     let found: Vec<_> = facts.uses.iter().map(|(_, each)| linker.answer(each)).collect();
     facts.among = linker.sets.into_inner();
-    for ((lexical, opened), each) in found.into_iter().zip(facts.uses.as_mut_slice()) {
+    let (imports, details) = (&mut facts.imports, &mut *facts.details);
+    for ((lexical, opened), each) in found.into_iter().zip(details.uses.as_mut_slice()) {
         if let (Lexical::Import(import), Usage::Write) = (lexical, each.usage) {
             // The name of an `import` is fixed, whatever a program tries.
-            facts.imports[import].is_rebound = facts.imports[import].by_require;
+            imports[import].is_rebound = imports[import].by_require;
         }
         each.lexical = lexical;
         each.opened = opened;

@@ -15,8 +15,8 @@ use napi_derive::napi;
 
 use super::answers::{self, Answer, Declared, Extent, ModuleName, Purpose};
 use super::arena::Id;
-use super::facts::Language;
-use super::generation::{Generation, Kept, UpdateStats};
+use super::facts::{Bytes, FileFacts, Language};
+use super::generation::{Generation, UpdateStats};
 use super::mentions::About;
 use super::name::Name;
 use super::parallel;
@@ -119,7 +119,7 @@ impl EngineUpdate {
         if found.len() != self.update.stale().len() {
             return Err(refused(UpdateError::WrongTexts));
         }
-        let found: Vec<_> = found.iter().map(Option::as_deref).collect();
+        let found: Vec<_> = found.into_iter().map(|bytes| bytes.map(|bytes| Arc::new(bytes) as Bytes)).collect();
         guarded(|| self.update.restore(&found, threads as usize))
     }
 
@@ -251,7 +251,12 @@ impl EngineGeneration {
     /// The declarations of these files and what they export.
     #[napi]
     pub fn declarations(&self, files: Uint32Array) -> Result<DeclarationColumns> {
-        guarded(|| columns::declarations(&self.generation, files.iter().map(|file| FileId(*file))))
+        let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
+        guarded(|| {
+            let threads = parallel::threads_for(files.len(), self.threads);
+            parallel::map(&files, threads, |file| self.generation.facts(*file).map(FileFacts::read_details));
+            columns::declarations(&self.generation, files.iter().copied())
+        })
     }
 
     /// The files with an occurrence that code outside the file could name. A caller still needs to resolve each site.
@@ -286,7 +291,7 @@ impl EngineGeneration {
     /// What a store needs to know these files again without their texts, or nothing for one that has to be read again.
     #[napi]
     pub fn keep<'env>(&self, env: &'env Env, files: Uint32Array) -> Result<Vec<Option<BufferSlice<'env>>>> {
-        let bytes_of = |file: &u32| Kept::of(self.generation.file(FileId(*file))).map(|kept| kept.to_bytes());
+        let bytes_of = |file: &u32| self.generation.file(FileId(*file)).to_bytes();
         let threads = parallel::threads_for(files.len(), self.threads);
         let kept = guarded(|| parallel::map(&files, threads, bytes_of))?;
         // Copies, because V8 frees memory of the addon on another thread, which can abort a process that is exiting.

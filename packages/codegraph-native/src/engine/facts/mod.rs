@@ -19,7 +19,8 @@ mod stored;
 mod tokens;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, LazyLock};
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
@@ -29,7 +30,7 @@ pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, 
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
-pub(crate) use stored::Stored;
+pub(crate) use stored::{Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
@@ -869,31 +870,17 @@ pub(crate) enum BuildTag {
     Test,
 }
 
+/// What one text says. Here is what places the file among others and what an index shows of its imports.
 #[derive(Debug)]
 pub(crate) struct FileFacts {
     pub language: Language,
     pub lines: LineStarts,
     pub names: Arena<NameText>,
-    pub scopes: Arena<Scope>,
-    pub decls: Arena<Decl>,
-    /// Every name in the file, in source order.
-    pub uses: Arena<Use>,
-    pub terms: Arena<Term>,
-    pub lists: Vec<TermId>,
-    /// What an item of the lists says besides its term, by its place. Most say nothing.
-    pub tags: Vec<(u32, Tag)>,
-    pub among: Arena<Among>,
-    pub signatures: Arena<Signature>,
     pub bases: Vec<Base>,
-    pub constraints: Vec<Constraint>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
-    /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
-    pub documented: Vec<(NameId, bool)>,
-    /// The names that strings spell, by which code can look for a member.
-    pub quotes: Vec<(NameId, Span)>,
     /// The name in the package clause.
     pub package: Option<NameId>,
     pub build_tag: Option<BuildTag>,
@@ -905,6 +892,31 @@ pub(crate) struct FileFacts {
     pub passes_on: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
+    /// Facts from a store leave these there until somebody asks for one of them.
+    pub(super) details: Later<Details>,
+}
+
+/// A value that its first use works out.
+pub(crate) type Later<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
+
+/// The rest of the facts, and most of them: what only questions about the code of the file need.
+#[derive(Debug, Default)]
+pub(crate) struct Details {
+    pub scopes: Arena<Scope>,
+    pub decls: Arena<Decl>,
+    /// Every name in the file, in source order.
+    pub uses: Arena<Use>,
+    pub terms: Arena<Term>,
+    pub lists: Vec<TermId>,
+    /// What an item of the lists says besides its term, by its place. Most say nothing.
+    pub tags: Vec<(u32, Tag)>,
+    pub among: Arena<Among>,
+    pub signatures: Arena<Signature>,
+    pub constraints: Vec<Constraint>,
+    /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
+    pub documented: Vec<(NameId, bool)>,
+    /// The names that strings spell, by which code can look for a member.
+    pub quotes: Vec<(NameId, Span)>,
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,
@@ -912,6 +924,21 @@ pub(crate) struct FileFacts {
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
+}
+
+/// They are read like any other field of the facts.
+impl Deref for FileFacts {
+    type Target = Details;
+
+    fn deref(&self) -> &Details {
+        &self.details
+    }
+}
+
+impl DerefMut for FileFacts {
+    fn deref_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
 }
 
 /// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in

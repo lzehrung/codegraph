@@ -229,8 +229,9 @@ impl Ecma<'_, '_> {
         let is_unknown = !matches!(target, None | Some(Term::Inline(_) | Term::This { .. } | Term::Exports));
         if is_unknown && function.is_some_and(|callee| self.b.text(callee) == "Object.assign") {
             // `Object.assign(window, { app })`
-            let names = self.b.facts.decls.as_slice()[before..].iter().filter(|decl| decl.flags.has(Flags::MEMBER));
-            self.b.facts.given.extend(names.map(|decl| decl.name));
+            let Details { decls, given, .. } = &mut *self.b.facts.details;
+            let names = decls.as_slice()[before..].iter().filter(|decl| decl.flags.has(Flags::MEMBER));
+            given.extend(names.map(|decl| decl.name));
         }
         self.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !spread)));
         let args = self.b.list(&args);

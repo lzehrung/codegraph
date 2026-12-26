@@ -415,7 +415,7 @@ impl<'g> Resolver<'g> {
             set_numbers: RefCell::default(),
             imports: RefCell::default(),
             reader,
-            uses: RefCell::new(vec![None; facts.uses.len()]),
+            uses: RefCell::default(),
             terms: RefCell::default(),
             calls: RefCell::default(),
             memory: Memory::default(),
@@ -427,10 +427,11 @@ impl<'g> Resolver<'g> {
     }
 
     fn resolve(&self, id: UseId) -> Resolution {
-        if let Some(known) = self.uses.borrow()[id.index()] {
-            return known;
+        if let Some(Some(known)) = self.uses.borrow().get(id.index()) {
+            return *known;
         }
         // Whoever comes back here while the answer is being worked out must not run in a circle.
+        self.uses.borrow_mut().resize(self.facts.uses.len(), None);
         self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::TooFar));
         let resolution = self.look_up(id);
         self.uses.borrow_mut()[id.index()] = Some(resolution);

@@ -366,10 +366,11 @@ impl Builder<'_> {
         for (range, needed) in names {
             let span = self.byte_span(&range);
             let is_spaced = self.source[..range.start].ends_with([' ', '\t', '"', '\'', '`']);
-            let uses = self.facts.uses.as_mut_slice();
+            let Details { uses, decls, .. } = &mut *self.facts.details;
+            let uses = uses.as_mut_slice();
             next += uses[next..].iter().take_while(|each| each.span.start < span.start).count();
             let own = uses[next..].iter().take_while(|each| each.span == span);
-            let served = own.fold(Roles::default(), |all, each| all | Roles::of(each.place, &self.facts.decls));
+            let served = own.fold(Roles::default(), |all, each| all | Roles::of(each.place, decls));
             if served != Roles::default() {
                 uses[next].is_spaced = is_spaced;
             }
