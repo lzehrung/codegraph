@@ -113,8 +113,11 @@ impl Fixture {
     /// Continues from the generation that an update makes.
     pub(super) fn take_over(&mut self, started: &Started) -> (Arc<Generation>, UpdateStats) {
         (self.now, self.last) = started.finish();
-        let on_disk = |path: &String| is_unlisted(path) && self.files.contains_key(path);
-        while let Some((next, work)) = self.now.beside(self.now.sought().into_iter().filter(on_disk).collect(), 1) {
+        loop {
+            let on_disk =
+                self.now.sought().into_iter().filter(|path| is_unlisted(path) && self.files.contains_key(path));
+            let (closed, files) = on_disk.partition(|path| self.files[path] == UNREAD);
+            let Some((next, work)) = self.now.beside(files, closed, 1) else { break };
             (self.now, self.last) = (Arc::new(next), self.last.and(work));
         }
         (self.now(), self.last)

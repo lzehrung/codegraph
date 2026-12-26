@@ -69,9 +69,10 @@ export type EngineGeneration = {
   sought(): string[];
   /**
    * The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
-   * them. Null if it has them already. After any other answer it can seek further paths.
+   * them. At the `closed` paths stands something that nobody can or may read. Null if it has all of that already. After
+   * any other answer it can seek further paths.
    */
-  beside(paths: string[]): EngineGeneration | null;
+  beside(files: string[], closed: string[]): EngineGeneration | null;
   modules(files: Uint32Array): EngineModuleColumns;
   /** Files with a spelling that can name a declaration outside their own local scopes. */
   spellingCandidates(name: string): Uint32Array;

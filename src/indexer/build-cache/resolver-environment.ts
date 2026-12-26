@@ -11,6 +11,7 @@ import {
   type TsconfigFilesRead,
   type TsconfigResolution,
 } from "../../util/resolution/tsconfig.js";
+import type { Observation } from "../../util/observation.js";
 import { pythonPackagingInputs } from "../../util/resolution/python.js";
 import { PYTHON_MANIFEST } from "../../util/resolution/python-source-layout.js";
 import type { CargoManifestRead } from "../../util/resolution/cargo-targets.js";
@@ -217,7 +218,7 @@ type ResolverEnvironment = ResolverEnvironmentSummary & {
 
 /** Records the read and absent files of the active configs, once each and in a fixed order. */
 function collectConfigInputs(configs: Iterable<ActiveConfig>, projectRoot: string): ResolverConfigInputs | undefined {
-  const reads = new Map<string, string>();
+  const reads = new Map<string, Observation>();
   const absentFiles = new Set<string>();
   for (const { resolution } of configs) {
     const { files } = resolution;
@@ -225,7 +226,7 @@ function collectConfigInputs(configs: Iterable<ActiveConfig>, projectRoot: strin
       // path-identity: spelling -- The config loader supplies the logical spelling of each read.
       if (reads.has(file)) return;
       // path-identity: spelling -- Keep the logical spelling in the digest and the session's read set.
-      reads.set(file, files.readDigests[index] ?? "");
+      reads.set(file, files.readDigests[index]!);
     });
     for (const file of files.absentFiles) {
       // path-identity: spelling -- The config loader supplies the logical spelling of each failed lookup.

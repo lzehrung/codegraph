@@ -21,9 +21,10 @@ export declare class EngineGeneration {
   sought(): Array<string>
   /**
    * The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
-   * them. Nothing if it has them already. After any other answer it can seek further paths.
+   * them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
+   * After any other answer it can seek further paths.
    */
-  beside(paths: Array<string>): EngineGeneration | null
+  beside(files: Array<string>, closed: Array<string>): EngineGeneration | null
   /** The contents of the module index of these files. */
   modules(files: Uint32Array): ModuleColumns
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */

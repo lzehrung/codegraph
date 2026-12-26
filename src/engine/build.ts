@@ -1,6 +1,5 @@
 /** Indexes the files that the Rust engine owns, for the build of a project index. */
 import { isUtf8 } from "node:buffer";
-import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
@@ -15,11 +14,11 @@ import type { LanguageDefinition } from "../languages/types.js";
 import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
-import { NO_FILE, readFileState, SOME_FILE, type FileState, type FileStates } from "../util/file-state.js";
-import { confineResolvedPath, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
+import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
+import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
-import { fileExists, type WorkspaceConfig } from "../util/workspace.js";
+import type { WorkspaceConfig } from "../util/workspace.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
 import type { EngineSelection } from "./selection.js";
@@ -56,8 +55,8 @@ export type EngineBuild = {
   read: ReadonlySet<string>;
   /** Names this engine and all texts that the answers follow. */
   texts: string;
-  /** The manifests and the unlisted files that the engine read or looked for, as it found them. */
-  inputs: FileStates;
+  /** The manifests and unlisted files that the engine read or looked for, as it saw them, and the sources it could not read. */
+  inputs: Observations;
   /** Whether a file failed for a reason that may be gone the next time. */
   isUnsettled: boolean;
   /** Adds this build's extraction, failed file and cache counts to the shared report. */
@@ -95,13 +94,13 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const base = history?.newest;
   const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());
   const threads = opts?.threads ?? 0;
-  const inputs = new Map<string, FileState>();
+  const inputs = new Map<string, Observation>();
   const readFound: ReadManifests = async (wanted) => {
     const entries = await mapLimit(wanted, READ_CONCURRENCY, async (file) => {
-      const { text, state } = await readFileState(file, readManifest);
-      inputs.set(file, state);
+      const { text, seen } = await observeText(file, readManifest);
+      inputs.set(file, seen);
       // A refused manifest may hold anything, like a broken one. Only a missing one holds nothing.
-      if (state === NO_FILE) return undefined;
+      if (seen === "absent") return undefined;
       return text === undefined ? { path: file } : { path: file, text };
     });
     return entries.filter((entry) => entry !== undefined);
@@ -128,7 +127,11 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   let sources = await mapLimit(stale, READ_CONCURRENCY, async ({ file }): Promise<Source> => {
     const text = knownText?.(file);
     // Bytes that are not UTF-8 decode to U+FFFD, so only a text with one, which a file can also hold, needs its bytes.
-    return text === undefined || text.includes("\uFFFD") ? decodeBytes(await readBytes(file)) : { text, isUtf8: true };
+    if (text !== undefined && !text.includes("\uFFFD")) return { text, isUtf8: true };
+    const bytes = await readBytes(file);
+    // The system can grant later what it refused, and the signature of the file does not tell.
+    if (!bytes) inputs.set(file, "unreadable");
+    return decodeBytes(bytes);
   });
   clock("engine-read");
   // Only a later update or process asks what the signatures vouch for, so a build without either saves the work.
@@ -172,20 +175,18 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
   // of a listed file that it would find later. The earlier state may have led to some that are gone, and whoever loses
   // its file looks further. So this asks again until nothing is new.
-  const unlisted = new Map<string, FileState>();
-  const admitted = new Set<string>();
+  const unlisted = new Map<string, Observation>();
   let generation = finished;
   let sought: string[] = [];
   for (let next: EngineGeneration | null = finished; next; ) {
     generation = next;
     sought = generation.sought();
     const unseen = sought.filter((file) => !unlisted.has(file));
-    const present = await presentFiles(unseen);
-    for (const file of unseen) unlisted.set(file, NO_FILE);
-    for (const file of present) unlisted.set(file, SOME_FILE);
-    const confined = await mapLimit(present, READ_CONCURRENCY, (file) => confineResolvedPath(projectRoot, file));
-    for (const file of confined) if (file !== null) admitted.add(file);
-    next = generation.beside(sought.filter((file) => admitted.has(file)));
+    for (const [file, seen] of await observeFiles(projectRoot, unseen)) unlisted.set(file, seen);
+    const files = sought.filter((file) => unlisted.get(file) === "file");
+    // Something else is there, and nobody knows what. An import leads to it all the same.
+    const closed = sought.filter((file) => unlisted.get(file) !== "file" && unlisted.get(file) !== "absent");
+    next = generation.beside(files, closed);
   }
   for (const file of sought) inputs.set(file, unlisted.get(file)!);
   clock("engine-unlisted");
@@ -293,26 +294,6 @@ function directoriesOf(root: string, listed: readonly ListedFile[], manifests: M
     }
   }
   return directories;
-}
-
-/** The files that there are among some paths. */
-async function presentFiles(paths: string[]): Promise<string[]> {
-  const inDirectories = new Map<string, string[]>();
-  for (const file of paths) {
-    const directory = path.posix.dirname(file);
-    const known = inDirectories.get(directory);
-    if (known) known.push(file);
-    else inDirectories.set(directory, [file]);
-  }
-  // One import can ask for twenty files, and hardly any is there. Its directory tells that at once.
-  const named = await mapLimit([...inDirectories], READ_CONCURRENCY, async ([directory, files]) => {
-    const names = await readdir(directory).catch(() => []);
-    const present = new Set(names.map((name) => fileIdentityKey(`${directory}/${name}`)));
-    return files.filter((file) => present.has(fileIdentityKey(file)));
-  });
-  const candidates = named.flat();
-  const isThere = await mapLimit(candidates, READ_CONCURRENCY, fileExists);
-  return candidates.filter((_, at) => isThere[at]);
 }
 
 /** Reads the manifests among some paths. */

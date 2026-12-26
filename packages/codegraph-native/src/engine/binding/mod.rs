@@ -226,10 +226,11 @@ impl EngineGeneration {
     }
 
     /// The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
-    /// them. Nothing if it has them already. After any other answer it can seek further paths.
+    /// them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
+    /// After any other answer it can seek further paths.
     #[napi]
-    pub fn beside(&self, paths: Vec<String>) -> Result<Option<EngineGeneration>> {
-        let next = guarded(|| self.generation.beside(paths, self.threads))?;
+    pub fn beside(&self, files: Vec<String>, closed: Vec<String>) -> Result<Option<EngineGeneration>> {
+        let next = guarded(|| self.generation.beside(files, closed, self.threads))?;
         Ok(next.map(|(generation, work)| EngineGeneration {
             generation: Arc::new(generation),
             work: self.work.and(work),

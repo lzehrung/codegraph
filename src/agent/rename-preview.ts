@@ -3,7 +3,7 @@ import path from "node:path";
 import { isAnalysisComplete } from "../analysis-summary.js";
 import type { NewNameConflict, RenameObstacle } from "../engine/navigation.js";
 import { engineFileOf, engineHoldsSource } from "../engine/view.js";
-import type { FileStamp } from "../util/file-state.js";
+import type { FileStamp } from "../util/observation.js";
 import { boundList } from "../presentation/bounds.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { shapeCandidateTests, type RenameCandidateTest } from "./candidate-tests.js";

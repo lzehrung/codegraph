@@ -180,7 +180,8 @@ pub(crate) struct ImportResults {
     /// The paths that stand for no listed file, or for one behind better places. A file there can be one that nobody
     /// lists. The number says how many of the files that a path stands for were looked for in vain.
     pub sought: Box<[(Box<str>, usize)]>,
-    /// The files without code of this engine that are the first to stand for a path. Nobody may list them.
+    /// The files without code of this engine, or that nobody can read, that are the first to stand for a path. Nobody may
+    /// list them.
     pub reached: Box<[FileId]>,
     pub reads: Box<[KeyHash]>,
 }

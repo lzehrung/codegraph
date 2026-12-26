@@ -1,17 +1,20 @@
 /**
  * What an index follows beside the texts of its listed files: configs and manifests that a project ignores or keeps
- * outside, places where an import looked for a file in vain, and texts that changed behind the same size and time. A
- * live session, a reopened index and a saved graph all have to say what a cold build says.
+ * outside, places where an import looked for a file in vain or came upon one that nobody may read, and texts that changed
+ * behind the same size and time. A live session, a reopened index and a saved graph all have to say what a cold build
+ * says.
  */
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from "../src/agent/session.js";
+import { engineViewOf } from "../src/engine/view.js";
 import { goToDefinition, type BuildOptions } from "../src/index.js";
 import { createInputCheck, type InputCheck } from "../src/indexer/index-inputs.js";
-import { NO_FILE, SOME_FILE, textDigest } from "../src/util/file-state.js";
+import { textDigest, type Observation } from "../src/util/observation.js";
 import { normalizePath } from "../src/util/paths.js";
-import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { createTempProjectRoot, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
 
 const BUILD: BuildOptions = { threads: 1, useNativeWorkers: false, logLevel: "silent" };
 /** The time that every text of a project has which wants to hide a change. */
@@ -180,19 +183,189 @@ describe("an index that follows files beside its listing", () => {
     },
   );
 
-  it("is not called fresh when one of them cannot be checked", async () => {
+  type Refusal = "lists" | "looks" | "reads";
+
+  /** Lets the system refuse to list, to look at or to read everything below a path until somebody calls the result. */
+  function refuse(place: string, kinds: readonly Refusal[]): () => void {
+    let refuses = true;
+    const { readdir, stat, readFile } = fsp;
+    const guard = (at: unknown): void => {
+      if (refuses && normalizePath(String(at)).startsWith(place)) {
+        throw Object.assign(new Error(`EBUSY: ${place}`), { code: "EBUSY" });
+      }
+    };
+    const fake = { lists: ["readdir", readdir], looks: ["stat", stat], reads: ["readFile", readFile] } as const;
+    for (const kind of kinds) {
+      const [name, real] = fake[kind];
+      vi.spyOn(fsp, name).mockImplementation((async (...args: Parameters<typeof real>) => {
+        guard(args[0]);
+        return await (real as (...args: unknown[]) => Promise<unknown>)(...args);
+      }) as never);
+    }
+    return () => {
+      refuses = false;
+    };
+  }
+
+  const DATA = 'import data from "./gen/data.json";\nexport const all = data;\n';
+  const LOADS = 'import { load } from "./gen/lib";\nexport const all = load();\n';
+  type Undo = () => void | Promise<void>;
+  type Trick = {
+    name: string;
+    engines: readonly string[];
+    files: Files;
+    isRepository?: true;
+    /** Prepares the project, and returns what changes it later. */
+    start: (root: string) => Promise<Undo>;
+    /** Where the import leads before the change and after it. */
+    leads: readonly [string, string];
+    /** How many of the two files beside it keep their results, if not both. */
+    kept?: number;
+  };
+
+  /** Lets `gen` lead to one folder and later to another one. */
+  const retargets = (from: string, to: string) => async (root: string) => {
+    const link = path.join(root, "gen");
+    if (!(await tryCreateDirectorySymlink(path.join(root, from), link))) return () => undefined;
+    return async () => {
+      await fsp.rm(link);
+      await tryCreateDirectorySymlink(path.join(root, to), link);
+    };
+  };
+  const TARGETS = { ".gitignore": "gen\nreal/\n", "real/data.json": "{}", "../out/data.json": "{}" };
+
+  const TRICKS: readonly Trick[] = [
+    {
+      name: "a link that led out of the project and leads into it",
+      engines: ["", "rust"],
+      files: { "main.ts": DATA, ...TARGETS },
+      start: retargets("../out", "real"),
+      leads: ["nowhere", "gen/data.json"],
+    },
+    {
+      name: "a link that led into the project and leads out of it",
+      engines: ["", "rust"],
+      files: { "main.ts": DATA, ...TARGETS },
+      start: retargets("real", "../out"),
+      leads: ["gen/data.json", "nowhere"],
+    },
+    {
+      name: "a file that a link kept out, in front of a listed one",
+      engines: ["rust"],
+      files: {
+        "main.ts": LOADS,
+        ".gitignore": "/gen/lib/lib.ts\n/gen/lib.ts\n",
+        "gen/lib/index.ts": load(1),
+        "../out/lib.ts/x": "",
+      },
+      start: async (root) => {
+        const link = path.join(root, "gen/lib.ts");
+        await fsp.rm(path.join(root, "../out/lib.ts"), { recursive: true });
+        await fsp.writeFile(path.join(root, "../out/lib.ts"), load(2));
+        const made = await fsp.symlink(path.join(root, "../out/lib.ts"), link, "file").then(
+          () => true,
+          () => false,
+        );
+        return made ? async () => await fsp.rm(link) : () => undefined;
+      },
+      leads: ["nowhere", "gen/lib/index.ts"],
+    },
+    {
+      name: "a file that the system refused to look at",
+      engines: ["rust"],
+      files: { "main.ts": DATA, ".gitignore": "gen/\n", "gen/data.json": "{}" },
+      isRepository: true,
+      start: async (root) => refuse(normalizePath(path.join(root, "gen")), ["lists", "looks"]),
+      leads: ["nowhere", "gen/data.json"],
+    },
+    {
+      name: "a base config that the system refused to read",
+      engines: ["rust"],
+      files: {
+        ...SOURCES,
+        "main.ts": MAIN,
+        ".gitignore": "gen/\n",
+        "tsconfig.json": '{ "extends": "./gen/base" }',
+        "gen/base.json": mapped("../a.ts"),
+      },
+      start: async (root) => refuse(normalizePath(path.join(root, "gen/base.json")), ["reads"]),
+      leads: ["nowhere", "a.ts"],
+    },
+    {
+      name: "a source of a repository that the system refused to read",
+      engines: ["rust"],
+      files: { "main.ts": LOADS, "gen/lib.ts": load(1) },
+      isRepository: true,
+      start: async (root) => refuse(normalizePath(path.join(root, "gen/lib.ts")), ["reads"]),
+      leads: ["nowhere", "gen/lib.ts"],
+      // A script that nobody can read may declare any global name, so whoever looked for one asks again.
+      kept: 1,
+    },
+  ];
+  const TRICK_RUNS = TRICKS.flatMap((trick) => trick.engines.map((engine) => ({ ...trick, engine })));
+
+  it.each(TRICK_RUNS)(
+    "sees $name (engine '$engine')",
+    async ({ engine, files, isRepository, start, leads, kept = 2 }) => {
+      vi.stubEnv("CODEGRAPH_ENGINE", engine);
+      const root = path.join(await createTempProjectRoot("cg-index-inputs-", []), "app");
+      await fsp.mkdir(root);
+      // Nothing that happens to the import of the main file is news for this one.
+      await write(
+        root,
+        { ...files, "own.ts": 'import { one } from "./other";\none;\n', "other.ts": "export const one = 1;\n" },
+        false,
+      );
+      if (isRepository) for (const args of [["init"], ["add", "."], ["commit", "-m", "start"]]) runGit(root, args);
+      // A stamp proves nothing until the clock of the disk has moved on.
+      const now = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => now + 60_000);
+      const change = await start(root);
+      const session = open(root, { cache: "disk" });
+      const target = async (snapshot: AgentProjectSnapshot): Promise<string> => {
+        const { leads } = (await answers(root, snapshot, AT)) as { leads: string };
+        return leads.includes("/") || leads.endsWith(".ts") ? leads : "nowhere";
+      };
+      expect(await target(await session.loadProject())).toBe(leads[0]);
+      // The second question already trusts what the first one proved.
+      for (const again of ["once", "twice"]) {
+        session.markChanged!();
+        expect(await session.checkFreshness!(), again).toEqual({ state: "fresh" });
+      }
+
+      await change();
+      session.markChanged!();
+      expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+      const live = await session.loadProject();
+      expect(await target(live)).toBe(leads[1]);
+      const cold = await answers(root, await open(root, { cache: "off" }).loadProject(), AT);
+      expect(await answers(root, live, AT)).toEqual(cold);
+      if (engine) expect(engineViewOf(live.index)!.generation.work().keptResults).toBeGreaterThanOrEqual(kept);
+      session.invalidate();
+      const reopened = open(root, { cache: "disk" });
+      expect(await answers(root, await reopened.loadProject(), AT)).toEqual(cold);
+      reopened.invalidate();
+    },
+  );
+
+  it("says the same as a cold build while the system refuses to read one of them", async () => {
     const root = await createTempProjectRoot("cg-index-inputs-", []);
     await write(root, CHANGES[1]!.files, false);
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
     const session = open(root, { cache: "memory" });
-    await session.loadProject();
-    const stat = fsp.stat;
-    const denied = Object.assign(new Error("denied"), { code: "EACCES" });
-    vi.spyOn(fsp, "stat").mockImplementation(async (...args: Parameters<typeof stat>) => {
-      if (String(args[0]).endsWith("base.json")) throw denied;
-      return await stat(...args);
-    });
-    session.markChanged!();
-    await expect(session.checkFreshness!()).rejects.toThrow(/Unable to verify freshness for .*base\.json/);
+    const before = await answers(root, await session.loadProject(), AT);
+    const grant = refuse(normalizePath(path.join(root, "base.json")), ["looks", "reads"]);
+    const ask = async (): Promise<unknown[]> => {
+      session.markChanged!();
+      const { state } = await session.checkFreshness!();
+      const cold = await answers(root, await open(root, { cache: "off" }).loadProject(), AT);
+      expect(await answers(root, await session.loadProject(), AT)).toEqual(cold);
+      return [state, JSON.stringify(cold) === JSON.stringify(before)];
+    };
+    expect(await ask()).toEqual(["refreshed", false]);
+    expect(await ask()).toEqual(["fresh", false]);
+    grant();
+    expect(await ask()).toEqual(["refreshed", true]);
     session.invalidate();
   });
 });
@@ -201,17 +374,17 @@ describe("a question whether the inputs are still there", () => {
   it("compares contents once, and then takes one look at each place", async () => {
     const root = normalizePath(await createTempProjectRoot("cg-input-check-", []));
     await write(root, { "a.json": "{}", "b.json": "[]", "src/main.ts": "" }, false);
-    const missing = Array.from({ length: 40 }, (_, at) => [`${root}/src/missing${at}.ts`, NO_FILE] as const);
-    const inputs = new Map([
+    const missing = Array.from({ length: 40 }, (_, at) => [`${root}/src/missing${at}.ts`, "absent"] as const);
+    const inputs = new Map<string, Observation>([
       [`${root}/a.json`, textDigest("{}")],
-      [`${root}/b.json`, SOME_FILE],
+      [`${root}/b.json`, "file"],
       ...missing,
-      [`${root}/gone/deep.ts`, NO_FILE],
+      [`${root}/gone/deep.ts`, "absent"],
     ]);
     const now = Date.now();
     // A stamp proves nothing until the clock of the disk has moved on.
     vi.spyOn(Date, "now").mockImplementation(() => now + 60_000);
-    const check = createInputCheck(inputs);
+    const check = createInputCheck(root, inputs);
     expect(await check.changes()).toEqual([]);
     const spies = [vi.spyOn(fsp, "stat"), vi.spyOn(fsp, "readFile"), vi.spyOn(fsp, "readdir")];
     const callsOf = async (question: InputCheck): Promise<number[]> => {
@@ -221,9 +394,9 @@ describe("a question whether the inputs are still there", () => {
     };
     expect(await callsOf(check)).toEqual([4, 0, 0]);
     // The next index of a session found the same, except for one file that it had to read.
-    expect(await callsOf(createInputCheck(inputs, undefined, check))).toEqual([4, 0, 0]);
+    expect(await callsOf(createInputCheck(root, inputs, undefined, check))).toEqual([4, 0, 0]);
     const read = new Map([...inputs, [`${root}/b.json`, textDigest("[]")]]);
-    expect((await callsOf(createInputCheck(read, undefined, check)))[1]).toBe(1);
+    expect((await callsOf(createInputCheck(root, read, undefined, check)))[1]).toBe(1);
 
     await write(root, { "src/missing7.ts": "export {};\n", "a.json": "[]", "gone/deep.ts": "" }, true);
     const changed = (await check.changes()).map(({ file }) => file.slice(root.length + 1));

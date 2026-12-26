@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use super::facts::Language;
-use super::generation::{Change, ChangeKind, Generation, Kept, UpdateStats};
+use super::generation::{Change, ChangeKind, Generation, Kept, Outcome, UpdateStats};
 use super::name::HashedSet;
 use super::parallel;
 use super::tables::FileId;
@@ -130,7 +130,11 @@ impl Update {
                 (Some(_), Some(read)) => Some(read.text.map_or(ChangeKind::NoText, ChangeKind::Text)),
                 (Some(_), None) => kept,
                 (None, _) if read_below.contains(&rules.key(&path)) => None,
-                (None, _) => self.base.known(&path, None, None).is_none().then_some(ChangeKind::Foreign),
+                (None, _) => {
+                    // It can have been a manifest that nobody reads any more, or something that nobody could read.
+                    let known = self.base.known(&path, None, None).map(|known| known.outcome);
+                    (known != Some(Outcome::Foreign)).then_some(ChangeKind::Foreign)
+                }
             };
             changes.extend(kind.map(|kind| Change { file, path, language, signature, kind, is_utf8 }));
         }

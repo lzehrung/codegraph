@@ -58,7 +58,7 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
-import { STAMP_GRAIN_MS } from "../util/file-state.js";
+import { STAMP_GRAIN_MS } from "../util/observation.js";
 import {
   PYTHON_LEGACY_SETUP,
   PYTHON_MANIFEST,
@@ -826,7 +826,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         cachedFilePlan = Promise.resolve({ ...filePlanSettings, files, reachesLinkedFiles });
         cachedFileSignatures = fileSignatures;
         readSince = buildStartedAt;
-        cachedInputs = fileSignatures && inputs ? createInputCheck(inputs, undefined, lastInputs) : undefined;
+        cachedInputs =
+          fileSignatures && inputs ? createInputCheck(options.root, inputs, undefined, lastInputs) : undefined;
         lastInputs = undefined;
         cachedConfigurationIdentity = configurationIdentity;
         cachedConfigurationInputs = configurationIdentity ? configurationInputKeys(configurationIdentity) : undefined;
@@ -1002,7 +1003,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     if (unwatchedInputs?.of !== cachedInputs || unwatchedInputs.watch !== watch) {
       const { inputs } = cachedInputs;
       const outside = [...inputs.keys()].filter((file) => !watch.reportsChangesTo(file));
-      const check = outside.length ? createInputCheck(inputs, outside, cachedInputs) : undefined;
+      const check = outside.length ? createInputCheck(options.root, inputs, outside, cachedInputs) : undefined;
       unwatchedInputs = { of: cachedInputs, watch, check };
     }
     return unwatchedInputs.check;

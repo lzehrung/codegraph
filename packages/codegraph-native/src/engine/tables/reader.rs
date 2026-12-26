@@ -68,6 +68,15 @@ impl<'r> FromIterator<(FileId, &'r Row)> for Candidates {
     }
 }
 
+/// What an import can come upon at a path.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Standing {
+    /// A file, with its language if this engine owns it.
+    File(FileId, Option<Language>),
+    /// Something that nobody can or may read.
+    Closed(FileId),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct FoundBase<'g> {
     pub kind: BaseKind,
@@ -218,12 +227,21 @@ impl<'g> Reader<'g> {
         self.rows(Key::Unread(self.rules().key(place))).next().is_some()
     }
 
-    /// The listed file at a path, and its language if this engine owns it.
-    pub(crate) fn file_at(&self, path: &str) -> Option<(FileId, Option<Language>)> {
+    /// What stands at a path.
+    pub(crate) fn standing(&self, path: &str) -> Option<Standing> {
         self.rows(Key::Path(self.rules().key(path))).find_map(|(file, row)| match row {
-            Row::File { language } => Some((file, *language)),
+            Row::File { language } => Some(Standing::File(file, *language)),
+            Row::Open => Some(Standing::Closed(file)),
             _ => None,
         })
+    }
+
+    /// The file at a path, and its language if this engine owns it.
+    pub(crate) fn file_at(&self, path: &str) -> Option<(FileId, Option<Language>)> {
+        match self.standing(path)? {
+            Standing::File(file, language) => Some((file, language)),
+            Standing::Closed(_) => None,
+        }
     }
 
     /// What the manifest at a path says.

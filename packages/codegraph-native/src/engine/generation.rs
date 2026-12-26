@@ -22,6 +22,8 @@ pub(crate) enum Outcome {
     Read,
     /// Another engine owns the language. The file is known here, so that a path can lead to it.
     Foreign,
+    /// Something stands at a path where an import looks, and nobody can or may read it.
+    Closed,
     /// Not listed any more. Its number stays reserved.
     Gone,
     Manifest,
@@ -36,7 +38,7 @@ impl Outcome {
     pub(crate) fn code(self) -> u32 {
         match self {
             Self::Read => 0,
-            Self::Foreign | Self::Gone | Self::Manifest => 1,
+            Self::Foreign | Self::Closed | Self::Gone | Self::Manifest => 1,
             Self::NoText => 2,
             Self::Failed(error) => 3 + error as u32,
         }
@@ -146,6 +148,7 @@ pub(crate) enum ChangeKind {
     Kept(Kept),
     NoText,
     Foreign,
+    Closed,
     Gone,
 }
 
@@ -411,6 +414,10 @@ impl Generation {
                 file.outcome = Outcome::Foreign;
                 return (file, Row::of_file(rules, change.file, &change.path, None, None));
             }
+            ChangeKind::Closed => {
+                file.outcome = Outcome::Closed;
+                return (file, Row::of_closed(rules, &change.path));
+            }
         };
         file.text = text.map_or(0, hash_of);
         let Some(language) = change.language else {
@@ -510,25 +517,33 @@ impl Generation {
         &self.beside
     }
 
-    /// This state with exactly these files beside the listed ones, so that imports can lead there. Nothing if it has them
-    /// already.
+    /// This state with exactly these files beside the listed ones, so that imports can lead there, and with something that
+    /// nobody can read at the `closed` paths. Nothing if it has them already.
     ///
     /// Whoever adds some or takes some away has to look at [`Self::sought`] again, because an import that loses its file
     /// looks further. A file that no import leads to any more is none of these. So what is left in the end does not depend
     /// on where it started.
-    pub(crate) fn beside(&self, paths: Vec<String>, threads: usize) -> Option<(Self, UpdateStats)> {
+    pub(crate) fn beside(
+        &self,
+        files: Vec<String>,
+        closed: Vec<String>,
+        threads: usize,
+    ) -> Option<(Self, UpdateStats)> {
         let mut numbers = self.numbers.clone();
         let mut beside = HashedSet::default();
         let mut changes = Vec::new();
         let mut change = |file, path, kind| {
             changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         };
-        for path in paths {
+        let files = files.into_iter().map(|path| (path, Outcome::Foreign));
+        for (path, outcome) in files.chain(closed.into_iter().map(|path| (path, Outcome::Closed))) {
             let (key, next) = (self.rules().key(&path), FileId(numbers.len() as u32));
             let known = numbers.get(&key).copied();
             let file = known.unwrap_or_else(|| *Arc::make_mut(&mut numbers).entry(key).or_insert(next));
-            if !self.beside.contains(&file) || *self.file(file).path != *path {
-                change(file, path.into(), ChangeKind::Foreign);
+            let is_known = |known: &SourceFile| known.outcome == outcome && *known.path == *path;
+            if !self.beside.contains(&file) || !is_known(self.file(file)) {
+                let kind = if outcome == Outcome::Closed { ChangeKind::Closed } else { ChangeKind::Foreign };
+                change(file, path.into(), kind);
             }
             beside.insert(file);
         }
