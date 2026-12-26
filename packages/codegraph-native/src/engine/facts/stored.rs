@@ -252,7 +252,7 @@ stored_variants! {
         11 KeyOrName(term)
     }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
-    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either }
+    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName }
     Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
     Part { 0 Key, 1 Value }

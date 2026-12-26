@@ -289,11 +289,13 @@ impl Ecma<'_, '_> {
         let name = node.child_by_field_name("name");
         for part in parts(node) {
             let is_plain = Some(part) == name && part.kind() == "identifier";
-            if is_plain && self.b.text(part).starts_with(|first: char| first.is_ascii_lowercase()) {
+            if !is_plain {
+                self.node(part);
+            } else if is_intrinsic_element_name(self.b.text(part)) {
                 // A property of the interface that lists them, which is not looked up here.
                 self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Read);
             } else {
-                self.node(part);
+                self.b.add_use(part, Place::Bare, Usage::ElementName);
             }
         }
         Builder::unknown()

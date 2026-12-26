@@ -16,8 +16,8 @@ use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{declared_at, definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
-pub(crate) use references::{references, Doubt, DoubtKind, Purpose, References};
-pub(crate) use renames::hidden;
+pub(crate) use references::{references, Doubt, DoubtKind, Purpose, References, Site};
+pub(crate) use renames::new_name_obstacle;
 
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

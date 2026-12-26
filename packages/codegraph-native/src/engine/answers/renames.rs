@@ -38,10 +38,18 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
     })
 }
 
-/// The first use in another unit that would lose the declaration under a new name, where the spelling decides who sees
-/// it.
-pub(crate) fn hidden(generation: &Generation, target: Declared, sites: &[Site], new_name: &str) -> Option<Doubt> {
-    let is_shown = generation.facts(target.file)?.rules().is_shown?;
+/// Whether the proposed spelling is invalid here or makes the declaration unavailable to one of its uses.
+pub(crate) fn new_name_obstacle(
+    generation: &Generation,
+    target: Declared,
+    sites: &[Site],
+    new_name: &str,
+) -> Option<Doubt> {
+    let facts = generation.facts(target.file)?;
+    if let Some(doubt) = facts.rules().new_name_obstacle.and_then(|rule| rule(generation, target, sites, new_name)) {
+        return Some(doubt);
+    }
+    let is_shown = facts.rules().is_shown?;
     if !target.get(generation)?.flags.has(Flags::EXPORTED) || is_shown(new_name) {
         return None;
     }

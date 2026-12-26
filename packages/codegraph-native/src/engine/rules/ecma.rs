@@ -3,8 +3,9 @@
 use std::sync::LazyLock;
 
 use super::{Rules, Sharing};
-use crate::engine::answers;
-use crate::engine::facts::{ecma, Kind};
+use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
+use crate::engine::facts::{ecma, DeclKind, Kind, Language, Usage};
+use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve;
 
@@ -53,6 +54,7 @@ pub(super) static RULES: Rules = Rules {
     is_shown: None,
     twins: answers::ecma::twins,
     unproven: answers::ecma::unproven,
+    new_name_obstacle: Some(new_name_obstacle),
     // `unproven` already keeps every member from a new name.
     parted: None,
     has_export_clauses: true,
@@ -63,3 +65,24 @@ pub(super) static RULES: Rules = Rules {
     global_objects: &resolve::ecma::GLOBAL_OBJECTS,
     spells_name: ecma::spells_name,
 };
+
+fn new_name_obstacle(generation: &Generation, target: Declared, sites: &[Site], name: &str) -> Option<Doubt> {
+    let facts = generation.facts(target.file)?;
+    let decl = target.get(generation)?;
+    let declares_type = matches!(decl.kind, DeclKind::Class | DeclKind::Enum | DeclKind::Interface | DeclKind::Type);
+    let is_type_keyword = matches!(
+        name,
+        "any" | "bigint" | "boolean" | "never" | "number" | "object" | "string" | "symbol" | "undefined" | "unknown"
+    );
+    let kind = DoubtKind::Fixed;
+    if declares_type && is_type_keyword && matches!(facts.language, Language::TypeScript | Language::Tsx) {
+        return Some(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
+    }
+    if !ecma::is_intrinsic_element_name(name) {
+        return None;
+    }
+    let tag = sites.iter().find(|site| {
+        generation.facts(site.file).is_some_and(|facts| facts.uses[site.at].usage == Usage::ElementName)
+    })?;
+    Some(Doubt { kind, file: tag.file, at: Some(tag.at) })
+}

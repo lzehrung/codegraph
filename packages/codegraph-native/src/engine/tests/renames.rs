@@ -1,7 +1,43 @@
 //! A complete list of uses and a safe rename are two claims. The second one needs evidence of its own.
 
-use super::support::{uses_of, Fixture};
-use crate::engine::answers::Purpose;
+use super::support::{file_id, uses_of, Fixture};
+use crate::engine::answers::{new_name_obstacle, references, Declared, DoubtKind, Purpose};
+
+fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<DoubtKind> {
+    let now = Fixture::new(files).now();
+    let file = file_id(&now, files[0].0);
+    let facts = now.facts(file).unwrap();
+    let (decl, _) = facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == symbol).unwrap();
+    let target = Declared { file, decl };
+    let found = references(&now, target, Purpose::Rename, 1);
+    new_name_obstacle(&now, target, &found.sites, name).map(|doubt| doubt.kind)
+}
+
+#[test]
+fn typescript_type_keywords_cannot_become_type_names() {
+    let class = "export class Box {}\nexport const box = new Box();\n";
+    for name in ["unknown", "number"] {
+        assert_eq!(changing_to(&[("a.ts", class)], "Box", name), Some(DoubtKind::Fixed));
+        assert_eq!(changing_to(&[("a.js", class)], "Box", name), None);
+        assert_eq!(changing_to(&[("a.ts", "export function Box() {}")], "Box", name), None);
+    }
+    assert_eq!(changing_to(&[("a.ts", class)], "Box", "Crate"), None);
+}
+
+#[test]
+fn a_component_tag_cannot_change_to_an_intrinsic_tag() {
+    let component = ("component.tsx", "export function Button() { return null; }\n");
+    let direct = ("use.tsx", "import { Button } from './component';\nexport const view = <Button />;\n");
+    assert_eq!(changing_to(&[component, direct], "Button", "widget"), Some(DoubtKind::Fixed));
+    assert_eq!(changing_to(&[component, direct], "Button", "Panel"), None);
+    for user in [
+        "import { Button as Panel } from './component';\nexport const view = <Panel />;\n",
+        "import { Button } from './component';\nexport const value = Button;\n",
+        "import * as kit from './component';\nexport const view = <kit.Button />;\n",
+    ] {
+        assert_eq!(changing_to(&[component, ("use.tsx", user)], "Button", "widget"), None, "{user}");
+    }
+}
 
 /// What stands against a new name for the first declaration behind `|` in the first file, beside its uses.
 fn against(files: &[(&str, &str)], quote: &str) -> Vec<String> {

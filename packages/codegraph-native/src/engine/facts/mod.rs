@@ -399,6 +399,8 @@ pub(crate) enum Usage {
     Qualifier,
     /// Named in an import or export clause, which takes everything that has the name.
     Either,
+    /// The name of an element that refers to a value, not a built-in tag.
+    ElementName,
 }
 
 impl Usage {

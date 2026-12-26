@@ -1,0 +1,1 @@
+Reject TypeScript reserved type names and renames that turn component tags into intrinsic elements.

@@ -84,6 +84,10 @@ pub(crate) const NOT_NAMES: [&str; 25] = [
     "true",
 ];
 
+pub(crate) fn is_intrinsic_element_name(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_lowercase())
+}
+
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let receiver = Receiver::default();
     builder.facts.is_untyped = builder.facts.language == Language::JavaScript;

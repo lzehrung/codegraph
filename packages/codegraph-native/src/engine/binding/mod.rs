@@ -300,8 +300,9 @@ impl EngineGeneration {
         let purpose = if new_name.is_some() { Purpose::Rename } else { Purpose::Read };
         guarded(|| {
             let mut found = answers::references(&self.generation, target, purpose, self.threads);
-            let hidden = new_name.and_then(|name| answers::hidden(&self.generation, target, &found.sites, &name));
-            found.obstacles.extend(hidden);
+            let obstacle =
+                new_name.and_then(|name| answers::new_name_obstacle(&self.generation, target, &found.sites, &name));
+            found.obstacles.extend(obstacle);
             columns::references(&self.generation, &found)
         })
     }
