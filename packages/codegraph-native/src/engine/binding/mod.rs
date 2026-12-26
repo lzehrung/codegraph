@@ -22,7 +22,7 @@ use super::name::Name;
 use super::parallel;
 use super::tables::{FileId, PathRules};
 use super::update::{Listing, Reading, Update, UpdateError};
-use columns::{GraphColumns, ModuleColumns};
+use columns::{DeclarationColumns, GraphColumns, ModuleColumns};
 
 /// A listed file: its absolute path with forward slashes, the language id if this engine owns it, and what
 /// TypeScript compares to see whether it changed.
@@ -242,10 +242,16 @@ impl EngineGeneration {
         }))
     }
 
-    /// The contents of the module index of these files.
+    /// The contents of the module index of these files, without what their declarations say.
     #[napi]
     pub fn modules(&self, files: Uint32Array) -> Result<ModuleColumns> {
         guarded(|| columns::modules(&self.generation, files.iter().map(|file| FileId(*file))))
+    }
+
+    /// The declarations of these files and what they export.
+    #[napi]
+    pub fn declarations(&self, files: Uint32Array) -> Result<DeclarationColumns> {
+        guarded(|| columns::declarations(&self.generation, files.iter().map(|file| FileId(*file))))
     }
 
     /// The files with an occurrence that code outside the file could name. A caller still needs to resolve each site.

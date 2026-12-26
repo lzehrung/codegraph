@@ -4,7 +4,7 @@ import { defNodeId, nodeForDef, type CallerContextOrigin, type SymbolNode } from
 import type { ProjectIndex } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { readRange } from "./modules.js";
-import { engineViewOf, type EngineView } from "./view.js";
+import { declarationAt, engineViewOf, type EngineView } from "./view.js";
 
 const EDGE_WORDS = 12;
 const CALL_WORDS = 16;
@@ -22,7 +22,8 @@ export function engineGraphUnits(
   const byNumber = new Map<number, FileUnit>();
   for (const [fileKey, number] of view.numbers) {
     if (fileKeys && !fileKeys.has(fileKey)) continue;
-    const { module, callables, abstracts } = view.files.get(number)!;
+    const { module } = view.files.get(number)!;
+    const { callables, abstracts } = view.declarationsOf(number);
     const unit: FileUnit = { file: module.file, fileKey, edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [] };
     for (const def of callables) patchNode(unit, defNodeId(def), { callable: true });
     for (const def of abstracts) patchNode(unit, defNodeId(def), { implementationTarget: true });
@@ -34,9 +35,10 @@ export function engineGraphUnits(
   const requireTarget = fileKeys
     ? (unit: FileUnit, file: number, decl: number, id: string): void => {
         if (baseNodes.has(id) || unit.newNodes?.has(id)) return;
-        const def = view.files.get(file)!.declarations[decl]!;
+        const { declarations, callables } = view.declarationsOf(file);
+        const def = declarations[decl]!;
         const node = nodeForDef(def);
-        if (view.files.get(file)!.callables.includes(def)) node.callable = true;
+        if (callables.includes(def)) node.callable = true;
         (unit.newNodes ??= new Map()).set(id, node);
       }
     : undefined;
@@ -59,7 +61,7 @@ function nodeIds(view: EngineView): (file: number, decl: number) => string | und
     let ids = known.get(file);
     if (!ids) known.set(file, (ids = []));
     if (ids[decl] !== undefined) return ids[decl];
-    const def = view.files.get(file)?.declarations[decl];
+    const def = declarationAt(view, file, decl);
     return def ? (ids[decl] = defNodeId(def)) : undefined;
   };
 }
@@ -84,7 +86,7 @@ function addEdges(
     unit.edgeLabel.push(label);
     unit.edgeSite.push(words[at + 6] ? { file: unit.file, range: readRange(words, at + 6) } : undefined);
     if (label !== "member_of") continue;
-    const { arity, kind, role } = view.files.get(words[at]!)?.declarations[words[at + 1]!]?.callable ?? {};
+    const { arity, kind, role } = declarationAt(view, words[at]!, words[at + 1]!)?.callable ?? {};
     // Go relates no methods through its interfaces here, so theirs have no arity in the graph.
     if (!arity || (kind === "function" && !role)) continue;
     // The number of written parameters, a variadic one included.

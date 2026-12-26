@@ -26,10 +26,15 @@ export type EngineWork = {
 export type EngineModuleColumns = {
   strings: string[];
   files: Uint32Array;
-  decls: Uint32Array;
   imports: Uint32Array;
-  exports: Uint32Array;
   errors: Uint32Array;
+};
+
+export type EngineDeclarationColumns = {
+  strings: string[];
+  files: Uint32Array;
+  decls: Uint32Array;
+  exports: Uint32Array;
 };
 
 export type EngineGraphColumns = { edges: Uint32Array; calls: Uint32Array };
@@ -76,6 +81,8 @@ export type EngineGeneration = {
    */
   beside(files: string[], closed: string[]): EngineGeneration | null;
   modules(files: Uint32Array): EngineModuleColumns;
+  /** The rest of what an index shows of these files, which is most of it. */
+  declarations(files: Uint32Array): EngineDeclarationColumns;
   /** Files with a spelling that can name a declaration outside their own local scopes. */
   spellingCandidates(name: string): Uint32Array;
   /** The edges that start in these files. `membersOnly` leaves out what functions take from imports by a bare name. */

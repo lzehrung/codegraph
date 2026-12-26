@@ -25,8 +25,10 @@ export declare class EngineGeneration {
    * After any other answer it can seek further paths.
    */
   beside(files: Array<string>, closed: Array<string>): EngineGeneration | null
-  /** The contents of the module index of these files. */
+  /** The contents of the module index of these files, without what their declarations say. */
   modules(files: Uint32Array): ModuleColumns
+  /** The declarations of these files and what they export. */
+  declarations(files: Uint32Array): DeclarationColumns
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */
   spellingCandidates(name: string): Uint32Array
   /** The edges that start in these files. Without `members_only` they include the names that functions import. */
@@ -79,6 +81,23 @@ export interface CompactMatch {
 
 export interface CompactQueryResults {
   imports: Array<CompactMatch>
+}
+
+/**
+ * What the declarations of files say, which is most of all that there is to say about them.
+ *
+ * `files`: [file, declarations, exports, whether it has export clauses].
+ * `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
+ * `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
+ * the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
+ * 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
+ * types only, plus 2 for the one value of a module.
+ */
+export interface DeclarationColumns {
+  strings: Array<string>
+  files: Uint32Array
+  decls: Uint32Array
+  exports: Uint32Array
 }
 
 /**
@@ -169,23 +188,17 @@ export interface GraphColumns {
 }
 
 /**
- * `files`: [file, outcome, declarations, imports, exports, errors, build tag, marks]. The marks are 1 for a file with
- * export clauses, and 2 for one that names a framework.
- * `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
- * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
- * `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
- * the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
- * 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
- * types only, plus 2 for the one value of a module.
- * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that of
- * [`GraphColumns`], with a line of 0 when the name is missing.
+ * `files`: [file, outcome, imports, errors, build tag, marks]. The marks are 1 for a file with export clauses, and 2
+ * for one that names a framework.
+ * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What other
+ * builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
+ * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
+ * of [`GraphColumns`], with a line of 0 when the name is missing.
  */
 export interface ModuleColumns {
   strings: Array<string>
   files: Uint32Array
-  decls: Uint32Array
   imports: Uint32Array
-  exports: Uint32Array
   errors: Uint32Array
 }
 

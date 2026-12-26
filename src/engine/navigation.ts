@@ -189,7 +189,8 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   const owned = engineFileOf(index, file);
   if (!owned) return undefined;
   const { view, number } = owned;
-  const { declarations, packages } = view.files.get(number)!;
+  const { packages } = view.files.get(number)!;
+  const { declarations } = view.declarationsOf(number);
   const own = (decl: number, definition: SymbolDef): Target => {
     return { owned, file: number, decl, definition, provenance: PROVENANCE[0]! };
   };

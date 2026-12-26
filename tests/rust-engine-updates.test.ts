@@ -11,7 +11,7 @@ import { engineViewOf, type EngineHistory, type EngineView } from "../src/engine
 import { buildProjectIndex, buildProjectIndexIncremental, goToDefinition, type BuildOptions } from "../src/index.js";
 import { clearMemoryCache, memoryEngineHistory } from "../src/indexer/build-cache.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
-import type { ProjectIndex } from "../src/indexer/types.js";
+import type { ModuleIndex, ProjectIndex } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -244,6 +244,46 @@ describe("an update of the Rust engine", () => {
     expect(await after(fsp.rm(path.join(root, "own.json")))).toEqual([14, 1, "shared.json", "external"]);
     expect(await after(write("own.json", "[]"))).toEqual([14, 1, "shared.json", "own.json"]);
     session.invalidate();
+  });
+
+  it("shows the lists of a module as they were, whenever somebody first reads them", async () => {
+    const engineHistory: EngineHistory = { newest: undefined };
+    const build = async (): Promise<ProjectIndex> => await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
+    const old = await build();
+    await write("lib.ts", "export const other = 1;\n");
+    const next = await build();
+    const lib = (index: ProjectIndex): ModuleIndex =>
+      [...index.byFile.values()].find(({ file }) => file.endsWith("/lib.ts"))!;
+    const names = ({ locals, exports }: Pick<ModuleIndex, "locals" | "exports">): string[][] => [
+      locals.map(({ localName }) => localName),
+      exports.map((entry) => ("exportedAs" in entry ? entry.exportedAs : entry.type)),
+    ];
+    expect(names(lib(next))).toEqual([["other"], ["other"]]);
+    // To whoever copies, lists or changes a module they are properties like any other.
+    const module = lib(old);
+    expect(Object.keys(module)).toEqual(expect.arrayContaining(["file", "imports", "locals", "exports"]));
+    expect(names({ ...module })).toEqual(names(structuredClone(module)));
+    expect(names(module)).toEqual([
+      ["run", "walk"],
+      ["run", "walk"],
+    ]);
+    const [entry] = module.exports;
+    expect(entry?.type === "local" && entry.target).toBe(module.locals[0]);
+    const changed = lib(await build());
+    changed.locals = module.locals;
+    expect(names(changed)).toEqual([["run", "walk"], ["other"]]);
+  });
+
+  it("asks for the declarations of few files at first, and of all in few steps", async () => {
+    for (let at = 0; at < 60; at += 1) await write(`part${at}.ts`, `export const part${at} = ${at};\n`);
+    const index = await buildProjectIndex(root, BUILD);
+    const view = engineViewOf(index)!;
+    const asked = vi.spyOn(Object.getPrototypeOf(view.generation) as EngineGeneration, "declarations");
+    const files = (): number[] => asked.mock.calls.map(([wanted]) => wanted.length);
+    await goToDefinition(index, { file: normalizePath(path.join(root, "user.ts")), line: 2, column: 1 });
+    expect(files()).toEqual([1]);
+    for (const { locals } of index.byFile.values()) expect(locals.length).toBeLessThan(3);
+    expect(files()).toEqual([1, 2, 4, 8, 16, 31]);
   });
 
   it("reads only what changed for a library caller with the memory cache", async () => {

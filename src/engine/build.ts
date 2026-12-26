@@ -20,7 +20,7 @@ import { readGoManifests } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
-import { decodeModules, type EngineModule } from "./modules.js";
+import { decodeDeclarations, decodeModules, type EngineDeclarations, type EngineModule } from "./modules.js";
 import type { EngineSelection } from "./selection.js";
 import { attachEngineView, type EngineHistory, type EngineView } from "./view.js";
 
@@ -362,13 +362,24 @@ function createView(binding: EngineBinding, generation: EngineGeneration, listed
     paths.set(number, file);
     if (language) numbers.set(fileIdentityKey(file), number);
   }
+  const pathOf = (number: number): string => paths.get(number) ?? generation.path(number);
+  const decoded = new Map<number, EngineDeclarations>();
+  // Each question about a new file decodes as many others as there are by then. So one question stays small, and whoever
+  // walks through a project needs few of them.
+  const declarationsOf = (number: number): EngineDeclarations => {
+    const known = decoded.get(number);
+    if (known) return known;
+    const wanted = new Set([number]);
+    for (const other of files.keys()) {
+      if (wanted.size > decoded.size) break;
+      if (!decoded.has(other)) wanted.add(other);
+    }
+    decodeDeclarations(generation.declarations(Uint32Array.from(wanted)), pathOf, (at, each) => decoded.set(at, each));
+    return decoded.get(number)!;
+  };
   const columns = generation.modules(Uint32Array.from(numbers.values()));
-  decodeModules(
-    columns,
-    (number) => paths.get(number) ?? generation.path(number),
-    (number, decoded) => files.set(number, decoded),
-  );
-  return { binding, generation, files, numbers };
+  decodeModules(columns, pathOf, declarationsOf, (number, module) => files.set(number, module));
+  return { binding, generation, files, numbers, declarationsOf };
 }
 
 /**
