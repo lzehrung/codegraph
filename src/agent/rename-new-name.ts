@@ -5,6 +5,7 @@ import { getCachedScope, visitNamedNodeSpellings } from "../indexer/navigation-r
 import { resolveExport } from "../indexer/navigation-resolve.js";
 import { ensureParsedContextForIndex } from "../indexer/parsed-cache.js";
 import { isMemberDefinition } from "../indexer/reference-context.js";
+import { exportEdgeIndex } from "../indexer/reference-query-index.js";
 import { findClosestScopeBinding } from "../indexer/scope-lookup.js";
 import {
   closestContainingScope,
@@ -107,6 +108,30 @@ async function* conflictsInFile(
   if (taken) yield { file, location: { file, range: toRange(taken) }, reason, message };
 }
 
+/** The files that have `target` under its own name through a star (`export *`, a Python star import). */
+function starExportersOf(index: ProjectIndex, target: SymbolDef): ReadonlySet<ModuleIndex> {
+  const { file, kind, localName } = target;
+  const found = new Set<ModuleIndex>();
+  const { reexportersByFrom } = exportEdgeIndex(index);
+  const work = [fileIdentityKey(file)];
+  for (const key of work) {
+    for (const module of reexportersByFrom.get(key) ?? []) {
+      if (found.has(module)) continue;
+      const isStar = module.exports.some(
+        (entry) => entry.type === "exportStar" && fileIdentityKey(entry.fromModule) === key,
+      );
+      // `{ ...required }` counts as a star too, but its keys keep their names.
+      if (!isStar || module.imports.some((binding) => binding.mechanism === "cjs")) continue;
+      const hit = resolveExport(index, module.file, localName, { allowLocalFallback: false });
+      if (hit?.kind !== "resolved" || hit.def.kind !== kind || hit.def.localName !== localName) continue;
+      if (fileIdentityKey(hit.def.file) !== fileIdentityKey(file)) continue;
+      found.add(module);
+      work.push(fileIdentityKey(module.file));
+    }
+  }
+  return found;
+}
+
 /** Why the program would not mean the same with `newName` at the edited places. */
 export async function* newNameConflicts(
   { index, root }: AgentProjectSnapshot,
@@ -117,13 +142,21 @@ export async function* newNameConflicts(
   const exported = supportForFileWithoutHeaderSample(target.file, index.languageExtensions)?.exportedNamePattern;
   const unexports = exported?.test(target.localName) && !exported.test(newName);
   const peers = getCompilationUnitPeers(index, target.file).files;
+  const isTopLevel = !target.functionScoped && !isMemberDefinition(target);
   // Files of one package, namespace or module share their top-level names.
-  for (const peer of target.functionScoped || isMemberDefinition(target) ? [] : peers) {
+  for (const peer of isTopLevel ? peers : []) {
     const shared = resolveExport(index, peer, newName, { allowLocalFallback: false });
     if (shared?.kind !== "resolved" || isMemberDefinition(shared.def)) continue;
     const file = normalizeAgentFilePath(root, shared.def.file);
     const message = `A file that shares its names with this one already declares "${newName}".`;
     yield { file, location: { file, range: shared.def.range }, reason: "name_collision" as const, message };
+    return;
+  }
+  // A star brings names to a file unwritten, so the new one can be among them.
+  for (const module of isTopLevel ? starExportersOf(index, target) : []) {
+    if (!resolveExport(index, module.file, newName, { allowLocalFallback: false })) continue;
+    const file = normalizeAgentFilePath(root, module.file);
+    yield { file, reason: "duplicate_export" as const, message: `This file already exports "${newName}".` };
     return;
   }
   for (const [file, inFile] of Map.groupBy(edits, (edit) => edit.file)) {
