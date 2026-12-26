@@ -6831,7 +6831,6 @@ nativeDescribe("Type-parameter receiver native parity", () => {
   it.each(TYPE_PARAMETER_RECEIVER_ROWS.map((row, position) => ({ row, position })))(
     "keeps goto, references, and graph edges on the class for $row.language row $position",
     async ({ row }) => {
-      if (row.language === "go") useTypeScriptEngine("a type parameter");
       await expectTypeParameterReceiverRow(row, "off");
     },
   );

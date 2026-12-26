@@ -12,8 +12,6 @@ export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE === "rust";
 type TypeScriptEnginePart =
   /** The collector of verified references, which a test watches or lets forget one, and what it keeps for an index. */
   | "reference collector"
-  /** The records of a module, which a test changes by hand after the build. The Rust engine answers from facts of its own. */
-  | "altered module records"
   /** How many files a build parses or takes from a cache. `rust-engine-updates.test.ts` counts the work of the Rust engine. */
   | "parsed files"
   /** The rows of the module cache, in memory and on disk. `rust-engine-reopen.test.ts` covers what the Rust engine keeps. */
@@ -66,7 +64,6 @@ export async function withTypeScriptEngine<T>(
 type DifferenceAfterEdit =
   /** What the source proves has high confidence, also a member or a star import. */
   | "the confidence of a proof"
-
   /** The JavaScript grammar hides the last word of `export { name as default }`. */
   | "a default alias in JavaScript"
   /** A list that is not complete names the place of the doubt. */

@@ -182,10 +182,6 @@ function editOffset(position: { index?: number }): number {
   return position.index;
 }
 
-/**
- * Applies rename edits to the fixture files on disk and returns the errors the TypeScript compiler reports for the
- * edited project, so a preview that claims safety is held to producing code that still type-checks.
- */
 /** The keys and types that the Rust engine follows to the property, by the name of the form. */
 const KEYS_BY_TYPE = new Set([
   "object key",
@@ -205,6 +201,10 @@ async function newTypeErrors(root: string, edits: readonly RenameEdit[]): Promis
   return (await typeErrorsAfter(root, edits)).length - before.length;
 }
 
+/**
+ * Applies rename edits to the fixture files on disk and returns the errors the TypeScript compiler reports for the
+ * edited project, so a preview that claims safety is held to producing code that still type-checks.
+ */
 async function typeErrorsAfter(root: string, edits: readonly RenameEdit[]): Promise<string[]> {
   const byFile = new Map<string, RenameEdit[]>();
   for (const edit of edits) byFile.set(edit.file, [...(byFile.get(edit.file) ?? []), edit]);
