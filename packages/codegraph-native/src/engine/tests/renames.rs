@@ -44,8 +44,6 @@ fn a_rename_cannot_take_a_parameter_or_let_a_block_capture_a_use() {
     }
     let isolated = "export function greet(message: string) { { const taken = 1; void taken; } return message; }";
     assert_eq!(changing_to(&[("a.ts", isolated)], "message", "taken"), None);
-    let distinct = "type Taken = number; export const message = 1;";
-    assert_eq!(changing_to(&[("a.ts", distinct)], "message", "Taken"), None);
 }
 
 #[test]
@@ -414,7 +412,7 @@ fn a_new_name_is_free_in_every_part_of_a_namespace() {
     for (other, name, expected) in [
         ("namespace Kit { export const one = 1 }", "one", Some(DoubtKind::Taken)),
         ("namespace Kit { export const three = none }", "none", Some(DoubtKind::Captured)),
-        ("namespace Kit { export type One = 1 }", "One", None),
+        ("namespace Kit { export type One = 1 }", "One", Some(DoubtKind::Taken)),
         ("namespace Kit { export const one = 1 }", "free", None),
         ("namespace Other { export const one = 1 }", "one", None),
     ] {
@@ -424,4 +422,47 @@ fn a_new_name_is_free_in_every_part_of_a_namespace() {
     assert_eq!(changing_to(&[("a.ts", two), ("b.ts", one)], "two", "one"), Some(DoubtKind::Taken));
     let modules = [("a.ts", &*format!("export {two}")), ("b.ts", &*format!("export {one}"))];
     assert_eq!(changing_to(&modules, "two", "one"), None);
+}
+
+/// A type and a value of one name compile side by side, and nobody could rename one of them alone any more.
+#[test]
+fn a_new_name_is_free_whatever_the_other_one_means() {
+    for (source, name) in [
+        ("export const two = 2\ntype One = 1", "One"),
+        ("export function run<One>(two: One) { return two }", "One"),
+        ("export class Box<One> { two = 1 }", "One"),
+    ] {
+        assert!(changing_to(&[("a.ts", source)], "two", name).is_some(), "{source}");
+        assert_eq!(changing_to(&[("a.ts", source)], "two", "free"), None, "{source}");
+    }
+    let nested = "export const two = 2\nexport function run(one: number) { return one }";
+    assert_eq!(changing_to(&[("a.ts", nested)], "two", "one"), None);
+}
+
+#[test]
+fn a_signature_cannot_become_the_one_of_a_constructor() {
+    let of = |source: &str, name| changing_to(&[("a.ts", source)], "two", name);
+    assert_eq!(of("export interface Kit { two(): void }", "new"), Some(DoubtKind::Captured));
+    assert_eq!(of("export interface Kit { two(): void }", "free"), None);
+    assert_eq!(of("export class Kit { two() {} }", "new"), None);
+}
+
+/// A field hides what an embedded type promotes, and a clause of a type switch declares the variable once more.
+#[test]
+fn a_new_name_in_go_hides_nothing() {
+    let go = |source: &str, symbol: &str, name: &str| changing_to(&[("a.go", source)], symbol, name);
+    let boxed = "package a\ntype Record struct { ID int }\ntype Box struct { Record; Total string }\nvar Is = Box{}.ID\n";
+    for (symbol, name, expected) in [
+        ("Total", "ID", Some(DoubtKind::Captured)),
+        ("Record", "ID", Some(DoubtKind::Captured)),
+        ("Total", "Sum", None),
+        ("Record", "Entry", None),
+    ] {
+        assert_eq!(go(boxed, symbol, name), expected, "{symbol} {name}");
+    }
+    let switch = "package a\nfunc run(value any) {\n\tswitch it := value.(type) {\n\tcase string:\n\t\tit, err := load(it)\n\t\t_, _ = it, err\n\t}\n}\nfunc load(text string) (string, error) { return text, nil }\n";
+    assert!(go(switch, "it", "err").is_some());
+    assert!(go(switch, "err", "it").is_some());
+    assert_eq!(go(switch, "it", "each"), None);
+    assert_eq!(go(switch, "err", "failure"), None);
 }

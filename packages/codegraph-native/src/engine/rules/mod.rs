@@ -47,7 +47,7 @@ pub(crate) struct Memory {
     pub ecma: resolve::ecma_modules::Memory,
 }
 
-type NewNameObstacle = fn(&Generation, &[Site], &str) -> Option<Doubt>;
+type NewNameObstacle = fn(&Generation, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 
 pub(crate) struct Rules {
     /// Reads a syntax tree.

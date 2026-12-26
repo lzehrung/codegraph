@@ -55,7 +55,7 @@ pub(super) fn new_name_obstacles(
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return Vec::new() };
     let names = (facts.name(decl.name), Name::new(new_name));
     let mut found = conflicts(generation, targets, sites, names, is_taken);
-    found.extend(facts.rules().new_name_obstacle.and_then(|rule| rule(generation, sites, new_name)));
+    found.extend(facts.rules().new_name_obstacle.and_then(|rule| rule(generation, targets, sites, new_name)));
     if facts.rules().is_shown.is_some_and(|is_shown| decl.flags.has(Flags::EXPORTED) && !is_shown(new_name)) {
         let unit = generation.unit(target.file);
         let outside = sites.iter().find(|site| generation.unit(site.file) != unit);

@@ -170,6 +170,26 @@ describe("a new name that the language keeps or another declaration takes", () =
     });
   });
 
+  it("keeps a reserved word from a parameter that declares a field, and lets a field have it", async () => {
+    const source = [
+      "export class Repo {",
+      "  size = 1;",
+      "  constructor(private path: string) {}",
+      "  get() { return this.path + this.size; }",
+      "}",
+      "",
+    ].join("\n");
+    const names = ["class", "store"];
+    expect(await renaming({ "a.ts": source }, { file: "a.ts", line: 3, token: "path" }, names)).toEqual({
+      class: "invalid_identifier",
+      store: "safe",
+    });
+    expect(await renaming({ "a.ts": source }, { file: "a.ts", line: 2, token: "size" }, names)).toEqual({
+      class: "safe",
+      store: "safe",
+    });
+  });
+
   it.each([
     [
       "a TypeScript method and its fields",

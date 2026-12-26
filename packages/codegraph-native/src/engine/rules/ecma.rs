@@ -1,10 +1,11 @@
 //! What JavaScript and TypeScript answer.
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use super::{Rules, Sharing};
-use crate::engine::answers::{self, Doubt, DoubtKind, Site};
-use crate::engine::facts::{ecma, Kind, Usage};
+use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
+use crate::engine::facts::{ecma, Decl, Flags, Kind, Usage};
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve;
@@ -59,7 +60,7 @@ pub(super) static RULES: Rules = Rules {
     twins: answers::ecma::twins,
     related: Some(answers::members::related),
     unproven: answers::ecma::unproven,
-    new_name_obstacle: Some(tag_of_the_page),
+    new_name_obstacle: Some(other_form),
     parted: Some(answers::members::alike),
     has_export_clauses: true,
     has_overloads: true,
@@ -70,8 +71,15 @@ pub(super) static RULES: Rules = Rules {
     spells_name: ecma::spells_name,
 };
 
-/// `<Button />` with a new name in lower case is an element of the page and no component.
-fn tag_of_the_page(generation: &Generation, sites: &[Site], name: &str) -> Option<Doubt> {
+/// `<Button />` with a new name in lower case is an element of the page and no component, and a signature `new()` the
+/// one of a constructor.
+fn other_form(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site], name: &str) -> Option<Doubt> {
+    let is_signature = |decl: &Decl| decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::SIGNATURE);
+    let mut signatures = targets.iter().filter(|each| name == "new" && each.get(generation).is_some_and(is_signature));
+    if let Some(signature) = signatures.next() {
+        let at = generation.facts(signature.file)?.declaring_use(signature.decl);
+        return Some(Doubt { kind: DoubtKind::Captured, file: signature.file, at });
+    }
     let is_element =
         |site: &&Site| generation.facts(site.file).is_some_and(|facts| facts.uses[site.at].usage == Usage::ElementName);
     let tag = sites.iter().filter(|_| ecma::is_intrinsic_element_name(name)).find(is_element)?;

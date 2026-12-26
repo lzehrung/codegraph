@@ -80,6 +80,8 @@ pub struct EngineReferences {
     pub obstacles: Uint32Array,
     pub twins: Uint32Array,
     pub shorthands: Uint32Array,
+    /// Whether the new name of a member is also the one of a variable, such as the parameter that declares a field.
+    pub is_variable: bool,
 }
 
 /// A bug in the engine must surface as an error of this one call, never as a crash of the process.

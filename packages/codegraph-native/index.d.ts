@@ -114,8 +114,8 @@ export interface EngineManifest {
  * Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
  * A range is that of the graph columns, [line, column, index] of both ends. An import is its number in the file, and a
  * member the number of its name in `names` if it stands behind the module that the import binds; both are stored plus
- * one. Obstacles have the form of doubts. They only stand against a rename, and so do shorthands: [file, index, 1 if the key changes] of each
- * name to change that stands for a property and a variable at once.
+ * one. Obstacles have the form of doubts and only stand against a rename. Shorthands are [file, index, whether the
+ * property gets the new name], for each name to change that stands for a property and a variable at once.
  */
 export interface EngineReferences {
   names: Array<string>
@@ -124,6 +124,8 @@ export interface EngineReferences {
   obstacles: Uint32Array
   twins: Uint32Array
   shorthands: Uint32Array
+  /** Whether the new name of a member is also the one of a variable, such as the parameter that declares a field. */
+  isVariable: boolean
 }
 
 /** What an update did, and how many of the owned files failed for a reason that may be gone the next time. */

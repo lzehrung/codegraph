@@ -117,17 +117,22 @@ async function* conflictsInFile(
   if (taken) yield { file, location: { file, range: toRange(taken) }, reason, message };
 }
 
-/** Why the program would not mean the same with `newName` at the edited places. */
+/**
+ * Why the program would not mean the same with `newName` at the edited places. `isVariable` says that a member gets the
+ * name together with a variable.
+ */
 export async function* newNameConflicts(
   { index, root }: AgentProjectSnapshot,
   target: SymbolDef,
   newName: string,
   edits: readonly { file: string; range: Range; kind: string }[],
+  isVariable: boolean,
 ) {
   const targetSupport = supportForFileWithoutHeaderSample(target.file, index.languageExtensions);
   // The Rust engine looks at what the new name means where it finds the uses. The words of the languages stand here.
   if (engineFileOf(index, target.file)) {
-    const kept = targetSupport && keptWord(targetSupport, target, newName, isMemberDefinition(target) ? "." : "");
+    const dot = isMemberDefinition(target) && !isVariable ? "." : "";
+    const kept = targetSupport && keptWord(targetSupport, target, newName, dot);
     if (kept) yield keptWordConflict(normalizeAgentFilePath(root, target.file), target.range, kept);
     return;
   }

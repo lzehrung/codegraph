@@ -187,6 +187,8 @@ export type NewNameOptions = {
   refuseNewName?: (conflict: NewNameConflict) => void;
   /** Takes the start of each name to edit that stands for a property and a variable at once. */
   noteShorthand?: (file: string, start: number, renamesKey: boolean) => void;
+  /** Hears that a member gets the name together with a variable, such as the parameter that declares a field. */
+  noteVariable?: () => void;
   newName?: string;
 };
 
@@ -282,10 +284,11 @@ function viaOf(place: number, binding: ImportBinding | undefined, member: string
 
 function readObstacles(
   view: EngineView,
-  { obstacles, shorthands }: EngineReferences,
+  { obstacles, shorthands, isVariable }: EngineReferences,
   newName: string,
-  { refuseRename, refuseNewName, noteShorthand }: NewNameOptions,
+  { refuseRename, refuseNewName, noteShorthand, noteVariable }: NewNameOptions,
 ): void {
+  if (isVariable) noteVariable?.();
   for (let at = 0; at < obstacles.length; at += DOUBT_WORDS) {
     const range = readRange(obstacles, at + 2);
     const { file } = view.files.get(obstacles[at + 1]!)!.module;

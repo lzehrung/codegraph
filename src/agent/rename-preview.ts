@@ -320,6 +320,7 @@ export async function previewRenameInSnapshot(
   let declaration: SymbolDef | undefined;
   const obstacles = new Map<string, RenameObstacle>();
   const shorthands = new Map<string, boolean>();
+  let isVariable = false;
   const referenceOptions = {
     maxReferences: maxEdits + 1,
     newName,
@@ -344,6 +345,9 @@ export async function previewRenameInSnapshot(
     },
     noteShorthand(file: string, start: number, renamesKey: boolean) {
       shorthands.set(shorthandKey(file, start), renamesKey);
+    },
+    noteVariable() {
+      isVariable = true;
     },
     // A rename can cover more declarations than a reference walk of one method can.
     ...(semanticDefinitions.size > 1
@@ -672,7 +676,8 @@ export async function previewRenameInSnapshot(
   const ownRules = isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file);
   if (!ownRules && !sigilProperty && !conflicts.length) {
     const code = normalizedEdits.filter((edit) => edit.kind !== "comment" && edit.kind !== "string");
-    for await (const conflict of newNameConflicts(snapshot, resolved.def, newName, code)) conflicts.push(conflict);
+    const found = newNameConflicts(snapshot, resolved.def, newName, code, isVariable);
+    for await (const conflict of found) conflicts.push(conflict);
   }
   let limitReason = "Textual candidate scan exceeded the requested edit limit.";
   if (omittedImplementations) limitReason = "Implementation lookup exceeded its response limit.";

@@ -112,6 +112,8 @@ pub(crate) struct References {
     /// For a rename: each name to change that stands for a property and a variable at once, by its start, and whether
     /// the property gets the new name.
     pub shorthands: Vec<(FileId, u32, bool)>,
+    /// For a rename: whether something without an owner takes the new name, such as the parameter that declares a field.
+    pub is_variable: bool,
 }
 
 /// Whether the caller wants to read about the uses or to change them all.
@@ -217,6 +219,8 @@ fn find(
         });
     }
     if purpose == Purpose::Rename {
+        let mut decls = search.targets.iter().filter_map(|each| each.get(generation));
+        found.is_variable = decls.any(|decl| !decl.flags.has(Flags::MEMBER));
         let parted = facts.rules().parted.map(|parted| parted(generation, &search.targets, &files, threads));
         found.obstacles.extend(parted.into_iter().flatten());
         if let Some(name) = new_name {

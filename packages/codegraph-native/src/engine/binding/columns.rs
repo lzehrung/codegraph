@@ -391,6 +391,7 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         obstacles: doubt_rows(generation, &found.obstacles).into(),
         twins: twins.into(),
         shorthands: shorthands.into(),
+        is_variable: found.is_variable,
     }
 }
 

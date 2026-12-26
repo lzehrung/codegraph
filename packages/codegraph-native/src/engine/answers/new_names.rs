@@ -5,7 +5,7 @@
 //! | of anything in a scope | the scope declares or imports it, or a use of either name would find the other declaration |
 //! | at the top of a file whose names others share | one of these files has it |
 //! | in a namespace | another part of the namespace has it, or a use there would find the other declaration |
-//! | of a member | its type has it, or the type behind the dot of a use |
+//! | of a member | its type has it or gets it from another one, or the type behind the dot of a use does |
 //! | of an export | a file takes it from the module, or from one that passes on what the module has |
 //!
 //! The words that a language keeps for itself are listed on the other side of the boundary, for every language in one
@@ -38,6 +38,7 @@ pub(super) fn conflicts(
     let own: Vec<_> = targets.iter().filter_map(|each| Some((each.file, each.get(generation)?))).collect();
     let mut found = in_types(generation, &own, new);
     if found.is_empty() && !is_taken {
+        found.extend(inherited(generation, targets, new));
         found.extend(behind_dots(generation, &own, sites, new));
     }
     found.extend(in_scopes(generation, &own, sites, new));
@@ -53,8 +54,8 @@ pub(super) fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = Use
     uses.filter(move |(_, each)| Some(each.name) == id).map(|(id, _)| id)
 }
 
-/// Other members of the same types. The methods of a Go type stand in any file of its package, and only collide with
-/// what some build has as well.
+/// Other members of the same types, and their type parameters, which stand in one table with the members. The methods of
+/// a Go type stand in any file of its package, and only collide with what some build has as well.
 fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec<Doubt> {
     let key = |file: FileId, decl: &Decl| Some(TypeKey::new(generation.unit(file)?, file, decl.container));
     let members = own.iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER));
@@ -78,13 +79,27 @@ fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec
         let Some(facts) = generation.facts(file) else { continue };
         found.extend(uses_of(facts, name).filter_map(|at| {
             let Place::Declaration(id) = facts.uses[at].place else { return None };
-            let decl = Some(&facts.decls[id]).filter(|decl| decl.flags.has(Flags::MEMBER))?;
+            let is_in_type = |decl: &&Decl| decl.flags.has(Flags::MEMBER) || decl.flags.has(Flags::TYPE_PARAMETER);
+            let decl = Some(&facts.decls[id]).filter(is_in_type)?;
             let ty = key(file, decl);
             let is_same = |(own, known): &(FileId, Option<TypeKey>)| *known == ty && meet(*own, facts, file);
             types.iter().any(is_same).then_some(Doubt { kind: DoubtKind::Taken, file, at: Some(at) })
         }));
     }
     found
+}
+
+/// A member that would hide one of the new name, which its type gets from another type.
+fn inherited(generation: &Generation, targets: &HashSet<Declared>, name: Name) -> Option<Doubt> {
+    if generation.mentions().of([About::Name(name)]).is_empty() {
+        return None;
+    }
+    targets.iter().find_map(|each| {
+        let decl = each.get(generation).filter(|decl| decl.flags.has(Flags::MEMBER))?;
+        let is_hiding = generation.has_member(each.file, decl.container, name);
+        let at = generation.facts(each.file)?.declaring_use(each.decl);
+        is_hiding.then_some(Doubt { kind: DoubtKind::Captured, file: each.file, at })
+    })
 }
 
 /// A use of a member behind whose dot the new name means another one.
@@ -111,7 +126,8 @@ fn is_lexical(facts: &FileFacts, decl: &Decl) -> bool {
     if decl.flags.has(Flags::MEMBER) { is_private() } else { decl.kind != DeclKind::Label }
 }
 
-/// The scope and meaning of a name that introduces a lexical binding.
+/// The scope and meaning of a name that introduces a lexical binding. A clause of a type switch declares the variable
+/// once more, for which its uses there stand.
 fn binding(facts: &FileFacts, at: UseId) -> Option<(ScopeId, Meaning)> {
     let each = &facts.uses[at];
     match each.place {
@@ -123,6 +139,11 @@ fn binding(facts: &FileFacts, at: UseId) -> Option<(ScopeId, Meaning)> {
             let import = &facts.imports[id];
             let meaning = if import.type_only { Meaning::TYPE | Meaning::NAMESPACE } else { Meaning::ANY };
             (import.local_span == Some(each.span)).then_some((import.scope, meaning))
+        }
+        Place::Bare => {
+            let Lexical::Local(id) = each.lexical else { return None };
+            let decl = &facts.decls[id];
+            decl.narrows.is_some().then_some((decl.scope, decl.meaning))
         }
         _ => None,
     }
@@ -189,8 +210,8 @@ fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], n
     let declaring = scopes.clone();
     for site in sites {
         let facts = generation.facts(site.file)?;
-        if let (Place::Import(_), Some((scope, _))) = (facts.uses[site.at].place, binding(facts, site.at)) {
-            scopes.insert((site.file, scope));
+        if !matches!(facts.uses[site.at].place, Place::ImportAlias(_)) {
+            scopes.extend(binding(facts, site.at).map(|(scope, _)| (site.file, scope)));
         }
     }
     generation.mentions().sort(&mut files);
@@ -200,7 +221,8 @@ fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], n
         let facts = generation.facts(file)?;
         for at in uses_of(facts, name) {
             if let Some((scope, other)) = binding(facts, at) {
-                if other.overlaps(meaning) && scopes.contains(&(file, scope)) {
+                // A type and a value of one name in one scope compile, and are one thing from then on.
+                if scopes.contains(&(file, scope)) {
                     let is_code = matches!(facts.scopes[scope].kind, ScopeKind::Function | ScopeKind::Block);
                     let is_beside = !is_code && declaring.contains(&(file, scope));
                     let kind = if is_beside { DoubtKind::Taken } else { DoubtKind::Captured };
