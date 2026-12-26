@@ -391,7 +391,7 @@ fn a_name_from_another_module_in_each_build_means_all_of_them() {
     let whole = "import * as all from './index'\nimport('#kit').then(all)\n";
     let now = project(&[star, ("user.js", whole)]).now();
     let against = uses_of(&now, "web.js", WEB, "|run", Purpose::Rename);
-    assert_eq!(against, ["UnresolvedImport user.js", "HandedOn user.js:2:21 all"]);
+    assert_eq!(against, ["HandedOn user.js", "HandedOn user.js:2:21 all"]);
 }
 
 /// A name for a module that is another one in each build is followed in the file that imports it, and by nobody who has it

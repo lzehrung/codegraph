@@ -20,7 +20,7 @@ const MAX_DEPTH: usize = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH as usize
 
 /// What the walk has to know about a kind of node, combined with `|`.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Kind(u8);
+pub(crate) struct Kind(u16);
 
 impl Kind {
     /// A token of the kind can be a name.
@@ -36,6 +36,14 @@ impl Kind {
     pub(crate) const EXPORT: Self = Self(1 << 5);
     /// A token with a kind of its own that spells no name.
     pub(crate) const NO_NAME: Self = Self(1 << 6);
+    /// The text between the quotes of a string.
+    pub(crate) const TEXT: Self = Self(1 << 7);
+    /// An import, whose string is the address of a module.
+    const IMPORT: Self = Self(1 << 8);
+    /// Gives a value to a name that it can declare: `exports.name = value`.
+    pub(crate) const ASSIGNMENT: Self = Self(1 << 9);
+    /// A statement around an assignment.
+    pub(crate) const STATEMENT: Self = Self(1 << 10);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -44,8 +52,10 @@ impl Kind {
     fn of(kind: &str, is_named: bool, rules: &Rules) -> Self {
         let listed = rules.kinds.iter().filter(|(_, kinds)| kinds.contains(&kind));
         let mut own = listed.fold(Self::default(), |all, (each, _)| Self(all.0 | each.0));
-        if kind.contains("comment") {
-            own.0 |= Self::COMMENT.0;
+        // The grammars of all languages name these alike.
+        let named = [(kind.contains("comment"), Self::COMMENT), (kind.starts_with("import_"), Self::IMPORT)];
+        for (_, each) in named.into_iter().filter(|(is_one, _)| *is_one) {
+            own.0 |= each.0;
         }
         if is_named && !own.has(Self::NO_NAME) {
             own.0 |= Self::NAME.0;
@@ -70,6 +80,8 @@ pub(super) fn known_kinds(language: Language, grammar: &tree_sitter::Language) -
 pub(crate) struct Tokens {
     /// The names, in source order.
     names: Vec<Range<usize>>,
+    /// The names that strings spell, in source order.
+    quotes: Vec<Range<usize>>,
     /// The outermost ranges that the parser could not read.
     errors: Vec<Range<usize>>,
     docs: Docs,
@@ -78,7 +90,7 @@ pub(crate) struct Tokens {
 impl Tokens {
     /// Goes over the whole tree without recursion, and refuses one that is too deep for the rules.
     pub(crate) fn of_tree(root: Node, source: &str, kinds: &[Kind], rules: &Rules) -> Result<Self, LowerError> {
-        let found = Self { names: Vec::new(), errors: Vec::new(), docs: Docs::default() };
+        let found = Self { names: Vec::new(), quotes: Vec::new(), errors: Vec::new(), docs: Docs::default() };
         let mut walk = Walk { source, kinds, rules, around: Vec::new(), found };
         walk.run(root)?;
         Ok(walk.found)
@@ -87,7 +99,7 @@ impl Tokens {
     /// Takes every word for a name, because nothing is known about the syntax.
     pub(super) fn of_text(source: &str) -> Self {
         let errors = std::iter::once(0..source.len()).collect();
-        Self { names: words(source).collect(), errors, docs: Docs::default() }
+        Self { names: words(source).collect(), quotes: Vec::new(), errors, docs: Docs::default() }
     }
 }
 
@@ -179,8 +191,10 @@ impl<'t> Walk<'_, 't> {
         if target > 0 && kind_at(target).has(Kind::DECLARATOR) {
             target -= 1;
         }
-        if target > 0 && kind_at(target - 1).has(Kind::EXPORT) {
-            target -= 1;
+        for around in [Kind::EXPORT, Kind::ASSIGNMENT, Kind::STATEMENT] {
+            if target > 0 && kind_at(target - 1).has(around) {
+                target -= 1;
+            }
         }
         let (before, declaration) = self.around.get(target).map_or((before, name), |each| (each.before, each.node));
         if let Some(run) = before {
@@ -197,8 +211,33 @@ impl<'t> Walk<'_, 't> {
             // Even a keyword can be a name here, because the parser had to guess.
             return self.text(node.byte_range());
         }
+        if kind.has(Kind::TEXT) {
+            return self.quote(node.byte_range());
+        }
         if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) && self.is_name(node) {
             self.found.names.push(node.byte_range());
+        }
+    }
+
+    /// Takes the names by which code can look for a member: the whole text of a string, or a field in a Go template.
+    fn quote(&mut self, range: Range<usize>) {
+        let is_address = |level: &Level| level.kind.has(Kind::IMPORT) || level.kind.has(Kind::EXPORT);
+        if self.around.iter().nth_back(1).is_some_and(is_address) {
+            return;
+        }
+        let text = &self.source[range.clone()];
+        let is_whole = |word: Range<usize>| {
+            let [before, behind] = [range.start - 1, range.end].map(|at| self.source.as_bytes().get(at));
+            word == (0..text.len()) && before == behind && matches!(before, Some(b'"' | b'\'' | b'`'))
+        };
+        if words(text).next().is_some_and(is_whole) {
+            return self.found.quotes.push(range);
+        }
+        for (open, _) in text.match_indices("{{") {
+            let action = text[open + 2..].split(['{', '}']).next().unwrap_or_default();
+            let start = range.start + open + 2;
+            let fields = words(action).filter(|word| action[..word.start].ends_with('.'));
+            self.found.quotes.extend(fields.map(|word| start + word.start..start + word.end));
         }
     }
 
@@ -221,13 +260,18 @@ impl Builder<'_> {
     /// Reads one tree. The rules take the names they know, and every other name that the walk found becomes a use
     /// without a role.
     pub(crate) fn read_tree(&mut self, tokens: Tokens, rules: impl FnOnce(&mut Self)) {
-        let Tokens { names, errors, docs } = tokens;
+        let Tokens { names, quotes, errors, docs } = tokens;
         self.docs = docs;
         rules(self);
         debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
         for error in errors {
             let span = self.byte_span(&error);
             self.facts.errors.push(span);
+        }
+        for quoted in quotes {
+            let span = self.byte_span(&quoted);
+            let name = self.name(&self.source[quoted]);
+            self.facts.quotes.push((name, span));
         }
         let mut open = Vec::new();
         // The first recorded use that does not stand before the current name.

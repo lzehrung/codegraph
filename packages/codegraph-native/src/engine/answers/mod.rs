@@ -6,16 +6,19 @@ pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod go_structs;
 mod graph;
+pub(crate) mod members;
+mod new_names;
 mod parts;
 mod references;
 mod renames;
 
-use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, UseId};
+use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, Usage, UseId};
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution};
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{declared_at, definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
+pub(crate) use members::Related;
 pub(crate) use references::{references, rename_references, Doubt, DoubtKind, Purpose, References, Site};
 
 /// A declaration of one generation.
@@ -87,6 +90,24 @@ impl How {
             (false, true) => Self::Exact,
             (false, false) => Self::StarImport,
         }
+    }
+}
+
+impl Declared {
+    /// The one of several overloads that takes as many arguments as a use passes. One with a body answers for all.
+    fn fitting(self, generation: &Generation, usage: Usage) -> Self {
+        let (Usage::Call(Some(count)), Some(facts)) = (usage, generation.facts(self.file)) else { return self };
+        let is_signature = |decl: DeclId| facts.decls[decl].flags.has(Flags::SIGNATURE);
+        if !facts.rules().has_overloads || !is_signature(self.decl) {
+            return self;
+        }
+        let takes = |decl: &DeclId| {
+            let signature = facts.decls[*decl].signature.map(|id| &facts.signatures[id]);
+            let is_enough = |most: u16| count <= most;
+            signature.is_some_and(|own| own.min_args <= count && own.max_args.is_none_or(is_enough))
+        };
+        let mut overloads = facts.namesakes(self.decl).into_iter().filter(|decl| is_signature(*decl));
+        overloads.find(takes).map_or(self, |decl| Self { decl, ..self })
     }
 }
 

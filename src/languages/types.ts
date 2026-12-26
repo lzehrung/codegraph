@@ -85,6 +85,8 @@ export type IdentifierValidation = Readonly<{
   callablePattern?: RegExp;
   /** Words that cannot name a declaration. A member is tested as `.name`, which some languages allow for any word. */
   reservedNames?: RegExp;
+  /** Words that cannot name a type. */
+  reservedTypeNames?: RegExp;
   /** Names the language calls or reads itself (`main`, `__add__`): a rename to or from one changes the program. */
   fixedNames?: RegExp;
   /** No code finds a member by a string here, so a string that equals its name is no use of it. */

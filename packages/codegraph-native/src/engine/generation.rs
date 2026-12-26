@@ -5,11 +5,14 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored};
+use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored, TypePath, UseId};
 use super::mentions::{Importers, Mentions, Outdated, Source};
-use super::name::{hash_of, HashedMap, HashedSet};
+use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
-use super::resolve::{resolve_file, resolve_imports, FileResults, Given, ImportResults, Modules, News, Passed, Passes};
+use super::resolve::{
+    has_member, resolve_file, resolve_imports, taken_behind_dot, FileResults, Given, ImportResults, Modules, News,
+    Passed, Passes,
+};
 use super::tables::{
     ChangedKeys, Contribution, FileId, FileState, KeyHash, PathKey, PathRules, Reader, Row, Tables, UnitId,
 };
@@ -457,6 +460,21 @@ impl Generation {
         let facts = self.facts(id)?;
         let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables), self));
         Some(self.results[id.index()].get_or_init(resolve))
+    }
+
+    /// The first of some uses in a file that would mean something else behind its dot if it had another name.
+    pub(crate) fn taken_behind_dot(
+        &self,
+        id: FileId,
+        uses: impl Iterator<Item = UseId>,
+        name: Name,
+    ) -> Option<UseId> {
+        taken_behind_dot(id, self.facts(id)?, Reader::new(&self.tables), self, uses, name)
+    }
+
+    /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
+    pub(crate) fn has_member(&self, id: FileId, ty: TypePath, name: Name) -> bool {
+        self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables), self, ty, name))
     }
 
     /// Where the imports of one file lead.

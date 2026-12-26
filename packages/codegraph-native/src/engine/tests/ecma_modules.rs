@@ -379,11 +379,14 @@ fn an_export_that_does_not_lead_back_leaves_its_list_open() {
         "function run() {}\nfunction |go() {}\nexports.run = run\nif (now) exports.run = go\n",
         "function |go() {}\nmodule.exports = { run: 1 }\nmodule.exports.run = go\n",
         "exports.run = 1\nexports.|run = 2\n",
-        // The own name of a function that is a value.
-        "exports.run = function |run() {}\n",
-        "module.exports = function* |Job() {}\n",
     ] {
         assert!(uses(lib).iter().any(|line| line == doubt), "{lib}");
+    }
+    // The own name of a function that is a value. Others find it at the export.
+    for (lib, export) in
+        [("exports.run = function |run() {}\n", "1:9 run"), ("module.exports = function* |Job() {}\n", "1:1 exports")]
+    {
+        assert_eq!(uses(lib), [format!("OpenUse(SeveralMembers) lib.js:{export}")], "{lib}");
     }
     let whole = ["user.js:1:7 Job", "user.js:2:5 Job"];
     let named = ["user.js:3:9 run", "user.js:4:1 run"];
@@ -586,16 +589,15 @@ fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
     assert_eq!(uses("import other from 'kit'\nother()\n"), default);
 }
 
-/// The property written by a CommonJS assignment keeps its spelling, not the variable's new name.
+/// The property written by a CommonJS assignment keeps its spelling. In `{ run }` the property is the variable, and all
+/// that load it are uses.
 #[test]
-fn a_commonjs_property_keeps_its_spelling_when_its_value_is_renamed() {
+fn a_commonjs_property_keeps_its_spelling_unless_it_is_the_variable() {
     let user = "const lib = require('./lib')\nlib.run()\n";
     let sites = |lib: &str| {
         let now = Fixture::new(&[("lib.js", lib), ("user.js", user)]).now();
         uses_of(&now, "lib.js", lib, "function |run", Purpose::Rename)
     };
-    let shorthand = sites("function run() {}\nmodule.exports = { run }\n");
-    assert!(shorthand.contains(&"user.js:2:5 run".to_string()), "{shorthand:?}");
-    assert!(shorthand.contains(&"SharedToken lib.js:2:20 run".to_string()), "{shorthand:?}");
+    assert_eq!(sites("function run() {}\nmodule.exports = { run }\n"), ["lib.js:2:20 run", "user.js:2:5 run"]);
     assert_eq!(sites("function run() {}\nexports.run = run\n"), ["lib.js:2:15 run", "Linked lib.js:2:9 run"]);
 }

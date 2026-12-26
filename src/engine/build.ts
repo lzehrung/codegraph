@@ -81,6 +81,8 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     const language = languages.get(file);
     return language ? { file, language, signature: contentIdentity(signatureOf(file)) } : { file };
   });
+  // Answers list files in this order, and a caller can name them in any other.
+  listed.sort((left, right) => (left.file < right.file ? -1 : 1));
   const clock = stepClock(opts?.report);
   const base = history?.newest;
   const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());

@@ -7,14 +7,18 @@ use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Lead, Origin, Passes, Reason, Resolution, Ty};
-use crate::engine::tables::go_condition::conditions_of;
+use crate::engine::tables::go_condition::{can_meet, conditions_of};
 
 static NO_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
 
 pub(super) static RULES: Rules = Rules {
     lower: go::lower,
     skim: go::skim,
-    kinds: &[(Kind::NO_NAME, &go::NOT_NAMES), (Kind::OF_PARENT, &["identifier", "type_identifier"])],
+    kinds: &[
+        (Kind::NO_NAME, &go::NOT_NAMES),
+        (Kind::OF_PARENT, &["identifier", "type_identifier"]),
+        (Kind::TEXT, &["interpreted_string_literal_content", "raw_string_literal_content"]),
+    ],
     // No string is a name.
     quoted: |_| None,
     has_type_names: false,
@@ -22,6 +26,7 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::Package,
     // A constraint, a platform in the file name, and `_test.go`.
     conditions: conditions_of,
+    can_meet,
     telling_decls: 2,
     import_target: |resolver, import| Lead::only(resolver.go_import_target(import)),
     // Go has no export clauses, so nobody asks.
@@ -48,6 +53,7 @@ pub(super) static RULES: Rules = Rules {
     has_module_values: false,
     is_shown: Some(go::is_exported),
     twins: answers::go::twins,
+    related: None,
     unproven: answers::go::unproven,
     new_name_obstacle: None,
     parted: Some(answers::go_structs::parted),

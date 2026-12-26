@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use super::facts::{
     Base, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
-    TermId, Usage, UseId,
+    TermId, TypePath, Usage, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Rules};
@@ -48,6 +48,13 @@ pub(crate) enum Resolution {
     /// More than one declaration fits and nothing decides between them.
     Ambiguous(Reason),
     Unresolved(Reason),
+}
+
+impl Resolution {
+    /// Whether it leads to declarations of the project.
+    pub(crate) fn is_found(self) -> bool {
+        matches!(self, Self::Local(_) | Self::Target(_) | Self::Several(_) | Self::OneOf(_))
+    }
 }
 
 /// Why an identifier has no target. Each reason keeps a list that could contain the identifier from being complete.
@@ -322,6 +329,38 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> 
         found.retain(|(id, _)| !opened.contains(id));
     }
     found
+}
+
+/// The first of some uses that would mean something else behind its dot if it had another name.
+pub(crate) fn taken_behind_dot(
+    file: FileId,
+    facts: &FileFacts,
+    reader: Reader,
+    modules: &dyn Modules,
+    mut uses: impl Iterator<Item = UseId>,
+    name: Name,
+) -> Option<UseId> {
+    let resolver = Resolver::new(file, facts, reader, modules);
+    uses.find(|id| {
+        let each = &facts.uses[*id];
+        let Place::Member(of) = each.place else { return false };
+        let receiver = resolver.seen_from(each.scope, resolver.eval(resolver.own(of)));
+        resolver.member(&receiver, name, each.usage, file).is_found()
+    })
+}
+
+/// Whether the type with a path has a member of this name, its own or one that it gets from another type.
+pub(crate) fn has_member(
+    file: FileId,
+    facts: &FileFacts,
+    reader: Reader,
+    modules: &dyn Modules,
+    ty: TypePath,
+    name: Name,
+) -> bool {
+    let resolver = Resolver::new(file, facts, reader, modules);
+    let ty = resolver.type_key(file, ty).map(Ty::Inline);
+    ty.is_some_and(|ty| resolver.member(&ty, name, Usage::Read, file).is_found())
 }
 
 /// Asks the modules for nothing, because what they pass on comes from here.

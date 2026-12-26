@@ -265,7 +265,10 @@ const BASE_HELPERS = {
   // (registered above) and its parameters would land in the enclosing scope.
   createsFunctionScope: nodeTypeIn([...ECMASCRIPT_FUNCTION_SCOPE_TYPES, "generator_function"]),
   referenceSpelling: ecmaReferenceSpelling,
-  identifierValidation: ECMASCRIPT_IDENTIFIER_VALIDATION,
+  identifierValidation: {
+    ...ECMASCRIPT_IDENTIFIER_VALIDATION,
+    reservedTypeNames: /^(?:any|bigint|boolean|never|number|object|string|symbol|undefined|unknown)$/,
+  },
   supportsCrossModuleSymbols: true,
 };
 

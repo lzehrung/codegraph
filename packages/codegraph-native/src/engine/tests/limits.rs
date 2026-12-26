@@ -129,6 +129,27 @@ fn replaced_bytes_are_a_doubt_where_code_can_see_the_declaration() {
     assert_eq!(used(kit, &[("main.go", "package main // \u{FFFD}\n")], "|Run"), [""; 0]);
 }
 
+/// Whoever imports a default gives it a name, so nothing in the text spells the one of the declaration.
+#[test]
+fn a_file_that_nobody_can_read_can_take_a_default_export() {
+    let deep = format!("const deep = {}\n", nested("[", "]", 540));
+    for (path, kit, user) in [
+        ("kit.ts", "export default function |run() {}\n", "import go from './kit'"),
+        ("kit.js", "function |run() {}\nmodule.exports = run\n", "const go = require('./kit')"),
+        ("kit/index.ts", "export default function |run() {}\n", "import go from './kit'"),
+    ] {
+        let (source, user) = (kit.replace('|', ""), format!("{user}\n{deep}"));
+        let now = Fixture::new(&[(path, &source), ("user.ts", &user), ("lone.ts", &deep)]).now();
+        let found = uses_of(&now, path, &source, kit.lines().next().unwrap(), Purpose::Read);
+        assert_eq!(found.last().map(String::as_str), Some("UnreadableFile user.ts"), "{kit}");
+        assert!(!found.iter().any(|line| line.contains("lone.ts")), "{found:?}");
+        // An export with a name is spelled by whoever takes it.
+        let named = "export function run() {}\n";
+        let own = Fixture::new(&[(path, named), ("user.ts", &user)]).now();
+        assert_eq!(uses_of(&own, path, named, "|run", Purpose::Read).len(), 0);
+    }
+}
+
 #[test]
 fn an_escaped_name_is_a_word_of_a_file_that_nobody_can_read() {
     for name in [r"r\u0075n", r"r\u{75}n", r"\u{72}un"] {

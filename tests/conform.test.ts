@@ -14,6 +14,7 @@ import { resolveIncrementalFilePlan } from "../src/indexer/incremental-plan.js";
 import { isFileIdentityCaseInsensitive, resetFileIdentityCaseSensitivityForTests } from "../src/util/paths.js";
 import { parseNavigationContext } from "../src/indexer/parse-context.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import { apply, journal, putBlob } from "../scripts/conform/fixture.mjs";
 import { createCapture } from "../scripts/conform/capture.mjs";
@@ -207,6 +208,7 @@ describe("engine conformance", () => {
   });
 
   it("hydrates a closed disk generation from its own manifest before querying it", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("cg-record-reopen-");
     const file = path.join(root, "lib.ts");
     fs.writeFileSync(file, "export const value = 42;\n");

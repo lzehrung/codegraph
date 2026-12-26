@@ -15,7 +15,7 @@ import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import { pythonPropertyDecorator } from "./python-property-decorator.js";
-import { engineDefinition, engineReferences, type RenameObstacle } from "../engine/navigation.js";
+import { engineDefinition, engineReferences, type NewNameOptions } from "../engine/navigation.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import {
   isSyntaxProjectionLimitError,
@@ -948,20 +948,17 @@ export type NamedOccurrenceProof = (
   editsDeclaration?: (definition: SymbolDef) => boolean,
 ) => Promise<ReferenceCoverage | undefined>;
 
-type FindRenameReferencesOptions = FindReferencesOptions & {
-  /** Exact declarations that the same preview already plans to edit. */
-  includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
-  /** A reference group adds this declaration to the same preview without rescanning its uses. */
-  includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
-  /** An internal family-discovery probe must not change which edits the preview collects. */
-  skipNamedOccurrenceProof?: true;
-  /** A preview runs the proof after its declaration family and all edit ranges are known. */
-  deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
-  /** Takes what the Rust engine finds against a new name beside the uses, such as a key that is worked out. */
-  refuseRename?: (obstacle: RenameObstacle) => void;
-  /** Lets the Rust engine see what the new name itself breaks. */
-  newName?: string;
-};
+type FindRenameReferencesOptions = FindReferencesOptions &
+  NewNameOptions & {
+    /** Exact declarations that the same preview already plans to edit. */
+    includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
+    /** A reference group adds this declaration to the same preview without rescanning its uses. */
+    includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
+    /** An internal family-discovery probe must not change which edits the preview collects. */
+    skipNamedOccurrenceProof?: true;
+    /** A preview runs the proof after its declaration family and all edit ranges are known. */
+    deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
+  };
 
 export async function findReferences(
   index: ProjectIndex,

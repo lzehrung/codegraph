@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::engine::answers::{graph, references, Declared, EdgeLabel, Extent, Purpose};
+use crate::engine::answers::{graph, references, Declared, DoubtKind, EdgeLabel, Extent, Purpose};
 use crate::engine::facts::{Language, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
 use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
@@ -272,6 +272,9 @@ pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: 
         place(generation, file, facts.uses[id].span.start, facts.text(facts.uses[id].name))
     };
     let doubts = found.doubts.iter().chain(&found.obstacles).map(|doubt| {
+        if let DoubtKind::Quoted(span) = doubt.kind {
+            return format!("Quoted {}", place(generation, doubt.file, span.start, "it"));
+        }
         let place =
             doubt.at.map_or(generation.file(doubt.file).path["/p/".len()..].to_string(), |id| at(doubt.file, id));
         format!("{:?} {place}", doubt.kind)

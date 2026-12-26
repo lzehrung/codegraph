@@ -51,6 +51,8 @@ export type EngineReferences = {
   doubts: Uint32Array;
   obstacles: Uint32Array;
   twins: Uint32Array;
+  shorthands: Uint32Array;
+  isVariable: boolean;
 };
 
 /** One immutable state of a project. */

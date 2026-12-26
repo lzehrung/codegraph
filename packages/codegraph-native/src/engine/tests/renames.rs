@@ -14,25 +14,14 @@ fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<Doubt
         .obstacles
         .into_iter()
         .map(|doubt| doubt.kind)
-        .find(|kind| matches!(kind, DoubtKind::Fixed | DoubtKind::Collision))
-}
-
-#[test]
-fn typescript_type_keywords_cannot_become_type_names() {
-    let class = "export class Box {}\nexport const box = new Box();\n";
-    for name in ["unknown", "number"] {
-        assert_eq!(changing_to(&[("a.ts", class)], "Box", name), Some(DoubtKind::Fixed));
-        assert_eq!(changing_to(&[("a.js", class)], "Box", name), None);
-        assert_eq!(changing_to(&[("a.ts", "export function Box() {}")], "Box", name), None);
-    }
-    assert_eq!(changing_to(&[("a.ts", class)], "Box", "Crate"), None);
+        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken))
 }
 
 #[test]
 fn a_component_tag_cannot_change_to_an_intrinsic_tag() {
     let component = ("component.tsx", "export function Button() { return null; }\n");
     let direct = ("use.tsx", "import { Button } from './component';\nexport const view = <Button />;\n");
-    assert_eq!(changing_to(&[component, direct], "Button", "widget"), Some(DoubtKind::Fixed));
+    assert_eq!(changing_to(&[component, direct], "Button", "widget"), Some(DoubtKind::Tag));
     assert_eq!(changing_to(&[component, direct], "Button", "Panel"), None);
     for user in [
         "import { Button as Panel } from './component';\nexport const view = <Panel />;\n",
@@ -51,20 +40,18 @@ fn a_rename_cannot_take_a_parameter_or_let_a_block_capture_a_use() {
         "export function greet(message: string) { if (true) { const taken = 1; return message + taken; } }",
         "const taken = 'outside'; export function greet(message: string) { return message + taken; }",
     ] {
-        assert_eq!(changing_to(&[("a.ts", code)], "message", "taken"), Some(DoubtKind::Collision), "{code}");
+        assert_eq!(changing_to(&[("a.ts", code)], "message", "taken"), Some(DoubtKind::Captured), "{code}");
     }
     let isolated = "export function greet(message: string) { { const taken = 1; void taken; } return message; }";
     assert_eq!(changing_to(&[("a.ts", isolated)], "message", "taken"), None);
-    let distinct = "type Taken = number; export const message = 1;";
-    assert_eq!(changing_to(&[("a.ts", distinct)], "message", "Taken"), None);
 }
 
 #[test]
 fn a_new_spelling_cannot_duplicate_an_import_or_a_declaration_beside_an_import() {
     let module = ("a.ts", "export const source = 1;");
     let collision = ("b.ts", "import { source } from './a';\nexport const existing = source + 1;");
-    assert_eq!(changing_to(&[module, collision], "source", "existing"), Some(DoubtKind::Collision));
-    assert_eq!(changing_to(&[collision, module], "existing", "source"), Some(DoubtKind::Collision));
+    assert_eq!(changing_to(&[module, collision], "source", "existing"), Some(DoubtKind::Captured));
+    assert_eq!(changing_to(&[collision, module], "existing", "source"), Some(DoubtKind::Taken));
     let alias = ("b.ts", "import { source as local } from './a';\nexport const existing = local + 1;");
     assert_eq!(changing_to(&[module, alias], "source", "existing"), None);
 }
@@ -81,32 +68,51 @@ fn against(files: &[(&str, &str)], quote: &str) -> Vec<String> {
     lines(Purpose::Rename).filter(is_kind).collect()
 }
 
+/// What stands against a new name for the first `run` of a module, where `|` marks the reason.
+fn against_run(source: &str) {
+    let text = source.replacen('|', "", 1);
+    let line = |before: &str| before.matches('\n').count() + 1;
+    let reason = source.find('|').map(|at| format!("{}", line(&source[..at])));
+    let found = against(&[("a.ts", &text)], "|run");
+    let lines: Vec<_> = found.iter().map(|found| found.split(':').nth(1).unwrap().to_string()).collect();
+    assert_eq!(lines, reason.into_iter().collect::<Vec<_>>(), "{text}\n{found:?}");
+}
+
 #[test]
-fn only_a_hash_proves_that_nothing_else_needs_a_member() {
-    for (source, reason) in [
-        ("class Box { run() {} }", "Member a.ts:1:13 run"),
-        ("class Box { protected run() {} }", "Member a.ts:1:23 run"),
-        ("class Box { static run() {} }", "Member a.ts:1:20 run"),
-        ("interface Box { run: number }", "Member a.ts:1:17 run"),
-        ("enum Box { run }", "Member a.ts:1:12 run"),
-        ("class Box { constructor(public run: number) {} }", "Member a.ts:1:32 run"),
-        ("export namespace Box { export function run() {} }", "Member a.ts:1:40 run"),
-        // The compiler lets `box[key]` pass outside the class, whatever the type of the key says.
-        (
-            "class Box { private run = 1 }\nfunction get(box: Box, key: 'run') { return box[key] }",
-            "Member a.ts:1:21 run",
-        ),
-        ("class Box { constructor(private run: number) {} }", "Member a.ts:1:33 run"),
+fn a_member_that_nothing_else_needs_takes_a_new_name() {
+    for source in [
+        "export class Box { run() {} }",
+        "export class Box { static run() {} }",
+        "export interface Box { run: number }",
+        "export enum Box { run }",
+        "export class Box { constructor(public run: number) { this.run = run } }",
+        "export namespace Box { export function run() {} }",
+        "export class Box { run() {} size = 1 }\nexport class Can { run() {} color = 1 }\nexport const all = [Box, Can]",
+        "export class Box { run() {} }\nexport class Can { run() {} }\nexport const box = new Box()",
+        "export class Box { private run() {} }\nexport interface Can { run(): void }",
+        "export class Box { private run() {} }\nexport const get = (box: Box) => box['run']",
     ] {
-        assert_eq!(against(&[("a.ts", source)], "|run"), [reason], "{source}");
+        against_run(source);
     }
-    for (source, quote) in [
-        ("class Box { #run = 1; get(key: string) { return this[key] } }", "|#run"),
-        ("export namespace Box { export interface run {} }", "|run"),
-        ("function get(run: number) { return run }", "|run"),
+    assert_eq!(against(&[("a.ts", "export class Box { #run = 1; get(key: string) { return this[key] } }")], "|#run"), [""; 0]);
+}
+
+/// The compiler compares types by their members, and code can look for one by a string.
+#[test]
+fn a_member_keeps_its_name_where_something_else_has_to_have_it_too() {
+    for source in [
+        "export interface Box { run: number }\nexport interface Can { |run: number }",
+        "export interface Box { run: number }\nexport const can = { |run: 1 }",
+        "export interface Box { run(): void }\nexport class Can { |run() {} }",
+        "export class Box { run() {} }\nexport const can = { |run() {} }",
+        "export class Box { run() {} size?: number }\nexport class Can { |run() {} color = 1 }\nexport const all = [Box, Can]",
+        "export class Box { run() {} }\nexport const get = (box: Box, key: '|run') => box[key]",
+        "export interface Box { run: number }\nexport type Getters = { [K in keyof Box as `get${Capitalize<K>}`]: |Box[K] }",
     ] {
-        assert_eq!(against(&[("a.ts", source)], quote), [""; 0], "{source}");
+        against_run(source);
     }
+    // An object cannot take the place of a class with a member that only its own code sees.
+    against_run("export class Box { run() {} #own = 1 }\nexport const can = { run() {} }");
 }
 
 /// `import * as kit` gives every exported name a second life as the member of an object.
@@ -136,7 +142,7 @@ fn a_module_that_is_used_as_a_value_holds_the_names_of_its_values() {
     let script = |text: &str| against(&[("kit.ts", kit), ("user.js", text)], "|run");
     assert_eq!(script("const all = require('./kit')\nuse(all)"), ["HandedOn user.js:2:5 all"]);
     assert_eq!(script("const all = require('./kit')\nall.run()"), [""; 0]);
-    assert_eq!(script("import('./kit').then(use)"), ["UnresolvedImport user.js"]);
+    assert_eq!(script("import('./kit').then(use)"), ["HandedOn user.js"]);
 }
 
 /// The top of a script declares members of the global object.
@@ -396,4 +402,67 @@ fn a_lower_case_go_field_is_only_the_same_in_its_package() {
     let (near, far) = (format!("package kit\n{view}"), format!("package main\n{view}"));
     assert_eq!(against(&[row, module, ("kit/view.go", &near)], "|count"), ["Alike kit/view.go:2:20 count"]);
     assert_eq!(against(&[row, module, ("main.go", &far)], "|count"), [""; 0]);
+}
+
+/// The parts of a namespace share what they export, in one file or in several scripts.
+#[test]
+fn a_new_name_is_free_in_every_part_of_a_namespace() {
+    let two = "namespace Kit { export const two = 2 }";
+    let beside = |other: &str| format!("export const none = 0\nexport {two}\nexport {other}");
+    for (other, name, expected) in [
+        ("namespace Kit { export const one = 1 }", "one", Some(DoubtKind::Taken)),
+        ("namespace Kit { export const three = none }", "none", Some(DoubtKind::Captured)),
+        ("namespace Kit { export type One = 1 }", "One", Some(DoubtKind::Taken)),
+        ("namespace Kit { export const one = 1 }", "free", None),
+        ("namespace Other { export const one = 1 }", "one", None),
+    ] {
+        assert_eq!(changing_to(&[("a.ts", &beside(other))], "two", name), expected, "{other} {name}");
+    }
+    let one = "namespace Kit { export const one = 1 }";
+    assert_eq!(changing_to(&[("a.ts", two), ("b.ts", one)], "two", "one"), Some(DoubtKind::Taken));
+    let modules = [("a.ts", &*format!("export {two}")), ("b.ts", &*format!("export {one}"))];
+    assert_eq!(changing_to(&modules, "two", "one"), None);
+}
+
+/// A type and a value of one name compile side by side, and nobody could rename one of them alone any more.
+#[test]
+fn a_new_name_is_free_whatever_the_other_one_means() {
+    for (source, name) in [
+        ("export const two = 2\ntype One = 1", "One"),
+        ("export function run<One>(two: One) { return two }", "One"),
+        ("export class Box<One> { two = 1 }", "One"),
+    ] {
+        assert!(changing_to(&[("a.ts", source)], "two", name).is_some(), "{source}");
+        assert_eq!(changing_to(&[("a.ts", source)], "two", "free"), None, "{source}");
+    }
+    let nested = "export const two = 2\nexport function run(one: number) { return one }";
+    assert_eq!(changing_to(&[("a.ts", nested)], "two", "one"), None);
+}
+
+#[test]
+fn a_signature_cannot_become_the_one_of_a_constructor() {
+    let of = |source: &str, name| changing_to(&[("a.ts", source)], "two", name);
+    assert_eq!(of("export interface Kit { two(): void }", "new"), Some(DoubtKind::Captured));
+    assert_eq!(of("export interface Kit { two(): void }", "free"), None);
+    assert_eq!(of("export class Kit { two() {} }", "new"), None);
+}
+
+/// A field hides what an embedded type promotes, and a clause of a type switch declares the variable once more.
+#[test]
+fn a_new_name_in_go_hides_nothing() {
+    let go = |source: &str, symbol: &str, name: &str| changing_to(&[("a.go", source)], symbol, name);
+    let boxed = "package a\ntype Record struct { ID int }\ntype Box struct { Record; Total string }\nvar Is = Box{}.ID\n";
+    for (symbol, name, expected) in [
+        ("Total", "ID", Some(DoubtKind::Captured)),
+        ("Record", "ID", Some(DoubtKind::Captured)),
+        ("Total", "Sum", None),
+        ("Record", "Entry", None),
+    ] {
+        assert_eq!(go(boxed, symbol, name), expected, "{symbol} {name}");
+    }
+    let switch = "package a\nfunc run(value any) {\n\tswitch it := value.(type) {\n\tcase string:\n\t\tit, err := load(it)\n\t\t_, _ = it, err\n\t}\n}\nfunc load(text string) (string, error) { return text, nil }\n";
+    assert!(go(switch, "it", "err").is_some());
+    assert!(go(switch, "err", "it").is_some());
+    assert_eq!(go(switch, "it", "each"), None);
+    assert_eq!(go(switch, "err", "failure"), None);
 }

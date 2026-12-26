@@ -240,6 +240,11 @@ pub(crate) fn are_opposite(left: &[BuildTag], right: &[BuildTag]) -> bool {
     Builds::of(&[left, right]).is_some_and(|builds| builds.with(left) ^ builds.with(right) == builds.with(&common))
 }
 
+/// Whether one build can have two files with these conditions.
+pub(crate) fn can_meet(one: &[BuildTag], other: &[BuildTag]) -> bool {
+    Builds::of(&[one, other]).is_none_or(|builds| builds.with(one) & builds.with(other) != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

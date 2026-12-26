@@ -18,7 +18,7 @@ use super::lowering::Lowering;
 use super::*;
 
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 34] = [
+const TRANSPARENT: [&str; 32] = [
     "adding_type_annotation",
     "break_statement",
     "continue_statement",
@@ -29,7 +29,6 @@ const TRANSPARENT: [&str; 34] = [
     "finally_clause",
     "flow_maybe_type",
     "if_statement",
-    "index_type_query",
     "jsx_element",
     "jsx_expression",
     "omitting_type_annotation",
@@ -41,7 +40,6 @@ const TRANSPARENT: [&str; 34] = [
     "switch_case",
     "switch_default",
     "switch_statement",
-    "template_literal_type",
     "template_substitution",
     "template_type",
     "throw_statement",
@@ -109,6 +107,9 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         loaders: Vec::new(),
         factory: None,
         has_documented_types: false,
+        keys: Vec::new(),
+        key_owner: None,
+        is_spelling: false,
     };
     ecma.has_documented_types =
         ecma.b.facts.is_untyped && ecma.b.docs.comments(ecma.b.source).any(comments::gives_type);
@@ -220,6 +221,12 @@ struct Ecma<'b, 's> {
     factory: Option<usize>,
     /// Whether some comment of the file gives a type.
     has_documented_types: bool,
+    /// The type parameters that stand for the keys of a type, by their names.
+    keys: Vec<(&'s str, TermId)>,
+    /// The type behind the last `keyof`.
+    key_owner: Option<TermId>,
+    /// Whether the current type makes names out of other ones: a template, `Capitalize<K>`.
+    is_spelling: bool,
 }
 
 /// An operator that the parser library takes for a part of the callee although it applies to the whole expression behind
@@ -417,6 +424,13 @@ impl Ecma<'_, '_> {
         self.b.leave();
     }
 
+    /// Whether an import or export clause is about types only. The JavaScript grammar has no rule for the word.
+    fn is_of_types(&self, clause: Node) -> bool {
+        let mut cursor = clause.walk();
+        let mut words = clause.children(&mut cursor);
+        words.any(|word| word.kind() == "type" || word.is_error() && self.b.text(word) == "type")
+    }
+
     /// The text of a string literal without its quotes.
     fn string(&self, node: Node) -> Box<str> {
         self.b.text(node).trim_matches(['"', '\'', '`']).into()
@@ -434,7 +448,7 @@ impl Ecma<'_, '_> {
         }
         let Some(source) = node.child_by_field_name("source") else { return };
         let from = self.string(source);
-        let type_only = has_token(node, "type");
+        let type_only = self.is_of_types(node);
         let form = Form::clause(type_only);
         let count = self.b.facts.imports.len();
         for part in parts(node).into_iter().filter(|part| part.kind() == "import_clause").flat_map(parts) {
@@ -515,7 +529,7 @@ impl Ecma<'_, '_> {
         self.b.facts.is_module = true;
         let from = node.child_by_field_name("source").map(|source| self.string(source));
         let is_default = has_token(node, "default");
-        let type_only = has_token(node, "type");
+        let type_only = self.is_of_types(node);
         let mut names_itself = false;
         for part in parts(node) {
             match (part.kind(), &from) {

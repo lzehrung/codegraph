@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-Rust rename previews warn when a new JavaScript or TypeScript name would collide with another binding or change the meaning of a use.
+With `CODEGRAPH_ENGINE=rust`, a rename preview refuses a new name that is reserved, that a scope, a type or a module already has, or that another file already takes from the module.

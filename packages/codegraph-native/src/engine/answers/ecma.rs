@@ -3,7 +3,7 @@
 use super::parts::parts;
 use super::renames::is_global;
 use super::{Declared, DoubtKind, Purpose};
-use crate::engine::facts::{is_inner, Decl, DeclId, DeclKind, FileFacts, Flags, Meaning, ScopeKind};
+use crate::engine::facts::{is_inner, Decl, DeclId, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
 
 /// Overloads and merged declarations, also in other modules, and whatever one token declares together.
@@ -25,9 +25,7 @@ pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose)
     others
 }
 
-/// No key can stand for `#name`. Any other member has no proof: `keyof`, `Pick`, `object[key]`, mapped types and each
-/// assignment to another type can depend on the name without spelling it, and `object[key]` reaches a `private` one from
-/// everywhere.
+/// Names that the compiler or the platform looks for. What else needs a member says `members`.
 pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let name = facts.text(decl.name);
     let scope = &facts.scopes[decl.scope];
@@ -39,10 +37,6 @@ pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let is_react = name == "React" && !is_member && !decl.flags.has(Flags::LOCAL);
     if is_constructor || is_react || is_jsx(decl) || scope.decl.is_some_and(is_in_jsx) {
         return Some(DoubtKind::Fixed);
-    }
-    let is_of_namespace = scope.kind == ScopeKind::Namespace && decl.meaning.overlaps(Meaning::VALUE);
-    if is_of_namespace || is_member && !name.starts_with('#') {
-        return Some(DoubtKind::Member);
     }
     // The platform can declare more of a global type, `interface Window {}` for example.
     let is_mergeable = matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace);

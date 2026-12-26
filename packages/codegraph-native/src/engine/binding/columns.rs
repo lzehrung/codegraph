@@ -7,9 +7,10 @@ use napi::bindgen_prelude::Uint32Array;
 use napi_derive::napi;
 
 use super::{EngineReferences, Generation, Id};
-use crate::engine::answers::{Declared, Doubt, EdgeLabel, Graph, Origin, References};
+use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, Place, ScopeKind, SignatureId, Usage, WHOLE,
+    BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, SignatureId, Term,
+    TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::resolve::{ImportResults, ImportTarget};
@@ -21,8 +22,9 @@ use crate::engine::text::Span;
 /// `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
 /// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
 /// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
-/// the file, a name, a module and all names of another module (0, 2, 3, 4). When the file passes on what it imports, a
-/// 1 stands in place of the declaration.
+/// the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
+/// 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
+/// types only, plus 2 for the one value of a module.
 /// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that of
 /// [`GraphColumns`], with a line of 0 when the name is missing.
 #[napi(object)]
@@ -92,6 +94,7 @@ fn target(target: ImportTarget) -> [u32; 2] {
     }
 }
 
+
 pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>) -> ModuleColumns {
     let mut strings = Strings::default();
     let mut rows: [Vec<u32>; 5] = Default::default();
@@ -103,6 +106,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             continue;
         };
         let receivers: HashedMap<u32, &str> = receivers(facts).collect();
+        let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
             if decl.narrows.is_some() || decl.kind == DeclKind::Label {
@@ -121,7 +125,19 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let flags = decl.flags.0 | if is_inside { IN_FUNCTION } else { 0 };
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
-            let doc = decl.doc.as_deref().map_or(0, |doc| strings.add_owned(doc.to_string()) + 1);
+            // The implementation answers for its overloads, which stand before it, also with what stands above the first.
+            let mut doc = decl.doc.as_deref();
+            if decl.kind == DeclKind::Function && facts.rules().has_overloads {
+                let place = (decl.scope, decl.container, decl.name);
+                if decl.flags.has(Flags::SIGNATURE) {
+                    if let Some(doc) = doc {
+                        above_overloads.entry(place).or_insert(doc);
+                    }
+                } else {
+                    doc = doc.or_else(|| above_overloads.get(&place).copied());
+                }
+            }
+            let doc = doc.map_or(0, |doc| strings.add_owned(doc.to_string()) + 1);
             decls.extend([least, most, owner, doc]);
         }
         for (id, import) in facts.imports.iter() {
@@ -271,7 +287,60 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         };
         rows.extend([kind, name, decl, from, imported]);
         rows.extend(target(lead.unwrap_or(ImportTarget::Missing)));
-        rows.push(u32::from(export.type_only));
+        let is_whole = export.name.is_some_and(|name| facts.text(name) == WHOLE);
+        rows.push(u32::from(export.type_only) | u32::from(is_whole) << 1);
+    }
+    for base in facts.bases.iter().filter(|base| base.of == EXPORTS_PATH) {
+        spread(facts, leads, base.term, strings, rows);
+    }
+}
+
+/// What `module.exports = { ...value }` exports: all names of a module, the members of an object of the file, or names
+/// that nobody knows.
+fn spread<'g>(facts: &'g FileFacts, leads: &ImportResults, value: TermId, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+    let named = |id: UseId| (facts.uses[id].place == Place::Bare).then_some(facts.uses[id].lexical);
+    let (name, import, object) = match facts.terms[value] {
+        Term::Loaded(import) => (None, Some(import), None),
+        Term::Name(id) => {
+            let name = Some(facts.text(facts.uses[id].name));
+            match named(id) {
+                Some(Lexical::Import(import)) => (name, Some(import), None),
+                Some(Lexical::Local(decl)) => (name, None, Some(facts.decls[decl].typing)),
+                _ => (name, None, None),
+            }
+        }
+        _ => (None, None, None),
+    };
+    if let Some(import) = import {
+        rows.extend([4, 0, 0, strings.add(&facts.imports[import].from) + 1, 0]);
+        rows.extend(target(leads.targets[import.index()]));
+        rows.push(0);
+        return;
+    }
+    let path = object.and_then(|typing| match typing {
+        Typing::Value(term) => Some(facts.terms[term]),
+        _ => None,
+    });
+    if let Some(Term::Inline(path)) = path {
+        let members = facts.decls.iter().filter(|(_, decl)| decl.container == path && decl.flags.has(Flags::MEMBER));
+        for (id, decl) in members {
+            // `{ name }` holds what the name stands for.
+            let held = match decl.typing {
+                Typing::Value(term) => match facts.terms[term] {
+                    Term::Name(id) if facts.uses[id].span == decl.span => named(id),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let own = if let Some(Lexical::Local(other)) = held { other } else { id };
+            rows.extend([0, strings.add(facts.text(decl.name)) + 1, own.index() as u32 + 1, 0, 0]);
+            rows.extend(target(ImportTarget::Missing));
+            rows.push(0);
+        }
+    } else if let Some(name) = name {
+        rows.extend([5, strings.add(name) + 1, 0, 0, 0]);
+        rows.extend(target(ImportTarget::Missing));
+        rows.push(0);
     }
 }
 
@@ -313,12 +382,16 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         sites.extend([site.how as u32, place(each.place), import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
+    let shorthands = found.shorthands.iter().flat_map(|(file, start, is_key)| [file.0, *start, u32::from(*is_key)]);
+    let shorthands: Vec<_> = shorthands.collect();
     EngineReferences {
         names: names.list,
         sites: sites.into(),
         doubts: doubt_rows(generation, &found.doubts).into(),
         obstacles: doubt_rows(generation, &found.obstacles).into(),
         twins: twins.into(),
+        shorthands: shorthands.into(),
+        is_variable: found.is_variable,
     }
 }
 
@@ -326,7 +399,9 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
 fn doubt_rows(generation: &Generation, doubts: &[Doubt]) -> Vec<u32> {
     let mut rows = Vec::with_capacity(doubts.len() * 8);
     for doubt in doubts {
-        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| range(facts, facts.uses[at].span));
+        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| facts.uses[at].span);
+        let quoted = if let DoubtKind::Quoted(at) = doubt.kind { Some(at) } else { None };
+        let at = at.or(quoted).zip(generation.facts(doubt.file)).map(|(at, facts)| range(facts, at));
         rows.extend([doubt.kind.code(), doubt.file.0]);
         rows.extend(at.unwrap_or_default());
     }
@@ -346,7 +421,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    8
+    9
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

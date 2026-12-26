@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{is_type, qualifier, Declared, Through};
-use crate::engine::facts::{BaseKind, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId};
+use crate::engine::facts::{
+    BaseKind, Builder, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId,
+};
 use crate::engine::generation::Generation;
 use crate::engine::parallel;
 use crate::engine::resolve::FileResults;
@@ -159,6 +161,7 @@ impl<'g> FileGraph<'g> {
 
     fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
         let each = &facts.uses[id];
+        let target = target.fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
             // It is no node.
@@ -194,7 +197,10 @@ impl<'g> FileGraph<'g> {
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
-        let is_wanted = qualifier.is_some() || is_alias && self.extent == Extent::All;
+        // `(await import("./module")).name` needs no import that binds the module.
+        let is_public = decl.scope == Builder::module_scope() && decl.flags.has(Flags::EXPORTED);
+        let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
+        let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
         if is_wanted && target.file != self.file {
             self.push(caller, target, EdgeLabel::Uses, None);
         }

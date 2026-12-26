@@ -3,8 +3,9 @@
 
 use std::collections::HashSet;
 
+use super::renames::is_global;
 use super::Declared;
-use crate::engine::facts::{of_name, of_values, DeclId, FileFacts};
+use crate::engine::facts::{of_name, of_values, DeclId, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::resolve::{Addition, ImportTarget};
@@ -26,6 +27,17 @@ fn addition(generation: &Generation, at: Declared) -> Option<Addition> {
     let additions = &generation.results(at.file)?.additions;
     let index = additions.binary_search_by_key(&at.decl.index(), |(decl, _)| decl.index()).ok()?;
     Some(additions[index].1)
+}
+
+/// Whether a type is a part of one from outside the project, or can be: in `declare module "package"` and in
+/// `declare global`, and an interface of a script, which adds to one of the platform.
+pub(super) fn is_of_outside(generation: &Generation, at: Declared) -> bool {
+    let Some((facts, decl)) = generation.facts(at.file).zip(at.get(generation)) else { return true };
+    if decl.flags.has(Flags::AUGMENTS) {
+        let top = Declared { decl: outermost(facts, at.decl), ..at };
+        return !matches!(addition(generation, top), Some(Addition::To(_) | Addition::New));
+    }
+    decl.kind == DeclKind::Interface && is_global(facts, decl)
 }
 
 /// The other parts of a declaration, in all modules.
@@ -70,7 +82,9 @@ pub(super) fn may_be_part(generation: &Generation, at: Declared, targets: &HashS
         Some(Addition::New) => false,
         // Whoever imports the outside module gets the name from there.
         Some(Addition::Outside) => is_target && is_imported(generation, at.file, top.decl),
-        Some(Addition::Open) | None => true,
+        Some(Addition::Open) => true,
+        // Whatever stands in `declare global` can be a part of something of the platform, but nothing adds to an alias.
+        None => !facts.decls[top.decl].flags.has(Flags::ALIAS),
     }
 }
 

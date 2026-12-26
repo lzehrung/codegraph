@@ -114,7 +114,8 @@ export interface EngineManifest {
  * Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
  * A range is that of the graph columns, [line, column, index] of both ends. An import is its number in the file, and a
  * member the number of its name in `names` if it stands behind the module that the import binds; both are stored plus
- * one. Obstacles have the form of doubts. They only stand against a rename.
+ * one. Obstacles have the form of doubts and only stand against a rename. Shorthands are [file, index, whether the
+ * property gets the new name], for each name to change that stands for a property and a variable at once.
  */
 export interface EngineReferences {
   names: Array<string>
@@ -122,6 +123,9 @@ export interface EngineReferences {
   doubts: Uint32Array
   obstacles: Uint32Array
   twins: Uint32Array
+  shorthands: Uint32Array
+  /** Whether the new name of a member is also the one of a variable, such as the parameter that declares a field. */
+  isVariable: boolean
 }
 
 /** What an update did, and how many of the owned files failed for a reason that may be gone the next time. */
@@ -156,8 +160,9 @@ export interface GraphColumns {
  * `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
  * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
  * `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
- * the file, a name, a module and all names of another module (0, 2, 3, 4). When the file passes on what it imports, a
- * 1 stands in place of the declaration.
+ * the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
+ * 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
+ * types only, plus 2 for the one value of a module.
  * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that of
  * [`GraphColumns`], with a line of 0 when the name is missing.
  */

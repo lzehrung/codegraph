@@ -366,7 +366,9 @@ impl Ecma<'_, '_> {
                     };
                     let (expected, decl) = self.key(key, expected);
                     let documented = self.documented(part);
-                    let value = self.in_context(value, documented.unwrap_or(expected));
+                    // What a module exports goes by its key.
+                    let own = decl.filter(|_| path == EXPORTS_PATH);
+                    let value = self.value_of(value, own, Some(documented.unwrap_or(expected)));
                     let value = documented.unwrap_or_else(|| self.held(value));
                     if let Some(decl) = decl {
                         self.b.facts.decls[decl].typing = Typing::Value(value);

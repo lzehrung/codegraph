@@ -8,6 +8,7 @@ import { createTestIndexFromFiles, findSymbolsByName } from "../test-utils.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { findReferences, goToDefinition } from "../../src/index.js";
 import { findRenameReferences, findUsageReferences } from "../../src/indexer/navigation.js";
+import { byEngine } from "../helpers/engine.js";
 
 const definition: LanguageTestDefinition = {
   id: "javascript",
@@ -97,8 +98,8 @@ describe("F3 graph-linked candidate discovery for a re-export chain", () => {
 
     // utils.js:22 is `export { helperFunction as reExportedHelper } from "./helpers.js";` - the
     // source-specifier token names helpers.js's helperFunction directly, so it is a genuine
-    // reference site, but it is a re-export alias, not a usage: rename must not touch it and
-    // "usages" (which drives call-site style consumers) must not report it either.
+    // reference site, but it is a re-export alias, not a usage: "usages" (which drives call-site style
+    // consumers) must not report it. The TypeScript engine leaves its rename to a scan of the export clauses.
     const all = await findReferences(index, { def });
     expect(all.status).toBe("ok");
     if (all.status !== "ok") return;
@@ -116,7 +117,8 @@ describe("F3 graph-linked candidate discovery for a re-export chain", () => {
     const rename = await findRenameReferences(index, def);
     expect(rename.status).toBe("ok");
     if (rename.status !== "ok") return;
-    expect(rename.references.some((reference) => reference.file === utilsFile)).toBe(false);
+    const isEdit = byEngine("the list of a rename", false, true);
+    expect(rename.references.some((reference) => reference.file === utilsFile)).toBe(isEdit);
   });
 });
 
@@ -155,7 +157,7 @@ describe("CommonJS spread exports", () => {
     expect(localResult.status).toBe("ok");
     if (localResult.status === "ok") {
       expect(localResult.definition.file).toBe(barrelFile);
-      expect(localResult.definition.range.start.line).toBe(3);
+      expect(localResult.definition.range.start.line).toBe(byEngine("a spread object", 3, 7));
     }
   });
 });

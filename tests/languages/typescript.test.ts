@@ -2,6 +2,7 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "../helpers/typescript-split-method-fixture.js";
+import { byEngine } from "../helpers/engine.js";
 import {
   TYPESCRIPT_MEMBER_CALL_CASES,
   TYPESCRIPT_MEMBER_CALL_SOURCES,
@@ -174,7 +175,14 @@ describe("TypeScript symbol extraction", () => {
         listSymbols(index, { file: api })
           .map(({ name }) => name)
           .sort(),
-      ).toEqual(["Factory", "Shape", "count", "nested", "stable"]);
+      ).toEqual([
+        "Factory",
+        "Shape",
+        "count",
+        ...byEngine("a key of a nested type", [], ["hidden"]),
+        "nested",
+        "stable",
+      ]);
       expect(index.byFile.get(fileIdentityKey(api))?.exports).toEqual([
         expect.objectContaining({ type: "local", exportedAs: "stable" }),
       ]);
@@ -266,8 +274,17 @@ describe("TypeScript declaration-only symbols", () => {
         { line: 6, name: "ExportedNS", expectedLine: 5 },
       ];
       for (const testCase of cases) {
+        const imported = await goToDefinition(index, {
+          file: consumerFile,
+          line: 1,
+          column: consumerSource.indexOf(testCase.name) + 1,
+        });
+        expect(imported.status === "ok" && imported.definition.range.start.line, testCase.name).toBe(
+          testCase.expectedLine,
+        );
+        const isValue = testCase.line < 4 || byEngine("a namespace without a value", true, false);
         const result = await goToDefinition(index, { file: consumerFile, line: testCase.line, column: 1 });
-        expect(result.status, testCase.name).toBe("ok");
+        expect(result.status, testCase.name).toBe(isValue ? "ok" : "not_found");
         if (result.status === "ok") {
           expect(result.definition.file).toBe(apiFile);
           expect(result.definition.range.start.line).toBe(testCase.expectedLine);
@@ -303,16 +320,18 @@ it("keeps TypeScript methods partial for object literals with a visible return o
       const refs = await findReferences(index, { file: files["Api.ts"]!, ...at });
       expect(refs.status, token).toBe("ok");
       if (refs.status !== "ok") continue;
-      if (token === "untyped") {
+      const isKnown = token === "keyed" && byEngine("a member behind a known type", false, true);
+      if (token === "untyped" || isKnown) {
         expect(refs.referenceCoverage.state, token).toBe("complete");
       } else {
+        const reason = byEngine("the place of a doubt", "strategy_unavailable", "unaccounted_occurrence");
         expect(refs.referenceCoverage.state, token).toBe("partial");
-        expect(refs.referenceCoverage.reasons, token).toContain("strategy_unavailable");
+        expect(refs.referenceCoverage.reasons, token).toContain(reason);
       }
       expect(
         refs.references.map((ref) => ref.file),
         token,
-      ).toEqual([files["Api.ts"]]);
+      ).toEqual([files["Api.ts"], ...(isKnown ? [files["Use.ts"]] : [])]);
     }
   });
 });
@@ -561,15 +580,26 @@ describe("TypeScript enum and field member navigation", () => {
       const graph = await buildSymbolGraphDetailed(index);
       const repo = { file, line: 1, token: "save" };
       await expectGoto(fixture, index, { file, line: 6, token: "save" }, repo);
+      // The compiler reports the `static` before a constructor and still declares the field.
+      const isField = byEngine("a member behind a known type", false, true);
       for (const line of [8, 9, 10]) {
-        await expectGoto(fixture, index, { file, line, token: "repo", nth: 2 }, "not_found");
-        await expectGoto(fixture, index, { file, line, token: "save" }, "not_found");
+        const isFound = line === 9 && isField;
+        const field = { file, line, token: "repo" };
+        await expectGoto(fixture, index, { ...field, nth: 2 }, isFound ? field : "not_found");
+        await expectGoto(fixture, index, { file, line, token: "save" }, isFound ? repo : "not_found");
       }
-      for (const [caseIndex, [, target]] of declarations.entries()) {
+      const isKnown = ([parameter, target]: (typeof declarations)[number]) =>
+        target || (isField && !parameter.includes("|") && !parameter.includes("=>"));
+      for (const [caseIndex, declaration] of declarations.entries()) {
         const line = 11 + caseIndex * 2;
         await expectGoto(fixture, index, { file, line, token: "repo", nth: 2 }, { file, line, token: "repo" });
         for (const at of [line, line + 1]) {
-          await expectGoto(fixture, index, { file, line: at, token: "save" }, target ? repo : "not_found");
+          await expectGoto(
+            fixture,
+            index,
+            { file, line: at, token: "save" },
+            isKnown(declaration) ? repo : "not_found",
+          );
         }
       }
       expect(
@@ -577,13 +607,13 @@ describe("TypeScript enum and field member navigation", () => {
           .filter((edge) => edge.label === "calls" && edge.site && edge.site.range.start.line >= 6)
           .map((edge) => [edge.site?.range.start.line, graph.nodes.get(edge.to)?.name])
           .sort(([left], [right]) => Number(left) - Number(right)),
-      ).toEqual([
-        [6, "save"],
-        [11, "save"],
-        [12, "save"],
-        [13, "save"],
-        [14, "save"],
-      ]);
+      ).toEqual(
+        [
+          6,
+          ...(isField ? [9] : []),
+          ...declarations.flatMap((each, at) => (isKnown(each) ? [11 + at * 2, 12 + at * 2] : [])),
+        ].map((line) => [line, "save"]),
+      );
     });
   });
 
@@ -788,9 +818,10 @@ describe("TypeScript declaration header tokens", () => {
       await writeFile(file, source, "utf8");
       const index = await createTestIndexFromFiles(root, [file]);
       const at = (token: string) => ({ file, line: 1, column: source.indexOf(token) + 1 });
-      for (const token of ["x:", "number"]) {
-        expect((await goToDefinition(index, at(token))).status, token).toBe("not_found");
-      }
+      const key = await goToDefinition(index, at("x:"));
+      const column = byEngine("a key of a nested type", "not_found", at("x:").column);
+      expect(key.status === "ok" ? key.definition.range.start.column : key.status).toBe(column);
+      expect((await goToDefinition(index, at("number"))).status).toBe("not_found");
       const own = await goToDefinition(index, at("pick"));
       expect(own.status === "ok" && own.definition.localName).toBe("pick");
     } finally {
@@ -897,7 +928,8 @@ describe("TypeScript named function expression self-binding", () => {
         .map((symbol) => symbol.name)
         .filter((name) => ["inner", "gen", "refresh", "anonymous", "arrow"].includes(name))
         .sort();
-      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh"]);
+      const ownNames = byEngine("a name for a value", [], ["refresh"]);
+      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh", ...ownNames]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1092,13 +1124,10 @@ describe("TypeScript interface inheritance", () => {
         const contexts = (graph.callerContextCalls ?? [])
           .filter((edge) => edge.origin.file === files[use.file] && edge.range.start.line === use.line)
           .map((edge) => edge.to);
-        if (use.line === 10) {
-          expect(contexts).toEqual([defNodeId(declaration)]);
-          expect(named).toEqual([]);
-        } else {
-          expect(named).toEqual([defNodeId(declaration)]);
-          expect(contexts).toEqual([]);
-        }
+        const isMethod = !declaration.kind.includes("variable");
+        const called = isMethod || byEngine("a call through a property", true, false) ? [defNodeId(declaration)] : [];
+        expect(contexts).toEqual(use.line === 10 ? called : []);
+        expect(named).toEqual(use.line === 10 ? [] : called);
       }
     });
   });

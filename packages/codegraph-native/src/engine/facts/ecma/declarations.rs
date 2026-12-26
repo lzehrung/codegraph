@@ -219,12 +219,15 @@ impl Ecma<'_, '_> {
         };
         let scope = self.b.scope();
         let source = self.b.term(Term::Unknown);
-        let is_property =
-            ["accessibility_modifier", "override_modifier", "readonly"].iter().any(|kind| has_token(node, kind));
+        let is_constructor =
+            |id: DeclId| self.b.facts.text(self.b.facts.decls[id].name) == "constructor" && self.receiver.class.is_some();
+        let is_property = self.b.facts.scopes[scope].decl.is_some_and(is_constructor)
+            && ["accessibility_modifier", "override_modifier", "readonly"].iter().any(|kind| has_token(node, kind));
         let class = self.b.facts.scopes[scope].parent.filter(|_| is_property).zip(self.receiver.class);
         if let Some((body, path)) = class {
             // `constructor(private store: Store)` declares a field with the same token.
-            let field = self.b.declare_in(pattern, DeclKind::Variable, Flags::MEMBER, body, path);
+            let flags = Flags::MEMBER | self.modifiers(node);
+            let field = self.b.declare_in(pattern, DeclKind::Variable, flags, body, path);
             self.b.facts.decls[field].typing = Typing::Value(source);
         }
         let listed = if class.is_some() { Flags::PARAMETER | Flags::UNLISTED } else { Flags::PARAMETER };
@@ -259,6 +262,9 @@ impl Ecma<'_, '_> {
             self.b.bind_in(self.b.scope(), owner);
         }
         let decl = owner.or_else(|| name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default())));
+        if let Some(decl) = decl.filter(|_| node.kind() == "abstract_class_declaration") {
+            self.b.facts.decls[decl].flags |= Flags::OVERRIDABLE;
+        }
         let path = self.b.path_or_unnamed(decl);
         self.b.enter(ScopeKind::Head, whole);
         self.b.enter_container(path);
@@ -286,9 +292,16 @@ impl Ecma<'_, '_> {
                 (name.kind() == "private_property_identifier").then(|| self.b.spelled(name).1)
             });
             let private: Vec<_> = private.collect();
-            let names = private.into_iter().map(|name| self.b.facts.name(name)).collect();
+            let names: HashSet<_> = private.into_iter().map(|name| self.b.facts.name(name)).collect();
+            let (has_private, first) = (!names.is_empty(), self.b.facts.decls.len());
             self.classes.push((path, names));
             self.members(body, path, decl, base);
+            let own = self.b.facts.decls.as_slice()[first..].iter();
+            let is_nominal = has_private
+                || own.into_iter().any(|own| own.flags.has(Flags::GUARDED) && of_values(own.container) == path);
+            if let Some(decl) = decl.filter(|_| is_nominal) {
+                self.b.facts.decls[decl].flags |= Flags::NOMINAL;
+            }
             self.classes.pop();
         }
         self.b.leave_container();
@@ -331,6 +344,10 @@ impl Ecma<'_, '_> {
                 }
                 "public_field_definition" | "field_definition" | "property_signature" => {
                     match rest.next_if(|next| goes_on(part, *next)) {
+                        Some(callable) if self.is_construct(part) => {
+                            self.exclude(part, Exclusion::Description);
+                            self.callable(callable, None, receiver);
+                        }
                         Some(callable) => self.method(part, callable, receiver),
                         None => self.member_field(part, receiver),
                     }
@@ -352,18 +369,46 @@ impl Ecma<'_, '_> {
         self.b.leave();
     }
 
+    /// Whether a word that stands alone on its line is the `new` of a construct signature. With anything else beside it,
+    /// it is the name of a method.
+    fn is_construct(&self, field: Node) -> bool {
+        let is_new = field.child_by_field_name("name").is_some_and(|name| self.b.text(name) == "new");
+        is_new && field.child_count() == 1 && field.kind() == "property_signature"
+    }
+
     /// Declares a member whose name is spelled out. A computed name is only read.
     fn member(&mut self, node: Node, kind: DeclKind, receiver: Receiver) -> Option<DeclId> {
         let key = node.child_by_field_name("name").or_else(|| node.child_by_field_name("property"))?;
-        let Some(name) = key_name(key) else {
-            self.children(key);
+        // A place in broken text where the parser misses a name.
+        if key.byte_range().is_empty() {
             return None;
+        }
+        let Some(name) = key_name(key) else {
+            // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
+            let flags = Flags::MEMBER | self.modifiers(node);
+            let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
+            self.children(key);
+            return Some(decl);
         };
         // A private name is read through the class around the code, which does not tell static ones apart.
         let is_private = name.kind() == "private_property_identifier";
         let container = self.b.container();
         let container = if receiver.is_static && !is_private { of_name(container) } else { container };
-        Some(self.b.declare_in(name, kind, Flags::MEMBER, self.b.scope(), container))
+        Some(self.b.declare_in(name, kind, Flags::MEMBER | self.modifiers(node), self.b.scope(), container))
+    }
+
+    /// What the words around the name of a member say about it: `private name?`.
+    fn modifiers(&self, member: Node) -> Flags {
+        let mut flags = Flags::default();
+        let mut cursor = member.walk();
+        for word in member.children(&mut cursor) {
+            match word.kind() {
+                "accessibility_modifier" if self.b.text(word) != "public" => flags |= Flags::GUARDED,
+                "?" => flags |= Flags::OPTIONAL,
+                _ => {}
+            }
+        }
+        flags
     }
 
     /// A method. `named` holds its name, which is `node` itself unless the name stands on a line of its own.
@@ -414,6 +459,7 @@ impl Ecma<'_, '_> {
         }
     }
 }
+
 
 /// Whether `next` is the rest of the method that `field` names. The parser library ends a member behind a name that stands
 /// alone on its line, although the parameters follow on the next one.

@@ -413,6 +413,31 @@ fn a_place_that_touches_a_name_means_it() {
     assert_eq!((at("fun|c load"), at("retur|n"), at(")| int").is_empty()), (String::new(), String::new(), false));
 }
 
+/// The compiler refuses the words elsewhere, and declares nothing there.
+#[test]
+fn only_a_constructor_declares_fields_with_its_parameters() {
+    let source = "class Job {\n  constructor(readonly store: Job) {}\n  run() { this.store }\n}\n";
+    for (source, field) in [(source.to_string(), Some("a.ts:2:24 store")), (source.replace("constructor", "load"), None)] {
+        let now = Fixture::new(&[("a.ts", &source)]).now();
+        let found = ask(&now, "a.ts", &source, "this.|store");
+        assert_eq!(found.iter().any(|line| Some(line.as_str()) == field), field.is_some(), "{found:?}");
+        assert!(field.is_some() || found.iter().all(|line| !line.starts_with("a.ts")), "{found:?}");
+    }
+}
+
+/// `[key]() {}` is a member that nobody finds by a name, and a use of `key`.
+#[test]
+fn a_computed_name_holds_a_use_of_its_own() {
+    for member in ["[key]() {}", "[key]\n  <T>() {}", "[key] = 1"] {
+        let source = format!("const key = 'run'\nclass Box {{\n  {member}\n}}\n");
+        let now = Fixture::new(&[("a.ts", &source)]).now();
+        for quote in ["[|key]", "[key|]"] {
+            assert_eq!(ask(&now, "a.ts", &source, quote), ["a.ts:1:7 key"], "{member}");
+        }
+        assert_eq!(ask(&now, "a.ts", &source, "|[key]"), ["a.ts:3:3 [key]"], "{member}");
+    }
+}
+
 #[test]
 fn a_key_is_never_a_variable() {
     let source = "function run(use: any) {\n  const size = 1\n  use({ size: 2 })\n  return size\n}\n";

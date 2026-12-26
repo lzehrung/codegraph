@@ -6,6 +6,7 @@ import { findTypeHierarchy } from "../../src/indexer/type-hierarchy.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { expectReferenceDoubt } from "./coverage-witness.js";
+import { byEngine } from "./engine.js";
 
 /** A spelling in a fixture file: the `occurrence`th `marker`, moved `offset` characters right. */
 export type Site = { file: string; marker: string; occurrence?: number; offset?: number };
@@ -997,20 +998,20 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
       { file: "ext.js", marker: "ext.Base", offset: 4, expect: null },
     ],
     references: [
-      // The external `ext.Base` is not provably another class, so coverage stays partial, but it is never listed.
+      // The TypeScript engine cannot prove that the outside `ext.Base` is another class. It is never listed.
       {
         file: "other.js",
         marker: "Base {",
         includes: ["use.js:3", "ext.js:6"],
         excludes: ["ext.js:4"],
-        coverage: "partial",
+        coverage: byEngine("a base of an outside module", "partial", "complete"),
       },
       {
         file: "decoy.js",
         marker: "Base {",
         includes: [],
         excludes: ["use.js:3", "ext.js:6", "ext.js:4"],
-        coverage: "ext.js:4:28",
+        coverage: byEngine("a base of an outside module", "ext.js:4:28", "complete"),
       },
     ],
   },

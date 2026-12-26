@@ -13,6 +13,8 @@ export type EngineModule = {
   imports: (ImportBinding | undefined)[];
   /** The declarations that hold a function although the index lists them as variables. */
   callables: SymbolDef[];
+  /** Its abstract classes. */
+  abstracts: SymbolDef[];
   edges: Edge[];
   /** Why the file has no symbols. */
   failure?: string;
@@ -45,6 +47,7 @@ const FLAG = {
   structural: 1 << 10,
   callable: 1 << 12,
   unlisted: 1 << 13,
+  overridable: 1 << 14,
   inFunction: 1 << 30,
 } as const;
 
@@ -58,6 +61,10 @@ const KINDS: readonly SymbolKind[] = [
   SymbolKind.TypeAlias,
   SymbolKind.Variable,
 ];
+
+/** The bits of the last word of an export: it is about types only, and it is the one value that the module hands out. */
+const TYPE_ONLY = 1;
+const WHOLE_VALUE = 2;
 
 /** A range as line, column and index of both ends. */
 export function readRange(words: Uint32Array, at: number): Range {
@@ -94,6 +101,7 @@ export function decodeModules(
     }
     const declarations: (SymbolDef | undefined)[] = [];
     const callables: SymbolDef[] = [];
+    const abstracts: SymbolDef[] = [];
     for (const end = declAt + files[at + 2]! * DECL_WORDS; declAt < end; declAt += DECL_WORDS) {
       const flags = columns.decls[declAt + 3]!;
       const def = decodeDeclaration(columns.decls, declAt, strings, file, isEcma);
@@ -101,6 +109,7 @@ export function decodeModules(
       if (flags & FLAG.unlisted) continue;
       module.locals.push(def);
       if (flags & FLAG.callable) callables.push(def);
+      if (flags & FLAG.overridable && def.kind === SymbolKind.Class) abstracts.push(def);
     }
     const imports: (ImportBinding | undefined)[] = [];
     const edges: Edge[] = [];
@@ -135,7 +144,8 @@ export function decodeModules(
     }
     const tag = files[at + 6]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
-    add(number, { module, declarations, imports, callables, edges, hasAngular, ...(failure ? { failure } : {}) });
+    const failed = failure ? { failure } : {};
+    add(number, { module, declarations, imports, callables, abstracts, edges, hasAngular, ...failed });
   }
 }
 
@@ -272,12 +282,19 @@ function decodeExport(
   const exportedAs = strings[words[at + 1]! - 1] ?? "";
   if (words[at] === 0) {
     const target = declarations[words[at + 2]! - 1];
-    return target && exportedAs ? { type: "local", exportedAs, target } : null;
+    if (!target || !exportedAs) return null;
+    const isWhole = !!(words[at + 7]! & WHOLE_VALUE);
+    return { type: "local", exportedAs, target, ...(isWhole ? { mechanism: "cjs-module-value" } : {}) };
+  }
+  if (words[at] === 5) {
+    const unknown = `<unresolved cjs spread: ${exportedAs}>`;
+    return { type: "namespaceReexport", exportedAs: unknown, fromModule: unknown };
   }
   const moduleSpecifier = strings[words[at + 3]! - 1]!;
   const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf);
   const fromModule = typeof resolved === "string" ? resolved : moduleSpecifier;
-  const typeOnly = words[at + 7] === 1;
+  const typeOnly = !!(words[at + 7]! & TYPE_ONLY);
+  const ofTypes = typeOnly ? { typeOnly } : {};
   const forwards = words[at + 2] ? { forwardsImportBinding: true } : {};
   switch (words[at]) {
     case 2: {
@@ -285,8 +302,8 @@ function decodeExport(
       return { type: "reexport", exportedAs, fromModule, moduleSpecifier, sourceSpecifier, typeOnly, ...forwards };
     }
     case 3:
-      return { type: "namespaceReexport", exportedAs, fromModule, moduleSpecifier, ...forwards };
+      return { type: "namespaceReexport", exportedAs, fromModule, moduleSpecifier, ...forwards, ...ofTypes };
     default:
-      return { type: "exportStar", fromModule, moduleSpecifier, sourceSpecifier: moduleSpecifier, typeOnly };
+      return { type: "exportStar", fromModule, moduleSpecifier, sourceSpecifier: moduleSpecifier, ...ofTypes };
   }
 }

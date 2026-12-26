@@ -310,13 +310,16 @@ impl Ecma<'_, '_> {
             if container != EXPORTS_PATH || !flags.has(Flags::MEMBER) {
                 continue;
             }
-            self.b.facts.decls[own].flags |= Flags::EXPORTED;
-            let stands_for = match typing {
-                Typing::Value(term) => {
-                    matches!(self.b.facts.terms[term], Term::Name(id) if self.b.facts.uses[id].span == span)
-                }
-                _ => false,
-            };
+            let term = if let Typing::Value(term) = typing { Some(self.b.facts.terms[term]) } else { None };
+            let stands_for = matches!(term, Some(Term::Name(id)) if self.b.facts.uses[id].span == span);
+            let decl = &mut self.b.facts.decls[own];
+            decl.flags |= Flags::EXPORTED;
+            if !stands_for {
+                decl.flags.0 &= !Flags::UNLISTED.0;
+            }
+            if let Some(Term::Function(signature)) = term {
+                (decl.kind, decl.signature, decl.typing) = (DeclKind::Function, Some(signature), Typing::Unknown);
+            }
             let target = if stands_for { ExportTarget::Local(name) } else { ExportTarget::Own(own) };
             let export = self.b.facts.exports.push(Export { name: Some(name), target, type_only: false });
             self.exporting.push((export, self.b.scope()));

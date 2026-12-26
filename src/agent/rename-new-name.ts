@@ -1,4 +1,5 @@
 import path from "node:path";
+import { engineFileOf } from "../engine/view.js";
 import { nearestMemberContainer } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { getCompilationUnitPeers } from "../indexer/compilation-units.js";
 import { getCachedScope, visitNamedNodeSpellings } from "../indexer/navigation-references.js";
@@ -14,7 +15,7 @@ import {
   scopeNodesFor,
 } from "../indexer/scope-nodes.js";
 import type { Scope } from "../indexer/scope-types.js";
-import type { ModuleIndex, ProjectIndex, SymbolDef } from "../indexer/types.js";
+import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
@@ -39,6 +40,19 @@ function declaresMember(owner: SyntaxNodeLike, node: SyntaxNodeLike, name: strin
   if (nearestMemberContainer(node)?.id !== owner.id) return false;
   if (node.parent?.childForFieldName("object")?.type === "this") return true;
   return locals.some((def) => def.isMember && def.localName === name && def.range.start.index === node.startIndex);
+}
+
+/** The word that the language keeps for itself, if a rename takes or gives up one. A member has a dot in front. */
+function keptWord(sup: LanguageSupport, { kind, localName }: SymbolDef, newName: string, dot: string) {
+  const { reservedNames, reservedTypeNames, fixedNames } = sup.identifierValidation ?? {};
+  const isType = kind === SymbolKind.Class || kind === SymbolKind.Interface || kind === SymbolKind.TypeAlias;
+  if (reservedNames?.test(dot + newName) || (isType && reservedTypeNames?.test(newName))) return newName;
+  return [newName, localName].find((name) => fixedNames?.test(dot + name));
+}
+
+function keptWordConflict(file: string, range: Range, word: string) {
+  const message = `The language keeps "${word}" for itself.`;
+  return { file, location: { file, range }, reason: "invalid_identifier" as const, message };
 }
 
 /** What the language or a declaration in `module` already means by `newName`; `target` is one of its own. */
@@ -72,13 +86,9 @@ async function* conflictsInFile(
   const functionOf = (scope: Scope): Scope | undefined =>
     scope.parent?.node.childForFieldName("body")?.id === scope.node.id ? scope.parent : scope;
   if (target) {
-    // A member is written `.name`: a word that no variable can have may name it.
-    const dot = holderOf(nodeAt(target.range)) ? "" : ".";
-    const { reservedNames, fixedNames } = sup.identifierValidation ?? {};
-    const isFixed = (name: string): boolean => !!fixedNames?.test(dot + name);
-    const kept = reservedNames?.test(dot + newName) ? newName : [newName, target.localName].find(isFixed);
-    const message = `The language keeps "${kept}" for itself.`;
-    if (kept) yield { file, location: { file, range: target.range }, reason: "invalid_identifier" as const, message };
+    // A word that no variable can have may name a member.
+    const kept = keptWord(sup, target, newName, holderOf(nodeAt(target.range)) ? "" : ".");
+    if (kept) yield keptWordConflict(file, target.range, kept);
   }
   const uses = edits.map((edit) => nodeAt(edit.range));
   const areas = [...new Set(uses.flatMap((use) => holderOf(use) ?? []))];
@@ -107,14 +117,26 @@ async function* conflictsInFile(
   if (taken) yield { file, location: { file, range: toRange(taken) }, reason, message };
 }
 
-/** Why the program would not mean the same with `newName` at the edited places. */
+/**
+ * Why the program would not mean the same with `newName` at the edited places. `isVariable` says that a member gets the
+ * name together with a variable.
+ */
 export async function* newNameConflicts(
   { index, root }: AgentProjectSnapshot,
   target: SymbolDef,
   newName: string,
   edits: readonly { file: string; range: Range; kind: string }[],
+  isVariable: boolean,
 ) {
-  const exported = supportForFileWithoutHeaderSample(target.file, index.languageExtensions)?.exportedNamePattern;
+  const targetSupport = supportForFileWithoutHeaderSample(target.file, index.languageExtensions);
+  // The Rust engine looks at what the new name means where it finds the uses. The words of the languages stand here.
+  if (engineFileOf(index, target.file)) {
+    const dot = isMemberDefinition(target) && !isVariable ? "." : "";
+    const kept = targetSupport && keptWord(targetSupport, target, newName, dot);
+    if (kept) yield keptWordConflict(normalizeAgentFilePath(root, target.file), target.range, kept);
+    return;
+  }
+  const exported = targetSupport?.exportedNamePattern;
   const unexports = exported?.test(target.localName) && !exported.test(newName);
   const peers = getCompilationUnitPeers(index, target.file).files;
   // Files of one package, namespace or module share their top-level names.

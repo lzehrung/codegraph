@@ -21,9 +21,10 @@ export function engineGraphUnits(
   const byNumber = new Map<number, FileUnit>();
   for (const [fileKey, number] of view.numbers) {
     if (fileKeys && !fileKeys.has(fileKey)) continue;
-    const { module, callables } = view.files.get(number)!;
+    const { module, callables, abstracts } = view.files.get(number)!;
     const unit: FileUnit = { file: module.file, fileKey, edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [] };
     for (const def of callables) patchNode(unit, defNodeId(def), { callable: true });
+    for (const def of abstracts) patchNode(unit, defNodeId(def), { implementationTarget: true });
     units.set(fileKey, unit);
     byNumber.set(number, unit);
   }

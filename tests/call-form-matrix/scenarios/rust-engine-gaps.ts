@@ -34,7 +34,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "ts/override-rename": {
     frequency: "usual",
     reason:
-      "Code can need a member by key or by the shape of a type, so its rename is refused. The type of a callback parameter is not inferred.",
+      "The program is a script, whose interfaces a type of the platform can add to, so the rename of a member is refused. The type of a callback parameter is not inferred.",
     failures: [
       "cautious: definition u1: not found",
       "cautious: graph u1: no call edge",
@@ -43,7 +43,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "ts/redeclared-member": {
     frequency: "usual",
-    reason: "Code can need a member by key or by the shape of a type, so its rename is refused.",
+    reason:
+      "The program is a script, whose interfaces a type of the platform can add to, so the rename of a member is refused.",
     failures: ["cautious: rename impl to paint: says unsafe", "cautious: rename base to paint: says unsafe"],
   },
   "ts/parameter-names": {
@@ -58,25 +59,10 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "A new name that differs from the old one only in the size of its letters is refused, because a file system can take both for one.",
     failures: ["cautious: rename file to PORT: says unsafe"],
   },
-  "ts/two-meanings": {
-    frequency: "everyday",
-    reason: "One token stands for two names here, and no edit takes it apart.",
-    failures: ["cautious: rename prop to store: says unsafe", "cautious: rename d to local: says unsafe"],
-  },
   "ts/two-spellings": {
     frequency: "rare",
     reason: "The preview refuses an edit where the source spells the name with an escape.",
     failures: ["cautious: rename fn to read: says unsafe"],
-  },
-  "ts/unread-text": {
-    frequency: "everyday",
-    reason: "The TypeScript engine indexes a project with a component, and it does not read the template.",
-    failures: ["wrong: references fn: says complete", "wrong: rename fn to show: says safe"],
-  },
-  "ts/rename-target": {
-    frequency: "usual",
-    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
-    failures: ["wrong: rename fn to delete: says safe", "wrong: rename fn to read: says safe"],
   },
   "ts/static-and-mixin": {
     frequency: "usual",
@@ -96,7 +82,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "tsx/override-rename": {
     frequency: "usual",
     reason:
-      "Code can need a member by key or by the shape of a type, so its rename is refused. The type of a callback parameter is not inferred.",
+      "The program is a script, whose interfaces a type of the platform can add to, so the rename of a member is refused. The type of a callback parameter is not inferred.",
     failures: [
       "cautious: definition u1: not found",
       "cautious: graph u1: no call edge",
@@ -105,7 +91,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "tsx/redeclared-member": {
     frequency: "usual",
-    reason: "Code can need a member by key or by the shape of a type, so its rename is refused.",
+    reason:
+      "The program is a script, whose interfaces a type of the platform can add to, so the rename of a member is refused.",
     failures: ["cautious: rename impl to paint: says unsafe", "cautious: rename base to paint: says unsafe"],
   },
   "tsx/parameter-names": {
@@ -120,20 +107,10 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "A new name that differs from the old one only in the size of its letters is refused, because a file system can take both for one.",
     failures: ["cautious: rename file to PORT: says unsafe"],
   },
-  "tsx/two-meanings": {
-    frequency: "everyday",
-    reason: "One token stands for two names here, and no edit takes it apart.",
-    failures: ["cautious: rename prop to store: says unsafe", "cautious: rename d to local: says unsafe"],
-  },
   "tsx/two-spellings": {
     frequency: "rare",
     reason: "The preview refuses an edit where the source spells the name with an escape.",
     failures: ["cautious: rename fn to read: says unsafe"],
-  },
-  "tsx/rename-target": {
-    frequency: "usual",
-    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
-    failures: ["wrong: rename fn to delete: says safe", "wrong: rename fn to read: says safe"],
   },
   "tsx/static-and-mixin": {
     frequency: "usual",
@@ -166,20 +143,10 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "A new name that differs from the old one only in the size of its letters is refused, because a file system can take both for one.",
     failures: ["cautious: rename file to PORT: says unsafe"],
   },
-  "js/two-meanings": {
-    frequency: "everyday",
-    reason: "One token stands for two names here, and no edit takes it apart.",
-    failures: ["cautious: rename d to local: says unsafe"],
-  },
   "js/two-spellings": {
     frequency: "rare",
     reason: "The preview refuses an edit where the source spells the name with an escape.",
     failures: ["cautious: rename fn to read: says unsafe"],
-  },
-  "js/rename-target": {
-    frequency: "usual",
-    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
-    failures: ["wrong: rename fn to delete: says safe", "wrong: rename fn to read: says safe"],
   },
   "js/static-and-mixin": {
     frequency: "usual",
@@ -204,20 +171,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     frequency: "rare",
     reason: "The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.",
     failures: ["cautious: rename base to ID: says unsafe"],
-  },
-  "go/unread-text": {
-    frequency: "everyday",
-    reason: "The rename preview, which both engines share, does not see that a string names the method.",
-    failures: ["wrong: rename fn to Heading: says safe"],
-  },
-  "go/rename-target": {
-    frequency: "usual",
-    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
-    failures: [
-      "wrong: rename fn to func: says safe",
-      "wrong: rename fn to read: says safe",
-      "wrong: rename fn to init: says safe",
-    ],
   },
   "go/static-and-mixin": {
     frequency: "usual",
