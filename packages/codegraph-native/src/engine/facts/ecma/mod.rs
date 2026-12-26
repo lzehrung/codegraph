@@ -424,6 +424,13 @@ impl Ecma<'_, '_> {
         self.b.leave();
     }
 
+    /// Whether an import or export clause is about types only. The JavaScript grammar has no rule for the word.
+    fn is_of_types(&self, clause: Node) -> bool {
+        let mut cursor = clause.walk();
+        let mut words = clause.children(&mut cursor);
+        words.any(|word| word.kind() == "type" || word.is_error() && self.b.text(word) == "type")
+    }
+
     /// The text of a string literal without its quotes.
     fn string(&self, node: Node) -> Box<str> {
         self.b.text(node).trim_matches(['"', '\'', '`']).into()
@@ -441,7 +448,7 @@ impl Ecma<'_, '_> {
         }
         let Some(source) = node.child_by_field_name("source") else { return };
         let from = self.string(source);
-        let type_only = has_token(node, "type");
+        let type_only = self.is_of_types(node);
         let form = Form::clause(type_only);
         let count = self.b.facts.imports.len();
         for part in parts(node).into_iter().filter(|part| part.kind() == "import_clause").flat_map(parts) {
@@ -522,7 +529,7 @@ impl Ecma<'_, '_> {
         self.b.facts.is_module = true;
         let from = node.child_by_field_name("source").map(|source| self.string(source));
         let is_default = has_token(node, "default");
-        let type_only = has_token(node, "type");
+        let type_only = self.is_of_types(node);
         let mut names_itself = false;
         for part in parts(node) {
             match (part.kind(), &from) {

@@ -7,6 +7,7 @@ import { findCallHierarchy } from "../src/indexer/call-hierarchy.js";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 
 const nativeDescribe = nativeRuntime.isNativeTreeSitterAvailable() ? describe : describe.skip;
 const roots: string[] = [];
@@ -157,6 +158,7 @@ nativeDescribe("call hierarchy language parity", () => {
     const graph = await buildSymbolGraphDetailed(index);
     const nodesByName = new Map([...graph.nodes.values()].map((node) => [node.name, node]));
 
+    const tsBad = { file: "arity.ts", caller: "tsBad", callee: "tsTarget" };
     const proven: ProvenCall[] = [
       { file: "arity.ts", caller: "tsCaller", callee: "tsTarget" },
       { file: "arity.tsx", caller: "tsxCaller", callee: "tsxTarget" },
@@ -166,6 +168,7 @@ nativeDescribe("call hierarchy language parity", () => {
       { file: "arity.kt", caller: "ktCaller", callee: "ktTarget" },
       { file: "arity.swift", caller: "swiftCaller", callee: "swiftTarget" },
       { file: "arity.py", caller: "py_caller", callee: "py_target" },
+      ...byEngine("a call with too many arguments", [], [tsBad]),
     ];
     for (const expected of proven) {
       const caller = nodesByName.get(expected.caller);
@@ -181,7 +184,7 @@ nativeDescribe("call hierarchy language parity", () => {
     }
 
     const invalid: ProvenCall[] = [
-      { file: "arity.ts", caller: "tsBad", callee: "tsTarget" },
+      ...byEngine("a call with too many arguments", [tsBad], []),
       { file: "arity.kt", caller: "ktBad", callee: "ktTarget" },
     ];
     for (const expected of invalid) {

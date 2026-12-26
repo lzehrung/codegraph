@@ -25,7 +25,7 @@ describe("Monorepo cross-package navigation", () => {
   it("findReferences for aHelper includes usage in pkg-b", async () => {
     const index = await buildProjectIndex(root, { cache: "off" });
     // aHelper is defined at top of pkg-a index.ts line 1
-    const res = await findReferences(index, { file: pkga.replace(/\\/g, "/"), line: 1, column: 10 });
+    const res = await findReferences(index, { file: pkga.replace(/\\/g, "/"), line: 1, column: 17 });
     expect(res.status).toBe("ok");
     if (res.status === "ok") {
       const hasPkgbRef = res.references.some((r) => r.file.replace(/\\/g, "/").includes("packages/pkg-b/src/index.js"));

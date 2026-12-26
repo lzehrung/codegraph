@@ -156,9 +156,17 @@ fn find(
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
     let family = facts.language.family();
     let one_file = decls.iter().all(|decl| is_inner(decl));
-    let is_handed_out = decls.iter().any(|decl| decl.flags.has(Flags::HANDED_OUT));
-    let handed_out = Doubt { kind: DoubtKind::UnresolvedImport, file: target.file, at: None };
-    found.doubts.extend(is_handed_out.then_some(handed_out));
+    found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
+        // `exports.run = function run() {}`: others find the function under the name of the export.
+        let is_same = |other: &Decl| {
+            own.signature.is_some() && other.signature == own.signature && other.span != own.span
+        };
+        let export = facts.decls.iter().find(|(_, other)| other.flags.has(Flags::EXPORTED) && is_same(other));
+        let at = export.and_then(|(decl, _)| facts.declaring_use(decl));
+        let several = DoubtKind::OpenUse(Reason::SeveralMembers);
+        let kind = if at.is_some() { several } else { DoubtKind::UnresolvedImport };
+        Doubt { kind, file: target.file, at }
+    }));
     let mut known_as = HashedSet::from_iter([name]);
     let mut public = known_as.clone();
     if facts.rules().renames_imports && !one_file {
@@ -634,9 +642,8 @@ impl Search<'_> {
         file == self.target.file && facts.scopes[decl.scope].span.contains(each.span)
     }
 
-    /// `{ name }` is one token with two meanings, and a preview can spell out both. In `module.exports = { name }` the
-    /// property is what other files import, so there it cannot. An embedded field always has the name of its type, so it
-    /// is one as well, unless it is renamed with the type.
+    /// `{ name }` is one token with two meanings, and a preview can spell out both. An embedded field always has the name
+    /// of its type, so there it cannot, unless the field is renamed with the type.
     fn other_name(&self, file: FileId, facts: &FileFacts, id: UseId) -> Option<OtherName> {
         let uses = facts.uses.as_slice();
         let Use { span, place, .. } = uses[id.index()];
@@ -652,7 +659,11 @@ impl Search<'_> {
                 (Place::Declaration(_), Place::Declaration(_)) => true,
                 (Place::Declaration(decl), _) | (_, Place::Declaration(decl)) => {
                     let is_embedded = facts.decls[decl].flags.has(Flags::EMBEDDED);
+                    // What `module.exports = { name }` exports is what the name stands for, so every use of it is in the
+                    // list.
+                    let is_export = facts.decls[decl].container == EXPORTS_PATH;
                     is_embedded && self.targets.contains(&Declared { file, decl })
+                        || is_export && self.unlike.iter().any(|own| !is_inner(own))
                 }
                 _ => false,
             };
@@ -661,11 +672,8 @@ impl Search<'_> {
         // `{ name }` for a value of a known type has three roles.
         let first = id.index() - uses[..id.index()].iter().rev().take_while(|each| each.span == span).count();
         let roles = uses[first..].iter().take_while(|each| each.span == span);
-        let is_tied = |each: &Use| match each.place {
-            Place::Declaration(decl) => {
-                facts.decls[decl].container == EXPORTS_PATH || facts.decls[decl].flags.has(Flags::EMBEDDED)
-            }
-            _ => false,
+        let is_tied = |each: &Use| {
+            matches!(each.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::EMBEDDED))
         };
         roles.clone().find(is_other)?;
         Some(if roles.into_iter().any(is_tied) { OtherName::Tied } else { OtherName::Shorthand })

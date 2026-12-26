@@ -97,7 +97,7 @@ impl Ecma<'_, '_> {
     pub(super) fn type_parameters(&mut self, node: Node) {
         for parameter in node.child_by_field_name("type_parameters").into_iter().flat_map(parts) {
             let Some(name) = parameter.child_by_field_name("name") else { continue };
-            let decl = self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER);
+            let decl = self.b.declare(name, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
             if let Some(constraint) = self.keyed(Some(name), parameter.child_by_field_name("constraint")) {
                 self.b.facts.decls[decl].typing = Typing::Written(constraint);
             }
@@ -178,7 +178,7 @@ impl Ecma<'_, '_> {
             "infer_type" => {
                 if let Some(name) = first_part(node) {
                     let (scope, container) = self.conditional.unwrap_or((self.b.scope(), self.b.container()));
-                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, scope, container);
+                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED, scope, container);
                 }
                 for constraint in parts(node).into_iter().skip(1) {
                     self.node(constraint);
@@ -188,7 +188,7 @@ impl Ecma<'_, '_> {
             "mapped_type_clause" => {
                 if let Some(name) = node.child_by_field_name("name") {
                     let (scope, path) = (self.b.scope(), self.b.unnamed_path());
-                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER, scope, path);
+                    self.b.declare_in(name, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED, scope, path);
                 }
                 self.keyed(node.child_by_field_name("name"), node.child_by_field_name("type"));
                 self.field(node, "alias");

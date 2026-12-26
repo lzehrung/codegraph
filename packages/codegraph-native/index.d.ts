@@ -158,8 +158,9 @@ export interface GraphColumns {
  * `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
  * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
  * `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
- * the file, a name, a module and all names of another module (0, 2, 3, 4). When the file passes on what it imports, a
- * 1 stands in place of the declaration.
+ * the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
+ * 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
+ * types only, plus 2 for the one value of a module.
  * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that of
  * [`GraphColumns`], with a line of 0 when the name is missing.
  */

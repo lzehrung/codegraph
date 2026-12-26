@@ -197,6 +197,9 @@ impl Ecma<'_, '_> {
         if all.is_empty() {
             all.extend(literals.first());
         }
+        if all.iter().any(|value| matches!(self.b.facts.terms[*value], Term::Function(_))) {
+            self.b.facts.decls[id].flags |= Flags::CALLABLE;
+        }
         let is_unknown = |value: &TermId| self.b.facts.terms[*value] == Term::Unknown;
         self.b.facts.decls[id].typing = if all.len() > MAX_VALUES || all.iter().any(is_unknown) {
             Typing::Unknown

@@ -45,7 +45,7 @@ pub(super) fn conflicts(
 }
 
 /// The uses of a name in one file.
-fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = UseId> + '_ {
+pub(super) fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = UseId> + '_ {
     count(Work::NamesSeen, facts.names.len());
     let id = facts.names.iter().find(|(_, text)| text.name == name).map(|(id, _)| id);
     let uses = id.into_iter().flat_map(|_| facts.uses.iter());
@@ -266,7 +266,7 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
         let (facts, results, leads) = (generation.facts(file)?, generation.results(file)?, generation.imports(file)?);
         let is_public = |name| facts.name(name) == new;
         if ways.contains(&file) && facts.exports.iter().any(|(_, each)| each.name.is_some_and(is_public)) {
-            return Some(Doubt { kind: DoubtKind::Exported, file, at: None });
+            return Some(Doubt { kind: DoubtKind::Exported, file, at: uses_of(facts, new).next() });
         }
         let found = uses_of(facts, new).find(|at| match facts.uses[*at].place {
             Place::Import(import) => leads.targets_of(import).any(is_way),

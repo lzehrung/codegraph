@@ -15,6 +15,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+use super::new_names::uses_of;
 use super::parts::{is_of_outside, parts};
 use super::references::{references, Doubt, DoubtKind, Purpose};
 use super::{is_type, Declared};
@@ -90,9 +91,11 @@ pub(crate) fn related(
             found.obstacles.push(doubt(DoubtKind::Linked, facts.declaring_use(declared[0])));
             continue;
         }
-        if is_first {
-            let taken = new_name.and_then(|name| facts.declared_in(side, name).next());
-            found.obstacles.extend(taken.map(|taken| doubt(DoubtKind::Taken, facts.declaring_use(taken))));
+        // Members of the same name as the old one are looked at with everything else that gets the new one.
+        if let Some(name) = new_name.filter(|_| is_first) {
+            let own = facts.declared_in(side, name).next().filter(|_| declared.is_empty());
+            let taken = own.map(|own| facts.declaring_use(own)).or_else(|| given_in(facts, side, name).map(Some));
+            found.obstacles.extend(taken.map(|at| doubt(DoubtKind::Taken, at)));
         }
         let is_whole = kin.seen[&holder] || !declared.is_empty();
         kin.seen.insert(holder, is_whole);
@@ -150,6 +153,18 @@ fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ 
     let near = [id.index().checked_sub(1), Some(id.index()), Some(id.index() + 1)].into_iter().flatten();
     let is_same = move |at: &usize| facts.decls.as_slice().get(*at).is_some_and(|decl| decl.span == facts.decls[id].span);
     near.filter(is_same).map(DeclId::new)
+}
+
+/// Where the code of a script class gives its value a member that nothing declares: `this.name = value`.
+fn given_in(facts: &FileFacts, side: TypePath, name: Name) -> Option<UseId> {
+    if !facts.is_untyped {
+        return None;
+    }
+    let is_own = |of: TermId| match facts.terms[of] {
+        Term::This { class, instance } => side == if instance { of_values(class) } else { of_name(class) },
+        _ => false,
+    };
+    uses_of(facts, name).find(|at| matches!(facts.uses[*at].place, Place::Member(of) if is_own(of)))
 }
 
 /// The clauses that give a type members or ask for them.
@@ -312,6 +327,16 @@ impl<'g> Kin<'g> {
         })
     }
 
+    /// Whether some code can have a value of a class. Nobody makes one of a class that nothing names.
+    fn is_used(&self, holder: Holder) -> bool {
+        let names = self.declarations(holder);
+        let is_named = |name: &Declared| {
+            let uses = references(self.generation, *name, Purpose::Read, self.threads);
+            !uses.sites.is_empty() || !uses.doubts.is_empty()
+        };
+        names.is_empty() || names.iter().any(is_named)
+    }
+
     /// The members of the values of a class, and whether a value can lack each. Nothing if it has some that nobody knows.
     fn members(&self, holder: Holder) -> Option<HashMap<Name, bool>> {
         let (mut names, mut seen, mut open) = (HashMap::new(), HashSet::from([holder]), vec![holder]);
@@ -384,12 +409,13 @@ impl Member<'_> {
         match (self.form, form) {
             (Form::Shape, _) | (_, Form::Shape) | (Form::Class { is_open: true }, Form::Object) => true,
             (Form::Class { is_open: true }, Form::Class { is_open: true }) => {
-                let own = kin.members((self.file, self.decl.container));
-                let other = kin.members((file, other.container));
+                let classes = [(self.file, self.decl.container), (file, other.container)];
+                let [own, other] = classes.map(|class| kin.members(class));
                 let fits = |given: &HashMap<_, _>, wanted: &HashMap<_, bool>| {
                     wanted.iter().all(|(name, is_optional)| *is_optional || given.contains_key(name))
                 };
-                own.zip(other).is_none_or(|(own, other)| fits(&own, &other) || fits(&other, &own))
+                let is_like = own.zip(other).is_none_or(|(own, other)| fits(&own, &other) || fits(&other, &own));
+                is_like && classes.iter().all(|class| kin.is_used(*class))
             }
             _ => false,
         }

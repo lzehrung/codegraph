@@ -89,7 +89,8 @@ fn a_member_that_nothing_else_needs_takes_a_new_name() {
         "export enum Box { run }",
         "export class Box { constructor(public run: number) { this.run = run } }",
         "export namespace Box { export function run() {} }",
-        "export class Box { run() {} size = 1 }\nexport class Can { run() {} color = 1 }",
+        "export class Box { run() {} size = 1 }\nexport class Can { run() {} color = 1 }\nexport const all = [Box, Can]",
+        "export class Box { run() {} }\nexport class Can { run() {} }\nexport const box = new Box()",
         "export class Box { private run() {} }\nexport interface Can { run(): void }",
         "export class Box { private run() {} }\nexport const get = (box: Box) => box['run']",
     ] {
@@ -106,9 +107,8 @@ fn a_member_keeps_its_name_where_something_else_has_to_have_it_too() {
         "export interface Box { run: number }\nexport const can = { |run: 1 }",
         "export interface Box { run(): void }\nexport class Can { |run() {} }",
         "export class Box { run() {} }\nexport const can = { |run() {} }",
-        "export class Box { run() {} size?: number }\nexport class Can { |run() {} color = 1 }",
+        "export class Box { run() {} size?: number }\nexport class Can { |run() {} color = 1 }\nexport const all = [Box, Can]",
         "export class Box { run() {} }\nexport const get = (box: Box, key: '|run') => box[key]",
-
         "export interface Box { run: number }\nexport type Getters = { [K in keyof Box as `get${Capitalize<K>}`]: |Box[K] }",
     ] {
         against_run(source);

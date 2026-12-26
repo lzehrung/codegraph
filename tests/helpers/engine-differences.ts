@@ -51,7 +51,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["box.ts:2:3"],
       kinds: ["function"],
       references: ["complete box.ts:2:3 box.ts:3:24"],
-      safe: [false],
+      safe: [true],
       calls: ["box.ts:over -> box.ts:target @box.ts:3:24"],
     },
   },
@@ -86,7 +86,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["router.ts:3:3"],
       kinds: ["variable"],
       references: ["complete router.ts:3:3 router.ts:5:53"],
-      safe: [false],
+      safe: [true],
       calls: [],
     },
   },
@@ -204,7 +204,7 @@ export const ENGINE_DIFFERENCES = table({
     },
   },
   "an implemented interface": {
-    why: "The same in TypeScript: every use is in the list, and only the rename has to reach the other declaration.",
+    why: "Every use of a member is in its list, and a new name reaches the members of all types that the declarations tie together.",
     files: {
       "a.ts":
         "export interface Runner { run(): void }\nexport class Job implements Runner { run() {} }\nexport function use(job: Job) { job.run(); }\n",
@@ -239,7 +239,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["a.ts:2:38"],
       kinds: ["function"],
       references: ["complete a.ts:1:27", "complete a.ts:2:38 a.ts:3:37"],
-      safe: [false, false],
+      safe: [true, true],
       calls: ["a.ts:use -> a.ts:run @a.ts:3:37"],
     },
   },
@@ -280,40 +280,6 @@ export const ENGINE_DIFFERENCES = table({
       calls: ["outer.go:use -> core.go:Save @outer.go:5:23"],
     },
   },
-  "a rename of a member": {
-    why: "Code can need a member by key or by the shape of a type, where nothing spells its name.",
-    files: {
-      "a.ts": "export interface Line { sku: string }\nexport function read(line: Line) { return line.sku; }\n",
-    },
-    uses: [
-      {
-        file: "a.ts",
-        line: 2,
-        token: "sku",
-      },
-    ],
-    declarations: [
-      {
-        file: "a.ts",
-        line: 1,
-        token: "sku",
-      },
-    ],
-    typescript: {
-      gotos: ["a.ts:1:25"],
-      kinds: ["variable"],
-      references: ["complete a.ts:1:25 a.ts:2:48"],
-      safe: [true],
-      calls: [],
-    },
-    rust: {
-      gotos: ["a.ts:1:25"],
-      kinds: ["variable"],
-      references: ["complete a.ts:1:25 a.ts:2:48"],
-      safe: [false],
-      calls: [],
-    },
-  },
   "a member read by key": {
     why: 'The compiler lists object["name"] like object.name.',
     files: {
@@ -346,7 +312,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["a.ts:1:42"],
       kinds: ["variable"],
       references: ["complete a.ts:1:42 a.ts:2:49 a.ts:2:63"],
-      safe: [false],
+      safe: [true],
       calls: [],
     },
   },
@@ -457,7 +423,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["a.ts:2:10"],
       kinds: ["function"],
       references: ["complete a.ts:2:10 a.ts:5:7"],
-      safe: [false],
+      safe: [true],
       calls: [],
     },
   },
@@ -762,7 +728,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["a.js:2:3"],
       kinds: ["function"],
       references: ["complete a.js:2:3 a.js:7:15"],
-      safe: [false],
+      safe: [true],
       calls: ["a.js:run -> a.js:save @a.js:7:15"],
     },
   },
@@ -797,7 +763,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["a.ts:2:3"],
       kinds: ["function"],
       references: ["complete a.ts:2:3 a.ts:7:13"],
-      safe: [false],
+      safe: [true],
       calls: [],
     },
   },
@@ -868,6 +834,552 @@ export const ENGINE_DIFFERENCES = table({
       kinds: ["function"],
       references: ["complete a.js:1:10 a.js:2:16 b.js:1:8 b.js:2:1"],
       safe: [true],
+      calls: [],
+    },
+  },
+  "a member behind a known type": {
+    why: "The types of the code prove which member the name means, also in an intersection, a pattern or a variable that gets a new value.",
+    files: {
+      "a.ts":
+        'export interface Line { sku: string }\nexport interface Other { id: number }\nexport const both = (item: Line & Other) => item.sku;\nexport const { sku: taken }: Line = { sku: "a" };\nexport class Box { run() {} }\nexport function use(make: () => Box) {\n  let box = new Box();\n  box = make();\n  box.run();\n}\n',
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "sku",
+      },
+      {
+        file: "a.ts",
+        line: 4,
+        token: "sku",
+      },
+      {
+        file: "a.ts",
+        line: 9,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "sku",
+      },
+      {
+        file: "a.ts",
+        line: 5,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found", "not_found"],
+      kinds: ["not_found", "not_found", "not_found"],
+      references: ["partial a.ts:1:25", "partial a.ts:5:20"],
+      safe: [false, false],
+      calls: ["a.ts:use -> a.ts:make @a.ts:8:9"],
+    },
+    rust: {
+      gotos: ["a.ts:1:25", "a.ts:1:25", "a.ts:5:20"],
+      kinds: ["variable", "variable", "function"],
+      references: ["complete a.ts:1:25 a.ts:3:50 a.ts:4:16 a.ts:4:39", "complete a.ts:5:20 a.ts:9:7"],
+      safe: [true, true],
+      calls: ["a.ts:use -> a.ts:make @a.ts:8:9", "a.ts:use -> a.ts:run @a.ts:9:7"],
+    },
+  },
+  "an unexported name": {
+    why: "The module keeps the name to itself, so an import of it finds nothing.",
+    files: {
+      "lib.ts": "export function shown() {}\nfunction hidden() {}\n",
+      "use.ts": 'import { hidden, shown } from "./lib";\nhidden();\nshown();\n',
+    },
+    uses: [
+      {
+        file: "use.ts",
+        line: 2,
+        token: "hidden",
+      },
+      {
+        file: "use.ts",
+        line: 3,
+        token: "shown",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 2,
+        token: "hidden",
+      },
+    ],
+    typescript: {
+      gotos: ["lib.ts:2:10", "lib.ts:1:17"],
+      kinds: ["function", "function"],
+      references: ["complete lib.ts:2:10 use.ts:1:10 use.ts:2:1"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "lib.ts:1:17"],
+      kinds: ["not_found", "function"],
+      references: ["complete lib.ts:2:10"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a class with two bases": {
+    why: "The compiler reports the second base and goes on with the first.",
+    files: {
+      "a.ts":
+        "class Left { run() {} }\nclass Right { run() {} }\nclass Both extends Left, Right {\n  go() { this.run(); }\n}\nexport { Both };\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 4,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "run",
+      },
+      {
+        file: "a.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.ts:1:14", "partial a.ts:2:15"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:1:14"],
+      kinds: ["function"],
+      references: ["complete a.ts:1:14 a.ts:4:15", "complete a.ts:2:15"],
+      safe: [false, false],
+      calls: ["a.ts:go -> a.ts:run @a.ts:4:15"],
+    },
+  },
+  "a quoted name": {
+    why: "The quotes belong to the literal and not to the name, so a rename keeps them.",
+    files: {
+      "a.ts": 'export class Box {\n  "run"() {}\n}\nexport const use = (box: Box) => box.run();\n',
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 4,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete a.ts:2:3"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:2:4"],
+      kinds: ["function"],
+      references: ["complete a.ts:2:4 a.ts:4:38"],
+      safe: [true],
+      calls: ["a.ts:use -> a.ts:run @a.ts:4:38"],
+    },
+  },
+  "a string with the name": {
+    why: "A string is no use. Code can look for a member by it, so only the rename is refused.",
+    files: {
+      "a.ts":
+        'export interface Line { sku: string }\nexport const key = "sku";\nexport const read = (line: Line) => line.sku;\n',
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "sku",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "sku",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:1:25"],
+      kinds: ["variable"],
+      references: ["partial a.ts:1:25 a.ts:3:42"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:1:25"],
+      kinds: ["variable"],
+      references: ["complete a.ts:1:25 a.ts:3:42"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a name of an outside module": {
+    why: "The package is not a part of the project, so its names are none of the project.",
+    files: {
+      "lib.ts": "export function run() {}\n",
+      "use.ts": 'import { run } from "not-a-part";\nrun();\n',
+    },
+    uses: [
+      {
+        file: "use.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial lib.ts:1:17"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete lib.ts:1:17"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "an export inside a namespace": {
+    why: "Only the namespace gives the name out. An import of it from the module finds nothing.",
+    files: {
+      "lib.ts": "export namespace Kit {\n  export function run() {}\n}\n",
+      "use.ts": 'import { run, Kit } from "./lib";\nrun();\nKit.run();\n',
+    },
+    uses: [
+      {
+        file: "use.ts",
+        line: 2,
+        token: "run",
+      },
+      {
+        file: "use.ts",
+        line: 3,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["lib.ts:2:19", "lib.ts:2:19"],
+      kinds: ["function", "function"],
+      references: ["complete lib.ts:2:19 use.ts:1:10 use.ts:2:1 use.ts:3:5"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "lib.ts:2:19"],
+      kinds: ["not_found", "function"],
+      references: ["partial lib.ts:2:19 use.ts:3:5"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a place without a name": {
+    why: "A word of the language, a comment and a string hold no name, so a question there finds nothing.",
+    files: {
+      "a.ts": 'export class Box {\n  run() {}\n  go() { this.run(); }\n}\nexport const label = "text";\n',
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "this",
+      },
+      {
+        file: "a.ts",
+        line: 5,
+        token: "text",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "Box",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:1:14", "not_found"],
+      kinds: ["class", "not_found"],
+      references: ["complete a.ts:1:14"],
+      safe: [true],
+      calls: ["a.ts:go -> a.ts:run @a.ts:3:15"],
+    },
+    rust: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["complete a.ts:1:14"],
+      safe: [true],
+      calls: ["a.ts:go -> a.ts:run @a.ts:3:15"],
+    },
+  },
+  "a CommonJS export": {
+    why: "The property is a declaration of its own, which other files find. The name of the function is known inside it only.",
+    files: {
+      "lib.js": "exports.run = function run() {};\n",
+      "use.js": 'const { run } = require("./lib");\nrun();\n',
+    },
+    uses: [
+      {
+        file: "use.js",
+        line: 2,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.js",
+        line: 1,
+        token: "run",
+      },
+      {
+        file: "lib.js",
+        line: 1,
+        token: "run",
+        occurrence: 2,
+      },
+    ],
+    typescript: {
+      gotos: ["lib.js:1:24"],
+      kinds: ["function"],
+      references: ["not_found", "partial lib.js:1:24 use.js:1:9 use.js:2:1"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib.js:1:9"],
+      kinds: ["function"],
+      references: ["complete lib.js:1:9 use.js:1:9 use.js:2:1", "partial lib.js:1:24"],
+      safe: [true, false],
+      calls: [],
+    },
+  },
+  "a declaration with overloads": {
+    why: "The overloads of a function are one thing: they share their uses, their export and a new name.",
+    files: {
+      "a.ts":
+        "export interface Parser {\n  parse(text: string): void;\n  parse(text: string, flags: number): void;\n}\nexport const use = (parser: Parser) => parser.parse('a', 1);\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 5,
+        token: "parse",
+        occurrence: 3,
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "parse",
+      },
+      {
+        file: "a.ts",
+        line: 3,
+        token: "parse",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:3:3"],
+      kinds: ["function"],
+      references: ["complete a.ts:2:3", "complete a.ts:3:3 a.ts:5:47"],
+      safe: [true, true],
+      calls: ["a.ts:use -> a.ts:parse @a.ts:5:47"],
+    },
+    rust: {
+      gotos: ["a.ts:3:3"],
+      kinds: ["function"],
+      references: ["complete a.ts:2:3 a.ts:3:3 a.ts:5:47", "complete a.ts:2:3 a.ts:3:3 a.ts:5:47"],
+      safe: [true, true],
+      calls: ["a.ts:use -> a.ts:parse @a.ts:5:47"],
+    },
+  },
+  "a caught value": {
+    why: "Anything can be thrown, also a module, so its property can be the function. The answer is cautious.",
+    files: {
+      "lib.ts": "export function run() {}\n",
+      "use.ts":
+        'import { run } from "./lib";\nexport function go() {\n  try {\n    run();\n  } catch ({ run }) {\n    run();\n  }\n}\n',
+    },
+    uses: [
+      {
+        file: "use.ts",
+        line: 4,
+        token: "run",
+      },
+      {
+        file: "use.ts",
+        line: 6,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["lib.ts:1:17", "use.ts:5:14"],
+      kinds: ["function", "variable"],
+      references: ["complete lib.ts:1:17 use.ts:1:10 use.ts:4:5"],
+      safe: [true],
+      calls: ["use.ts:go -> lib.ts:run @use.ts:4:5", "use.ts:go -> use.ts:run @use.ts:6:5"],
+    },
+    rust: {
+      gotos: ["lib.ts:1:17", "use.ts:5:14"],
+      kinds: ["function", "variable"],
+      references: ["partial lib.ts:1:17 use.ts:1:10 use.ts:4:5"],
+      safe: [false],
+      calls: ["use.ts:go -> lib.ts:run @use.ts:4:5", "use.ts:go -> use.ts:run @use.ts:6:5"],
+    },
+  },
+  "a name in a conditional type": {
+    why: "A name behind `infer` and the key of a mapped type are declarations.",
+    files: {
+      "a.ts":
+        "export type Item<T> = T extends Array<infer One> ? One : never;\nexport type Copy<T> = { [Key in keyof T]: T[Key] };\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "One",
+        occurrence: 2,
+      },
+      {
+        file: "a.ts",
+        line: 2,
+        token: "Key",
+        occurrence: 2,
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "Item",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["complete a.ts:1:13"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:1:45", "a.ts:2:26"],
+      kinds: ["type", "type"],
+      references: ["complete a.ts:1:13"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a duplicate declaration": {
+    why: "The compiler reports the second declaration and still knows what the name stands for.",
+    files: {
+      "a.ts": "export class Box {\n  #run() {}\n  #run() {}\n  go() { this.#run(); }\n}\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 4,
+        token: "#run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 2,
+        token: "#run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.ts:2:3"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:2:3"],
+      kinds: ["function"],
+      references: ["complete a.ts:2:3 a.ts:3:3 a.ts:4:15"],
+      safe: [false],
+      calls: ["a.ts:go -> a.ts:#run @a.ts:4:15"],
+    },
+  },
+  "a class that implements a type": {
+    why: "A class has to declare what it implements, and gets nothing from there.",
+    files: {
+      "a.ts": "export interface Face { run(): void }\nexport class Box implements Face {\n  go() { this.run(); }\n}\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:1:25"],
+      kinds: ["function"],
+      references: ["complete a.ts:1:25 a.ts:3:15"],
+      safe: [true],
+      calls: ["a.ts:go -> a.ts:run @a.ts:3:15"],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.ts:1:25"],
+      safe: [false],
       calls: [],
     },
   },

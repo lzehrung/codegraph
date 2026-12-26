@@ -260,6 +260,9 @@ impl Ecma<'_, '_> {
             self.b.bind_in(self.b.scope(), owner);
         }
         let decl = owner.or_else(|| name.map(|name| self.b.declare(name, DeclKind::Class, Flags::default())));
+        if let Some(decl) = decl.filter(|_| node.kind() == "abstract_class_declaration") {
+            self.b.facts.decls[decl].flags |= Flags::OVERRIDABLE;
+        }
         let path = self.b.path_or_unnamed(decl);
         self.b.enter(ScopeKind::Head, whole);
         self.b.enter_container(path);
@@ -339,6 +342,10 @@ impl Ecma<'_, '_> {
                 }
                 "public_field_definition" | "field_definition" | "property_signature" => {
                     match rest.next_if(|next| goes_on(part, *next)) {
+                        Some(callable) if self.is_construct(part) => {
+                            self.exclude(part, Exclusion::Description);
+                            self.callable(callable, None, receiver);
+                        }
                         Some(callable) => self.method(part, callable, receiver),
                         None => self.member_field(part, receiver),
                     }
@@ -360,12 +367,26 @@ impl Ecma<'_, '_> {
         self.b.leave();
     }
 
+    /// Whether a word that stands alone on its line is the `new` of a construct signature. With anything else beside it,
+    /// it is the name of a method.
+    fn is_construct(&self, field: Node) -> bool {
+        let is_new = field.child_by_field_name("name").is_some_and(|name| self.b.text(name) == "new");
+        is_new && field.child_count() == 1 && field.kind() == "property_signature"
+    }
+
     /// Declares a member whose name is spelled out. A computed name is only read.
     fn member(&mut self, node: Node, kind: DeclKind, receiver: Receiver) -> Option<DeclId> {
         let key = node.child_by_field_name("name").or_else(|| node.child_by_field_name("property"))?;
-        let Some(name) = key_name(key) else {
-            self.children(key);
+        // A place in broken text where the parser misses a name.
+        if key.byte_range().is_empty() {
             return None;
+        }
+        let Some(name) = key_name(key) else {
+            // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
+            let flags = Flags::MEMBER | self.modifiers(node);
+            let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
+            self.children(key);
+            return Some(decl);
         };
         // A private name is read through the class around the code, which does not tell static ones apart.
         let is_private = name.kind() == "private_property_identifier";
@@ -436,6 +457,7 @@ impl Ecma<'_, '_> {
         }
     }
 }
+
 
 /// Whether `next` is the rest of the method that `field` names. The parser library ends a member behind a name that stands
 /// alone on its line, although the parameters follow on the next one.

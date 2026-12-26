@@ -1413,7 +1413,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(["ts", "tsx"] as const)(
     "retains native %s split methods across cold and reopened caches",
     async (extension) => {
-      useTypeScriptEngine("a name on two lines");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-split-methods-"));
       tempDirs.push(root);
       await writeFixtureFiles(root, typescriptSplitMethodSources(extension));
@@ -1426,7 +1425,6 @@ nativeDescribe("native semantic coverage", () => {
   );
 
   it("keeps TypeScript member call targets current in memory, disk, and reopened detailed graphs", async () => {
-    useTypeScriptEngine("a call through a property");
     await withBatch3Fixture("cg-ts-member-call-cache-", TYPESCRIPT_MEMBER_CALL_SOURCES, async ({ root, files }) => {
       const cacheOptions = { cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
       const session = (cache: "off" | "memory" | "disk") =>
@@ -1521,7 +1519,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("updates TypeScript parameter-property navigation, references, renames, and graphs across cache reopen", async () => {
-    useTypeScriptEngine("a member read by key");
     const sources = {
       "repo.ts": PARAMETER_PROPERTY_SOURCES["repo.ts"],
       "host.ts": PARAMETER_PROPERTY_SOURCES["host.ts"].replace("public /* field */ readonly ", ""),
@@ -1678,7 +1675,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps TypeScript interface property answers current across an implementer, a base move and a rename", async () => {
-    useTypeScriptEngine("a rename of a member");
     const sources = {
       "types.ts": "export interface Line { sku: string; run(): number }\n",
       "read.ts": 'import type { Line } from "./types";\nexport function read(x: Line) { return x.sku + x.run(); }\n',
@@ -1758,7 +1754,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps a JavaScript callable-field target independent of TypeScript callers", async () => {
-    useTypeScriptEngine("a call through a property");
     const sources = {
       "api.ts": "export interface Router { match(): number; }",
       "model.ts": [
@@ -5188,7 +5183,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(INHERITED_METHOD_LANGUAGES)(
     "keeps %s inherited method rename safety in cold, warm memory, and reopened disk builds",
     async (language) => {
-      if (language === "ts" || language === "tsx") useTypeScriptEngine("an implemented interface");
       await withBatch3Fixture("cg-inherited-method-rename-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
         const { root } = fixture;
         const options = { threads: 1, cacheDir: path.join(root, ".codegraph") };
@@ -5218,7 +5212,6 @@ nativeDescribe("native semantic coverage", () => {
   );
 
   it("drops and restores an inherited method link across source edits and reopened caches", async () => {
-    useTypeScriptEngine("an implemented interface");
     const sources = INHERITED_METHOD_SOURCES.ts;
     await withBatch3Fixture("cg-inherited-method-cache-edits-", sources, async ({ root, files }) => {
       const cacheOptions = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
@@ -5256,7 +5249,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("updates a direct default interface link when its export changes", async () => {
-    useTypeScriptEngine("an implemented interface");
     const sources = {
       "Api.ts": "export default interface Service { run(): void }\n",
       "Child.ts": 'import type Api from "./Api";\nexport class Child implements Api { run() {} }\n',
@@ -5424,7 +5416,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(QUALIFIED_BASE_FIXTURES)(
     "keeps $language qualified bases identical across a native disk-cache reload",
     async (fixture) => {
-      if (fixture.language === "JavaScript") useTypeScriptEngine("a base of an outside module");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-"));
       const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-cache-"));
       tempDirs.push(root, cacheDir);

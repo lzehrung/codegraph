@@ -3,6 +3,7 @@ import path from "node:path";
 import { collectGraph, buildProjectIndex } from "../src/index.js";
 import type { ImportBinding } from "../src/index.js";
 import { readOnlySamplePath } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { exportedNameOf, expectFileEdgeTo } from "./helpers/narrow.js";
 
@@ -17,6 +18,14 @@ function expectNamespaceImport(binding: ImportBinding | undefined, localNS: stri
 
 describe("Complex Monorepo Scenarios", () => {
   const root = readOnlySamplePath("complex-monorepo");
+  // The `paths` of the web app replace those of the config that it extends, and the package has no manifest.
+  const sharedTypes = byEngine(
+    "a name without a mapping",
+    expect.stringContaining("packages/shared-types/src/index.ts"),
+    {
+      external: "@complex/shared-types",
+    },
+  );
 
   it("resolves path aliases from tsconfig.json", async () => {
     const mainFile = path.join(root, "packages/web-app/src/main.ts").replace(/\\/g, "/");
@@ -93,7 +102,7 @@ describe("Complex Monorepo Scenarios", () => {
     expect(typeImport).toBeDefined();
     // This confirms the fix for TS type-only detection
     expect(typeImport?.typeOnly).toBe(true);
-    expect(typeImport?.resolved).toContain("packages/shared-types/src/index.ts");
+    expect(typeImport?.resolved).toEqual(sharedTypes);
   });
 
   it("handles type-only imports in TSX files", async () => {
@@ -105,8 +114,7 @@ describe("Complex Monorepo Scenarios", () => {
     expect(typeImport).toBeDefined();
     // This confirms the fix for TSX type-only detection
     expect(typeImport?.typeOnly).toBe(true);
-    expect(typeImport?.resolved).not.toBeUndefined();
-    expect(typeof typeImport?.resolved).toBe("string");
+    expect(typeImport?.resolved).toEqual(sharedTypes);
   });
 
   it("resolves subpath exports from package.json", async () => {

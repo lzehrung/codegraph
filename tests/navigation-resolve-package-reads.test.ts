@@ -17,6 +17,7 @@ import { fileIdentityKey } from "../src/util/paths.js";
 import { collectJvmFileFacts, type JvmFileFacts } from "../src/util/jvm-tree.js";
 import { parseSyntaxTree, type JvmLanguageId } from "../src/util/syntax-tree.js";
 import { createTempProjectRoot, type TempProjectFile } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectResolvedDef, makeTestProjectIndex } from "./helpers/narrow.js";
 
 const GO_CALLER = "package app\n\nfunc Main() {\n\tWidget()\n}\n";
@@ -90,6 +91,7 @@ describe("package export resolution", () => {
   });
 
   it("takes package declarations from retained parsed source instead of the file", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await createTempProjectRoot("cg-package-go-parsed-", [
       { path: "app/main.go", contents: GO_CALLER },
       { path: "app/widget.go", contents: GO_WIDGET },

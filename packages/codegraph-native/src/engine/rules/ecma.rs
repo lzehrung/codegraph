@@ -20,6 +20,8 @@ pub(super) static RULES: Rules = Rules {
         (Kind::OF_PARENT, &["identifier", "type_identifier", "property_identifier"]),
         (Kind::DECLARATOR, &["variable_declarator"]),
         (Kind::EXPORT, &["export_statement"]),
+        (Kind::ASSIGNMENT, &["assignment_expression"]),
+        (Kind::STATEMENT, &["expression_statement"]),
     ],
     quoted: ecma::quoted,
     has_type_names: true,

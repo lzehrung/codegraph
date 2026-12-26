@@ -26,21 +26,12 @@ pub(crate) struct Taken<'g> {
     pub name: &'g str,
 }
 
-fn taken<'g>(
-    generation: &'g Generation,
-    file: FileId,
-    facts: &'g FileFacts,
-    id: UseId,
-    target: Declared,
-) -> Option<Taken<'g>> {
+fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id: UseId) -> Option<Taken<'g>> {
     let (leads, results) = (generation.imports(file)?, generation.results(file)?);
     let own = facts.text(facts.uses[id].name);
     if let Some(module) = qualifier(facts, results, id) {
         let Resolution::Module(Module::File(from)) = results.uses[module.index()] else { return None };
-        // Behind the name of a module stands what the module declares, and then the module is no detour.
-        let declared = generation.facts(target.file)?;
-        let is_direct = from == target.file && declared.text(declared.decls[target.decl].name) == own;
-        return (!is_direct).then_some(Taken { from, name: own });
+        return Some(Taken { from, name: own });
     }
     let (target, name) = match facts.uses[id].place {
         Place::ReExport(export) => match &facts.exports[export].target {
@@ -86,7 +77,8 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         }
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
-            Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id, target))
+            let target = target.fitting(generation, facts.uses[id].usage);
+            Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id))
         }
     }
 }

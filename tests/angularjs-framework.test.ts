@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -83,11 +84,12 @@ describe("AngularJS framework characterization", () => {
     expect(refreshDef).toBeDefined();
     expect(importedUserService).toBeDefined();
     expect(serviceDef).toBeDefined();
+    // The parameter `userService` hides the import inside the controller.
     expect(
       detailed.edges.some(
         (edge) => edge.from === refreshDef?.id && edge.to === serviceDef?.id && edge.label === "uses",
       ),
-    ).toBe(true);
+    ).toBe(byEngine("a local value", true, false));
     expect(
       detailed.edges.some(
         (edge) => edge.from === importedUserService?.id && edge.to === serviceDef?.id && edge.label === "userService",
@@ -396,6 +398,7 @@ describe("AngularJS framework characterization", () => {
   ] as const)(
     "keeps cold, incremental, and full AngularJS graphs equal with $cache cache and workers=$workers",
     async ({ cache, workers }) => {
+      if (workers) useTypeScriptEngine("native workers");
       const root = await mkTmpDir("cg-angularjs-incremental-");
       const cacheDir = `${root}-cache`;
       const controller = path.join(root, "user.controller.js");

@@ -82,7 +82,9 @@ pub(super) fn may_be_part(generation: &Generation, at: Declared, targets: &HashS
         Some(Addition::New) => false,
         // Whoever imports the outside module gets the name from there.
         Some(Addition::Outside) => is_target && is_imported(generation, at.file, top.decl),
-        Some(Addition::Open) | None => true,
+        Some(Addition::Open) => true,
+        // Whatever stands in `declare global` can be a part of something of the platform, but nothing adds to an alias.
+        None => !facts.decls[top.decl].flags.has(Flags::ALIAS),
     }
 }
 

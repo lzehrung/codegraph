@@ -40,6 +40,10 @@ impl Kind {
     const TEXT: Self = Self(1 << 7);
     /// An import, whose string is the address of a module.
     const IMPORT: Self = Self(1 << 8);
+    /// Gives a value to a name that it can declare: `exports.name = value`.
+    pub(crate) const ASSIGNMENT: Self = Self(1 << 9);
+    /// A statement around an assignment.
+    pub(crate) const STATEMENT: Self = Self(1 << 10);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -192,8 +196,10 @@ impl<'t> Walk<'_, 't> {
         if target > 0 && kind_at(target).has(Kind::DECLARATOR) {
             target -= 1;
         }
-        if target > 0 && kind_at(target - 1).has(Kind::EXPORT) {
-            target -= 1;
+        for around in [Kind::EXPORT, Kind::ASSIGNMENT, Kind::STATEMENT] {
+            if target > 0 && kind_at(target - 1).has(around) {
+                target -= 1;
+            }
         }
         let (before, declaration) = self.around.get(target).map_or((before, name), |each| (each.before, each.node));
         if let Some(run) = before {

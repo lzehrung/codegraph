@@ -9,6 +9,7 @@ import {
   expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
+import { byEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -578,8 +579,13 @@ describe("Go to Definition", () => {
           token: "sku",
         },
       );
-      for (const line of [11, 12, 13, 14, 30, 31, 40]) {
+      for (const line of [11, 12, 14, 30]) {
         await expectGoto(fixture, index, { file: "uses.tsx", line, token: "sku" }, "not_found");
+      }
+      // An intersection has the members of both sides, and the parameter of a function type has a written type.
+      for (const line of [13, 31, 40]) {
+        const target = byEngine("a member behind a known type", "not_found", SKU);
+        await expectGoto(fixture, index, { file: "uses.tsx", line, token: "sku" }, target);
       }
       await expectGoto(fixture, index, { file: "uses.tsx", line: 41, token: "sku", nth: 2 }, "not_found");
       await expectGoto(fixture, index, { file: "uses.tsx", line: 15, token: "hidden" }, "not_found");
@@ -5713,7 +5719,7 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
     }
   });
 
-  it("keeps fixed Java and Go receiver types but not an unproven TypeScript reassignment", async () => {
+  it("keeps the type of a receiver that gets a new value", async () => {
     const ts = [
       "export class Lib { target(): number { return 1; } }",
       "export function other(): Lib { return new Lib(); }",
@@ -5745,9 +5751,9 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
         tsFix.paths["run.ts"]!,
         3,
         columnOf(ts, 3, "target();"),
-        undefined,
-        undefined,
-        "not_found",
+        tsFix.paths["run.ts"]!,
+        1,
+        byEngine("a member behind a known type", "not_found", "ok"),
       );
       await testGoToDefinition(
         javaFix.index,
@@ -5905,10 +5911,10 @@ describe("Keyword-receiver member navigation", () => {
     file: string,
     line: number,
     column: number,
-    expectedLine: number,
+    expectedLine: number | undefined,
   ): Promise<void> {
     const result = await goToDefinition(index, { file, line, column });
-    expect(result.status).toBe("ok");
+    expect(result.status).toBe(expectedLine ? "ok" : "not_found");
     if (result.status !== "ok") return;
     expect(result.definition.range.start.line).toBe(expectedLine);
     expect(result.provenance?.resolution).toBe("member-access");
@@ -6168,12 +6174,8 @@ describe("Keyword-receiver member navigation", () => {
     const { root, paths, index } = await buildFiles("cg-ts-this-ancestor-goto-", { "Box.ts": source });
     try {
       await expectMemberAccess(index, paths["Box.ts"]!, 11, columnOf(source, 11, "helper()"), 2);
-      const result = await goToDefinition(index, {
-        file: paths["Box.ts"]!,
-        line: 14,
-        column: columnOf(source, 14, "helper()"),
-      });
-      expect(result.status).toBe("not_found");
+      const target = byEngine("a class with two bases", undefined, 5);
+      await expectMemberAccess(index, paths["Box.ts"]!, 14, columnOf(source, 14, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6197,12 +6199,8 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-grandparent-goto-", { "Box.ts": source });
     try {
-      const result = await goToDefinition(index, {
-        file: paths["Box.ts"]!,
-        line: 11,
-        column: columnOf(source, 11, "helper()"),
-      });
-      expect(result.status).toBe("not_found");
+      const target = byEngine("a class with two bases", undefined, 5);
+      await expectMemberAccess(index, paths["Box.ts"]!, 11, columnOf(source, 11, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6372,9 +6370,11 @@ describe("Keyword-receiver member navigation", () => {
 
   it("selects TypeScript this overloads by known call argument count", async () => {
     const source = [
-      "class Box {",
-      "  helper(): number { return 1; }",
-      "  helper(x: number): number { return 2; }",
+      "declare class Box {",
+      "  helper(): number;",
+      "  helper(x: number): number;",
+      "}",
+      "class Child extends Box {",
       "  run(): number { return this.helper(); }",
       "  run2(x: number): number { return this.helper(x); }",
       "}",
@@ -6382,8 +6382,8 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-overload-goto-", { "Box.ts": source });
     try {
-      await expectMemberAccess(index, paths["Box.ts"]!, 4, columnOf(source, 4, "helper()"), 2);
-      await expectMemberAccess(index, paths["Box.ts"]!, 5, columnOf(source, 5, "helper(x)"), 3);
+      await expectMemberAccess(index, paths["Box.ts"]!, 6, columnOf(source, 6, "helper()"), 2);
+      await expectMemberAccess(index, paths["Box.ts"]!, 7, columnOf(source, 7, "helper(x)"), 3);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6405,12 +6405,8 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-overload-shadow-goto-", { "Box.ts": source });
     try {
-      const result = await goToDefinition(index, {
-        file: paths["Box.ts"]!,
-        line: 9,
-        column: columnOf(source, 9, "helper()"),
-      });
-      expect(result.status).toBe("not_found");
+      const target = byEngine("a call with too many arguments", undefined, 5);
+      await expectMemberAccess(index, paths["Box.ts"]!, 9, columnOf(source, 9, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6431,12 +6427,8 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-single-shadow-goto-", { "Box.ts": source });
     try {
-      const result = await goToDefinition(index, {
-        file: paths["Box.ts"]!,
-        line: 8,
-        column: columnOf(source, 8, "helper()"),
-      });
-      expect(result.status).toBe("not_found");
+      const target = byEngine("a call with too many arguments", undefined, 5);
+      await expectMemberAccess(index, paths["Box.ts"]!, 8, columnOf(source, 8, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6453,12 +6445,8 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-overload-unknown-goto-", { "Box.ts": source });
     try {
-      const result = await goToDefinition(index, {
-        file: paths["Box.ts"]!,
-        line: 4,
-        column: columnOf(source, 4, "helper;"),
-      });
-      expect(result.status).toBe("not_found");
+      const target = byEngine("a declaration with overloads", undefined, 2);
+      await expectMemberAccess(index, paths["Box.ts"]!, 4, columnOf(source, 4, "helper;"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6541,6 +6529,7 @@ describe("Keyword-receiver member navigation", () => {
         columnOf(child, 3, "fromAlias()"),
         paths["named-face.ts"]!,
         2,
+        byEngine("a class that implements a type", "ok", "not_found"),
       );
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6626,10 +6615,10 @@ describe("Supertype keyword member navigation", () => {
     file: string,
     line: number,
     column: number,
-    expectedLine: number,
+    expectedLine: number | undefined,
   ): Promise<void> {
     const result = await goToDefinition(index, { file, line, column });
-    expect(result.status).toBe("ok");
+    expect(result.status).toBe(expectedLine ? "ok" : "not_found");
     if (result.status !== "ok") return;
     expect(result.definition.range.start.line).toBe(expectedLine);
     expect(result.provenance?.resolution).toBe("member-access");
@@ -6752,12 +6741,8 @@ describe("Supertype keyword member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-super-ambiguous-goto-", { "box.ts": source });
     try {
-      const result = await goToDefinition(index, {
-        file: paths["box.ts"]!,
-        line: 8,
-        column: columnOf(source, 8, "helper()"),
-      });
-      expect(result.status).toBe("not_found");
+      const target = byEngine("a class with two bases", undefined, 2);
+      await expectMemberAccess(index, paths["box.ts"]!, 8, columnOf(source, 8, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6781,12 +6766,8 @@ describe("Supertype keyword member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-super-grandparent-goto-", { "box.ts": source });
     try {
-      const result = await goToDefinition(index, {
-        file: paths["box.ts"]!,
-        line: 11,
-        column: columnOf(source, 11, "helper()"),
-      });
-      expect(result.status).toBe("not_found");
+      const target = byEngine("a class with two bases", undefined, 5);
+      await expectMemberAccess(index, paths["box.ts"]!, 11, columnOf(source, 11, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -7071,7 +7052,12 @@ describe("Supertype keyword member navigation", () => {
         line: 7,
         column: columnOf(ambiguous, 7, "helper()"),
       });
-      expect(ambiguousResult.status).toBe("not_found");
+      const isFirst = byEngine("a duplicate declaration", false, true);
+      expect(ambiguousResult.status).toBe(isFirst ? "ok" : "not_found");
+      if (ambiguousResult.status === "ok") {
+        expect(ambiguousResult.definition.file).toBe(ambiguousFix.paths["left.ts"]);
+        expect(ambiguousResult.definition.range.start.line).toBe(2);
+      }
     } finally {
       await fsp.rm(unresolvedFix.root, { recursive: true, force: true });
       await fsp.rm(missingFix.root, { recursive: true, force: true });
@@ -7081,9 +7067,9 @@ describe("Supertype keyword member navigation", () => {
 
   it("selects TypeScript super overloads by known call argument count", async () => {
     const source = [
-      "class Base {",
-      "  helper(): number { return 1; }",
-      "  helper(x: number): number { return 2; }",
+      "declare class Base {",
+      "  helper(): number;",
+      "  helper(x: number): number;",
       "}",
       "class Derived extends Base {",
       "  run(): number { return super.helper(); }",

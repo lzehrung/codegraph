@@ -10,6 +10,10 @@ export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE === "rust";
 
 /** The parts of the TypeScript engine that the Rust engine has nothing like. */
 type TypeScriptEnginePart =
+  /** The collector of verified references, which a test watches or lets forget one, and what it keeps for an index. */
+  | "reference collector"
+  /** The records of a module, which a test changes by hand after the build. The Rust engine answers from facts of its own. */
+  | "altered module records"
   /** How many files a build parses or takes from a cache. `rust-engine-updates.test.ts` counts the work of the Rust engine. */
   | "parsed files"
   /** The rows of the module cache, in memory and on disk. `rust-engine-reopen.test.ts` covers what the Rust engine keeps. */
@@ -56,8 +60,22 @@ export async function withTypeScriptEngine<T>(
   }
 }
 
-/** Differences that need an edit between two builds, so the test around them is their program. */
+/** Differences that the answers in the table do not show, or that need an edit between two builds. */
 type DifferenceAfterEdit =
+  /** What the source proves has high confidence, also a member or a star import. */
+  | "the confidence of a proof"
+  /** A list that is not complete names the place of the doubt. */
+  | "the place of a doubt"
+  /** Declarations stand in the order of the text. */
+  | "the order of declarations"
+  /** The index lists what a function expression or an assignment names. */
+  | "a name for a value"
+  /** The scripts of a project share their names, also those of the other language. */
+  | "a script beside a script"
+  /** A question on one of several declarations of a variable answers with that one. */
+  | "a variable with two declarations"
+  /** An answer belongs to the text that the build read. No question reads a file. */
+  | "the text of the build"
   /** The Rust engine compares contents, so it sees an edit that Git was told to ignore. */
   | "a hidden edit"
   /** The Rust engine looks for the files behind missing imports in every build. */
@@ -68,6 +86,10 @@ type DifferenceAfterEdit =
   | "a Go constraint method";
 
 /** What a test expects of the engine that answers in this run. */
-export function byEngine<T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: T): T {
+export function byEngine<T, R = T>(
+  _difference: EngineDifference | DifferenceAfterEdit,
+  typescript: T,
+  rust: R,
+): T | R {
   return RUST_ENGINE ? rust : typescript;
 }

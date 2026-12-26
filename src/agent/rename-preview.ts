@@ -336,8 +336,10 @@ export async function previewRenameInSnapshot(
     },
     refuseNewName({ file, range, reason, message }: NewNameConflict) {
       const shown = normalizeAgentFilePath(snapshot.root, file);
-      const isKnown = conflicts.some((known) => known.file === shown && known.message === message);
-      if (isKnown) return;
+      const at = range?.start.index;
+      const isKnown = ({ file, message: known, location }: RenameConflict): boolean =>
+        file === shown && known === message && location?.range.start.index === at;
+      if (conflicts.some(isKnown)) return;
       conflicts.push({ file: shown, ...(range ? { location: { file: shown, range } } : {}), reason, message });
     },
     noteShorthand(file: string, start: number) {
@@ -612,7 +614,10 @@ export async function previewRenameInSnapshot(
       continue;
     }
     // A shorthand names both a key and a binding. Keep whichever side is not being renamed.
-    if (!isScssFile(snapshot.index, resolved.def.file) && (await isShorthandPropertySite(snapshot, candidate, shorthands))) {
+    if (
+      !isScssFile(snapshot.index, resolved.def.file) &&
+      (await isShorthandPropertySite(snapshot, candidate, shorthands))
+    ) {
       const renamesKey = reference?.provenance?.resolution === "member-access";
       newText = renamesKey ? `${newText}: ${oldText}` : `${oldText}: ${newText}`;
     }
