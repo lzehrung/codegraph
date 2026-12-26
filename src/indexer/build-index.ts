@@ -63,7 +63,13 @@ import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { openConfinedReadableFile, readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
-import { buildWithEngine, type EngineBuild, type EngineBuildInput, type EngineHistory } from "../engine/build.js";
+import {
+  buildWithEngine,
+  readsManifests,
+  type EngineBuild,
+  type EngineBuildInput,
+  type EngineHistory,
+} from "../engine/build.js";
 import { selectEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
@@ -479,6 +485,18 @@ function installProjectFileFactsReaders(workerSetup: WorkerPoolSetupResult, repo
     async (file) =>
       (await readProjectFileFactsWithWorker(file, "csharp", workerSetup, report))?.csharpNamespaceFacts ?? null,
   );
+}
+
+/** The Go files that the TypeScript engine owns. */
+function goFilesAmong(
+  files: readonly string[],
+  opts: BuildOptions | undefined,
+  isEngineFile: (file: string) => boolean,
+): string[] {
+  return files.filter((file) => {
+    const language = supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id;
+    return readsManifests(language, "go-module") && !isEngineFile(file);
+  });
 }
 
 /**
@@ -3954,6 +3972,7 @@ async function buildIndexFromFileListInProbeCache(
             configs: resolverConfigInputs,
             jsonCandidates,
             found: [workspaceConfig?.inputs, engineBuild?.inputs],
+            goFiles: goFilesAmong(normalizedFiles, opts, isEngineFile),
           })
         : undefined;
     const discoveredInsideFinalize = projectFiles === undefined;
@@ -5191,6 +5210,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         configs: resolverEnvironment.configInputs,
         jsonCandidates: previousJsonCandidates,
         found: [workspaceConfig?.inputs, engineBuild?.inputs],
+        goFiles: goFilesAmong(listing, opts, isEngineFile),
       });
       // The signatures do not cover all that the index follows: an ignored go.work is in no listing, a text can change
       // after its signature was taken, and a file may be unreadable now.
@@ -6118,6 +6138,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         configs: resolverConfigInputs,
         jsonCandidates: currentJsonCandidates,
         found: [workspaceConfig?.inputs],
+        goFiles: goFilesAmong([...allFiles], opts, isEngineFile),
       });
       const index = await finalizeProjectIndex({
         projectRoot,

@@ -15,8 +15,8 @@ import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../n
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
 import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
-import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
-import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
+import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
+import { readGoManifests } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
@@ -106,7 +106,10 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     return entries.filter((entry) => entry !== undefined);
   };
   const manifests = (
-    await Promise.all([readGoManifests(root, listed, readFound), readNodeManifests(root, listed, readFound, workspace)])
+    await Promise.all([
+      readGoManifests(directoriesOf(root, listed, "go-module"), readFound),
+      readNodeManifests(root, listed, readFound, workspace),
+    ])
   ).flat();
   clock("engine-manifests");
   const update = origin.update(
@@ -278,41 +281,22 @@ const isOwned = (listed: ListedFile): listed is OwnedFile => listed.language !==
 
 type ManifestKind = NonNullable<LanguageDefinition["rustEngineManifests"]>;
 
-function readsManifests(language: string | undefined, manifests: ManifestKind): boolean {
+/** Whether the imports of a language follow these manifests. */
+export function readsManifests(language: string | undefined, manifests: ManifestKind): boolean {
   return !!language && getLanguageById(language)?.rustEngineManifests === manifests;
 }
 
 /** The directories of the files in some languages and those around them, up to the project root. */
 function directoriesOf(root: string, listed: readonly ListedFile[], manifests: ManifestKind): Set<string> {
-  const directories = new Set<string>();
-  for (const { file, language } of listed) {
-    if (!readsManifests(language, manifests)) continue;
-    let directory = path.posix.dirname(file);
-    while (directory.length >= root.length && !directories.has(directory)) {
-      directories.add(directory);
-      directory = path.posix.dirname(directory);
-    }
-  }
-  return directories;
+  const files = listed.filter(({ language }) => readsManifests(language, manifests));
+  return directoriesAround(
+    root,
+    files.map(({ file }) => file),
+  );
 }
 
 /** Reads the manifests among some paths. */
 type ReadManifests = (files: string[]) => Promise<EngineManifest[]>;
-
-/** The Go manifests that the directories of the project's files lead through, and those a workspace names. */
-async function readGoManifests(
-  root: string,
-  listed: readonly ListedFile[],
-  read: ReadManifests,
-): Promise<EngineManifest[]> {
-  const directories = directoriesOf(root, listed, "go-module");
-  const workspaces = await read(Array.from(directories, (directory) => `${directory}/${GO_WORKSPACE_MANIFEST}`));
-  for (const workspace of workspaces) {
-    const roots = parseGoWorkModuleRoots(workspace.path, workspace.text ?? "");
-    for (const used of roots) directories.add(normalizePath(used));
-  }
-  return [...workspaces, ...(await read(Array.from(directories, (directory) => `${directory}/${GO_MODULE_MANIFEST}`)))];
-}
 
 /** The name of the config whose options hold for the files in its directory and below. */
 const COMPILER_CONFIG = "tsconfig.json";

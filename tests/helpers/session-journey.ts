@@ -74,8 +74,6 @@ export type Step = {
   mtime?: number;
   /** Inject only a filesystem EACCES, not an index or query response. */
   unreadable?: string;
-  /** The watcher doesn't report this input (e.g. a manifest under an ignored path). */
-  unreported?: boolean;
   /** Deliver a delayed watch event without changing the bytes again. */
   notify?: string[];
   /** Reopen only the long-lived clients; the next CLI process already reopens the same cache. */
@@ -574,7 +572,7 @@ export async function runJourney(journey: Journey): Promise<void> {
         await tools.close();
         live = await library(root);
         tools = await stdio(root);
-      } else if (!step.unreported) {
+      } else {
         live.report(events);
         tools.report(events);
       }

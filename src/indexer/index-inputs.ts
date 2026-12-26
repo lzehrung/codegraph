@@ -17,13 +17,15 @@ import {
   joinObservations,
   observeAgain,
   observeFiles,
+  observeText,
   readStamp,
   STAMP_GRAIN_MS,
   type FileStamp,
   type Observation,
   type Observations,
 } from "../util/observation.js";
-import { normalizePath } from "../util/paths.js";
+import { directoriesAround, normalizePath } from "../util/paths.js";
+import { readGoManifests } from "../util/resolution/go.js";
 import type { JsonCandidateRecord } from "./build-cache/json-candidates.js";
 import { cacheRelativePath } from "./build-cache/module-cache.js";
 import type { ResolverConfigInputs } from "./types.js";
@@ -35,12 +37,14 @@ export type InputSources = {
   jsonCandidates: readonly JsonCandidateRecord[] | undefined;
   /** What others read or looked for, as they saw it. */
   found: readonly (Observations | undefined)[];
+  /** The Go files whose imports the TypeScript engine resolves. It reads their manifests where an import needs them. */
+  goFiles: readonly string[];
 };
 
 /** The one list of a build. It has to be made while the probes of the build still answer. */
 export async function collectIndexInputs(
   projectRoot: string,
-  { configs, jsonCandidates, found }: InputSources,
+  { configs, jsonCandidates, found, goFiles }: InputSources,
 ): Promise<Observations> {
   const inputs = new Map<string, Observation>();
   const add = (file: string, seen: Observation): void => {
@@ -51,6 +55,14 @@ export async function collectIndexInputs(
   };
   for (const states of found) for (const [file, seen] of states ?? []) add(file, seen);
   configs?.readFiles.forEach((file, at) => add(file, configs.readDigests[at]!));
+  await readGoManifests(directoriesAround(normalizePath(path.resolve(projectRoot)), goFiles), async (wanted) => {
+    const manifests = await mapLimit(wanted, CONCURRENCY, async (file) => {
+      const { text, seen } = await observeText(file);
+      add(file, seen);
+      return text === undefined ? [] : [{ path: file, text }];
+    });
+    return manifests.flat();
+  });
   // Only whether there is a file counts for these.
   const candidates = jsonCandidates?.map(({ file }) => normalizePath(path.resolve(projectRoot, file))) ?? [];
   // path-identity: spelling -- See above. A file under two spellings is only looked at twice.

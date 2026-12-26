@@ -11,6 +11,7 @@ import {
   createPathContext,
   createRootPathMapper,
   createRootPathRebaser,
+  directoriesAround,
   directoryListingPath,
   fileIdentityKey,
   isCanonicalRelativePath,
@@ -1844,14 +1845,8 @@ export async function probeDirectoriesAbove(
   files: Iterable<string>,
 ): Promise<ReadonlyMap<string, SymlinkCandidateKind>> {
   const top = normalizePath(path.resolve(root));
-  const directories = new Set<string>();
-  for (const file of files) {
-    let directory = path.posix.dirname(file);
-    while (directory.length > top.length && !directories.has(directory)) {
-      directories.add(directory);
-      directory = path.posix.dirname(directory);
-    }
-  }
+  const directories = directoriesAround(top, files);
+  directories.delete(top);
   const kinds = await mapLimitSemaphore([...directories], REALPATH_FILTER_CONCURRENCY, async (directory) => {
     return [directory, await probeSymlinkCandidate(root, directory)] as const;
   });

@@ -56,8 +56,8 @@ const SOURCES = { "a.ts": load(1), "b.ts": load(2) };
 const mapped = (to: string): string => JSON.stringify({ compilerOptions: { paths: { "#db": [to] } } });
 const imports = (to: string): string => JSON.stringify({ imports: { "#db": to } });
 const GO_LIB = "package lib\n\nfunc Rate() int { return 1 }\n";
-const GO_APP = 'package app\n\nimport "sample/lib"\n\nvar Now = lib.Rate()\n';
-const GO_AT: Place = { file: "app/app.go", line: 5, column: 15 };
+const GO_APP = 'package app\n\nimport "sample/lib"\n\nfunc Now() int { return lib.Rate() }\n';
+const GO_AT: Place = { file: "app/app.go", line: 5, column: 30 };
 
 type Change = { name: string; files: Files; edit: Files; at?: Place; today?: true; hides?: true };
 
@@ -114,6 +114,23 @@ const CHANGES: readonly Change[] = [
     },
     edit: { "go.work": "go 1.23\nuse (\n\t./app\n\t./lib\n)\n" },
     at: GO_AT,
+    today: true,
+  },
+  {
+    name: "an ignored workspace that names another module",
+    files: {
+      "app/go.mod": "module sample/app\n",
+      "app/app.go": GO_APP,
+      "lib/go.mod": "module sample/lib\n",
+      "lib/lib.go": GO_LIB,
+      "next/go.mod": "module sample/lib\n",
+      "next/lib.go": GO_LIB,
+      "go.work": "go 1.23\nuse (\n\t./app\n\t./lib\n)\n",
+      ".gitignore": "go.work\n",
+    },
+    edit: { "go.work": "go 1.23\nuse (\n\t./app\n\t./next\n)\n" },
+    at: GO_AT,
+    today: true,
   },
   {
     name: "the manifest of an ignored module",
