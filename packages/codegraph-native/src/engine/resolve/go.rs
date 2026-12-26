@@ -7,11 +7,17 @@ use super::*;
 use crate::engine::facts::{go::is_exported, BaseKind, BuildTag, DeclKind};
 use crate::engine::tables::{directory_of, go_condition::Builds, Candidates};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Lookup {
+    Selector,
+    Key,
+}
+
 /// What is kept while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
-    /// By type and its file, name and the unit that asks, because a unit may not see every member.
-    members: RefCell<HashedMap<(TypeKey, Option<FileId>, Name, Option<UnitId>), Resolution>>,
+    /// By type and its file, name, asking unit and syntax, because keys cannot name every member a selector can.
+    members: RefCell<HashedMap<(TypeKey, Option<FileId>, Name, Option<UnitId>, Lookup), Resolution>>,
     pub(super) imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports>>>,
 }
 
@@ -32,22 +38,24 @@ struct Level {
     file: Option<FileId>,
     /// Whether its methods count, not only its fields.
     methods: bool,
+    /// Whether a literal key would need an implicit pointer dereference to get here.
+    indirect: bool,
 }
 
 impl Level {
-    fn of(ty: &Ty, methods: bool) -> Option<Self> {
+    fn of(ty: &Ty, methods: bool, indirect: bool) -> Option<Self> {
         match *ty {
-            Ty::Named { symbol, key, .. } => Some(Self { key, file: Some(symbol.file), methods }),
-            Ty::Inline(key) => Some(Self { key, file: None, methods }),
+            Ty::Named { symbol, key, .. } => Some(Self { key, file: Some(symbol.file), methods, indirect }),
+            Ty::Inline(key) => Some(Self { key, file: None, methods, indirect }),
             _ => None,
         }
     }
 
     /// The levels of a type, one for each of its declarations if builds have different ones. Nothing if a build has
     /// another type.
-    fn each_of(ty: &Ty, methods: bool) -> Option<Vec<Self>> {
-        let Ty::PerBuild(types) = ty else { return Some(vec![Self::of(ty, methods)?]) };
-        let levels: Vec<_> = types.iter().map(|ty| Self::of(ty, methods)).collect::<Option<_>>()?;
+    fn each_of(ty: &Ty, methods: bool, indirect: bool) -> Option<Vec<Self>> {
+        let Ty::PerBuild(types) = ty else { return Some(vec![Self::of(ty, methods, indirect)?]) };
+        let levels: Vec<_> = types.iter().map(|ty| Self::of(ty, methods, indirect)).collect::<Option<_>>()?;
         levels.iter().all(|each| each.key == levels[0].key).then_some(levels)
     }
 }
@@ -124,8 +132,8 @@ impl<'g> Resolver<'g> {
     ///
     /// Not every build has every declaration. One is certain if every build that has this file has it too. Otherwise the
     /// use means another one in each build, as long as each has one. `is_needed` says whether the name would mean nothing
-    /// without a declaration, so that nobody makes a build that lacks it. A reader is shown the one that is there when
-    /// nobody asks for anything, or else the first by path, also if other builds have none that anybody knows.
+    /// without a declaration, so that nobody makes a build that lacks it. Among the builds that select one declaration,
+    /// a reader is shown the one that is there when nobody asks for anything, or else the first by path.
     /// `with` is a file that is there whenever the use means anything.
     fn choose(&self, found: &[Found], with: Option<FileId>, is_needed: impl Fn() -> bool) -> Option<Resolution> {
         match found {
@@ -155,19 +163,21 @@ impl<'g> Resolver<'g> {
         let usable: Vec<_> = found.iter().filter(is_usable).collect();
         let files: Vec<_> = given.iter().copied().chain(usable.iter().map(|each| conditions(each))).collect();
         let Some(builds) = Builds::of(&files).filter(|_| !usable.is_empty()) else {
-            let first = usable.first().filter(|_| is_needed).map(|each| each.symbol);
-            return self.several(first.into_iter(), Some(undecided())).or_else(|| Some(undecided()));
+            return Some(undecided());
         };
         let here = given.iter().fold(builds.all, |found, file| found & builds.with(file));
         let each = usable.iter().map(|each| (each.symbol, here & builds.with(conditions(each))));
         let mut each: Vec<_> = each.filter(|(_, own)| *own != 0).collect();
         let (any, twice) = each.iter().fold((0, 0), |(any, twice), (_, own)| (any | own, twice | any & own));
         let made = if is_needed { any & !twice } else { here & !twice };
+        if made == 0 {
+            return (!each.is_empty()).then(undecided);
+        }
         // First what is there by default on every platform, then on some.
         let usual = here & builds.default;
         let is_usual = |own: u128| usual != 0 && usual & !own == 0;
         each.sort_by_key(|(_, own)| (!is_usual(*own), usual & own == 0));
-        if made != 0 && made & !any == 0 {
+        if made & !any == 0 {
             return self.several(each.iter().filter(|(_, own)| own & made != 0).map(|(symbol, _)| *symbol), None);
         }
         let (first, own) = *each.first()?;
@@ -194,10 +204,7 @@ impl<'g> Resolver<'g> {
                     Resolution::Unresolved(if is_incomplete() { Reason::IncompleteUnit } else { Reason::NoSuchMember })
                 })
             }
-            _ => match Level::of(receiver, true) {
-                Some(start) => self.go_member_of(start, name, self.unit_of(from)),
-                None => Resolution::Unresolved(Reason::NoSuchMember),
-            },
+            _ => self.go_member_of(receiver, name, from, Lookup::Selector),
         }
     }
 
@@ -229,12 +236,17 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn go_member_of(&self, start: Level, name: Name, from: Option<UnitId>) -> Resolution {
-        let asked = (start.key, start.file, name, from);
+    fn go_member_of(&self, receiver: &Ty<'g>, name: Name, from: FileId, lookup: Lookup) -> Resolution {
+        let Some(start) = Level::of(receiver, lookup == Lookup::Selector, false) else {
+            return Resolution::Unresolved(Reason::NoSuchMember);
+        };
+        let from = self.unit_of(from);
+        let asked = (start.key, start.file, name, from, lookup);
         if let Some(&known) = self.memory.go.members.borrow().get(&asked) {
             return known;
         }
-        let found = self.bounded(Resolution::Unresolved(Reason::TooFar), || self.go_promoted(start, name, from));
+        let found =
+            self.bounded(Resolution::Unresolved(Reason::TooFar), || self.go_promoted(start, name, from, lookup));
         self.memory.go.members.borrow_mut().insert(asked, found);
         found
     }
@@ -243,7 +255,7 @@ impl<'g> Resolver<'g> {
     ///
     /// A type that several builds declare is another one in each. Its fields and what it embeds stand in the declaration,
     /// and its methods in any file that can be built with it.
-    fn go_promoted(&self, start: Level, name: Name, from: Option<UnitId>) -> Resolution {
+    fn go_promoted(&self, start: Level, name: Name, from: Option<UnitId>, lookup: Lookup) -> Resolution {
         // Another package's lower-case name is a different name, even if it is spelled the same.
         let visible = |each: &Found| each.flags.has(Flags::EXPORTED) || self.unit_of(each.symbol.file) == from;
         let mut level = vec![start];
@@ -254,14 +266,15 @@ impl<'g> Resolver<'g> {
             let mut found: Vec<(TypeKey, Option<Resolution>)> = Vec::new();
             let mut deeper = Vec::new();
             let mut gap_here = Gap::None;
+            let mut invalid_key = false;
             // The level grows while it is walked, because a type under another name is no further away.
             let mut at = 0;
-            while let Some(&Level { key, file, methods }) = level.get(at) {
+            while let Some(&Level { key, file, methods, indirect }) = level.get(at) {
                 at += 1;
-                if seen.contains(&(key, file)) {
+                if seen.contains(&(key, file, indirect)) {
                     continue;
                 }
-                seen.push((key, file));
+                seen.push((key, file, indirect));
                 let is_here = |other: FileId| file.is_none_or(|file| file == other);
                 let bases: Vec<_> = self.bases(key).into_iter().filter(|base| is_here(base.written.file())).collect();
                 let direct = self.reader.members(key, Meaning::VALUE, name);
@@ -276,24 +289,29 @@ impl<'g> Resolver<'g> {
                 let choice = self.choose(&own, file, || bases.is_empty() && file.is_none_or(is_whole));
                 found.push((key, choice));
                 if choice.is_some() {
+                    invalid_key |= indirect;
                     continue;
                 }
                 // A method stands outside its type, so whatever nobody understood in the package could be one.
                 let is_open = |unit| self.reader.names(unit, Meaning::VALUE, name).is_open;
                 let may_miss = |file| self.unit_of(file).is_some_and(is_open) || self.has_unread(file);
-                if direct.is_open || file.is_some_and(may_miss) {
+                if direct.is_open || lookup == Lookup::Selector && file.is_some_and(may_miss) {
                     gap_here = Gap::Unknown;
                 }
                 for base in bases {
-                    let ty = self.eval_value(base.written).dereferenced().unapplied();
+                    let ty = self.eval_value(base.written);
+                    // A field reached by a pointer can still hide or conflict with another field of the same name.
+                    let indirect = indirect || (lookup == Lookup::Key && matches!(ty, Ty::Pointer(_)));
+                    let ty = ty.dereferenced().unapplied();
                     // A new type takes over the fields; only an interface brings its methods along.
-                    let keeps_methods = match (base.kind, &ty) {
-                        (BaseKind::Same, _) => methods,
-                        (BaseKind::Defines, Ty::Named { kind, .. }) => *kind == DeclKind::Interface,
-                        _ => true,
-                    };
+                    let keeps_methods = lookup == Lookup::Selector
+                        && match (base.kind, &ty) {
+                            (BaseKind::Same, _) => methods,
+                            (BaseKind::Defines, Ty::Named { kind, .. }) => *kind == DeclKind::Interface,
+                            _ => true,
+                        };
                     let next = if base.kind == BaseKind::Embeds { &mut deeper } else { &mut level };
-                    match (Level::each_of(&ty, keeps_methods), &ty) {
+                    match (Level::each_of(&ty, keeps_methods, indirect), &ty) {
                         (Some(types), _) => next.extend(types),
                         (None, Ty::Outside(_)) => gap_here = gap_here.max(Gap::Outside),
                         (None, Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_)) => gap_here = Gap::Unknown,
@@ -308,6 +326,8 @@ impl<'g> Resolver<'g> {
                     Resolution::Unresolved(Reason::MayBeHidden)
                 } else if owners.any(|other| other != owner) {
                     Resolution::Ambiguous(Reason::SeveralMembers)
+                } else if invalid_key {
+                    Resolution::Unresolved(Reason::NoSuchMember)
                 } else {
                     let open = Resolution::Ambiguous(Reason::BuildVariants);
                     let variants = found.iter().filter(|(key, _)| *key == owner);
@@ -339,7 +359,7 @@ impl<'g> Resolver<'g> {
             other => other.clone(),
         };
         match (structure, &written) {
-            (Ty::Inline(_), _) => self.go_member(&written, name, self.file),
+            (Ty::Inline(_), _) => self.go_member_of(&written, name, self.file, Lookup::Key),
             (Ty::Map(..) | Ty::Sequence(_) | Ty::Plain, _) => self.bare(id, name),
             (other, _) => {
                 let as_name = self.bare(id, name);
