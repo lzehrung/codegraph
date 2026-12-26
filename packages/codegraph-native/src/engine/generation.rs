@@ -250,9 +250,7 @@ impl Generation {
         next.results = carry_over(&self.results, next.files.len(), |index, old| {
             // What modules pass on is asked for again, and the results only fall if the answer is another one.
             let is_found_again = || {
-                old.given
-                    .iter()
-                    .all(|(asked, ends)| !news.concern(*asked, ends) || next.passed.ends(&next, *asked) == *ends)
+                old.given.iter().all(|(asked, ends)| !news.concern(ends) || next.passed.ends(&next, *asked) == *ends)
             };
             let is_same = next.files[index].has_facts_of(self.files.get(index));
             let holds = is_same && !touched(&old.reads, &changed) && is_found_again();

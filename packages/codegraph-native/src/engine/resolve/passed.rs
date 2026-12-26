@@ -19,7 +19,7 @@ use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
 
 /// A name as a module gives it to others. So far a module is a whole file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Given {
     pub module: FileId,
     pub name: Name,
@@ -57,16 +57,17 @@ pub(crate) trait Modules {
     fn passed(&self) -> &Passed;
 }
 
-/// All places where a name can come from. There are none for one that goes in a circle.
+/// All places where a name can come from. There are none for one that goes in a circle. Both parts follow from the clauses
+/// alone, so equal clauses give equal ends, whoever asked for them and for what before.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Ends {
+    /// Sorted, because they have no order.
     pub places: Arc<[End]>,
-    /// How often the name changes on the way. After more than one change it can go by names that are neither the one
-    /// asked for nor one at an end, and so it can when a part of the way goes in a circle. Both count as two.
-    turns: u8,
+    /// The names that it has on the way. Whatever happens to other names makes no difference.
+    names: Names,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum End {
     /// The module has a clause of its own for the name.
     Clause(Given),
@@ -74,8 +75,31 @@ pub(crate) enum End {
     Nobody(Rest),
 }
 
-/// What else can give a name that no clause gives.
+/// A few names, sorted. Nothing if there are more than anybody writes, which can then be any.
 #[derive(Clone, Debug, PartialEq)]
+struct Names(Option<Arc<[Name]>>);
+
+impl Names {
+    const MOST: usize = 8;
+
+    fn add(&mut self, name: Name) {
+        let Some(known) = &self.0 else { return };
+        if let Err(at) = known.binary_search(&name) {
+            let names = [&known[..at], &[name], &known[at..]].concat();
+            self.0 = (names.len() <= Self::MOST).then(|| names.into());
+        }
+    }
+
+    fn add_all(&mut self, others: &Self) {
+        match &others.0 {
+            Some(names) => names.iter().for_each(|name| self.add(*name)),
+            None => self.0 = None,
+        }
+    }
+}
+
+/// What else can give a name that no clause gives.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Rest {
     /// What the last clause on the way takes in vain: `export { name } from "./module"`. Without one, only stars lead on
     /// from what was asked for.
@@ -87,14 +111,6 @@ pub(crate) struct Rest {
 }
 
 impl Ends {
-    /// The names at the ends.
-    fn names(&self) -> impl Iterator<Item = Name> + '_ {
-        self.places.iter().filter_map(|end| match end {
-            End::Clause(at) => Some(at.name),
-            End::Nobody(rest) => rest.taken.map(|taken| taken.name),
-        })
-    }
-
     /// What is left of the way for whoever stands behind the clause that takes a name in vain.
     fn from_there(&self, taken: Option<Given>) -> Self {
         let is_there = |end: &End| matches!(end, End::Nobody(rest) if taken.is_some() && rest.taken == taken);
@@ -105,7 +121,9 @@ impl Ends {
             End::Nobody(rest) if is_there(end) => End::Nobody(Rest { taken: None, ..rest.clone() }),
             other => other.clone(),
         });
-        Self { places: places.collect(), turns: self.turns }
+        let mut places: Vec<_> = places.collect();
+        places.sort_unstable();
+        Self { places: places.into(), names: self.names.clone() }
     }
 }
 
@@ -149,55 +167,59 @@ fn keep<K: std::hash::Hash + Eq, V>(map: &RwLock<HashedMap<K, V>>, entries: impl
 
 impl Passed {
     pub(crate) fn ends(&self, modules: &dyn Modules, asked: Given) -> Ends {
-        if let Some(known) = known(&self.ends, &asked) {
-            return known;
-        }
-        let mut places = Vec::<End>::new();
-        let mut clauses = HashedSet::default();
-        let mut turns = 0_u8;
+        let mut places = Vec::new();
+        let mut names = Names(Some(Arc::default()));
         // Up to the first fork, each place has the same ends as the one before it.
         let (mut way, mut is_forked) = (Vec::new(), false);
-        let mut seen = HashedSet::default();
+        let mut seen = HashedMap::default();
         // Each place with what the last clause before it takes.
         let mut open = vec![(asked, None)];
         while let Some((at, taken)) = open.pop() {
             count(Work::ClausesSeen, 1);
-            if !seen.insert(at) {
+            let number = seen.len();
+            if let Some(first) = seen.get(&at) {
+                // Who stands in a circle has all of it before him, also what the way came through earlier.
+                let circle = way.split_off(way.len().min(first + 1));
+                circle.iter().for_each(|(at, _): &(Given, _)| names.add(at.name));
                 continue;
             }
-            let mut add = |end: End| match end {
-                End::Clause(at) => places.extend(clauses.insert(at).then_some(end)),
-                End::Nobody(rest) => {
-                    let end = End::Nobody(Rest { taken: rest.taken.or(taken), ..rest });
-                    places.extend((!places.contains(&end)).then_some(end));
-                }
+            seen.insert(at, number);
+            let end_from_here = |end| match end {
+                End::Nobody(rest) => End::Nobody(Rest { taken: rest.taken.or(taken), ..rest }),
+                clause => clause,
             };
             if let Some(known) = known(&self.ends, &at) {
-                turns = turns.saturating_add(known.turns);
-                known.places.iter().cloned().for_each(&mut add);
+                if at == asked {
+                    return known;
+                }
+                places.extend(known.places.iter().cloned().map(end_from_here));
+                names.add_all(&known.names);
                 continue;
             }
-            if !is_forked {
+            if is_forked {
+                names.add(at.name);
+            } else {
                 way.push((at, taken));
             }
             match self.step(modules, at) {
-                Step::End(end) => add(end),
-                Step::Take(from) => {
-                    turns = turns.saturating_add(u8::from(from.name != at.name));
-                    open.push((from, Some(from)));
-                }
+                Step::End(end) => places.push(end_from_here(end)),
+                Step::Take(from) => open.push((from, Some(from))),
                 Step::Star(module) => open.push((Given { module, ..at }, taken)),
                 Step::Fork(modules) => {
                     is_forked = true;
-                    open.extend(modules.into_iter().rev().map(|module| (Given { module, ..at }, taken)));
+                    open.extend(modules.into_iter().map(|module| (Given { module, ..at }, taken)));
                 }
             }
         }
-        let ends = Ends { places: places.into(), turns };
-        let is_known = |at: &Given| at.name == asked.name || ends.names().any(|name| name == at.name);
-        let turns = if turns > 1 || !seen.iter().all(is_known) { 2 } else { turns };
-        let ends = Ends { turns, ..ends };
-        keep(&self.ends, way.into_iter().map(|(at, taken)| (at, ends.from_there(taken))));
+        places.sort_unstable();
+        places.dedup();
+        let mut ends = Ends { places: places.into(), names };
+        let mut found = Vec::with_capacity(way.len());
+        for (at, taken) in way.into_iter().rev() {
+            ends.names.add(at.name);
+            found.push((at, ends.from_there(taken)));
+        }
+        keep(&self.ends, found);
         ends
     }
 
@@ -314,8 +336,8 @@ impl News {
     }
 
     /// Whether an answer can be another one now.
-    pub(crate) fn concern(&self, asked: Given, ends: &Ends) -> bool {
-        let is_new = |name| self.names.contains(&name);
-        self.is_all || is_new(asked.name) || ends.names().any(is_new) || ends.turns > 1 && !self.names.is_empty()
+    pub(crate) fn concern(&self, ends: &Ends) -> bool {
+        let is_new = |names: &Arc<[Name]>| names.iter().any(|name| self.names.contains(name));
+        self.is_all || ends.names.0.as_ref().map_or(!self.names.is_empty(), is_new)
     }
 }

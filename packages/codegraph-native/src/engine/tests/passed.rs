@@ -223,6 +223,31 @@ fn a_module_that_appears_is_known_to_those_who_ask_for_uses() {
     assert_eq!(kinds, [DoubtKind::HandedOn], "a function that somebody can reach through `all`");
 }
 
+/// What a file keeps about the way of a name does not depend on who went a part of it before. Otherwise an edit elsewhere
+/// would find another way to the same place, and renew the file for nothing.
+#[test]
+fn a_new_name_elsewhere_renews_nobody() {
+    let names: Vec<_> = (0..12).map(|at| format!("n{at}")).collect();
+    let all = |each: &dyn Fn(&String) -> String| names.iter().map(each).collect::<String>();
+    let kit = all(&|name| format!("export function {name}() {{}}\n"));
+    let index = all(&|name| format!("export {{ {name}, {name} as a_{name}, {name} as b_{name} }} from './near'\n"));
+    let taken = all(&|name| format!("a_{name}, b_{name}, {name}, "));
+    let user = format!("import {{ {taken} }} from './index'\n{}", all(&|name| format!("{name}(a_{name}, b_{name})\n")));
+    let mut project = Fixture::new(&[
+        ("kit.ts", &kit),
+        ("near.ts", "export * from './kit'\n"),
+        ("index.ts", &index),
+        // The first by path, so that it asks before the module does that passes the names on.
+        ("a.ts", &user),
+        ("pad.ts", ""),
+    ]);
+    for text in ["export const pad = 1\n", "export const other = 1\n"] {
+        everything(&project.now());
+        project.edit("pad.ts", Some(text));
+        assert_eq!(project.last.dropped_results, 1, "{text}");
+    }
+}
+
 /// What a script module gives by the value that it exports goes through clauses and stars like a name.
 #[test]
 fn the_value_of_a_script_module_is_passed_on() {

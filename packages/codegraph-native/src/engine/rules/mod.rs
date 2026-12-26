@@ -94,7 +94,7 @@ pub(crate) struct Rules {
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
     /// Can a variable hold a type itself, and not only values of it?
     pub holds_types: bool,
-    /// Does a call through a field name the declaration of the field?
+    /// Does the graph count the call of what a field holds as a call of the field, and not only as a use?
     pub calls_fields: bool,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
