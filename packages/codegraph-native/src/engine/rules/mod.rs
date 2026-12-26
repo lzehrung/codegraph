@@ -47,6 +47,8 @@ pub(crate) struct Memory {
     pub ecma: resolve::ecma_modules::Memory,
 }
 
+type NewNameObstacle = fn(&Generation, Declared, &[Site], &str, &[(FileId, UseId)]) -> Option<Doubt>;
+
 pub(crate) struct Rules {
     /// Reads a syntax tree.
     pub lower: fn(Node, &mut Builder),
@@ -111,8 +113,8 @@ pub(crate) struct Rules {
     pub twins: fn(&Generation, Declared, Purpose) -> Vec<Declared>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
-    /// Is the proposed new spelling reserved or read differently at one of the edited places?
-    pub new_name_obstacle: Option<fn(&Generation, Declared, &[Site], &str) -> Option<Doubt>>,
+    /// Is the proposed spelling reserved, or does it change which binding a token means?
+    pub new_name_obstacle: Option<NewNameObstacle>,
     /// Which members of other types keep one of these from a new name, because the types are one as long as both write
     /// the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,

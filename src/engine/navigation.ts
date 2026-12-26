@@ -98,6 +98,10 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
     reason: "ambiguous_target",
     message: "Values of this type can become values of the type of the field, as long as both write the same fields.",
   },
+  11: {
+    reason: "ambiguous_target",
+    message: "The proposed name would collide with a binding or change what a use means.",
+  },
 };
 
 /** The engine's answer, or undefined when another engine must answer. */

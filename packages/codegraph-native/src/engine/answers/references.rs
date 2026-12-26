@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::parts::may_be_part;
-use super::renames::obstacles;
+use super::renames::{new_name_obstacle, obstacles};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Use,
@@ -52,6 +52,8 @@ pub(crate) enum DoubtKind {
     Hidden,
     /// Another type is one with the type of a member as long as both write the same.
     Alike,
+    /// The new spelling has a different binding in a scope that the rename affects.
+    Collision,
 }
 
 impl DoubtKind {
@@ -69,6 +71,7 @@ impl DoubtKind {
             Self::HandedOn => 8,
             Self::Hidden => 9,
             Self::Alike => 10,
+            Self::Collision => 11,
             Self::OpenUse(reason) => 16 + reason as u32,
         }
     }
@@ -100,6 +103,20 @@ pub(crate) enum Purpose {
 }
 
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
+    find(generation, target, purpose, threads, None)
+}
+
+pub(crate) fn rename_references(generation: &Generation, target: Declared, name: &str, threads: usize) -> References {
+    find(generation, target, Purpose::Rename, threads, Some(name))
+}
+
+fn find(
+    generation: &Generation,
+    target: Declared,
+    purpose: Purpose,
+    threads: usize,
+    new_name: Option<&str>,
+) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
     if !is_inner(&facts.decls[target.decl]) {
@@ -146,10 +163,13 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let is_global = !facts.is_module && !one_file;
     let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
     let targets = targets.into_iter().collect();
-    let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
+    let proposed = new_name.filter(|_| facts.rules().new_name_obstacle.is_some()).map(Name::new);
+    let proposed = proposed.filter(|proposed| *proposed != name);
+    let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global, proposed };
     let mut fixed = HashedSet::default();
+    let mut mentions = Vec::new();
     for &file in &files {
-        search.collect(file, &mut found, &mut fixed);
+        search.collect(file, &mut found, &mut fixed, &mut mentions);
     }
     if !fixed.is_empty() {
         let mut kept = HashedMap::default();
@@ -163,6 +183,10 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     if purpose == Purpose::Rename {
         let parted = facts.rules().parted.map(|parted| parted(generation, &search.targets, &files, threads));
         found.obstacles.extend(parted.into_iter().flatten());
+        if let Some(name) = new_name {
+            let obstacle = new_name_obstacle(generation, target, &found.sites, name, &mentions);
+            found.obstacles.extend(obstacle);
+        }
     }
     if !one_file {
         let unread = generation.mentions().of([About::Unread(family)]).into_iter();
@@ -389,15 +413,37 @@ struct Search<'g> {
     target: Declared,
     /// Declared by a script, whose names and types every file sees.
     is_global: bool,
+    proposed: Option<Name>,
 }
 
 impl Search<'_> {
-    fn collect(&self, file: FileId, found: &mut References, fixed: &mut HashedSet<FileId>) {
+    fn collect(
+        &self,
+        file: FileId,
+        found: &mut References,
+        fixed: &mut HashedSet<FileId>,
+        mentions: &mut Vec<(FileId, UseId)>,
+    ) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
         // Looking up each name once is much faster than looking up every use.
-        let is_known: Vec<_> = facts.names.iter().map(|(_, text)| self.known_as.contains(&text.name)).collect();
-        let mut named = facts.uses.iter().filter(|(_, each)| is_known[each.name.index()]);
+        let mut proposed = None;
+        let is_known: Vec<_> = facts
+            .names
+            .iter()
+            .map(|(id, text)| {
+                if self.proposed == Some(text.name) {
+                    proposed = Some(id);
+                }
+                self.known_as.contains(&text.name)
+            })
+            .collect();
+        let mut named = facts.uses.iter().filter(|&(id, each)| {
+            if proposed == Some(each.name) {
+                mentions.push((file, id));
+            }
+            is_known[each.name.index()]
+        });
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
             return found.doubts.extend(first);

@@ -4,10 +4,13 @@ use std::sync::LazyLock;
 
 use super::{Rules, Sharing};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
-use crate::engine::facts::{ecma, DeclKind, Kind, Language, Usage};
+use crate::engine::facts::{
+    ecma, DeclKind, FileFacts, Flags, Kind, Language, Lexical, Meaning, Place, ScopeId, Usage, UseId,
+};
 use crate::engine::generation::Generation;
-use crate::engine::name::{HashedSet, Name};
+use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve;
+use crate::engine::tables::FileId;
 
 static DEFAULT: LazyLock<HashedSet<Name>> = LazyLock::new(|| HashedSet::from_iter([Name::new("default")]));
 
@@ -66,7 +69,13 @@ pub(super) static RULES: Rules = Rules {
     spells_name: ecma::spells_name,
 };
 
-fn new_name_obstacle(generation: &Generation, target: Declared, sites: &[Site], name: &str) -> Option<Doubt> {
+fn new_name_obstacle(
+    generation: &Generation,
+    target: Declared,
+    sites: &[Site],
+    name: &str,
+    mentions: &[(FileId, UseId)],
+) -> Option<Doubt> {
     let facts = generation.facts(target.file)?;
     let decl = target.get(generation)?;
     let declares_type = matches!(decl.kind, DeclKind::Class | DeclKind::Enum | DeclKind::Interface | DeclKind::Type);
@@ -78,11 +87,99 @@ fn new_name_obstacle(generation: &Generation, target: Declared, sites: &[Site], 
     if declares_type && is_type_keyword && matches!(facts.language, Language::TypeScript | Language::Tsx) {
         return Some(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
     }
-    if !ecma::is_intrinsic_element_name(name) {
+    if ecma::is_intrinsic_element_name(name) {
+        if let Some(tag) = sites.iter().find(|site| {
+            generation.facts(site.file).is_some_and(|facts| facts.uses[site.at].usage == Usage::ElementName)
+        }) {
+            return Some(Doubt { kind, file: tag.file, at: Some(tag.at) });
+        }
+    }
+    binding_collision(generation, target, sites, mentions)
+}
+
+/// The scope and meaning of a name that introduces a lexical binding at `at`.
+fn binding(facts: &FileFacts, at: UseId) -> Option<(ScopeId, Meaning)> {
+    let each = &facts.uses[at];
+    match each.place {
+        Place::Declaration(id) => {
+            let decl = &facts.decls[id];
+            let is_lexical = !decl.flags.has(Flags::MEMBER) && decl.kind != DeclKind::Label;
+            is_lexical.then_some((decl.scope, decl.meaning))
+        }
+        Place::Import(id) | Place::ImportAlias(id) => {
+            let import = &facts.imports[id];
+            let meaning = if import.type_only { Meaning::TYPE | Meaning::NAMESPACE } else { Meaning::ANY };
+            (import.local_span == Some(each.span)).then_some((import.scope, meaning))
+        }
+        _ => None,
+    }
+}
+
+fn holder(facts: &FileFacts, lexical: Lexical) -> Option<ScopeId> {
+    match lexical {
+        Lexical::Local(id) => Some(facts.decls[id].scope),
+        Lexical::Import(id) => Some(facts.imports[id].scope),
+        Lexical::Free | Lexical::Unsure => None,
+    }
+}
+
+fn binding_collision(
+    generation: &Generation,
+    target: Declared,
+    sites: &[Site],
+    mentions: &[(FileId, UseId)],
+) -> Option<Doubt> {
+    let decl = target.get(generation)?;
+    if mentions.is_empty() || decl.flags.has(Flags::MEMBER) || decl.kind == DeclKind::Label {
         return None;
     }
-    let tag = sites.iter().find(|site| {
-        generation.facts(site.file).is_some_and(|facts| facts.uses[site.at].usage == Usage::ElementName)
-    })?;
-    Some(Doubt { kind, file: tag.file, at: Some(tag.at) })
+    let doubt = |file, at| Some(Doubt { kind: DoubtKind::Collision, file, at: Some(at) });
+    let mut renamed = HashedSet::from_iter([(target.file, decl.scope)]);
+    for site in sites {
+        let facts = generation.facts(site.file)?;
+        if let Place::Import(_) = facts.uses[site.at].place {
+            if let Some((scope, _)) = binding(facts, site.at) {
+                renamed.insert((site.file, scope));
+            }
+        }
+    }
+    let mut taken = HashedMap::default();
+    for &(file, at) in mentions {
+        let facts = generation.facts(file)?;
+        if let Some((scope, meaning)) = binding(facts, at) {
+            if meaning.overlaps(decl.meaning) && renamed.contains(&(file, scope)) {
+                return doubt(file, at);
+            }
+            for meaning in meaning.each() {
+                taken.entry((file, scope, meaning.index())).or_insert(at);
+            }
+        }
+        let each = &facts.uses[at];
+        if each.place == Place::Bare && each.usage.meaning(facts.rules()).overlaps(decl.meaning) {
+            let incumbent = holder(facts, each.lexical);
+            let mut nearer = facts.scopes_from(each.scope).take_while(|(scope, _)| Some(*scope) != incumbent);
+            if nearer.any(|(scope, _)| renamed.contains(&(file, scope))) {
+                return doubt(file, at);
+            }
+        }
+    }
+    if taken.is_empty() {
+        return None;
+    }
+    for site in sites {
+        let facts = generation.facts(site.file)?;
+        let each = &facts.uses[site.at];
+        if each.place != Place::Bare {
+            continue;
+        }
+        let incumbent = holder(facts, each.lexical);
+        let meaning = each.usage.meaning(facts.rules());
+        let nearer = facts.scopes_from(each.scope).take_while(|(scope, _)| Some(*scope) != incumbent);
+        for (scope, _) in nearer {
+            if let Some(&at) = meaning.each().find_map(|meaning| taken.get(&(site.file, scope, meaning.index()))) {
+                return doubt(site.file, at);
+            }
+        }
+    }
+    None
 }

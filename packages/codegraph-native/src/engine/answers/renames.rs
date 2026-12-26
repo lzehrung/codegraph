@@ -11,10 +11,11 @@
 
 use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
-use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning};
+use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::resolve::Module;
+use crate::engine::tables::FileId;
 
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
     let known = |target: &Declared| Some((*target, generation.facts(target.file)?, target.get(generation)?));
@@ -39,14 +40,16 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
 }
 
 /// Whether the proposed spelling is invalid here or makes the declaration unavailable to one of its uses.
-pub(crate) fn new_name_obstacle(
+pub(super) fn new_name_obstacle(
     generation: &Generation,
     target: Declared,
     sites: &[Site],
     new_name: &str,
+    mentions: &[(FileId, UseId)],
 ) -> Option<Doubt> {
     let facts = generation.facts(target.file)?;
-    if let Some(doubt) = facts.rules().new_name_obstacle.and_then(|rule| rule(generation, target, sites, new_name)) {
+    let obstacle = facts.rules().new_name_obstacle.and_then(|rule| rule(generation, target, sites, new_name, mentions));
+    if let Some(doubt) = obstacle {
         return Some(doubt);
     }
     let is_shown = facts.rules().is_shown?;

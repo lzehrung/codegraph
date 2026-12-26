@@ -297,12 +297,12 @@ impl EngineGeneration {
     #[napi]
     pub fn references(&self, file: u32, decl: u32, new_name: Option<String>) -> Result<EngineReferences> {
         let target = Declared { file: FileId(file), decl: Id::new(decl as usize) };
-        let purpose = if new_name.is_some() { Purpose::Rename } else { Purpose::Read };
+        let new_name = new_name.as_deref();
         guarded(|| {
-            let mut found = answers::references(&self.generation, target, purpose, self.threads);
-            let obstacle =
-                new_name.and_then(|name| answers::new_name_obstacle(&self.generation, target, &found.sites, &name));
-            found.obstacles.extend(obstacle);
+            let found = match new_name {
+                Some(name) => answers::rename_references(&self.generation, target, name, self.threads),
+                None => answers::references(&self.generation, target, Purpose::Read, self.threads),
+            };
             columns::references(&self.generation, &found)
         })
     }

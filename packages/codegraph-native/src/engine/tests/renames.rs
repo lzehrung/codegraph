@@ -1,7 +1,7 @@
 //! A complete list of uses and a safe rename are two claims. The second one needs evidence of its own.
 
 use super::support::{file_id, uses_of, Fixture};
-use crate::engine::answers::{new_name_obstacle, references, Declared, DoubtKind, Purpose};
+use crate::engine::answers::{rename_references, Declared, DoubtKind, Purpose};
 
 fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<DoubtKind> {
     let now = Fixture::new(files).now();
@@ -9,8 +9,12 @@ fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<Doubt
     let facts = now.facts(file).unwrap();
     let (decl, _) = facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == symbol).unwrap();
     let target = Declared { file, decl };
-    let found = references(&now, target, Purpose::Rename, 1);
-    new_name_obstacle(&now, target, &found.sites, name).map(|doubt| doubt.kind)
+    let found = rename_references(&now, target, name, 1);
+    found
+        .obstacles
+        .into_iter()
+        .map(|doubt| doubt.kind)
+        .find(|kind| matches!(kind, DoubtKind::Fixed | DoubtKind::Collision))
 }
 
 #[test]
@@ -37,6 +41,32 @@ fn a_component_tag_cannot_change_to_an_intrinsic_tag() {
     ] {
         assert_eq!(changing_to(&[component, ("use.tsx", user)], "Button", "widget"), None, "{user}");
     }
+}
+
+#[test]
+fn a_rename_cannot_take_a_parameter_or_let_a_block_capture_a_use() {
+    for code in [
+        "export function greet(message: string, taken: string) { return message + taken; }",
+        "export function greet(message: string) { const taken = 1; return message + taken; }",
+        "export function greet(message: string) { if (true) { const taken = 1; return message + taken; } }",
+        "const taken = 'outside'; export function greet(message: string) { return message + taken; }",
+    ] {
+        assert_eq!(changing_to(&[("a.ts", code)], "message", "taken"), Some(DoubtKind::Collision), "{code}");
+    }
+    let isolated = "export function greet(message: string) { { const taken = 1; void taken; } return message; }";
+    assert_eq!(changing_to(&[("a.ts", isolated)], "message", "taken"), None);
+    let distinct = "type Taken = number; export const message = 1;";
+    assert_eq!(changing_to(&[("a.ts", distinct)], "message", "Taken"), None);
+}
+
+#[test]
+fn a_new_spelling_cannot_duplicate_an_import_or_a_declaration_beside_an_import() {
+    let module = ("a.ts", "export const source = 1;");
+    let collision = ("b.ts", "import { source } from './a';\nexport const existing = source + 1;");
+    assert_eq!(changing_to(&[module, collision], "source", "existing"), Some(DoubtKind::Collision));
+    assert_eq!(changing_to(&[collision, module], "existing", "source"), Some(DoubtKind::Collision));
+    let alias = ("b.ts", "import { source as local } from './a';\nexport const existing = local + 1;");
+    assert_eq!(changing_to(&[module, alias], "source", "existing"), None);
 }
 
 /// What stands against a new name for the first declaration behind `|` in the first file, beside its uses.
