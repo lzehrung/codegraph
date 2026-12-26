@@ -180,25 +180,28 @@ pub(super) fn together(
     threads: usize,
 ) -> Related {
     let mut found = Related::default();
-    let Some((target, facts)) = targets.first().and_then(|first| Some((*first, generation.facts(first.file)?))) else {
-        return found;
-    };
+    let Some(facts) = targets.first().and_then(|first| generation.facts(first.file)) else { return found };
     // No build has both a declaration and its variant, so none proves an edit of the two.
     let reader = generation.reader();
     let side = |each: &Declared| Some((each.file, each.get(generation)?.flags));
     let is_variant = |other: &&Declared| {
-        let both = side(&target).zip(side(other));
+        let both = side(&targets[0]).zip(side(other));
         both.is_some_and(|(one, other)| Tie::of(facts.rules(), &reader, one, other) == Tie::Variant)
     };
     found.obstacles.extend(targets[1..].iter().find(is_variant).map(|variant| linked(generation, *variant)));
     let mut known: HashSet<_> = targets.iter().copied().collect();
     // `const Shape` and `type Shape` have uses of their own, and take a new name together.
-    let alike = if makes_one(facts) { facts.same_name(target.decl) } else { Vec::new() };
-    for other in alike.into_iter().map(|decl| Declared { decl, ..target }) {
-        if !known.contains(&other) {
-            let mut others = same(generation, other);
-            others.members.insert(0, other);
-            found.add(others, &mut known);
+    let mut places = HashSet::new();
+    for target in targets {
+        let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { continue };
+        let is_new = places.insert((target.file, decl.container));
+        let alike = if is_new && makes_one(facts) { facts.same_name(target.decl) } else { Vec::new() };
+        for other in alike.into_iter().map(|decl| Declared { decl, ..*target }) {
+            if !known.contains(&other) {
+                let mut others = same(generation, other);
+                others.members.insert(0, other);
+                found.add(others, &mut known);
+            }
         }
     }
     if let Some(related) = facts.rules().related {

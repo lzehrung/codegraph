@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use tree_sitter::Node;
 
 use super::support::{ask, everything, file_id, uses_of, Fixture};
-use crate::engine::answers::{rename_references, Declared, Purpose};
+use crate::engine::answers::{rename_references, Declared, DoubtKind, Purpose};
 use crate::engine::facts::testing::{lower_ecma, with_table};
 use crate::engine::facts::{Builder, DeclKind, Flags, Language};
 use crate::engine::rules::{Relation, Rules, Sharing};
@@ -301,6 +301,13 @@ fn a_class_that_may_belong_to_another_project_is_a_doubt() {
             let found = uses_of(&project.now(), "b_decoy.ts", without, "class |R", purpose);
             assert!(["a_one.ts", "a_two.ts"].iter().all(|path| found.contains(&linked(path))), "{purpose:?} {found:?}");
         }
+        // A new name can be taken there as well.
+        let one = file_id(&project.now(), "a_one.ts");
+        let now = project.now();
+        let facts = now.facts(one).unwrap();
+        let save = facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == "save").unwrap().0;
+        let against = rename_references(&now, Declared { file: one, decl: save }, "stop", 1).obstacles;
+        assert!(against.iter().any(|doubt| doubt.kind == DoubtKind::Taken), "{against:?}");
         let open = "OpenUse(SeveralMembers) a_two.ts:1:54 save";
         after_each(&mut project, "b_decoy.ts", &[Some(ONE)], |project| {
             let both = "one of a_one.ts:1:41 save + b_decoy.ts:1:41 save";
@@ -350,17 +357,39 @@ fn a_name_with_a_variant_means_both() {
     }
 }
 
-/// One build can have a type where another one has a function of the name. Neither takes the place of the other.
+/// A type and a value of one name take a new name together, and so does whatever adds to one of them.
+#[test]
+fn a_value_takes_the_parts_of_its_type_along() {
+    let kit = "export interface Shape { id: 1 }\nexport const Shape = { make: 1 }\n";
+    let more = "declare module './kit' { interface Shape { extra: 1 } }\nexport {}\n";
+    let user = "import { Shape } from './kit'\nexport const show = (shape: Shape) => [shape.extra, Shape.make]\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("more.ts", more), ("use.ts", user)]).now();
+    let all = ["use.ts:1:10 Shape", "use.ts:2:29 Shape", "use.ts:2:53 Shape"];
+    for (path, text, quote) in
+        [("kit.ts", kit, "const |Shape"), ("kit.ts", kit, "face |Shape"), ("more.ts", more, "face |Shape")]
+    {
+        assert_eq!(uses_of(&now, path, text, quote, Purpose::Rename), all, "{path} {quote}");
+    }
+    // For a reader they are two things.
+    assert_eq!(uses_of(&now, "kit.ts", kit, "const |Shape", Purpose::Read), [all[0], all[2]]);
+}
+
+/// One build can have a type where another one has a function of the name. Neither takes the place of the other. An `init`
+/// has no name that anything could mean.
 #[test]
 fn a_type_and_a_function_of_one_name_are_no_variants() {
-    let kit = |tag: &str, conn: &str| format!("//go:build {tag}\n\npackage kit\n\n{conn}\n\nfunc Open() {{}}\n");
+    let kit = |tag: &str, conn: &str| {
+        format!("//go:build {tag}\n\npackage kit\n\n{conn}\n\nfunc Open() {{}}\n\nfunc init() {{}}\n")
+    };
     let (fast, slow) = (kit("fast", "type Conn struct{}"), kit("!fast", "func Conn() {}"));
     let now = Fixture::new(&[("go.mod", "module kit\n"), ("fast.go", &fast), ("slow.go", &slow)]).now();
     let twins = |at: &str| {
         let line = everything(&now).into_iter().find(|line| line.starts_with(&format!("{at} used"))).unwrap();
         line.split_once("twins ").unwrap().1.to_string()
     };
-    assert_eq!((twins("fast.go:5:6 Conn"), twins("slow.go:5:6 Conn")), ("[]".into(), "[]".into()));
+    for at in ["fast.go:5:6 Conn", "slow.go:5:6 Conn", "fast.go:9:6 init"] {
+        assert_eq!(twins(at), "[]", "{at}");
+    }
     assert_eq!(twins("fast.go:7:6 Open"), "[\"slow.go:7:6 Open\"]");
 }
 
@@ -398,7 +427,14 @@ fn the_same_rename_has_one_answer() {
     let overloads = "export interface Shape { area(a: 1): void; area(b: 2): void }\n";
     let parts = "interface Deep { size: 1 }\ninterface One extends Deep { area: 1 }\ninterface Two extends Deep, One { area: 1 }\n";
     let stars = "export const run = 1\n";
+    // Each build has a struct that gets the new name from another one.
+    let row = |tag: &str| format!("//go:build {tag}\n\npackage kit\n\ntype Row struct {{\n\tDeep\n\tArea int\n}}\n");
+    let (fast, slow) = (row("fast"), row("!fast"));
     let files = [
+        ("go.mod", "module kit\n"),
+        ("deep.go", "package kit\n\ntype Deep struct{ Size int }\n"),
+        ("fast.go", &fast),
+        ("slow.go", &slow),
         ("a.ts", overloads),
         ("b.ts", parts),
         ("c.ts", stars),
@@ -407,7 +443,9 @@ fn the_same_rename_has_one_answer() {
         ("go.ts", "export const go = 1\n"),
     ];
     let now = Fixture::new(&files).now();
-    for (path, name, new) in [("a.ts", "area", "new"), ("b.ts", "area", "size"), ("c.ts", "run", "go")] {
+    let renames =
+        [("a.ts", "area", "new"), ("b.ts", "area", "size"), ("c.ts", "run", "go"), ("fast.go", "Area", "Size")];
+    for (path, name, new) in renames {
         let file = file_id(&now, path);
         let facts = now.facts(file).unwrap();
         let decl = facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == name).unwrap().0;
