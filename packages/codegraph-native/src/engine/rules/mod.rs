@@ -123,7 +123,7 @@ pub(crate) struct Rules {
     /// Can a type from outside the project, or a function there, ask for a member of this name? The use names it.
     pub asks_for: fn(&Generation, FileId, UseId, &str) -> bool,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
-    pub unproven: fn(&Generation, Declared) -> Option<DoubtKind>,
+    pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have?
     pub new_name_obstacle: Option<NewNameObstacle>,
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
@@ -140,12 +140,8 @@ pub(crate) struct Rules {
     pub files_behind: fn(&str, usize) -> Vec<String>,
     /// Does a file load modules without saying which?
     pub loads_any: fn(&FileFacts) -> bool,
-    /// Can the platform or a package declare the global name of this declaration as well?
-    pub may_be_outside: fn(&Generation, FileId, &Decl) -> bool,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
-    /// Which names does the platform itself declare for every script?
-    pub platform_names: &'static LazyLock<HashedSet<Name>>,
     /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.
     pub spells_name: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> bool,
 }

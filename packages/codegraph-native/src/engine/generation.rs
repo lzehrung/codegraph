@@ -472,11 +472,6 @@ impl Generation {
         self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables), self, ty, name))
     }
 
-    /// What all files say together, for a question that only one family asks.
-    pub(crate) fn reader(&self) -> Reader<'_> {
-        Reader::new(&self.tables)
-    }
-
     /// Where the imports of one file lead.
     pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
         let facts = self.facts(id)?;

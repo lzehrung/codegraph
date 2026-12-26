@@ -203,27 +203,10 @@ fn a_name_that_the_language_looks_for_keeps_its_spelling() {
 
 /// `interface Window {}` in a script adds to the one of the platform, and nobody here knows which names that has.
 #[test]
-fn a_global_type_can_be_a_part_of_one_that_is_declared_outside() {
-    let window = "interface Window { a: 1 }";
-    assert_eq!(against(&[("a.d.ts", window)], "|Window"), ["Linked a.d.ts:1:11 Window"]);
+fn a_global_type_can_be_a_part_of_one_that_the_platform_declares() {
+    assert_eq!(against(&[("a.d.ts", "interface Shape { a: 1 }")], "|Shape"), ["Linked a.d.ts:1:11 Shape"]);
     assert_eq!(against(&[("a.d.ts", "type Shape = { a: 1 }")], "|Shape"), [""; 0]);
-    assert_eq!(against(&[("a.ts", &format!("{window}\nexport {{}}"))], "|Window"), [""; 0]);
-    // Only a package that the project asks for can declare a name that the platform does not have.
-    let shape = ("a.d.ts", "interface Shape { a: 1 }");
-    for quote in ["|Shape", "|a: 1"] {
-        assert_eq!(against(&[shape, ("package.json", r#"{ "name": "kit" }"#)], quote), [""; 0]);
-        let asking = ("package.json", r#"{ "devDependencies": { "@types/kit": "1" } }"#);
-        assert_eq!(against(&[shape, asking], quote).len(), 1, "{quote}");
-    }
-}
-
-/// Scripts share their names with the platform, modules do not.
-#[test]
-fn a_script_cannot_take_a_name_of_the_platform() {
-    let to = |source, name| changing_to(&[("a.ts", source)], "old", name);
-    assert_eq!(to("function old() {}", "name"), Some(DoubtKind::Taken));
-    assert_eq!(to("function old() {}", "other"), None);
-    assert_eq!(to("export function old() {}", "name"), None);
+    assert_eq!(against(&[("a.ts", "interface Shape { a: 1 }\nexport {}")], "|Shape"), [""; 0]);
 }
 
 /// Nobody here knows which members a type from outside has, so a value that meets one keeps the names of its own.

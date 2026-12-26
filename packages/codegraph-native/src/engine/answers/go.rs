@@ -7,7 +7,7 @@ use super::outside::{first_name, Handing};
 use super::references::references;
 use super::{Declared, DoubtKind, Purpose, Related, Through, Twins};
 use crate::engine::facts::{
-    is_own_file, BaseKind, DeclKind, FileFacts, Flags, Place, Term, TermId, Typing, Usage, UseId,
+    is_own_file, BaseKind, Decl, DeclKind, FileFacts, Flags, Place, Term, TermId, Typing, Usage, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -144,8 +144,7 @@ fn package_of(generation: &Generation, file: FileId, id: UseId, depth: u32) -> O
 }
 
 /// No form works out a name, but the language itself starts `main` and `init`.
-pub(crate) fn unproven(generation: &Generation, target: Declared) -> Option<DoubtKind> {
-    let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let name = facts.text(decl.name);
     let is_main = name == "main" && facts.package.is_some_and(|package| facts.text(package) == "main");
     let is_started = decl.kind == DeclKind::Function && !decl.flags.has(Flags::MEMBER) && (is_main || name == "init");

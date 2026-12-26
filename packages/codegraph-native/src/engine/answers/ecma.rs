@@ -41,8 +41,7 @@ const JSX_TYPES: [&str; 9] = [
 ];
 
 /// Names that the compiler or the platform looks for. What else needs a member says `members`.
-pub(crate) fn unproven(generation: &Generation, target: Declared) -> Option<DoubtKind> {
-    let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let name = facts.text(decl.name);
     let scope = &facts.scopes[decl.scope];
     let is_member = decl.flags.has(Flags::MEMBER);
@@ -54,18 +53,9 @@ pub(crate) fn unproven(generation: &Generation, target: Declared) -> Option<Doub
     if is_constructor || is_react || is_jsx(decl) || scope.decl.is_some_and(is_in_jsx) {
         return Some(DoubtKind::Fixed);
     }
-    // `interface Window {}` in a script adds to the one of the platform.
-    let is_mergeable = matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace) && is_global(facts, decl);
-    (is_mergeable && may_be_declared_outside(generation, target.file, decl)).then_some(DoubtKind::Linked)
-}
-
-/// Whether something from outside the project can declare the global name of a script as well: the platform, or a package
-/// that the project asks for, as `@types/jquery` does.
-pub(crate) fn may_be_declared_outside(generation: &Generation, file: FileId, decl: &Decl) -> bool {
-    let is_of_platform = |facts: &FileFacts| facts.rules().platform_names.contains(&facts.name(decl.name));
-    let path = &generation.file(file).path;
-    generation.facts(file).is_none_or(is_of_platform)
-        || resolve::ecma_modules::has_packages_around(&generation.reader(), path)
+    // The platform can declare more of a global type, `interface Window {}` for example.
+    let is_mergeable = matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace);
+    (is_mergeable && is_global(facts, decl)).then_some(DoubtKind::Linked)
 }
 
 /// A type from outside can ask for any member, unless it only carries another type. Nobody knows what a function from

@@ -16,11 +16,6 @@ use crate::engine::tables::{Candidates, ExportRow, FoundBase};
 pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
     LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
 
-/// The names that the library files of TypeScript 5.9 declare for every script, of the language as well as of browsers and
-/// their workers, and what Node adds.
-pub(crate) static PLATFORM_NAMES: LazyLock<HashedSet<Name>> =
-    LazyLock::new(|| include_str!("ecma_platform.txt").split_whitespace().map(Name::new).collect());
-
 /// What applying an outside generic type to types of the project gives nobody knows, because it can pass on their members.
 const PASS_ON: [&str; 14] = [
     "Awaited",

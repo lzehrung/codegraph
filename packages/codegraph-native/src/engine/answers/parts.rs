@@ -37,8 +37,7 @@ pub(super) fn is_of_outside(generation: &Generation, at: Declared) -> bool {
         let top = Declared { decl: outermost(facts, at.decl), ..at };
         return !matches!(addition(generation, top), Some(Addition::To(_) | Addition::New));
     }
-    let may_be_outside = facts.rules().may_be_outside;
-    decl.kind == DeclKind::Interface && is_global(facts, decl) && may_be_outside(generation, at.file, decl)
+    decl.kind == DeclKind::Interface && is_global(facts, decl)
 }
 
 /// The other parts of a declaration, in all modules.

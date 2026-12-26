@@ -14,7 +14,6 @@
 use std::collections::HashSet;
 
 use super::references::{Doubt, DoubtKind, Site};
-use super::renames::is_global;
 use super::Declared;
 use crate::engine::facts::{
     Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId,
@@ -206,16 +205,6 @@ fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], n
         let others = beside(generation, *file, decl, name);
         files.extend(others.iter().map(|(other, _)| *other));
         scopes.extend(others);
-    }
-    // The platform declares its own names for every script.
-    let shared = own.iter().find(|(file, decl)| {
-        let is_shared = |facts: &FileFacts| is_global(facts, decl) && facts.rules().platform_names.contains(&name);
-        generation.facts(*file).is_some_and(is_shared)
-    });
-    if let Some((file, decl)) = shared {
-        let facts = generation.facts(*file)?;
-        let at = uses_of(facts, facts.name(decl.name)).find(|at| facts.uses[*at].span == decl.span);
-        return Some(Doubt { kind: DoubtKind::Taken, file: *file, at });
     }
     let declaring = scopes.clone();
     for site in sites {

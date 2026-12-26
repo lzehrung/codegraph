@@ -25,8 +25,8 @@ use crate::engine::tables::FileId;
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
     let known = |target: &Declared| Some((*target, generation.facts(target.file)?, target.get(generation)?));
     let mut named = targets.iter().filter_map(known);
-    let own = named.clone().find_map(|(target, facts, _)| {
-        let kind = (facts.rules().unproven)(generation, target)?;
+    let own = named.clone().find_map(|(target, facts, decl)| {
+        let kind = (facts.rules().unproven)(facts, decl)?;
         Some(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) })
     });
     let holder = |(target, facts, decl): (Declared, &FileFacts, &Decl)| {

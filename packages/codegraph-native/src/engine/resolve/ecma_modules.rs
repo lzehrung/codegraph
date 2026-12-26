@@ -40,13 +40,6 @@ const DATA: [&str; 40] = [
     ".woff2", ".yaml",
 ];
 
-/// Whether some `package.json` around a file asks for packages, or can.
-pub(crate) fn has_packages_around(reader: &Reader, path: &str) -> bool {
-    let around = reader.rules().upwards(directory_of(path).unwrap_or_default());
-    let mut manifests = around.filter_map(|at| reader.manifest(&format!("{at}/package.json")));
-    manifests.any(|manifest| !matches!(manifest, Manifest::Package(own) if own.dependencies.is_empty()))
-}
-
 /// Whether a file uses a module as a value without saying which one in a way that the engine reads: `import(path)`, and the
 /// loaders of bundlers and test tools.
 pub(crate) fn loads_any(facts: &FileFacts) -> bool {
