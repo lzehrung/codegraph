@@ -1,4 +1,4 @@
-import { byEngine, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, RUST_ENGINE } from "./helpers/engine.js";
 import { findRenameReferences } from "../src/indexer/navigation.js";
 import type { SymbolDef } from "../src/indexer/types.js";
 import {
