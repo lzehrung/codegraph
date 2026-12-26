@@ -19,6 +19,8 @@ const UNNEEDED_WITH_RUST = [
   "compile-corpus.test.ts",
   "merge-pr-script.test.ts",
   "security-production-audit.test.ts",
+  // These compare TypeScript's module-record encoding and worker extraction with its main-thread path.
+  "module-records.test.ts",
   // These check release artifacts and workflow behavior, not the source checkout's engine.
   "certification-assembly.test.ts",
   "certification-package-contract.test.ts",
