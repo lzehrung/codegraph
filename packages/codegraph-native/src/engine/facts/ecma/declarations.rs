@@ -219,8 +219,10 @@ impl Ecma<'_, '_> {
         };
         let scope = self.b.scope();
         let source = self.b.term(Term::Unknown);
-        let is_property =
-            ["accessibility_modifier", "override_modifier", "readonly"].iter().any(|kind| has_token(node, kind));
+        let is_constructor =
+            |id: DeclId| self.b.facts.text(self.b.facts.decls[id].name) == "constructor" && self.receiver.class.is_some();
+        let is_property = self.b.facts.scopes[scope].decl.is_some_and(is_constructor)
+            && ["accessibility_modifier", "override_modifier", "readonly"].iter().any(|kind| has_token(node, kind));
         let class = self.b.facts.scopes[scope].parent.filter(|_| is_property).zip(self.receiver.class);
         if let Some((body, path)) = class {
             // `constructor(private store: Store)` declares a field with the same token.

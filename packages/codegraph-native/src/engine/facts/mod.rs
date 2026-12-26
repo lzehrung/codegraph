@@ -844,14 +844,15 @@ impl FileFacts {
     ///
     /// Whoever counts columns from 0, or points behind a word, misses the name by one. So a place that touches a name
     /// without being on it means the name too: directly behind its last letter, or else on the blank before its first.
+    /// Of two names inside each other it means the inner one: `key` in a member that is called `[key]`.
     pub(crate) fn uses_at(&self, offset: u32) -> impl Iterator<Item = UseId> + use<'_> {
         let uses = self.uses.as_slice();
         let from = uses.partition_point(|each| each.span.end < offset);
         let near = || uses[from..].iter().enumerate().take_while(|(_, each)| each.span.start <= offset + 1);
-        let on = near().find(|(_, each)| each.span.start <= offset && offset < each.span.end);
-        let behind = || near().find(|(_, each)| each.span.start < offset && offset == each.span.end);
+        let is_text = |span: Span| span.start < span.end;
+        let on = near().filter(|(_, each)| is_text(each.span) && each.span.start <= offset && offset <= each.span.end);
         let before = || near().find(|(_, each)| each.is_spaced && offset + 1 == each.span.start);
-        let found = on.or_else(behind).or_else(before);
+        let found = on.min_by_key(|(_, each)| each.span.end - each.span.start).or_else(before);
         let (first, span) = found.map_or((uses.len(), None), |(at, each)| (from + at, Some(each.span)));
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }

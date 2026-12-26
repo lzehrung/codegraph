@@ -1383,6 +1383,349 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a namespace without a value": {
+    why: "A namespace that only holds types is no value, so the compiler looks for a value of its name elsewhere.",
+    files: {
+      "lib.ts": "export namespace Kit {}\n",
+      "use.ts": 'import { Kit } from "./lib";\nKit;\n',
+    },
+    uses: [
+      {
+        file: "use.ts",
+        line: 1,
+        token: "Kit",
+      },
+      {
+        file: "use.ts",
+        line: 2,
+        token: "Kit",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 1,
+        token: "Kit",
+      },
+    ],
+    typescript: {
+      gotos: ["lib.ts:1:18", "lib.ts:1:18"],
+      kinds: ["type", "type"],
+      references: ["complete lib.ts:1:18 use.ts:1:10 use.ts:2:1"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib.ts:1:18", "not_found"],
+      kinds: ["type", "not_found"],
+      references: ["complete lib.ts:1:18 use.ts:1:10"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a property without a type": {
+    why: "The nearer type declares the property, also when it says nothing about its type.",
+    files: {
+      "a.ts":
+        "interface Base { run(): void }\ninterface Own extends Base {\n  run;\n}\nexport function go(own: Own) { own.run(); }\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 5,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:1:18"],
+      kinds: ["function"],
+      references: ["not_found"],
+      safe: [false],
+      calls: ["a.ts:go -> a.ts:run @a.ts:5:36"],
+    },
+    rust: {
+      gotos: ["a.ts:3:3"],
+      kinds: ["variable"],
+      references: ["complete a.ts:3:3 a.ts:5:36"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "an export inside a function": {
+    why: "Nobody proves that the function runs, so the answer is cautious.",
+    files: {
+      "lib.js": "(function () {\n  function Box() {}\n  module.exports = Box;\n})();\n",
+      "use.js": 'const Box = require("./lib");\nnew Box();\n',
+    },
+    uses: [
+      {
+        file: "use.js",
+        line: 2,
+        token: "Box",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.js",
+        line: 2,
+        token: "Box",
+      },
+    ],
+    typescript: {
+      gotos: ["lib.js:2:12"],
+      kinds: ["default"],
+      references: ["complete lib.js:2:12 lib.js:3:20 use.js:1:7 use.js:2:5"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial lib.js:2:12 lib.js:3:20"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a key of a nested type": {
+    why: "A key of a type inside another one is a declaration, which the uses lead to.",
+    files: {
+      "a.ts":
+        "export type Shape = { nested: { size: number } };\nexport const sizeOf = (shape: Shape) => shape.nested.size;\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "size",
+      },
+      {
+        file: "a.ts",
+        line: 2,
+        token: "size",
+        occurrence: 2,
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "size",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["not_found"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.ts:1:33", "a.ts:1:33"],
+      kinds: ["variable", "variable"],
+      references: ["complete a.ts:1:33 a.ts:2:54"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a base behind a namespace": {
+    why: "The compiler takes the base from the module, whatever the file itself calls so.",
+    files: {
+      "lib.ts": "export interface Job { run(): void }\n",
+      "a.ts":
+        'import * as lib from "./lib";\nexport interface Job { stop(): void }\nexport class Box implements lib.Job { run() {} }\n',
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "Job",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 1,
+        token: "Job",
+      },
+      {
+        file: "a.ts",
+        line: 2,
+        token: "Job",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:2:18"],
+      kinds: ["type"],
+      references: ["complete lib.ts:1:18", "complete a.ts:2:18 a.ts:3:33"],
+      safe: [true, true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib.ts:1:18"],
+      kinds: ["type"],
+      references: ["complete a.ts:3:33 lib.ts:1:18", "complete a.ts:2:18"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a class with the same members": {
+    why: "Two classes with the same members can stand for each other. Nobody can rule it out, so the answer is cautious.",
+    files: {
+      "a.ts":
+        "class Box { run() {} }\nclass Can { run() {} }\nexport const go = (box: Box) => box.run();\nexport const can = new Can();\n",
+    },
+    uses: [
+      {
+        file: "a.ts",
+        line: 3,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.ts",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["a.ts:1:13"],
+      kinds: ["function"],
+      references: ["complete a.ts:1:13 a.ts:3:37"],
+      safe: [true],
+      calls: ["a.ts:go -> a.ts:run @a.ts:3:37"],
+    },
+    rust: {
+      gotos: ["a.ts:1:13"],
+      kinds: ["function"],
+      references: ["complete a.ts:1:13 a.ts:3:37"],
+      safe: [false],
+      calls: ["a.ts:go -> a.ts:run @a.ts:3:37"],
+    },
+  },
+  "a spread object": {
+    why: "The module exports the property of the object, and its value keeps the name of its own.",
+    files: {
+      "lib.js": "function run() {}\nconst own = { run };\nmodule.exports = { ...own };\n",
+      "use.js": 'const { run } = require("./lib");\nrun();\n',
+    },
+    uses: [
+      {
+        file: "use.js",
+        line: 2,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.js",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["lib.js:1:10"],
+      kinds: ["function"],
+      references: ["complete lib.js:1:10 lib.js:2:15 use.js:1:9 use.js:2:1"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib.js:2:15"],
+      kinds: ["variable"],
+      references: ["complete lib.js:1:10 lib.js:2:15"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a private name": {
+    why: "The class around a private name declares it, so the same name in another class is no doubt.",
+    files: {
+      "a.js":
+        "export class Box {\n  get #size() { return 1; }\n  set #size(value) {}\n  grow() { this.#size = this.#size + 1; }\n}\nexport class Can {\n  get #size() { return 1; }\n  set #size(value) {}\n  read() { return this.#size; }\n}\n",
+    },
+    uses: [
+      {
+        file: "a.js",
+        line: 4,
+        token: "#size",
+      },
+      {
+        file: "a.js",
+        line: 9,
+        token: "#size",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.js",
+        line: 2,
+        token: "#size",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial a.js:2:7 a.js:3:7 a.js:4:17 a.js:4:30"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.js:2:7", "a.js:7:7"],
+      kinds: ["function", "function"],
+      references: ["complete a.js:2:7 a.js:3:7 a.js:4:17 a.js:4:30"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "an export under another name": {
+    why: "The second name in an export clause belongs to the module that writes it.",
+    files: {
+      "lib.ts": "export function run() {}\n",
+      "other.ts": "export function go() {}\n",
+      "mid.ts": 'import { go } from "./other";\nexport { go as run };\n',
+    },
+    uses: [
+      {
+        file: "mid.ts",
+        line: 2,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.ts",
+        line: 1,
+        token: "run",
+      },
+      {
+        file: "other.ts",
+        line: 1,
+        token: "go",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial lib.ts:1:17", "complete mid.ts:1:10 mid.ts:2:10 mid.ts:2:16 other.ts:1:17"],
+      safe: [false, true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["other.ts:1:17"],
+      kinds: ["function"],
+      references: ["complete lib.ts:1:17", "complete mid.ts:1:10 mid.ts:2:10 mid.ts:2:16 other.ts:1:17"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
 });
 
 export type EngineDifference = keyof typeof ENGINE_DIFFERENCES;
