@@ -98,6 +98,31 @@ fn a_file_with_replaced_bytes_keeps_lists_open() {
     assert_eq!(used(&read(&replaced, "three", true)), [""; 0]);
 }
 
+/// The name itself can have been there, but only in a file whose code can get at the declaration.
+#[test]
+fn replaced_bytes_are_a_doubt_where_code_can_see_the_declaration() {
+    let used = |kit: (&str, &str), others: &[(&str, &str)], quote: &str| {
+        let files = [&[("go.mod", "module m\n"), kit], others].concat();
+        uses_of(&Fixture::new(&files).now(), kit.0, kit.1, quote, Purpose::Read)
+    };
+    let (kit, barrel) = (("kit.ts", KIT), ("index.ts", "export * as kit from './kit'\n"));
+    for user in ["import { walk } from './kit'", "import { kit } from './index'", "import { some } from './nowhere'"] {
+        let user = ("user.ts", &*format!("{user} // \u{FFFD}\n"));
+        assert_eq!(used(kit, &[barrel, user], "|run"), ["UnreadableFile user.ts"], "{user:?}");
+        // Nobody else sees what the module keeps to itself.
+        let own = ("kit.ts", "function own() {}\nown()\nexport function walk() {}\n");
+        assert_eq!(used(own, &[barrel, user], "|own() "), ["kit.ts:2:1 own"], "{user:?}");
+    }
+    let lone = ("lone.ts", "import { other } from './other' // \u{FFFD}\n");
+    assert_eq!(used(kit, &[barrel, lone, ("other.ts", "export let other = 1\n")], "|run"), [""; 0]);
+    let kit = ("kit/a.go", "package kit\n\nfunc Run() {}\n\nfunc own() {}\n");
+    let (near, far) = (("kit/b.go", "package kit // \u{FFFD}\n"), "package main // \u{FFFD}\n\nimport _ \"m/kit\"\n");
+    assert_eq!(used(kit, &[near], "|own"), ["UnreadableFile kit/b.go"]);
+    assert_eq!(used(kit, &[("main.go", far)], "|Run"), ["UnreadableFile main.go"]);
+    assert_eq!(used(kit, &[("main.go", far)], "|own"), [""; 0]);
+    assert_eq!(used(kit, &[("main.go", "package main // \u{FFFD}\n")], "|Run"), [""; 0]);
+}
+
 #[test]
 fn an_escaped_name_is_a_word_of_a_file_that_nobody_can_read() {
     for name in [r"r\u0075n", r"r\u{75}n", r"\u{72}un"] {

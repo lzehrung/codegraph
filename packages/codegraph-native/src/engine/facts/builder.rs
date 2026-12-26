@@ -52,6 +52,7 @@ impl<'s> Builder<'s> {
             kind: ScopeKind::Module,
             container: ROOT_PATH,
             is_arrow: false,
+            body: 0,
             decl: None,
             opening: None,
         });
@@ -132,7 +133,8 @@ impl<'s> Builder<'s> {
 
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
         let (parent, container) = (Some(self.scope), self.container());
-        let scope = Scope { parent, span, kind, container, is_arrow: false, decl: None, opening: None };
+        let body = span.start;
+        let scope = Scope { parent, span, kind, container, is_arrow: false, decl: None, body, opening: None };
         self.scope = self.facts.scopes.push(scope);
         self.scope
     }

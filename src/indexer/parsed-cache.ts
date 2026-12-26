@@ -380,6 +380,21 @@ function readMatchesIndexedContent(index: ProjectIndex, fileKey: string, source:
   return !!hash && createHash("sha1").update(source).digest("hex") === hash;
 }
 
+/** A digest of the bytes of a file, which a cache keeps where Git names nothing. */
+const CONTENT_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** Whether a file still holds the text that `index` read. False also where the index kept nothing that names the text. */
+export async function fileHoldsIndexedContent(index: ProjectIndex, file: string): Promise<boolean> {
+  const source = await fsp.readFile(file, "utf8").catch(() => undefined);
+  if (source === undefined) return false;
+  const fileKey = fileIdentityKey(file);
+  const isHeld = engineHoldsSource(index, file, source) ?? readMatchesIndexedContent(index, fileKey, source);
+  if (isHeld || engineFileOf(index, file)) return isHeld;
+  // path-identity: spelling -- The manifest entries of an index are spelled like its modules.
+  const cacheSig = index.manifestEntries?.get(peekIndexedModule(index, fileKey)?.file ?? file)?.cacheSig;
+  return !!cacheSig && CONTENT_HASH.test(cacheSig) && sourceMatchesSignature(source, { contentHash: cacheSig });
+}
+
 function recordQuerySource(
   index: ProjectIndex,
   cache: QuerySyntaxCache,

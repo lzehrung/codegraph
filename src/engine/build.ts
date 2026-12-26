@@ -12,7 +12,7 @@ import { getLanguageById } from "../languages/registry.js";
 import type { LanguageDefinition } from "../languages/types.js";
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
-import { isMissingPathError } from "../util/errors.js";
+import { NO_FILE, readFileState, SOME_FILE, type FileState, type FileStates } from "../util/file-state.js";
 import { confineResolvedPath, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
@@ -49,8 +49,10 @@ export type EngineBuild = {
   rows: ReadonlyMap<string, EngineModule>;
   /** The files whose text this build had to read. */
   read: ReadonlySet<string>;
-  /** Names all that the answers follow: this engine, the texts of its files, and its manifests, listed or not. */
-  inputs: string;
+  /** Names this engine and all texts that the answers follow. */
+  texts: string;
+  /** The manifests and the unlisted files that the engine read or looked for, as it found them. */
+  inputs: FileStates;
   /** Whether a file failed for a reason that may be gone the next time. */
   isUnsettled: boolean;
   /**
@@ -82,8 +84,19 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const base = history?.newest;
   const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());
   const threads = opts?.threads ?? 0;
+  const inputs = new Map<string, FileState>();
+  const readFound: ReadManifests = async (wanted) => {
+    const entries = await mapLimit(wanted, READ_CONCURRENCY, async (file) => {
+      const { text, state } = await readFileState(file, readManifest);
+      inputs.set(file, state);
+      // A refused manifest may hold anything, like a broken one. Only a missing one holds nothing.
+      if (state === NO_FILE) return undefined;
+      return text === undefined ? { path: file } : { path: file, text };
+    });
+    return entries.filter((entry) => entry !== undefined);
+  };
   const manifests = (
-    await Promise.all([readGoManifests(root, listed, readManifest), readNodeManifests(root, listed, readManifest)])
+    await Promise.all([readGoManifests(root, listed, readFound), readNodeManifests(root, listed, readFound)])
   ).flat();
   clock("engine-manifests");
   const update = origin.update(
@@ -115,8 +128,14 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const finished = update.finish(texts, signed, utf8, manifests, threads);
   clock("engine-commit");
   // Discovery leaves out data files and what the project ignores, and an import can lead to one all the same.
-  const unlisted = await existingFiles(projectRoot, finished.sought());
-  const generation = unlisted.length ? finished.beside(unlisted) : finished;
+  const sought = finished.sought();
+  const unlisted = await mapLimit(sought, READ_CONCURRENCY, async (file) => {
+    const isThere = await fileExists(file);
+    inputs.set(file, isThere ? SOME_FILE : NO_FILE);
+    return isThere ? confineResolvedPath(projectRoot, file) : null;
+  });
+  const beside = unlisted.filter((file) => file !== null);
+  const generation = beside.length ? finished.beside(beside) : finished;
   clock("engine-unlisted");
   const { factsUs, tablesUs, unsettled } = generation.work();
   if (opts?.report) {
@@ -140,7 +159,8 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   return {
     rows: new Map(Array.from(view.files.values(), (row) => [row.module.file, row])),
     read: new Set(stale.map(({ file }) => file)),
-    inputs: `${engineBuild}:${generation.texts()}`,
+    texts: `${engineBuild}:${generation.texts()}`,
+    inputs,
     isUnsettled: unsettled > 0,
     publish: (index) => {
       attachEngineView(index, view);
@@ -189,48 +209,22 @@ function directoriesOf(root: string, listed: readonly ListedFile[], manifests: M
   return directories;
 }
 
-/** The files among some paths that a build may look at. */
-async function existingFiles(projectRoot: string, paths: string[]): Promise<string[]> {
-  const found = await mapLimit(paths, READ_CONCURRENCY, async (file) =>
-    (await fileExists(file)) ? confineResolvedPath(projectRoot, file) : null,
-  );
-  return found.filter((file) => file !== null);
-}
-
-type ReadManifest = EngineBuildInput["readManifest"];
-
-function readEach(name: string, directories: Iterable<string>, read: ReadManifest): Promise<EngineManifest[]> {
-  return readFiles(
-    Array.from(directories, (directory) => `${directory}/${name}`),
-    read,
-  );
-}
-
-async function readFiles(files: string[], read: ReadManifest): Promise<EngineManifest[]> {
-  const entries = await mapLimit(files, READ_CONCURRENCY, async (file) => {
-    try {
-      return { path: file, text: await read(file) };
-    } catch (error) {
-      // A refused manifest may hold anything, like a broken one. Only a missing one holds nothing.
-      return isMissingPathError(error) ? undefined : { path: file };
-    }
-  });
-  return entries.filter((entry) => entry !== undefined);
-}
+/** Reads the manifests among some paths. */
+type ReadManifests = (files: string[]) => Promise<EngineManifest[]>;
 
 /** The Go manifests that the directories of the project's files lead through, and those a workspace names. */
 async function readGoManifests(
   root: string,
   listed: readonly ListedFile[],
-  read: ReadManifest,
+  read: ReadManifests,
 ): Promise<EngineManifest[]> {
   const directories = directoriesOf(root, listed, "go-module");
-  const workspaces = await readEach(GO_WORKSPACE_MANIFEST, directories, read);
+  const workspaces = await read(Array.from(directories, (directory) => `${directory}/${GO_WORKSPACE_MANIFEST}`));
   for (const workspace of workspaces) {
     const roots = parseGoWorkModuleRoots(workspace.path, workspace.text ?? "");
     for (const used of roots) directories.add(normalizePath(used));
   }
-  return [...workspaces, ...(await readEach(GO_MODULE_MANIFEST, directories, read))];
+  return [...workspaces, ...(await read(Array.from(directories, (directory) => `${directory}/${GO_MODULE_MANIFEST}`)))];
 }
 
 /** The name of the config whose options hold for the files in its directory and below. */
@@ -243,22 +237,19 @@ const COMPILER_CONFIG = "tsconfig.json";
 async function readNodeManifests(
   root: string,
   listed: readonly ListedFile[],
-  read: ReadManifest,
+  read: ReadManifests,
 ): Promise<EngineManifest[]> {
   const directories = directoriesOf(root, listed, "node-package");
   if (!directories.size) return [];
   const [packages, nearest, workspace] = await Promise.all([
-    readEach("package.json", directories, read),
-    readEach(COMPILER_CONFIG, directories, read),
+    read(Array.from(directories, (directory) => `${directory}/package.json`)),
+    read(Array.from(directories, (directory) => `${directory}/${COMPILER_CONFIG}`)),
     loadWorkspaceConfig(root),
   ]);
   const configs = new Map(nearest.map((config) => [config.path, config]));
   for (let open = nearest; open.length; ) {
     const wanted = new Set(open.flatMap(({ path: file, text }) => extendedConfigs(root, file, text)));
-    open = await readFiles(
-      [...wanted].filter((file) => !configs.has(file)),
-      read,
-    );
+    open = await read([...wanted].filter((file) => !configs.has(file)));
     for (const config of open) configs.set(config.path, config);
   }
   const linked = Array.from(workspace?.packages.values() ?? [], (each) => normalizePath(each.path));

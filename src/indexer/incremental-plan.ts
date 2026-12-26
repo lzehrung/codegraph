@@ -81,7 +81,7 @@ export async function probePathExistence(
 }
 
 /** A path's stat, as far as discovery and freshness compare it. */
-export type PathStat = { mtimeMs: number; size: number; isFile: boolean };
+export type PathStat = { mtimeMs: number; ctimeMs: number; size: number; isFile: boolean };
 
 /** Stats by probed spelling: null where nothing is, undefined where something is that cannot be read. */
 export type PathStats = ReadonlyMap<string, PathStat | null | undefined>;
@@ -89,7 +89,7 @@ export type PathStats = ReadonlyMap<string, PathStat | null | undefined>;
 async function statPath(filePath: string): Promise<PathStat | null | undefined> {
   try {
     const stat = await fsp.stat(filePath);
-    return { mtimeMs: stat.mtimeMs, size: stat.size, isFile: stat.isFile() };
+    return { mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, size: stat.size, isFile: stat.isFile() };
   } catch (error) {
     return isMissingPathError(error) || !(await pathExists(filePath)) ? null : undefined;
   }

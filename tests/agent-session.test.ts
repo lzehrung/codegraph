@@ -1260,7 +1260,8 @@ describe("agent session", () => {
 
       await writeTsconfig("second.ts");
       now += AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1;
-      expect(await session.checkFreshness!()).toEqual({ state: "refreshed", changedFiles: [] });
+      // Only an engine that has read the config itself can name it.
+      expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
       const refreshed = await session.loadProject({ symbolGraph: "skip" });
       expect(targets(refreshed)).toEqual([{ type: "file", path: normalizePath(path.join(root, "second.ts")) }]);
     } finally {

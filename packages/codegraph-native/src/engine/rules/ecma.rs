@@ -51,6 +51,8 @@ pub(super) static RULES: Rules = Rules {
     is_shown: None,
     twins: answers::ecma::twins,
     unproven: answers::ecma::unproven,
+    // `unproven` already keeps every member from a new name.
+    parted: None,
     has_export_clauses: true,
     has_overloads: true,
     // AngularJS

@@ -1,7 +1,7 @@
-use super::{Declared, How, Through};
+use super::{qualifier, Declared, How, Through};
 use crate::engine::facts::{ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{ImportTarget, Reason, Resolution};
+use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution};
 use crate::engine::tables::FileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,26 +26,36 @@ pub(crate) struct Taken<'g> {
     pub name: &'g str,
 }
 
-fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id: UseId) -> Option<Taken<'g>> {
-    let leads = generation.imports(file)?;
+fn taken<'g>(
+    generation: &'g Generation,
+    file: FileId,
+    facts: &'g FileFacts,
+    id: UseId,
+    target: Declared,
+) -> Option<Taken<'g>> {
+    let (leads, results) = (generation.imports(file)?, generation.results(file)?);
     let own = facts.text(facts.uses[id].name);
+    if let Some(module) = qualifier(facts, results, id) {
+        let Resolution::Module(Module::File(from)) = results.uses[module.index()] else { return None };
+        // Behind the name of a module stands what the module declares, and then the module is no detour.
+        let declared = generation.facts(target.file)?;
+        let is_direct = from == target.file && declared.text(declared.decls[target.decl].name) == own;
+        return (!is_direct).then_some(Taken { from, name: own });
+    }
     let (target, name) = match facts.uses[id].place {
         Place::ReExport(export) => match &facts.exports[export].target {
             ExportTarget::From { imported, .. } => (leads.exports[export.index()]?, facts.text(*imported)),
             _ => return None,
         },
-        // Behind the name of a module stands what the module declares, and the module is no detour.
-        _ => match Through::of(facts, generation.results(file)?, id)? {
-            Through { is_member: true, .. } => return None,
-            Through { import, .. } => {
-                let name = match facts.imports[import].kind {
-                    ImportKind::Named(name) => facts.text(name),
-                    ImportKind::Default | ImportKind::Whole => "default",
-                    _ => own,
-                };
-                (leads.targets[import.index()], name)
-            }
-        },
+        _ => {
+            let Through { import, .. } = Through::of(facts, results, id)?;
+            let name = match facts.imports[import].kind {
+                ImportKind::Named(name) => facts.text(name),
+                ImportKind::Default | ImportKind::Whole => "default",
+                _ => own,
+            };
+            (leads.targets[import.index()], name)
+        }
     };
     if let ImportTarget::File(from) = target {
         Some(Taken { from, name })
@@ -76,7 +86,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         }
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
-            Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id))
+            Answer::Found(target, How::of(generation, file, id, target), taken(generation, file, facts, id, target))
         }
     }
 }

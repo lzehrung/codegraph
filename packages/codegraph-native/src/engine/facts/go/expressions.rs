@@ -21,9 +21,10 @@ impl Go<'_, '_> {
                 Term::Cast(ty)
             }
             "func_literal" => {
-                self.b.enter(ScopeKind::Function, self.b.span(node));
+                let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
                 let body = node.child_by_field_name("body");
                 let inside = body.map_or(u32::MAX, |body| self.b.span(body).start);
+                self.b.facts.scopes[scope].body = inside;
                 let signature = self.signature(node, inside);
                 if let Some(body) = body {
                     self.children(body);
@@ -37,8 +38,14 @@ impl Go<'_, '_> {
             }
             "type_conversion_expression" => {
                 let ty = self.field(node, "type").unwrap_or(Builder::unknown());
-                self.field(node, "operand");
-                Term::Cast(ty)
+                let operand = self.field(node, "operand").unwrap_or(Builder::unknown());
+                // A call of a generic function is written like a conversion to a generic type.
+                if let Term::Applied { base, .. } = self.b.facts.terms[ty] {
+                    self.b.set_usage(base, Usage::Call(Some(1)));
+                    Term::Call { callee: ty, args: self.b.list(&[operand]) }
+                } else {
+                    Term::Cast(ty)
+                }
             }
             "index_expression" => {
                 let of = self.field(node, "operand").unwrap_or(Builder::unknown());

@@ -10,7 +10,7 @@ use super::facts::{ExportTarget, Family, FileFacts, ImportKind, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
 use super::parallel;
 use super::resolve::{Addition, FileResults, ImportResults, ImportTarget};
-use super::tables::{FileId, FileIndex, KeyHash, Moves, Symbol};
+use super::tables::{FileId, FileIndex, KeyHash, Moves, Symbol, UnitId};
 use super::work::{count, Work};
 
 /// What a file can have to do with something.
@@ -22,6 +22,8 @@ pub(crate) enum About<'a> {
     Renames(Name),
     /// It belongs to the family, and nobody could read it.
     Unread(Family),
+    /// It belongs to the family, and some of its bytes were no text and got replaced.
+    Replaced(Family),
     /// It imports something from the module.
     Takes(FileId),
     /// It imports the module as a whole under a name: `import * as module`.
@@ -73,6 +75,9 @@ impl Source {
         match &self.facts {
             Some(facts) => keys.extend(self.names(facts).map(|name| KeyHash::from(About::Name(name)))),
             None => keys.push(About::Unread(self.family).into()),
+        }
+        if !self.is_utf8 && self.facts.is_some() {
+            keys.push(About::Replaced(self.family).into());
         }
         if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
             keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
@@ -219,6 +224,37 @@ impl Mentions {
     #[cfg(test)]
     pub(crate) fn bytes(&self) -> usize {
         self.index.bytes() + size_of_val(&self.places[..])
+    }
+}
+
+/// Which units import from which. Only a file with replaced bytes makes anybody ask, so no update keeps this.
+#[derive(Default)]
+pub(crate) struct Importers {
+    pub of: HashMap<Option<UnitId>, Vec<Option<UnitId>>>,
+    /// Those with an import that leads nowhere, and so could lead to any unit.
+    pub anywhere: Vec<Option<UnitId>>,
+}
+
+impl Importers {
+    /// `leads` tells where the imports and exports of a file lead, and `unit` to which unit a file belongs.
+    pub(crate) fn new<'g>(
+        listed: &[FileId],
+        leads: impl Fn(FileId) -> Option<&'g Arc<ImportResults>>,
+        unit: impl Fn(FileId) -> Option<UnitId>,
+    ) -> Self {
+        let mut importers = Self::default();
+        for &file in listed {
+            let Some(leads) = leads(file) else { continue };
+            count(Work::ClausesSeen, leads.targets.len() + leads.exports.len());
+            for lead in leads.targets.iter().chain(leads.exports.iter().flatten()) {
+                match lead {
+                    ImportTarget::File(to) => importers.of.entry(unit(*to)).or_default().push(unit(file)),
+                    ImportTarget::Missing => importers.anywhere.push(unit(file)),
+                    ImportTarget::Outside => {}
+                }
+            }
+        }
+        importers
     }
 }
 

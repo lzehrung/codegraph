@@ -4,6 +4,7 @@
 mod definition;
 pub(crate) mod ecma;
 pub(crate) mod go;
+pub(crate) mod go_structs;
 mod graph;
 mod parts;
 mod references;

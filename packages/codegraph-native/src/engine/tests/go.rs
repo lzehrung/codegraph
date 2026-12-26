@@ -1,6 +1,6 @@
 use super::support::{ask, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::{graph, EdgeLabel, Extent, Purpose};
-use crate::engine::facts::Flags;
+use crate::engine::facts::{DeclKind, Flags};
 
 const MODULE: &str = "module example.com/app\n\ngo 1.22\n";
 
@@ -225,6 +225,25 @@ fn the_graph_follows_generic_types_fields_and_dot_imports() {
     let embeds = graph.edges.iter().find(|edge| edge.label == EdgeLabel::Implements).and_then(|edge| edge.site);
     let at = embeds.map(|site| &kit[site.start as usize..site.end as usize]);
     assert_eq!(at, Some("Box"), "without the arguments");
+}
+
+/// `Type(value)` is written like a call and runs nothing.
+#[test]
+fn a_conversion_is_a_use_of_the_type_and_no_call() {
+    let kit = "package kit\n\ntype View struct{}\n\ntype Handler func() View\n\ntype Box[T any] struct{}\n\nfunc Pass[T any](v T) T { return v }\n";
+    let main = "package main\n\nimport \"example.com/app/kit\"\n\ntype row struct{}\n\nfunc run(r row, h kit.Handler) {\n\t_ = kit.View(r)\n\t_ = (*row)(nil)\n\t_ = row(r)\n\tkit.Handler(h)()\n\th()\n\t_ = kit.Box[int](r)\n\t_ = kit.Pass[int](1)\n}\n\nvar last = kit.View(row{})\n";
+    let now = Fixture::new(&[("go.mod", MODULE), ("kit/kit.go", kit), ("main.go", main)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let called = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::Calls).map(|edge| edge.to);
+    let called = called.chain(graph.outer_calls.iter().map(|call| call.to)).filter_map(|to| to.get(&now));
+    let kinds: Vec<_> = called.map(|decl| decl.kind).collect();
+    assert_eq!(kinds, [DeclKind::Variable, DeclKind::Function], "the parameter and the generic function");
+    let uses = uses_of(&now, "kit/kit.go", kit, "|View struct", Purpose::Read);
+    assert_eq!(uses, ["kit/kit.go:5:21 View", "main.go:8:10 View", "main.go:17:16 View"]);
+    // The brackets say which type the function gives back.
+    let made = "package kit\n\ntype Row struct{ Name string }\n\nfunc Make[T any](v any) *T { return nil }\n\nvar name = Make[Row](nil).Name\n";
+    let now = Fixture::new(&[("go.mod", MODULE), ("made.go", made)]).now();
+    assert_eq!(ask(&now, "made.go", made, "(nil).|Name"), ["made.go:3:18 Name"]);
 }
 
 /// A blank function is checked like any other and declares nothing. A receiver only repeats the parameters of its type.

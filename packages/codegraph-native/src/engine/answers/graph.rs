@@ -170,6 +170,8 @@ impl<'g> FileGraph<'g> {
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
         let calls_fields = facts.rules().calls_fields;
         let label = match each.usage {
+            // What is called by the name of a type only converts to it. No function runs.
+            Usage::Call(_) if is_type(decl.kind) => None,
             // A bare name that is called is a function or holds one.
             Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare || calls_fields => {
                 Some(EdgeLabel::Calls)

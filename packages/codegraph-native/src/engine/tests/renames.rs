@@ -219,3 +219,94 @@ fn an_embedded_field_is_renamed_with_its_type() {
     assert_eq!(both, ["q/alias.go:5:17 Base", edits[0], edits[1], "Linked q/alias.go:7:20 Base"]);
     assert_eq!(rename(&[("q/alias.go", alias)], "|Base"), ["q/alias.go:5:17 Base"]);
 }
+
+const ROW: &str = "package kit\ntype Row struct { Count int; At *Time }\ntype Time struct { Unix int64 }\n";
+
+/// What stands against a new name for `Row.Count` when another file of the package holds a text.
+fn against_row(text: &str) -> Vec<String> {
+    against(&[("a.go", ROW), ("b.go", &format!("package kit\n{text}"))], "|Count")
+}
+
+/// Go makes one type of two structs that write the same, as soon as their values meet.
+#[test]
+fn a_go_field_keeps_its_name_where_another_struct_has_to_have_it_too() {
+    for text in [
+        "type View struct { |Count int; At *Time }\nfunc into(r Row) View { return View(r) }\n",
+        "type View struct { |Count int; At *Time }\nfunc into(r *Row) *View { return (*View)(r) }\n",
+        "type Box[T any] struct { |Count T; At *Time }\nfunc into(r Row) any { return Box[int](r) }\n",
+        "type Now = Time\ntype View struct { |Count int; At *Now }\nvar last = Row(View{})\n",
+        "type View struct { |Count int; At *Time }\ntype Third View\nvar last = Third(Row{})\n",
+        // Whatever a constraint allows is converted without a name.
+        "type View struct { |Count int; At *Time }\nfunc into[To, From Row | View](f From) To { return To(f) }\n",
+        "type View struct { |Count int; At *Time }\ntype either interface { *Row | *View }\n",
+        "type shape interface { ~struct { |Count int; At *Time } }\nfunc use[T shape](v T) {}\n",
+        // One without a name takes the values of the other by an assignment.
+        "func use(c struct { |Count int; At *Time }) {}\nfunc run(r Row) { use(r) }\n",
+        "type Bare = struct { |Count int; At *Time }\nfunc bare(r Row) Bare { return r }\n",
+        "var last struct { |Count int; At *Time } = Row{}\n",
+        "type Hold struct { In struct { |Count int; At *Time } }\nfunc hold(r Row) Hold { return Hold{r} }\n",
+        "func run(r Row) { var last struct { |Count int; At *Time }; last = r }\n",
+        "func rows() []Row { return nil }\nfunc run() { last := struct { |Count int; At *Time }{}; last = rows()[0] }\n",
+        "type list []Row\nvar all list\nfunc run() { last := struct { |Count int; At *Time }{}; last = all[0] }\n",
+        "type Hold struct { V Row }\nfunc run() { _ = []Hold{{struct { |Count int; At *Time }{}}} }\n",
+    ] {
+        let (before, _) = text.split_once('|').unwrap();
+        let line = before.lines().count() + 1;
+        let column = before.lines().last().unwrap().len() + 1;
+        assert_eq!(against_row(&text.replacen('|', "", 1)), [format!("Alike b.go:{line}:{column} Count")], "{text}");
+    }
+}
+
+/// A type inside a function is one with `Row` as well. No other file sees its names, and its file never spells `Row`.
+#[test]
+fn a_go_field_is_tied_to_a_type_inside_a_function_of_another_file() {
+    let kit = format!("{ROW}func load() Row {{ return Row{{}} }}\n");
+    let inside = |code: &str| {
+        let text = format!("package kit\nfunc run() {{\n\t{code}\n}}\n");
+        against(&[("a.go", &kit), ("b.go", &text)], "|Count")
+    };
+    let view = "type view struct { Count int; At *Time }";
+    let tied = ["Alike b.go:3:21 Count"];
+    assert_eq!(inside(&format!("{view}; _ = view(load())")), tied);
+    assert_eq!(inside(&format!("{view}; type third view; _ = third(load())")), tied);
+    assert_eq!(inside("last := struct { Count int; At *Time }{}; last = load()"), ["Alike b.go:3:19 Count"]);
+    assert_eq!(inside(&format!("{view}; _ = view{{}}")), [""; 0]);
+}
+
+/// Two structs with other fields are never one type, and two that are alike do no harm if nobody makes them meet.
+#[test]
+fn a_go_field_is_free_of_structs_that_never_meet_its_own() {
+    for apart in [
+        "type View struct { At *Time; Count int }\nvar last = View(load())\nfunc load() any { return nil }\n",
+        "type View struct { Count int }\nvar last = View(load())\nfunc load() any { return nil }\n",
+        "type View struct { Count int; At *Time }\nvar _ any = (*View)(nil)\n",
+        "import \"unsafe\"\ntype View struct { Count int; At *Time }\nfunc view(r *Row) *View { return (*View)(unsafe.Pointer(r)) }\n",
+    ] {
+        assert_eq!(against_row(apart), [""; 0], "{apart}");
+    }
+    let alike = |code: &str| against(&[("a.go", &format!("package kit\n{code}\n"))], "|Count");
+    // A struct inside another one comes and goes with that.
+    let into = "func into(r Row) View { return View(r) }";
+    let nested = format!(
+        "type Row struct {{ In struct {{ Count int }} }}\ntype View struct {{ In struct {{ Count int }} }}\n{into}"
+    );
+    assert_eq!(alike(&nested), ["Alike a.go:3:32 Count"]);
+    let table = "rows := []struct { Count int }{}; _ = rows";
+    assert_eq!(alike(&format!("func one() {{ {table} }}\nfunc two() {{ {table} }}")), [""; 0]);
+    assert_eq!(alike(&format!("func one() {{ {{ {table} }}; _ = func() {{ {table} }} }}")), [""; 0]);
+    assert_eq!(alike(&format!("func one() {{ {table}; {{ {table} }} }}")), ["Alike a.go:2:79 Count"]);
+    // What a function returns is there for its callers.
+    let result = "func one() struct { Count int } { return struct { Count int }{} }";
+    assert_eq!(alike(result), ["Alike a.go:2:51 Count"]);
+}
+
+/// A lower-case field of another package is another field, whatever its spelling.
+#[test]
+fn a_lower_case_go_field_is_only_the_same_in_its_package() {
+    let module = ("go.mod", "module example.com/app\n");
+    let row = ("kit/row.go", "package kit\ntype Row struct { count int }\n");
+    let view = "type View struct { count int }\nfunc into(r any) View { return View(r) }\n";
+    let (near, far) = (format!("package kit\n{view}"), format!("package main\n{view}"));
+    assert_eq!(against(&[row, module, ("kit/view.go", &near)], "|count"), ["Alike kit/view.go:2:20 count"]);
+    assert_eq!(against(&[row, module, ("main.go", &far)], "|count"), [""; 0]);
+}

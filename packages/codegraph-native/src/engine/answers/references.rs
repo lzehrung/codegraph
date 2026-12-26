@@ -14,7 +14,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Set};
-use crate::engine::tables::FileId;
+use crate::engine::tables::{FileId, UnitId};
 use crate::engine::work::{count, Work};
 
 /// One use of the declaration.
@@ -50,6 +50,8 @@ pub(crate) enum DoubtKind {
     HandedOn,
     /// Another package uses the declaration, and could not see it under the new name.
     Hidden,
+    /// Another type is one with the type of a member as long as both write the same.
+    Alike,
 }
 
 impl DoubtKind {
@@ -66,6 +68,7 @@ impl DoubtKind {
             Self::Documented => 7,
             Self::HandedOn => 8,
             Self::Hidden => 9,
+            Self::Alike => 10,
             Self::OpenUse(reason) => 16 + reason as u32,
         }
     }
@@ -140,25 +143,58 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         found.obstacles.extend(others.into_iter().filter(|_| !fields.is_empty()));
         targets.extend(fields);
     }
-    let decls = targets.iter().filter_map(|each| each.get(generation)).collect();
     let is_global = !facts.is_module && !one_file;
+    let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
     let targets = targets.into_iter().collect();
-    let unlike = unlike(decls);
     let search = Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global };
     for &file in &files {
         search.collect(file, &mut found);
+    }
+    if purpose == Purpose::Rename {
+        let parted = facts.rules().parted.map(|parted| parted(generation, &search.targets, &files, threads));
+        found.obstacles.extend(parted.into_iter().flatten());
     }
     if !one_file {
         let unread = generation.mentions().of([About::Unread(family)]).into_iter();
         found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
     }
-    // A name can have stood where bytes were replaced, so a list over a file that is not UTF-8 is not proven.
-    let replaced = files.iter().filter(|file| !generation.file(**file).is_utf8);
-    found.doubts.extend(replaced.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None }));
+    // Where bytes were replaced, the name itself can have stood, so there its spelling says nothing about a file.
+    let replaced = if one_file {
+        Some(target.file).filter(|file| !generation.file(*file).is_utf8).into_iter().collect()
+    } else {
+        generation.mentions().of([About::Replaced(family)])
+    };
+    if !replaced.is_empty() {
+        let can_see = if one_file { HashSet::new() } else { units_that_see(generation, target.file, &decls) };
+        let is_near =
+            |file: &FileId| one_file || files.contains(file) || is_global || can_see.contains(&generation.unit(*file));
+        let near = replaced.into_iter().filter(is_near);
+        found.doubts.extend(near.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
+    }
     if purpose == Purpose::Read {
         found.obstacles.clear();
     }
     found
+}
+
+/// The units whose code can get at what a file declares: its own, and step by step all that import from one of them. An
+/// import that leads nowhere can lead there.
+fn units_that_see(generation: &Generation, file: FileId, decls: &[&Decl]) -> HashSet<Option<UnitId>> {
+    let own = generation.unit(file);
+    let mut units = HashSet::from([own]);
+    // Where the spelling decides who sees a name, it does so for members as well.
+    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().is_shown.is_some());
+    let is_shown = |decl: &&Decl| decl.flags.has(Flags::EXPORTED) || !hides_members && decl.flags.has(Flags::MEMBER);
+    if !decls.iter().any(is_shown) {
+        return units;
+    }
+    let importers = generation.importers();
+    units.extend(&importers.anywhere);
+    let mut open: Vec<_> = units.iter().copied().collect();
+    while let Some(unit) = open.pop() {
+        open.extend(importers.of.get(&unit).into_iter().flatten().filter(|unit| units.insert(**unit)));
+    }
+    units
 }
 
 /// The fields that Go structs declare by embedding one of the types, whose name they take, and a doubt for each one with

@@ -22,6 +22,7 @@ import {
 } from "../src/index.js";
 import type { ModuleIndex, ProjectIndex } from "../src/indexer/types.js";
 import * as buildCache from "../src/indexer/build-cache.js";
+import { digestIndexInputs } from "../src/indexer/index-inputs.js";
 import {
   MANIFEST_VERSION,
   summarizeBuildOptions,
@@ -394,7 +395,7 @@ async function rewriteProjectSnapshot(root: string, index: ProjectIndex): Promis
     index,
     filesSignature,
     unlistedPythonBindings,
-    { publicationId: manifest.publicationId! },
+    { publicationId: manifest.publicationId!, inputs: digestIndexInputs(root, index.inputs ?? new Map()) },
   );
 }
 

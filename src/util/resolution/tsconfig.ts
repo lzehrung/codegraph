@@ -14,6 +14,7 @@ import { logWithLevel, type LogLevel } from "../../logging.js";
 import { parseJsonc } from "../comments.js";
 import { isMissingPathError } from "../errors.js";
 import { currentProbeCache } from "../fs-probe-cache.js";
+import { textDigest } from "../file-state.js";
 import { fileIdentityKey, isFilePathWithinRoot, normalizePath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 
@@ -46,24 +47,12 @@ export type TsconfigFilesRead = {
   readonly absentFiles: readonly string[];
   /** The digest of the text read from each of `readFiles`, in the same order. */
   readonly readDigests: readonly string[];
-  /**
-   * The size and modification time that each of `readFiles` had when it was read, in the same order. Empty unless the
-   * load asked for them (see `loadTsconfigResolutionFor`): taking them costs a metadata call for each config read.
-   */
-  readonly readSignatures: readonly ConfigFileSignature[];
 };
-
-/**
- * What a file looked like when a resolution read it: the stat that the handle gave before the read, so that an edit between
- * the two leaves the text newer than its signature, which a later comparison shows as a change and never as a match.
- */
-export type ConfigFileSignature = { readonly size: number; readonly mtimeMs: number };
 
 type FilesBeingRead = {
   readFiles: string[];
   absentFiles: string[];
   readDigests: string[];
-  readSignatures: ConfigFileSignature[];
 };
 
 type CachedTsconfig = {
@@ -79,7 +68,6 @@ const NO_CONFIG_FILES: TsconfigFilesRead = Object.freeze({
   readFiles: [],
   absentFiles: [],
   readDigests: [],
-  readSignatures: [],
 });
 
 const tsconfigCache = new Map<string, CachedTsconfig>();
@@ -188,30 +176,11 @@ function packageExtendsCandidates(requireFromConfig: NodeJS.Require, spec: strin
 
 type LoadedTsconfig = { baseUrl: string; paths: Record<string, string[]> };
 
-/**
- * The text of the config at `file`. A read that takes the signature of the file goes through one handle, the stat first;
- * any other read is the whole-file read that the resolution always made.
- */
-async function readConfigFile(
-  file: string,
-  withSignature: boolean,
-): Promise<{ raw: string; signature?: ConfigFileSignature }> {
-  if (!withSignature) return { raw: stripBom(await fsp.readFile(file, "utf8")) };
-  const handle = await fsp.open(file, "r");
-  try {
-    const { size, mtimeMs } = await handle.stat();
-    return { raw: stripBom(await handle.readFile("utf8")), signature: { size, mtimeMs } };
-  } finally {
-    await handle.close();
-  }
-}
-
 /** What the config at `cfgPath` and the configs it extends resolve to, or undefined where `cfgPath` is no longer a file. */
 async function loadTsconfigConfig(
   cfgPath: string,
   projectRoot: string,
   files: FilesBeingRead,
-  withSignatures: boolean,
   seen: Set<string> = new Set(),
 ): Promise<LoadedTsconfig | undefined> {
   const normalizedCfgPath = path.resolve(cfgPath);
@@ -224,9 +193,9 @@ async function loadTsconfigConfig(
   }
   seen.add(cfgKey);
 
-  let read: { raw: string; signature?: ConfigFileSignature };
+  let raw: string;
   try {
-    read = await readConfigFile(cfgPath, withSignatures);
+    raw = stripBom(await fsp.readFile(cfgPath, "utf8"));
   } catch (error) {
     // The file was found and is gone now (`require.resolve` remembers a package file for the life of the process, also
     // after it is deleted). It is looked for again, like a target that was never there, so that its return is noticed.
@@ -234,10 +203,8 @@ async function loadTsconfigConfig(
     files.absentFiles.push(normalizePath(normalizedCfgPath));
     return undefined;
   }
-  const { raw, signature } = read;
   files.readFiles.push(normalizePath(normalizedCfgPath));
-  files.readDigests.push(createHash("sha256").update(raw).digest("hex"));
-  if (signature) files.readSignatures.push(signature);
+  files.readDigests.push(textDigest(raw));
   const json = parseJsonc<TsconfigJson>(raw);
   const cfgDir = path.dirname(cfgPath);
   const compilerOptions = json.compilerOptions;
@@ -250,9 +217,7 @@ async function loadTsconfigConfig(
 
   if (typeof json.extends === "string") {
     const extendsPath = await resolveTsconfigExtendsPath(cfgDir, json.extends, projectRoot, files.absentFiles);
-    const parent = extendsPath
-      ? await loadTsconfigConfig(extendsPath, projectRoot, files, withSignatures, seen)
-      : undefined;
+    const parent = extendsPath ? await loadTsconfigConfig(extendsPath, projectRoot, files, seen) : undefined;
     if (parent) {
       const baseUrl = ownBaseUrl ?? parent.baseUrl;
       const mergedPaths: Record<string, string[]> = { ...parent.paths };
@@ -281,24 +246,11 @@ async function loadTsconfigConfig(
   return { baseUrl: baseUrl.replace(/\\/g, "/"), paths: normalizedPaths };
 }
 
-/**
- * Whether `files` holds the signature of every file it read: true of a load that took them, and of one that read
- * nothing. A cached load that does not hold them cannot answer one that asks for them.
- */
-function holdsSignatures(files: TsconfigFilesRead): boolean {
-  return files.readSignatures.length === files.readFiles.length;
-}
-
-async function loadTsconfigFor(
-  file: string,
-  projectRoot: string,
-  logLevel?: LogLevel,
-  withSignatures = false,
-): Promise<CachedTsconfig> {
+async function loadTsconfigFor(file: string, projectRoot: string, logLevel?: LogLevel): Promise<CachedTsconfig> {
   const dir = path.dirname(file);
   const cacheKey = `${fileIdentityKey(path.resolve(projectRoot))}::${fileIdentityKey(path.resolve(dir))}`;
   const cached = tsconfigCache.get(cacheKey);
-  if (cached && (!withSignatures || holdsSignatures(cached.files))) return cached;
+  if (cached) return cached;
 
   const cfgPath = await findNearestTsconfig(file, projectRoot);
   if (!cfgPath) {
@@ -309,9 +261,8 @@ async function loadTsconfigFor(
 
   const configKey = `${fileIdentityKey(path.resolve(projectRoot))}::${fileIdentityKey(cfgPath)}`;
   let pending = resolvedTsconfigCache.get(configKey);
-  if (pending && withSignatures && !holdsSignatures((await pending).files)) pending = undefined;
   if (!pending) {
-    pending = createTsconfigResolution(cfgPath, projectRoot, logLevel, withSignatures);
+    pending = createTsconfigResolution(cfgPath, projectRoot, logLevel);
     resolvedTsconfigCache.set(configKey, pending);
   }
   const val = await pending;
@@ -334,11 +285,10 @@ async function createTsconfigResolution(
   cfgPath: string,
   projectRoot: string,
   logLevel: LogLevel | undefined,
-  withSignatures: boolean,
 ): Promise<CachedTsconfig> {
-  const files: FilesBeingRead = { readFiles: [], absentFiles: [], readDigests: [], readSignatures: [] };
+  const files: FilesBeingRead = { readFiles: [], absentFiles: [], readDigests: [] };
   try {
-    const loaded = await loadTsconfigConfig(cfgPath, projectRoot, files, withSignatures);
+    const loaded = await loadTsconfigConfig(cfgPath, projectRoot, files);
     if (!loaded) return { result: {}, files };
     const { baseUrl, paths } = loaded;
     const matchPath = createMatchPath(baseUrl, paths);
@@ -379,17 +329,14 @@ export type TsconfigResolution = {
 
 /**
  * What the nearest config of `file` resolves, and every config file that resolution read or looked for. A config with
- * no `extends` reads only itself: recording adds no file system call. `withSignatures` also takes the size and
- * modification time of each config as it is read, from the handle that reads it, for a caller that keeps them as the
- * baseline of a later freshness check; any other load reads each config as a whole file, with no metadata call.
+ * no `extends` reads only itself: recording adds no file system call.
  */
 export async function loadTsconfigResolutionFor(
   file: string,
   projectRoot: string,
   logLevel?: LogLevel,
-  withSignatures = false,
 ): Promise<TsconfigResolution> {
-  const { inputs, files, failed } = await loadTsconfigFor(file, projectRoot, logLevel, withSignatures);
+  const { inputs, files, failed } = await loadTsconfigFor(file, projectRoot, logLevel);
   return { inputs, files, ...(failed ? { failed } : {}) };
 }
 

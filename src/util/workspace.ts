@@ -4,7 +4,8 @@ const directoryExistsCache = new Map<string, boolean>();
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { globPaths } from "./glob.js";
-import { fileIdentityKey } from "./paths.js";
+import { readFileState, type FileState, type FileStates } from "./file-state.js";
+import { fileIdentityKey, normalizePath } from "./paths.js";
 import { stripHashInlineComment } from "./comments.js";
 import { resolvePackageExportTargets, type PackageExportConditionMode } from "./package-exports.js";
 import { listResolutionCandidates } from "./resolution-candidates.js";
@@ -66,8 +67,12 @@ async function findWorkspaceRoot(startDir: string): Promise<string | null> {
 }
 
 export async function loadJSON<T = unknown>(p: string): Promise<T | null> {
+  return parseJSON<T>((await readFileState(p)).text);
+}
+
+function parseJSON<T>(raw: string | undefined): T | null {
+  if (raw === undefined) return null;
   try {
-    const raw = await fsp.readFile(p, "utf8");
     return JSON.parse(raw) as T;
   } catch {
     return null;
@@ -83,6 +88,8 @@ export type WorkspacePackageInfo = {
 export type WorkspaceConfig = {
   packages: Map<string, WorkspacePackageInfo>;
   rootDir: string;
+  /** The manifests that say so, as they were read, and those that the root does not have. */
+  inputs?: FileStates;
 };
 const workspaceCache = new Map<string, WorkspaceConfig>();
 
@@ -189,9 +196,14 @@ export async function loadWorkspaceConfig(projectRoot: string): Promise<Workspac
   if (workspaceCache.has(root)) return workspaceCache.get(root)!;
 
   const packages = new Map<string, WorkspacePackageInfo>();
+  const inputs = new Map<string, FileState>();
+  const readInput = async (file: string): Promise<string | undefined> => {
+    const { text, state } = await readFileState(file);
+    inputs.set(normalizePath(file), state);
+    return text;
+  };
 
-  const rootPkgPath = path.join(root, "package.json");
-  const rootPkg = await loadJSON<MinimalPackageJson>(rootPkgPath);
+  const rootPkg = parseJSON<MinimalPackageJson>(await readInput(path.join(root, "package.json")));
   const workspaceGlobs: WorkspaceGlobSet = { include: [], ignore: [] };
   if (rootPkg?.workspaces) {
     if (Array.isArray(rootPkg.workspaces)) {
@@ -208,19 +220,10 @@ export async function loadWorkspaceConfig(projectRoot: string): Promise<Workspac
     }
   }
 
-  const pnpmYamlPath = path.join(root, "pnpm-workspace.yaml");
-  if (await fileExists(pnpmYamlPath)) {
-    try {
-      const raw = await fsp.readFile(pnpmYamlPath, "utf8");
-      const parsedGlobs = parsePnpmWorkspacePackages(raw);
-      for (const g of parsedGlobs) addWorkspaceGlob(workspaceGlobs, g);
-    } catch {
-      /* parse error: ignore */
-    }
-  }
+  const pnpmYaml = await readInput(path.join(root, "pnpm-workspace.yaml"));
+  if (pnpmYaml !== undefined) for (const g of parsePnpmWorkspacePackages(pnpmYaml)) addWorkspaceGlob(workspaceGlobs, g);
 
-  const lernaPath = path.join(root, "lerna.json");
-  const lerna = await loadJSON<MinimalLernaJson>(lernaPath);
+  const lerna = parseJSON<MinimalLernaJson>(await readInput(path.join(root, "lerna.json")));
   if (lerna?.packages && Array.isArray(lerna.packages)) {
     for (const g of lerna.packages) addWorkspaceGlob(workspaceGlobs, g);
   }
@@ -263,7 +266,7 @@ export async function loadWorkspaceConfig(projectRoot: string): Promise<Workspac
     }
     const selected = [...byRealDirectory.values()].map(({ pkgPath }) => pkgPath).sort(byDepth);
     for (const pkgPath of selected) {
-      const info = await loadJSON<MinimalPackageJson>(pkgPath);
+      const info = parseJSON<MinimalPackageJson>(await readInput(pkgPath));
       if (!info || !info.name) continue;
       const name = info.name;
       const dir = path.dirname(pkgPath);
@@ -276,7 +279,7 @@ export async function loadWorkspaceConfig(projectRoot: string): Promise<Workspac
     }
   }
 
-  const cfg: WorkspaceConfig = { packages, rootDir: root };
+  const cfg: WorkspaceConfig = { packages, rootDir: root, inputs };
   workspaceCache.set(root, cfg);
   return cfg;
 }

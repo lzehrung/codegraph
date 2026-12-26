@@ -179,8 +179,8 @@ export type LoadedProjectIndexSnapshot = {
   /** Without the modules of the files that the Rust engine owns. */
   index: ProjectIndex;
   analysisReport?: SnapshotAnalysisReport;
-  /** What the part of the graph that the Rust engine made follows (`EngineBuild.inputs`). */
-  engineInputs?: string;
+  /** Names what the snapshot follows beside its listed files (`digestIndexInputs`). */
+  inputs?: string;
 };
 
 type ProjectIndexSnapshotPayload = {
@@ -213,7 +213,8 @@ type ProjectIndexSnapshotPayload = {
    * `rowKey`. An update can keep a row proved by the previous snapshot if it did not have to extract the file again.
    */
   rowKeyEnvironment?: string;
-  engineInputs?: string;
+  /** See `LoadedProjectIndexSnapshot.inputs`. */
+  inputs?: string;
 };
 
 const refreshedSnapshotUsings = new WeakMap<ProjectIndexSnapshotPayload, CsharpProjectUsingFacts[]>();
@@ -376,7 +377,7 @@ export function createProjectSnapshotIdentity(
   csharpProjectUsings?: ProjectIndex["csharpProjectUsings"],
   scopeManifestsIdentity = "",
   resolverEnvironmentFingerprint?: string | null,
-  engineInputs?: string,
+  inputs?: string,
 ): string {
   const hash = createHash("sha256");
   hash.update("project-index-snapshot-identity-v3");
@@ -398,7 +399,7 @@ export function createProjectSnapshotIdentity(
     hash.update(resolverEnvironmentFingerprint);
     hash.update("\0");
   }
-  if (engineInputs) hash.update(`engine\0${engineInputs}\0`);
+  if (inputs) hash.update(`inputs\0${inputs}\0`);
   hash.update(JSON.stringify(normalizeGraphOptions(opts?.graph)));
   hash.update("\0");
   hash.update(getNativeRuntimeFingerprint());
@@ -836,7 +837,7 @@ export async function tryLoadProjectIndexSnapshot(
         csharpProjectUsings,
         snapshotScopeManifestsIdentity(payload.fileSignatures, projectRoot),
         resolverEnvironmentFingerprint,
-        payload.engineInputs,
+        payload.inputs,
       ),
     };
     return {
@@ -845,7 +846,7 @@ export async function tryLoadProjectIndexSnapshot(
         ...(payload.analysis ? { analysis: payload.analysis } : {}),
       },
       ...(payload.analysisReport ? { analysisReport: payload.analysisReport } : {}),
-      ...(payload.engineInputs !== undefined ? { engineInputs: payload.engineInputs } : {}),
+      ...(payload.inputs !== undefined ? { inputs: payload.inputs } : {}),
     };
   } catch (error) {
     if (!isMissingArtifactError(error)) {
@@ -1304,8 +1305,9 @@ export async function writeProjectIndexSnapshot(
     publicationId: string;
     resolverEnvironmentFingerprint?: string | null | undefined;
     rowKeys?: ReadonlyMap<string, string>;
-    /** The part of the Rust engine in the index, if it has one. */
-    engine?: { owns: (file: string) => boolean; inputs: string };
+    /** Tells the files of the Rust engine, if it has a part in the index. */
+    isEngineFile?: ((file: string) => boolean) | undefined;
+    inputs?: string | undefined;
   },
 ): Promise<void> {
   const rowEnvironment = moduleSignatureEnvironment(opts, options.resolverEnvironmentFingerprint);
@@ -1321,7 +1323,7 @@ export async function writeProjectIndexSnapshot(
     index.csharpProjectUsings,
     snapshotScopeManifestsIdentity(fileSignatures, projectRoot),
     options.resolverEnvironmentFingerprint,
-    options.engine?.inputs,
+    options.inputs,
   );
   const serializedBloomFilters = index.bloomFilters
     ? serializeBloomFilterCache(
@@ -1344,7 +1346,7 @@ export async function writeProjectIndexSnapshot(
         nodes: [...index.graph.nodes],
         edges: index.graph.edges,
       },
-      modules: modulesForThinSnapshot(index, options.rowKeys, options.engine?.owns),
+      modules: modulesForThinSnapshot(index, options.rowKeys, options.isEngineFile),
       fileSignatures,
       ...(index.languageExtensions ? { languageExtensions: index.languageExtensions } : {}),
       ...(index.projectFiles ? { projectFiles: index.projectFiles } : {}),
@@ -1354,7 +1356,7 @@ export async function writeProjectIndexSnapshot(
       ...(snapshotAnalysisReport ? { analysisReport: snapshotAnalysisReport } : {}),
       unlistedPythonBindings,
       rowKeyEnvironment: moduleSignatureEnvironmentDigest(rowEnvironment),
-      ...(options.engine ? { engineInputs: options.engine.inputs } : {}),
+      ...(options.inputs !== undefined ? { inputs: options.inputs } : {}),
     },
     projectRoot,
     true,

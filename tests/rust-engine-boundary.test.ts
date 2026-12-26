@@ -5,6 +5,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import {
@@ -18,6 +19,7 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
+import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -286,6 +288,82 @@ describe("an index with files of the Rust engine", () => {
     expect(await goToDefinition(index, { file, line: 5, column: 3 })).toMatchObject({ status: "not_found" });
     index.byFile.set(key, module);
     expect(engineViewOf(index)).toBeDefined();
+    index.byFile.delete(key);
+    expect(engineViewOf(index)).toBeUndefined();
+    index.byFile = new Map((await build(root, "rust")).byFile);
+    expect(engineViewOf(index)).toBeUndefined();
+  });
+
+  it("does not walk its modules to answer about one of them", async () => {
+    const visits: number[] = [];
+    for (const size of [2, 40]) {
+      const others = Array.from({ length: size }, (_, id) => [`other${id}.ts`, `export const other${id} = 0;\n`]);
+      const root = await project({ ...Object.fromEntries(others), "page.ts": "const own = 1;\nexport { own };\n" });
+      const index = await build(root, "rust");
+      const place = { file: at(root, "page.ts"), line: 2, column: 10 };
+      const ask = async (): Promise<void> => {
+        expect(await goToDefinition(index, place)).toMatchObject({ definition: { localName: "own" } });
+        expect(await findReferences(index, place)).toMatchObject({ status: "ok" });
+      };
+      // The first question of an index looks for scripts that no parser reads.
+      await ask();
+      const walks = [vi.spyOn(index.byFile, "values"), vi.spyOn(index.byFile, "entries")];
+      await ask();
+      visits.push(...walks.map(({ mock }) => mock.calls.length));
+    }
+    expect(visits).toEqual([0, 0, 0, 0]);
+  });
+
+  it("says through which module a member of a namespace came, and its name there", async () => {
+    const root = await project({
+      "lib.ts": "export function send(): void {}\n",
+      "barrel.ts": 'export { send as run } from "./lib";\nexport * from "./lib";\n',
+      "main.ts":
+        'import * as api from "./barrel";\nimport * as lib from "./lib";\napi.run();\napi.send();\nlib.send();\n',
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const { index } = await session.loadProject();
+    const handlers = createCodegraphMcpHandlers({ root, session });
+    const from = at(root, "barrel.ts");
+    for (const [line, via] of [
+      [3, { exportedName: "run", importedFrom: from }],
+      [4, { exportedName: "send", importedFrom: from }],
+      [5, undefined],
+    ] as const) {
+      const place = { file: "main.ts", line, column: 5 };
+      const found = await goToDefinition(index, { ...place, file: at(root, "main.ts") });
+      expect(found).toMatchObject({ status: "ok", definition: { localName: "send" } });
+      expect(found.status === "ok" && found.via, `line ${line}`).toEqual(via);
+      const told = await handlers.goto(place);
+      expect(told.status === "ok" && told.via?.exportedName, `line ${line}`).toBe(via?.exportedName);
+    }
+    const found = await findReferences(index, { def: declared(index, "send") });
+    const members = found.status === "ok" ? found.references.map(({ via }) => via?.namespaceMember) : [];
+    expect(members.filter((name) => name)).toEqual(["run", "send", "send"]);
+    handlers.dispose();
+    session.invalidate();
+  });
+
+  it("names the other type that a new name for a Go field would part from its own", async () => {
+    const root = await project({
+      "go.mod": "module example.com/app\n",
+      "row.go": "package app\n\ntype Row struct{ Count int }\n",
+      "view.go": "package app\n\ntype View struct{ Count int }\n\nfunc into(r Row) View { return View(r) }\n",
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const snapshot = await session.loadProject();
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: "row.go::Count", newName: "Total" });
+    expect(preview).toMatchObject({ safe: false, edits: [{ file: "row.go" }] });
+    expect(preview.unsafeSites).toMatchObject([
+      { location: { file: "view.go", range: { start: { line: 3, column: 19 } } }, reason: "ambiguous_target" },
+    ]);
+    const handlers = createCodegraphMcpHandlers({ root, session });
+    const callees = await handlers.calls({ handle: "view.go::into", direction: "callees" });
+    expect(callees).toMatchObject({ entries: [] });
+    handlers.dispose();
+    session.invalidate();
   });
 
   it("does not join its places with a text that changed", async () => {

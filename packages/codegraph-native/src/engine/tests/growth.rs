@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use super::support::{file_id, Fixture};
 use crate::engine::answers::{graph, references, Declared, Extent, Purpose};
+use crate::engine::arena::Id;
 use crate::engine::facts::Flags;
 use crate::engine::work::{counted, Counts, Work};
 
@@ -475,18 +476,17 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
     assert_eq!(asked(&project, "kit.ts"), [1, 3, 6]);
 }
 
-/// What it costs to ask for the uses of the first declaration of each file, and to rename it.
-fn questions(files: &Files, asked: &[&str]) -> Vec<Counts> {
+/// What it costs to ask for the uses of some declarations, by their file and their number there, and to rename them.
+fn questions(files: &Files, asked: &[(&str, usize)]) -> Vec<Counts> {
     let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
     let now = Fixture::new(&listed).now();
     graph(&now, now.listed(), Extent::All, 1);
     now.mentions();
-    let ask = |(path, purpose): (&str, Purpose)| {
-        let file = file_id(&now, path);
-        let decl = now.facts(file).unwrap().decls.ids().next().unwrap();
-        counted(|| references(&now, Declared { file, decl }, purpose, 1)).1
+    let ask = |((path, decl), purpose): ((&str, usize), Purpose)| {
+        let target = Declared { file: file_id(&now, path), decl: Id::new(decl) };
+        counted(|| references(&now, target, purpose, 1)).1
     };
-    let both = asked.iter().flat_map(|path| [(*path, Purpose::Read), (*path, Purpose::Rename)]);
+    let both = asked.iter().flat_map(|each| [(*each, Purpose::Read), (*each, Purpose::Rename)]);
     both.map(ask).collect()
 }
 
@@ -505,6 +505,9 @@ fn a_question_costs_nothing_for_files_that_have_nothing_to_do_with_it() {
             file("kit/pad_linux.go", "package kit\n\nfunc Pad() {}\n"),
             file("kit/pad_windows.go", "package kit\n\nfunc Pad() {}\n"),
             file("kit/open.go", "package kit\n\nfunc Open() { Pad() }\n"),
+            // A field whose new name parts two types that meet.
+            file("kit/row.go", "package kit\n\ntype Row struct{ Count int }\n\ntype View struct{ Count int }\n"),
+            file("kit/into.go", "package kit\n\nfunc into(row Row) View { return View(row) }\n"),
         ];
         each(n, |at| (format!("p{at}/f.go"), other(at))).chain(kit).collect()
     };
@@ -532,8 +535,10 @@ fn a_question_costs_nothing_for_files_that_have_nothing_to_do_with_it() {
         ];
         each(n, |at| (format!("f{at}.ts"), other(at))).chain(kit).collect()
     };
-    let families: [(&dyn Fn(usize) -> Files, &[&str]); 2] =
-        [(&go, &["kit/pad_linux.go", "kit/open.go"]), (&modules, &["kit.ts", "pad.ts", "show.ts"])];
+    let families: [(&dyn Fn(usize) -> Files, &[(&str, usize)]); 2] = [
+        (&go, &[("kit/pad_linux.go", 0), ("kit/open.go", 0), ("kit/row.go", 0), ("kit/row.go", 1)]),
+        (&modules, &[("kit.ts", 0), ("pad.ts", 0), ("show.ts", 0)]),
+    ];
     for (files, asked) in families {
         assert_eq!(questions(&files(10), asked), questions(&files(40), asked), "{asked:?}");
     }

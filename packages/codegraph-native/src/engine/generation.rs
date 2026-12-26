@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored};
-use super::mentions::{Mentions, Outdated, Source};
+use super::mentions::{Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet};
 use super::parallel;
 use super::resolve::{resolve_file, resolve_imports, FileResults, Given, ImportResults, Modules, News, Passed, Passes};
@@ -160,6 +160,7 @@ pub(crate) struct Generation {
     imports: Lazy<ImportResults>,
     results: Lazy<FileResults>,
     passed: Passed,
+    importers: OnceLock<Importers>,
     mentions: OnceLock<Mentions>,
     /// What an earlier generation had there.
     outdated: Option<Outdated>,
@@ -195,6 +196,7 @@ impl Generation {
             imports: Vec::new(),
             results: Vec::new(),
             passed: Passed::default(),
+            importers: OnceLock::new(),
             mentions: OnceLock::new(),
             outdated: None,
         }
@@ -243,6 +245,7 @@ impl Generation {
             imports,
             results: Vec::new(),
             passed: Passed::default(),
+            importers: OnceLock::new(),
             mentions: OnceLock::new(),
             outdated: None,
         };
@@ -306,6 +309,11 @@ impl Generation {
         let has_additions = facts.as_ref().is_some_and(|facts| !facts.additions.is_empty());
         let additions = if has_additions { self.results(id).cloned() } else { None };
         Some(Source { family: (*language)?.family(), facts: facts.clone(), leads, additions, is_utf8: *is_utf8 })
+    }
+
+    /// Which units import from which.
+    pub(crate) fn importers(&self) -> &Importers {
+        self.importers.get_or_init(|| Importers::new(&self.listed, |file| self.imports(file), |file| self.unit(file)))
     }
 
     /// Which files have to do with a name or a module.
