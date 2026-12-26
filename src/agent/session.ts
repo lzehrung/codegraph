@@ -604,7 +604,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let detailedGraphState: DetailedGraphState | undefined;
   let detailedGraphReuseOff = false;
   // What the Rust engine updates from. Like the units above it stays across `invalidate` and ends with the session.
-  const engineHistory: EngineHistory | undefined = options.buildOptions?.cache === "off" ? undefined : {};
+  const engineHistory: EngineHistory | undefined =
+    options.buildOptions?.cache === "off" ? undefined : { newest: undefined };
   const recordsDetailedGraphUnits = (index: ProjectIndex): boolean => {
     if (!keepsDetailedGraphUnits || detailedGraphReuseOff || requestSessions.has(session)) return false;
     return shadowDetailedGraph || indexServesIncrementalDetailedGraph(index);
@@ -782,7 +783,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const index = await buildDiscoveredProjectIndex(options.root, buildOptions, {
         ...(incrementalPlan ? { incrementalPlan } : {}),
         ...(sourceListing ? { sourceListing } : {}),
-        ...(engineHistory ? { engineHistory } : {}),
+        // A request session ends with its answer, so only the cache of the process can serve the next one.
+        ...(engineHistory && !requestSessions.has(session) ? { engineHistory } : {}),
         onSourceFiles: (accepted, reachedLinks) => {
           files = accepted;
           reachesLinkedFiles ||= hasListing && reachedLinks;

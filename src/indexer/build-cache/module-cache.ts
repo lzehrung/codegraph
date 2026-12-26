@@ -49,6 +49,9 @@ import { RootBucketedLru } from "./memory-row-cache.js";
 import { initCacheReport } from "./reports.js";
 import { cacheRoot } from "./location.js";
 import { clearMemoryJsonCandidates } from "./json-candidates.js";
+import type { EngineHistory } from "../../engine/build.js";
+import type { EngineView } from "../../engine/view.js";
+import { lruMapGet } from "../../util/lru-map.js";
 
 import { getImplementationFingerprint } from "./options.js";
 
@@ -111,6 +114,34 @@ export function settleMemoryCacheEvictions(projectRoot: string, sinceSerial: num
   if (lastEviction !== undefined && lastEviction <= sinceSerial) rootsWithEvictedPayloads.delete(root);
 }
 
+/** What the Rust engine made last of each project that a build with the memory cache asked for, by the key of its root. */
+const memoryEngineStates = new Map<string, EngineView>();
+
+/**
+ * What a build with the memory cache updates from. A state counts for as many entries as it has files, which is what the
+ * TypeScript engine keeps of them, and has the same limit. The least recently used one goes first.
+ */
+export function memoryEngineHistory(projectRoot: string): EngineHistory {
+  const root = fileIdentityKey(path.resolve(projectRoot));
+  return {
+    get newest() {
+      return lruMapGet(memoryEngineStates, root);
+    },
+    set newest(state) {
+      memoryEngineStates.delete(root);
+      if (!state || state.files.size > MAX_MEMORY_CACHE_ENTRIES) return;
+      let entries = state.files.size;
+      for (const { files } of memoryEngineStates.values()) entries += files.size;
+      for (const [oldest, { files }] of memoryEngineStates) {
+        if (entries <= MAX_MEMORY_CACHE_ENTRIES) break;
+        memoryEngineStates.delete(oldest);
+        entries -= files.size;
+      }
+      memoryEngineStates.set(root, state);
+    },
+  };
+}
+
 let cachedExecutionFingerprint: string | undefined;
 let cachedExecutionHash: string | undefined;
 
@@ -128,6 +159,7 @@ type DiskModuleCache = {
 
 export function clearMemoryCache(): void {
   memoryCache.clear();
+  memoryEngineStates.clear();
   rootsWithEvictedPayloads.clear();
   clearMemoryJsonCandidates();
 }
@@ -135,6 +167,7 @@ export function clearMemoryCache(): void {
 function clearMemoryCacheForProject(projectRoot: string): void {
   rootsWithEvictedPayloads.delete(normalizePath(projectRoot));
   memoryCache.clearRoot(normalizePath(projectRoot));
+  memoryEngineStates.delete(fileIdentityKey(path.resolve(projectRoot)));
 }
 const diskModuleCaches = new Map<string, DiskModuleCache>();
 let warnedMissingNodeSqlite = false;

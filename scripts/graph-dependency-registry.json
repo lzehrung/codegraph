@@ -307,6 +307,13 @@
     {
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "module-state",
+      "site": "const memoryEngineStates = new Map<string, EngineView>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
       "site": "const rootsWithEvictedPayloads = new Map<string, number>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."

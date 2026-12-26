@@ -138,6 +138,7 @@ import {
   listMemoryCachedModuleFiles,
   loadModuleFromCache,
   memoryCacheEvictionSerial,
+  memoryEngineHistory,
   memoryCacheLostPayloads,
   peekCachedModule,
   removeModulesFromCache,
@@ -3186,7 +3187,7 @@ async function buildIndexFromFileListInProbeCache(
         knownText: (file) => trustedSources?.get(file),
         ...engineReads(projectRoot, confinedRoot),
         opts,
-        history: helperOpts.engineHistory,
+        history: helperOpts.engineHistory ?? (opts?.cache === "memory" ? memoryEngineHistory(projectRoot) : undefined),
         workspaceConfig,
         onRead: ensureBuildProgressStarted,
       })
