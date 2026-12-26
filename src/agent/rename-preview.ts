@@ -594,9 +594,10 @@ export async function previewRenameInSnapshot(
       });
       continue;
     }
-    // `{ X }` reads the variable X and names the property X at once: keep the key and rename the variable.
+    // A shorthand names both a key and a binding. Keep whichever side is not being renamed.
     if (!isScssFile(snapshot.index, resolved.def.file) && (await isShorthandPropertySite(snapshot, candidate))) {
-      newText = `${oldText}: ${newText}`;
+      const renamesKey = reference?.provenance?.resolution === "member-access";
+      newText = renamesKey ? `${newText}: ${oldText}` : `${oldText}: ${newText}`;
     }
     edits.push({
       file: loaded.displayPath,

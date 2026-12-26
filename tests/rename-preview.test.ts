@@ -854,7 +854,7 @@ describe("rename preview", () => {
           'type Record<K, V> = Host; export function key(b: Record<string, number>) { return b["repo"]; }',
         ],
         ["only decoys", "", ""],
-      ])("does not edit %s", async (form, ownKey, crossFileKey) => {
+      ])("checks the edits for %s", async (form, ownKey, crossFileKey) => {
         const host = `host.${extension}`;
         const consumer = `consumer.${extension}`;
         const sources = {
@@ -880,8 +880,8 @@ describe("rename preview", () => {
           ].join("\n"),
           [`keys.${extension}`]: ['import { Host } from "./host";', crossFileKey].join("\n"),
         };
-        const complete = form === "only decoys";
-        const doubt = complete && declarationForm === "ordinary field" ? `decoy.${extension}:3:43` : undefined;
+        const onlyDecoys = form === "only decoys";
+        const doubt = onlyDecoys && declarationForm === "ordinary field" ? `decoy.${extension}:3:43` : undefined;
         await withBatch3Fixture("cg-ts-field-key-rename-", sources, async ({ files, root }) => {
           const snapshot = await coldSnapshot(root);
           const site = { file: host, line: 2, token: "repo" };
@@ -889,14 +889,20 @@ describe("rename preview", () => {
           const refs = await navigationModule.findReferences(snapshot.index, { file: files[host]!, ...at });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") return;
-          if (doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
-          else expect(refs.referenceCoverage.state).toBe(complete ? "complete" : "partial");
-          if (!complete) {
+          if (!RUST_ENGINE && doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
+          else expect(refs.referenceCoverage.state).toBe(RUST_ENGINE || onlyDecoys ? "complete" : "partial");
+          if (!RUST_ENGINE && !onlyDecoys) {
             expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
               ownKey ? host : `keys.${extension}`,
             ]);
           }
-          const wanted = [site, { file: host, line: 3, token: "repo" }, { file: consumer, line: 2, token: "repo" }]
+          const places = [site, { file: host, line: 3, token: "repo" }, { file: consumer, line: 2, token: "repo" }];
+          if (RUST_ENGINE && !onlyDecoys && form !== "generic receiver") {
+            places.push(
+              ownKey ? { file: host, line: 4, token: "repo" } : { file: `keys.${extension}`, line: 2, token: "repo" },
+            );
+          }
+          const wanted = places
             .map((place) => {
               const { line, column } = placeOf(sources, place);
               return `${place.file}:${line}:${column}`;
@@ -913,14 +919,16 @@ describe("rename preview", () => {
           );
           if (!field) throw new Error("Missing field rename target");
           const result = await previewRenameInSnapshot(snapshot, { root, handle: field.handle, newName: "storage" });
-          if (doubt) expectRenameDoubt(result, doubt);
-          else expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(complete);
+          if (!RUST_ENGINE && doubt) expectRenameDoubt(result, doubt);
+          else expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(onlyDecoys && !doubt);
           expect(
             editSites(result)
               .map((site) => site.join(":"))
               .sort(),
           ).toEqual(wanted);
-          if (complete) expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
+          if (onlyDecoys || (RUST_ENGINE && form === "shorthand")) {
+            expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
+          }
         });
       });
     });
