@@ -12,8 +12,7 @@ use crate::engine::rules::{Relation, Rules, Sharing};
 
 const USER: &str = "export interface User { id: number }\n";
 const MORE: &str = "declare module \"./user\" {\n  interface User { extra: string }\n}\nexport {};\n";
-const USE: &str =
-    "import type { User } from \"./user\";\nexport const show = (user: User) => user.id + user.extra;\n";
+const USE: &str = "import type { User } from \"./user\";\nexport const show = (user: User) => user.id + user.extra;\n";
 
 /// Runs each state of a file, and compares it with an engine that never saw another one.
 fn after_each(project: &mut Fixture, path: &str, texts: &[Option<&str>], mut look: impl FnMut(&Fixture)) {
@@ -70,7 +69,8 @@ fn a_block_adds_to_a_type_of_another_module() {
 fn a_block_brings_along_whatever_it_extends() {
     let user = "export interface User extends Base { id: number }\ninterface Base { label: 1; name: 1 }\n";
     let more = "interface Named { name: string; short: string }\ndeclare module './user' {\n  interface User extends Named { label: string; both: User['id'] }\n}\nexport {}\n";
-    let user_of = "import type { User } from './user'\nexport const show = (user: User) => [user.label, user.name, user.short]\n";
+    let user_of =
+        "import type { User } from './user'\nexport const show = (user: User) => [user.label, user.name, user.short]\n";
     let now = Fixture::new(&[("more.ts", more), ("use.ts", user_of), ("user.ts", user)]).now();
     let at = |quote: &str| ask(&now, "use.ts", user_of, quote).join(", ");
     assert_eq!(at("user.|label"), "more.ts:3:34 label");
@@ -161,10 +161,13 @@ fn a_block_for_an_unknown_module_leaves_lists_open() {
     let taker = [&files[..], &[("taker.ts", "import * as it from 'outside'\nit.show()\n")]].concat();
     let taken = Fixture::new(&taker).now();
     let of = |quote: &str| uses_of(&taken, "outside.ts", &outside, quote, Purpose::Read);
-    assert_eq!((&of("|Page")[..], &of("|far")[..]), (
-        &["Linked outside.ts:1:38 Page".into(), doubt.into()][..],
-        &["Linked outside.ts:1:45 far".into(), far.into()][..],
-    ));
+    assert_eq!(
+        (&of("|Page")[..], &of("|far")[..]),
+        (
+            &["Linked outside.ts:1:38 Page".into(), doubt.into()][..],
+            &["Linked outside.ts:1:45 far".into(), far.into()][..],
+        )
+    );
     // Nobody else can name what belongs to one declaration in the block.
     let cell = "declare module './gone' { interface Cell<T> { set(value: T): void } }\nexport {}\n";
     let now = Fixture::new(&[("cell.ts", cell)]).now();
@@ -174,7 +177,10 @@ fn a_block_for_an_unknown_module_leaves_lists_open() {
     let global = "declare global { interface Window { app: 1 } type Alias = 1 }\nexport {}\n";
     let now = Fixture::new(&[("global.ts", global)]).now();
     let of = |quote: &str| uses_of(&now, "global.ts", global, quote, Purpose::Read);
-    assert_eq!((of("|Window"), of("|app")), (vec!["Linked global.ts:1:28 Window".into()], vec!["Linked global.ts:1:37 app".into()]));
+    assert_eq!(
+        (of("|Window"), of("|app")),
+        (vec!["Linked global.ts:1:28 Window".into()], vec!["Linked global.ts:1:37 app".into()])
+    );
     assert_eq!(of("|Alias"), [""; 0]);
 }
 
@@ -214,7 +220,10 @@ fn a_block_reaches_into_a_namespace() {
         }
     }
     // A namespace with values adds to one that holds types only.
-    let (plain, made) = ("export namespace Lib { interface Own { id: 1 } }\n", "declare module './kit' { namespace Lib { const made: 1 } }\nexport {}\n");
+    let (plain, made) = (
+        "export namespace Lib { interface Own { id: 1 } }\n",
+        "declare module './kit' { namespace Lib { const made: 1 } }\nexport {}\n",
+    );
     let types = Fixture::new(&[("kit.ts", plain), ("more.ts", made)]).now();
     assert_eq!(ask(&types, "more.ts", made, "|Lib"), ["more.ts:1:36 Lib", "kit.ts:1:18 Lib"]);
     // What the module does not have is all in the block.
@@ -234,7 +243,11 @@ fn with_partial_classes(work: impl FnOnce()) {
         sharing: Sharing::Package,
         relation: |reader, one, other| {
             let project = |file| reader.path_of(file).rsplit('/').next().map(|name| name.as_bytes()[0]);
-            if project(one) == project(other) { Relation::Together } else { Relation::Unknown }
+            if project(one) == project(other) {
+                Relation::Together
+            } else {
+                Relation::Unknown
+            }
         },
         ..*Language::TypeScript.rules()
     };
@@ -356,7 +369,12 @@ fn a_type_and_a_function_of_one_name_are_no_variants() {
 fn too_many_blocks_of_one_name_leave_a_doubt() {
     let project = |count: usize| {
         let kit = |at| (format!("kit{at}.ts"), "export interface Pad { own: 1 }\n".to_string());
-        let more = |at| (format!("more{at}.ts"), format!("declare module './kit{at}' {{ interface Pad {{ a{at}: 1 }} }}\nexport {{}}\n"));
+        let more = |at| {
+            (
+                format!("more{at}.ts"),
+                format!("declare module './kit{at}' {{ interface Pad {{ a{at}: 1 }} }}\nexport {{}}\n"),
+            )
+        };
         let user = "import type { Pad } from './kit7'\nexport const show = (pad: Pad) => [pad.a7, pad.own]\n";
         let files = (0..count).flat_map(|at| [kit(at), more(at)]).chain([("user.ts".into(), user.into())]);
         let files: Vec<_> = files.collect();

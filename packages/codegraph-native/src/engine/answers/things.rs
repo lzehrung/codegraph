@@ -13,9 +13,7 @@ use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind};
 use super::renames::is_global;
 use super::{share_names, Declared};
-use crate::engine::facts::{
-    is_own_file, of_name, of_values, DeclKind, FileFacts, Flags, Place, Term, TermId, UseId,
-};
+use crate::engine::facts::{is_own_file, of_name, of_values, DeclKind, FileFacts, Flags, Place, Term, TermId, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -137,7 +135,11 @@ fn parts_in(generation: &Generation, file: FileId, name: Name, own: &[Declared])
 fn is_imported(generation: &Generation, facts: &FileFacts, target: Declared, of: TermId) -> bool {
     let around = |term: &TermId| match facts.terms[*term] {
         Term::Name(outer) => {
-            if let Place::Also(of) = facts.uses[outer].place { Some(of) } else { None }
+            if let Place::Also(of) = facts.uses[outer].place {
+                Some(of)
+            } else {
+                None
+            }
         }
         Term::Cast(of) => Some(of),
         _ => None,

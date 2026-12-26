@@ -173,11 +173,9 @@ impl<'g> Resolver<'g> {
             return self.exported(file, whole, meaning, seen);
         }
         let value = self.exported(file, whole, Meaning::VALUE, seen)?;
-        Some(
-            self.bounded(Resolution::Unresolved(Reason::TooFar), || {
-                self.member_of(&self.type_of(value), name, meaning, seen)
-            }),
-        )
+        Some(self.bounded(Resolution::Unresolved(Reason::TooFar), || {
+            self.member_of(&self.type_of(value), name, meaning, seen)
+        }))
     }
 
     /// The type of `require("./other")` and of `import("./other")`, or the module that `declare module "./other"` names.

@@ -8,8 +8,7 @@ impl Ecma<'_, '_> {
         let Some(name) = node.child_by_field_name("name") else { return };
         let whole = self.b.span(node);
         let is_alias = node.kind() == "type_alias_declaration";
-        let (kind, flags) =
-            if is_alias { (DeclKind::Type, Flags::ALIAS) } else { (DeclKind::Interface, Flags::PART) };
+        let (kind, flags) = if is_alias { (DeclKind::Type, Flags::ALIAS) } else { (DeclKind::Interface, Flags::PART) };
         let decl = self.b.declare(name, kind, flags);
         let path = self.b.facts.decls[decl].path;
         self.b.enter(ScopeKind::Head, whole);

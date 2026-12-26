@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    BaseKind, BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape,
-    Language, Meaning, Place, ScopeKind, Standing, Term, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseKind, BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, ItemShape, Language, Meaning,
+    Place, ScopeKind, Standing, Term, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;

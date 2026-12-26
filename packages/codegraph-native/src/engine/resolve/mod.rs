@@ -322,8 +322,7 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
     let (sets, imports) = (sets.into_inner().into(), imports.into());
-    let mut found =
-        FileResults { sets, uses, imports, owners, handed_on: Box::default(), reads: reader.into_reads() };
+    let mut found = FileResults { sets, uses, imports, owners, handed_on: Box::default(), reads: reader.into_reads() };
     found.handed_on = handed_on(facts, &found).into();
     found
 }
@@ -511,9 +510,8 @@ impl<'g> Resolver<'g> {
             return Some(self.found(first));
         }
         let side = |each: &Found| (each.symbol.file, each.flags);
-        let is_one = |other| {
-            matches!(Tie::of(self.rules, &self.reader, side(first), side(other)), Tie::Part | Tie::Variant)
-        };
+        let is_one =
+            |other| matches!(Tie::of(self.rules, &self.reader, side(first), side(other)), Tie::Part | Tie::Variant);
         let symbols = found.iter().map(|each| each.symbol);
         if others.iter().all(is_one) {
             return self.several(symbols.map(Target::Declaration), None);
