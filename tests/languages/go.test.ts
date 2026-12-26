@@ -844,10 +844,8 @@ describe("Go receiver chains through a declaration's own type", () => {
         return `${normalizePath(path.relative(root, target))}:${range.start.line}:${range.start.column}`;
       };
       const cut = [
-        site("shadow.go", 14, "bytes", 2),
         site("shadow.go", 14, "Buffer"),
         site("shadow.go", 15, "String"),
-        site("pkg/pkg.go", 5, "bytes", 2),
         site("pkg/pkg.go", 5, "Buffer"),
         site("pkg/pkg.go", 7, "String"),
       ];
@@ -855,12 +853,18 @@ describe("Go receiver chains through a declaration's own type", () => {
         const label = `${use.file}:${use.line} ${use.token}`;
         expect(await answerAt(use.file, use.line, use.token, use.occurrence), label).toBe("not_found");
       }
+      const bytesImport = byEngine("a Go package name", "not_found", "shadow.go:4:2");
+      expect(await answerAt("shadow.go", 14, "bytes", 2)).toBe(bytesImport);
       expect(await answerAt("shadow.go", 14, "bytes")).toBe("shadow.go:14:6");
       expect(await answerAt("shadow.go", 15, "bytes")).toBe("shadow.go:14:6");
+      // The block of the file lies inside the one of the package.
+      const ownImport = byEngine("a Go package name", "not_found", "pkg/pkg.go:3:8");
+      expect(await answerAt("pkg/pkg.go", 5, "bytes", 2)).toBe(ownImport);
       expect(await answerAt("pkg/pkg.go", 7, "bytes")).toBe("pkg/pkg.go:5:5");
       expect(await answerAt("shadow.go", 19, "bug", 2)).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 19, "Handle")).toBe("bug/bug.go:7:6");
-      expect(await answerAt("shadow.go", 19, "bug")).toBe("not_found");
+      const bugImport = byEngine("a Go package name", "not_found", "shadow.go:6:2");
+      expect(await answerAt("shadow.go", 19, "bug")).toBe(bugImport);
       expect(await answerAt("shadow.go", 19, "Bug")).toBe("bug/bug.go:3:6");
       expect(await answerAt("shadow.go", 20, "bug")).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 20, "Report")).toBe("bug/bug.go:5:12");

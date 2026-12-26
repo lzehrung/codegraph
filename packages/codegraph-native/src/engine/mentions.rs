@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::facts::{ExportTarget, Family, FileFacts, ImportKind, WHOLE};
+use super::facts::{ExportTarget, Family, FileFacts, ImportKind, Place, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
 use super::parallel;
 use super::resolve::{ImportResults, ImportTarget};
@@ -46,8 +46,10 @@ pub(crate) enum About<'a> {
     TakesFromOutside(&'a str),
     /// It belongs to the family, and one of its types makes names out of those of members.
     Derives(Family),
-    /// It belongs to the family, and one of its imports leads nowhere.
-    Misses(Family),
+    /// It belongs to the family, and one of its imports leads nowhere. A relative path at least says where to.
+    Misses(Family, bool),
+    /// It has the word in a text that no rule took, where it can name anything.
+    Lost(Name),
 }
 
 impl From<About<'_>> for KeyHash {
@@ -79,6 +81,8 @@ impl Source {
         match &self.facts {
             Some(facts) => {
                 keys.extend(self.names(facts).map(|name| KeyHash::from(About::Name(name))));
+                let lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced);
+                keys.extend(lost.map(|(_, each)| KeyHash::from(About::Lost(facts.name(each.name)))));
                 if facts.is_opaque && facts.rules().opaque_package_doubts {
                     keys.push(About::Opaque(self.family).into());
                 }
@@ -94,9 +98,6 @@ impl Source {
         if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
             keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
             clauses(facts, leads, |about| keys.push(about.into()));
-            let mut targets = leads.targets.iter().chain(leads.exports.iter().flatten());
-            let is_lost = targets.any(|target| *target == ImportTarget::Missing);
-            keys.extend(is_lost.then(|| KeyHash::from(About::Misses(self.family))));
         }
         keys.sort_unstable();
         keys.dedup();
@@ -153,9 +154,13 @@ pub(crate) fn renames<'f>(
 
 /// What the import and export clauses of a file have to do with modules.
 fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About)) {
+    let misses = |from: &str| About::Misses(facts.language.family(), from.starts_with('.'));
     for (id, import) in facts.imports.iter() {
         let is_effect = import.kind == ImportKind::Effect;
         for target in leads.targets_of(id) {
+            if target == ImportTarget::Missing {
+                add(misses(&import.from));
+            }
             let ImportTarget::File(module) = target else {
                 if !is_effect {
                     add(About::TakesFromOutside(&import.from));
@@ -190,17 +195,22 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
                 add(About::HandsOut(module));
             }
         };
-        let is_whole = match &export.target {
+        let (from, is_whole) = match &export.target {
             ExportTarget::Local(name) => {
                 let Some(import) = bound.get(&Some(*name)) else { continue };
                 let is_whole = matches!(facts.imports[*import].kind, ImportKind::Namespace | ImportKind::Whole);
                 leads.targets_of(*import).for_each(|target| pass_on(target, is_whole));
                 continue;
             }
-            ExportTarget::From { imported, .. } => facts.text(*imported) == WHOLE,
-            target => matches!(target, ExportTarget::Namespace { .. }),
+            ExportTarget::From { from, imported } => (from, facts.text(*imported) == WHOLE),
+            ExportTarget::Namespace { from } => (from, true),
+            ExportTarget::Star { from } => (from, false),
+            ExportTarget::Own(_) | ExportTarget::Open => continue,
         };
         leads.exports_of(id).for_each(|target| pass_on(target, is_whole));
+        if leads.exports_of(id).any(|target| target == ImportTarget::Missing) {
+            add(misses(from));
+        }
     }
 }
 

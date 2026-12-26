@@ -284,7 +284,7 @@ pub(super) fn lost_takers(generation: &Generation, module: FileId, mut names: Ha
         let (at, _) = facts.uses.iter().find(|(_, each)| is_lost(each))?;
         Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file, at: Some(at) })
     };
-    generation.mentions().of(names.iter().map(|name| About::Name(*name))).into_iter().filter_map(lost).collect()
+    generation.mentions().of(names.iter().map(|name| About::Lost(*name))).into_iter().filter_map(lost).collect()
 }
 
 /// The module whose public spelling an edit would change.

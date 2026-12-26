@@ -3,6 +3,7 @@
 use super::support::{ask, everything, file_id, listed_as, offset_of, place, uses_of, Fixture, UNREAD};
 use crate::engine::answers::{definition, module_references, Answer, ModuleName, Purpose};
 use crate::engine::generation::Generation;
+use crate::engine::work::counted;
 
 const TOOLS: &str = "export function first() {}\nexport function second() {}\nexport interface Made { id: 1 }\n";
 const NAMES: &str =
@@ -223,16 +224,15 @@ fn a_list_of_a_module_says_what_it_does_not_know() {
         let files =
             [("far.ts", "export const far = 1\n"), kit, ("package.json", manifest), (path, text), ("user.ts", user)];
         let lines = names_of(&Fixture::new(&files).now(), "user.ts", user, "|kit.run");
-        let (sites, doubts) = lines.split_at(
-            lines.iter().position(|line| line.contains(") ") || line.split(' ').count() > 2).unwrap_or(lines.len()),
-        );
-        (sites.to_vec(), doubts.join(", "))
+        // A place starts with its path, and a doubt with its kind.
+        let count = lines.iter().take_while(|line| line.starts_with(char::is_lowercase)).count();
+        (lines[..count].to_vec(), lines[count..].join(", "))
     };
     let known = own.map(String::from).to_vec();
     for (text, manifest, doubt) in [
         // A mapping that nobody reads can lead the first two there. A path to a missing file cannot lead to another one.
-        ("import { run } from '@/lib/kit'\n", "{}", "UnresolvedImport more.ts:1:22 @/lib/kit"),
-        ("export * from '#kit'\n", "{}", "UnresolvedImport more.ts:1:16 #kit"),
+        ("import { run } from '@/lib/kit'\n", "{}", "UnresolvedImport more.ts"),
+        ("export * from '#kit'\n", "{}", "UnresolvedImport more.ts"),
         ("import { run } from './gone/kit'\nimport './kits'\n", "{}", ""),
         ("import { run } from 'outside'\n", r#"{ "dependencies": { "outside": "1" } }"#, ""),
         // The same words that are no address of it, or a name for something else.
@@ -298,4 +298,23 @@ fn an_edit_moves_the_names_of_modules() {
     check("tools.ts", Some(TOOLS), NAMES, tools);
     let gone = NAMES.replacen("./tools", "./gone", 1);
     check("names.ts", Some(&gone), &gone, lost);
+}
+
+/// Files that miss another path, or that have a word of the address for something of their own, have nothing to do with a
+/// module. So a question about it costs the same, however many of them there are.
+#[test]
+fn a_question_about_a_module_leaves_other_files_alone() {
+    let cost = |count: usize| {
+        let other = |at| format!("import {{ gone }} from './gone{at}'\nexport const tools = gone\ntools.first()\n");
+        let others = (0..count).map(|at| (format!("f{at}.ts"), other(at)));
+        let own = [("names.ts", NAMES), ("tools.ts", TOOLS)].map(|(path, text)| (path.to_string(), text.to_string()));
+        let files: Vec<_> = own.into_iter().chain(others).collect();
+        let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        let now = Fixture::new(&listed).now();
+        everything(&now);
+        let module = ModuleName { file: file_id(&now, "tools.ts"), import: None };
+        let (found, counts) = counted(|| module_references(&now, module, 1));
+        (listed_as(&now, &found), counts)
+    };
+    assert_eq!(cost(5), cost(50));
 }

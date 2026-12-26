@@ -485,7 +485,8 @@ impl<'g> Meeting<'g> {
         let mut open: Vec<_> = files.collect();
         let is_module = |file: &FileId| generation.facts(*file).is_some_and(|facts| facts.is_module);
         // An import that leads nowhere can lead to every file.
-        let is_known = open.iter().all(is_module) && generation.mentions().of([About::Misses(family)]).is_empty();
+        let lost = generation.mentions().of([true, false].map(|is_path| About::Misses(family, is_path)));
+        let is_known = open.iter().all(is_module) && lost.is_empty();
         let mut seeing: HashSet<_> = open.iter().copied().collect();
         while let Some(file) = open.pop().filter(|_| is_known) {
             open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));

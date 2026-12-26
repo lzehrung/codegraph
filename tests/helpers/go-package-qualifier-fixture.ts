@@ -1,7 +1,14 @@
 import { expect } from "vitest";
 import type { ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
-import { expectGoto, expectReferences, placeOf, type Batch3Fixture, type Place } from "./csharp-java-batch3-fixture.js";
+import {
+  expectGoto,
+  expectReferences,
+  placeOf,
+  type Batch3Fixture,
+  type Place,
+  type Target,
+} from "./csharp-java-batch3-fixture.js";
 import { byEngine } from "./engine.js";
 import { probeAnswers, snapshotOf } from "./warm-builds.js";
 
@@ -53,15 +60,13 @@ const here = (line: number, token: string, nth?: number) => ({
   token,
   ...(nth ? { nth } : {}),
 });
-const external = [
-  here(12, "Buffer"),
-  here(12, "Buffer", 2),
-  here(13, "token"),
-  here(13, "token", 2),
-  here(13, "NoPos"),
-  here(14, "ref"),
-  here(14, "Kind"),
-  here(14, "ref", 2),
+const external = [here(12, "Buffer"), here(12, "Buffer", 2), here(13, "NoPos"), here(14, "Kind")];
+/** The names of packages outside the project, each with the import that binds it. */
+const packages: readonly [Place, Place][] = [
+  [here(13, "token"), here(3, '"go/token"')],
+  [here(13, "token", 2), here(3, '"go/token"')],
+  [here(14, "ref"), here(4, "ref")],
+  [here(14, "ref", 2), here(4, "ref")],
 ];
 const imported = { file: "api/api.go", line: 2, token: "Buffer" };
 const importedFunction = { file: imported.file, line: 3, token: "Build" };
@@ -79,6 +84,9 @@ const localDoubts = [here(13, "token", 2), here(12, "Buffer"), here(14, "Kind"),
 
 export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const site of external) await expectGoto(fixture, index, site, "not_found");
+  for (const [site, binding] of packages) {
+    await expectGoto(fixture, index, site, byEngine<Target>("a Go package name", "not_found", binding));
+  }
   await expectGoto(fixture, index, here(15, "Buffer"), imported);
   await expectGoto(fixture, index, here(15, "Buffer", 2), imported);
   await expectGoto(fixture, index, here(16, "token", 2), here(16, "token"));

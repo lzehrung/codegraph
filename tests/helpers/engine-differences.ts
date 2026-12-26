@@ -126,6 +126,47 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a Go package name": {
+    why: "The name stands for a whole package and opens the import that binds it.",
+    files: {
+      "go.mod": "module m\n\ngo 1.21\n",
+      "api/api.go": "package api\n\nfunc Load() {}\n",
+      "main.go": 'package main\n\nimport (\n\t"fmt"\n\t"m/api"\n)\n\nfunc main() { fmt.Println(api.Load) }\n',
+    },
+    uses: [
+      {
+        file: "main.go",
+        line: 8,
+        token: "fmt",
+      },
+      {
+        file: "main.go",
+        line: 8,
+        token: "api",
+      },
+    ],
+    declarations: [
+      {
+        file: "api/api.go",
+        line: 3,
+        token: "Load",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["complete api/api.go:3:6 main.go:8:31"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.go:4:2", "main.go:5:2"],
+      kinds: ["module", "module"],
+      references: ["complete api/api.go:3:6 main.go:8:31"],
+      safe: [true],
+      calls: [],
+    },
+  },
   "a type parameter": {
     why: "A member of a value of a type parameter is the one of its constraint.",
     files: {

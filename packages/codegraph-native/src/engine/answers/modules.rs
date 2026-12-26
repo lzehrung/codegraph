@@ -50,7 +50,7 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
     let Some(own) = generation.facts(module.file) else { return found };
     let (mentions, family) = (generation.mentions_with(threads), own.language.family());
     let (files, names, public) = match module.import {
-        Some(_) => (vec![module.file], names_of_package(generation, own, module), Names::default()),
+        Some(_) => (vec![module.file], Names::default(), Names::default()),
         None => ways_to_file(generation, module.file, family, &mut found.doubts),
     };
     let mut unread = mentions.of([About::Unread(family), About::Replaced(family)]);
@@ -64,13 +64,13 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
         for (id, each) in facts.uses.iter() {
             let named = ModuleName::all(file, facts, results, id);
             let can_be = match each.place {
-                // The path of a package is no use of its name, and one to a missing file is no path to another one.
+                // The path of a package is no use of its name.
                 Place::Address(_) if module.import.is_some() => continue,
-                Place::Address(_) => !facts.text(each.name).starts_with('.'),
                 // An object only has the names that somebody gives away.
                 Place::Member(_) => public.contains(&facts.name(each.name)),
-                Place::Key(_) => false,
-                _ => names.contains(&facts.name(each.name)) && (module.import.is_none() || named.is_empty()),
+                Place::Key(_) | Place::Address(_) => false,
+                _ if module.import.is_some() => named.is_empty(),
+                _ => names.contains(&facts.name(each.name)),
             };
             let is_it = named.contains(&module);
             if is_it {
@@ -84,22 +84,13 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
             found.doubts.push(Doubt { kind, file, at: Some(id) });
         }
     }
+    // A file has one name for a package. Only where nothing leads to it, any can be the one that the package gives itself,
+    // which its path need not say.
+    if let Some(known) = found.sites.first().filter(|_| module.import.is_some()).map(|site| own.uses[site.at].name) {
+        found.doubts.retain(|doubt| doubt.at.is_none_or(|at| own.uses[at].name == known));
+    }
     found.steps = Some((Ways, Walked, Unread));
     found
-}
-
-/// What the file of an import calls its package. If nothing there leads to it, any name can be the one that it gives
-/// itself, which its path need not say.
-fn names_of_package(generation: &Generation, own: &FileFacts, module: ModuleName) -> Names {
-    let Some(results) = generation.results(module.file) else { return Names::default() };
-    let is_it = |id: UseId| ModuleName::all(module.file, own, results, id).contains(&module);
-    let named = own.uses.iter().filter(|(id, each)| !matches!(each.place, Place::Address(_)) && is_it(*id));
-    let names: Names = named.map(|(_, each)| own.name(each.name)).collect();
-    if names.is_empty() {
-        own.names.iter().map(|(_, text)| text.name).collect()
-    } else {
-        names
-    }
 }
 
 /// The files that can name a module, the names it has there, and those of them that exports give it. An export hands it on
@@ -111,8 +102,10 @@ fn ways_to_file(
     doubts: &mut Vec<Doubt>,
 ) -> (Vec<FileId>, Names, Names) {
     let mentions = generation.mentions();
-    let leading = [About::Takes(module), About::Runs(module), About::PassesOn(module), About::Misses(family)];
-    let mut files = mentions.of(leading);
+    let mut files = mentions.of([About::Takes(module), About::Runs(module), About::PassesOn(module)]);
+    // An import that finds no package can lead to every file.
+    let astray = mentions.of([About::Misses(family, false)]).into_iter();
+    doubts.extend(astray.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }));
     let (mut names, mut public, mut held) = (Names::default(), Names::default(), Names::default());
     for &file in &files {
         let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
