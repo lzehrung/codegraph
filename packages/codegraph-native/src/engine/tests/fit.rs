@@ -22,7 +22,7 @@ use crate::engine::name::Name;
 use crate::engine::resolve::{resolve_file, resolve_imports, ImportResults, Resolution};
 use crate::engine::rules::{At, Reach, Rules};
 use crate::engine::tables::{
-    FileId, FileState, Found, Key, KeyHash, Modules, Passed, Passes, PathRules, Reader, Row, Tables, TypeKey,
+    FileId, FileState, Found, Key, KeyHash, Modules, Passed, Passes, PathRules, Reader, Row, Tables, ThingKey,
 };
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -98,7 +98,7 @@ impl Project {
         uses.map(|(id, each)| {
             let shown = match results.set(id) {
                 Some(set) => {
-                    let each = set.symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(set.rest);
+                    let each = set.targets.iter().map(|target| Resolution::from(*target)).chain(set.rest);
                     each.map(|each| self.show(file, each)).collect::<Vec<_>>().join(" + ")
                 }
                 None => self.show(file, results.uses[id.index()]),
@@ -447,7 +447,7 @@ fn included_name(reader: &Reader, header: FileId, name: Name) -> Option<Found> {
     let unit = reader.unit(header)?;
     let declared = |name| reader.names(unit, Meaning::VALUE, name).found.first().copied();
     let opened = || {
-        reader.bases(TypeKey::new(unit, header, ROOT_PATH)).find_map(|base| {
+        reader.bases(ThingKey::new(unit, header, ROOT_PATH)).find_map(|base| {
             let Term::Name(namespace) = base.written.term() else { return None };
             let space = declared(base.written.name(namespace).name)?;
             reader.members(space.ty, Meaning::VALUE, name).found.first().copied()

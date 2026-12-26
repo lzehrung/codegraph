@@ -47,6 +47,8 @@ impl Kind {
     pub(crate) const STATEMENT: Self = Self(1 << 10);
     /// A name directly below can have several roles, or none.
     pub(crate) const ROLES: Self = Self(1 << 11);
+    /// Can hold declarations that add to something elsewhere. Every name in it, however deep, can have several roles.
+    pub(crate) const BLOCK: Self = Self(1 << 12);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -86,6 +88,8 @@ impl Roles {
     pub(crate) const PROPERTY: Self = Self(Self::KEY.0 | Self::DECLARES.0);
     /// Every word of the string is a name of its own, as in a type between quotes.
     pub(crate) const WORDS: Self = Self(1 << 4);
+    /// The same as something elsewhere, to which the block around it adds.
+    pub(crate) const ADDS: Self = Self(1 << 5);
 
     /// What a use accounts for.
     pub(crate) fn of(place: Place, decls: &Arena<Decl>) -> Self {
@@ -93,7 +97,9 @@ impl Roles {
             Place::Excluded(_) => Self(u8::MAX),
             // `const { name } = require("./other")` takes the name and binds it in one.
             Place::KeyOrName(_) | Place::Import(_) => Self::VALUE | Self::KEY,
-            Place::Member(_) | Place::Key(_) | Place::Argument(_) | Place::Also(_) => Self::KEY,
+            Place::Member(_) | Place::Key(_) | Place::Argument(_) => Self::KEY,
+            // Whatever a class declares can also be what a base class has.
+            Place::Also(_) => Self::KEY | Self::ADDS,
             Place::Declaration(decl) if decls[decl].flags.has(Flags::MEMBER) => Self::DECLARES,
             _ => Self::VALUE,
         };
@@ -197,7 +203,8 @@ impl<'t> Walk<'_, 't> {
             let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node) } else { None };
             let name = text.and_then(|text| Some((text, self.roles(node)?)));
             if name.is_none() && cursor.goto_first_child() {
-                self.around.push(Level { node, kind, before, run: None, row: None });
+                let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
+                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run: None, row: None });
                 if self.around.len() > MAX_DEPTH {
                     return Err(LowerError::TooDeep);
                 }
@@ -274,7 +281,8 @@ impl<'t> Walk<'_, 't> {
             return self.quote(node.byte_range());
         }
         if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) {
-            let roles = if self.is_below(Kind::ROLES) { self.roles(node) } else { Some(Roles::ANY) };
+            let is_open = self.is_below(Kind::ROLES) || self.is_below(Kind::BLOCK);
+            let roles = if is_open { self.roles(node) } else { Some(Roles::ANY) };
             self.found.names.extend(roles.map(|roles| (node.byte_range(), roles)));
         }
     }

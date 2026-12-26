@@ -96,7 +96,7 @@ fn an_import_and_a_base_stand_where_their_statement_does() {
     assert_eq!(lines(Language::Go, source), (vec![4, 5], vec![(9, ScopeKind::Type)]));
 }
 
-/// Neither language makes one of these.
+/// Neither language makes these together, and most of them not at all.
 #[test]
 fn facts_that_no_language_records_yet_come_back_as_they_were() {
     let (mut facts, _) = lower(Language::TypeScript, "import { port } from './server'\nstart(port)\n");

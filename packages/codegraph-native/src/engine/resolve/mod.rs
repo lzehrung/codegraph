@@ -21,8 +21,8 @@ use super::facts::{
     Opening, Place, ScopeId, Term, TermId, TypePath, Usage, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
-use super::rules::{Memory, Rules};
-use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, TypeKey, UnitId, Written};
+use super::rules::{Memory, Relation, Rules};
+use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
 pub(crate) use ty::{Module, Origin, Ty};
 
@@ -52,6 +52,20 @@ impl Resolution {
     /// Whether it leads to declarations of the project.
     pub(crate) fn is_found(self) -> bool {
         matches!(self, Self::Local(_) | Self::Target(_) | Self::Several(_) | Self::OneOf(_))
+    }
+
+    /// Whether nothing has the name, although all that could have it is known.
+    fn is_missing(self) -> bool {
+        matches!(self, Self::Unresolved(Reason::NoSuchMember | Reason::UnknownName))
+    }
+}
+
+impl From<Target> for Resolution {
+    fn from(target: Target) -> Self {
+        match target {
+            Target::Declaration(symbol) => Self::Target(symbol),
+            Target::File(file) => Self::Module(Module::File(file)),
+        }
     }
 }
 
@@ -89,26 +103,48 @@ pub(crate) enum ImportTarget {
     Missing,
 }
 
-/// The declarations behind one token.
+/// One of several things that a token stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Target {
+    Declaration(Symbol),
+    /// A module as a whole.
+    File(FileId),
+}
+
+/// All that one token stands for.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub(crate) struct Set {
     /// The first is the one that a reader is shown.
-    pub symbols: Box<[Symbol]>,
+    pub targets: Box<[Target]>,
     /// What the token means in a build that has none of them: something outside the project, or what nobody knows.
     pub rest: Option<Resolution>,
 }
 
-/// What becomes of a declaration that a file adds to a module.
+/// How two declarations stand to each other that have one key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Addition {
-    /// A part of what the module exports under the name.
-    To(Symbol),
-    /// The module has nothing of the name.
-    New,
-    /// The module is none of the project.
-    Outside,
-    /// Nobody knows.
-    Open,
+pub(crate) enum Tie {
+    /// They are one thing.
+    Part,
+    /// One takes the place of the other, so that whoever uses the name means either.
+    Variant,
+    /// They never meet, and nobody means both.
+    Apart,
+    /// Nobody knows which of them is meant.
+    Rival,
+}
+
+impl Tie {
+    /// The key only finds them. What they are is said by their files and by themselves.
+    pub(crate) fn of(rules: &Rules, reader: &Reader, one: (FileId, Flags), other: (FileId, Flags)) -> Self {
+        let both_say = |flag| one.1.has(flag) && other.1.has(flag);
+        match (rules.relation)(reader, one.0, other.0) {
+            Relation::Together if both_say(Flags::PART) => Self::Part,
+            Relation::Together if both_say(Flags::VARIANT) => Self::Variant,
+            Relation::Paired => Self::Variant,
+            Relation::Separate => Self::Apart,
+            Relation::Together | Relation::Unknown => Self::Rival,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -125,8 +161,6 @@ pub(crate) struct FileResults {
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
     pub handed_on: Box<[(UseId, Module)]>,
-    /// What the file declares for other modules, by the declarations at the top of each `declare module`.
-    pub additions: Box<[(DeclId, Addition)]>,
     pub reads: Reads,
 }
 
@@ -162,6 +196,16 @@ impl FileResults {
             Resolution::OneOf(set) => Some(&self.sets[set as usize]),
             _ => None,
         }
+    }
+
+    /// The modules that a token stands for, another one in each build. The first is the one that a reader is shown.
+    pub(crate) fn modules(&self, id: UseId) -> impl Iterator<Item = Module> + '_ {
+        let one = if let Resolution::Module(module) = self.uses[id.index()] { Some(module) } else { None };
+        let targets = self.set(id).into_iter().flat_map(|set| set.targets.iter());
+        one.into_iter().chain(targets.filter_map(|target| match target {
+            Target::File(file) => Some(Module::File(*file)),
+            Target::Declaration(_) => None,
+        }))
     }
 }
 
@@ -244,75 +288,55 @@ pub(crate) struct Resolver<'g> {
     /// See [`ImportResults::reached`].
     reached: RefCell<Vec<FileId>>,
     /// What the file itself writes about where its types get further members from.
-    own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
+    own_bases: OnceCell<HashedMap<ThingKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
 }
 
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
+/// How many blocks that add to something of one name are looked at, before nobody knows what a type of the name has.
+/// Every file that misses a member of such a type looks at all of them.
+const MAX_BLOCKS: usize = 32;
+
+/// A type or a block, and the file that it stands in, where another file can have the key for a type of its own.
+type Part = (ThingKey, Option<FileId>);
+
+/// What adds to a type from outside of its body.
+#[derive(Default)]
+struct Blocks {
+    each: Vec<Part>,
+    /// Those that add to a type of its name, and nobody knows whether to this one.
+    unknown: Vec<Part>,
+}
+
 pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
     count(Work::FilesResolved, 1);
     let resolver = Resolver::new(file, facts, reader);
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
-    let mut handed_on = handed_on(facts, &uses);
-    // Another build hands on another module.
-    for at in 0..handed_on.len() {
-        let (id, _) = handed_on[at];
-        let Lexical::Import(import) = facts.uses[id].lexical else { continue };
-        let lead = (resolver.rules.import_target)(&resolver, import);
-        handed_on.extend(lead.each().skip(1).filter_map(|other| match other {
-            ImportTarget::File(file) => Some((id, Module::File(file))),
-            _ => None,
-        }));
-    }
-    handed_on.extend(resolver.unfollowed_modules(&uses));
-    let handed_on = handed_on.into();
-    let additions = resolver.additions();
     let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
     let (sets, imports) = (sets.into_inner().into(), imports.into());
-    FileResults { sets, uses, imports, owners, handed_on, additions, reads: reader.into_reads() }
+    let mut found = FileResults { sets, uses, imports, owners, handed_on: Box::default(), reads: reader.into_reads() };
+    found.handed_on = handed_on(facts, &found).into();
+    found
 }
 
-impl Resolver<'_> {
-    /// The modules that an export clause hands on under one name, another one in each build. Nobody follows such a name, so
-    /// each of the modules can be used as a value behind it.
-    fn unfollowed_modules(&self, results: &[Resolution]) -> Vec<(UseId, Module)> {
-        let open = self.facts.uses.iter().filter(|(id, each)| {
-            let is_clause = each.usage == Usage::Either || matches!(each.place, Place::ExportAlias(_));
-            is_clause && results[id.index()] == Resolution::Ambiguous(Reason::BuildVariants)
-        });
-        let leads = open.filter_map(|(id, each)| match (each.place, each.lexical) {
-            (Place::ExportAlias(export), _) => match &self.facts.exports[export].target {
-                ExportTarget::Namespace { from } => Some((id, (self.rules.export_target)(self, from))),
-                _ => None,
-            },
-            (_, Lexical::Import(import)) => Some((id, (self.rules.import_target)(self, import))),
-            _ => None,
-        });
-        let modules = leads.flat_map(|(id, lead)| lead.each().map(|target| (id, target)).collect::<Vec<_>>());
-        let files = modules.filter_map(|(id, target)| match target {
-            ImportTarget::File(file) => Some((id, Module::File(file))),
-            _ => None,
-        });
-        files.collect()
-    }
-}
-
-fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> {
-    let modules = facts.uses.iter().filter_map(|(id, each)| match (results[id.index()], each.place) {
+fn handed_on(facts: &FileFacts, results: &FileResults) -> Vec<(UseId, Module)> {
+    let mut found = Vec::new();
+    for (id, each) in facts.uses.iter() {
         // An export clause passes the module on to files that follow it from there.
-        _ if each.usage == Usage::Either => None,
-        (Resolution::Module(module @ Module::File(_)), Place::Bare | Place::Member(_)) => Some((id, module)),
-        (Resolution::External, Place::Bare) => {
-            facts.rules().global_objects.contains(&facts.name(each.name)).then_some((id, Module::Globals))
+        if each.usage == Usage::Either || !matches!(each.place, Place::Bare | Place::Member(_)) {
+            continue;
         }
-        _ => None,
-    });
-    let mut found: Vec<_> = modules.collect();
+        found.extend(results.modules(id).filter(|module| matches!(module, Module::File(_))).map(|module| (id, module)));
+        let is_outside = each.place == Place::Bare && results.uses[id.index()] == Resolution::External;
+        if is_outside && facts.rules().global_objects.contains(&facts.name(each.name)) {
+            found.push((id, Module::Globals));
+        }
+    }
     if !found.is_empty() {
         let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
             Place::Member(of) => Some(facts.terms[of]),
@@ -345,7 +369,7 @@ pub(crate) fn taken_behind_dot(
 /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
 pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: TypePath, name: Name) -> bool {
     let resolver = Resolver::new(file, facts, reader);
-    let ty = resolver.type_key(file, ty).map(Ty::Inline);
+    let ty = resolver.type_at(file, ty);
     ty.is_some_and(|ty| resolver.member(&ty, name, Usage::Read, file).is_found())
 }
 
@@ -413,7 +437,8 @@ impl<'g> Resolver<'g> {
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
-            Place::Unplaced | Place::Argument(_) | Place::Also(_) => Resolution::Unresolved(Reason::Unsupported),
+            Place::Unplaced | Place::Argument(_) => Resolution::Unresolved(Reason::Unsupported),
+            Place::Also(of) => self.added_to(id, of, name),
             Place::Label => match each.lexical {
                 Lexical::Local(decl) => Resolution::Local(decl),
                 _ => Resolution::NotAReference,
@@ -450,11 +475,81 @@ impl<'g> Resolver<'g> {
         Resolution::Target(Symbol { file: self.file, stable: decl.stable })
     }
 
+    /// What the name of a declaration in a block stands for besides: whatever has the name in what the block adds to, under
+    /// the first meaning of the declaration that finds something. Without that the declaration is all there is.
+    fn added_to(&self, id: UseId, of: TermId, name: Name) -> Resolution {
+        let Some(decl) = self.facts.declared_with(id) else { return Resolution::Unresolved(Reason::Unsupported) };
+        // What a new namespace or type holds is new as well.
+        let holder = if let Term::Cast(of) = self.facts.terms[of] { of } else { of };
+        if matches!(self.facts.terms[holder], Term::Name(around) if self.resolve(around) == Resolution::NotAReference) {
+            return Resolution::NotAReference;
+        }
+        let holder = self.eval(self.own(of));
+        let found = self.facts.decls[decl].meaning.each().map(|meaning| {
+            let usage = match meaning {
+                Meaning::TYPE => Usage::Type,
+                Meaning::NAMESPACE => Usage::Qualifier,
+                _ => Usage::Read,
+            };
+            self.member(&holder, name, usage, self.file)
+        });
+        let found: Vec<_> = found.filter(|found| !found.is_missing()).collect();
+        // What a module does not declare as a value can be one of the platform, although it is a type of the module.
+        let known = found.iter().find(|found| found.is_found()).or(found.first());
+        known.copied().unwrap_or(Resolution::NotAReference)
+    }
+
     /// A declaration that a lookup found. One inside a function keeps its local identity.
     fn found(&self, found: &Found) -> Resolution {
         let is_own = found.symbol.file == self.file && found.flags.has(Flags::LOCAL);
         let own = is_own.then(|| self.facts.decl_with_stable(found.symbol.stable)).flatten();
         own.map_or(Resolution::Target(found.symbol), Resolution::Local)
+    }
+
+    /// What a name stands for of which these are all the declarations under its key. Nothing without any.
+    fn thing(&self, found: &[Found], reason: Reason) -> Option<Resolution> {
+        let (first, others) = found.split_first()?;
+        if others.is_empty() {
+            return Some(self.found(first));
+        }
+        let side = |each: &Found| (each.symbol.file, each.flags);
+        let is_one =
+            |other| matches!(Tie::of(self.rules, &self.reader, side(first), side(other)), Tie::Part | Tie::Variant);
+        let symbols = found.iter().map(|each| each.symbol);
+        if others.iter().all(is_one) {
+            return self.several(symbols.map(Target::Declaration), None);
+        }
+        Some(self.at_most(symbols, reason))
+    }
+
+    /// Whether what a file has under the key of a type certainly belongs to it.
+    fn is_part_of(&self, owner: Option<FileId>, file: FileId) -> bool {
+        let is_together = |owner| (self.rules.relation)(&self.reader, owner, file) == Relation::Together;
+        owner.is_none_or(|owner| owner == file || is_together(owner))
+    }
+
+    /// The blocks that add to a type, or nothing if they are too many. What a block writes is read in its own file,
+    /// whoever asks.
+    fn blocks_of(&self, ty: &Ty<'g>) -> Option<Blocks> {
+        let mut blocks = Blocks::default();
+        let Some((key, Some(symbol))) = ty.thing() else { return Some(blocks) };
+        let Some(item) = self.item_of(symbol) else { return Some(blocks) };
+        for (at, (block, written)) in self.reader.adding(item.name).enumerate() {
+            if at == MAX_BLOCKS {
+                return None;
+            }
+            let part = (block, Some(written.file()));
+            let added = self.eval_value(written);
+            let versions = if let Ty::PerBuild(types) = &added { &types[..] } else { std::slice::from_ref(&added) };
+            let mut same = versions.iter().filter_map(Ty::thing).filter(|(other, _)| other.of_name() == key.of_name());
+            match same.next() {
+                Some((_, Some(other))) if self.is_part_of(Some(symbol.file), other.file) => blocks.each.push(part),
+                Some(_) => blocks.unknown.push(part),
+                None if versions.iter().any(|ty| matches!(ty, Ty::Unknown)) => blocks.unknown.push(part),
+                None => {}
+            }
+        }
+        Some(blocks)
     }
 
     /// Looks a name up under each meaning that its place allows. Only an import or an export clause allows more than
@@ -466,32 +561,50 @@ impl<'g> Resolver<'g> {
         }
         let found: Vec<_> = meaning.each().map(find).collect();
         let named = found.iter().filter(|each| matches!(each, Resolution::Target(_) | Resolution::Several(_)));
-        let (symbols, rest) = self.parted(named.copied());
-        self.several(symbols.into_iter(), rest.first().copied()).unwrap_or_else(|| {
+        let (targets, rest) = self.parted(named.copied());
+        self.several(targets.into_iter(), rest.first().copied()).unwrap_or_else(|| {
             let is_open = |each: &&Resolution| **each != Resolution::External;
             *found.iter().find(is_open).unwrap_or(&Resolution::External)
         })
     }
 
-    /// The one result for declarations that are all right, or nothing without any.
-    fn several(&self, symbols: impl Iterator<Item = Symbol>, rest: Option<Resolution>) -> Option<Resolution> {
+    /// All that several results lead to, and whatever else they say.
+    fn parted(&self, results: impl Iterator<Item = Resolution>) -> (Vec<Target>, Vec<Resolution>) {
+        let (mut targets, mut others) = (Vec::new(), Vec::new());
+        for result in results {
+            match result {
+                Resolution::Target(symbol) => targets.push(Target::Declaration(symbol)),
+                Resolution::Module(Module::File(file)) => targets.push(Target::File(file)),
+                Resolution::Several(set) => {
+                    let set = &self.sets.borrow()[set as usize];
+                    targets.extend_from_slice(&set.targets);
+                    others.extend(set.rest);
+                }
+                other => others.push(other),
+            }
+        }
+        (targets, others)
+    }
+
+    /// The one result for a token that stands for each of these, or nothing without any.
+    fn several(&self, targets: impl Iterator<Item = Target>, rest: Option<Resolution>) -> Option<Resolution> {
         let mut kept = Vec::new();
-        for symbol in symbols {
-            if !kept.contains(&symbol) {
-                kept.push(symbol);
+        for target in targets {
+            if !kept.contains(&target) {
+                kept.push(target);
             }
         }
         match kept[..] {
             [] => None,
-            [only] if rest.is_none() => Some(Resolution::Target(only)),
-            _ => Some(Resolution::Several(self.set(Set { symbols: kept.into(), rest }))),
+            [only] if rest.is_none() => Some(only.into()),
+            _ => Some(Resolution::Several(self.set(Set { targets: kept.into(), rest }))),
         }
     }
 
     /// The result for a token that means one of these declarations or nothing in the project.
     fn at_most(&self, symbols: impl Iterator<Item = Symbol>, reason: Reason) -> Resolution {
         let rest = Some(Resolution::Ambiguous(reason));
-        Resolution::OneOf(self.set(Set { symbols: symbols.collect(), rest }))
+        Resolution::OneOf(self.set(Set { targets: symbols.map(Target::Declaration).collect(), rest }))
     }
 
     /// The result for a string that means `found` if it is the name. Nobody works out whether it is, but it can be no other
@@ -517,11 +630,11 @@ impl<'g> Resolver<'g> {
 
     /// The declaration that a reader is shown for a result.
     fn first_target(&self, resolution: Resolution) -> Option<Symbol> {
-        match resolution {
-            Resolution::Target(symbol) => Some(symbol),
-            Resolution::Several(set) => self.sets.borrow()[set as usize].symbols.first().copied(),
-            _ => None,
-        }
+        let (targets, _) = self.parted(std::iter::once(resolution));
+        targets.into_iter().find_map(|target| match target {
+            Target::Declaration(symbol) => Some(symbol),
+            Target::File(_) => None,
+        })
     }
 
     fn bare(&self, id: UseId, name: Name) -> Resolution {
@@ -549,36 +662,19 @@ impl<'g> Resolver<'g> {
     fn among(&self, id: AmongId, usage: Usage) -> Resolution {
         let Among { each, is_open } = &self.facts.among[id];
         let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
-        let (symbols, mut others) = self.parted(each.iter().map(|binder| match self.bound(*binder, usage) {
+        let (targets, mut others) = self.parted(each.iter().map(|binder| match self.bound(*binder, usage) {
             // A set names the declarations of this file as other files do.
             Resolution::Local(decl) => {
                 Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
             }
-            // It has no room for a module yet.
-            Resolution::Module(_) => unknown,
+            // It has room for a file, and not for a whole package.
+            Resolution::Module(module) if !matches!(module, Module::File(_)) => unknown,
             other => other,
         }));
         others.extend(is_open.then_some(unknown));
         // Whatever is not known counts more than something outside the project.
         let rest = others.iter().find(|other| **other != Resolution::External).or(others.first()).copied();
-        self.several(symbols.into_iter(), rest).or(rest).unwrap_or(unknown)
-    }
-
-    /// The declarations of several results, and whatever else they say.
-    fn parted(&self, results: impl Iterator<Item = Resolution>) -> (Vec<Symbol>, Vec<Resolution>) {
-        let (mut symbols, mut others) = (Vec::new(), Vec::new());
-        for result in results {
-            match result {
-                Resolution::Target(symbol) => symbols.push(symbol),
-                Resolution::Several(set) => {
-                    let set = &self.sets.borrow()[set as usize];
-                    symbols.extend_from_slice(&set.symbols);
-                    others.extend(set.rest);
-                }
-                other => others.push(other),
-            }
-        }
-        (symbols, others)
+        self.several(targets.into_iter(), rest).or(rest).unwrap_or(unknown)
     }
 
     /// What the open scopes between a use and its lexical answer say about the name, from the inside out. Nothing if

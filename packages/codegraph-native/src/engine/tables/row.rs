@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
+use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape, Language,
-    Meaning, Place, Scope, ScopeKind, Standing, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseKind, BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape,
+    Language, Meaning, Place, Scope, ScopeKind, Standing, Term, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -16,12 +16,14 @@ pub(crate) enum Row {
         stable: u64,
         kind: DeclKind,
         flags: Flags,
-        ty: TypeKey,
+        ty: ThingKey,
     },
     /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
+    /// A block that adds to something elsewhere, and how it writes that.
+    Adds(ThingKey, Arc<BaseShape>),
     Constraint(Arc<TermShape>),
     Import(Arc<ImportShape>),
     Export(Arc<ExportRow>),
@@ -176,8 +178,8 @@ impl Rows<'_> {
         self.rows.push((key.into(), row));
     }
 
-    fn type_key(&self, path: TypePath) -> TypeKey {
-        TypeKey::new(self.unit, self.file, path)
+    fn type_key(&self, path: TypePath) -> ThingKey {
+        ThingKey::new(self.unit, self.file, path)
     }
 
     fn unit_rows(&mut self, package: Option<Name>) {
@@ -260,7 +262,11 @@ impl Rows<'_> {
     fn bases(&mut self) {
         let facts = self.facts;
         for base in &facts.bases {
-            self.push(Key::Bases(self.type_key(base.of)), Row::Base(Arc::new(facts.base_shape(base))));
+            let (of, shape) = (self.type_key(base.of), Arc::new(facts.base_shape(base)));
+            if let (BaseKind::Adds, Term::Name(at)) = (base.kind, facts.terms[base.term]) {
+                self.push(Key::Adding(facts.name(facts.uses[at].name)), Row::Adds(of, shape.clone()));
+            }
+            self.push(Key::Bases(of), Row::Base(shape));
         }
     }
 

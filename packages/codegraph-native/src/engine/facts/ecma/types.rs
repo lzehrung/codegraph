@@ -8,8 +8,7 @@ impl Ecma<'_, '_> {
         let Some(name) = node.child_by_field_name("name") else { return };
         let whole = self.b.span(node);
         let is_alias = node.kind() == "type_alias_declaration";
-        let (kind, flags) =
-            if is_alias { (DeclKind::Type, Flags::ALIAS) } else { (DeclKind::Interface, Flags::default()) };
+        let (kind, flags) = if is_alias { (DeclKind::Type, Flags::ALIAS) } else { (DeclKind::Interface, Flags::PART) };
         let decl = self.b.declare(name, kind, flags);
         let path = self.b.facts.decls[decl].path;
         self.b.enter(ScopeKind::Head, whole);
@@ -37,7 +36,7 @@ impl Ecma<'_, '_> {
 
     pub(super) fn enumeration(&mut self, node: Node) {
         let Some(name) = node.child_by_field_name("name") else { return };
-        let decl = self.b.declare(name, DeclKind::Enum, Flags::default());
+        let decl = self.b.declare(name, DeclKind::Enum, Flags::PART);
         let Some(body) = node.child_by_field_name("body") else { return };
         let scope = self.b.enter(ScopeKind::Type, self.b.span(body));
         self.b.facts.scopes[scope].decl = Some(decl);
@@ -58,41 +57,46 @@ impl Ecma<'_, '_> {
     /// `namespace A.B {}` and `declare module "x" {}`. Only a plain name is one that code here can use.
     pub(super) fn namespace(&mut self, node: Node) {
         let name = node.child_by_field_name("name").filter(|name| name.kind() == "identifier");
-        let decl = name.map(|name| self.b.declare(name, DeclKind::Namespace, Flags::default()));
+        let decl = name.map(|name| self.b.declare(name, DeclKind::Namespace, Flags::PART));
+        let added = self.b.last_added();
         let body = node.child_by_field_name("body");
         if let Some(decl) = decl.filter(|_| body.is_none_or(holds_types_only)) {
             self.b.facts.decls[decl].meaning = Meaning::NAMESPACE;
+            if let Some(added) = added {
+                self.b.facts.uses[added].usage = Usage::Qualifier;
+            }
         }
-        let path = self.b.path_or_unnamed(decl);
-        // `declare module "./other"` adds to that module, so the file depends on it.
-        if let Some(from) = node.child_by_field_name("name").filter(|name| name.kind() == "string") {
+        // What stands in `declare module "./other"` belongs to that module, so the file depends on it.
+        let from = node.child_by_field_name("name").filter(|name| name.kind() == "string");
+        let module = from.map(|from| {
             self.text(from);
             let module = self.load(self.string(from), ImportKind::Effect, Form::clause(true));
-            self.b.facts.additions.push((module, path));
-        }
-        self.names_in(node, body, path, decl);
+            self.b.term(Term::Loaded(module))
+        });
+        let path = self.b.path_or_unnamed(decl);
+        self.names_in(node, body, path, decl, module);
     }
 
-    /// Reads the body of the namespace `node`. Without a declaration it adds to one that stands in another module.
-    pub(super) fn names_in(&mut self, node: Node, body: Option<Node>, path: TypePath, decl: Option<DeclId>) {
+    /// Reads the body of the namespace `node`. One without a declaration is a block that adds to a module, or to what
+    /// nobody knows.
+    pub(super) fn names_in(
+        &mut self,
+        node: Node,
+        body: Option<Node>,
+        path: TypePath,
+        decl: Option<DeclId>,
+        module: Option<TermId>,
+    ) {
         let Some(body) = body else { return };
-        let first = self.b.facts.decls.len();
         let scope = self.b.enter(ScopeKind::Namespace, self.b.span(node));
         self.b.facts.scopes[scope].decl = decl;
-        self.b.enter_container(path);
+        match decl {
+            Some(_) => self.b.enter_container(path),
+            None => self.b.enter_block(path, Some(module.unwrap_or(Builder::unknown()))),
+        }
         self.children(body);
         self.b.leave_container();
         self.b.leave();
-        if decl.is_none() {
-            // A parameter or a member of a type without a name is no part of anything over there.
-            let is_part = |decl: &Decl| !is_inner(decl) && !is_own_file(decl.container) || decl.container == path;
-            for index in first..self.b.facts.decls.len() {
-                let decl = &mut self.b.facts.decls[Id::new(index)];
-                if is_part(decl) {
-                    decl.flags |= Flags::AUGMENTS;
-                }
-            }
-        }
     }
 
     pub(super) fn type_parameters(&mut self, node: Node) {

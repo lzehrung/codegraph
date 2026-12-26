@@ -353,7 +353,7 @@ fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
 }
 
 /// Forms that no fixture has, and two members of one name wherever a token declares the nearer one.
-const FORMS: [(&str, &str); 2] = [
+const FORMS: [(&str, &str); 5] = [
     (
         "forms.ts",
         "interface Box { size: number; 'a b': number; open(): void }
@@ -373,6 +373,47 @@ const method = { ...box, open() {} }
 method.open()
 class Shelf { size = 1 }
 class Shop extends Shelf { constructor(readonly size: number) { super(); this.size } }
+",
+    ),
+    (
+        "kit.ts",
+        "export interface Page { id: 1 }
+export type Alias = { inner: 1 }
+export class Shop { size = 1 }
+export enum Color { Red }
+export namespace Lib { export interface Own { id: 1 } }
+export function run(value: string): void {}
+",
+    ),
+    (
+        "blocks.ts",
+        "declare module './kit' {
+  interface Page { far: 1; 'last-name': 1; go(page: Page): void; deep: { low: 1 } }
+  export interface Fresh<T> { it: T }
+  type Alias = { inner: 1; outer: 1 }
+  class Shop { size: number; static make: 1; open(): void }
+  abstract class Base { abstract go(): void }
+  enum Color { Red, Blue = 1 }
+  namespace Lib { interface Own { extra: 1 } const made: 1 }
+  function run(value: string): void
+  const one: 1, two: { three: 1 }
+}
+declare global {
+  interface Window { app: 1 }
+  type Short = { long: 1 }
+  var shared: 1
+}
+export {}
+",
+    ),
+    (
+        "user.ts",
+        "import { Color, Fresh, Lib, one, Page, run, Shop, two } from './kit'
+export function show(page: Page, shop: Shop, own: Lib.Own, fresh: Fresh<Page>) {
+  page.far + page.id + page['last-name'] + page.deep.low + own.extra + own.id + Lib.made + two.three + one
+  page.go(fresh.it), shop.open(), run('x')
+  return shop.size + Shop.make + Color.Blue + Color.Red
+}
 ",
     ),
     (

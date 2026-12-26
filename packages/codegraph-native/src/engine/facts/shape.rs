@@ -149,9 +149,9 @@ impl FileFacts {
 
     pub(crate) fn name_shape(&self, id: UseId) -> NameShape {
         let each = &self.uses[id];
-        let of = if let Place::Member(of) = each.place { Some(of) } else { None };
+        let of = if let Place::Member(of) | Place::Also(of) = each.place { Some(of) } else { None };
         let bound = match (each.place, each.lexical) {
-            (Place::Member(_), _) => Bound::Outer,
+            (Place::Member(_) | Place::Also(_), _) => Bound::Outer,
             (Place::Bare, Lexical::Local(decl)) if self.is_placeholder(decl) => Bound::Parameter(self.position(decl)),
             (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)

@@ -51,7 +51,7 @@ impl<'g> Resolver<'g> {
             },
             Term::Await(of) => self.awaited(self.eval(at.at(of))),
             Term::Function(signature) => Ty::Function(at, signature, None),
-            Term::Inline(path) => self.type_key(at.file(), path).map_or(Ty::Unknown, Ty::Inline),
+            Term::Inline(path) => self.type_key(at.file(), path).map_or(Ty::Unknown, |key| Ty::Inline(key, None)),
             Term::Pointer(of) => Ty::Pointer(Rc::new(part(of))),
             Term::Sequence(of) => Ty::Sequence(Rc::new(part(of))),
             Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
@@ -66,8 +66,14 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    pub(super) fn type_key(&self, file: FileId, path: TypePath) -> Option<TypeKey> {
-        Some(TypeKey::new(self.unit_of(file)?, file, path))
+    pub(super) fn type_key(&self, file: FileId, path: TypePath) -> Option<ThingKey> {
+        Some(ThingKey::new(self.unit_of(file)?, file, path))
+    }
+
+    /// The type that a file declares under a path, for its members.
+    pub(super) fn type_at(&self, file: FileId, path: TypePath) -> Option<Ty<'g>> {
+        let symbol = Symbol { file, stable: FileFacts::first_stable(path) };
+        Some(Ty::Inline(self.type_key(file, path)?, Some(symbol)))
     }
 
     pub(super) fn unit_of(&self, file: FileId) -> Option<UnitId> {
@@ -117,9 +123,6 @@ impl<'g> Resolver<'g> {
                         self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
                     }
                 }
-            }
-            _ if matches!(resolution, Resolution::Module(_)) => {
-                (self.rules.module_versions)(self, at, id).unwrap_or_else(|| self.type_of(resolution))
             }
             _ => self.type_of(resolution),
         }
@@ -183,9 +186,13 @@ impl<'g> Resolver<'g> {
             Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
             Resolution::Target(symbol) => self.item_of(symbol).map_or(Ty::Unknown, |item| self.type_of_item(item)),
             Resolution::Several(set) => {
-                let Set { symbols, rest } = self.sets.borrow()[set as usize].clone();
-                let each = symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(rest);
-                self.per_build(each.map(|each| self.type_of(each)).collect())
+                let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+                let each = targets.iter().map(|target| Resolution::from(*target)).chain(rest);
+                let types = each.map(|each| match each {
+                    Resolution::External => Ty::Outside(self.origin()),
+                    each => self.type_of(each),
+                });
+                self.per_build(types.collect())
             }
             Resolution::Module(module) => Ty::Module(module),
             Resolution::External => Ty::Outside(Origin::Closed),
@@ -223,7 +230,7 @@ impl<'g> Resolver<'g> {
 
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
     /// the names that nobody else can see.
-    pub(super) fn bases(&self, ty: TypeKey) -> Vec<FoundBase<'g>> {
+    pub(super) fn bases(&self, ty: ThingKey) -> Vec<FoundBase<'g>> {
         let mut own = self.own_bases.get_or_init(|| self.bases_by_type()).get(&ty).into_iter().flatten();
         let known = |found: FoundBase<'g>| {
             if found.written.is_own() || found.written.file() != self.file {
@@ -234,10 +241,10 @@ impl<'g> Resolver<'g> {
         self.reader.bases(ty).filter_map(known).collect()
     }
 
-    fn bases_by_type(&self) -> HashedMap<TypeKey, Vec<&'g Base>> {
+    fn bases_by_type(&self) -> HashedMap<ThingKey, Vec<&'g Base>> {
         let mut found = HashedMap::<_, Vec<_>>::default();
         for base in &self.facts.bases {
-            found.entry(TypeKey::new(self.unit, self.file, base.of)).or_default().push(base);
+            found.entry(ThingKey::new(self.unit, self.file, base.of)).or_default().push(base);
         }
         found
     }
@@ -498,8 +505,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn this(&self, at: Written<'g>, class: TypePath, instance: bool) -> Ty<'g> {
-        let Some(key) = self.type_key(at.file(), class) else { return Ty::Unknown };
-        let ty = Ty::Inline(key);
+        let Some(ty) = self.type_at(at.file(), class) else { return Ty::Unknown };
         if instance {
             ty
         } else {

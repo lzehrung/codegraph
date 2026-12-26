@@ -7,7 +7,7 @@ use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Lead, Origin, Reason, Resolution, Ty};
-use crate::engine::tables::go_condition::{can_meet, conditions_of};
+use crate::engine::tables::go_condition::{conditions_of, relation};
 use crate::engine::tables::Passes;
 
 static NO_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
@@ -28,13 +28,11 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::Package,
     // A constraint, a platform in the file name, and `_test.go`.
     conditions: conditions_of,
-    can_meet,
+    relation: |reader, one, other| relation(reader.conditions(one), reader.conditions(other)),
     telling_decls: 2,
     import_target: |resolver, import| Lead::only(resolver.go_import_target(import)),
     // Go has no export clauses, so nobody asks.
     export_target: |_, _| Lead::only(ImportTarget::Missing),
-    // An import means the package with the files of all builds.
-    module_versions: |_, _, _| None,
     imported: |resolver, import, _| resolver.go_import(import),
     // Every import counts for the whole file, and no second one can have its name.
     written_import: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
@@ -58,11 +56,9 @@ pub(super) static RULES: Rules = Rules {
     ],
     has_module_values: false,
     is_shown: Some(go::is_exported),
-    twins: answers::go::twins,
     related: None,
     unproven: answers::go::unproven,
     opaque_package_doubts: true,
-    rename_twins: false,
     new_name_obstacle: None,
     parted: Some(answers::go_structs::parted),
     has_export_clauses: false,

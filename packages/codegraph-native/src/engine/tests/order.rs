@@ -187,9 +187,9 @@ fn a_member_is_looked_up_in_each_module_that_a_name_can_be() {
         arms.replace("import a", "import _").replace("import b as", "import a as").replace("import _", "import b");
     assert_eq!(sends(&swapped), "/b.ts:1 + /a.ts:1");
     assert_eq!(sends("import base as codec|if c:|>import a as codec|codec.send(1)"), "/base.ts:1 + /a.ts:1");
-    // The name itself stands for one of two modules, which no answer can say yet.
+    // The name itself stands for either module.
     let codec = project(&[&modules[..], &[("/job.ts", arms)]].concat()).targets(3, "codec");
-    assert_eq!(codec.last().unwrap().1, "Ambiguous(SeveralMembers)");
+    assert_eq!(codec.last().unwrap().1, "Module(File(FileId(1))) + Module(File(FileId(2)))");
     // Whatever is unknown counts more than something outside the project.
     assert_eq!(sends("if c:|>from os import send|else:|>from a import send|send(1)"), "/a.ts:1 + External");
     assert_eq!(sends("if c:|>from os import send|else:|>from gone import send|send(1)"), "Unresolved(MissingModule)");

@@ -17,7 +17,7 @@ enum Lookup {
 #[derive(Default)]
 pub(crate) struct Memory {
     /// By type and its file, name, asking unit and syntax, because keys cannot name every member a selector can.
-    members: RefCell<HashedMap<(TypeKey, Option<FileId>, Name, Option<UnitId>, Lookup), Resolution>>,
+    members: RefCell<HashedMap<(ThingKey, Option<FileId>, Name, Option<UnitId>, Lookup), Resolution>>,
     pub(super) imports: RefCell<HashedMap<FileId, std::rc::Rc<GoImports>>>,
 }
 
@@ -33,7 +33,7 @@ enum Gap {
 /// A type whose members are looked through.
 #[derive(Clone, Copy)]
 struct Level {
-    key: TypeKey,
+    key: ThingKey,
     /// Where a named type is declared.
     file: Option<FileId>,
     /// Whether its methods count, not only its fields.
@@ -46,7 +46,7 @@ impl Level {
     fn of(ty: &Ty, methods: bool, indirect: bool) -> Option<Self> {
         match *ty {
             Ty::Named { symbol, key, .. } => Some(Self { key, file: Some(symbol.file), methods, indirect }),
-            Ty::Inline(key) => Some(Self { key, file: None, methods, indirect }),
+            Ty::Inline(key, _) => Some(Self { key, file: None, methods, indirect }),
             _ => None,
         }
     }
@@ -166,7 +166,7 @@ impl<'g> Resolver<'g> {
             return Some(undecided());
         };
         let here = given.iter().fold(builds.all, |found, file| found & builds.with(file));
-        let each = usable.iter().map(|each| (each.symbol, here & builds.with(conditions(each))));
+        let each = usable.iter().map(|each| (Target::Declaration(each.symbol), here & builds.with(conditions(each))));
         let mut each: Vec<_> = each.filter(|(_, own)| *own != 0).collect();
         let (any, twice) = each.iter().fold((0, 0), |(any, twice), (_, own)| (any | own, twice | any & own));
         let made = if is_needed { any & !twice } else { here & !twice };
@@ -178,7 +178,7 @@ impl<'g> Resolver<'g> {
         let is_usual = |own: u128| usual != 0 && usual & !own == 0;
         each.sort_by_key(|(_, own)| (!is_usual(*own), usual & own == 0));
         if made & !any == 0 {
-            return self.several(each.iter().filter(|(_, own)| own & made != 0).map(|(symbol, _)| *symbol), None);
+            return self.several(each.iter().filter(|(_, own)| own & made != 0).map(|(target, _)| *target), None);
         }
         let (first, own) = *each.first()?;
         let shown = (is_needed || is_usual(own)).then_some(first);
@@ -213,13 +213,13 @@ impl<'g> Resolver<'g> {
     pub(super) fn each_build(&self, results: impl Iterator<Item = Resolution>) -> Resolution {
         let nothing = Resolution::Unresolved(Reason::NoSuchMember);
         let results: Vec<_> = results.filter(|each| *each != nothing).collect();
-        let (symbols, others) = self.parted(results.iter().copied());
+        let (targets, others) = self.parted(results.iter().copied());
         match results.first() {
             None => nothing,
-            Some(Resolution::Target(_) | Resolution::Several(_)) => {
-                self.several(symbols.into_iter(), others.first().copied()).unwrap_or(nothing)
+            Some(Resolution::Target(_) | Resolution::Several(_) | Resolution::Module(Module::File(_))) => {
+                self.several(targets.into_iter(), others.first().copied()).unwrap_or(nothing)
             }
-            Some(first) if symbols.is_empty() => *first,
+            Some(first) if targets.is_empty() => *first,
             Some(_) => Resolution::Ambiguous(Reason::BuildVariants),
         }
     }
@@ -251,7 +251,7 @@ impl<'g> Resolver<'g> {
         let mut gap = Gap::None;
         while !level.is_empty() {
             // What each type of the level has itself.
-            let mut found: Vec<(TypeKey, Option<Resolution>)> = Vec::new();
+            let mut found: Vec<(ThingKey, Option<Resolution>)> = Vec::new();
             let mut deeper = Vec::new();
             let mut gap_here = Gap::None;
             let mut invalid_key = false;
@@ -347,7 +347,7 @@ impl<'g> Resolver<'g> {
             other => other.clone(),
         };
         match (structure, &written) {
-            (Ty::Inline(_), _) => self.go_member_of(&written, name, self.file, Lookup::Key),
+            (Ty::Inline(..), _) => self.go_member_of(&written, name, self.file, Lookup::Key),
             (Ty::Map(..) | Ty::Sequence(_) | Ty::Plain, _) => self.bare(id, name),
             (other, _) => {
                 let as_name = self.bare(id, name);

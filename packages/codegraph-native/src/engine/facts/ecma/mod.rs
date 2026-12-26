@@ -144,6 +144,38 @@ pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
     (is_whole && node.end_byte() >= node.start_byte() + 2).then(|| node.start_byte() + 1..node.end_byte() - 1)
 }
 
+/// The nodes that give a type a member with a name.
+const MEMBERS: [&str; 6] = [
+    "abstract_method_signature",
+    "enum_assignment",
+    "method_definition",
+    "method_signature",
+    "property_signature",
+    "public_field_definition",
+];
+
+/// What else can stand between `declare module "./other"` and the name of something that it declares.
+const HOLDERS: [&str; 18] = [
+    "abstract_class_declaration",
+    "ambient_declaration",
+    "class_body",
+    "class_declaration",
+    "enum_body",
+    "enum_declaration",
+    "export_statement",
+    "expression_statement",
+    "function_signature",
+    "interface_body",
+    "interface_declaration",
+    "internal_module",
+    "lexical_declaration",
+    "module",
+    "object_type",
+    "statement_block",
+    "variable_declaration",
+    "variable_declarator",
+];
+
 /// What a token has to be accounted for as, or nothing where it spells no name. A string spells one only where a name can
 /// stand: `object["name"]`, `{ "name": value }`, `Type["name"]`.
 pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> Option<Roles> {
@@ -173,12 +205,7 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
         "subscript_expression" => is_at("index"),
         "pair_pattern" => is_at("key"),
         "enum_body" | "import_specifier" | "export_specifier" | "namespace_export" => true,
-        "method_definition"
-        | "method_signature"
-        | "abstract_method_signature"
-        | "public_field_definition"
-        | "property_signature"
-        | "enum_assignment" => is_at("name"),
+        of if MEMBERS.contains(&of) => is_at("name"),
         "field_definition" => is_at("property"),
         // `undefined` in a type is a type of the language.
         "literal_type" if !is_string => return (kind != "undefined").then_some(Roles::ANY),
@@ -188,7 +215,32 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
         }
         _ => false,
     };
-    (is_name || is_computed || !is_string).then_some(Roles::ANY)
+    if is_string && !is_name && !is_computed {
+        return None;
+    }
+    let is_declared = parent.kind() == "enum_body" || is_at("name");
+    if !is_declared || !is_in_block(parent, around) {
+        return Some(Roles::ANY);
+    }
+    let is_member = parent.kind() == "enum_body" || MEMBERS.contains(&parent.kind());
+    Some(Roles::ADDS | if is_member { Roles::DECLARES } else { Roles::VALUE })
+}
+
+/// Whether `declaration` stands in `declare module "./other"` or in `declare global`, where its name can be the one of
+/// something elsewhere as well. The nodes around it come from the inside out.
+fn is_in_block<'t>(declaration: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> bool {
+    let mut is_alias = false;
+    for node in std::iter::once(declaration).chain(around) {
+        match node.kind() {
+            "module" if node.child_by_field_name("name").is_some_and(|name| name.kind() == "string") => return true,
+            // Nothing adds to an alias of the platform.
+            "ambient_declaration" if has_token(node, "global") => return !is_alias,
+            "type_alias_declaration" => is_alias = true,
+            kind if !HOLDERS.contains(&kind) && !MEMBERS.contains(&kind) => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether a word before a parameter makes it a field as well if the function is a constructor.
@@ -384,7 +436,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
             "ambient_declaration" => {
                 let names = parts(node).into_iter().find(|part| part.kind() == "statement_block");
                 match names.filter(|_| has_token(node, "global")) {
-                    Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None),
+                    Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None, None),
                     None => self.children(node),
                 }
             }

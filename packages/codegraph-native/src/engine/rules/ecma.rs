@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{At, Reach, Rules, Sharing};
+use super::{At, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Usage};
 use crate::engine::generation::Generation;
@@ -22,6 +22,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::STATEMENT, &["expression_statement"]),
         (Kind::ROLES, &["literal_type", "method_definition", "object", "object_assignment_pattern", "object_pattern"]),
         (Kind::ROLES, &["optional_parameter", "pair", "required_parameter"]),
+        (Kind::BLOCK, &["ambient_declaration", "module"]),
     ],
     quoted: ecma::quoted,
     has_type_names: true,
@@ -29,12 +30,11 @@ pub(super) static RULES: Rules = Rules {
     applies_types: false,
     sharing: Sharing::Scripts,
     conditions: |_, _| Vec::new(),
-    can_meet: |_, _| true,
+    // Which scripts run in one program is written in configuration that nothing here reads.
+    relation: |_, one, other| if one == other { Relation::Together } else { Relation::Unknown },
     telling_decls: 1,
     import_target: |resolver, import| resolver.ecma_import_target(import),
     export_target: |resolver, from| resolver.ecma_export_target(from),
-    // The conditions of a package decide.
-    module_versions: |resolver, at, id| resolver.ecma_module_versions(at, id),
     imported: |resolver, import, usage| resolver.ecma_import(import, usage),
     written_import: |resolver, at, import, usage| resolver.ecma_written_import(at, import, usage),
     passes: |resolver| resolver.ecma_passes(),
@@ -63,11 +63,9 @@ pub(super) static RULES: Rules = Rules {
     ],
     has_module_values: true,
     is_shown: None,
-    twins: answers::ecma::twins,
     related: Some(answers::members::related),
     unproven: answers::ecma::unproven,
     opaque_package_doubts: false,
-    rename_twins: true,
     new_name_obstacle: Some(other_form),
     parted: Some(answers::members::alike),
     has_export_clauses: true,
@@ -83,8 +81,8 @@ pub(super) static RULES: Rules = Rules {
 /// one of a constructor.
 fn other_form(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site], name: &str) -> Option<Doubt> {
     let is_signature = |decl: &Decl| decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::SIGNATURE);
-    let mut signatures = targets.iter().filter(|each| name == "new" && each.get(generation).is_some_and(is_signature));
-    if let Some(signature) = signatures.next() {
+    let signatures = targets.iter().filter(|each| name == "new" && each.get(generation).is_some_and(is_signature));
+    if let Some(signature) = signatures.min_by_key(|each| (each.file, each.decl.index())) {
         let at = generation.facts(signature.file)?.declaring_use(signature.decl);
         return Some(Doubt { kind: DoubtKind::Captured, file: signature.file, at });
     }

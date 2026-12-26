@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 use tree_sitter::Node;
 
-use super::answers::{Declared, Doubt, DoubtKind, Purpose, Related, Site, Twins};
+use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
     is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Roles, TermId, Usage,
     UseId,
@@ -23,7 +23,7 @@ use super::facts::{
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
 use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Ty};
-use super::tables::{FileId, Passes, Written};
+use super::tables::{FileId, Passes, Reader, Written};
 
 impl Family {
     pub(crate) fn rules(self) -> &'static Rules {
@@ -45,6 +45,19 @@ pub(crate) enum Sharing {
     Package,
     /// None, except that every file sees the names of a script, which is a file that is no module.
     Scripts,
+}
+
+/// How two files stand to each other that declare one name in one place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Relation {
+    /// One build has both.
+    Together,
+    /// Every build that has what both files need has exactly one of them.
+    Paired,
+    /// Some builds have each of them, but none has both, and some have neither.
+    Separate,
+    /// Nobody knows whether they belong to one program.
+    Unknown,
 }
 
 /// Where a name without a target stands.
@@ -102,8 +115,8 @@ pub(crate) struct Rules {
     pub sharing: Sharing,
     /// What must hold for a file at a path to be in a build? Every build has a file without any condition.
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
-    /// Can one build have two files with these conditions?
-    pub can_meet: fn(&[BuildTag], &[BuildTag]) -> bool,
+    /// How do two files of the family stand to each other?
+    pub relation: fn(&Reader, FileId, FileId) -> Relation,
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
     pub telling_decls: usize,
@@ -111,8 +124,6 @@ pub(crate) struct Rules {
     pub import_target: fn(&Resolver, ImportId) -> Lead<ImportTarget>,
     /// Where does the module lead that an export clause of the file names?
     pub export_target: fn(&Resolver, &str) -> Lead<ImportTarget>,
-    /// What does a name stand for that means another module in each build? Nothing if it is the same in all of them.
-    pub module_versions: for<'g> fn(&Resolver<'g>, Written<'g>, UseId) -> Option<Ty<'g>>,
     /// What does a name mean that an import binds, or that an import clause takes?
     pub imported: fn(&Resolver, ImportId, Usage) -> Resolution,
     /// The same for a name in a term from any file of the family, where asking that file for the name gives another
@@ -151,10 +162,6 @@ pub(crate) struct Rules {
     pub is_shown: Option<fn(&str) -> bool>,
     /// Does a skipped file in a package leave a doubt even when its skimmed text lacks the name?
     pub opaque_package_doubts: bool,
-    /// Can linked declarations all take a new name at once without choosing a build?
-    pub rename_twins: bool,
-    /// Which other declarations name one thing with this one, and which prevent it from being known?
-    pub twins: fn(&Generation, Declared, Purpose) -> Twins,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use super::{
     Clause, Contribution, Ends, ExportRow, FileId, Given, Key, KeyHash, Manifest, ManifestName, Modules, Package,
-    PathRules, Row, Symbol, Tables, TypeKey, UnitId,
+    PathRules, Row, Symbol, Tables, ThingKey, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
@@ -41,7 +41,7 @@ pub(crate) struct Found {
     pub kind: DeclKind,
     pub flags: Flags,
     /// The key of its members, if it is a type.
-    pub ty: TypeKey,
+    pub ty: ThingKey,
 }
 
 /// Every declaration under one key.
@@ -127,15 +127,23 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn members(&self, ty: TypeKey, meaning: Meaning, name: Name) -> Candidates {
+    pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
         self.rows(Key::Member(ty, meaning, name)).collect()
     }
 
-    pub(crate) fn bases(&self, ty: TypeKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
+    pub(crate) fn bases(&self, ty: ThingKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
         self.rows(Key::Bases(ty)).filter_map(move |(file, row)| {
             let Row::Base(base) = row else { return None };
             let source = Source::Carried(&base.ty.words);
             Some(FoundBase { kind: base.kind, written: Written { file, source, term: base.ty.term } })
+        })
+    }
+
+    /// The blocks that add to something of this name, each with what it adds to as it is written there.
+    pub(crate) fn adding(&self, name: Name) -> impl Iterator<Item = (ThingKey, Written<'g>)> + use<'g> {
+        self.rows(Key::Adding(name)).filter_map(|(file, row)| {
+            let Row::Adds(block, base) = row else { return None };
+            Some((*block, Written { file, source: Source::Carried(&base.ty.words), term: base.ty.term }))
         })
     }
 

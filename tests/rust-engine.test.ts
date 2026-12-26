@@ -453,6 +453,31 @@ describe("the Rust engine behind its switch", () => {
     });
   });
 
+  it("renames a type and its members together with what another module adds to them", async () => {
+    const block = (module: string): string =>
+      `declare module "${module}" {\n  interface Client {\n    label: string;\n  }\n}\nexport {};\n`;
+    const preview = async (state: State, file: string, name: string) => {
+      const request = { root, handle: defNodeId(declared(state, file, name)), newName: "Renamed" };
+      const { safe, edits } = await previewRenameInSnapshot(state.snapshot, request);
+      return { safe, edits: edits.map((each) => show(path.join(root, each.file), each.range)).sort() };
+    };
+    await load();
+    await edit("web/more.ts", block("./client"));
+    const state = await edit("web/page.ts", `${FILES["web/page.ts"]}client.label;\n`);
+    expect(await ask(state, "web/page.ts", "client.|label")).toBe("web/more.ts:3:5 label");
+    const label = { safe: true, edits: ["web/more.ts:3:5", "web/page.ts:5:8"] };
+    expect(await preview(state, "web/more.ts", "label")).toEqual(label);
+    const client = ["web/client.ts:1:14", "web/more.ts:2:13", "web/page.ts:1:10", "web/page.ts:3:20"];
+    for (const file of ["web/client.ts", "web/more.ts"]) {
+      expect(await preview(state, file, "Client"), file).toEqual({ safe: true, edits: client });
+    }
+    // Now the block adds to a module that has no such type.
+    const moved = await edit("web/more.ts", block("./page"));
+    expect(await ask(moved, "web/page.ts", "client.|label")).toBe("none");
+    expect(await preview(moved, "web/more.ts", "Client")).toEqual({ safe: true, edits: ["web/more.ts:2:13"] });
+    expect(await everything(moved)).toEqual(await fresh());
+  });
+
   it("gives each generation its own answers, and an edited project those of a fresh build", async () => {
     const published: { state: State; owned: string[]; step: string }[] = [];
     const publish = async (step: string, state: State): Promise<State> => {

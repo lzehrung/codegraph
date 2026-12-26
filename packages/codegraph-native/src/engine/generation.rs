@@ -308,11 +308,9 @@ impl Generation {
             }
             let has_leads =
                 |facts: &FileFacts| !facts.rules().renames_imports || is_kept(&self.imports, &next.imports, index);
-            let has_additions =
-                |facts: &FileFacts| facts.additions.is_empty() || is_kept(&self.results, &next.results, index);
             let is_same = file.has_facts_of(old)
                 && old.is_some_and(|old| old.is_utf8 == file.is_utf8)
-                && file.facts.as_ref().is_some_and(|facts| has_leads(facts) && has_additions(facts));
+                && file.facts.as_ref().is_some_and(|facts| has_leads(facts));
             if !is_same {
                 outdated.files.entry(id).or_insert_with(|| self.source(id));
             }
@@ -325,9 +323,7 @@ impl Generation {
         let SourceFile { language, facts, is_utf8, .. } = self.files.get(id.index())?;
         let has_clauses = facts.as_ref().is_some_and(|facts| facts.rules().renames_imports);
         let leads = if has_clauses { self.imports(id).cloned() } else { None };
-        let has_additions = facts.as_ref().is_some_and(|facts| !facts.additions.is_empty());
-        let additions = if has_additions { self.results(id).cloned() } else { None };
-        Some(Source { family: (*language)?.family(), facts: facts.clone(), leads, additions, is_utf8: *is_utf8 })
+        Some(Source { family: (*language)?.family(), facts: facts.clone(), leads, is_utf8: *is_utf8 })
     }
 
     /// Which units import from which.
@@ -490,6 +486,11 @@ impl Generation {
     /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
     pub(crate) fn has_member(&self, id: FileId, ty: TypePath, name: Name) -> bool {
         self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables, self), ty, name))
+    }
+
+    /// What all files say together, for a question that starts at an answer.
+    pub(crate) fn reader(&self) -> Reader<'_> {
+        Reader::new(&self.tables, self)
     }
 
     /// Where the imports of one file lead.

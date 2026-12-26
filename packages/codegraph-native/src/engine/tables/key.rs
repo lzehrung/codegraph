@@ -34,13 +34,15 @@ impl UnitId {
     }
 }
 
-/// A type, whichever files declare it or add members to it. It has the two sides of a [`TypePath`].
+/// Where declarations of one thing meet, whichever files they stand in: a type or a namespace, with the two sides of a
+/// [`TypePath`].
 ///
-/// The files of a unit share a type only where the language says that one name means one type in all of them.
+/// It finds rows, and proves nothing about them. Whether two of them are parts of one thing, variants of it or rivals is
+/// a question about their files ([`crate::engine::resolve::Tie`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct TypeKey(pub u64);
+pub(crate) struct ThingKey(pub u64);
 
-impl TypeKey {
+impl ThingKey {
     pub(crate) fn new(unit: UnitId, file: FileId, path: TypePath) -> Self {
         let side = path & 1;
         let owner = is_own_file(path).then_some(file);
@@ -67,9 +69,11 @@ pub(crate) enum Key {
     /// The import that binds a name in a module.
     Binding(UnitId, Name),
     /// A member written in, or attached to, a type.
-    Member(TypeKey, Meaning, Name),
+    Member(ThingKey, Meaning, Name),
     /// Where else a type gets members.
-    Bases(TypeKey),
+    Bases(ThingKey),
+    /// The blocks that add to a type or a namespace of this name, wherever it stands.
+    Adding(Name),
     /// Kind, written type and signature of a declaration.
     Item(Symbol),
     /// Whether code gives a value to a name spelled like this, for an object or a scope that nobody knows.

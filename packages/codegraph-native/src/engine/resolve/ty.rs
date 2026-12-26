@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use crate::engine::facts::{DeclKind, SignatureId, TypePath};
-use crate::engine::tables::{FileId, Symbol, TypeKey, UnitId, Written};
+use crate::engine::tables::{FileId, Symbol, ThingKey, UnitId, Written};
 
 /// Something an import can bind as a whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -36,11 +36,12 @@ pub(crate) enum Ty<'g> {
     /// A type the project declares.
     Named {
         symbol: Symbol,
-        key: TypeKey,
+        key: ThingKey,
         kind: DeclKind,
     },
-    /// A type whose members are written in place.
-    Inline(TypeKey),
+    /// A type whose members are written in place, or one that only its members were asked of so far. That one can have a
+    /// name: this is then the identity of its first declaration.
+    Inline(ThingKey, Option<Symbol>),
     /// The expression names the type itself, not a value of it.
     TypeName(Rc<Ty<'g>>),
     Module(Module),
@@ -118,6 +119,15 @@ impl<'g> Ty<'g> {
         }
     }
 
+    /// The key of its members, and the identity of a declaration if it can have one.
+    pub(super) fn thing(&self) -> Option<(ThingKey, Option<Symbol>)> {
+        match *self {
+            Self::Named { key, symbol, .. } => Some((key, Some(symbol))),
+            Self::Inline(key, symbol) => Some((key, symbol)),
+            _ => None,
+        }
+    }
+
     /// Whether both are certainly one type.
     pub(crate) fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
@@ -125,7 +135,7 @@ impl<'g> Ty<'g> {
             (Self::Named { key: left, symbol: one, .. }, Self::Named { key: right, symbol: other, .. }) => {
                 left == right && one == other
             }
-            (Self::Inline(left), Self::Inline(right)) => left == right,
+            (Self::Inline(left, _), Self::Inline(right, _)) => left == right,
             (Self::Parameter { symbol: left, .. }, Self::Parameter { symbol: right, .. }) => left == right,
             (Self::Outside(left), Self::Outside(right)) => left == right,
             (Self::Plain, Self::Plain) => true,

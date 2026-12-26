@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 
 use super::references::{Doubt, DoubtKind, Site};
-use super::Declared;
+use super::{share_names, Declared};
 use crate::engine::facts::{
     Builder, Decl, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId, ScopeKind, Term,
     UseId,
@@ -22,9 +22,9 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
-use crate::engine::resolve::{ImportTarget, Module, Resolution};
-use crate::engine::rules::Sharing;
-use crate::engine::tables::{FileId, Modules, TypeKey};
+use crate::engine::resolve::{ImportTarget, Module};
+use crate::engine::rules::Relation;
+use crate::engine::tables::{FileId, Modules, ThingKey};
 use crate::engine::work::{count, Work};
 
 /// `is_taken` says that a type around the members has the name.
@@ -35,10 +35,13 @@ pub(super) fn conflicts(
     (old, new): (Name, Name),
     is_taken: bool,
 ) -> Vec<Doubt> {
-    let own: Vec<_> = targets.iter().filter_map(|each| Some((each.file, each.get(generation)?))).collect();
+    // The first thing that stands against the name is shown, and chance must not decide which one that is.
+    let mut each: Vec<_> = targets.iter().copied().collect();
+    each.sort_unstable_by_key(|each| (each.file, each.decl.index()));
+    let own: Vec<_> = each.iter().filter_map(|each| Some((each.file, each.get(generation)?))).collect();
     let mut found = in_types(generation, &own, new);
     if found.is_empty() && !is_taken {
-        found.extend(inherited(generation, targets, new));
+        found.extend(inherited(generation, &each, new));
         found.extend(behind_dots(generation, &own, sites, new));
     }
     found.extend(in_scopes(generation, &own, sites, new));
@@ -57,7 +60,7 @@ pub(super) fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = Use
 /// Other members of the same types, and their type parameters, which stand in one table with the members. The methods of
 /// a Go type stand in any file of its package, and only collide with what some build has as well.
 fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec<Doubt> {
-    let key = |file: FileId, decl: &Decl| Some(TypeKey::new(generation.unit(file)?, file, decl.container));
+    let key = |file: FileId, decl: &Decl| Some(ThingKey::new(generation.unit(file)?, file, decl.container));
     let members = own.iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER));
     let types: Vec<_> = members.map(|(file, decl)| (*file, key(*file, decl))).collect();
     let mut files: Vec<_> = types.iter().map(|(file, _)| *file).collect();
@@ -66,13 +69,9 @@ fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec
     }
     files.extend(generation.mentions().of([About::Name(name)]));
     generation.mentions().sort(&mut files);
-    let conditions = |file: FileId| {
-        let facts = generation.facts(file)?;
-        Some((facts.rules().conditions)(&generation.file(file).path, facts.build_tag.as_ref()))
-    };
+    let reader = generation.reader();
     let meet = |own: FileId, facts: &FileFacts, file: FileId| {
-        let both = conditions(own).zip(conditions(file));
-        both.is_none_or(|(one, other)| (facts.rules().can_meet)(&one, &other))
+        matches!((facts.rules().relation)(&reader, own, file), Relation::Together | Relation::Unknown)
     };
     let mut found = Vec::new();
     for file in files {
@@ -82,7 +81,7 @@ fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec
             let is_in_type = |decl: &&Decl| decl.flags.has(Flags::MEMBER) || decl.flags.has(Flags::TYPE_PARAMETER);
             let decl = Some(&facts.decls[id]).filter(is_in_type)?;
             let ty = key(file, decl);
-            let is_same = |(own, known): &(FileId, Option<TypeKey>)| *known == ty && meet(*own, facts, file);
+            let is_same = |(own, known): &(FileId, Option<ThingKey>)| *known == ty && meet(*own, facts, file);
             types.iter().any(is_same).then_some(Doubt { kind: DoubtKind::Taken, file, at: Some(at) })
         }));
     }
@@ -90,7 +89,7 @@ fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec
 }
 
 /// A member that would hide one of the new name, which its type gets from another type.
-fn inherited(generation: &Generation, targets: &HashSet<Declared>, name: Name) -> Option<Doubt> {
+fn inherited(generation: &Generation, targets: &[Declared], name: Name) -> Option<Doubt> {
     if generation.mentions().of([About::Name(name)]).is_empty() {
         return None;
     }
@@ -177,14 +176,9 @@ fn beside(generation: &Generation, file: FileId, decl: &Decl, name: Name) -> Vec
     if !matches!(kind, ScopeKind::Module | ScopeKind::Namespace) {
         return Vec::new();
     }
-    let shares = |other: FileId, them: &FileFacts| match facts.rules().sharing {
-        _ if other == file => true,
-        Sharing::Package => generation.unit(other) == generation.unit(file),
-        Sharing::Scripts => !facts.is_module && !them.is_module,
-    };
     let mut found = Vec::new();
     for other in generation.mentions().of([About::Name(name)]) {
-        let Some(them) = generation.facts(other).filter(|them| shares(other, them)) else { continue };
+        let Some(them) = generation.facts(other).filter(|_| share_names(generation, file, other)) else { continue };
         if kind == ScopeKind::Module {
             found.push((other, decl.scope));
             continue;
@@ -310,7 +304,8 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
             Place::ReExport(export) => leads.exports_of(export).any(is_way),
             Place::Member(of) => match facts.terms[of] {
                 Term::Name(module) => {
-                    matches!(results.uses[module.index()], Resolution::Module(Module::File(file)) if ways.contains(&file))
+                    let mut modules = results.modules(module);
+                    modules.any(|module| matches!(module, Module::File(file) if ways.contains(&file)))
                 }
                 Term::Loaded(import) => leads.targets_of(import).any(is_way),
                 _ => false,
@@ -321,7 +316,9 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
     });
     let mut found: Vec<_> = named.collect();
     // `export *` from two modules with one name exports neither.
-    let others = ways.iter().filter_map(|way| Some((*way, generation.facts(*way)?, generation.imports(*way)?)));
+    let mut each: Vec<_> = ways.iter().copied().collect();
+    generation.mentions().sort(&mut each);
+    let others = each.into_iter().filter_map(|way| Some((way, generation.facts(way)?, generation.imports(way)?)));
     let mut stars = others.filter(|(_, facts, leads)| {
         let stars = facts.exports.iter().filter(|(_, export)| matches!(export.target, ExportTarget::Star { .. }));
         let mut modules = stars.flat_map(|(id, _)| leads.exports_of(id).collect::<Vec<_>>());

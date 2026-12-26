@@ -22,8 +22,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use super::new_names::uses_of;
-use super::parts::{is_of_outside, parts};
 use super::references::{references, Doubt, DoubtKind, Purpose};
+use super::things::{is_of_outside, same};
 use super::{is_type, Declared};
 use crate::engine::facts::{
     of_name, of_values, Base, BaseKind, Decl, DeclId, DeclKind, Family, FileFacts, Flags, Meaning, Place, ScopeKind,
@@ -140,8 +140,9 @@ pub(crate) fn related(
             let is_added = !is_guarded && is_of_outside(generation, part);
             let at = facts.declaring_use(part.decl);
             found.obstacles.extend(is_added.then(|| doubt(DoubtKind::Outside, at)));
-            for other in parts(generation, part).into_iter().filter(|other| other.file != file) {
-                kin.enter((other.file, other.get(generation).map_or(0, |decl| decl.path)), is_whole);
+            for other in same(generation, part).members {
+                let path = other.get(generation).map_or(0, |decl| of_values(decl.path));
+                kin.enter((other.file, path), is_whole);
             }
         }
         kin.enter_extending(holder, &mut found.doubts);
@@ -155,7 +156,7 @@ pub(crate) fn related(
 }
 
 /// What the token of a declaration declares: `constructor(private store: Store)` makes a field and a parameter.
-fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ {
+pub(super) fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ {
     let near = [id.index().checked_sub(1), Some(id.index()), Some(id.index() + 1)].into_iter().flatten();
     let is_same =
         move |at: &usize| facts.decls.as_slice().get(*at).is_some_and(|decl| decl.span == facts.decls[id].span);
@@ -300,8 +301,16 @@ impl<'g> Kin<'g> {
                 continue;
             }
             let uses = references(self.generation, name, Purpose::Read, self.threads);
-            // One of these can extend the type.
-            doubts.extend(uses.doubts);
+            // One of these can extend the type. What can be a part of it has a token of its own for each member, so only what
+            // it extends itself says more.
+            let says_more = |doubt: &Doubt| {
+                let there = self.generation.facts(doubt.file).zip(doubt.at);
+                let part = there.and_then(|(facts, at)| Some((facts, &facts.decls[facts.declared_with(at)?])));
+                part.is_none_or(|(facts, decl)| {
+                    facts.bases.iter().any(|base| base.of == of_values(decl.path) && base.kind != BaseKind::Adds)
+                })
+            };
+            doubts.extend(uses.doubts.into_iter().filter(says_more));
             for part in uses.sites.chunk_by(|one, other| one.file == other.file) {
                 let file = part[0].file;
                 let Some(facts) = self.generation.facts(file) else { continue };
