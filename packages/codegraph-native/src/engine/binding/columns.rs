@@ -382,7 +382,8 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         sites.extend([site.how as u32, place(each.place), import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
-    let shorthands: Vec<_> = found.shorthands.iter().flat_map(|(file, start)| [file.0, *start]).collect();
+    let shorthands = found.shorthands.iter().flat_map(|(file, start, is_key)| [file.0, *start, u32::from(*is_key)]);
+    let shorthands: Vec<_> = shorthands.collect();
     EngineReferences {
         names: names.list,
         sites: sites.into(),

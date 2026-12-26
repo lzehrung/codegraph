@@ -2436,6 +2436,23 @@ describe("rename preview", () => {
     expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
   });
 
+  it("gives the key of a pattern on a whole module the new name, and never the variable", async () => {
+    const result = await renameInFixture(
+      {
+        "a.js": "export const fire = () => 2;\n",
+        "b.js": 'import * as lib from "./a.js";\nconst { fire } = lib;\nfire();\n',
+      },
+      { file: "a.js", name: "fire" },
+      "shoot",
+    );
+    // The TypeScript engine does not see what the pattern takes.
+    const pattern = byEngine("a member behind a known type", [], ["b.js:2 shoot: fire"]);
+    expect(result.edits.map((edit) => `${edit.file}:${edit.range.start.line} ${edit.newText}`)).toEqual([
+      "a.js:1 shoot",
+      ...pattern,
+    ]);
+  });
+
   it("keeps a rename unsafe when a proven implementation does not cover an anonymous implementation", async () => {
     const result = await renameInFixture(
       {

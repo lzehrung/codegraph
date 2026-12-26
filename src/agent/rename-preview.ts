@@ -319,7 +319,7 @@ export async function previewRenameInSnapshot(
   let referenceCounterparts: SymbolDef[] | undefined;
   let declaration: SymbolDef | undefined;
   const obstacles = new Map<string, RenameObstacle>();
-  const shorthands = new Set<string>();
+  const shorthands = new Map<string, boolean>();
   const referenceOptions = {
     maxReferences: maxEdits + 1,
     newName,
@@ -342,8 +342,8 @@ export async function previewRenameInSnapshot(
       if (conflicts.some(isKnown)) return;
       conflicts.push({ file: shown, ...(range ? { location: { file: shown, range } } : {}), reason, message });
     },
-    noteShorthand(file: string, start: number) {
-      shorthands.add(`${fileIdentityKey(file)}:${start}`);
+    noteShorthand(file: string, start: number, renamesKey: boolean) {
+      shorthands.set(shorthandKey(file, start), renamesKey);
     },
     // A rename can cover more declarations than a reference walk of one method can.
     ...(semanticDefinitions.size > 1
@@ -618,7 +618,8 @@ export async function previewRenameInSnapshot(
       !isScssFile(snapshot.index, resolved.def.file) &&
       (await isShorthandPropertySite(snapshot, candidate, shorthands))
     ) {
-      const renamesKey = reference?.provenance?.resolution === "member-access";
+      const noted = shorthands.get(shorthandKey(candidate.file, candidate.range.start.index));
+      const renamesKey = noted ?? reference?.provenance?.resolution === "member-access";
       newText = renamesKey ? `${newText}: ${oldText}` : `${oldText}: ${newText}`;
     }
     edits.push({
@@ -797,6 +798,10 @@ async function callsMemberPair(snapshot: AgentProjectSnapshot, site: Reference):
   return support.siteCallsMemberPair(parsed.tree.rootNode.descendantForIndex(start, site.range.end.index ?? start));
 }
 
+function shorthandKey(file: string, start: number | undefined): string {
+  return `${fileIdentityKey(file)}:${start}`;
+}
+
 /**
  * Whether a candidate is a shorthand property or destructuring name, which stands for a property and a variable. The Rust
  * engine says so for its files.
@@ -804,12 +809,12 @@ async function callsMemberPair(snapshot: AgentProjectSnapshot, site: Reference):
 async function isShorthandPropertySite(
   snapshot: AgentProjectSnapshot,
   candidate: CandidateEdit,
-  known: ReadonlySet<string>,
+  known: ReadonlyMap<string, boolean>,
 ): Promise<boolean> {
   const start = candidate.range.start.index;
   const end = candidate.range.end.index;
   if (start === undefined || end === undefined) return false;
-  if (engineFileOf(snapshot.index, candidate.file)) return known.has(`${fileIdentityKey(candidate.file)}:${start}`);
+  if (engineFileOf(snapshot.index, candidate.file)) return known.has(shorthandKey(candidate.file, start));
   try {
     const parsed = await ensureParsedContextForIndex(snapshot.index, candidate.file);
     const { identifier, shorthandPropertyIdentifier, shorthandPropertyParent } = parsed.sup.nodeTypes;

@@ -109,8 +109,9 @@ pub(crate) struct References {
     pub obstacles: Vec<Doubt>,
     /// Declarations that belong to the same name, such as the twin for another build.
     pub twins: Vec<Declared>,
-    /// For a rename: each name to change that stands for a property and a variable at once, by its start.
-    pub shorthands: Vec<(FileId, u32)>,
+    /// For a rename: each name to change that stands for a property and a variable at once, by its start, and whether
+    /// the property gets the new name.
+    pub shorthands: Vec<(FileId, u32, bool)>,
 }
 
 /// Whether the caller wants to read about the uses or to change them all.
@@ -582,7 +583,9 @@ impl Search<'_> {
                 match self.other_name(file, facts, id) {
                     _ if is_shared || is_more => found.obstacles.push(doubt(DoubtKind::SharedToken)),
                     Some(OtherName::Tied) => found.obstacles.push(doubt(DoubtKind::SharedToken)),
-                    Some(OtherName::Shorthand) => found.shorthands.push((file, each.span.start)),
+                    Some(OtherName::Shorthand) => {
+                        found.shorthands.push((file, each.span.start, is_property(facts, each.place)));
+                    }
                     None => {}
                 }
                 continue;
@@ -669,11 +672,7 @@ impl Search<'_> {
     fn other_name(&self, file: FileId, facts: &FileFacts, id: UseId) -> Option<OtherName> {
         let uses = facts.uses.as_slice();
         let Use { span, place, .. } = uses[id.index()];
-        let is_property = |place: Place| match place {
-            Place::Member(_) | Place::Key(_) | Place::KeyOrName(_) => true,
-            Place::Declaration(decl) => facts.decls[decl].flags.has(Flags::MEMBER),
-            _ => false,
-        };
+        let is_property = |place: Place| is_property(facts, place);
         let own = is_property(place);
         let is_other = |each: &&Use| {
             // Two declarations of one token are renamed together, and so is what stands in the targets.
@@ -699,6 +698,15 @@ impl Search<'_> {
         };
         roles.clone().find(is_other)?;
         Some(if roles.into_iter().any(is_tied) { OtherName::Tied } else { OtherName::Shorthand })
+    }
+}
+
+/// Whether a name at a place is the one of a property.
+fn is_property(facts: &FileFacts, place: Place) -> bool {
+    match place {
+        Place::Member(_) | Place::Key(_) | Place::KeyOrName(_) => true,
+        Place::Declaration(decl) => facts.decls[decl].flags.has(Flags::MEMBER),
+        _ => false,
     }
 }
 

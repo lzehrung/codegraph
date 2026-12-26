@@ -186,7 +186,7 @@ export type NewNameOptions = {
   /** Takes everything that `newName` already means where the rename would write it. */
   refuseNewName?: (conflict: NewNameConflict) => void;
   /** Takes the start of each name to edit that stands for a property and a variable at once. */
-  noteShorthand?: (file: string, start: number) => void;
+  noteShorthand?: (file: string, start: number, renamesKey: boolean) => void;
   newName?: string;
 };
 
@@ -294,8 +294,8 @@ function readObstacles(
     if (conflict) refuseNewName?.({ ...place, reason: conflict.reason, message: conflict.message(newName) });
     else refuseRename?.({ ...place, ...OBSTACLES[obstacles[at]!]! });
   }
-  for (let at = 0; at < shorthands.length; at += 2) {
-    noteShorthand?.(view.files.get(shorthands[at]!)!.module.file, shorthands[at + 1]!);
+  for (let at = 0; at < shorthands.length; at += 3) {
+    noteShorthand?.(view.files.get(shorthands[at]!)!.module.file, shorthands[at + 1]!, !!shorthands[at + 2]);
   }
 }
 
