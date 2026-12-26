@@ -14,7 +14,7 @@ import { logWithLevel, type LogLevel } from "../../logging.js";
 import { parseJsonc } from "../comments.js";
 import { isMissingPathError } from "../errors.js";
 import { currentProbeCache } from "../fs-probe-cache.js";
-import { textDigest } from "../file-state.js";
+import { textDigest, type Observation } from "../observation.js";
 import { fileIdentityKey, isFilePathWithinRoot, normalizePath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 
@@ -46,13 +46,13 @@ export type TsconfigFilesRead = {
   readonly readFiles: readonly string[];
   readonly absentFiles: readonly string[];
   /** The digest of the text read from each of `readFiles`, in the same order. */
-  readonly readDigests: readonly string[];
+  readonly readDigests: readonly Observation[];
 };
 
 type FilesBeingRead = {
   readFiles: string[];
   absentFiles: string[];
-  readDigests: string[];
+  readDigests: Observation[];
 };
 
 type CachedTsconfig = {

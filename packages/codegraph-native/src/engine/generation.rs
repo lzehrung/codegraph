@@ -9,12 +9,10 @@ use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored, Typ
 use super::mentions::{Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
-use super::resolve::{
-    has_member, resolve_file, resolve_imports, taken_behind_dot, FileResults, Given, ImportResults, Modules, News,
-    Passed, Passes,
-};
+use super::resolve::{has_member, resolve_file, resolve_imports, taken_behind_dot, FileResults, ImportResults};
 use super::tables::{
-    ChangedKeys, Contribution, FileId, FileState, KeyHash, PathKey, PathRules, Reader, Row, Tables, UnitId,
+    ChangedKeys, Contribution, FileId, FileState, KeyHash, Modules, News, Passed, Passes, PathKey, PathRules, Reader,
+    Row, Tables, UnitId,
 };
 use super::work::{count, Work};
 
@@ -24,6 +22,8 @@ pub(crate) enum Outcome {
     Read,
     /// Another engine owns the language. The file is known here, so that a path can lead to it.
     Foreign,
+    /// Something stands at a path where an import looks, and nobody can or may read it.
+    Closed,
     /// Not listed any more. Its number stays reserved.
     Gone,
     Manifest,
@@ -38,7 +38,7 @@ impl Outcome {
     pub(crate) fn code(self) -> u32 {
         match self {
             Self::Read => 0,
-            Self::Foreign | Self::Gone | Self::Manifest => 1,
+            Self::Foreign | Self::Closed | Self::Gone | Self::Manifest => 1,
             Self::NoText => 2,
             Self::Failed(error) => 3 + error as u32,
         }
@@ -148,6 +148,7 @@ pub(crate) enum ChangeKind {
     Kept(Kept),
     NoText,
     Foreign,
+    Closed,
     Gone,
 }
 
@@ -158,6 +159,8 @@ pub(crate) struct Generation {
     files: Vec<SourceFile>,
     /// The listed files in the project's order, which is the order of every answer.
     listed: Vec<FileId>,
+    /// The files that nobody lists and that an import leads to, such as data and what a project ignores.
+    beside: HashedSet<FileId>,
     tables: Tables,
     /// Filled when somebody asks. A reader of an old generation fills them from the old tables.
     imports: Lazy<ImportResults>,
@@ -188,6 +191,20 @@ pub(crate) struct UpdateStats {
     pub tables_us: u32,
 }
 
+impl UpdateStats {
+    /// The work of two updates in a row. What the second one drops was not kept.
+    pub(crate) fn and(self, next: Self) -> Self {
+        Self {
+            lowered: self.lowered + next.lowered,
+            changed_keys: self.changed_keys + next.changed_keys,
+            kept_results: next.kept_results,
+            dropped_results: self.dropped_results + next.dropped_results,
+            facts_us: self.facts_us + next.facts_us,
+            tables_us: self.tables_us + next.tables_us,
+        }
+    }
+}
+
 impl Generation {
     pub(crate) fn empty(rules: PathRules) -> Self {
         Self {
@@ -195,6 +212,7 @@ impl Generation {
             numbers: Arc::default(),
             files: Vec::new(),
             listed: Vec::new(),
+            beside: HashedSet::default(),
             tables: Tables::new(rules),
             imports: Vec::new(),
             results: Vec::new(),
@@ -211,6 +229,7 @@ impl Generation {
         numbers: Arc<HashedMap<PathKey, FileId>>,
         changes: Vec<Change>,
         listed: Vec<FileId>,
+        beside: HashedSet<FileId>,
         threads: usize,
     ) -> (Self, UpdateStats) {
         let rules = self.rules();
@@ -244,6 +263,7 @@ impl Generation {
             numbers,
             files,
             listed,
+            beside,
             tables,
             imports,
             results: Vec::new(),
@@ -254,12 +274,9 @@ impl Generation {
         };
         let news = LazyCell::new(|| self.news(&next));
         next.results = carry_over(&self.results, next.files.len(), |index, old| {
-            // What modules pass on is asked for again, and the results only fall if the answer is another one.
-            let is_found_again = || {
-                old.given.iter().all(|(asked, ends)| !news.concern(ends) || next.passed.ends(&next, *asked) == *ends)
-            };
             let is_same = next.files[index].has_facts_of(self.files.get(index));
-            let holds = is_same && !touched(&old.reads, &changed) && is_found_again();
+            // What modules give is asked for again, and the results only fall if the answer is another one.
+            let holds = is_same && !touched(&old.reads.keys, &changed) && news.leaves(&old.reads, &next);
             stats.kept_results += u32::from(holds);
             stats.dropped_results += u32::from(!holds);
             holds
@@ -274,8 +291,7 @@ impl Generation {
         for index in 0..next.files.len() {
             let file = FileId(index as u32);
             if !is_kept(&self.imports, &next.imports, index) {
-                let [was, is] = [self, next].map(|each| (each.facts(file), each.passes(file)));
-                news.note(was, is);
+                news.note(self.passes(file), next.passes(file));
             }
         }
         news
@@ -398,6 +414,10 @@ impl Generation {
                 file.outcome = Outcome::Foreign;
                 return (file, Row::of_file(rules, change.file, &change.path, None, None));
             }
+            ChangeKind::Closed => {
+                file.outcome = Outcome::Closed;
+                return (file, Row::of_closed(rules, &change.path));
+            }
         };
         file.text = text.map_or(0, hash_of);
         let Some(language) = change.language else {
@@ -458,55 +478,85 @@ impl Generation {
     /// The results of one file, worked out on the first request.
     pub(crate) fn results(&self, id: FileId) -> Option<&Arc<FileResults>> {
         let facts = self.facts(id)?;
-        let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables), self));
+        let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables, self)));
         Some(self.results[id.index()].get_or_init(resolve))
     }
 
     /// The first of some uses in a file that would mean something else behind its dot if it had another name.
     pub(crate) fn taken_behind_dot(&self, id: FileId, uses: impl Iterator<Item = UseId>, name: Name) -> Option<UseId> {
-        taken_behind_dot(id, self.facts(id)?, Reader::new(&self.tables), self, uses, name)
+        taken_behind_dot(id, self.facts(id)?, Reader::new(&self.tables, self), uses, name)
     }
 
     /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
     pub(crate) fn has_member(&self, id: FileId, ty: TypePath, name: Name) -> bool {
-        self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables), self, ty, name))
+        self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables, self), ty, name))
     }
 
     /// Where the imports of one file lead.
     pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
         let facts = self.facts(id)?;
-        let resolve = || Arc::new(resolve_imports(id, facts, Reader::new(&self.tables), self));
+        let resolve = || Arc::new(resolve_imports(id, facts, Reader::new(&self.tables, self)));
         Some(self.imports[id.index()].get_or_init(resolve))
     }
 
-    /// The paths where imports without a target look for one, best first for each import.
+    /// The paths that decide where imports lead and that nobody lists: where one looks for a file in vain, best first for
+    /// each import, and where one leads to a file of [`Self::beside`].
     pub(crate) fn sought(&self) -> Vec<String> {
-        let imports = self.listed.iter().filter_map(|file| Some((self.facts(*file)?.rules(), self.imports(*file)?)));
-        let mut known = HashedSet::default();
-        let paths = imports.flat_map(|(rules, imports)| {
-            imports.sought.iter().flat_map(|(path, count)| (rules.files_behind)(path, *count))
-        });
-        paths.filter(|path| known.insert(self.rules().key(path))).collect()
+        let imports =
+            || self.listed.iter().filter_map(|file| Some((self.facts(*file)?.language.family(), self.imports(*file)?)));
+        let (mut known, mut asked) = (HashedSet::default(), HashedSet::default());
+        let in_vain = imports().flat_map(|(family, imports)| imports.sought.iter().map(move |place| (family, place)));
+        // Many files import the same module.
+        let in_vain = in_vain.filter(|place| asked.insert(*place));
+        let in_vain = in_vain.flat_map(|(family, (path, count))| (family.rules().files_behind)(path, *count));
+        let reached = imports().flat_map(|(_, imports)| imports.reached.iter());
+        let reached = reached.filter(|file| self.beside.contains(file)).map(|file| self.file(*file).path.to_string());
+        in_vain.chain(reached).filter(|path| known.insert(self.rules().key(path))).collect()
     }
 
-    /// This state with files that nobody lists, such as data and what a project ignores, so that imports can lead there.
-    pub(crate) fn beside(&self, paths: Vec<String>, threads: usize) -> Self {
+    /// The files that nobody lists.
+    pub(crate) fn unlisted(&self) -> &HashedSet<FileId> {
+        &self.beside
+    }
+
+    /// This state with exactly these files beside the listed ones, so that imports can lead there, and with something that
+    /// nobody can read at the `closed` paths. Nothing if it has them already.
+    ///
+    /// Whoever adds some or takes some away has to look at [`Self::sought`] again, because an import that loses its file
+    /// looks further. A file that no import leads to any more is none of these. So what is left in the end does not depend
+    /// on where it started.
+    pub(crate) fn beside(
+        &self,
+        files: Vec<String>,
+        closed: Vec<String>,
+        threads: usize,
+    ) -> Option<(Self, UpdateStats)> {
         let mut numbers = self.numbers.clone();
-        let mut change = |path: String| {
-            let next = FileId(numbers.len() as u32);
-            let file = *Arc::make_mut(&mut numbers).entry(self.rules().key(&path)).or_insert(next);
-            Change {
-                file,
-                path: path.into(),
-                language: None,
-                signature: None,
-                kind: ChangeKind::Foreign,
-                is_utf8: true,
-            }
+        let mut beside = HashedSet::default();
+        let mut changes = Vec::new();
+        let mut change = |file, path, kind| {
+            changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         };
-        let mut changes: Vec<_> = paths.into_iter().map(&mut change).collect();
+        let files = files.into_iter().map(|path| (path, Outcome::Foreign));
+        for (path, outcome) in files.chain(closed.into_iter().map(|path| (path, Outcome::Closed))) {
+            let (key, next) = (self.rules().key(&path), FileId(numbers.len() as u32));
+            let known = numbers.get(&key).copied();
+            let file = known.unwrap_or_else(|| *Arc::make_mut(&mut numbers).entry(key).or_insert(next));
+            let is_known = |known: &SourceFile| known.outcome == outcome && *known.path == *path;
+            if !self.beside.contains(&file) || !is_known(self.file(file)) {
+                let kind = if outcome == Outcome::Closed { ChangeKind::Closed } else { ChangeKind::Foreign };
+                change(file, path.into(), kind);
+            }
+            beside.insert(file);
+        }
+        for &file in self.beside.iter().filter(|file| !beside.contains(file)) {
+            change(file, self.file(file).path.clone(), ChangeKind::Gone);
+        }
+        if changes.is_empty() {
+            return None;
+        }
         changes.sort_by_key(|change| change.file);
-        self.next(numbers, changes, self.listed.clone(), threads).0
+        Some(self.next(numbers, changes, self.listed.clone(), beside, threads))
     }
 
     /// Works out the results of many files side by side. Resolving is the expensive part of an answer, and it is only
@@ -528,21 +578,9 @@ impl Generation {
 }
 
 impl Modules for Generation {
-    fn facts(&self, module: FileId) -> Option<&FileFacts> {
-        self.facts(module)
-    }
-
     fn passes(&self, module: FileId) -> &Passes {
         const NOTHING: &Passes = &Passes::NOTHING;
-        let known = self.imports.get(module.index()).and_then(OnceLock::get);
-        // Most modules pass on nothing, which their facts tell without a look at where their imports lead.
-        let is_needed = || self.facts(module).is_some_and(|facts| facts.passes_on);
-        let leads = known.or_else(|| if is_needed() { self.imports(module) } else { None });
-        leads.map_or(NOTHING, |leads| &leads.passes)
-    }
-
-    fn exports(&self, given: Given) -> bool {
-        self.tables.exports(given.module, given.name)
+        self.imports(module).map_or(NOTHING, |leads| &leads.passes)
     }
 
     fn passed(&self) -> &Passed {

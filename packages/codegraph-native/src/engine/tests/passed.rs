@@ -1,10 +1,14 @@
 //! Names that modules pass on: where they come from, and who hears of an edit on their way.
 
+use std::sync::LazyLock;
+
 use super::support::{ask, everything, file_id, uses_of, Fixture};
 use super::updates::{texts, try_edits};
 use crate::engine::answers::{references, Declared, DoubtKind, Purpose};
 use crate::engine::arena::Id;
 use crate::engine::generation::Generation;
+use crate::engine::name::{HashedSet, Name};
+use crate::engine::tables::{Clause, FileId, Given, Modules, News, Passed, Passes, PathRules, Reader, Stars, Tables};
 
 const USER: &str = "import { x } from './index'\nx()\n";
 const X: &str = "export function x() {}\n";
@@ -543,6 +547,40 @@ fn an_edit_in_the_middle_of_a_way_is_heard() {
     assert_eq!(show(&project), "Unresolved(UnknownName)");
     project.edit("two.ts", Some("export function b() {}\n"));
     assert_eq!(show(&project), "two.ts:1:17 b");
+}
+
+/// Which names a star takes can be all that an edit changes, as `__all__` does in Python. No clause says so.
+#[test]
+fn an_edit_is_heard_that_only_changes_what_a_star_takes() {
+    static NONE: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
+    static HIDDEN: LazyLock<HashedSet<Name>> = LazyLock::new(|| HashedSet::from_iter([Name::new("x")]));
+    /// The first module passes on names of the second, which has `x` and `y`.
+    struct Two([Passes; 2], Passed);
+    impl Modules for Two {
+        fn passes(&self, module: FileId) -> &Passes {
+            &self.0[module.index()]
+        }
+
+        fn passed(&self) -> &Passed {
+            &self.1
+        }
+    }
+    let state = |kept: &'static HashedSet<Name>| {
+        let star = Passes::new(Vec::new(), Stars { all_of: vec![FileId(1)], kept: Some(kept), ..Stars::NONE });
+        let own = ["x", "y"].map(|name| (Name::new(name), Clause::Own));
+        Two([star, Passes::new(own.into(), Stars { kept: Some(&NONE), ..Stars::NONE })], Passed::default())
+    };
+    let (before, after) = (state(&NONE), state(&HIDDEN));
+    let tables = Tables::new(PathRules::default());
+    let mut news = News::default();
+    (0..2).for_each(|at| news.note(before.passes(FileId(at)), after.passes(FileId(at))));
+    let still_holds = |module: u32, name: &str| {
+        let reader = Reader::new(&tables, &before);
+        reader.ends(Given { module: FileId(module), name: Name::new(name) });
+        news.leaves(&reader.into_reads(), &after)
+    };
+    // The star still takes the other name, and whoever asks the second module itself hears of nothing.
+    assert_eq!([still_holds(0, "x"), still_holds(0, "y"), still_holds(1, "x")], [false, true, true]);
 }
 
 /// Modules without anything but clauses, and what the language makes of them.

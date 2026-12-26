@@ -5,10 +5,11 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAgentSession } from "../src/agent/session.js";
-import type { EngineHistory } from "../src/engine/build.js";
+import { createAgentSession, withRequestSession } from "../src/agent/session.js";
 import type { EngineGeneration, EngineUpdate } from "../src/engine/contracts.js";
-import { buildProjectIndex, goToDefinition, type BuildOptions } from "../src/index.js";
+import { engineViewOf, type EngineHistory, type EngineView } from "../src/engine/view.js";
+import { buildProjectIndex, buildProjectIndexIncremental, goToDefinition, type BuildOptions } from "../src/index.js";
+import { clearMemoryCache, memoryEngineHistory } from "../src/indexer/build-cache.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
@@ -117,7 +118,7 @@ describe("an update of the Rust engine", () => {
   it.each<Step>(["update", "stale", "finish", "files", "modules", "file", "complete"])(
     "leaves the earlier state as it was when it breaks at %s",
     async (step) => {
-      const engineHistory: EngineHistory = {};
+      const engineHistory: EngineHistory = { newest: undefined };
       const old = await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
       const before = await answers(old);
       const newest = engineHistory.newest!;
@@ -143,7 +144,7 @@ describe("an update of the Rust engine", () => {
   );
 
   it("keeps two builds apart that overlap", async () => {
-    const engineHistory: EngineHistory = {};
+    const engineHistory: EngineHistory = { newest: undefined };
     const build = async (): Promise<ProjectIndex> => await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
     const first = await build();
     const newest = engineHistory.newest;
@@ -185,7 +186,7 @@ describe("an update of the Rust engine", () => {
   });
 
   it("reads a file again that changed between its signature and its text", async () => {
-    const engineHistory: EngineHistory = {};
+    const engineHistory: EngineHistory = { newest: undefined };
     const build = async (): Promise<ProjectIndex> => await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
     await build();
     const listed = `// listed\n${LIB}`;
@@ -214,11 +215,82 @@ describe("an update of the Rust engine", () => {
     expect((await answers(before.index)).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
   });
 
-  it("keeps nothing for builds without an owner", async () => {
-    const first = await buildProjectIndex(root, BUILD);
+  it("keeps what it knows about the importers of a file that nobody lists", async () => {
+    const importer = (name: string): string => `import data from "./${name}.json";\nexport const all = data;\n`;
+    for (let at = 0; at < 12; at += 1) await write(`use${at}.ts`, importer("shared"));
+    for (const [file, text] of [
+      ["shared.json", "{}"],
+      ["own.json", "{}"],
+      ["own.ts", importer("own")],
+    ] as const) {
+      await write(file, text);
+    }
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "auto" } });
+    await session.loadProject();
+    /** How many files keep their results over an edit and how many do not, and where an import of each data file leads. */
+    const after = async (edit: Promise<void>): Promise<unknown[]> => {
+      await edit;
+      session.markChanged!();
+      expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+      const { index } = await session.loadProject();
+      const { keptResults, droppedResults } = engineViewOf(index)!.generation.work();
+      const targets = ["use7.ts", "own.ts"].map((file) => {
+        const edge = index.graph.edges.find(({ from }) => path.basename(from) === file)!;
+        return edge.to.type === "file" ? path.basename(edge.to.path) : edge.to.type;
+      });
+      return [keptResults, droppedResults, ...targets];
+    };
+    expect(await after(write("lib.ts", `${LIB}// more\n`))).toEqual([14, 1, "shared.json", "own.json"]);
+    expect(await after(fsp.rm(path.join(root, "own.json")))).toEqual([14, 1, "shared.json", "external"]);
+    expect(await after(write("own.json", "[]"))).toEqual([14, 1, "shared.json", "own.json"]);
+    session.invalidate();
+  });
+
+  it("reads only what changed for a library caller with the memory cache", async () => {
+    const other = await createTempProjectRoot("cg-rust-other-", []);
+    await fsp.writeFile(path.join(other, "lib.ts"), "export const other = 1;\n");
+    clearMemoryCache();
+    const first = await buildProjectIndexIncremental(root, BUILD);
+    /** How many texts a build has to take apart, and whether it answers as a new engine does. */
+    const build = async (make: () => Promise<ProjectIndex>): Promise<unknown[]> => {
+      const index = await make();
+      const isRight = JSON.stringify(await answers(index)) === JSON.stringify(await freshAnswers());
+      return [engineViewOf(index)!.generation.work().lowered, isRight];
+    };
+    expect(await build(() => buildProjectIndexIncremental(root, BUILD))).toEqual([0, true]);
     await write("lib.ts", `// moved\n${LIB}`);
-    const second = await buildProjectIndex(root, BUILD);
-    expect(await answers(second)).toEqual(await freshAnswers());
+    // Another project in between does not take its place, and each way to build an index starts from the last one.
+    await buildProjectIndex(other, BUILD);
+    expect(await build(() => buildProjectIndexIncremental(root, BUILD))).toEqual([1, true]);
+    expect(await build(() => buildProjectIndex(root, BUILD))).toEqual([0, true]);
+    const request = { root, buildOptions: BUILD };
+    expect(await build(() => withRequestSession(request, async (one) => (await one.loadProject()).index))).toEqual([
+      0,
+      true,
+    ]);
     expect((await answers(first)).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
+    clearMemoryCache();
+    expect((await build(() => buildProjectIndexIncremental(root, BUILD)))[0]).toBeGreaterThan(1);
+  });
+
+  it("keeps no more projects for them than the memory cache has room for", async () => {
+    const view = engineViewOf(await buildProjectIndex(root, BUILD))!;
+    const [some] = view.files.values();
+    const state = (files: number): EngineView => ({
+      ...view,
+      files: new Map(Array.from({ length: files }, (_, at) => [at, some!] as const)),
+    });
+    clearMemoryCache();
+    const [first, second, third] = ["first", "second", "third"].map((name) =>
+      memoryEngineHistory(path.join(root, name)),
+    );
+    const kept = (): number[] => [first, second, third].map((each) => each!.newest?.files.size ?? 0);
+    first!.newest = state(2_000);
+    second!.newest = state(2_500);
+    expect(first!.newest?.files.size).toBe(2_000);
+    third!.newest = state(3_000);
+    expect(kept(), "the one that nobody asked for since makes room").toEqual([2_000, 0, 3_000]);
+    third!.newest = state(5_001);
+    expect(kept(), "one that is too large takes nothing from the others").toEqual([2_000, 0, 0]);
   });
 });

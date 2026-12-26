@@ -62,10 +62,17 @@ export type EngineGeneration = {
   work(): EngineWork;
   files(): Uint32Array;
   path(file: number): string;
-  /** The paths of files that nobody lists and that an import would take before the one it leads to. */
+  /**
+   * The paths that decide where imports lead and that nobody lists: those of files that an import would take before the
+   * one it leads to, if they were there, and those of the files that `beside` added.
+   */
   sought(): string[];
-  /** The same state with files that nobody lists, some of those that were sought. Imports can lead to them. */
-  beside(paths: string[]): EngineGeneration;
+  /**
+   * The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
+   * them. At the `closed` paths stands something that nobody can or may read. Null if it has all of that already. After
+   * any other answer it can seek further paths.
+   */
+  beside(files: string[], closed: string[]): EngineGeneration | null;
   modules(files: Uint32Array): EngineModuleColumns;
   /** Files with a spelling that can name a declaration outside their own local scopes. */
   spellingCandidates(name: string): Uint32Array;

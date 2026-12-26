@@ -117,29 +117,6 @@ function ecmaGaps(mode: "off" | "rust"): KnownFinding[] {
       because: "Vue's template call is reported as doubt, not a proven use.",
     },
   );
-  if (mode === "rust") {
-    for (const client of ["library", "stdio"] as const) {
-      const stale = {
-        step: "ignored package retarget",
-        client,
-        kind: "false-fresh",
-        because: "The live session vouches for the old ignore-listed package map without a file event.",
-      } as const;
-      findings.push(
-        { ...stale, query: "goto main.ts:5:25", got: ["function exportChoice @ first.ts:2:17"] },
-        { ...stale, query: "goto main.ts:5:42", got: ["function importChoice @ first.ts:3:17"] },
-        {
-          ...stale,
-          query: "graph main.ts::page",
-          got: [
-            "first.ts::pathChoice @ main.ts:5:10",
-            "first.ts::exportChoice @ main.ts:5:25",
-            "first.ts::importChoice @ main.ts:5:42",
-          ],
-        },
-      );
-    }
-  }
   return findings;
 }
 
@@ -159,7 +136,6 @@ it("ECMA: ignored package maps, paths, and embedded scripts", async () => {
       {
         name: "ignored package retarget",
         write: { "package.json": imports("second") },
-        unreported: true,
         ask: page("first", "second", []),
       },
       { name: "watch reports package change", notify: ["package.json"], ask: page("first", "second", []) },

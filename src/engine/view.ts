@@ -20,6 +20,9 @@ export type EngineView = {
   numbers: ReadonlyMap<string, number>;
 };
 
+/** The newest finished state of one owner, such as an agent session. It lives as long as the owner keeps it. */
+export type EngineHistory = { newest: EngineView | undefined };
+
 type ModuleMap = ProjectIndex["byFile"];
 
 type AttachedView = {

@@ -1,7 +1,10 @@
 //! Where ECMAScript modules lead, and what CommonJS modules hand out.
 
+use std::collections::BTreeSet;
+
 use super::support::{ask, everything, uses_of, Fixture, UNREAD};
 use crate::engine::answers::Purpose;
+use crate::engine::generation::Generation;
 
 /// What the name at `quote` in `user.ts` or `user.js` means in a project with these files besides.
 fn meant(files: &[(&str, &str)], user: &str, quote: &str) -> String {
@@ -571,6 +574,56 @@ fn an_import_can_lead_to_a_file_that_nobody_lists() {
     // Code can pass on what the project declares, also code that nobody lists.
     assert_eq!(at("run, |run"), "Unresolved(Unsupported)");
     assert_eq!(at("run, |gone"), "Unresolved(MissingModule)");
+}
+
+/// Something that nobody can or may read takes its place all the same, so no later file stands for the path.
+#[test]
+fn an_import_does_not_pass_by_what_nobody_can_read() {
+    let user = "import { run } from './ignored/kit'\nrun()\n";
+    let index = ("ignored/kit/index.ts", RUN);
+    let leads = |files: &[(&str, &str)]| {
+        let now = Fixture::new(&[files, &[("user.ts", user)]].concat()).now();
+        ask(&now, "user.ts", user, "|run()").join(", ")
+    };
+    assert_eq!(leads(&[index]), "Unresolved(Unsupported)");
+    assert_eq!(leads(&[index, ("ignored/kit.ts", UNREAD)]), "Unresolved(MissingModule)");
+    let listed = "import { run } from './kit'\nrun()\n";
+    let mut project = Fixture::new(&[("user.ts", listed), ("kit/index.ts", RUN), ("kit.json", UNREAD)]);
+    let meant = |of: &Fixture| ask(&of.now(), "user.ts", listed, "|run()").join(", ");
+    assert_eq!(meant(&project), "Unresolved(MissingModule)");
+    project.edit("kit.json", None);
+    assert_eq!(meant(&project), "kit/index.ts:1:17 run");
+}
+
+/// Which files count that nobody lists depends on what is there now, and not on the way to it.
+#[test]
+fn unlisted_files_come_and_go_like_in_a_new_engine() {
+    let user = "import data from './ignored/kit'\nimport other from './ignored/other.json'\ndata; other\n";
+    let mut project = Fixture::new(&[("user.ts", user), ("ignored/kit.json", "{}"), ("lone.ts", "export {}\n")]);
+    let steps: [&[(&str, Option<&str>)]; 9] = [
+        // The next place that the import looks at only counts now.
+        &[("ignored/kit.json", None), ("ignored/kit.vue", Some(""))],
+        &[("ignored/kit.tsx", Some(""))],
+        // Two places at once, of which the later one means nothing.
+        &[("ignored/kit.tsx", None), ("ignored/kit.json", Some("{}")), ("ignored/other.json", Some("{}"))],
+        &[("lone.ts", Some("export const one = 1\n"))],
+        &[("ignored/kit.vue", None)],
+        &[("ignored/kit.json", None), ("ignored/other.json", None)],
+        &[("kit.ts", Some("import all from './ignored/kit.vue'\nall\n")), ("ignored/kit.vue", Some(""))],
+        // Something that nobody can read is no missing file, and can be read later.
+        &[("ignored/kit.ts", Some(UNREAD)), ("ignored/kit.vue", Some(UNREAD))],
+        &[("ignored/kit.ts", None), ("ignored/kit.vue", Some(""))],
+    ];
+    for step in steps {
+        step.iter().for_each(|(path, text)| project.write(path, *text));
+        let now = project.build();
+        let fresh = project.fresh();
+        assert_eq!(everything(&now), everything(&fresh), "{step:?}");
+        let beside =
+            |of: &Generation| of.unlisted().iter().map(|file| of.file(*file).path.to_string()).collect::<BTreeSet<_>>();
+        let sought = |of: &Generation| of.sought().into_iter().collect::<BTreeSet<_>>();
+        assert_eq!((beside(&now), sought(&now)), (beside(&fresh), sought(&fresh)), "{step:?}");
+    }
 }
 
 #[test]

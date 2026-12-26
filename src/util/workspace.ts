@@ -4,7 +4,7 @@ const directoryExistsCache = new Map<string, boolean>();
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { globPaths } from "./glob.js";
-import { readFileState, type FileState, type FileStates } from "./file-state.js";
+import { observeText, type Observation, type Observations } from "./observation.js";
 import { fileIdentityKey, normalizePath } from "./paths.js";
 import { stripHashInlineComment } from "./comments.js";
 import { resolvePackageExportTargets, type PackageExportConditionMode } from "./package-exports.js";
@@ -67,7 +67,7 @@ async function findWorkspaceRoot(startDir: string): Promise<string | null> {
 }
 
 export async function loadJSON<T = unknown>(p: string): Promise<T | null> {
-  return parseJSON<T>((await readFileState(p)).text);
+  return parseJSON<T>((await observeText(p)).text);
 }
 
 function parseJSON<T>(raw: string | undefined): T | null {
@@ -89,7 +89,7 @@ export type WorkspaceConfig = {
   packages: Map<string, WorkspacePackageInfo>;
   rootDir: string;
   /** The manifests that say so, as they were read, and those that the root does not have. */
-  inputs?: FileStates;
+  inputs?: Observations;
 };
 const workspaceCache = new Map<string, WorkspaceConfig>();
 
@@ -196,10 +196,10 @@ export async function loadWorkspaceConfig(projectRoot: string): Promise<Workspac
   if (workspaceCache.has(root)) return workspaceCache.get(root)!;
 
   const packages = new Map<string, WorkspacePackageInfo>();
-  const inputs = new Map<string, FileState>();
+  const inputs = new Map<string, Observation>();
   const readInput = async (file: string): Promise<string | undefined> => {
-    const { text, state } = await readFileState(file);
-    inputs.set(normalizePath(file), state);
+    const { text, seen } = await observeText(file);
+    inputs.set(normalizePath(file), seen);
     return text;
   };
 

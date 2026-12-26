@@ -144,6 +144,11 @@ impl Row {
         Contribution::new(contribution.rows)
     }
 
+    /// What something contributes that nobody can or may read. It takes its path, and that is all.
+    pub(crate) fn of_closed(rules: &PathRules, path: &str) -> Contribution {
+        Contribution::new(vec![(Key::Path(rules.key(path)).into(), Row::Open)])
+    }
+
     /// What a manifest contributes. Code can import it as well.
     pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
         let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];

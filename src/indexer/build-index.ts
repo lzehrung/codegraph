@@ -63,7 +63,8 @@ import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { openConfinedReadableFile, readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
-import { buildWithEngine, type EngineBuild, type EngineBuildInput, type EngineHistory } from "../engine/build.js";
+import { buildWithEngine, readsManifests, type EngineBuild, type EngineBuildInput } from "../engine/build.js";
+import type { EngineHistory } from "../engine/view.js";
 import { selectEngine } from "../engine/selection.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
@@ -138,6 +139,7 @@ import {
   listMemoryCachedModuleFiles,
   loadModuleFromCache,
   memoryCacheEvictionSerial,
+  memoryEngineHistory,
   memoryCacheLostPayloads,
   peekCachedModule,
   removeModulesFromCache,
@@ -478,6 +480,46 @@ function installProjectFileFactsReaders(workerSetup: WorkerPoolSetupResult, repo
     async (file) =>
       (await readProjectFileFactsWithWorker(file, "csharp", workerSetup, report))?.csharpNamespaceFacts ?? null,
   );
+}
+
+/** The Go files that the TypeScript engine owns. */
+function goFilesAmong(
+  files: readonly string[],
+  opts: BuildOptions | undefined,
+  isEngineFile: (file: string) => boolean,
+): string[] {
+  return files.filter((file) => {
+    const language = supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id;
+    return readsManifests(language, "go-module") && !isEngineFile(file);
+  });
+}
+
+/**
+ * How the Rust engine reads for a build, an update and a reopened index alike. A confined build reads nothing whose real
+ * path leaves the root. Any other one reads what its listing admitted.
+ */
+function engineReads(projectRoot: string, confinedRoot?: string): Pick<EngineBuildInput, "readBytes" | "readManifest"> {
+  const read = async (file: string): Promise<Buffer> => {
+    if (!confinedRoot) return await fsp.readFile(file);
+    const { handle } = await openConfinedReadableFile(confinedRoot, projectRoot, file);
+    try {
+      return await handle.readFile();
+    } finally {
+      await handle.close();
+    }
+  };
+  return {
+    readBytes: async (file) => {
+      try {
+        return await read(file);
+      } catch (error) {
+        // The engine reports a source that cannot be read. One that may not be read stops the build.
+        if (isConfinedFileReadError(error)) throw error;
+        return null;
+      }
+    },
+    readManifest: async (file) => (await read(file)).toString("utf8"),
+  };
 }
 
 function isConfinedFileReadError(error: unknown): boolean {
@@ -3139,21 +3181,6 @@ async function buildIndexFromFileListInProbeCache(
     timings.cacheProbeMs = cacheProbeMs;
     recordBuildTimingStep(timings, { name: "cache-probe", ms: cacheProbeMs });
   }
-  /** Reads a project file as the build may: a confined build reads nothing whose real path leaves the root. */
-  const readAdmittedBytes = async (file: string): Promise<Buffer> => {
-    if (!confinedRoot) return await fsp.readFile(file);
-    const { handle } = await openConfinedReadableFile(confinedRoot, projectRoot, file);
-    try {
-      return await handle.readFile();
-    } finally {
-      await handle.close();
-    }
-  };
-  /** The engine reports a source that cannot be read. One that may not be read stops the build. */
-  const unreadSource = (error: unknown): null => {
-    if (isConfinedFileReadError(error)) throw error;
-    return null;
-  };
   let buildStartedAt: number | undefined;
   const progressMode = helperOpts.reconciled ? "update" : "build";
   const totalFiles = normalizedFiles.length;
@@ -3171,10 +3198,11 @@ async function buildIndexFromFileListInProbeCache(
         signatureOf: (file) => fileSignatures.get(file),
         // path-identity: spelling -- A confined read stored its text under the listed spelling.
         knownText: (file) => trustedSources?.get(file),
-        readBytes: (file) => readAdmittedBytes(file).catch(unreadSource),
-        readManifest: async (file) => (await readAdmittedBytes(file)).toString("utf8"),
+        ...engineReads(projectRoot, confinedRoot),
         opts,
-        history: helperOpts.engineHistory,
+        history:
+          helperOpts.engineHistory ??
+          (opts?.cache === "memory" ? memoryEngineHistory(projectRoot, helperOpts.confineReads) : undefined),
         workspaceConfig,
         onRead: ensureBuildProgressStarted,
       })
@@ -3941,6 +3969,7 @@ async function buildIndexFromFileListInProbeCache(
             configs: resolverConfigInputs,
             jsonCandidates,
             found: [workspaceConfig?.inputs, engineBuild?.inputs],
+            goFiles: goFilesAmong(normalizedFiles, opts, isEngineFile),
           })
         : undefined;
     const discoveredInsideFinalize = projectFiles === undefined;
@@ -5168,8 +5197,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             projectRoot,
             files: listing,
             signatureOf,
-            readBytes: (file) => fsp.readFile(file).catch(() => null),
-            readManifest: (file) => fsp.readFile(file, "utf8"),
+            ...engineReads(projectRoot),
             opts,
             history: plan?.engineHistory,
             workspaceConfig,
@@ -5179,6 +5207,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         configs: resolverEnvironment.configInputs,
         jsonCandidates: previousJsonCandidates,
         found: [workspaceConfig?.inputs, engineBuild?.inputs],
+        goFiles: goFilesAmong(listing, opts, isEngineFile),
       });
       // The signatures do not cover all that the index follows: an ignored go.work is in no listing, a text can change
       // after its signature was taken, and a file may be unreadable now.
@@ -6106,6 +6135,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         configs: resolverConfigInputs,
         jsonCandidates: currentJsonCandidates,
         found: [workspaceConfig?.inputs],
+        goFiles: goFilesAmong([...allFiles], opts, isEngineFile),
       });
       const index = await finalizeProjectIndex({
         projectRoot,

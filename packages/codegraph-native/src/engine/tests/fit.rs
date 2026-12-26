@@ -3,6 +3,7 @@
 //! Each test lowers one snippet with a few rules of its own, drops the syntax tree, and answers from facts and tables
 //! alone. The class rules of ECMAScript stand in for those of the language.
 
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use tree_sitter::{Node, Parser};
@@ -14,8 +15,10 @@ use crate::engine::facts::{
     Opening, Place, ScopeKind, Signature, Standing, Tag, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
-use crate::engine::resolve::{resolve_file, Given, Modules, Passed, Passes, Resolution};
-use crate::engine::tables::{FileId, FileState, Found, Key, KeyHash, PathRules, Reader, Row, Tables, TypeKey};
+use crate::engine::resolve::{resolve_file, resolve_imports, ImportResults, Resolution};
+use crate::engine::tables::{
+    FileId, FileState, Found, Key, KeyHash, Modules, Passed, Passes, PathRules, Reader, Row, Tables, TypeKey,
+};
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
@@ -38,20 +41,15 @@ fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> Fil
 struct Project {
     tables: Tables,
     files: Vec<(&'static str, Arc<FileFacts>)>,
+    imports: Vec<OnceCell<ImportResults>>,
     passed: Passed,
 }
 
 impl Modules for Project {
-    fn facts(&self, module: FileId) -> Option<&FileFacts> {
-        Some(&self.files[module.index()].1)
-    }
-
-    fn passes(&self, _: FileId) -> &Passes {
-        const { &Passes::NOTHING }
-    }
-
-    fn exports(&self, given: Given) -> bool {
-        self.tables.exports(given.module, given.name)
+    fn passes(&self, module: FileId) -> &Passes {
+        let facts = &self.files[module.index()].1;
+        let resolve = || resolve_imports(module, facts, Reader::new(&self.tables, self));
+        &self.imports[module.index()].get_or_init(resolve).passes
     }
 
     fn passed(&self) -> &Passed {
@@ -62,7 +60,7 @@ impl Modules for Project {
 impl Project {
     fn new(files: Vec<(&'static str, FileFacts)>) -> Self {
         let tables = Tables::new(PathRules::default());
-        let mut project = Self { tables, files: Vec::new(), passed: Passed::default() };
+        let mut project = Self { tables, files: Vec::new(), imports: Vec::new(), passed: Passed::default() };
         for (path, facts) in files {
             project.put(path, facts);
         }
@@ -82,13 +80,15 @@ impl Project {
         }
         let (tables, changed) = self.tables.with(vec![(file, state)]);
         self.tables = tables;
+        self.imports = self.files.iter().map(|_| OnceCell::new()).collect();
+        self.passed = Passed::default();
         changed
     }
 
     /// Line and target of every use of `name` in a file, the target as file and line.
     fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
         let facts = &self.files[file].1;
-        let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables), self);
+        let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables, self));
         let uses = facts.uses.iter().filter(|(_, each)| facts.text(each.name) == name);
         uses.map(|(id, each)| {
             (facts.lines.line_and_column(each.span.start).0, self.show(file, results.uses[id.index()]))
@@ -352,7 +352,7 @@ fn a_python_value_keeps_the_binding_that_its_name_had_when_it_was_made() {
     };
     assert_eq!(targets(&project), expected("a"));
     let reads = |project: &Project, file: u32| {
-        resolve_file(FileId(file), &project.files[file as usize].1, Reader::new(&project.tables), project).reads
+        resolve_file(FileId(file), &project.files[file as usize].1, Reader::new(&project.tables, project)).reads.keys
     };
     let (of_held, of_last) = (reads(&project, 4), reads(&project, 5));
     // Whoever asks for the value hears of the import, and whoever only asks for the name does not.
@@ -460,16 +460,16 @@ fn a_header_with_using_namespace_opens_it_for_whoever_includes_the_header() {
     let header = FileId(0);
     let files = vec![("geo.hpp", lower_with("cpp", HEADER, cpp)), ("main.cpp", lower_with("cpp", MAIN, cpp))];
     let mut project = Project::new(files);
-    let reader = Reader::new(&project.tables);
+    let reader = Reader::new(&project.tables, &project);
     let point = included_name(&reader, header, Name::new("Point")).unwrap();
     assert_eq!(project.show(0, Resolution::Target(point.symbol)), "geo.hpp:1");
     assert!(!reader.members(point.ty, Meaning::VALUE, Name::new("norm")).found.is_empty());
     let reads = reader.into_reads();
     // Without the directive the name is gone, and the includer hears of it although it never mentions the namespace.
     let changed = project.put("geo.hpp", lower_with("cpp", HEADER.split('\n').next().unwrap(), cpp));
-    assert!(reads.iter().any(|key| changed.contains(key)));
+    assert!(reads.keys.iter().any(|key| changed.contains(key)));
     assert!(!changed.contains(&KeyHash::from(Key::Item(point.symbol))));
-    assert_eq!(included_name(&Reader::new(&project.tables), header, Name::new("Point")), None);
+    assert_eq!(included_name(&Reader::new(&project.tables, &project), header, Name::new("Point")), None);
 }
 
 const STORE: &str = "export class Store {\n  name = \"x\"\n}\nexport const store = new Store()\n";

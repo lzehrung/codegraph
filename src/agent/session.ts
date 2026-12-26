@@ -8,7 +8,7 @@ import {
   emitIndexCheckStart,
   type IndexSourceListing,
 } from "../indexer/build-index.js";
-import type { EngineHistory } from "../engine/build.js";
+import type { EngineHistory } from "../engine/view.js";
 import {
   attachQuerySyntaxViews,
   detachQuerySyntaxViews,
@@ -33,6 +33,7 @@ import { buildSymbolGraph, type SymbolGraph } from "../graphs/symbol-graph.js";
 import type { Graph } from "../types.js";
 import {
   createProjectDiscoveryContext,
+  probeDirectoriesAbove,
   readProjectDiscoveryFileText,
   type ProjectDiscoveryContext,
   type ProjectFileDiscoveryOptions,
@@ -58,7 +59,7 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
-import { STAMP_GRAIN_MS } from "../util/file-state.js";
+import { isSettled, STAMP_GRAIN_MS, type Observation } from "../util/observation.js";
 import {
   PYTHON_LEGACY_SETUP,
   PYTHON_MANIFEST,
@@ -287,10 +288,7 @@ async function resolveAgentSessionFilePlan(
         )
       : null;
   if (incrementalPlan) {
-    let reachesLinkedFiles = incrementalPlan.linked.files.length > 0;
-    if (watched && !reachesLinkedFiles) {
-      reachesLinkedFiles = await listsFilesThroughDirectoryLink(options.root, incrementalPlan.files);
-    }
+    const reachesLinkedFiles = incrementalPlan.linked.files.length > 0;
     return {
       files: incrementalPlan.files,
       incrementalPlan,
@@ -335,32 +333,10 @@ async function resolveAgentSessionFilePlan(
   };
 }
 
-/**
- * True when a directory between `root` and a listed file is a symlink or junction. Git for Windows lists the files below
- * a junction as ordinary paths, so neither its listing nor the symlink screen names the link. One `lstat` per distinct
- * directory.
- */
+/** True when a directory between `root` and a listed file is a link, or one that nobody could look at. */
 async function listsFilesThroughDirectoryLink(root: string, files: readonly string[]): Promise<boolean> {
-  const rootDirectory = normalizePath(path.resolve(root));
-  const directories = new Set<string>();
-  for (const file of files) {
-    let directory = path.posix.dirname(normalizePath(path.resolve(file)));
-    while (directory.length > rootDirectory.length && !directories.has(directory)) {
-      directories.add(directory);
-      directory = path.posix.dirname(directory);
-    }
-  }
-  let linked = false;
-  await mapLimit([...directories], FILE_SIGNATURE_STAT_CONCURRENCY, async (directory) => {
-    if (linked) return;
-    try {
-      if ((await fsp.lstat(directory)).isSymbolicLink()) linked = true;
-    } catch (error) {
-      // A directory removed since the listing holds no file now; one that cannot be read may be a link.
-      if (!isMissingPathError(error)) linked = true;
-    }
-  });
-  return linked;
+  const kinds = new Set((await probeDirectoriesAbove(root, files)).values());
+  return kinds.has("link") || kinds.has("unreadable");
 }
 
 export async function listAgentSessionFiles(
@@ -628,7 +604,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let detailedGraphState: DetailedGraphState | undefined;
   let detailedGraphReuseOff = false;
   // What the Rust engine updates from. Like the units above it stays across `invalidate` and ends with the session.
-  const engineHistory: EngineHistory | undefined = options.buildOptions?.cache === "off" ? undefined : {};
+  const engineHistory: EngineHistory | undefined =
+    options.buildOptions?.cache === "off" ? undefined : { newest: undefined };
   const recordsDetailedGraphUnits = (index: ProjectIndex): boolean => {
     if (!keepsDetailedGraphUnits || detailedGraphReuseOff || requestSessions.has(session)) return false;
     return shadowDetailedGraph || indexServesIncrementalDetailedGraph(index);
@@ -806,7 +783,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const index = await buildDiscoveredProjectIndex(options.root, buildOptions, {
         ...(incrementalPlan ? { incrementalPlan } : {}),
         ...(sourceListing ? { sourceListing } : {}),
-        ...(engineHistory ? { engineHistory } : {}),
+        // A request session ends with its answer, so only the cache of the process can serve the next one.
+        ...(engineHistory && !requestSessions.has(session) ? { engineHistory } : {}),
         onSourceFiles: (accepted, reachedLinks) => {
           files = accepted;
           reachesLinkedFiles ||= hasListing && reachedLinks;
@@ -826,7 +804,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         cachedFilePlan = Promise.resolve({ ...filePlanSettings, files, reachesLinkedFiles });
         cachedFileSignatures = fileSignatures;
         readSince = buildStartedAt;
-        cachedInputs = fileSignatures && inputs ? createInputCheck(inputs, undefined, lastInputs) : undefined;
+        cachedInputs =
+          fileSignatures && inputs ? createInputCheck(options.root, inputs, undefined, lastInputs) : undefined;
         lastInputs = undefined;
         cachedConfigurationIdentity = configurationIdentity;
         cachedConfigurationInputs = configurationIdentity ? configurationInputKeys(configurationIdentity) : undefined;
@@ -995,14 +974,15 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       now: performance.now(),
     });
 
-  // Asks about the inputs that `watch` raises no event for, such as the manifest of a package under `node_modules`.
-  // Undefined when the watch reports on every one of them.
+  // Asks about the inputs that `watch` raises no event for: those in ignored directories, such as the manifest of a package
+  // under `node_modules`, and those that the system refused, which it can grant without a trace. Undefined without any.
   const checkOutsideWatch = (watch: AgentChangeWatch): InputCheck | undefined => {
     if (!cachedInputs) return undefined;
     if (unwatchedInputs?.of !== cachedInputs || unwatchedInputs.watch !== watch) {
       const { inputs } = cachedInputs;
-      const outside = [...inputs.keys()].filter((file) => !watch.reportsChangesTo(file));
-      const check = outside.length ? createInputCheck(inputs, outside, cachedInputs) : undefined;
+      const isReported = (file: string, seen: Observation): boolean => isSettled(seen) && watch.reportsChangesTo(file);
+      const outside = [...inputs].flatMap(([file, seen]) => (isReported(file, seen) ? [] : [file]));
+      const check = outside.length ? createInputCheck(options.root, inputs, outside, cachedInputs) : undefined;
       unwatchedInputs = { of: cachedInputs, watch, check };
     }
     return unwatchedInputs.check;

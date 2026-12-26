@@ -2,7 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { unquote } from "../ast.js";
-import { directoryListingPath, stripBom } from "../paths.js";
+import { directoryListingPath, normalizePath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 import { findNearestFile } from "./files.js";
 import { compareStrings } from "../strings.js";
@@ -129,6 +129,17 @@ async function resolveGoModuleImport(moduleInfo: GoModuleInfo, spec: string): Pr
   const vendored = await findGoPackageEntry(vendorDir);
   if (vendored) return vendored;
   return null;
+}
+
+/** Reads the manifests that imports from some directories follow: their own, and those that a workspace names. */
+export async function readGoManifests<Read extends { path: string; text?: string }>(
+  directories: ReadonlySet<string>,
+  read: (files: string[]) => Promise<Read[]>,
+): Promise<Read[]> {
+  const workspaces = await read(Array.from(directories, (directory) => `${directory}/${GO_WORKSPACE_MANIFEST}`));
+  const used = workspaces.flatMap((workspace) => parseGoWorkModuleRoots(workspace.path, workspace.text ?? ""));
+  const modules = new Set([...directories, ...used.map(normalizePath)]);
+  return [...workspaces, ...(await read(Array.from(modules, (directory) => `${directory}/${GO_MODULE_MANIFEST}`)))];
 }
 
 export async function resolveGoImportPath(projectRoot: string, fromFile: string, spec: string): Promise<string | null> {

@@ -10,7 +10,6 @@ mod eval;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
-mod passed;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -23,9 +22,8 @@ use super::facts::{
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Rules};
-use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
+use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, TypeKey, UnitId, Written};
 use super::work::{count, Work};
-pub(crate) use passed::{Ends, Given, Modules, News, Passed, Passes};
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
@@ -129,10 +127,7 @@ pub(crate) struct FileResults {
     pub handed_on: Box<[(UseId, Module)]>,
     /// What the file declares for other modules, by the declarations at the top of each `declare module`.
     pub additions: Box<[(DeclId, Addition)]>,
-    pub reads: Box<[KeyHash]>,
-    /// The names of modules that these pass on from others, each with what was found. The results hold as long as all of
-    /// this is found again.
-    pub given: Box<[(Given, Ends)]>,
+    pub reads: Reads,
 }
 
 impl FileResults {
@@ -185,6 +180,9 @@ pub(crate) struct ImportResults {
     /// The paths that stand for no listed file, or for one behind better places. A file there can be one that nobody
     /// lists. The number says how many of the files that a path stands for were looked for in vain.
     pub sought: Box<[(Box<str>, usize)]>,
+    /// The files without code of this engine, or that nobody can read, that are the first to stand for a path. Nobody may
+    /// list them.
+    pub reached: Box<[FileId]>,
     pub reads: Box<[KeyHash]>,
 }
 
@@ -233,8 +231,6 @@ pub(crate) struct Resolver<'g> {
     rules: &'static Rules,
     unit: UnitId,
     reader: Reader<'g>,
-    modules: &'g dyn Modules,
-    given: RefCell<HashedMap<Given, Ends>>,
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
@@ -245,6 +241,8 @@ pub(crate) struct Resolver<'g> {
     imports: RefCell<Vec<(UseId, ImportId)>>,
     /// See [`ImportResults::sought`].
     sought: RefCell<Vec<(Box<str>, usize)>>,
+    /// See [`ImportResults::reached`].
+    reached: RefCell<Vec<FileId>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
@@ -256,9 +254,9 @@ const MAX_GIVEN: usize = 8;
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
-pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader, modules: &dyn Modules) -> FileResults {
+pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
     count(Work::FilesResolved, 1);
-    let resolver = Resolver::new(file, facts, reader, modules);
+    let resolver = Resolver::new(file, facts, reader);
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
     let mut handed_on = handed_on(facts, &uses);
@@ -275,12 +273,11 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader, modu
     handed_on.extend(resolver.unfollowed_modules(&uses));
     let handed_on = handed_on.into();
     let additions = resolver.additions();
-    let Resolver { sets, imports, reader, given, .. } = resolver;
+    let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
     let (sets, imports) = (sets.into_inner().into(), imports.into());
-    let given = given.into_inner().into_iter().collect();
-    FileResults { sets, uses, imports, owners, handed_on, additions, reads: reader.into_reads(), given }
+    FileResults { sets, uses, imports, owners, handed_on, additions, reads: reader.into_reads() }
 }
 
 impl Resolver<'_> {
@@ -336,11 +333,10 @@ pub(crate) fn taken_behind_dot(
     file: FileId,
     facts: &FileFacts,
     reader: Reader,
-    modules: &dyn Modules,
     mut uses: impl Iterator<Item = UseId>,
     name: Name,
 ) -> Option<UseId> {
-    let resolver = Resolver::new(file, facts, reader, modules);
+    let resolver = Resolver::new(file, facts, reader);
     uses.find(|id| {
         let each = &facts.uses[*id];
         let Place::Member(of) = each.place else { return false };
@@ -350,22 +346,14 @@ pub(crate) fn taken_behind_dot(
 }
 
 /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
-pub(crate) fn has_member(
-    file: FileId,
-    facts: &FileFacts,
-    reader: Reader,
-    modules: &dyn Modules,
-    ty: TypePath,
-    name: Name,
-) -> bool {
-    let resolver = Resolver::new(file, facts, reader, modules);
+pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: TypePath, name: Name) -> bool {
+    let resolver = Resolver::new(file, facts, reader);
     let ty = resolver.type_key(file, ty).map(Ty::Inline);
     ty.is_some_and(|ty| resolver.member(&ty, name, Usage::Read, file).is_found())
 }
 
-/// Asks the modules for nothing, because what they pass on comes from here.
-pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader, modules: &dyn Modules) -> ImportResults {
-    let resolver = Resolver::new(file, facts, reader, modules);
+pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {
+    let resolver = Resolver::new(file, facts, reader);
     let (mut other_targets, mut other_exports) = (Vec::new(), Vec::new());
     let targets = facts.imports.ids().map(|id| {
         let lead = (resolver.rules.import_target)(&resolver, id);
@@ -383,14 +371,15 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader, m
     });
     let exports = exports.collect();
     let passes = (resolver.rules.passes)(&resolver);
-    let sought = resolver.sought.take().into();
+    let (sought, reached) = (resolver.sought.take().into(), resolver.reached.take().into());
     let (other_targets, other_exports) = (other_targets.into(), other_exports.into());
-    let reads = resolver.reader.into_reads();
-    ImportResults { targets, exports, other_targets, other_exports, passes, sought, reads }
+    let Reads { keys: reads, own, ends } = resolver.reader.into_reads();
+    assert!(own.is_empty() && ends.is_empty(), "what modules give comes from here");
+    ImportResults { targets, exports, other_targets, other_exports, passes, sought, reached, reads }
 }
 
 impl<'g> Resolver<'g> {
-    fn new(file: FileId, facts: &'g FileFacts, reader: Reader<'g>, modules: &'g dyn Modules) -> Self {
+    fn new(file: FileId, facts: &'g FileFacts, reader: Reader<'g>) -> Self {
         Self {
             file,
             facts,
@@ -400,12 +389,11 @@ impl<'g> Resolver<'g> {
             set_numbers: RefCell::default(),
             imports: RefCell::default(),
             reader,
-            modules,
-            given: RefCell::default(),
             uses: RefCell::new(vec![None; facts.uses.len()]),
             terms: RefCell::default(),
             memory: Memory::default(),
             sought: RefCell::default(),
+            reached: RefCell::default(),
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
         }

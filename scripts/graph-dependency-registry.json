@@ -272,6 +272,13 @@
     {
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "file-system",
+      "site": "if (!state.numbers.has(key) && fs.existsSync(last.files.get(number)!.module.file)) return true;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "file-system",
       "site": "const buffer = await fsp.readFile(file);",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
@@ -301,6 +308,13 @@
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "module-state",
       "site": "const diskModuleCaches = new Map<string, DiskModuleCache>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "const memoryEngineStates = new Map<string, EngineView>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -630,20 +644,6 @@
       "file": "src/indexer/build-index.ts",
       "kind": "module-scan",
       "site": "for (const [key, module] of index.byFile) if (!modules.has(key)) modules.set(key, module);",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "kind": "file-system",
-      "site": "readBytes: (file) => fsp.readFile(file).catch(() => null),",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "kind": "file-system",
-      "site": "readManifest: (file) => fsp.readFile(file, \"utf8\"),",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
