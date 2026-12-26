@@ -18,7 +18,12 @@ import { isNameFieldOnParent } from "./shared.js";
 export const RUBY_DEF: LanguageDefinition = {
   id: "ruby",
   usesQueryDrivenLocals: true,
-  identifierValidation: { callablePattern: /^[_\p{ID_Start}][_\p{ID_Continue}]*[?!]?$/u },
+  identifierValidation: {
+    callablePattern: /^[_\p{ID_Start}][_\p{ID_Continue}]*[?!]?$/u,
+    reservedNames:
+      /^(?:__ENCODING__|__FILE__|__LINE__|BEGIN|END|alias|and|begin|break|case|class|def|defined\?|do|else|elsif|end|ensure|false|for|if|in|module|next|nil|not|or|redo|rescue|retry|return|self|super|then|true|undef|unless|until|when|while|yield)$/,
+    fixedNames: /^(?:initialize|initialize_copy|method_missing|respond_to_missing\?|to_s|to_str|to_proc|coerce)$/,
+  },
   extensions: [".rb", ".rbw", ".rake", ".gemspec"],
   structure: {
     blocks: [

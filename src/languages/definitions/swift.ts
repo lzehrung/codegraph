@@ -62,6 +62,11 @@ export const SWIFT_DEF: LanguageDefinition = {
   id: "swift",
   extensions: [".swift"],
   usesQueryDrivenLocals: true,
+  identifierValidation: {
+    reservedNames:
+      /^\.?(?:Any|Self|_|as|associatedtype|break|case|catch|class|continue|default|defer|deinit|do|else|enum|extension|fallthrough|false|fileprivate|for|func|guard|if|import|in|init|inout|internal|is|let|nil|operator|precedencegroup|private|protocol|public|repeat|rethrows|return|self|static|struct|subscript|super|switch|throw|throws|true|try|typealias|var|where|while)$/,
+    fixedNames: /^main$/,
+  },
   structure: {
     blocks: [
       {

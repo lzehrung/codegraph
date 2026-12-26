@@ -136,7 +136,7 @@ func start() {
     },
     broken: true,
     uses: { u: null },
-    refs: { run: { optional: ["u"], partial: true } },
+    refs: { run: { possible: ["u"] } },
     renames: [{ of: "run", to: "execute", unsafe: true, edits: ["run", "u"] }],
   },
   "override-rename": {
@@ -356,7 +356,7 @@ print(store.@[u]save())
 `,
     },
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], possible: ["s"] } },
+    refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },
   "broken-line": {
@@ -372,7 +372,7 @@ func run() -> Int {
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {

@@ -310,7 +310,8 @@ async function observeRename(
   const preview = await api.previewRename({
     root,
     handle: api.symbolId(result.definition),
-    newName: "edgeRenamed",
+    // The new name keeps the case, which makes a Go name exported.
+    newName: /^\p{Lu}/u.test(result.definition.localName) ? "EdgeRenamed" : "edgeRenamed",
     buildOptions,
   });
   const file = path.relative(root, requiredEdit.file).replaceAll("\\", "/");

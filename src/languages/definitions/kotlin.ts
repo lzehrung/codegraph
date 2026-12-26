@@ -22,6 +22,11 @@ export const KOTLIN_DEF: LanguageDefinition = {
   extensions: [".kt", ".kts", ".ktm"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
+  identifierValidation: {
+    reservedNames:
+      /^\.?(?:_|as|break|class|continue|do|else|false|for|fun|if|in|interface|is|null|object|package|return|super|this|throw|true|try|typealias|typeof|val|var|when|while)$/,
+    fixedNames: /^(?:equals|hashCode|main|toString)$/,
+  },
   structure: {
     blocks: [
       {

@@ -52,6 +52,10 @@ export function compareStrings(left: string, right: string, options?: Intl.Colla
   return cached.compare(left, right);
 }
 
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function stringifyUnknown(value: unknown): string {
   if (value instanceof Error) return value.message;
   if (typeof value === "string") return value;

@@ -12,6 +12,7 @@ import {
 } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 
 it("reads Ruby method defaults without declaring their expression identifiers as parameters", async () => {
@@ -65,16 +66,18 @@ it("reads Ruby method defaults without declaring their expression identifiers as
         declaration!.column,
       ]);
     }
-    for (const [declaration, expected] of [
+    for (const [declaration, expected, doubt] of [
       [site(3, "a"), [site(3, "a"), site(3, "a", 1), site(4, "a")]],
-      [site(6, "a"), [site(6, "a"), site(6, "a", 1), site(7, "a")]],
+      // `keywords(a: 8)` passes the parameter by name.
+      [site(6, "a"), [site(6, "a"), site(6, "a", 1), site(7, "a")], "defaults.rb:16:15"],
       [site(9, "helper"), [site(9, "helper"), site(9, "helper", 1), site(10, "helper")]],
       [site(2, "helper"), [site(2, "helper"), site(3, "helper"), site(6, "helper"), site(12, "helper")]],
     ] as const) {
       const refs = await findReferences(index, declaration);
       expect(refs.status).toBe("ok");
       if (refs.status !== "ok") throw new Error("Missing default-value references");
-      expect(refs.referenceCoverage.state).toBe("complete");
+      if (doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
+      else expect(refs.referenceCoverage.state).toBe("complete");
       expect(refs.references.map((ref) => [ref.range.start.line, ref.range.start.column])).toEqual(
         expected.map((position) => [position.line, position.column]),
       );

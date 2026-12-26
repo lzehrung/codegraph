@@ -234,7 +234,7 @@ int run(void) {
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {

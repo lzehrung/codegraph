@@ -8,6 +8,7 @@ import { getSkillTargetDirForAgent, INSTALL_MARKER_FILENAME, type SkillInstallAg
 import { getCodegraphPackageRoot, normalizePathForDisplay, pathExists } from "../util/package-info.js";
 import { isFileSystemErrorCode } from "../util/errors.js";
 import { isPlainRecord } from "../util/guards.js";
+import { escapeRegExp } from "../util/strings.js";
 import {
   installerKernelLockPath,
   opencodeConfigHome,
@@ -1625,8 +1626,4 @@ async function renameTemporaryFile(temporaryPath: string, filePath: string): Pro
       await waitForInstallerLockRetry();
     }
   }
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

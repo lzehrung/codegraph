@@ -57,6 +57,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - An unreadable Go package file may declare a method on the receiver type that hides an embedded member. `goToDefinition` does not choose the promoted member, `findReferences` stays `partial`, `previewRename` omits the site, and `buildSymbolGraphDetailed` emits no promoted call edge. A member declared directly on the receiver in a readable file still resolves, and unreadable files in another package do not block promotion.
 - Same-language files, and JavaScript, TypeScript, TSX, Vue, and Svelte files across that family, are added as candidates when their Bloom filters cannot rule out the name, an equivalent spelling, or an exported name; missing filters and unprobeable spellings remain candidates.
 - `findReferences` can report `unaccounted_occurrence` when the shared finder reads a same-name identifier but cannot account for it. The result points to the token without adding a reference or a rename edit. An export with an unaccounted token is not reported as unused. SQL, Terraform, and SCSS use the coverage from their own reference finders instead.
+- Python, PHP, Ruby, Swift and Kotlin: an argument label in a call of the name of the parameter's callable (`area(width=2)`), or of its type for a constructor (`Box(width=2)`), leaves the references of the parameter partial at the label unless it is listed. A label under any other name is not seen: a constructor called through a subclass, an alias, or a function handed on (`partial(area, width=2)`). C# lists its named arguments, but misses those of `base(...)` and `new(...)`.
 - In the project-index dependency graph, an unprojectable JavaScript or TypeScript script contributes no syntax-derived import edges. Vue and Svelte embedded styles and templates are still collected independently; opt-in dynamic import heuristics may add script edges.
 - Standalone `collectGraph` and the default `codegraph graph` can still report script imports from a file past the projection limit that a project-index graph omits.
 - For exported JavaScript-family definitions, files containing `import`, `require`, or `export` tokens are also candidates because an unparsed import or re-export may use another name. Tree-based go-to-definition still throws for other native parse failures and files over the native byte limit.
@@ -897,6 +898,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 ## Vue and Svelte
 
 - The native addon has no Vue or Svelte grammar (matrix: `Partial`); script, template, and style blocks use the JS/TS, HTML, and CSS-family grammars.
+- A name used in a component's markup or styles (inside braces, a bound attribute or directive, a component tag, or `v-bind()`) keeps its references `partial` and its rename unsafe at that use. Words in the text of a page do not count.
 - A malformed document stops block parsing at the first unmatched opening tag.
 - Svelte call hierarchy covers inline scripts only.
 

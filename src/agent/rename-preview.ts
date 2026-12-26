@@ -35,6 +35,7 @@ import { isJsTsLanguage } from "../languages/js-family.js";
 import type { IdentifierValidation, SyntaxNodeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
+import { classifyTextualOccurrence } from "../indexer/text-uses.js";
 import { openConfinedReadableFile } from "../util/confined-file.js";
 import { errorMessage } from "../util/errors.js";
 import { toRange } from "../util/ast.js";
@@ -51,6 +52,7 @@ import {
   type AgentSession,
 } from "./session.js";
 import { buildSymbolLookup } from "./symbol-lookup.js";
+import { newNameConflicts } from "./rename-new-name.js";
 import {
   isTerraformFile,
   isTerraformReservedRename,
@@ -612,6 +614,12 @@ export async function previewRenameInSnapshot(
 
   const verifiedFiles = await verifyFilesUnchanged(loadedFiles, unsafeSites, provenance);
   const normalizedEdits = normalizeEdits(edits, unsafeSites, provenance);
+  // SCSS and Terraform names have their own rules above, and a PHP property is never safe to rename.
+  const ownRules = isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file);
+  if (!ownRules && !sigilProperty && !conflicts.length) {
+    const code = normalizedEdits.filter((edit) => edit.kind !== "comment" && edit.kind !== "string");
+    for await (const conflict of newNameConflicts(snapshot, resolved.def, newName, code)) conflicts.push(conflict);
+  }
   let limitReason = "Textual candidate scan exceeded the requested edit limit.";
   if (omittedImplementations) limitReason = "Implementation lookup exceeded its response limit.";
   else if (candidateLimitExceeded) limitReason = "Combined semantic edits exceeded the requested edit limit.";
@@ -1478,26 +1486,6 @@ function wholeIdentifierOffsets(source: string, identifier: string): number[] {
     offset = source.indexOf(identifier, offset + identifier.length);
   }
   return offsets;
-}
-
-function classifyTextualOccurrence(node: {
-  type: string;
-  parent: { type: string; parent: (typeof node)["parent"] } | null;
-}): "comment" | "string" | null {
-  let current: { type: string; parent: (typeof node)["parent"] } | null = node;
-  let stringLike = false;
-  while (current) {
-    const type = current.type.toLocaleLowerCase();
-    if (type.includes("comment")) return "comment";
-    if (type.includes("import") || type === "use_declaration" || type === "template_substitution") {
-      return null;
-    }
-    if (type.includes("string") || type.includes("template") || type.includes("quoted") || type === "char_literal") {
-      stringLike = true;
-    }
-    current = current.parent;
-  }
-  return stringLike ? "string" : null;
 }
 
 async function collectImportDeclarationCandidates(

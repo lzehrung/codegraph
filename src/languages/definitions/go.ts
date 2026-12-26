@@ -34,6 +34,11 @@ export const GO_DEF: LanguageDefinition = {
   // Only cross-package member lookups use this; package peers can read unexported names.
   exportedNamePattern: /^\p{Lu}/u,
   usesQueryDrivenLocals: true,
+  identifierValidation: {
+    reservedNames:
+      /^\.?(?:_|break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var)$/,
+    fixedNames: /^(?:init|main)$/,
+  },
   structure: {
     blocks: [
       {
