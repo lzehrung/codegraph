@@ -17,6 +17,21 @@ fn nested(opening: &str, closing: &str, depth: usize) -> String {
 }
 
 #[test]
+fn opaque_go_files_leave_a_doubt_without_spelling_the_name() {
+    let def = "package kit\ntype Box struct{}\nfunc (Box) Run() {}\nfunc own() {}\n";
+    let near = format!("package kit\nvar N = {}1{}\n", "(".repeat(540), ")".repeat(540));
+    let far = near.replace("package kit", "package other");
+    let mut project = Fixture::new(&[("kit/box.go", def), ("kit/large.go", &near), ("other/large.go", &far)]);
+    let uses = |generation: &Generation, target| uses_of(generation, "kit/box.go", def, target, Purpose::Read);
+    assert_eq!(uses(&project.now(), "|Run"), ["UnreadableFile kit/large.go", "UnreadableFile other/large.go"]);
+    assert_eq!(uses(&project.now(), "|own"), ["UnreadableFile kit/large.go"]);
+    let fixed = project.edit("kit/large.go", Some("package kit\nvar N = 1\n"));
+    assert_eq!(uses(&fixed, "|Run"), ["UnreadableFile other/large.go"]);
+    assert!(uses(&fixed, "|own").is_empty());
+    assert_eq!(everything(&fixed), everything(&project.fresh()));
+}
+
+#[test]
 fn one_limit_holds_for_every_way_to_nest() {
     let cases = [
         (Language::Go, format!("package a\n\ntype S []S\n\nvar V = S{}\n", nested("{", "}", 540))),

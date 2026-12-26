@@ -109,6 +109,10 @@ pub(crate) struct Rules {
     pub has_module_values: bool,
     /// If the spelling of a name decides whether others see it: do they see this one?
     pub is_shown: Option<fn(&str) -> bool>,
+    /// Does a skipped file in a package leave a doubt even when its skimmed text lacks the name?
+    pub opaque_package_doubts: bool,
+    /// Can linked declarations all take a new name at once without choosing a build?
+    pub rename_twins: bool,
     /// Which other declarations are one thing with this one, although no use connects them?
     pub twins: fn(&Generation, Declared, Purpose) -> Vec<Declared>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.

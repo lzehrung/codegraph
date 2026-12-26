@@ -4,6 +4,19 @@ use crate::engine::facts::{DeclKind, Flags};
 
 const MODULE: &str = "module example.com/app\n\ngo 1.22\n";
 
+#[test]
+fn a_relative_import_cannot_look_in_vendor() {
+    let user = "package main\nimport \"./kit\"\nfunc use() { kit.Run() }\n";
+    let kit = "package kit\nfunc Run() {}\n";
+    let mut project = Fixture::new(&[("go.mod", MODULE), ("main.go", user), ("vendor/kit/kit.go", kit)]);
+    assert_eq!(ask(&project.now(), "main.go", user, "kit.|Run"), ["Unresolved(UnknownReceiver)"]);
+    let local = project.edit("kit/kit.go", Some(kit));
+    assert_eq!(ask(&local, "main.go", user, "kit.|Run"), ["kit/kit.go:2:6 Run"]);
+    assert_eq!(everything(&local), everything(&project.fresh()));
+    let removed = project.edit("kit/kit.go", None);
+    assert_eq!(ask(&removed, "main.go", user, "kit.|Run"), ["Unresolved(UnknownReceiver)"]);
+}
+
 /// A use has one result. Where the language builds a project in several ways, it is what the name means in each.
 #[test]
 fn a_name_means_one_declaration_in_each_build() {
@@ -17,9 +30,12 @@ fn a_name_means_one_declaration_in_each_build() {
     assert_eq!(at("Open().|Name"), ["plain.go:13:19 Name + fast.go:11:19 Name"]);
     assert_eq!(at("|Name: "), ["plain.go:13:19 Name + fast.go:11:19 Name"]);
     // Every use belongs to both, so asking for one name lists the uses in all builds.
-    for (path, text) in [("fast.go", one), ("plain.go", other)] {
+    for (path, text, twin) in [
+        ("fast.go", one, "Linked plain.go:13:19 Name"),
+        ("plain.go", other, "Linked fast.go:11:19 Name"),
+    ] {
         let uses = uses_of(&now, path, text, "|Name string", Purpose::Rename);
-        assert_eq!(uses, ["use.go:5:9 Name", "use.go:5:21 Name", "use.go:5:31 Name"]);
+        assert_eq!(uses, ["use.go:5:9 Name", "use.go:5:21 Name", "use.go:5:31 Name", twin]);
     }
     assert_eq!(uses_of(&now, "fast.go", one, "|Code()", Purpose::Read), ["use.go:4:7 Code"]);
 }
@@ -273,14 +289,18 @@ fn blank_functions_and_receivers_declare_nothing_that_others_see() {
     let listed = facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::UNLISTED));
     let listed: Vec<_> = listed.map(|(_, decl)| facts.text(decl.name)).collect();
     assert_eq!(listed, ["helper", "Box", "T", "value", "b", "b", "Get"]);
-    // No node of the graph stands for them, so nothing leads there.
+    // The compiler checks their references, but a blank function never runs.
     let graph: Vec<_> =
         everything(&now).into_iter().filter(|line| line.contains("Calls") || line.contains(" calls ")).collect();
-    let call = |from: u32, to: u32, at: [u32; 2]| {
-        let [start, end] = at;
-        format!("Anonymous(Span {{ start: {from}, end: {to} }}, false) calls p.go:5:6 helper at Span {{ start: {start}, end: {end} }}")
-    };
-    assert_eq!(graph, [call(11, 32, [22, 28]), call(87, 120, [110, 116])]);
+    assert!(graph.is_empty());
+}
+
+#[test]
+fn a_call_result_cannot_type_an_assignment_with_the_wrong_arity() {
+    let source = "package p\ntype Box struct{}\nfunc (Box) Read() {}\nfunc make() (Box, int, error) { return Box{}, 0, nil }\nfunc f() { a, _, _ := make(); a.Read(); b, _ := make(); b.Read() }\n";
+    let now = Fixture::new(&[("p.go", source)]).now();
+    assert_eq!(ask(&now, "p.go", source, "a.|Read"), ["p.go:3:12 Read"]);
+    assert_eq!(ask(&now, "p.go", source, "b.|Read"), ["Unresolved(UnknownReceiver)"]);
 }
 
 /// What the nearer type has depends on the build, so a member that is further away does not have to be the one.

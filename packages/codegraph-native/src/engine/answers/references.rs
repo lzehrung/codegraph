@@ -123,6 +123,12 @@ fn find(
         generation.mentions_with(threads);
     }
     found.twins = (facts.rules().twins)(generation, target, purpose);
+    if purpose == Purpose::Rename && !facts.rules().rename_twins {
+        if let Some(twin) = found.twins.first() {
+            let at = generation.facts(twin.file).and_then(|other| other.declaring_use(twin.decl));
+            found.obstacles.push(Doubt { kind: DoubtKind::Linked, file: twin.file, at });
+        }
+    }
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
     let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
@@ -191,6 +197,16 @@ fn find(
     if !one_file {
         let unread = generation.mentions().of([About::Unread(family)]).into_iter();
         found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
+        if facts.rules().opaque_package_doubts {
+            // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
+            let named: HashSet<_> =
+                found.doubts.iter().filter(|each| each.kind == DoubtKind::UnreadableFile).map(|each| each.file).collect();
+            let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
+            let unit = generation.unit(target.file);
+            let opaque = generation.mentions().of([About::Opaque(family)]).into_iter();
+            let visible = opaque.filter(|file| !named.contains(file) && (is_exported || generation.unit(*file) == unit));
+            found.doubts.extend(visible.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
+        }
     }
     // Where bytes were replaced, the name itself can have stood, so there its spelling says nothing about a file.
     let replaced = if one_file {

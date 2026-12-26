@@ -57,6 +57,8 @@ pub(super) static RULES: Rules = Rules {
     is_shown: None,
     twins: answers::ecma::twins,
     unproven: answers::ecma::unproven,
+    opaque_package_doubts: false,
+    rename_twins: true,
     new_name_obstacle: Some(new_name_obstacle),
     // `unproven` already keeps every member from a new name.
     parted: None,

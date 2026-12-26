@@ -141,6 +141,14 @@ impl<'g> Resolver<'g> {
     }
 
     fn go_target(&self, directory: &str, modules: &GoModules, path: &str) -> GoTarget {
+        if path.starts_with('.') {
+            let at = join(directory, path);
+            // A local import never goes through a replace or vendor map.
+            return self
+                .go_package_at(&at)
+                .or_else(|| self.go_package_of(&format!("{at}.go")))
+                .unwrap_or(GoTarget::Missing);
+        }
         let below = |prefix: &str| match path.strip_prefix(prefix)? {
             "" => Some("."),
             rest => rest.strip_prefix('/'),
@@ -157,16 +165,13 @@ impl<'g> Resolver<'g> {
                 return found;
             }
         }
-        let relative = path.starts_with('.');
-        if relative || modules.found.is_empty() {
-            let at = join(if relative { directory } else { &self.reader.rules().root }, path);
-            // The layout from before modules also lets a relative path name a file.
-            let file = || if relative { self.go_package_of(&format!("{at}.go")) } else { None };
-            if let Some(found) = self.go_package_at(&at).or_else(file) {
+        if modules.found.is_empty() {
+            let at = join(&self.reader.rules().root, path);
+            if let Some(found) = self.go_package_at(&at) {
                 return found;
             }
         }
-        if inside || relative || self.reader.may_lead_inside(path) {
+        if inside || self.reader.may_lead_inside(path) {
             GoTarget::Missing
         } else {
             GoTarget::Outside(go_origin(path))

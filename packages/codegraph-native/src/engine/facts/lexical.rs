@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::engine::name::HashedMap;
+use crate::engine::rules::Sharing;
 use crate::engine::work::{count, Work};
 
 /// The declarations of one name in one scope, linked in source order through `Decl::next`.
@@ -144,6 +145,13 @@ impl Linker<'_> {
         let mut opened = None;
         let mut at = Some(wanted.scope);
         while let Some(scope) = at {
+            if wanted.usage == Usage::Qualifier
+                && facts.rules().sharing == Sharing::Package
+                && facts.scopes[scope].parent.is_none()
+            {
+                // A Go package qualifier is file-scoped, unlike the types and values declared at the top level.
+                return (Lexical::Free, opened);
+            }
             let first = self.bindings.get(&(scope, name)).map(|chain| chain.first);
             let candidates = std::iter::successors(first, |id| facts.decls[*id].next);
             let candidates = candidates.inspect(|_| count(Work::PartsCompared, 1));

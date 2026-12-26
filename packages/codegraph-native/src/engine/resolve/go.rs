@@ -55,10 +55,13 @@ impl Level {
 impl<'g> Resolver<'g> {
     /// A bare name that no scope inside the file declares: an import, the package, a dot import, the language. With it
     /// comes the import that led there.
-    pub(crate) fn go_outer(&self, file: FileId, name: Name) -> (Resolution, Option<ImportId>) {
+    pub(crate) fn go_outer(&self, file: FileId, name: Name, usage: Usage) -> (Resolution, Option<ImportId>) {
         let imports = self.go_imports_of(file);
         if let Some((import, target)) = imports.named(name) {
             return (self.go_package(target), Some(import));
+        }
+        if usage == Usage::Qualifier {
+            return (Resolution::Unresolved(Reason::UnknownName), None);
         }
         let Some(unit) = self.unit_of(file) else { return (Resolution::Unresolved(Reason::IncompleteUnit), None) };
         let is_builtin = is_go_builtin(name);
@@ -86,8 +89,8 @@ impl<'g> Resolver<'g> {
     }
 
     /// A bare name of this file that no scope declares.
-    pub(crate) fn go_free(&self, id: UseId, name: Name) -> Resolution {
-        let (found, import) = self.go_outer(self.file, name);
+    pub(crate) fn go_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
+        let (found, import) = self.go_outer(self.file, name, usage);
         self.imports.borrow_mut().extend(import.map(|import| (id, import)));
         found
     }

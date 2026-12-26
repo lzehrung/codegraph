@@ -36,7 +36,10 @@ impl<'g> Resolver<'g> {
             Term::Cast(ty) => part(ty),
             Term::Construct(ty) => self.constructed(part(ty)),
             Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
-            Term::Item { of, index } => self.item(part(of), index),
+            Term::Item { of, index, count } => {
+                let comma_ok = count <= 2 && !matches!(at.at(of).term(), Term::Call { .. });
+                self.item(part(of), index, count, comma_ok)
+            }
             Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
             Term::Dereference(of) => match self.eval(at.at(of)) {
                 Ty::TypeName(ty) => Ty::Pointer(ty).type_name(),
@@ -407,21 +410,27 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn item(&self, of: Ty<'g>, index: u32) -> Ty<'g> {
+    fn item(&self, of: Ty<'g>, index: u32, count: u32, comma_ok: bool) -> Ty<'g> {
         match of {
             Ty::Results(place, id) => {
-                let result = place.list(place.signature(id).results).nth(index as usize);
+                let results = place.signature(id).results;
+                if results.range().len() != count as usize {
+                    return Ty::Unknown;
+                }
+                let result = place.list(results).nth(index as usize);
                 result.map_or(Ty::Unknown, |term| self.eval_value(term))
             }
             Ty::Unknown => Ty::Unknown,
             Ty::Outside(_) => of,
-            Ty::PerBuild(types) => self.per_build(types.iter().map(|ty| self.item(ty.clone(), index)).collect()),
+            Ty::PerBuild(types) => {
+                self.per_build(types.iter().map(|ty| self.item(ty.clone(), index, count, comma_ok)).collect())
+            }
             Ty::Applied(of, args) if matches!(*of, Ty::Results(..)) => {
-                self.item(of.as_ref().clone(), index).with(&args)
+                self.item(of.as_ref().clone(), index, count, comma_ok).with(&args)
             }
             // `value, ok := m[key]`
-            _ if index == 0 => of,
-            _ => Ty::Plain,
+            _ if index == 0 && (count == 1 || comma_ok) => of,
+            _ => Ty::Unknown,
         }
     }
 
