@@ -1161,6 +1161,7 @@ export function engineFactsStore(
           /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(contentHash) &&
           row.sig === keyOf({ ...each, signature: contentHash })
         ) {
+          // path-identity: spelling -- The build checks these facts under the same listing spelling.
           (unsigned ??= new Map()).set(each.file, { contentHash, facts: row.payload });
         }
         return undefined;
