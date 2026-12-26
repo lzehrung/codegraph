@@ -7,11 +7,12 @@ use std::collections::HashSet;
 use tree_sitter::Node;
 
 use super::docs::Docs;
+use super::flow::Flow;
 use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
 use super::*;
 use crate::engine::name::{hash_of, HashedMap};
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::text::Utf16Offsets;
 
 /// The path of everything declared directly in a file or package.
@@ -42,9 +43,12 @@ pub(crate) struct Builder<'s> {
     pub facts: FileFacts,
     names: HashedMap<Name, NameId>,
     pub(super) docs: Docs,
-    bindings: Bindings,
+    pub(super) bindings: Bindings,
+    pub(crate) flow: Flow,
     path_counts: HashedMap<TypePath, u32>,
-    scope: ScopeId,
+    /// The roles that a name does not have although the syntax allows them, by its start.
+    pub(super) lacking: HashedMap<usize, Roles>,
+    pub(super) scope: ScopeId,
     /// Where the node starts that was read last.
     at: usize,
     containers: Vec<Container>,
@@ -103,7 +107,9 @@ impl<'s> Builder<'s> {
             names: HashedMap::default(),
             docs: Docs::default(),
             bindings: Bindings::default(),
+            flow: Flow::default(),
             path_counts: HashedMap::default(),
+            lacking: HashedMap::default(),
             scope,
             at: 0,
             containers: Vec::new(),
@@ -111,7 +117,7 @@ impl<'s> Builder<'s> {
     }
 
     /// The term for "nothing is known", shared by all of them.
-    pub(crate) fn unknown() -> TermId {
+    pub(crate) const fn unknown() -> TermId {
         Id::new(0)
     }
 
@@ -157,9 +163,11 @@ impl<'s> Builder<'s> {
         scopes.find(|(_, each)| is_one(each.kind)).map_or(Self::module_scope(), |(id, _)| id)
     }
 
+    /// Where a bare name can be a member, a function opens some type until the rule says which, or that there is none.
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
         let (parent, container) = (Some(self.scope), self.container());
         let body = span.start;
+        let is_open = kind == ScopeKind::Function && self.facts.rules().reaches(At::Bare, Reach::Member);
         let scope = Scope {
             parent,
             span,
@@ -169,13 +177,19 @@ impl<'s> Builder<'s> {
             is_discarded: false,
             decl: None,
             body,
-            opening: None,
+            opening: is_open.then_some(Opening::Unsaid),
         };
         self.scope = self.facts.scopes.push(scope);
+        if self.flow.is_on {
+            self.flow.enter(kind);
+        }
         self.scope
     }
 
     pub(crate) fn leave(&mut self) {
+        if self.flow.is_on {
+            self.flow.exit(self.scope);
+        }
         self.scope = self.facts.scopes[self.scope].parent.unwrap_or(self.scope);
     }
 
@@ -346,6 +360,9 @@ impl<'s> Builder<'s> {
     fn add_binding(&mut self, scope: ScopeId, name: NameId, binder: Binder) {
         let key = (scope, self.facts.name(name));
         self.bindings.entry(key).or_insert_with(|| Chain::new(binder)).add(binder);
+        if self.flow.is_on {
+            self.follow(key, binder);
+        }
     }
 
     /// Declares `decl` again in the current scope with a narrower type. It has no token of its own.
@@ -420,8 +437,18 @@ impl<'s> Builder<'s> {
         }
     }
 
+    /// Says that the name at `node` has none of the roles here, although the syntax allows them: a string that is only a
+    /// value, or a key where no type is expected.
+    pub(crate) fn lacks(&mut self, node: Node, roles: Roles) {
+        let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
+        self.lacking.insert(range.start, roles);
+    }
+
     fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {
         let (scope, lexical, opened) = (self.scope, Lexical::Free, None);
+        if self.flow.is_on && matches!(place, Place::Bare | Place::KeyOrName(_)) {
+            self.flow.read(span.start, self.facts.name(name), scope, &self.facts);
+        }
         self.facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced: false })
     }
 
@@ -474,12 +501,17 @@ impl<'s> Builder<'s> {
     }
 
     pub(crate) fn finish(mut self) -> FileFacts {
-        lexical::link(&mut self.facts, self.bindings);
-        let in_tables = |decl: &Decl| {
+        if self.flow.is_on {
+            self.flow.finish(&mut self.facts, &self.bindings);
+        }
+        lexical::link(&mut self.facts, self.bindings, self.flow.is_on.then_some(&self.flow));
+        // A set names its declarations as other files do.
+        let in_sets: HashSet<_> = self.facts.among.iter().flat_map(|(_, among)| &among.each).collect();
+        let in_tables = |id: DeclId, decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
-            !(variable && decl.flags.has(Flags::LOCAL))
+            !(variable && decl.flags.has(Flags::LOCAL)) || in_sets.contains(&Binder::Decl(id))
         };
-        let nameable = self.facts.decls.iter().filter(|(_, decl)| in_tables(decl) && decl.narrows.is_none());
+        let nameable = self.facts.decls.iter().filter(|(id, decl)| in_tables(*id, decl) && decl.narrows.is_none());
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
         find_implementations(&mut self.facts);

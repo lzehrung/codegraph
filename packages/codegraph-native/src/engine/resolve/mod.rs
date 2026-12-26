@@ -17,8 +17,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::facts::{
-    Base, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
-    TermId, TypePath, Usage, UseId,
+    Among, AmongId, Base, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning,
+    Opening, Place, ScopeId, Term, TermId, TypePath, Usage, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
@@ -292,9 +292,6 @@ pub(crate) struct Resolver<'g> {
     depth: Cell<u32>,
 }
 
-/// How many values of names with one spelling are looked at before nobody knows what such a name holds.
-const MAX_GIVEN: usize = 8;
-
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
@@ -451,7 +448,12 @@ impl<'g> Resolver<'g> {
             Place::Bare => self.bare(id, name),
             Place::Member(of) => {
                 let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
-                self.member(&receiver, name, each.usage, self.file)
+                let found = self.member(&receiver, name, each.usage, self.file);
+                if each.usage == Usage::Perhaps {
+                    self.perhaps(found)
+                } else {
+                    found
+                }
             }
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => (self.rules.imported)(self, import, each.usage),
@@ -476,11 +478,12 @@ impl<'g> Resolver<'g> {
     /// What the name of a declaration in a block stands for besides: whatever has the name in what the block adds to, under
     /// the first meaning of the declaration that finds something. Without that the declaration is all there is.
     fn added_to(&self, id: UseId, of: TermId, name: Name) -> Resolution {
+        let Some(decl) = self.facts.declared_with(id) else { return Resolution::Unresolved(Reason::Unsupported) };
         // What a new namespace or type holds is new as well.
         let holder = if let Term::Cast(of) = self.facts.terms[of] { of } else { of };
-        let is_in_new =
-            matches!(self.facts.terms[holder], Term::Name(around) if self.resolve(around) == Resolution::NotAReference);
-        let Some(decl) = self.facts.declared_with(id).filter(|_| !is_in_new) else { return Resolution::NotAReference };
+        if matches!(self.facts.terms[holder], Term::Name(around) if self.resolve(around) == Resolution::NotAReference) {
+            return Resolution::NotAReference;
+        }
         let holder = self.eval(self.own(of));
         let found = self.facts.decls[decl].meaning.each().map(|meaning| {
             let usage = match meaning {
@@ -604,6 +607,18 @@ impl<'g> Resolver<'g> {
         Resolution::OneOf(self.set(Set { targets: symbols.map(Target::Declaration).collect(), rest }))
     }
 
+    /// The result for a string that means `found` if it is the name. Nobody works out whether it is, but it can be no other
+    /// member of the object.
+    fn perhaps(&self, found: Resolution) -> Resolution {
+        let only = match found {
+            Resolution::Target(symbol) => symbol,
+            Resolution::Local(decl) => Symbol { file: self.file, stable: self.facts.decls[decl].stable },
+            Resolution::External | Resolution::Ambiguous(_) | Resolution::Unresolved(_) => return found,
+            _ => return Resolution::Unresolved(Reason::SeveralMembers),
+        };
+        self.at_most(std::iter::once(only), Reason::Unsupported)
+    }
+
     /// The number of a set, which is the same for equal ones.
     fn set(&self, wanted: Set) -> u32 {
         *self.set_numbers.borrow_mut().entry(hash_of(&wanted)).or_insert_with(|| {
@@ -630,9 +645,36 @@ impl<'g> Resolver<'g> {
         match self.facts.uses[id].lexical {
             Lexical::Local(decl) => self.declared(decl),
             Lexical::Import(import) => (self.rules.imported)(self, import, usage),
-            Lexical::Unsure | Lexical::Among(_) => Resolution::Unresolved(Reason::Unsupported),
+            Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
+            Lexical::Among(id) => self.among(id, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
         }
+    }
+
+    fn bound(&self, binder: Binder, usage: Usage) -> Resolution {
+        match binder {
+            Binder::Decl(decl) => self.declared(decl),
+            Binder::Import(import) => (self.rules.imported)(self, import, usage),
+        }
+    }
+
+    /// What a name means that is one of several bindings: whatever one of them means.
+    fn among(&self, id: AmongId, usage: Usage) -> Resolution {
+        let Among { each, is_open } = &self.facts.among[id];
+        let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
+        let (targets, mut others) = self.parted(each.iter().map(|binder| match self.bound(*binder, usage) {
+            // A set names the declarations of this file as other files do.
+            Resolution::Local(decl) => {
+                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
+            }
+            // It has room for a file, and not for a whole package.
+            Resolution::Module(module) if !matches!(module, Module::File(_)) => unknown,
+            other => other,
+        }));
+        others.extend(is_open.then_some(unknown));
+        // Whatever is not known counts more than something outside the project.
+        let rest = others.iter().find(|other| **other != Resolution::External).or(others.first()).copied();
+        self.several(targets.into_iter(), rest).or(rest).unwrap_or(unknown)
     }
 
     /// What the open scopes between a use and its lexical answer say about the name, from the inside out. Nothing if

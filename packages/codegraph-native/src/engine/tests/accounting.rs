@@ -3,14 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tree_sitter::Node;
 
-use super::support::{ask, describe, language_of, on_deep_stack, place, uses_of, Fixture};
-use crate::engine::answers::{references, Declared, Purpose};
-use crate::engine::facts::testing::{parts, without_rule};
-use crate::engine::facts::{lower, Family, Language, Place};
+use super::support::{ask, describe, file_id, language_of, on_deep_stack, place, uses_of, Fixture};
+use crate::engine::answers::{is_type, references, Declared, Purpose};
+use crate::engine::facts::testing::{parts, with_defect, with_table, Defect};
+use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, LANGUAGES};
 use crate::engine::generation::Generation;
+use crate::engine::rules::{At, Rules};
+use crate::engine::tables::FileId;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
@@ -193,23 +196,32 @@ fn every_name_in_a_text_is_accounted_for() {
     });
 }
 
-/// The declaration of each list and its uses, by place; on request without the lists that are not called complete.
-fn lists(generation: &Generation, purpose: Purpose, with_open: bool) -> BTreeMap<String, BTreeSet<String>> {
+/// The declarations of a project with what belongs to each and whether that is claimed to be all, by place. A rename
+/// claims so of its edits, and those change other declarations as well.
+fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSet<String>, bool)> {
     let mut lists = BTreeMap::new();
     for &file in generation.listed() {
-        for (decl, each) in generation.facts(file).into_iter().flat_map(|facts| facts.decls.iter()) {
+        let Some(facts) = generation.facts(file) else { continue };
+        let is_listed = |each: &Decl| each.narrows.is_none() && !is_nameless(facts, each);
+        for (decl, each) in facts.decls.iter().filter(|(_, each)| is_listed(each)) {
             let found = references(generation, Declared { file, decl }, purpose, 1);
-            if each.narrows.is_some() || !with_open && !found.doubts.is_empty() {
-                continue;
-            }
+            let is_claimed = found.is_complete() && found.obstacles.is_empty();
+            let at = |file: FileId, start: u32| place(generation, file, start, "");
             let used = found.sites.iter().map(|site| {
                 let facts = generation.facts(site.file).unwrap();
-                place(generation, site.file, facts.uses[site.at].span.start, "")
+                at(site.file, facts.uses[site.at].span.start)
             });
-            lists.insert(place(generation, file, each.span.start, ""), used.collect());
+            let others = found.twins.iter().filter(|_| purpose == Purpose::Rename);
+            let others = others.map(|twin| at(twin.file, twin.get(generation).unwrap().span.start));
+            lists.insert(at(file, each.span.start), (used.chain(others).collect(), is_claimed));
         }
     }
     lists
+}
+
+/// Whether the parser made up the declaration, or a test had it forgotten.
+fn is_nameless(facts: &FileFacts, decl: &Decl) -> bool {
+    facts.text(decl.name).is_empty()
 }
 
 /// What each name leads to, for the names that lead somewhere.
@@ -235,60 +247,236 @@ fn kinds_in(node: Node, kinds: &mut BTreeSet<String>) {
     parts(node).into_iter().for_each(|part| kinds_in(part, kinds));
 }
 
-/// Takes away the rule for one kind of node after the other. The names in it then have no role, so a list may lose its
-/// claim to be complete and an answer may be missing, but neither may be wrong.
+const PURPOSES: [Purpose; 2] = [Purpose::Read, Purpose::Rename];
+
+fn built(files: &[(String, String)]) -> Arc<Generation> {
+    let files: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    Fixture::new(&files).now()
+}
+
+/// A small project of the fixtures, with everything that it answers.
+struct Whole {
+    root: String,
+    files: Vec<(String, String)>,
+    now: Arc<Generation>,
+    targets: BTreeMap<(String, usize), String>,
+    lists: [BTreeMap<String, (BTreeSet<String>, bool)>; 2],
+}
+
+impl Whole {
+    fn new(root: String, files: Vec<(String, String)>) -> Self {
+        let now = built(&files);
+        let (targets, lists) = (targets(&now), PURPOSES.map(|purpose| lists(&now, purpose)));
+        Self { root, files, now, targets, lists }
+    }
+
+    /// Every project with a file that the engine reads, whatever the language.
+    fn all() -> Vec<Self> {
+        let folders = |at: PathBuf| {
+            let entries = std::fs::read_dir(at).into_iter().flatten().flatten().map(|entry| entry.path());
+            entries.filter(|path| path.is_dir()).collect::<Vec<_>>()
+        };
+        let cases = folders(repository("accuracy")).into_iter().map(|language| language.join("cases"));
+        let roots = folders(repository("edge-corpus")).into_iter().chain(cases).flat_map(folders);
+        let read = |root: PathBuf| {
+            let mut paths = Vec::new();
+            source_files(&root, &mut paths);
+            let is_empty = paths.is_empty();
+            paths.push(root.join("go.mod"));
+            let name = |path: &PathBuf| path.strip_prefix(&root).unwrap().to_str().unwrap().replace('\\', "/");
+            let files = paths.iter().map(|path| (name(path), std::fs::read_to_string(path).unwrap_or_default()));
+            (!is_empty).then(|| Self::new(root.display().to_string(), files.collect()))
+        };
+        roots.filter_map(read).collect()
+    }
+
+    fn sources(&self) -> impl Iterator<Item = (FileId, Language, &str)> {
+        let sources = self.files.iter().filter_map(|(path, text)| Some((path, language_of(path)?, text.as_str())));
+        sources.map(|(path, language, text)| (file_id(&self.now, path), language, text))
+    }
+
+    /// What the project answers wrongly when it is built without something. An answer may be missing then, and a list may
+    /// lose its claim, but nothing else may change, and no list may claim what it did not claim before.
+    fn wrong_without(&self, what: &str, broken: &Generation) -> Vec<String> {
+        let root = &self.root;
+        let mut wrong = Vec::new();
+        for ((at, _), target) in targets(broken) {
+            let mut meant = (0..).map_while(|role| self.targets.get(&(at.clone(), role)));
+            // An overload without its implementation stands for itself, and both have one list.
+            let list = |target: &str| self.lists[0].get(&target[..=target.rfind(' ').unwrap()]);
+            let is_same = |meant: &String| meant.contains(&target) || list(meant) == list(&target);
+            // `:=` assigns to a name of the same block, and nobody knows of one in a statement that is not read.
+            let is_reused = what == "receive_statement" && at.starts_with("short.go:7");
+            if !is_reused && !meant.any(is_same) {
+                wrong.push(format!("without {what}, {at} in {root} leads to {target}"));
+            }
+        }
+        for (purpose, all) in PURPOSES.into_iter().zip(&self.lists) {
+            // What stands against a rename can hang on a form and not on a name, and is gone with the rule for the form.
+            let is_same =
+                |(used, was_claimed): &(_, _), now: &_| used == now && (*was_claimed || purpose == Purpose::Rename);
+            for (decl, (used, _)) in lists(broken, purpose).into_iter().filter(|(_, (_, is_claimed))| *is_claimed) {
+                let all = all.get(&decl);
+                if !all.is_some_and(|all| is_same(all, &used)) {
+                    wrong.push(format!("without {what}, {purpose:?} of {decl} in {root} is {used:?}, not {all:?}"));
+                }
+            }
+        }
+        wrong
+    }
+}
+
+/// Checks every project, side by side.
+fn check_all(projects: Vec<Whole>, wrong: impl Fn(&Whole) -> Vec<String> + Sync) {
+    let wrong: Vec<_> = std::thread::scope(|scope| {
+        let checks: Vec<_> = projects.iter().map(|project| scope.spawn(|| wrong(project))).collect();
+        checks.into_iter().flat_map(|check| check.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} wrong answers\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Takes away the rule for one kind of node after the other. The names in it then have no role.
 #[test]
 fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
-    let mut projects = Vec::new();
-    for root in ["edge-corpus/go", "edge-corpus/typescript", "accuracy/go/cases", "accuracy/typescript/cases"] {
-        projects.extend(std::fs::read_dir(repository(root)).unwrap().flatten().map(|entry| entry.path()));
-    }
-    let mut removed = 0;
-    let mut wrong = Vec::new();
-    for root in projects.iter().filter(|path| path.is_dir()) {
-        let mut paths = Vec::new();
-        source_files(root, &mut paths);
-        let texts: Vec<_> = paths.iter().map(|path| std::fs::read_to_string(path).unwrap()).collect();
-        let name = |path: &PathBuf| path.strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/");
-        let names: Vec<_> = paths.iter().map(name).collect();
-        let mut files: Vec<_> = names.iter().map(String::as_str).zip(texts.iter().map(String::as_str)).collect();
-        let module = std::fs::read_to_string(root.join("go.mod")).unwrap_or_default();
-        files.push(("go.mod", &module));
+    check_all(Whole::all(), |project| {
         let mut kinds = BTreeSet::new();
-        for (path, text) in files.iter().filter(|(path, _)| *path != "go.mod") {
-            let language = language_of(path).unwrap();
+        for (_, language, text) in project.sources() {
             let tree = parse_source(text, language.id(), &language_for_id(language.id()).unwrap()).unwrap();
             kinds_in(tree.root_node(), &mut kinds);
         }
-        let whole = Fixture::new(&files).now();
-        let purposes = [Purpose::Read, Purpose::Rename];
-        let (all_targets, all_lists) = (targets(&whole), purposes.map(|purpose| lists(&whole, purpose, true)));
-        for kind in kinds {
-            removed += 1;
-            let broken = without_rule(&kind, || Fixture::new(&files).now());
-            for ((at, _), target) in targets(&broken) {
-                let mut meant = (0..).map_while(|role| all_targets.get(&(at.clone(), role)));
-                // An overload without its implementation stands for itself, and both have one list.
-                let list = |target: &str| all_lists[0].get(&target[..=target.rfind(' ').unwrap()]);
-                let is_same = |meant: &String| meant.contains(&target) || list(meant) == list(&target);
-                // `:=` assigns to a name of the same block, and nobody knows of one in a statement that is not read.
-                let is_reused = kind == "receive_statement" && at.starts_with("short.go:7");
-                if !is_reused && !meant.any(is_same) {
-                    wrong.push(format!("without {kind}, {at} in {} leads to {target}", root.display()));
+        let without = |kind: String| {
+            let broken = with_defect(Defect::NoRule(kind.clone()), || built(&project.files));
+            project.wrong_without(&kind, &broken)
+        };
+        kinds.into_iter().flat_map(without).collect()
+    });
+}
+
+/// Forms that no fixture has, and two members of one name wherever a token declares the nearer one.
+const FORMS: [(&str, &str); 5] = [
+    (
+        "forms.ts",
+        "interface Box { size: number; 'a b': number; open(): void }
+let size = 1
+export function fill(box: Box): Box {
+  ({ size } = box)
+  return { ['size']: size, 'a b': 2, 'open'() {} }
+}
+export function measure(box: Box) {
+  const { size = 3 } = box
+  return size
+}
+declare const box: Box
+const short = { ...box, size }, plain = { ...box, size: 2 }, computed = { ...box, ['size']: 3 }
+short.size + plain.size + computed.size
+const method = { ...box, open() {} }
+method.open()
+class Shelf { size = 1 }
+class Shop extends Shelf { constructor(readonly size: number) { super(); this.size } }
+",
+    ),
+    (
+        "kit.ts",
+        "export interface Page { id: 1 }
+export type Alias = { inner: 1 }
+export class Shop { size = 1 }
+export enum Color { Red }
+export namespace Lib { export interface Own { id: 1 } }
+export function run(value: string): void {}
+",
+    ),
+    (
+        "blocks.ts",
+        "declare module './kit' {
+  interface Page { far: 1; 'last-name': 1; go(page: Page): void; deep: { low: 1 } }
+  export interface Fresh<T> { it: T }
+  type Alias = { inner: 1; outer: 1 }
+  class Shop { size: number; static make: 1; open(): void }
+  abstract class Base { abstract go(): void }
+  enum Color { Red, Blue = 1 }
+  namespace Lib { interface Own { extra: 1 } const made: 1 }
+  function run(value: string): void
+  const one: 1, two: { three: 1 }
+}
+declare global {
+  interface Window { app: 1 }
+  type Short = { long: 1 }
+  var shared: 1
+}
+export {}
+",
+    ),
+    (
+        "user.ts",
+        "import { Color, Fresh, Lib, one, Page, run, Shop, two } from './kit'
+export function show(page: Page, shop: Shop, own: Lib.Own, fresh: Fresh<Page>) {
+  page.far + page.id + page['last-name'] + page.deep.low + own.extra + own.id + Lib.made + two.three + one
+  page.go(fresh.it), shop.open(), run('x')
+  return shop.size + Shop.make + Color.Blue + Color.Red
+}
+",
+    ),
+    (
+        "forms.go",
+        "package forms
+
+type Repo struct{ ID int }
+type Box[T any] struct{ Value T }
+type Deep struct{ Repo, Box int }
+type Shop struct {
+	Repo
+	Box[int]
+	Deep
+}
+
+func id(shop Shop) int { return shop.Repo.ID + shop.Box.Value }
+",
+    ),
+];
+
+/// Takes back every use of every project once, as if a rule had forgotten it. So no list of forms can be out of date: a
+/// family whose `roles` do not know one that its rules serve fails here.
+#[test]
+fn a_forgotten_use_leaves_a_doubt() {
+    let mut projects = Whole::all();
+    projects.push(Whole::new("FORMS".into(), FORMS.map(|(path, text)| (path.into(), text.into())).into()));
+    let found: BTreeSet<_> =
+        projects.iter().flat_map(|project| project.sources().map(|(_, each, _)| each.id())).collect();
+    assert_eq!(found, LANGUAGES.map(|each| each.id()).into(), "a language has no project among the fixtures");
+    check_all(projects, |project| {
+        let mut wrong = Vec::new();
+        for (file, _, text) in project.sources() {
+            let facts = project.now.facts(file).unwrap();
+            let source: Arc<str> = text.into();
+            for (_, each) in facts.uses.iter() {
+                // Without its name a type would have no members either, and those are not taken back here.
+                let is_type = matches!(each.place, Place::Declaration(decl) if is_type(facts.decls[decl].kind));
+                if is_type || matches!(each.place, Place::Excluded(_) | Place::Unplaced) {
+                    continue;
                 }
-            }
-            for (purpose, all) in purposes.iter().zip(&all_lists) {
-                for (decl, used) in lists(&broken, *purpose, false) {
-                    if all.get(&decl).is_none_or(|all| *all != used) {
-                        let (at, all) = (root.display(), all.get(&decl));
-                        wrong.push(format!("without {kind}, {purpose:?} of {decl} in {at} is {used:?}, not {all:?}"));
-                    }
-                }
+                let (start, role) = (each.span.start, Roles::of(each.place, &facts.decls));
+                let defect = Defect::Forgets { source: source.clone(), start, role };
+                let broken = with_defect(defect, || built(&project.files));
+                let what = format!("{role:?} at {}", place(&project.now, file, start, ""));
+                wrong.extend(project.wrong_without(&what, &broken));
             }
         }
-    }
-    assert!(wrong.is_empty(), "{} wrong answers\n{}", wrong.len(), wrong.join("\n"));
-    assert!(removed > 500, "only {removed} rules were taken away");
+        wrong
+    });
+}
+
+/// Takes away what the family says about one place after the other.
+#[test]
+fn a_place_that_nobody_describes_leaves_doubts() {
+    check_all(Whole::all(), |project| {
+        let rules = project.sources().next().unwrap().1.rules();
+        let without = |at: At| {
+            let reach = rules.reach.iter().copied().filter(|(each, _)| *each != at).collect::<Vec<_>>();
+            let broken = with_table(Rules { reach: reach.leak(), ..*rules }, || built(&project.files));
+            project.wrong_without(&format!("{at:?}"), &broken)
+        };
+        rules.reach.iter().flat_map(|(at, _)| without(*at)).collect()
+    });
 }
 
 /// The uses of the first declaration behind `|` in the first file.
@@ -296,9 +484,84 @@ fn used(files: &[(&str, &str)], quote: &str, purpose: Purpose) -> Vec<String> {
     uses_of(&Fixture::new(files).now(), files[0].0, files[0].1, quote, purpose)
 }
 
+/// `object[flag ? "one" : "two"]` and `Pick<Type, "one">` name a member that nobody works out. The string is no use, but it is
+/// a doubt for whatever the object has under this name, and for everything if nobody knows the object. Everywhere else a
+/// string is a value.
+#[test]
+fn a_string_that_can_be_the_name_of_a_member_is_a_doubt() {
+    let kit = "export interface Row { id: number; 'last-name': string }\nexport function id() {}\n";
+    let head = "import * as kit from './kit'\ndeclare const row: kit.Row, flag: boolean, find: (key: string) => 'id'\n";
+    let doubts = |path: &str, line: &str, quote: &str| {
+        let user = format!("{head}{line}\n");
+        let uses = used(&[("kit.ts", kit), (path, &user)], quote, Purpose::Read);
+        uses.iter().filter(|each| each.starts_with("OpenUse(")).count()
+    };
+    // For the two members and the function.
+    let names = [
+        ("type A = kit.Row['id' | 'last-name']", [true, true, false]),
+        ("type A<K> = kit.Row[K extends string ? 'id' : 'last-name']", [true, true, false]),
+        ("type A = Pick<kit.Row, 'id' | ('last-name')>", [true, true, false]),
+        ("const a = { [flag ? 'id' : 'last-name']: 1 }", [true, true, false]),
+        ("const { [flag ? 'id' : 'last-name']: a } = row", [true, true, false]),
+        ("class A { [flag ? 'id' : 'last-name'] = 1 }", [true, true, false]),
+        ("row[flag ? 'id' : 'last-name']", [true, true, false]),
+        ("row[(flag && 'last-name') || 'id']", [true, true, false]),
+        ("row[find('x') ?? 'last-name' ?? 'id' as 'id']", [true, true, false]),
+        ("function go(it) { return it[flag ? 'id' : 'last-name'] }", [true, true, true]),
+        ("kit[flag ? 'id' : 'name']", [false, false, true]),
+        ("const own = { id: 1, 'last-name': 2 }\nown[flag ? 'id' : 'last-name']", [false, false, false]),
+        ("declare const map: Map<string, number>\nmap[flag ? 'id' : 'last-name']", [false, false, false]),
+        ("const { [flag ? 'id' : 'last-name']: a } = { id: 1, 'last-name': 2 }", [false, false, false]),
+        ("type Own = { id: 1; 'last-name': 2 }\ntype A = Own['id' | 'last-name']", [false, false, false]),
+        ("function go(it: kit.Row | { id: 1 }) { return it[flag ? 'id' : 'last-name'] }", [true, true, true]),
+    ];
+    for (line, expected) in names {
+        for quote in ["|id:", "|last-name", "|id()"] {
+            let uses = used(&[("kit.ts", kit), ("user.ts", &format!("{head}{line}\n"))], quote, Purpose::Read);
+            assert_eq!(uses.len(), doubts("user.ts", line, quote), "a string is a use in {line}");
+        }
+        let found = || ["|id:", "|last-name", "|id()"].map(|quote| doubts("user.ts", line, quote) > 0);
+        assert_eq!(found(), expected, "{line}");
+        // It stays one if nobody reads the form around it.
+        for kind in ["subscript_expression", "lookup_type", "generic_type", "lexical_declaration", "class_declaration"]
+        {
+            let found = with_defect(Defect::NoRule(kind.into()), found);
+            assert!(found.iter().zip(expected).all(|(found, expected)| *found || !expected), "{line} without {kind}");
+        }
+    }
+    let own = [
+        ("kit.ts", "export * as all from './kit'\n"),
+        ("user.ts", "import * as kit from './kit'\nkit[1 ? 'all' : '']\n"),
+    ];
+    assert_eq!(ask(&Fixture::new(&own).now(), "user.ts", own[1].1, "'|all"), ["Unresolved(SeveralMembers)"]);
+    // The same goes for an object of the file itself, also inside a function.
+    for (around, line) in [(["", ""], 2), (["function go(flag) {\n", "}\n"], 3)] {
+        let lists = around.join("const lists = { one: [], two: [] }\nlists[flag ? 'one' : 'two'].push(1)\n");
+        for (quote, at) in [("|one:", "15 one"), ("|two:", "23 two")] {
+            let expected = format!("OpenUse(Unsupported) own.js:{line}:{at}");
+            assert_eq!(used(&[("own.js", &lists)], quote, Purpose::Read), [expected]);
+        }
+    }
+    let values = [
+        "const a: 'id' | 'last-name' = 'id'",
+        "row[find('id')]",
+        "row[row.id + 'id']",
+        "row[find('x') === 'id' ? 0 : 1]",
+        "type A = Set<{ kind: 'id' }>",
+        "type A = Set<(kind: 'id') => 'last-name'>",
+        "declare module 'id' {}",
+        "import data from './data.json' with { type: 'id' }",
+    ];
+    for line in values {
+        let found = ["|id:", "|last-name", "|id()"].map(|quote| doubts("user.ts", line, quote));
+        assert_eq!(found, [0; 3], "{line}");
+    }
+    assert_eq!(doubts("user.js", "const { a } = require('id')", "|id:"), 0);
+}
+
 #[test]
 fn every_way_to_write_a_use_is_found() {
-    let cases: [(&str, &str, &str, &[&str]); 11] = [
+    let cases: [(&str, &str, &str, &[&str]); 12] = [
         (
             "a.ts",
             "function audit(...args: unknown[]) {}\nclass Job { @audit name = 'build' }",
@@ -315,6 +578,8 @@ fn every_way_to_write_a_use_is_found() {
         ("a.ts", "class A { #key = 1; has(other: object) { return #key in other } }", "|#key = ", &["1:49 #key"]),
         ("a.ts", "function make<T>(value: T) { return value }\nconst one = make<string>", "|make", &["2:13 make"]),
         ("a.ts", "type Row = { id: string }\ntype Id = Row['id']", "|id:", &["2:16 id"]),
+        // Only the word before a parameter of a constructor makes it a field.
+        ("a.ts", "class Job { run(readonly name: string) { return name } }", "|name:", &["1:49 name"]),
         ("a.ts", "namespace Shapes { export type Box = {} }\nlet box = {} as Shapes.Box", "|Box", &["2:24 Box"]),
         ("a.go", "package a\n\ntype Token int\n\ntype _ = Token", "|Token int", &["5:10 Token"]),
         ("a.go", "package a\n\nfunc f(true int) int { return true }", "|true int", &["3:31 true"]),
@@ -342,6 +607,10 @@ fn a_name_that_nobody_understands_keeps_lists_open() {
     assert_eq!(used(&options, "|size", Purpose::Read), [""; 0]);
     // The object has the property itself, so its own name for it is no open question.
     assert_eq!(ask(&Fixture::new(&options).now(), "b.ts", user, "own.|title"), ["b.ts:3:15 title"]);
+    // Any object can be the one that holds the names of all scripts.
+    let scripts = [("app.js", "var app = 1, page = 2\n"), ("b.js", "function go(host) { return host.app }\n")];
+    assert_eq!(used(&scripts, "|app", Purpose::Read), ["OpenUse(UnknownReceiver) b.js:1:33 app"]);
+    assert_eq!(used(&scripts, "|page", Purpose::Read), [""; 0]);
 }
 
 /// A module that nobody can name from here is `External` only when the project proves that it is not its own.

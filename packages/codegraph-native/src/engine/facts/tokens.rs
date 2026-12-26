@@ -2,7 +2,8 @@
 //!
 //! The rules say what a name is used for. This walk does not know them: it goes over every token of the tree and over
 //! the text that the parser could not place, and each name that no rule takes later becomes a use without a place. So a
-//! form that nobody thought of is an open question about the names in it, never a silent gap.
+//! form that nobody thought of is an open question about the names in it, never a silent gap. The same goes for a name
+//! that has several [`Roles`] when a rule knows only some of them, and for a string that can be the name of a member.
 
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -44,6 +45,10 @@ impl Kind {
     pub(crate) const ASSIGNMENT: Self = Self(1 << 9);
     /// A statement around an assignment.
     pub(crate) const STATEMENT: Self = Self(1 << 10);
+    /// A name directly below can have several roles, or none.
+    pub(crate) const ROLES: Self = Self(1 << 11);
+    /// Can hold declarations that add to something elsewhere. Every name in it, however deep, can have several roles.
+    pub(crate) const BLOCK: Self = Self(1 << 12);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -64,6 +69,60 @@ impl Kind {
     }
 }
 
+/// What a name has to be accounted for as because of where it stands, combined with `|`.
+///
+/// Only the syntax decides, never what a rule has made of the name. Otherwise both would forget the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Roles(u8);
+
+impl Roles {
+    /// Whatever some rule takes it for.
+    pub(crate) const ANY: Self = Self(1);
+    /// A name of the scopes around it, used or declared.
+    pub(crate) const VALUE: Self = Self(1 << 1);
+    /// A member of something else: a type, an object, a package, or a base class that may have it.
+    pub(crate) const KEY: Self = Self(1 << 2);
+    /// A member that is declared here.
+    pub(crate) const DECLARES: Self = Self(1 << 3);
+    /// The key in a literal: a member of the literal, and of the type that is expected there.
+    pub(crate) const PROPERTY: Self = Self(Self::KEY.0 | Self::DECLARES.0);
+    /// Every word of the string is a name of its own, as in a type between quotes.
+    pub(crate) const WORDS: Self = Self(1 << 4);
+    /// The same as something elsewhere, to which the block around it adds.
+    pub(crate) const ADDS: Self = Self(1 << 5);
+
+    /// What a use accounts for.
+    pub(crate) fn of(place: Place, decls: &Arena<Decl>) -> Self {
+        let role = match place {
+            Place::Excluded(_) => Self(u8::MAX),
+            // `const { name } = require("./other")` takes the name and binds it in one.
+            Place::KeyOrName(_) | Place::Import(_) => Self::VALUE | Self::KEY,
+            Place::Member(_) | Place::Key(_) | Place::Argument(_) => Self::KEY,
+            // Whatever a class declares can also be what a base class has.
+            Place::Also(_) => Self::KEY | Self::ADDS,
+            Place::Declaration(decl) if decls[decl].flags.has(Flags::MEMBER) => Self::DECLARES,
+            _ => Self::VALUE,
+        };
+        role | Self::ANY
+    }
+
+    /// The place of a use that stands for the roles which nobody served.
+    fn open(self, served: Self) -> Option<Place> {
+        let missing = Self(self.0 & !served.0);
+        // What is only a member stands behind the dot of something that nobody knows.
+        let place = if missing == Self::KEY { Place::Member(Builder::unknown()) } else { Place::Unplaced };
+        (missing != Self::default()).then_some(place)
+    }
+}
+
+impl std::ops::BitOr for Roles {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
 /// The kinds of a grammar by their number.
 pub(crate) fn kinds_of(grammar: &tree_sitter::Language, rules: &Rules) -> Box<[Kind]> {
     let kind = |id| Kind::of(grammar.node_kind_for_id(id).unwrap_or_default(), grammar.node_kind_is_named(id), rules);
@@ -72,14 +131,14 @@ pub(crate) fn kinds_of(grammar: &tree_sitter::Language, rules: &Rules) -> Box<[K
 
 /// [`kinds_of`] for a language of the engine, worked out once.
 pub(super) fn known_kinds(language: Language, grammar: &tree_sitter::Language) -> &'static [Kind] {
-    static KINDS: [OnceLock<Box<[Kind]>>; 4] = [const { OnceLock::new() }; 4];
+    static KINDS: [OnceLock<Box<[Kind]>>; LANGUAGES.len()] = [const { OnceLock::new() }; LANGUAGES.len()];
     KINDS[language as usize].get_or_init(|| kinds_of(grammar, language.rules()))
 }
 
 /// What a walk over a text finds before any rule reads it.
 pub(crate) struct Tokens {
-    /// The names, in source order.
-    names: Vec<Range<usize>>,
+    /// The names and what each needs, in source order.
+    names: Vec<(Range<usize>, Roles)>,
     /// The names that strings spell, in source order.
     quotes: Vec<Range<usize>>,
     /// The outermost ranges that the parser could not read.
@@ -99,7 +158,8 @@ impl Tokens {
     /// Takes every word for a name, because nothing is known about the syntax.
     pub(super) fn of_text(source: &str) -> Self {
         let errors = std::iter::once(0..source.len()).collect();
-        Self { names: words(source).collect(), quotes: Vec::new(), errors, docs: Docs::default() }
+        let names = words(source).map(|word| (word, Roles::ANY)).collect();
+        Self { names, quotes: Vec::new(), errors, docs: Docs::default() }
     }
 }
 
@@ -140,10 +200,11 @@ impl<'t> Walk<'_, 't> {
                 }
                 broken = broken.max(node.end_byte());
             }
-            let name =
-                if kind.has(Kind::STRING) { (self.rules.quoted)(node).filter(|_| self.is_name(node)) } else { None };
+            let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node) } else { None };
+            let name = text.and_then(|text| Some((text, self.roles(node)?)));
             if name.is_none() && cursor.goto_first_child() {
-                self.around.push(Level { node, kind, before, run: None, row: None });
+                let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
+                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run: None, row: None });
                 if self.around.len() > MAX_DEPTH {
                     return Err(LowerError::TooDeep);
                 }
@@ -154,6 +215,7 @@ impl<'t> Walk<'_, 't> {
                 self.document(node, kind, before);
             }
             match name {
+                Some((text, Roles::WORDS)) => self.text(text),
                 Some(name) => self.found.names.push(name),
                 None => self.token(node, kind, node.start_byte() < broken),
             }
@@ -202,8 +264,12 @@ impl<'t> Walk<'_, 't> {
         }
     }
 
-    fn is_name(&self, node: Node<'t>) -> bool {
-        (self.rules.spells_name)(node, &mut self.around.iter().rev().map(|level| level.node))
+    fn roles(&self, node: Node<'t>) -> Option<Roles> {
+        (self.rules.roles)(node, &mut self.around.iter().rev().map(|level| level.node))
+    }
+
+    fn is_below(&self, kind: Kind) -> bool {
+        self.around.last().is_some_and(|level| level.kind.has(kind))
     }
 
     fn token(&mut self, node: Node<'t>, kind: Kind, is_broken: bool) {
@@ -214,8 +280,10 @@ impl<'t> Walk<'_, 't> {
         if kind.has(Kind::TEXT) {
             return self.quote(node.byte_range());
         }
-        if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) && self.is_name(node) {
-            self.found.names.push(node.byte_range());
+        if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) {
+            let is_open = self.is_below(Kind::ROLES) || self.is_below(Kind::BLOCK);
+            let roles = if is_open { self.roles(node) } else { Some(Roles::ANY) };
+            self.found.names.extend(roles.map(|roles| (node.byte_range(), roles)));
         }
     }
 
@@ -226,11 +294,13 @@ impl<'t> Walk<'_, 't> {
             return;
         }
         let text = &self.source[range.clone()];
-        let is_whole = |word: Range<usize>| {
-            let [before, behind] = [range.start - 1, range.end].map(|at| self.source.as_bytes().get(at));
-            word == (0..text.len()) && before == behind && matches!(before, Some(b'"' | b'\'' | b'`'))
-        };
-        if words(text).next().is_some_and(is_whole) {
+        let [before, behind] = [range.start - 1, range.end].map(|at| self.source.as_bytes().get(at));
+        let is_whole = before == behind && matches!(before, Some(b'"' | b'\'' | b'`'));
+        // Where a string can be the name of a member, it is one until a rule takes it for a value.
+        if is_whole && self.is_below(Kind::STRING) {
+            self.found.names.push((range.clone(), Roles::KEY));
+        }
+        if is_whole && words(text).next() == Some(0..text.len()) {
             return self.found.quotes.push(range);
         }
         for (open, _) in text.match_indices("{{") {
@@ -245,12 +315,14 @@ impl<'t> Walk<'_, 't> {
     fn text(&mut self, range: Range<usize>) {
         let text = self.source.get(range.clone()).unwrap_or_default();
         if !text.trim().is_empty() {
-            self.found.names.extend(words(text).map(|word| range.start + word.start..range.start + word.end));
+            let words = words(text).map(|word| range.start + word.start..range.start + word.end);
+            self.found.names.extend(words.map(|word| (word, Roles::ANY)));
         }
     }
 }
 
 struct Open {
+    place: Place,
     span: Span,
     name: NameId,
     is_spaced: bool,
@@ -258,11 +330,13 @@ struct Open {
 
 impl Builder<'_> {
     /// Reads one tree. The rules take the names they know, and every other name that the walk found becomes a use
-    /// without a role.
+    /// without a role, and so does every role that a name still needs.
     pub(crate) fn read_tree(&mut self, tokens: Tokens, rules: impl FnOnce(&mut Self)) {
         let Tokens { names, quotes, errors, docs } = tokens;
         self.docs = docs;
         rules(self);
+        #[cfg(test)]
+        testing::forget(self);
         debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
         for error in errors {
             let span = self.byte_span(&error);
@@ -276,15 +350,20 @@ impl Builder<'_> {
         let mut open = Vec::new();
         // The first recorded use that does not stand before the current name.
         let mut next = 0;
-        for range in names {
+        for (range, needed) in names {
             let span = self.byte_span(&range);
             let is_spaced = self.source[..range.start].ends_with([' ', '\t']);
-            while self.facts.uses.as_slice().get(next).is_some_and(|each| each.span.start < span.start) {
-                next += 1;
+            let uses = self.facts.uses.as_mut_slice();
+            next += uses[next..].iter().take_while(|each| each.span.start < span.start).count();
+            let own = uses[next..].iter().take_while(|each| each.span == span);
+            let served = own.fold(Roles::default(), |all, each| all | Roles::of(each.place, &self.facts.decls));
+            if served != Roles::default() {
+                uses[next].is_spaced = is_spaced;
             }
-            match self.facts.uses.as_mut_slice().get_mut(next).filter(|each| each.span.start == span.start) {
-                Some(first) => first.is_spaced = is_spaced,
-                None => open.push(Open { span, name: self.name(&canonical(&self.source[range])), is_spaced }),
+            let lacking = || self.lacking.get(&range.start).copied().unwrap_or_default();
+            if let Some(place) = needed.open(served).and_then(|_| needed.open(served | lacking())) {
+                let name = self.name(&canonical(&self.source[range]));
+                open.push(Open { place, span, name, is_spaced });
             }
         }
         if !open.is_empty() {
@@ -293,7 +372,7 @@ impl Builder<'_> {
     }
 }
 
-/// Puts names without a role into their places among the uses, and corrects the numbers that terms refer to.
+/// Puts names that lack a role into their places among the uses, and corrects the numbers that terms refer to.
 fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     let old = std::mem::take(&mut facts.uses);
     let mut moved = Vec::with_capacity(old.len());
@@ -303,14 +382,14 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     starts.sort_unstable();
     let mut starts = starts.into_iter().peekable();
     let mut scope = ScopeId::new(0);
-    let mut add = |facts: &mut FileFacts, Open { span, name, is_spaced }: Open| {
+    let mut add = |facts: &mut FileFacts, Open { place, span, name, is_spaced }: Open| {
         while let Some((_, started)) = starts.next_if(|(start, _)| *start <= span.start) {
             scope = ScopeId::new(started);
         }
         while let (false, Some(parent)) = (facts.scopes[scope].span.contains(span), facts.scopes[scope].parent) {
             scope = parent;
         }
-        let (place, usage, lexical, opened) = (Place::Unplaced, Usage::Read, Lexical::Free, None);
+        let (usage, lexical, opened) = (Usage::Read, Lexical::Free, None);
         facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced });
     };
     for each in old.into_iter() {

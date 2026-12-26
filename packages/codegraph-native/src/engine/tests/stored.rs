@@ -14,12 +14,12 @@ use crate::engine::generation::{Generation, Kept};
 const MAIL: &str = "export interface Mail { to: string }\n";
 
 /// The bytes that a store would have for each listed file, in the order of the listing.
-fn kept(generation: &Generation) -> Vec<Option<Vec<u8>>> {
+pub(super) fn kept(generation: &Generation) -> Vec<Option<Vec<u8>>> {
     generation.listed().iter().map(|id| Kept::of(generation.file(*id)).map(|kept| kept.to_bytes())).collect()
 }
 
 /// The next process: it gets `bytes` in place of the texts, and reads what they leave open.
-fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Generation>, Vec<usize>) {
+pub(super) fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Generation>, Vec<usize>) {
     let mut next = project.unread();
     let mut started = next.start();
     assert_eq!(started.update.stale().len(), bytes.len());

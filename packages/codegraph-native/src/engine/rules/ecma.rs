@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{Relation, Rules, Sharing};
+use super::{At, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Usage};
 use crate::engine::generation::Generation;
@@ -20,6 +20,9 @@ pub(super) static RULES: Rules = Rules {
         (Kind::EXPORT, &["export_statement"]),
         (Kind::ASSIGNMENT, &["assignment_expression"]),
         (Kind::STATEMENT, &["expression_statement"]),
+        (Kind::ROLES, &["literal_type", "method_definition", "object", "object_assignment_pattern", "object_pattern"]),
+        (Kind::ROLES, &["optional_parameter", "pair", "required_parameter"]),
+        (Kind::BLOCK, &["ambient_declaration", "module"]),
     ],
     quoted: ecma::quoted,
     has_type_names: true,
@@ -49,7 +52,15 @@ pub(super) static RULES: Rules = Rules {
     // A property may hold any of several functions.
     calls_fields: false,
     renames_imports: true,
-    hides_unexported: true,
+    reach: &[
+        (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),
+        // An import that finds nothing asked for a name that the module does not export.
+        (At::Clause, &[Reach::Shown, Reach::Member]),
+        // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global object.
+        (At::Dot, &[Reach::Shown, Reach::Global, Reach::Member]),
+        (At::Key, &[Reach::Member]),
+        (At::Label, &[]),
+    ],
     has_module_values: true,
     is_shown: None,
     related: Some(answers::members::related),
@@ -63,7 +74,7 @@ pub(super) static RULES: Rules = Rules {
     frameworks: &["angular"],
     files_behind: resolve::ecma_modules::files_behind,
     global_objects: &resolve::ecma::GLOBAL_OBJECTS,
-    spells_name: ecma::spells_name,
+    roles: ecma::roles,
 };
 
 /// `<Button />` with a new name in lower case is an element of the page and no component, and a signature `new()` the

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    BaseKind, BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, ItemShape, Language, Meaning,
-    Place, ScopeKind, Standing, Term, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseKind, BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape,
+    Language, Meaning, Place, Scope, ScopeKind, Standing, Term, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -25,7 +25,6 @@ pub(crate) enum Row {
     /// A block that adds to something elsewhere, and how it writes that.
     Adds(ThingKey, Arc<BaseShape>),
     Constraint(Arc<TermShape>),
-    Given(Arc<TermShape>),
     Import(Arc<ImportShape>),
     Export(Arc<ExportRow>),
     Unit {
@@ -210,12 +209,15 @@ impl Rows<'_> {
         let facts = self.facts;
         let mut keys = HashedSet::default();
         for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
-            // What stands inside a function stays there.
-            let mut around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
-            let outer = around.find(|scope| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Head));
-            let Some(scope) = outer.filter(|scope| scope.kind != ScopeKind::Function) else { continue };
-            for meaning in Usage::Either.meaning(facts.rules()).each() {
-                keys.insert(KeyHash::from(self.key_of(scope.kind, scope.container, meaning, facts.name(each.name))));
+            // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
+            let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
+            let is_inner =
+                |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Head | ScopeKind::Function);
+            for scope in around.filter(|scope| !is_inner(scope)) {
+                for meaning in Usage::Either.meaning(facts.rules()).each() {
+                    let key = self.key_of(scope.kind, scope.container, meaning, facts.name(each.name));
+                    keys.insert(KeyHash::from(key));
+                }
             }
         }
         self.rows.extend(keys.into_iter().map(|key| (key, Row::Open)));
@@ -238,6 +240,11 @@ impl Rows<'_> {
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             for meaning in decl.meaning.each().filter(|_| !is_replaced) {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+                if decl.flags.has(Flags::VARIANT) {
+                    // No row can say yet that others find one of several.
+                    self.rows.push((key, Row::Open));
+                    continue;
+                }
                 let count = counts.entry(key).or_default();
                 if *count < facts.rules().telling_decls {
                     *count += 1;
@@ -274,16 +281,18 @@ impl Rows<'_> {
     }
 
     fn given(&mut self) {
-        let facts = self.facts;
-        for (name, value) in &facts.given {
-            self.push(Key::Given(facts.name(*name)), Row::Given(Arc::new(facts.term_shape(*value))));
+        for name in &self.facts.given {
+            self.push(Key::Given(self.facts.name(*name)), Row::Open);
         }
     }
 
     fn imports_and_exports(&mut self) {
         let facts = self.facts;
         for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
-            let shape = facts.import_shape(id);
+            let mut shape = facts.import_shape(id);
+            if import.standing == Standing::Shared {
+                shape.kind = ImportKind::Dynamic;
+            }
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
             // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
             let is_own_unit = self.unit == UnitId::file(self.file);

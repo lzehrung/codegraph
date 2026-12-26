@@ -16,7 +16,10 @@ use std::sync::LazyLock;
 use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
-use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
+use super::facts::{
+    is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Roles, TermId, Usage,
+    UseId,
+};
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
 use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Ty};
@@ -57,6 +60,34 @@ pub(crate) enum Relation {
     Unknown,
 }
 
+/// Where a name without a target stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum At {
+    /// On its own, where nothing in the file binds it.
+    Bare,
+    /// In a clause that takes it from another file, or on its own where such a clause binds it.
+    Clause,
+    /// Behind a dot.
+    Dot,
+    /// The key of a literal.
+    Key,
+    /// Before an argument that it names.
+    Label,
+}
+
+/// What a declaration is to the names that could mean it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Other files can take it from its file.
+    Shown,
+    /// They cannot.
+    Hidden,
+    /// Every file sees it anyway.
+    Global,
+    Member,
+    Parameter,
+}
+
 /// What the lookups of each family keep while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
@@ -66,7 +97,7 @@ pub(crate) struct Memory {
 
 type NewNameObstacle = fn(&Generation, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 
-#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Clone, Copy))]
 pub(crate) struct Rules {
     /// Reads a syntax tree.
     pub lower: fn(Node, &mut Builder),
@@ -122,8 +153,9 @@ pub(crate) struct Rules {
     pub calls_fields: bool,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
-    /// Does a declaration without export stay out of reach of every import and every dot?
-    pub hides_unexported: bool,
+    /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name
+    /// that can be a member is open in every function whose rule does not say what the function opens.
+    pub reach: &'static [(At, &'static [Reach])],
     /// Can code use a module as a value, and take any of its names from there?
     pub has_module_values: bool,
     /// If the spelling of a name decides whether others see it: do they see this one?
@@ -151,6 +183,18 @@ pub(crate) struct Rules {
     pub files_behind: fn(&str, usize) -> Vec<String>,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
-    /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.
-    pub spells_name: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> bool,
+    /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no
+    /// name there. The nodes around it come from the inside out.
+    pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> Option<Roles>,
+}
+
+impl Rules {
+    pub(crate) fn reaches(&self, at: At, what: Reach) -> bool {
+        self.reach.iter().find(|(each, _)| *each == at).is_none_or(|(_, all)| all.contains(&what))
+    }
+
+    /// Whether only the scopes around a declaration can name it. A call elsewhere can name a parameter.
+    pub(crate) fn confines(&self, decl: &Decl) -> bool {
+        is_inner(decl) && !(decl.flags.has(Flags::PARAMETER) && self.reaches(At::Label, Reach::Parameter))
+    }
 }

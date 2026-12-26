@@ -129,7 +129,7 @@ impl FileFacts {
     }
 
     /// Whether other files find exactly this import when they ask for its name.
-    fn is_found_by_name(&self, id: ImportId) -> bool {
+    pub(crate) fn is_found_by_name(&self, id: ImportId) -> bool {
         let Import { scope, standing, .. } = self.imports[id];
         self.scopes[scope].kind == ScopeKind::Module && standing == Standing::Sole
     }

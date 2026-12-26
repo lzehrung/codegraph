@@ -81,6 +81,20 @@ pub(crate) fn is_exported(name: &str) -> bool {
     name.chars().next().is_some_and(char::is_uppercase)
 }
 
+/// An embedded field has the name of its type: `Type`, `pkg.Type`, `Type[int]`.
+pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> Option<Roles> {
+    let mut used = Roles::VALUE;
+    for outer in around {
+        match outer.kind() {
+            "generic_type" => {}
+            "qualified_type" if node.kind() == "type_identifier" => used = Roles::KEY,
+            "field_declaration" if outer.child_by_field_name("name").is_none() => return Some(used | Roles::DECLARES),
+            _ => break,
+        }
+    }
+    Some(Roles::ANY)
+}
+
 /// The constraint of the file, which stands in the comments before everything else.
 fn build_tag(root: Node, builder: &Builder) -> Option<BuildTag> {
     let mut cursor = root.walk();

@@ -336,23 +336,30 @@ fn a_class_that_may_belong_to_another_project_is_a_doubt() {
     });
 }
 
-/// Both arms of a condition can declare one name, and whoever uses it means either. Without that word of theirs two
-/// declarations of one build are rivals.
+/// Both arms of a condition can declare one name. Whoever reads about one of them wants the uses of both, and nothing proves
+/// an edit of the two. Without that word of theirs two declarations of one build only collide.
 #[test]
-fn a_name_with_a_variant_means_both() {
+fn a_declaration_with_a_variant_has_its_uses() {
     let variants: fn(Node, &mut Builder) = |root, builder| {
         lower_ecma(root, builder);
         builder.facts.decls.as_mut_slice().iter_mut().for_each(|decl| decl.flags |= Flags::VARIANT);
     };
-    let (arm, user) = ("function send() {}\n", "send()\n");
-    let (both, either) = ("a.ts:1:10 send + b.ts:1:10 send", "one of a.ts:1:10 send + b.ts:1:10 send");
-    for (lower, expected) in [(variants, both), (lower_ecma, either)] {
+    let arm = "function send() {}\nsend()\n";
+    let uses = |lower: fn(Node, &mut Builder), purpose| {
         let table = Rules { lower, relation: |_, _, _| Relation::Together, ..*Language::TypeScript.rules() };
         with_table(table, || {
-            let now = Fixture::new(&[("a.ts", arm), ("b.ts", arm), ("user.ts", user)]).now();
-            assert_eq!(ask(&now, "user.ts", user, "|send"), [expected]);
-        });
-    }
+            let now = Fixture::new(&[("a.ts", arm), ("b.ts", arm)]).now();
+            uses_of(&now, "a.ts", arm, "|send() {", purpose)
+        })
+    };
+    assert_eq!(uses(variants, Purpose::Read), ["a.ts:2:1 send", "b.ts:2:1 send"]);
+    assert_eq!(uses(variants, Purpose::Rename), ["a.ts:2:1 send", "b.ts:2:1 send", "Linked b.ts:1:10 send"]);
+    assert_eq!(uses(lower_ecma, Purpose::Read), ["a.ts:2:1 send"]);
+    let table = Rules { relation: |_, _, _| Relation::Together, ..*Language::TypeScript.rules() };
+    with_table(table, || {
+        let now = Fixture::new(&[("a.ts", arm), ("b.ts", arm), ("user.ts", "send()\n")]).now();
+        assert_eq!(ask(&now, "user.ts", "send()\n", "|send"), ["one of a.ts:1:10 send + b.ts:1:10 send"]);
+    });
 }
 
 /// A type and a value of one name take a new name together, and so does whatever adds to one of them.

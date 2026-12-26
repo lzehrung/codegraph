@@ -590,6 +590,7 @@ describe("the Rust engine behind its switch", () => {
       "old/user.js": 'const Job = require("./job");\nconst { run } = require("./job");\nnew Job();\nrun();\n',
       "old/types.ts":
         "interface Shape {}\nexport interface Plain extends Shape {}\ninterface Part {}\ninterface Part extends Shape {}\nexport { Shape as Form, Part };\n",
+      "spread/kit.js": "function open() {}\nconst own = { open, shut: open };\nmodule.exports = { ...own };\n",
     };
     for (const [file, text] of Object.entries(added)) {
       files.set(file, text);
@@ -606,6 +607,9 @@ describe("the Rust engine behind its switch", () => {
     // A type that is exported where it is declared needs no entry.
     expect(exported("old/types.ts")).toEqual(["Form is Shape", "Part is Part"]);
     expect(module("old/user.js").imports.map(({ kind }) => kind)).toEqual(["namespace", "named"]);
+    // `{ open }` passes on the function, and `shut` is a property of its own.
+    const spread = module("spread/kit.js").exports;
+    expect(spread.map((entry) => entry.type === "local" && entry.target.range.start.line)).toEqual([1, 2]);
 
     const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
     const place = (id: string): string => id.slice(id.lastIndexOf("/") + 1);

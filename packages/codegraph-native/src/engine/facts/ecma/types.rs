@@ -69,6 +69,7 @@ impl Ecma<'_, '_> {
         // What stands in `declare module "./other"` belongs to that module, so the file depends on it.
         let from = node.child_by_field_name("name").filter(|name| name.kind() == "string");
         let module = from.map(|from| {
+            self.text(from);
             let module = self.load(self.string(from), ImportKind::Effect, Form::clause(true));
             self.b.term(Term::Loaded(module))
         });
@@ -136,6 +137,7 @@ impl Ecma<'_, '_> {
                 return ty;
             }
             "template_literal_type" => {
+                self.text(node);
                 let outer = std::mem::replace(&mut self.is_spelling, true);
                 self.children(node);
                 self.is_spelling = outer;
@@ -163,13 +165,18 @@ impl Ecma<'_, '_> {
             }
             "object_type" => {
                 let path = self.b.unnamed_path();
-                self.members(node, path, None, None);
+                self.naming(None, |ecma| ecma.members(node, path, None, None));
                 Term::Inline(path)
             }
-            "function_type" | "constructor_type" => Term::Function(self.callable(node, None, self.receiver)),
+            "function_type" | "constructor_type" => {
+                Term::Function(self.naming(None, |ecma| ecma.callable(node, None, ecma.receiver)))
+            }
             "type_query" => Term::TypeOf(self.content(node)),
             "this_type" => return self.this(),
-            "literal_type" => Term::Literal(Literal::Other),
+            "literal_type" => {
+                first_part(node).into_iter().for_each(|value| self.text(value));
+                Term::Literal(Literal::Other)
+            }
             // Nothing is known about `any`, `unknown` and `object`; the other predefined types have no members here.
             "predefined_type" if !matches!(self.b.text(node), "any" | "unknown" | "object") => {
                 Term::Literal(Literal::Other)
@@ -236,7 +243,7 @@ impl Ecma<'_, '_> {
                     return self.b.term(Term::TypeOf(member));
                 }
                 if let Some(index) = index {
-                    self.node(index);
+                    self.naming(Some(Place::Member(of)), |ecma| ecma.node(index));
                 }
                 return Builder::unknown();
             }

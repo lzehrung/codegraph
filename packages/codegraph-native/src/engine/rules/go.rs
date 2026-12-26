@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use super::{Rules, Sharing};
+use super::{At, Reach, Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
 use crate::engine::name::{HashedSet, Name};
@@ -19,6 +19,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::NO_NAME, &go::NOT_NAMES),
         (Kind::OF_PARENT, &["identifier", "type_identifier"]),
         (Kind::TEXT, &["interpreted_string_literal_content", "raw_string_literal_content"]),
+        (Kind::ROLES, &["field_declaration", "generic_type", "qualified_type"]),
     ],
     // No string is a name.
     quoted: |_| None,
@@ -48,8 +49,11 @@ pub(super) static RULES: Rules = Rules {
     holds_types: false,
     calls_fields: true,
     renames_imports: false,
-    // A lower-case name does as well. Nobody uses it yet, so such a name behind an unknown dot stays a doubt.
-    hides_unexported: false,
+    reach: &[
+        (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),
+        (At::Label, &[]),
+        // A lower-case name of another package is out of reach behind a dot. Nobody uses that yet, so it stays a doubt.
+    ],
     has_module_values: false,
     is_shown: Some(go::is_exported),
     related: None,
@@ -63,6 +67,5 @@ pub(super) static RULES: Rules = Rules {
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_, _| Vec::new(),
     global_objects: &NO_NAMES,
-    // No string of Go does.
-    spells_name: |_, _| true,
+    roles: go::roles,
 };

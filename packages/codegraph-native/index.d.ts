@@ -130,6 +130,8 @@ export interface EngineReferences {
   names: Array<string>
   sites: Uint32Array
   doubts: Uint32Array
+  /** Whether nothing else can be a use. */
+  complete: boolean
   obstacles: Uint32Array
   twins: Uint32Array
   shorthands: Uint32Array

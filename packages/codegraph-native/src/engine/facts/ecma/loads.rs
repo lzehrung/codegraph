@@ -122,6 +122,7 @@ impl Ecma<'_, '_> {
         let field = |name| node.child_by_field_name(name);
         let (Some(pattern), Some(value), None) = (field("name"), field("value"), field("type")) else { return false };
         let Some((from, call, name)) = self.required(value) else { return false };
+        call.child_by_field_name("arguments").and_then(first_part).into_iter().for_each(|address| self.text(address));
         let form = Form::require(scope);
         match (pattern.kind(), name) {
             ("identifier", None) => {

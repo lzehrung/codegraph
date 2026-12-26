@@ -71,6 +71,7 @@ impl Ecma<'_, '_> {
                 _ => return Builder::unknown(),
             },
             "string" | "template_string" => {
+                self.text(node);
                 for hole in parts(node).into_iter().filter(|part| part.kind() == "template_substitution") {
                     self.node(hole);
                 }
@@ -205,7 +206,7 @@ impl Ecma<'_, '_> {
         let term = if quoted(index).is_some() {
             self.b.name_term(index, Place::Member(of), Usage::Read)
         } else {
-            self.node(index);
+            self.naming(Some(Place::Member(of)), |ecma| ecma.node(index));
             self.b.term(Term::Element { of, part: Part::Value })
         };
         self.prefix = prefix;
@@ -221,8 +222,15 @@ impl Ecma<'_, '_> {
         if function.is_some_and(|function| self.b.text(function) == "define") {
             self.factory = node.child_by_field_name("arguments").and_then(|all| parts(all).last().map(Node::id));
         }
+        let before = self.b.facts.decls.len();
         let (args, spread) = self.arguments(node);
-        self.note_added(function, &args);
+        let target = args.first().filter(|_| self.b.facts.is_untyped).map(|target| self.b.facts.terms[*target]);
+        let is_unknown = !matches!(target, None | Some(Term::Inline(_) | Term::This { .. } | Term::Exports));
+        if is_unknown && function.is_some_and(|callee| self.b.text(callee) == "Object.assign") {
+            // `Object.assign(window, { app })`
+            let names = self.b.facts.decls.as_slice()[before..].iter().filter(|decl| decl.flags.has(Flags::MEMBER));
+            self.b.facts.given.extend(names.map(|decl| decl.name));
+        }
         self.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !spread)));
         let args = self.b.list(&args);
         let term = self.b.term(loaded.map_or(Term::Call { callee: applied, args }, Term::Loaded));
@@ -261,7 +269,7 @@ impl Ecma<'_, '_> {
         let mut args = Vec::new();
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             spread |= argument.kind() == "spread_element";
-            args.push(self.node(argument));
+            args.push(self.naming(None, |ecma| ecma.node(argument)));
         }
         (args, spread)
     }
@@ -279,7 +287,8 @@ impl Ecma<'_, '_> {
                 self.field(node, "left");
                 return self.field(node, "right").unwrap_or(Builder::unknown());
             }
-            _ => self.children(node),
+            // A string is at most a part of what comes out.
+            _ => self.naming(None, |ecma| ecma.children(node)),
         }
         self.b.term(Term::Literal(Literal::Other))
     }
@@ -381,8 +390,9 @@ impl Ecma<'_, '_> {
                     }
                 }
                 "method_definition" => {
-                    let name = part.child_by_field_name("name").filter(|_| self.is_asked(expected));
-                    self.b.add_name(name.and_then(key_name), Place::Key(expected), Usage::Read);
+                    if let Some(name) = part.child_by_field_name("name").and_then(key_name) {
+                        self.asked_key(name, expected);
+                    }
                     self.method(part, part, Receiver::default());
                 }
                 // `{ ...rest }` has the members of what it spreads.
@@ -400,13 +410,20 @@ impl Ecma<'_, '_> {
     /// A key names a property of the type that the literal is written for, and declares one of the literal itself.
     fn key(&mut self, key: Node, expected: TermId) -> (TermId, Option<DeclId>) {
         let Some(name) = key_name(key) else {
-            self.children(key);
+            self.naming(MEMBER, |ecma| ecma.children(key));
             return (Builder::unknown(), None);
         };
-        let is_asked = self.is_asked(expected);
-        let property = if is_asked { self.b.name_term(name, Place::Key(expected), Usage::Read) } else { expected };
+        let property = self.asked_key(name, expected);
         let flags = Flags::MEMBER | Flags::UNLISTED;
         let decl = self.b.declare(name, DeclKind::Variable, flags);
         (property, Some(decl))
+    }
+
+    fn asked_key(&mut self, name: Node, expected: TermId) -> TermId {
+        if self.is_asked(expected) {
+            return self.b.name_term(name, Place::Key(expected), Usage::Read);
+        }
+        self.b.lacks(name, Roles::KEY);
+        expected
     }
 }

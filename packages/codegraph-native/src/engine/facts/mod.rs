@@ -6,6 +6,8 @@
 mod builder;
 mod docs;
 pub(crate) mod ecma;
+#[allow(dead_code, reason = "no language of this phase binds a name again")]
+mod flow;
 pub(crate) mod go;
 mod language;
 mod lexical;
@@ -24,32 +26,47 @@ use crate::engine::name::Name;
 use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
-pub(crate) use language::{Family, Language, JSON_GRAMMAR};
+pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ImportShape, ItemShape, NameShape, TermShape, Words};
 pub(crate) use stored::Stored;
-pub(crate) use tokens::Kind;
+pub(crate) use tokens::{Kind, Roles};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
 pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
 
-    use super::Rules;
+    use super::{Arc, FileFacts, Place, Roles, Rules, Term};
 
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
+    pub(crate) use super::flow::Exit;
     pub(crate) use super::tokens::{kinds_of, Tokens};
 
-    #[derive(Clone, Copy, PartialEq)]
-    enum Defect {
-        Missing,
-        Panics,
+    /// What goes wrong while a text is read.
+    #[derive(Clone, PartialEq)]
+    pub(crate) enum Defect {
+        /// No rule exists for the kind of node.
+        NoRule(String),
+        /// The rule for the kind of node panics.
+        Panics(String),
+        /// In the text with this source, the rules forget that the name which starts there has this role as well.
+        Forgets { source: Arc<str>, start: u32, role: Roles },
     }
 
     thread_local! {
-        static DEFECT: RefCell<Option<(String, Defect)>> = const { RefCell::new(None) };
+        static DEFECT: RefCell<Option<Defect>> = const { RefCell::new(None) };
+        static RULES: Cell<Option<fn(&str) -> FileFacts>> = const { Cell::new(None) };
         static TABLE: Cell<Option<&'static Rules>> = const { Cell::new(None) };
+    }
+
+    /// Runs `work` as if every text were written in the language that `rules` read.
+    pub(crate) fn with_rules<T>(rules: fn(&str) -> FileFacts, work: impl FnOnce() -> T) -> T {
+        RULES.set(Some(rules));
+        let result = work();
+        RULES.set(None);
+        result
     }
 
     /// Runs `work` as if every language answered the questions of the engine like this.
@@ -64,37 +81,66 @@ pub(crate) mod testing {
         TABLE.get()
     }
 
-    fn with_defect<T>(kind: &str, defect: Defect, work: impl FnOnce() -> T) -> T {
-        DEFECT.set(Some((kind.to_string(), defect)));
+    pub(super) fn read_by_rules(source: &str) -> Option<FileFacts> {
+        RULES.get().map(|rules| rules(source))
+    }
+
+    pub(crate) fn with_defect<T>(defect: Defect, work: impl FnOnce() -> T) -> T {
+        DEFECT.set(Some(defect));
         let result = work();
         DEFECT.set(None);
         result
     }
 
-    /// Runs `work` as if no rule existed for the node kind.
-    pub(crate) fn without_rule<T>(kind: &str, work: impl FnOnce() -> T) -> T {
-        with_defect(kind, Defect::Missing, work)
-    }
-
     /// Runs `work` with a rule for the node kind that panics.
     pub(crate) fn with_broken_rule<T>(kind: &str, work: impl FnOnce() -> T) -> T {
-        with_defect(kind, Defect::Panics, work)
+        with_defect(Defect::Panics(kind.to_string()), work)
     }
 
-    /// Gives a worker the defect and the table of the thread that started it.
+    /// Gives a worker the defect and the rules of the thread that started it.
     pub(crate) fn in_worker<T>(work: impl Fn() -> T) -> impl Fn() -> T {
-        let (defect, table) = (DEFECT.with_borrow(Option::clone), TABLE.get());
+        let (defect, rules, table) = (DEFECT.with_borrow(Option::clone), RULES.get(), TABLE.get());
         move || {
             DEFECT.set(defect.clone());
+            RULES.set(rules);
             TABLE.set(table);
             work()
         }
     }
 
     pub(super) fn is_removed(kind: &str) -> bool {
-        let defect = DEFECT.with_borrow(|defect| defect.as_ref().filter(|(of, _)| of == kind).map(|(_, how)| *how));
-        assert!(defect != Some(Defect::Panics), "the rule for {kind} is broken");
-        defect.is_some()
+        DEFECT.with_borrow(|defect| match defect {
+            Some(Defect::Panics(of)) => {
+                assert!(of != kind, "the rule for {kind} is broken");
+                false
+            }
+            Some(Defect::NoRule(of)) => of == kind,
+            _ => false,
+        })
+    }
+
+    /// Takes back what the rules made of one name in one role, as if none of them had thought of it.
+    pub(super) fn forget(builder: &mut Builder) {
+        let Some(Defect::Forgets { source, start, role }) = DEFECT.with_borrow(Option::clone) else { return };
+        if *source != *builder.source {
+            return;
+        }
+        let nameless = builder.name("");
+        let facts = &mut builder.facts;
+        let mut moved = Vec::new();
+        for each in std::mem::take(&mut facts.uses).into_iter() {
+            let is_lost = each.span.start == start && Roles::of(each.place, &facts.decls) == role;
+            if let (Place::Declaration(decl), true) = (each.place, is_lost) {
+                facts.decls[decl].name = nameless;
+                builder.bindings.retain(|_, chain| chain.decls().all(|each| each != decl));
+            }
+            moved.push((!is_lost).then(|| facts.uses.push(each)));
+        }
+        for term in facts.terms.as_mut_slice() {
+            if let Term::Name(id) = *term {
+                *term = moved[id.index()].map_or(Term::Unknown, Term::Name);
+            }
+        }
     }
 }
 
@@ -302,7 +348,7 @@ impl Flags {
     pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
-    /// Holds more than the value it starts with, if any file gives it another one ([`FileFacts::given`]).
+    /// A class whose name gets another value later, or a variable that every script can give one ([`FileFacts::given`]).
     pub(crate) const LOOSE: Self = Self(1 << 17);
     /// Written with `private` or `protected`, so that no value of another type can stand in for one that has it.
     pub(crate) const GUARDED: Self = Self(1 << 18);
@@ -322,12 +368,6 @@ impl Flags {
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
     }
-}
-
-#[allow(dead_code, reason = "neither language of this phase says it")]
-impl Flags {
-    /// A parameter that a call can write by its name, so that other files can spell it.
-    pub(crate) const NAMED: Self = Self(1 << 21);
 }
 
 impl std::ops::BitOr for Flags {
@@ -442,6 +482,8 @@ pub(crate) enum Usage {
     Either,
     /// The name of an element that refers to a value, not a built-in tag.
     ElementName,
+    /// A string that can be the name or another one: `object[flag ? "one" : "two"]`.
+    Perhaps,
 }
 
 impl Usage {
@@ -471,7 +513,7 @@ pub(crate) enum Lexical {
 }
 
 /// What gives a name a meaning in a scope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Binder {
     Decl(DeclId),
     Import(ImportId),
@@ -480,9 +522,9 @@ pub(crate) enum Binder {
 /// The bindings of one name that can be in force where it is used.
 #[derive(Debug)]
 pub(crate) struct Among {
-    /// In source order.
+    /// Each of them on some way. A reader is shown the first.
     pub each: Vec<Binder>,
-    /// Whether nobody worked out if there are others, or if each of them gets as far as the use.
+    /// It can be something else as well.
     pub is_open: bool,
 }
 
@@ -833,9 +875,9 @@ pub(crate) struct FileFacts {
     pub passes_on: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
-    /// The values that code gives to names of objects that nobody here knows, and to names that no scope declares. Another
-    /// file can declare what is meant.
-    pub given: Vec<(NameId, TermId)>,
+    /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
+    /// `window.app = new App()`.
+    pub given: Vec<NameId>,
     /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.
@@ -901,8 +943,9 @@ impl FileFacts {
     /// The declaration at the token of a [`Place::Also`], which is the role before it. Nothing for any other place.
     pub(crate) fn declared_with(&self, id: UseId) -> Option<DeclId> {
         let Place::Also(_) = self.uses[id].place else { return None };
-        match self.uses[Id::new(id.index() - 1)].place {
-            Place::Declaration(decl) => Some(decl),
+        let before = &self.uses.as_slice()[id.index().checked_sub(1)?];
+        match before.place {
+            Place::Declaration(decl) if before.span == self.uses[id].span => Some(decl),
             _ => None,
         }
     }

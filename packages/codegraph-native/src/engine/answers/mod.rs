@@ -160,6 +160,6 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
     }
 }
 
-fn is_type(kind: DeclKind) -> bool {
+pub(crate) fn is_type(kind: DeclKind) -> bool {
     matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type | DeclKind::Enum)
 }
