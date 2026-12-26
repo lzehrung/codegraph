@@ -388,14 +388,14 @@ describe("codegraph config", () => {
 
     const firstReport: BuildReport = { timings: {} };
     await buildProjectIndex(root, {
-      cache: "memory",
+      cache: "disk",
       languageExtensions: { ".tpl": "html" },
       report: firstReport,
     });
 
     const secondReport: BuildReport = { timings: {} };
     await buildProjectIndex(root, {
-      cache: "memory",
+      cache: "disk",
       languageExtensions: { ".tpl": "html", tpl: "html" },
       report: secondReport,
     });

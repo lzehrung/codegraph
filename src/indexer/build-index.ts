@@ -1478,6 +1478,7 @@ type ReconciledFiles = {
   unlistedSymlinkTargets: NonNullable<IndexManifest["unlistedSymlinkTargets"]>;
   /** The recorded links that the listing does not reach and that lead elsewhere now. */
   changedUnlistedLinks: string[];
+  completeCheckProgress: (total: number) => void;
 };
 
 type IndexBuildRunState = {
@@ -1637,6 +1638,14 @@ const TRANSIENT_BUILD_TIMING_STEP_NAMES: Record<string, true> = {
   "manifest-write": true,
   "cache-prune": true,
   "metadata-discovery": true,
+  "engine-manifests": true,
+  "engine-restore": true,
+  "engine-read": true,
+  "engine-commit": true,
+  "engine-commit-facts": true,
+  "engine-commit-tables": true,
+  "engine-unlisted": true,
+  "engine-modules": true,
   finalize: true,
   "snapshot-write": true,
 };
@@ -3141,6 +3150,14 @@ async function buildIndexFromFileListInProbeCache(
     if (isConfinedFileReadError(error)) throw error;
     return null;
   };
+  let buildStartedAt: number | undefined;
+  const progressMode = helperOpts.reconciled ? "update" : "build";
+  const totalFiles = normalizedFiles.length;
+  const ensureBuildProgressStarted = (): void => {
+    if (buildStartedAt !== undefined) return;
+    buildStartedAt = performance.now();
+    emitIndexLifecycleProgress(opts, "start", progressMode, totalFiles);
+  };
   const engineBuild = engineSelection
     ? await buildWithEngine({
         selection: engineSelection,
@@ -3154,8 +3171,11 @@ async function buildIndexFromFileListInProbeCache(
         readManifest: async (file) => (await readAdmittedBytes(file)).toString("utf8"),
         opts,
         history: helperOpts.engineHistory,
+        workspaceConfig,
+        onRead: ensureBuildProgressStarted,
       })
     : undefined;
+  engineBuild?.reportFiles(report);
   const tsconfigMatchPathByDirectory = new Map<string, Promise<MatchPathFn | undefined>>();
   const loadMatchPathForFile = (file: string): Promise<MatchPathFn | undefined> => {
     const directory = path.dirname(file);
@@ -3190,7 +3210,7 @@ async function buildIndexFromFileListInProbeCache(
       );
       installProjectFileFactsReaders(workerSetup, report);
       projectExtractionStartedAt = performance.now();
-      emitIndexLifecycleProgress(opts, "start", "build", normalizedFiles.length);
+      ensureBuildProgressStarted();
       projectFileExtractions = await extractProjectFilesBeforeResolution({
         files: earlyFiles,
         opts,
@@ -3408,7 +3428,7 @@ async function buildIndexFromFileListInProbeCache(
       const lateExtractionStart = performance.now();
       if (projectExtractionStartedAt === undefined) {
         projectExtractionStartedAt = lateExtractionStart;
-        emitIndexLifecycleProgress(opts, "start", "build", normalizedFiles.length);
+        ensureBuildProgressStarted();
       }
       const lateExtractions = await extractProjectFilesBeforeResolution({
         files: lateProjectFactMisses,
@@ -3470,14 +3490,7 @@ async function buildIndexFromFileListInProbeCache(
         }
       : undefined;
     let processedFiles = 0;
-    const totalFiles = normalizedFiles.length;
-    let buildStartedAt: number | undefined = projectExtractionStartedAt;
-    const ensureBuildProgressStarted = (): void => {
-      if (buildStartedAt !== undefined) return;
-      buildStartedAt = performance.now();
-      emitIndexLifecycleProgress(opts, "start", "build", totalFiles);
-    };
-    if (cacheMisses.length || engineBuild?.read.size) ensureBuildProgressStarted();
+    if (cacheMisses.length) ensureBuildProgressStarted();
     const reusableJsonCandidateFiles = new Set<string>();
     const manifestRootMatchesProject =
       !!manifest && fileIdentityKey(manifest.projectRoot) === fileIdentityKey(projectRoot);
@@ -3497,7 +3510,6 @@ async function buildIndexFromFileListInProbeCache(
           }
           if (failure) {
             graphCollectionFailed = true;
-            recordFileFailure(report, file, failure);
             logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, failure);
           }
           // path-identity: spelling -- See above.
@@ -3642,7 +3654,7 @@ async function buildIndexFromFileListInProbeCache(
           opts.onProgress({
             type: "progress",
             phase: "update",
-            mode: "build",
+            mode: progressMode,
             message: `Indexed ${file}`,
             current: processedFiles,
             total: totalFiles,
@@ -3747,6 +3759,7 @@ async function buildIndexFromFileListInProbeCache(
           activity: "Writing disk cache",
           current: totalFiles,
           total: totalFiles,
+          mode: progressMode,
           fn: () => writeModulesToCache(projectRoot, pendingCacheWrites, opts),
         });
       } else {
@@ -3787,6 +3800,7 @@ async function buildIndexFromFileListInProbeCache(
       activity: "Resolving workspace manifests",
       current: totalFiles,
       total: totalFiles,
+      mode: progressMode,
       fn: () =>
         collectWorkspaceManifestDependencyEdges(
           projectRoot,
@@ -3881,6 +3895,7 @@ async function buildIndexFromFileListInProbeCache(
         activity: "Writing index manifest",
         current: totalFiles,
         total: totalFiles,
+        mode: progressMode,
         fn: () =>
           writeIndexManifestSnapshot({
             projectRoot,
@@ -3927,7 +3942,7 @@ async function buildIndexFromFileListInProbeCache(
     const discoveredInsideFinalize = projectFiles === undefined;
     const finalizeStartedAt = performance.now();
     if (buildStartedAt !== undefined) {
-      emitIndexBuildActivity(opts, "Finalizing project graph", totalFiles, totalFiles);
+      emitIndexBuildActivity(opts, "Finalizing project graph", totalFiles, totalFiles, progressMode);
     }
     const index = await finalizeProjectIndex({
       projectRoot,
@@ -3963,6 +3978,7 @@ async function buildIndexFromFileListInProbeCache(
         activity: "Writing project snapshot",
         current: totalFiles,
         total: totalFiles,
+        mode: progressMode,
         fn: () => {
           const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
             index,
@@ -3986,7 +4002,15 @@ async function buildIndexFromFileListInProbeCache(
       // for lifecycle and agent commands - so timing from `buildStartedAt` alone reported a
       // fraction of the elapsed time and made a slow discovery look free.
       const progressStartedAt = opts?.progressStartedAt ?? buildStartedAt;
-      emitIndexLifecycleProgress(opts, "complete", "build", index.byFile.size, performance.now() - progressStartedAt);
+      emitIndexLifecycleProgress(
+        opts,
+        "complete",
+        progressMode,
+        index.byFile.size,
+        performance.now() - progressStartedAt,
+      );
+    } else {
+      helperOpts.reconciled?.completeCheckProgress(totalFiles);
     }
     engineBuild?.publish(index);
     return index;
@@ -5144,6 +5168,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             readManifest: (file) => fsp.readFile(file, "utf8"),
             opts,
             history: plan?.engineHistory,
+            workspaceConfig,
           })
         : undefined;
       const inputs = await collectIndexInputs(projectRoot, {
@@ -5186,8 +5211,10 @@ async function buildProjectIndexIncrementalInProbeCache(
       }
       if (timings) timings.graphMs = 0;
       if (report) {
-        if (snapshotLoad.analysisReport?.backend) report.backend = snapshotLoad.analysisReport.backend;
+        const backend = snapshotLoad.analysisReport?.backend;
+        if (backend) report.backend = engineBuild?.read.size ? structuredClone(backend) : backend;
         if (!report.backend) initNativeBackendReport(report);
+        engineBuild?.reportFiles(report);
         snapshot.buildReport = report;
       }
       if (graphDelta) graphDelta.publication = { kind: "unchanged" };
@@ -5222,8 +5249,20 @@ async function buildProjectIndexIncrementalInProbeCache(
       !additionalFiles.length &&
       !gitChangeCandidates.size;
     if (canSkipFileValidation) {
+      // Stat equality suffices for the legacy snapshot, not for restoring facts about untracked text.
+      const unsigned = untrackedFiles.filter(isEngineFile).concat(linkedPlan.files.filter(isEngineFile));
+      const signatures = unsigned.length
+        ? await prepareFileSignatures({
+            projectRoot,
+            files: unsigned,
+            gitSigMap: new Map(),
+            cacheEnabled,
+            signatureStrict: opts.cacheStrict,
+            concurrency: conc,
+          })
+        : undefined;
       // path-identity: spelling -- The listing takes the spelling of each entry that it keeps.
-      const snapshot = await reuseUnchangedSnapshot((file) => trackedEntries[file]);
+      const snapshot = await reuseUnchangedSnapshot((file) => signatures?.get(file) ?? trackedEntries[file]);
       if (snapshot) {
         if (timings) timings.totalMs = Math.round(performance.now() - totalStart);
         completeCheckProgress(allFiles.size);
@@ -5360,6 +5399,17 @@ async function buildProjectIndexIncrementalInProbeCache(
       }
       // What follows updates module rows, which the files of the Rust engine do not have.
       if (engineSelection) {
+        const metadataStart = performance.now();
+        const projectFiles = await discoverProjectFilesWithGitCandidates(projectRoot, {
+          ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
+          ...(sourceListing?.gitCandidates !== undefined ? { knownGitCandidates: sourceListing.gitCandidates } : {}),
+          discoveryContext,
+        });
+        if (discoveryTimings) {
+          const ms = Math.round(performance.now() - metadataStart);
+          discoveryTimings.metadataDiscoveryMs = ms;
+          recordBuildTimingStep(discoveryTimings, { name: "metadata-discovery", ms });
+        }
         return await buildIndexFromFileListShared(projectRoot, listing, opts, {
           manifestMode: "read-write",
           publicationManifest: manifest,
@@ -5367,14 +5417,10 @@ async function buildProjectIndexIncrementalInProbeCache(
           discoveryContext,
           ...deltaHelpers,
           ...(plan?.engineHistory ? { engineHistory: plan.engineHistory } : {}),
-          projectFiles: await discoverProjectFilesWithGitCandidates(projectRoot, {
-            ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-            ...(sourceListing?.gitCandidates !== undefined ? { knownGitCandidates: sourceListing.gitCandidates } : {}),
-            discoveryContext,
-          }),
+          projectFiles,
           transientFiles,
           symlinks: linkedPlan.links,
-          reconciled: { fileSignatures, unlistedSymlinkTargets, changedUnlistedLinks },
+          reconciled: { fileSignatures, unlistedSymlinkTargets, changedUnlistedLinks, completeCheckProgress },
         });
       }
       const publicationId = newModulePublicationId();

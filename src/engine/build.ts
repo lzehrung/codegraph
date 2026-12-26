@@ -5,19 +5,21 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
 import { engineFactsStore, type EngineFactsStore } from "../indexer/build-cache/module-cache.js";
+import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { getLanguageById } from "../languages/registry.js";
 import type { LanguageDefinition } from "../languages/types.js";
+import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
 import { NO_FILE, readFileState, SOME_FILE, type FileState, type FileStates } from "../util/file-state.js";
 import { confineResolvedPath, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { GO_MODULE_MANIFEST, GO_WORKSPACE_MANIFEST, parseGoWorkModuleRoots } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
-import { fileExists, loadWorkspaceConfig } from "../util/workspace.js";
+import { fileExists, type WorkspaceConfig } from "../util/workspace.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import { decodeModules, type EngineModule } from "./modules.js";
 import type { EngineSelection } from "./selection.js";
@@ -43,12 +45,14 @@ export type EngineBuildInput = {
   readManifest: (file: string) => Promise<string>;
   opts: BuildOptions | undefined;
   history: EngineHistory | undefined;
+  workspaceConfig: WorkspaceConfig | undefined;
+  onRead?: () => void;
 };
 
 export type EngineBuild = {
   /** What the engine made of each owned file, by its listed spelling. */
   rows: ReadonlyMap<string, EngineModule>;
-  /** The files whose text this build had to read. */
+  /** The files for which this build could not restore source facts. */
   read: ReadonlySet<string>;
   /** Names this engine and all texts that the answers follow. */
   texts: string;
@@ -56,6 +60,8 @@ export type EngineBuild = {
   inputs: FileStates;
   /** Whether a file failed for a reason that may be gone the next time. */
   isUnsettled: boolean;
+  /** Adds this build's extraction, failed file and cache counts to the shared report. */
+  reportFiles(report: BuildReport | undefined): void;
   /**
    * Lets a finished index answer from this build, and the next build of the owner start from it. With a disk cache the
    * next process can start from it too. Until somebody calls it the build leaves no trace.
@@ -73,7 +79,9 @@ function leaveMemoryAtExit({ EngineGeneration }: EngineBinding): void {
 }
 
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
-  const { selection, projectRoot, files, signatureOf, knownText, readBytes, readManifest, opts, history } = input;
+  const { selection, projectRoot, files, signatureOf, knownText, readBytes, readManifest, opts, history, onRead } =
+    input;
+  const workspace = input.workspaceConfig;
   const { engine, languages } = selection;
   leaveMemoryAtExit(engine);
   const root = normalizePath(path.resolve(projectRoot));
@@ -97,7 +105,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     return entries.filter((entry) => entry !== undefined);
   };
   const manifests = (
-    await Promise.all([readGoManifests(root, listed, readFound), readNodeManifests(root, listed, readFound)])
+    await Promise.all([readGoManifests(root, listed, readFound), readNodeManifests(root, listed, readFound, workspace)])
   ).flat();
   clock("engine-manifests");
   const update = origin.update(
@@ -109,24 +117,55 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const engineBuild = origin.builtFrom();
   const store = engineFactsStore(projectRoot, opts, engineBuild);
   // What an owner has is never older than the store.
-  if (store && !base) update.restore(store.find(staleFiles()), threads);
+  const stored = store && !base ? store.find(staleFiles()) : undefined;
+  if (stored) update.restore(stored.exact, threads);
   clock("engine-restore");
-  const stale = staleFiles();
-  const sources = await mapLimit(stale, READ_CONCURRENCY, async ({ file }): Promise<Source> => {
+  let staleAt = update.stale();
+  let stale = Array.from(staleAt, (at) => listed[at]!).filter(isOwned);
+  if (stale.length) onRead?.();
+  let sources = await mapLimit(stale, READ_CONCURRENCY, async ({ file }): Promise<Source> => {
     const text = knownText?.(file);
     // Bytes that are not UTF-8 decode to U+FFFD, so only a text with one, which a file can also hold, needs its bytes.
     return text === undefined || text.includes("\uFFFD") ? decodeBytes(await readBytes(file)) : { text, isUtf8: true };
   });
-  const texts = sources.map((source) => source.text);
   clock("engine-read");
   // Only a later update or process asks what the signatures vouch for, so a build without either saves the work.
   const isAsked = !!history || !!store;
-  const signed = texts.map(
-    (text, at) => isAsked && text !== null && sourceMatchesSignature(text, signatureOf(stale[at]!.file)),
+  let signed = sources.map(
+    ({ text }, at) => isAsked && text !== null && sourceMatchesSignature(text, signatureOf(stale[at]!.file)),
   );
-  const utf8 = sources.map((source) => source.isUtf8);
-  const staleAt = update.stale();
-  const finished = update.finish(texts, signed, utf8, manifests, threads);
+  const rekeyed: (OwnedFile & { facts: Uint8Array })[] = [];
+  if (stored?.unsigned) {
+    // Staging changes the kind of signature. Restore the old facts only when both identities vouch for these bytes.
+    const unsigned = stored.unsigned;
+    const proofs = stale.map(({ file }, at) => {
+      const prior = unsigned.get(file);
+      const { text, isUtf8 } = sources[at]!;
+      return prior && signed[at] && isUtf8 && text !== null && sourceMatchesSignature(text, prior)
+        ? prior.facts
+        : undefined;
+    });
+    if (proofs.some(Boolean)) {
+      update.restore(proofs, threads);
+      const remaining = update.stale();
+      const pending = new Set(remaining);
+      const needsExtraction = (_: unknown, at: number): boolean => pending.has(staleAt[at]!);
+      for (const [at, facts] of proofs.entries()) {
+        if (facts && !pending.has(staleAt[at]!)) rekeyed.push({ ...stale[at]!, facts });
+      }
+      stale = stale.filter(needsExtraction);
+      sources = sources.filter(needsExtraction);
+      signed = signed.filter(needsExtraction);
+      staleAt = remaining;
+    }
+  }
+  const finished = update.finish(
+    sources.map(({ text }) => text),
+    signed,
+    sources.map(({ isUtf8 }) => isUtf8),
+    manifests,
+    threads,
+  );
   clock("engine-commit");
   // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
   // of a listed file that it would find later.
@@ -148,21 +187,51 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   clock("engine-modules");
   /** Keeps what this build read. Facts under a signature have to be those of the content that it names. */
   const keepFacts = (to: EngineFactsStore): void => {
-    const numbers = generation.files();
-    const facts = generation.keep(staleAt.map((at) => numbers[at]!));
-    to.keep(
-      stale.flatMap((each, at) => {
+    if (stale.length) {
+      const numbers = generation.files();
+      const facts = generation.keep(staleAt.map((at) => numbers[at]!));
+      for (const [at, each] of stale.entries()) {
         const own = signed[at] ? facts[at] : undefined;
-        return own ? [{ ...each, facts: own }] : [];
-      }),
-    );
+        if (own) rekeyed.push({ ...each, facts: own });
+      }
+    }
+    to.keep(rekeyed);
   };
+  const rows = new Map(Array.from(view.files.values(), (row) => [row.module.file, row]));
   return {
-    rows: new Map(Array.from(view.files.values(), (row) => [row.module.file, row])),
+    rows,
     read: new Set(stale.map(({ file }) => file)),
     texts: `${engineBuild}:${generation.texts()}`,
     inputs,
     isUnsettled: unsettled > 0,
+    reportFiles: (report) => {
+      if (!report) return;
+      if (opts?.cache && opts.cache !== "off") {
+        const cache = initCacheReport(report, opts.cache)!;
+        cache.hits += rows.size - stale.length;
+        cache.misses += stale.length;
+      }
+      for (const { file } of stale) {
+        const { module, failure, fallbackReason } = rows.get(file)!;
+        if (failure) recordFileFailure(report, file, failure);
+        const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
+        if (!support) continue;
+        recordNativeBackendOutcome(report, {
+          usedNative: module.nativeOutcome === "used",
+          support,
+          file,
+          ...(fallbackReason ? { fallbackReason } : {}),
+          ...(failure ? { error: failure } : {}),
+        });
+        if (module.parserDegraded) {
+          recordParserBackendDegradation(report, {
+            file,
+            languageId: support.id,
+            nativeError: failure ?? "The source contains bytes that are not UTF-8",
+          });
+        }
+      }
+    },
     publish: (index) => {
       attachEngineView(index, view);
       // Another build may have finished in between. Its state is as good a start for the next one.
@@ -259,13 +328,13 @@ async function readNodeManifests(
   root: string,
   listed: readonly ListedFile[],
   read: ReadManifests,
+  workspace: WorkspaceConfig | undefined,
 ): Promise<EngineManifest[]> {
   const directories = directoriesOf(root, listed, "node-package");
   if (!directories.size) return [];
-  const [packages, nearest, workspace] = await Promise.all([
+  const [packages, nearest] = await Promise.all([
     read(Array.from(directories, (directory) => `${directory}/package.json`)),
     read(Array.from(directories, (directory) => `${directory}/${COMPILER_CONFIG}`)),
-    loadWorkspaceConfig(root),
   ]);
   const configs = new Map(nearest.map((config) => [config.path, config]));
   for (let open = nearest; open.length; ) {

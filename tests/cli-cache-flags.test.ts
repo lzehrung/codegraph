@@ -157,20 +157,27 @@ it("refs --cache-verify moves the use sites and preserves complete coverage", as
 
 it("rename-preview --cache-verify edits only the sites bound to the selected declaration", async () => {
   const root = await createIndexedGitProjectWithHiddenEdit();
+  const preview = (file: string, flags: string[]) =>
+    readCliJson<RenamePreviewResponse>(root, ["rename-preview", `${file}::target`, "renamed", ...flags]);
   const edits = async (file: string, flags: string[]) => {
-    const result = await readCliJson<RenamePreviewResponse>(root, [
-      "rename-preview",
-      `${file}::target`,
-      "renamed",
-      ...flags,
-    ]);
+    const result = await preview(file, flags);
     expect(result.safe).toBe(true);
     return result.edits.map((edit) => fixtureSite(root, edit)).sort();
   };
 
-  // The Rust engine sees that the text is not the indexed one, and offers no edits for it.
-  if (RUST_ENGINE) await expect(edits(lib, [])).rejects.toThrow("Query source changed");
-  else expect(await edits(lib, [])).toEqual([`${lib}:1:17`, ...useSites]);
+  if (RUST_ENGINE) {
+    const stale = await preview(lib, []);
+    expect(stale.safe).toBe(false);
+    expect(stale.edits.map((edit) => fixtureSite(root, edit))).toEqual([`${lib}:1:17`]);
+    expect(stale.unsafeSites).toContainEqual(
+      expect.objectContaining({
+        location: expect.objectContaining({ file: use }),
+        provenance: expect.objectContaining({ reason: "File changed after indexing." }),
+      }),
+    );
+  } else {
+    expect(await edits(lib, [])).toEqual([`${lib}:1:17`, ...useSites]);
+  }
   expect(await edits(lib, ["--cache-verify"])).toEqual([`${lib}:1:17`]);
   expect(await edits(alt, ["--cache-verify"])).toEqual([`${alt}:1:17`, ...useSites]);
 });
