@@ -61,7 +61,9 @@ type DifferenceAfterEdit =
   /** The Rust engine compares contents, so it sees an edit that Git was told to ignore. */
   | "a hidden edit"
   /** The Rust engine looks for the files behind missing imports in every build. */
-  | "a new ignored file";
+  | "a new ignored file"
+  /** Go can reach a field through a typed receiver or a typed result from another package. */
+  | "a field reached through another package";
 
 /** What a test expects of the engine that answers in this run. */
 export function byEngine<T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: T): T {

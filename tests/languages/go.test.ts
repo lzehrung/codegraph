@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../../src/index.js";
 import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
+import { byEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { runLanguageTests } from "./runner.js";
@@ -298,7 +299,7 @@ const definition: LanguageTestDefinition = {
 runLanguageTests(definition);
 
 describe("Go fields exposed by another package", () => {
-  it.each(WARM_BUILDS)("keeps an unchecked indirect consumer unsafe ($name)", async (warm) => {
+  it.each(WARM_BUILDS)("distinguishes indirect field selectors from decoys ($name)", async (warm) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-indirect-field-"));
     const app = "app/main.go";
     const cmd = "cmd/main.go";
@@ -327,13 +328,7 @@ describe("Go fields exposed by another package", () => {
         [cmd]: decoy,
       });
       const query = { uses: [directUse], declarations: [field], rename: true, newName: "Total" };
-      const check = async (
-        coverage: "complete" | "partial",
-        safe: boolean,
-        source: string,
-        commandSource = decoy,
-        pointer = true,
-      ) => {
+      const check = async (source: string, commandSource = decoy, pointer = true, indirectSite?: string) => {
         const holderSource = holder(pointer);
         await writeFiles(root, { [app]: source, [cmd]: commandSource, [directUse.file]: holderSource });
         const { index, cold } = await warmMatchingCold(warm, root);
@@ -342,16 +337,22 @@ describe("Go fields exposed by another package", () => {
         expect(result.gotos).toEqual(["store/repo.go:2:20"]);
         const column = placeOf({ [directUse.file]: holderSource }, directUse).column;
         const sites = [`holder/holder.go:4:${column}`, "store/repo.go:2:20"];
-        expect(result.references).toEqual([{ coverage, sites }]);
-        expect(result.renames).toEqual([{ safe, sites }]);
+        // Applying the Rust previews compiles, including when the command reaches the field through app.Get().
+        const expected = byEngine(
+          "a field reached through another package",
+          { coverage: indirectSite ? "partial" : "complete", safe: !indirectSite, sites },
+          { coverage: "complete", safe: true, sites: indirectSite ? [indirectSite, ...sites] : sites },
+        );
+        expect(result.references).toEqual([{ coverage: expected.coverage, sites: expected.sites }]);
+        expect(result.renames).toEqual([{ safe: expected.safe, sites: expected.sites }]);
       };
-      await check("complete", true, directSource);
-      await check("partial", false, indirectSource);
-      await check("partial", false, directSource, transitive);
-      await check("partial", false, directSource, transitive, false);
+      await check(directSource);
+      await check(indirectSource, decoy, true, "app/main.go:4:49");
+      await check(directSource, transitive, true, "cmd/main.go:3:38");
+      await check(directSource, transitive, false, "cmd/main.go:3:38");
       closeDiskCacheDatabase(root);
-      await check("partial", false, directSource, transitive, false);
-      await check("complete", true, directSource, decoy, false);
+      await check(directSource, transitive, false, "cmd/main.go:3:38");
+      await check(directSource, decoy, false);
     } finally {
       closeDiskCacheDatabase(root);
       await rm(root, { recursive: true, force: true });
