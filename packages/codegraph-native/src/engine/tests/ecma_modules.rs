@@ -512,6 +512,20 @@ fn only_a_public_name_can_be_meant_from_elsewhere() {
     assert_eq!(uses, ["user.ts:1:18 show", "user.ts:1:26 path", "user.ts:3:1 path", open]);
 }
 
+/// A barrel gives a name to the one value of each of its modules. None of them has the name of another one.
+#[test]
+fn a_default_export_has_only_the_names_that_it_gets() {
+    let one = "export default function () {}\n";
+    let barrel = "export { default as one } from './one'\nexport { default as two } from './two'\n";
+    let user = "import { one } from './index'\none()\nexport const get = (it) => [it.one, it.two]\n";
+    let load = "export const load = (path) => import(path)\n";
+    let files = [("one.js", one), ("two.js", one), ("index.js", barrel), ("user.js", user), ("load.js", load)];
+    let found = uses_of(&Fixture::new(&files).now(), "one.js", one, "|export", Purpose::Read);
+    let open = "OpenUse(UnknownReceiver) user.js:3:32 one";
+    let sites = ["index.js:1:10 default", "index.js:1:21 one", "user.js:1:10 one", "user.js:2:1 one"];
+    assert_eq!(found, [&sites[..], &[open]].concat());
+}
+
 /// A module that code loads without saying which one goes to the files next to it, and in untyped code to any file.
 #[test]
 fn a_module_loaded_by_any_path_goes_to_the_files_around() {
@@ -549,7 +563,7 @@ fn a_module_loaded_by_any_path_goes_to_the_files_around() {
 fn an_unknown_value_is_no_module_unless_one_is_used_as_a_value() {
     let lib = "export function show() {}\n";
     let user = "function open(it) { return it }\nexport const found = open().show\nopen(({ show }) => show)\n\
-        class Kit { static make = (it) => it }\nexport const made = Kit.make(1).show\n";
+        class Kit { static make = (it) => it }\nexport const made = Kit.make(1).show\nopen(({ kit }) => kit.show)\n";
     let barrel = "export { show as other } from './lib'\n";
     let uses = |rest: &str| {
         let files = [("lib.ts", lib), ("user.ts", user), ("barrel.ts", barrel), ("rest.ts", rest)];
@@ -575,7 +589,7 @@ fn an_unknown_value_is_no_module_unless_one_is_used_as_a_value() {
         "import * as lib from './lib'\nexport const all = [lib]",
         "export const load = () => import('./lib')",
     ] {
-        let open = ["2:29", "3:9", "5:33"].map(|at| format!("OpenUse(UnknownReceiver) user.ts:{at} show"));
+        let open = ["2:29", "3:9", "5:33", "6:23"].map(|at| format!("OpenUse(UnknownReceiver) user.ts:{at} show"));
         assert_eq!(uses(rest), open, "{rest}");
     }
     let lib = "export default function () {}\n";

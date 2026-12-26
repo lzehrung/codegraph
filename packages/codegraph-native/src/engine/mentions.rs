@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::facts::{ExportTarget, Family, FileFacts, ImportKind, WHOLE};
+use super::facts::{ExportId, ExportTarget, Family, FileFacts, ImportId, ImportKind, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
 use super::parallel;
 use super::resolve::{Addition, FileResults, ImportResults, ImportTarget};
@@ -132,13 +132,20 @@ impl Source {
     }
 }
 
-/// The names that the imports and exports of a file give to what has another one: the name, the new one, and whether it
-/// is for other files. An import that takes the one value of a module spells no name for it. The module tells what it is
+/// The clause of a file that gives something another name. Only that of an export is for other files.
+#[derive(Clone, Copy)]
+pub(crate) enum Clause {
+    Import(ImportId),
+    Export(ExportId),
+}
+
+/// The names that the imports and exports of a file give to what has another one: the name, the new one, and the clause.
+/// An import that takes the one value of a module spells no name for it. The module tells what it is
 /// ([`About::TakesValue`]), so it is only among these if that module cannot be found.
 pub(crate) fn renames<'f>(
     facts: &'f FileFacts,
     leads: &'f ImportResults,
-) -> impl Iterator<Item = (Name, Name, bool)> + use<'f> {
+) -> impl Iterator<Item = (Name, Name, Clause)> + use<'f> {
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
     let imported = facts.imports.iter().filter_map(move |(id, import)| {
         // A path to a file that is not there says nothing about whom it is missed for.
@@ -149,15 +156,15 @@ pub(crate) fn renames<'f>(
             ImportKind::Whole if is_lost => whole,
             _ => return None,
         };
-        Some((known, facts.name(import.local?), false))
+        Some((known, facts.name(import.local?), Clause::Import(id)))
     });
-    let exported = facts.exports.iter().filter_map(|(_, export)| {
+    let exported = facts.exports.iter().filter_map(|(id, export)| {
         let known = match &export.target {
             ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => *name,
             ExportTarget::Own(decl) => facts.decls[*decl].name,
             _ => return None,
         };
-        Some((facts.name(known), facts.name(export.name?), true))
+        Some((facts.name(known), facts.name(export.name?), Clause::Export(id)))
     });
     count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
     imported.chain(exported).filter(|(known, given, _)| known != given)

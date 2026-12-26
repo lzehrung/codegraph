@@ -1,7 +1,7 @@
 //! Every use of a declaration, every place that keeps the list from being called complete, and whatever stands against
 //! a new name although the list is complete. The last two are different questions.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{LazyCell, OnceCell, RefCell};
 use std::collections::HashSet;
 
 use super::members::{form, importers, Form};
@@ -13,9 +13,11 @@ use crate::engine::facts::{
     Term, TermId, Typing, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
-use crate::engine::mentions::{renames, About};
+use crate::engine::mentions::{renames, About, Clause};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{ecma_modules::hands_on, Given, ImportTarget, Module, Modules, Reason, Resolution, Set};
+use crate::engine::resolve::{
+    ecma_modules::hands_on, Given, ImportResults, ImportTarget, Module, Modules, Reason, Resolution, Set,
+};
 use crate::engine::tables::{FileId, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -559,6 +561,16 @@ fn spellings(
     public: &mut HashedSet<Name>,
 ) -> bool {
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
+    let ways = LazyCell::new(|| ways_out(generation, &modules, About::PassesOn));
+    let is_way = |target: ImportTarget| matches!(target, ImportTarget::File(module) if ways.contains(&module));
+    // `export { default as other } from "./other"` names what another module has.
+    let is_elsewhere = |leads: &ImportResults, clause: Clause| {
+        let is_other = |target: ImportTarget| matches!(target, ImportTarget::File(_)) && !is_way(target);
+        match clause {
+            Clause::Import(id) => leads.targets_of(id).all(is_other),
+            Clause::Export(id) => leads.exports_of(id).next().is_some() && leads.exports_of(id).all(is_other),
+        }
+    };
     let mut is_renamed_back = false;
     let mut open = vec![own];
     while let Some(name) = open.pop() {
@@ -566,20 +578,16 @@ fn spellings(
         let mut given = if name == whole { vec![(default, true)] } else { Vec::new() };
         for file in generation.mentions().of([About::Renames(name)]) {
             let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
-            let known = renames(facts, leads).filter(|(known, ..)| *known == name);
-            given.extend(known.map(|(_, given, is_public)| (given, is_public)));
+            let known = renames(facts, leads).filter(|(known, _, clause)| *known == name && !is_elsewhere(leads, *clause));
+            given.extend(known.map(|(_, given, clause)| (given, matches!(clause, Clause::Export(_)))));
         }
         if name == default || name == whole {
             let kind = if name == default { ImportKind::Default } else { ImportKind::Whole };
-            let ways = ways_out(generation, &modules, About::PassesOn);
             for file in generation.mentions().of(ways.iter().map(|way| About::TakesValue(*way))) {
                 let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
                 count(Work::ClausesSeen, facts.imports.len());
-                let is_way = |id: ImportId| {
-                    let mut targets = leads.targets_of(id);
-                    targets.any(|target| matches!(target, ImportTarget::File(module) if ways.contains(&module)))
-                };
-                let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_way(*id));
+                let is_taken = |id: ImportId| leads.targets_of(id).any(is_way);
+                let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_taken(*id));
                 given.extend(taken.filter_map(|(_, import)| Some((facts.name(import.local?), false))));
             }
         }
@@ -839,7 +847,7 @@ impl Search<'_> {
         }
         // `({ name }) => name` takes a parameter apart.
         let is_parameter = |role: &Use| matches!(role.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::PARAMETER));
-        if !roles(facts, id).iter().any(is_parameter) && !self.is_followed(file, of, 0) {
+        if !roles(facts, id).iter().any(is_parameter) && !self.is_followed(file, of, false, 0) {
             return false;
         }
         let name = facts.name(facts.uses[id].name);
@@ -852,14 +860,16 @@ impl Search<'_> {
     }
 
     /// Whether everything that a value is made of is declared here or comes from outside, and nothing of it is a module.
-    fn is_followed(&self, file: FileId, value: TermId, depth: u32) -> bool {
+    /// With `is_passed` it is made of whatever a caller passes.
+    fn is_followed(&self, file: FileId, value: TermId, is_passed: bool, depth: u32) -> bool {
         const MAX_DEPTH: u32 = 16;
         let Some((facts, results)) = self.generation.facts(file).zip(self.generation.results(file)) else { return false };
         if depth >= MAX_DEPTH {
             return false;
         }
-        let inside = |value: TermId| self.is_followed(file, value, depth + 1);
+        let inside = |value: TermId| self.is_followed(file, value, is_passed, depth + 1);
         match facts.terms[value] {
+            Term::Unknown => is_passed,
             Term::Name(id) => match results.uses[id.index()] {
                 Resolution::External => true,
                 Resolution::Module(_) => false,
@@ -870,8 +880,7 @@ impl Search<'_> {
                         let is_parameter = decl.flags.has(Flags::PARAMETER);
                         match decl.typing {
                             Typing::Written(_) => true,
-                            Typing::Value(value) if is_parameter && them.terms[value] == Term::Unknown => true,
-                            Typing::Value(value) => self.is_followed(each.file, value, depth + 1),
+                            Typing::Value(value) => self.is_followed(each.file, value, is_parameter, depth + 1),
                             Typing::Unknown => is_parameter || decl.kind != DeclKind::Variable || decl.signature.is_some(),
                         }
                     };
