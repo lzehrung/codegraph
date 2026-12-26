@@ -697,41 +697,6 @@ export const ENGINE_DIFFERENCES = table({
       calls: ["use.go:Call -> use.go:Run @use.go:9:6"],
     },
   },
-  "a field of a script class": {
-    why: "Everything that the project gives the field has one type.",
-    files: {
-      "a.js":
-        "class Repo {\n  save() {}\n}\nclass Service {\n  repo = new Repo();\n  run() {\n    this.repo.save();\n  }\n}\nnew Service().run();\n",
-    },
-    uses: [
-      {
-        file: "a.js",
-        line: 7,
-        token: "save",
-      },
-    ],
-    declarations: [
-      {
-        file: "a.js",
-        line: 2,
-        token: "save",
-      },
-    ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial a.js:2:3"],
-      safe: [false],
-      calls: [],
-    },
-    rust: {
-      gotos: ["a.js:2:3"],
-      kinds: ["function"],
-      references: ["complete a.js:2:3 a.js:7:15"],
-      safe: [true],
-      calls: ["a.js:run -> a.js:save @a.js:7:15"],
-    },
-  },
   "a static member of the same name": {
     why: "A static member and a member of the values are two things.",
     files: {

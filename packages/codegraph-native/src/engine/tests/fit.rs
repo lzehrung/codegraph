@@ -3,23 +3,27 @@
 //! Each test lowers one snippet with a few rules of its own, drops the syntax tree, and answers from facts and tables
 //! alone. The class rules of ECMAScript stand in for those of the language.
 
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use tree_sitter::{Node, Parser};
 
+use crate::engine::arena::Id;
 use crate::engine::facts::testing::{kinds_of, lower_ecma, parts, Builder, Tokens, ROOT_PATH};
 use crate::engine::facts::{
-    Base, BaseKind, DeclKind, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place, ScopeKind,
-    Signature, Term, TermId, Typing, Usage,
+    BaseKind, DeclKind, Export, ExportTarget, FileFacts, Flags, Import, ImportKind, Language, Lexical, Marks, Meaning,
+    Opening, Place, ScopeKind, Signature, Standing, Tag, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
-use crate::engine::resolve::{resolve_file, Given, Modules, Passed, Passes, Resolution};
-use crate::engine::tables::{FileId, FileState, Found, Key, KeyHash, PathRules, Reader, Row, Tables, TypeKey};
+use crate::engine::resolve::{resolve_file, resolve_imports, ImportResults, Resolution};
+use crate::engine::tables::{
+    FileId, FileState, Found, Key, KeyHash, Modules, Passed, Passes, PathRules, Reader, Row, Tables, TypeKey,
+};
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
 /// The facts of one file by the rules of a test. The tree is gone when this returns.
-fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
+pub(super) fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> FileFacts {
     let parser = language_for_id(grammar).unwrap();
     let tree = parse_source(source, grammar, &parser).unwrap();
     let tokens = Tokens::of_tree(
@@ -34,23 +38,18 @@ fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> Fil
     builder.finish()
 }
 
-struct Project {
-    tables: Tables,
+pub(super) struct Project {
+    pub tables: Tables,
     files: Vec<(&'static str, Arc<FileFacts>)>,
+    imports: Vec<OnceCell<ImportResults>>,
     passed: Passed,
 }
 
 impl Modules for Project {
-    fn facts(&self, module: FileId) -> Option<&FileFacts> {
-        Some(&self.files[module.index()].1)
-    }
-
-    fn passes(&self, _: FileId) -> &Passes {
-        const { &Passes::NOTHING }
-    }
-
-    fn exports(&self, given: Given) -> bool {
-        self.tables.exports(given.module, given.name)
+    fn passes(&self, module: FileId) -> &Passes {
+        let facts = &self.files[module.index()].1;
+        let resolve = || resolve_imports(module, facts, Reader::new(&self.tables, self));
+        &self.imports[module.index()].get_or_init(resolve).passes
     }
 
     fn passed(&self) -> &Passed {
@@ -59,9 +58,9 @@ impl Modules for Project {
 }
 
 impl Project {
-    fn new(files: Vec<(&'static str, FileFacts)>) -> Self {
+    pub(super) fn new(files: Vec<(&'static str, FileFacts)>) -> Self {
         let tables = Tables::new(PathRules::default());
-        let mut project = Self { tables, files: Vec::new(), passed: Passed::default() };
+        let mut project = Self { tables, files: Vec::new(), imports: Vec::new(), passed: Passed::default() };
         for (path, facts) in files {
             project.put(path, facts);
         }
@@ -69,7 +68,7 @@ impl Project {
     }
 
     /// Adds or replaces a file and returns the keys that changed with it.
-    fn put(&mut self, path: &'static str, facts: FileFacts) -> crate::engine::tables::ChangedKeys {
+    pub(super) fn put(&mut self, path: &'static str, facts: FileFacts) -> crate::engine::tables::ChangedKeys {
         let known = self.files.iter().position(|(each, _)| *each == path);
         let file = FileId(known.unwrap_or(self.files.len()) as u32);
         let rows = Row::of_file(self.tables.rules(), file, path, Some(Language::TypeScript), Some(&facts));
@@ -81,18 +80,31 @@ impl Project {
         }
         let (tables, changed) = self.tables.with(vec![(file, state)]);
         self.tables = tables;
+        self.imports = self.files.iter().map(|_| OnceCell::new()).collect();
+        self.passed = Passed::default();
         changed
     }
 
     /// Line and target of every use of `name` in a file, the target as file and line.
-    fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
+    pub(super) fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
         let facts = &self.files[file].1;
-        let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables), self);
+        let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables, self));
         let uses = facts.uses.iter().filter(|(_, each)| facts.text(each.name) == name);
         uses.map(|(id, each)| {
-            (facts.lines.line_and_column(each.span.start).0, self.show(file, results.uses[id.index()]))
+            let shown = match results.set(id) {
+                Some(set) => {
+                    let each = set.symbols.iter().map(|symbol| Resolution::Target(*symbol)).chain(set.rest);
+                    each.map(|each| self.show(file, each)).collect::<Vec<_>>().join(" + ")
+                }
+                None => self.show(file, results.uses[id.index()]),
+            };
+            (facts.lines.line_and_column(each.span.start).0, shown)
         })
         .collect()
+    }
+
+    pub(super) fn facts_of(&self, file: u32) -> &FileFacts {
+        &self.files[file as usize].1
     }
 
     fn show(&self, file: usize, resolution: Resolution) -> String {
@@ -270,6 +282,47 @@ fn a_python_attribute_assigned_in_the_constructor_is_a_member_with_a_type() {
     assert_eq!(project.targets(0, "save"), [(2, "service.py:2".into()), (10, "service.py:2".into())]);
 }
 
+/// Functions whose parameters are functions themselves, which take any number of values.
+fn python_functions(node: Node, b: &mut Builder) {
+    if node.kind() != "function_definition" {
+        return parts(node).into_iter().for_each(|part| python_functions(part, b));
+    }
+    let decl = b.declare(node.child_by_field_name("name").unwrap(), DeclKind::Function, Flags::EXPORTED);
+    b.enter(ScopeKind::Function, b.span(node));
+    let mut params = Vec::new();
+    for name in parts(node.child_by_field_name("parameters").unwrap()) {
+        let inner = b.tagged(&[(Builder::unknown(), Tag { marks: Marks::MANY, ..Tag::default() })]);
+        let inner = b.facts.signatures.push(Signature { params: inner, ..Signature::default() });
+        let parameter = b.declare(name, DeclKind::Variable, Flags::PARAMETER);
+        let (label, parameter) = (Some(b.facts.decls[parameter].name), Some(parameter));
+        params.push((b.term(Term::Function(inner)), Tag { label, parameter, marks: Marks::default() }));
+    }
+    let signature = Signature { params: b.tagged(&params), ..Signature::default() };
+    b.facts.decls[decl].signature = Some(b.facts.signatures.push(signature));
+    b.leave();
+}
+
+#[test]
+fn a_python_parameter_belongs_to_one_of_several_functions_with_the_same_name() {
+    let source = "def send(port): pass\ndef send(port, deep): pass\n";
+    let facts = lower_with("python", source, python_functions);
+    let stable = |name: &str| -> Vec<_> {
+        facts.decls.iter().filter(|(_, decl)| facts.text(decl.name) == name).map(|(_, decl)| decl.stable).collect()
+    };
+    let [ports, deeps] = ["port", "deep"].map(stable);
+    assert!(ports.len() == 2 && ports[0] != ports[1]);
+    let many = |item| (item, Tag { marks: Marks::MANY, ..Tag::default() });
+    let named = |item, name: &str, stable| {
+        (item, Tag { label: Some(Name::new(name)), parameter: Some(stable), marks: Marks::default() })
+    };
+    let shapes = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
+    let tags: Vec<_> = shapes.map(|(id, _)| facts.item_shape(id).words.tags.to_vec()).collect();
+    // The list of a parameter stands before the one that it belongs to.
+    let first = vec![many(0), named(1, "port", ports[0])];
+    let second = vec![many(0), many(1), named(2, "port", ports[1]), named(3, "deep", deeps[0])];
+    assert_eq!(tags, [first, second]);
+}
+
 const HEADER: &str = "namespace geo { struct Point { int norm(); }; }\nusing namespace geo;\n";
 const MAIN: &str = "#include \"geo.hpp\"\nint use(Point p) { return p.norm(); }\n";
 
@@ -294,14 +347,12 @@ fn cpp(node: Node, b: &mut Builder) {
         // The top level of the file gets the members of the namespace, and so does whoever includes the file.
         "using_declaration" => {
             let term = b.name_term(node.named_child(0).unwrap(), Place::Bare, Usage::Read);
-            b.facts.bases.push(Base { of: ROOT_PATH, kind: BaseKind::Embeds, term, at: None });
+            b.base(ROOT_PATH, BaseKind::Embeds, term, None);
         }
         "preproc_include" => {
             let from = b.text(field("path")).trim_matches('"').into();
-            let kind = ImportKind::Star;
-            let (scope, type_only, by_require, is_rebound) = (b.scope(), false, false, false);
-            let (local, local_span, imported_span) = (None, None, None);
-            b.import(Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound });
+            b.arrive(node);
+            b.import(Import::new(from, ImportKind::Star, b.scope()));
         }
         "type_identifier" => {
             b.name_term(node, Place::Bare, Usage::Type);
@@ -329,16 +380,16 @@ fn a_header_with_using_namespace_opens_it_for_whoever_includes_the_header() {
     let header = FileId(0);
     let files = vec![("geo.hpp", lower_with("cpp", HEADER, cpp)), ("main.cpp", lower_with("cpp", MAIN, cpp))];
     let mut project = Project::new(files);
-    let reader = Reader::new(&project.tables);
+    let reader = Reader::new(&project.tables, &project);
     let point = included_name(&reader, header, Name::new("Point")).unwrap();
     assert_eq!(project.show(0, Resolution::Target(point.symbol)), "geo.hpp:1");
     assert!(!reader.members(point.ty, Meaning::VALUE, Name::new("norm")).found.is_empty());
     let reads = reader.into_reads();
     // Without the directive the name is gone, and the includer hears of it although it never mentions the namespace.
     let changed = project.put("geo.hpp", lower_with("cpp", HEADER.split('\n').next().unwrap(), cpp));
-    assert!(reads.iter().any(|key| changed.contains(key)));
+    assert!(reads.keys.iter().any(|key| changed.contains(key)));
     assert!(!changed.contains(&KeyHash::from(Key::Item(point.symbol))));
-    assert_eq!(included_name(&Reader::new(&project.tables), header, Name::new("Point")), None);
+    assert_eq!(included_name(&Reader::new(&project.tables, &project), header, Name::new("Point")), None);
 }
 
 const STORE: &str = "export class Store {\n  name = \"x\"\n}\nexport const store = new Store()\n";

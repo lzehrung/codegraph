@@ -329,15 +329,9 @@ fn spread<'g>(
     if let Some(Term::Inline(path)) = path {
         let members = facts.decls.iter().filter(|(_, decl)| decl.container == path && decl.flags.has(Flags::MEMBER));
         for (id, decl) in members {
-            // `{ name }` holds what the name stands for.
-            let held = match decl.typing {
-                Typing::Value(term) => match facts.terms[term] {
-                    Term::Name(id) if facts.uses[id].span == decl.span => named(id),
-                    _ => None,
-                },
-                _ => None,
-            };
-            let own = if let Some(Lexical::Local(other)) = held { other } else { id };
+            // The token of `{ name }` is a use of what the name stands for as well.
+            let mut roles = facts.uses_at(decl.span.start).filter(|id| facts.uses[*id].span == decl.span);
+            let own = if let Some(Lexical::Local(other)) = roles.find_map(named) { other } else { id };
             rows.extend([0, strings.add(facts.text(decl.name)) + 1, own.index() as u32 + 1, 0, 0]);
             rows.extend(target(ImportTarget::Missing));
             rows.push(0);
@@ -426,7 +420,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    9
+    10
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

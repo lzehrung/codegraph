@@ -15,8 +15,8 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{Given, ImportTarget, Module, Modules, Reason, Resolution, Set};
-use crate::engine::tables::{FileId, UnitId};
+use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
+use crate::engine::tables::{FileId, Given, Modules, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
 
@@ -692,7 +692,9 @@ impl Search<'_> {
                     let how = How::of(self.generation, file, id, reached);
                     found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
                 }
-                let is_more = results.set(id).is_some_and(|set| set.rest.is_some());
+                // One of several bindings can keep the old name, or belong to an alias.
+                let is_one = matches!(each.lexical, Lexical::Among(_));
+                let is_more = is_one || results.set(id).is_some_and(|set| set.rest.is_some());
                 match self.other_name(file, facts, id) {
                     _ if is_shared || is_more => found.obstacles.push(doubt(DoubtKind::SharedToken)),
                     Some(OtherName::Tied) => found.obstacles.push(doubt(DoubtKind::SharedToken)),
@@ -792,7 +794,8 @@ impl Search<'_> {
                 (Place::KeyOrName(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
                 _ => false,
             };
-            let is_open = has_no_role || each.lexical == Lexical::Unsure || is_key;
+            let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
+            let is_open = has_no_role || each.lexical == Lexical::Unsure || is_among || is_key;
             return !is_open || !self.is_in_scope(decl, file, facts, each);
         }
         if has_no_role {

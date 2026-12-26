@@ -40,6 +40,7 @@ import {
   createProjectDiscoveryContext,
   discoveryListsThroughGit,
   filterDiscoveredProjectFileCandidates,
+  findJunctionsAbove,
   findSharedConfigHash,
   listProjectFilesWithGitCandidates,
   DEFAULT_PROJECT_PATTERNS,
@@ -1002,12 +1003,18 @@ export async function reconcileLinkedFiles(args: {
     trackedEntries: args.trackedEntries,
   });
   if (args.rejectedMapped?.length) rejected.push(...args.rejectedMapped);
-  if (candidates && !candidates.paths.length) return { ...NO_LINKED_FILES, retiredFiles: rejected };
   // Git may list junction descendants itself. Keep the ones that pass the same target checks as the full listing.
   const gitListedFiles =
-    candidates && args.untrackedFiles.length
-      ? findLinkedManifestEntries(args.untrackedFiles, candidates.paths)
-      : undefined;
+    candidates && args.untrackedFiles.length ? findLinkedManifestEntries(args.untrackedFiles, candidates.paths) : [];
+  // It reports nothing when a junction with the same texts takes the place of a tracked directory, or gives it back.
+  const entries = Object.keys(args.trackedEntries);
+  const junctions = await findJunctionsAbove(args.projectRoot, entries);
+  gitListedFiles.push(...findLinkedManifestEntries(entries, junctions));
+  const recorded = process.platform === "win32" ? (args.manifest.symlinks ?? []) : [];
+  if (recorded.length) gitListedFiles.push(...findLinkedManifestEntries(listing.trackedPaths?.() ?? [], recorded));
+  if (candidates && !candidates.paths.length && !gitListedFiles.length) {
+    return { ...NO_LINKED_FILES, retiredFiles: rejected };
+  }
   const possibleJunctions = candidates?.possibleJunctions;
   let links: ReadonlyMap<string, SymlinkTarget> | undefined;
   let missing: readonly string[] = [];
@@ -1025,9 +1032,9 @@ export async function reconcileLinkedFiles(args: {
             candidates: candidates.paths,
             // A removed spelling can still open a regular file renamed by case alone.
             ...(possibleJunctions ? { screenOnly: possibleJunctions } : {}),
-            ...(gitListedFiles?.length ? { gitListedFiles } : {}),
+            gitListedFiles,
           }
-        : {},
+        : { gitListedFiles },
       onSymlinkDirectoriesDiscovered: (directories) => {
         symlinkDirectories = directories;
       },
@@ -1041,7 +1048,7 @@ export async function reconcileLinkedFiles(args: {
   // A file below a path that holds a link, or nothing, and that the listing does not reach is gone. A path that holds
   // anything else is ordinary, and Git reports its files.
   const screened = [...(links?.keys() ?? []), ...missing];
-  const unreached = findRetiredLinkedEntries(Object.keys(args.trackedEntries), screened, files);
+  const unreached = findRetiredLinkedEntries(entries, screened, files);
   // Keep actual links, but don't turn ordinary removals screened for a junction into watched symlink paths.
   const absent = [...missing, ...watched];
   const record = nextSymlinkRecord({

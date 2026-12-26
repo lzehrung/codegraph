@@ -27,6 +27,7 @@ export {
   listMemoryCachedModuleFiles,
   loadModuleFromCache,
   memoryCacheEvictionSerial,
+  memoryEngineHistory,
   memoryCacheLostPayloads,
   peekCachedModule,
   pruneDiskModuleCache,

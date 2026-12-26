@@ -295,7 +295,8 @@ fn a_type_and_a_value_of_one_name_are_renamed_together() {
     assert_eq!(uses("type |local", Purpose::Rename), ["kit.ts:5:23 local"]);
 }
 
-/// Nobody checks the values of a JavaScript name, so it has a type only if all that code gives it have the same.
+/// Nobody checks the values of a JavaScript name, so it has the type of its value only if it gets no other one besides
+/// `null`. A member has none.
 #[test]
 fn a_name_without_a_type_holds_whatever_code_gives_it() {
     let kinds = "export class First { run() {} }\nexport class Second { run() {} }\n";
@@ -305,19 +306,33 @@ fn a_name_without_a_type_holds_whatever_code_gives_it() {
         ask(&now, path, &source, ".|run()").join(", ")
     };
     let (first, unknown) = ("kinds.js:1:22 run", "Unresolved(UnknownReceiver)");
-    let agreed = [
-        "let w = new First()\nw = new First()\nw.run()",
+    let single = [
+        "const w = new First()\nw.run()",
+        "let w = new First()\nfunction go() { w.run() }",
+        "let w\nw = new First()\nw.run()",
         "let w\nfunction set() { w = new First() }\nw.run()",
+        "let w\n;[w] = [new First()]\nw.run()",
         "let w = null\nw ??= new First()\nw.run()",
+        "let w\nw = new First()\nw.run()\nw = null\nw = undefined",
+    ];
+    for body in single {
+        assert_eq!(at("main.js", body), first, "{body}");
+    }
+    let open = [
+        "let w = new First()\nw = new First()\nw.run()",
+        "let w\nw = new First()\nif (flag) w = new Second()\nw.run()",
+        "var w\nw = new First()\nvar w = new Second()\nw.run()",
+        "let w = 1\nw = new First()\nw.run()",
+        "let w\nw = 1\nw = new First()\nw.run()",
+        "function go(w) { w ||= new First()\n w.run() }",
+        "function go(w = null) { w = new First()\n w.run() }",
+        "for (let w of all) { w = new First()\n w.run() }",
+        "try { go() } catch (w) { w = new First()\n w.run() }",
+        "let all\nall = [new First()]\nall.push(new Second())\nall[1].run()",
         "class S { w\n constructor() { this.w = new First() }\n go() { this.w.run() } }",
         "class S { w = new First()\n go() { this.w.run() } }\nclass T { w = 1\n set(v) { this.w = v } }",
         "const kit = { w: new First() }, other = {}\nother.w = new Second()\nkit.w.run()",
         "class S { w = new First() }\nconst s = new S()\ns.w = new First()\ns.w.run()",
-    ];
-    for body in agreed {
-        assert_eq!(at("main.js", body), first, "{body}");
-    }
-    let open = [
         "let w = new First()\nif (flag) w = new Second()\nw.run()",
         "var w = new First()\nif (flag) { var w = new Second() }\nw.run()",
         "let w = new First()\nconst set = () => { [w] = [new Second()] }\nw.run()",
@@ -339,50 +354,68 @@ fn a_name_without_a_type_holds_whatever_code_gives_it() {
         "const later = new Promise(start)\n;(await later).run()",
         "const app = require('outside')()\napp.get('store').run()",
         "process.w = new First()\nprocess.w.run()",
+        "Object.assign(process, { w: new First() })\nprocess.w.run()",
+        "function add(page) { page.w = new First() }\nprocess.w.run()",
     ];
     for body in open {
         assert_eq!(at("main.js", body), unknown, "{body}");
     }
     // What a string gives back is none of the project, and neither is a name of an outside object.
-    for body in ["'a,b'.split(',').run()", "const all = []\nall.run()", "process.run()", "new Map().run()"] {
+    let outside = [
+        "'a,b'.split(',').run()",
+        "const all = []\nall.run()",
+        "process.run()",
+        "new Map().run()",
+        "process.w = 1\nprocess.w.run()",
+        "class S { set(v) { this.w = v } }\nprocess.w.run()",
+        "const all = Object.assign({}, { w: new First() })\nprocess.w.run()",
+    ];
+    for body in outside {
         assert_eq!(at("main.js", body), "External", "{body}");
     }
     // The compiler of TypeScript lets a name take nothing that lacks the members of its first value.
-    for body in [open[0], open[2], open[6], "let w\nw = new First()\nw.run()", "let w = null\nw = new First()\nw.run()"]
-    {
+    let checked = [
+        "let w = new First()\nif (flag) w = new Second()\nw.run()",
+        "let w = new First()\nconst set = () => { [w] = [new Second()] }\nw.run()",
+        "function go(w = new First()) { w.run() }",
+        "let w\nw = new First()\nw.run()",
+        "let w = null\nw = new First()\nw.run()",
+        "let w\nif (flag) w = new First()\nelse w = new First()\nw.run()",
+    ];
+    for body in checked {
         assert_eq!(at("main.ts", body), first, "{body}");
     }
     assert_eq!(at("main.ts", "let w\nif (flag) w = new First()\nelse w = new Second()\nw.run()"), unknown);
     assert_eq!(at("main.ts", "const all = []\nall.push(new First())\nall[0].run()"), unknown);
 }
 
-/// An object of a module, a global name of a script and one of the platform can take a value in any file.
+/// A name that scripts share and one of the platform can take a value in any file. Only the name says so, whatever the
+/// value is.
 #[test]
 fn a_value_from_another_file_counts_as_well() {
-    let kinds = "export class First { run() {} }\nexport class Second { run() {} }\n";
-    let kit = "import { First } from './kinds'\nexport const kit = { w: new First() }\nkit.w.run()\napp.run()\n";
-    let script = "var app = make()\nfunction go() { page.run() }\n";
-    let mut project = Fixture::new(&[("kinds.js", kinds), ("kit.js", kit), ("page.js", script)]);
-    let asked = |project: &Fixture| {
-        let now = project.now();
-        assert_eq!(everything(&now), everything(&project.fresh()));
-        let page = ask(&now, "page.js", script, "page.|run").join(", ");
-        (ask(&now, "kit.js", kit, "kit.w.|run").join(", "), page)
-    };
-    let given = |value: &str| {
-        let user = "import { First, Second } from './kinds'\nimport { kit } from './kit'\n";
-        format!("{user}kit.w = new {value}()\nwindow.page = new {value}()\n")
-    };
-    let (first, unknown) = ("kinds.js:1:22 run".to_string(), "Unresolved(UnknownReceiver)".to_string());
-    assert_eq!(asked(&project), (first.clone(), "External".into()));
-    project.edit("user.js", Some(&given("Second")));
-    assert_eq!(asked(&project), (unknown.clone(), unknown.clone()));
-    project.edit("user.js", Some(&given("First")));
-    assert_eq!(asked(&project), (first.clone(), unknown.clone()));
-    project.edit("user.js", Some("export {}\nfor (const each of all) { each.w = each; each.w = 1 }\n"));
-    assert_eq!(asked(&project), (unknown, "External".into()));
-    project.edit("user.js", None);
-    assert_eq!(asked(&project), (first, "External".into()));
+    let kinds = "class First { run() {} }\nclass Second { run() {} }\n";
+    let script = "var app = new First()\nfunction go() { app.run(); page.run() }\n";
+    let mut project = Fixture::new(&[("kinds.js", kinds), ("page.js", script), ("user.js", "")]);
+    let (first, unknown) = ("kinds.js:1:15 run", "Unresolved(UnknownReceiver)");
+    let edits = [
+        ("", first, "External"),
+        ("window.page = new Second()\n", first, unknown),
+        ("window.page = new First()\n", first, unknown),
+        ("app = new Second()\n", unknown, "External"),
+        ("window.app = page = make()\n", unknown, unknown),
+        ("let app = 1, page\napp = page = new Second()\n", first, "External"),
+        ("page = 1\nfor (const each of all) each.other = each\n", first, "External"),
+    ];
+    for (user, app, page) in edits {
+        let now = project.edit("user.js", Some(&format!("{{ {user} }}")));
+        let at = |quote: &str| ask(&now, "page.js", script, quote).join(", ");
+        assert_eq!((at("app.|run").as_str(), at("page.|run").as_str()), (app, page), "{user}");
+        assert_eq!(everything(&now), everything(&project.fresh()), "{user}");
+    }
+    // Another value for a name that has one already changes nothing for the others.
+    everything(&project.edit("user.js", Some("window.page = new First()\n")));
+    project.edit("user.js", Some("window.page = new Second()\n"));
+    assert_eq!(project.last.dropped_results, 1, "only the edited file");
 }
 
 /// Whoever counts columns from 0, or points behind a word, touches the name that is meant.
@@ -661,4 +694,23 @@ fn a_used_resource_is_declared_in_its_block() {
     let source = "function open() {}\nfunction go() {\n  let using = 1\n  using /* so far */ = open()\n  open()\n}\n";
     let now = Fixture::new(&[("main.js", source), ("other.ts", "export {}\n")]).now();
     assert_eq!(ask(&now, "main.js", source, "\n  |open()"), ["main.js:1:10 open"]);
+}
+
+/// Inside a function only its scopes say what a name means, and one name can have several declarations there.
+#[test]
+fn a_local_name_with_several_declarations_means_the_one_that_fits() {
+    let source = "export function run() {
+  type Size = number
+  const Size = 1
+  function pad(a: string): void
+  function pad(a: number): void
+  function pad(a: any) {}
+  let own: Size = Size
+  pad(own)
+}
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    assert_eq!([at("own: |Size"), at("own: Size = |Size")], ["main.ts:2:8 Size", "main.ts:3:9 Size"]);
+    assert_eq!(at("|pad(own)"), "main.ts:6:12 pad");
 }

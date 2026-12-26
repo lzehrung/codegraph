@@ -3,20 +3,35 @@
 use std::cell::RefCell;
 
 use super::{
-    Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, ManifestName, Package, PathRules, Row, Symbol,
-    Tables, TypeKey, UnitId,
+    Clause, Contribution, Ends, ExportRow, FileId, Given, Key, KeyHash, Manifest, ManifestName, Modules, Package,
+    PathRules, Row, Symbol, Tables, TypeKey, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, Language, List, Meaning, NameShape, Signature,
-    SignatureId, Term, TermId, TypePath, Typing, UseId, Words,
+    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List, Meaning,
+    NameShape, Signature, SignatureId, Term, TermId, TypePath, Typing, UseId, Words,
 };
-use crate::engine::name::{HashedSet, Name};
+use crate::engine::name::{HashedMap, HashedSet, Name};
 
-/// Looks things up on behalf of one file and remembers every question.
+/// Looks things up on behalf of one file and remembers every question. Whoever resolves a file has nothing else that
+/// leads to another one.
 pub(crate) struct Reader<'g> {
     tables: &'g Tables,
+    modules: &'g dyn Modules,
     reads: RefCell<HashedSet<KeyHash>>,
+    own: RefCell<HashedSet<Given>>,
+    ends: RefCell<HashedMap<Given, Ends>>,
+}
+
+/// What a result rests on. It holds as long as all of this is found again.
+#[derive(Debug)]
+pub(crate) struct Reads {
+    /// Every key asked for, found or not, sorted.
+    pub keys: Box<[KeyHash]>,
+    /// The names of which a module says itself what they are.
+    pub own: Box<[Given]>,
+    /// Every other name that a module was asked for, with the places where it comes from, also if nobody has it.
+    pub ends: Box<[(Given, Ends)]>,
 }
 
 /// A declaration that a lookup found. What it means takes another lookup: [`Reader::item`].
@@ -53,6 +68,15 @@ impl<'r> FromIterator<(FileId, &'r Row)> for Candidates {
     }
 }
 
+/// What an import can come upon at a path.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Standing {
+    /// A file, with its language if this engine owns it.
+    File(FileId, Option<Language>),
+    /// Something that nobody can or may read.
+    Closed(FileId),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct FoundBase<'g> {
     pub kind: BaseKind,
@@ -60,15 +84,16 @@ pub(crate) struct FoundBase<'g> {
 }
 
 impl<'g> Reader<'g> {
-    pub(crate) fn new(tables: &'g Tables) -> Self {
-        Self { tables, reads: RefCell::default() }
+    pub(crate) fn new(tables: &'g Tables, modules: &'g dyn Modules) -> Self {
+        Self { tables, modules, reads: RefCell::default(), own: RefCell::default(), ends: RefCell::default() }
     }
 
-    /// Every key asked for, found or not.
-    pub(crate) fn into_reads(self) -> Box<[KeyHash]> {
-        let mut reads: Vec<_> = self.reads.into_inner().into_iter().collect();
-        reads.sort_unstable();
-        reads.into()
+    pub(crate) fn into_reads(self) -> Reads {
+        let Self { reads, own, ends, .. } = self;
+        let mut keys: Vec<_> = reads.into_inner().into_iter().collect();
+        keys.sort_unstable();
+        let (own, ends) = (own.into_inner().into_iter().collect(), ends.into_inner().into_iter().collect());
+        Reads { keys: keys.into(), own, ends }
     }
 
     pub(crate) fn rules(&self) -> &'g PathRules {
@@ -95,7 +120,7 @@ impl<'g> Reader<'g> {
     }
 
     /// The import that binds the name in a module.
-    pub(crate) fn binding(&self, unit: UnitId, name: Name) -> Option<&'g ImportRow> {
+    pub(crate) fn binding(&self, unit: UnitId, name: Name) -> Option<&'g ImportShape> {
         self.rows(Key::Binding(unit, name)).find_map(|(_, row)| match row {
             Row::Import(import) => Some(import.as_ref()),
             _ => None,
@@ -121,12 +146,9 @@ impl<'g> Reader<'g> {
         })
     }
 
-    /// The values that code gives to names spelled like this, whatever objects they belong to.
-    pub(crate) fn given(&self, name: Name) -> impl Iterator<Item = Written<'g>> + use<'g> {
-        self.rows(Key::Given(name)).filter_map(|(file, row)| match row {
-            Row::Given(value) => Some(Written { file, source: Source::Carried(&value.words), term: value.term }),
-            _ => None,
-        })
+    /// Whether code gives something to an outside name: `window.app = new App()`.
+    pub(crate) fn is_given(&self, name: Name) -> bool {
+        self.rows(Key::Given(name)).next().is_some()
     }
 
     pub(crate) fn item(&self, symbol: Symbol) -> Option<Item<'g>> {
@@ -153,7 +175,17 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn imports(&self, file: FileId) -> impl Iterator<Item = &'g ImportRow> + use<'g> {
+    /// Where a name comes from that a module gives to others, or nothing if the clauses of the module say it.
+    pub(crate) fn ends(&self, asked: Given) -> Option<Ends> {
+        if self.modules.passes(asked.module).clause(asked.name) == Some(Clause::Own) {
+            self.own.borrow_mut().insert(asked);
+            return None;
+        }
+        let find = || self.modules.passed().ends(self.modules, asked);
+        Some(self.ends.borrow_mut().entry(asked).or_insert_with(find).clone())
+    }
+
+    pub(crate) fn imports(&self, file: FileId) -> impl Iterator<Item = &'g ImportShape> + use<'g> {
         self.rows(Key::Imports(file)).filter_map(|(_, row)| match row {
             Row::Import(import) => Some(import.as_ref()),
             _ => None,
@@ -192,12 +224,21 @@ impl<'g> Reader<'g> {
         self.rows(Key::Unread(self.rules().key(place))).next().is_some()
     }
 
-    /// The listed file at a path, and its language if this engine owns it.
-    pub(crate) fn file_at(&self, path: &str) -> Option<(FileId, Option<Language>)> {
+    /// What stands at a path.
+    pub(crate) fn standing(&self, path: &str) -> Option<Standing> {
         self.rows(Key::Path(self.rules().key(path))).find_map(|(file, row)| match row {
-            Row::File { language } => Some((file, *language)),
+            Row::File { language } => Some(Standing::File(file, *language)),
+            Row::Open => Some(Standing::Closed(file)),
             _ => None,
         })
+    }
+
+    /// The file at a path, and its language if this engine owns it.
+    pub(crate) fn file_at(&self, path: &str) -> Option<(FileId, Option<Language>)> {
+        match self.standing(path)? {
+            Standing::File(file, language) => Some((file, language)),
+            Standing::Closed(_) => None,
+        }
     }
 
     /// What the manifest at a path says.
@@ -347,7 +388,7 @@ impl<'g> Written<'g> {
 
     pub(crate) fn list(&self, list: List) -> impl Iterator<Item = Self> + use<'g> {
         let place = *self;
-        let lists = match self.source {
+        let lists: &[_] = match self.source {
             Source::Own(facts) => &facts.lists,
             Source::Carried(words) => &words.lists,
         };
@@ -361,13 +402,16 @@ impl<'g> Written<'g> {
         }
     }
 
-    /// The specifier of a loaded module, and whether it is loaded by `require`.
-    pub(crate) fn load(&self, id: ImportId) -> (&'g str, bool) {
+    /// The specifier of an import, what it takes, and whether it is a `require`.
+    pub(crate) fn import(&self, id: ImportId) -> (&'g str, ImportKind<Name>, bool) {
         match self.source {
-            Source::Own(facts) => (&facts.imports[id].from, facts.imports[id].by_require),
+            Source::Own(facts) => {
+                let import = &facts.imports[id];
+                (&import.from, import.kind.shared(facts), import.by_require)
+            }
             Source::Carried(words) => {
-                let load = &words.loads[Id::new(id.index())];
-                (&load.from, load.by_require)
+                let import = &words.imports[Id::new(id.index())];
+                (&import.from, import.kind, import.by_require)
             }
         }
     }

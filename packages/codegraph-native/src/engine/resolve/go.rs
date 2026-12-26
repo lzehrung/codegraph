@@ -213,23 +213,11 @@ impl<'g> Resolver<'g> {
     pub(super) fn each_build(&self, results: impl Iterator<Item = Resolution>) -> Resolution {
         let nothing = Resolution::Unresolved(Reason::NoSuchMember);
         let results: Vec<_> = results.filter(|each| *each != nothing).collect();
-        let mut symbols = Vec::new();
-        let mut rest = None;
-        for &result in &results {
-            match result {
-                Resolution::Target(symbol) => symbols.push(symbol),
-                Resolution::Several(set) => {
-                    let set = &self.sets.borrow()[set as usize];
-                    symbols.extend_from_slice(&set.symbols);
-                    rest = rest.or(set.rest);
-                }
-                other => rest = rest.or(Some(other)),
-            }
-        }
+        let (symbols, others) = self.parted(results.iter().copied());
         match results.first() {
             None => nothing,
             Some(Resolution::Target(_) | Resolution::Several(_)) => {
-                self.several(symbols.into_iter(), rest).unwrap_or(nothing)
+                self.several(symbols.into_iter(), others.first().copied()).unwrap_or(nothing)
             }
             Some(first) if symbols.is_empty() => *first,
             Some(_) => Resolution::Ambiguous(Reason::BuildVariants),

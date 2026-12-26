@@ -7,7 +7,7 @@ use super::*;
 use crate::engine::facts::{Family, Import, ImportKind, Language};
 use crate::engine::name::hash_of;
 use crate::engine::tables::{
-    best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package,
+    best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package, Standing,
 };
 
 /// What an import may leave out, in the order TypeScript code tries it (`JS_RESOLUTION_EXTENSIONS`).
@@ -342,12 +342,20 @@ impl<'g> Resolver<'g> {
     /// Adds the first file among some of those that a path can stand for.
     fn first_file(&self, path: &str, among: Range<usize>, is_usual: bool, places: &mut Places) -> bool {
         let tried = candidates(path).enumerate().skip(among.start).take(among.len());
-        let found = tried.filter_map(|(at, path)| Some((at, self.reader.file_at(&path)?, path))).next();
+        let found = tried.filter_map(|(at, path)| Some((at, self.reader.standing(&path)?, path))).next();
         let first = found.as_ref().map_or(among.end, |(at, ..)| *at);
         if first > among.start.max(beside(path).start) {
             self.sought.borrow_mut().push((path.into(), first));
         }
-        let Some((_, (mut file, mut language), path)) = found else { return false };
+        let Some((_, standing, path)) = found else { return false };
+        if let Standing::Closed(file) | Standing::File(file, None) = standing {
+            self.reached.borrow_mut().push(file);
+        }
+        let Standing::File(mut file, mut language) = standing else {
+            // The import leads there, and to no file that would come later.
+            places.add(EcmaTarget::Missing, is_usual);
+            return true;
+        };
         let mut scripts = described_by(&path).filter_map(|script| self.reader.file_at(&script));
         let script = scripts.find(|(_, language)| language.is_some());
         // Nobody reads this declaration file, and the script that it describes is there.

@@ -70,32 +70,6 @@ function goGaps(mode: "off" | "rust"): KnownFinding[] {
         },
       );
     }
-    for (const step of [retarget, reopen]) {
-      findings.push({
-        step,
-        client: "cli",
-        kind: "false-fresh",
-        query: "callers alt/helper.go::Assist",
-        got: [],
-        because: "The cached detailed graph still uses the old workspace even after the index follows the new one.",
-      });
-    }
-  }
-  for (const client of ["library", "stdio"] as const) {
-    const stale = {
-      step: retarget,
-      client,
-      kind: "false-fresh",
-      because: "The watched session did not see the ignore-listed go.work edit.",
-    } as const;
-    findings.push(
-      { ...stale, query: "goto main.go:5:7", got: ["function Assist @ dep/helper.go:3:6"] },
-      { ...stale, query: "callers alt/helper.go::Assist", got: [] },
-      { ...stale, query: "refs alt/helper.go:3:6", got: ["coverage:complete", "alt/helper.go:3:6"] },
-      { ...stale, query: "graph main.go::Entry", got: edges("dep", variants), want: edges("alt", variants) },
-    );
-    if (!variants)
-      findings.push({ ...stale, kind: "meaning", query: "graph main.go::Entry", got: edges("dep", false) });
   }
   return findings;
 }
@@ -124,7 +98,6 @@ it("Go: tags, workspace membership and a vendor package", async () => {
       {
         name: "ignored workspace retarget",
         write: { "go.work": workspace("alt") },
-        unreported: true,
         ask: entry("alt"),
       },
       { name: "workspace reopen", reopen: true, ask: entry("alt") },

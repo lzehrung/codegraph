@@ -30,6 +30,10 @@ pub(crate) fn lower(language: Language, source: &str) -> (FileFacts, Option<Lowe
 }
 
 fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
+    #[cfg(test)]
+    if let Some(facts) = super::testing::read_by_rules(source) {
+        return Ok(facts);
+    }
     if source.len() > MAX_BYTES {
         return Err(LowerError::TooLarge);
     }

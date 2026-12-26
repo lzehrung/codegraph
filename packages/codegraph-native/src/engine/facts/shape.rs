@@ -5,6 +5,7 @@
 //! about a declaration leaves its file.
 
 use super::*;
+use crate::engine::arena::Frozen;
 
 /// How a name is bound in its own file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,9 @@ pub(crate) enum Bound {
     Parameter(usize),
     /// To a declaration of its own file with this stable identity.
     Here(u64),
+    /// To an import that nobody finds who asks the file for the name. A term keeps it as it is written, because where it
+    /// leads changes without the file.
+    Import(ImportId),
     /// Nothing in the file declares it, so it is an import, a name of another file or one of the language.
     Outer,
 }
@@ -29,21 +33,24 @@ pub(crate) struct NameShape {
     pub bound: Bound,
 }
 
+/// An import as it is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ImportShape {
+    pub from: Box<str>,
+    pub kind: ImportKind<Name>,
+    pub local: Option<Name>,
+    pub by_require: bool,
+}
+
 /// Terms that have left their file. They refer to each other like the terms of a [`FileFacts`], by their own numbers.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Words {
-    pub terms: Arena<Term>,
-    pub lists: Vec<TermId>,
-    pub signatures: Arena<Signature>,
-    pub names: Arena<NameShape>,
-    pub loads: Arena<LoadShape>,
-}
-
-/// A module inside a carried term: what [`Term::Loaded`] means in its own file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LoadShape {
-    pub from: Box<str>,
-    pub by_require: bool,
+    pub terms: Frozen<Term>,
+    pub lists: Box<[TermId]>,
+    pub tags: Box<[(u32, Tag<Name, u64>)]>,
+    pub signatures: Frozen<Signature>,
+    pub names: Frozen<NameShape>,
+    pub imports: Frozen<ImportShape>,
 }
 
 /// A term that has left its file.
@@ -106,7 +113,7 @@ impl FileFacts {
         let term = carrier.term(term);
         match carrier.finish() {
             Some(words) => TermShape { term, words },
-            None => TermShape { term: Id::new(0), words: Carrier::new(self).words },
+            None => self.term_shape(Id::new(0)),
         }
     }
 
@@ -114,8 +121,21 @@ impl FileFacts {
         BaseShape { kind: base.kind, ty: self.term_shape(base.term) }
     }
 
+    pub(crate) fn import_shape(&self, id: ImportId) -> ImportShape {
+        let Import { from, local, by_require, is_rebound, kind, .. } = &self.imports[id];
+        // Nobody knows the value of a name that is set again.
+        let kind = if *is_rebound { ImportKind::Dynamic } else { kind.shared(self) };
+        ImportShape { from: from.clone(), kind, local: local.map(|name| self.name(name)), by_require: *by_require }
+    }
+
+    /// Whether other files find exactly this import when they ask for its name.
+    pub(crate) fn is_found_by_name(&self, id: ImportId) -> bool {
+        let Import { scope, standing, .. } = self.imports[id];
+        self.scopes[scope].kind == ScopeKind::Module && standing == Standing::Sole
+    }
+
     /// Whether an argument can take the place of the declaration in the types of another one.
-    fn is_replaced(&self, id: DeclId) -> bool {
+    fn is_placeholder(&self, id: DeclId) -> bool {
         self.rules().applies_types && self.decls[id].flags.has(Flags::TYPE_PARAMETER)
     }
 
@@ -132,9 +152,12 @@ impl FileFacts {
         let of = if let Place::Member(of) = each.place { Some(of) } else { None };
         let bound = match (each.place, each.lexical) {
             (Place::Member(_), _) => Bound::Outer,
-            (Place::Bare, Lexical::Local(decl)) if self.is_replaced(decl) => Bound::Parameter(self.position(decl)),
+            (Place::Bare, Lexical::Local(decl)) if self.is_placeholder(decl) => Bound::Parameter(self.position(decl)),
             (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)
+            }
+            (Place::Bare, Lexical::Import(import)) if each.opened.is_none() && !self.is_found_by_name(import) => {
+                Bound::Import(import)
             }
             (Place::Bare, Lexical::Free | Lexical::Import(_)) if each.opened.is_none() => Bound::Outer,
             _ => Bound::Inside,
@@ -146,26 +169,45 @@ impl FileFacts {
 /// Copies terms with everything below them out of the facts of a file.
 struct Carrier<'f> {
     facts: &'f FileFacts,
-    words: Words,
+    terms: Arena<Term>,
+    lists: Vec<TermId>,
+    tags: Vec<(u32, Tag<Name, u64>)>,
+    signatures: Arena<Signature>,
+    names: Arena<NameShape>,
+    imports: Arena<ImportShape>,
 }
 
 impl<'f> Carrier<'f> {
     fn new(facts: &'f FileFacts) -> Self {
-        let mut words = Words::default();
+        let mut terms = Arena::default();
         // As in the facts of a file, the first term is the unknown one.
-        words.terms.push(Term::Unknown);
-        Self { facts, words }
+        terms.push(Term::Unknown);
+        let (lists, tags) = (Vec::new(), Vec::new());
+        let (signatures, names, imports) = (Arena::default(), Arena::default(), Arena::default());
+        Self { facts, terms, lists, tags, signatures, names, imports }
     }
 
-    fn finish(mut self) -> Option<Words> {
-        self.words.terms.shrink();
-        (self.words.terms.len() < MAX_TERMS).then_some(self.words)
+    fn finish(self) -> Option<Words> {
+        let Self { terms, lists, tags, signatures, names, imports, .. } = self;
+        (terms.len() < MAX_TERMS).then(|| Words {
+            terms: terms.into(),
+            lists: lists.into(),
+            tags: tags.into(),
+            signatures: signatures.into(),
+            names: names.into(),
+            imports: imports.into(),
+        })
     }
 
     fn list(&mut self, list: List) -> List {
         let items: Vec<_> = self.facts.list(list).iter().map(|&term| self.term(term)).collect();
-        let start = self.words.lists.len() as u32;
-        self.words.lists.extend_from_slice(&items);
+        let start = self.lists.len() as u32;
+        self.lists.extend_from_slice(&items);
+        for (item, Tag { label, parameter, marks }) in tags_in(&self.facts.tags, list) {
+            let label = label.map(|label| self.facts.name(label));
+            let parameter = parameter.map(|id| self.facts.decls[id].stable);
+            self.tags.push((item - list.start + start, Tag { label, parameter, marks: *marks }));
+        }
         List { start, len: list.len }
     }
 
@@ -173,28 +215,28 @@ impl<'f> Carrier<'f> {
         let Signature { receiver, params, results, min_args, max_args } = self.facts.signatures[id];
         let receiver = receiver.map(|receiver| self.term(receiver));
         let (params, results) = (self.list(params), self.list(results));
-        self.words.signatures.push(Signature { receiver, params, results, min_args, max_args })
+        self.signatures.push(Signature { receiver, params, results, min_args, max_args })
     }
 
     fn name(&mut self, id: UseId) -> UseId {
-        let NameShape { of, .. } = self.facts.name_shape(id);
-        let of = of.map(|of| self.term(of));
-        let shape = NameShape { of, ..self.facts.name_shape(id) };
-        Id::new(self.words.names.push(shape).index())
+        let shape = self.facts.name_shape(id);
+        let of = shape.of.map(|of| self.term(of));
+        let bound = if let Bound::Import(id) = shape.bound { Bound::Import(self.import(id)) } else { shape.bound };
+        Id::new(self.names.push(NameShape { of, bound, ..shape }).index())
+    }
+
+    fn import(&mut self, id: ImportId) -> ImportId {
+        Id::new(self.imports.push(self.facts.import_shape(id)).index())
     }
 
     fn term(&mut self, id: TermId) -> TermId {
-        if self.words.terms.len() >= MAX_TERMS {
+        if self.terms.len() >= MAX_TERMS {
             return Id::new(0);
         }
         let term = match self.facts.terms[id] {
             Term::Unknown => return Id::new(0),
             Term::Name(name) => Term::Name(self.name(name)),
-            Term::Loaded(import) => {
-                let Import { from, by_require, .. } = &self.facts.imports[import];
-                let load = LoadShape { from: from.clone(), by_require: *by_require };
-                Term::Loaded(Id::new(self.words.loads.push(load).index()))
-            }
+            Term::Loaded(import) => Term::Loaded(self.import(import)),
             term @ (Term::This { .. } | Term::Literal(_) | Term::Inline(_) | Term::Exports) => term,
             Term::Call { callee, args } => Term::Call { callee: self.term(callee), args: self.list(args) },
             Term::Construct(inner) => Term::Construct(self.term(inner)),
@@ -216,6 +258,6 @@ impl<'f> Carrier<'f> {
             Term::ConstraintOf { base, index } => Term::ConstraintOf { base: self.term(base), index },
             Term::TypeOf(inner) => Term::TypeOf(self.term(inner)),
         };
-        self.words.terms.push(term)
+        self.terms.push(term)
     }
 }

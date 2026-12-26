@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
-    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ItemShape, Language, Meaning, Place,
-    ScopeKind, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape, Language,
+    Meaning, Place, ScopeKind, Standing, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -23,8 +23,7 @@ pub(crate) enum Row {
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
     Constraint(Arc<TermShape>),
-    Given(Arc<TermShape>),
-    Import(Arc<ImportRow>),
+    Import(Arc<ImportShape>),
     Export(Arc<ExportRow>),
     Unit {
         unit: UnitId,
@@ -44,14 +43,6 @@ pub(crate) enum Row {
     Location(Arc<str>),
     Manifest(Arc<Manifest>),
     Replaced(Arc<str>),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ImportRow {
-    pub from: Box<str>,
-    pub kind: ImportKind<Name>,
-    pub local: Option<Name>,
-    pub by_require: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,6 +143,11 @@ impl Row {
         Contribution::new(contribution.rows)
     }
 
+    /// What something contributes that nobody can or may read. It takes its path, and that is all.
+    pub(crate) fn of_closed(rules: &PathRules, path: &str) -> Contribution {
+        Contribution::new(vec![(Key::Path(rules.key(path)).into(), Row::Open)])
+    }
+
     /// What a manifest contributes. Code can import it as well.
     pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
         let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
@@ -233,10 +229,17 @@ impl Rows<'_> {
                 continue;
             }
             let name = facts.name(decl.name);
+            // Nobody finds a replaced declaration by its name, but a term that was written before can mean it.
+            let is_replaced = decl.flags.has(Flags::REPLACED);
             // A Go method stands at the top of its file and still belongs to its type.
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
-            for meaning in decl.meaning.each() {
+            for meaning in decl.meaning.each().filter(|_| !is_replaced) {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+                if decl.flags.has(Flags::VARIANT) {
+                    // No row can say yet that others find one of several.
+                    self.rows.push((key, Row::Open));
+                    continue;
+                }
                 let count = counts.entry(key).or_default();
                 if *count < facts.rules().telling_decls {
                     *count += 1;
@@ -269,28 +272,26 @@ impl Rows<'_> {
     }
 
     fn given(&mut self) {
-        let facts = self.facts;
-        for (name, value) in &facts.given {
-            self.push(Key::Given(facts.name(*name)), Row::Given(Arc::new(facts.term_shape(*value))));
+        for name in &self.facts.given {
+            self.push(Key::Given(self.facts.name(*name)), Row::Open);
         }
     }
 
     fn imports_and_exports(&mut self) {
         let facts = self.facts;
-        for (_, import) in facts.imports.iter() {
-            let local = import.local.map(|name| facts.name(name));
-            // Nobody knows the value of a name that is set again.
-            let kind = if import.is_rebound { ImportKind::Dynamic } else { import.kind.shared(facts) };
-            let by_require = import.by_require;
-            let row = Row::Import(Arc::new(ImportRow { from: import.from.clone(), kind, local, by_require }));
+        for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
+            let mut shape = facts.import_shape(id);
+            if import.standing == Standing::Shared {
+                shape.kind = ImportKind::Dynamic;
+            }
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
             // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
             let is_own_unit = self.unit == UnitId::file(self.file);
-            let key = match local {
+            let key = match shape.local {
                 Some(local) if is_shared && is_own_unit => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),
             };
-            self.push(key, row);
+            self.push(key, Row::Import(Arc::new(shape)));
         }
         for (_, export) in facts.exports.iter() {
             let target = match &export.target {

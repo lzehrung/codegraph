@@ -6,7 +6,6 @@ mod declarations;
 mod expressions;
 mod loads;
 mod types;
-mod values;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -103,7 +102,6 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         prefix: None,
         import_type: None,
         given: Vec::new(),
-        stirred: Vec::new(),
         loaders: Vec::new(),
         factory: None,
         has_documented_types: false,
@@ -213,8 +211,6 @@ struct Ecma<'b, 's> {
     import_type: Option<TermId>,
     /// The names that code gives a value, with the value.
     given: Vec<(UseId, TermId)>,
-    /// The objects that code gives names which nothing here spells, with what it takes them from.
-    stirred: Vec<(TermId, Vec<TermId>)>,
     /// The scopes that declare a `require` of their own which loads what the one of the platform does.
     loaders: Vec<ScopeId>,
     /// The last argument of a `define` that is being read, by the id of its node.
@@ -493,8 +489,7 @@ impl Ecma<'_, '_> {
     /// An import that binds nothing here.
     fn load(&mut self, from: Box<str>, kind: ImportKind, form: Form) -> ImportId {
         let Form { scope, type_only, by_require } = form;
-        let (local, local_span, imported_span, is_rebound) = (None, None, None, false);
-        self.b.import(Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound })
+        self.b.import(Import { type_only, by_require, ..Import::new(from, kind, scope) })
     }
 
     fn bind(&mut self, from: &str, kind: ImportKind, imported: Option<Node>, local: Node, form: Form) -> ImportId {
@@ -502,15 +497,12 @@ impl Ecma<'_, '_> {
         let (local_span, name) = self.b.spelled(local);
         let imported_span = imported.map(|name| self.b.spelled(name).0);
         let id = self.b.import(Import {
-            from: from.into(),
-            kind,
             local: Some(name),
             local_span: Some(local_span),
             imported_span,
             type_only,
             by_require,
-            scope,
-            is_rebound: false,
+            ..Import::new(from.into(), kind, scope)
         });
         if let Some(name) = imported {
             self.b.add_use(name, Place::Import(id), Usage::Either);

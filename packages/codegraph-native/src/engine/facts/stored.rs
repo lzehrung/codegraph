@@ -87,6 +87,7 @@ stored_as! {
     Flags as u32: |flags| flags.0, |bits| Some(Self(bits));
     Language as Box<str>: |language| language.id().into(), |id| Self::from_id(&id);
     Meaning as u8: |meaning| meaning.0, |bits| Some(Self(bits));
+    Marks as u8: |marks| marks.0, |bits| Some(Self(bits));
 }
 
 /// What is no more than its text.
@@ -227,35 +228,41 @@ stored_fields! {
     List { start, len }
     Scope { parent, span, kind, container, is_arrow, is_discarded, decl, body, opening }
     Decl {
-        name, span, doc, kind, meaning, flags, scope, container, path, stable, visible_from, typing, signature, next,
-        narrows, implementation
+        name, span, doc, kind, meaning, flags, scope, container, path, stable, visible_from, typing, signature, narrows,
+        implementation
     }
     Use { name, span, scope, place, usage, lexical, opened, is_spaced }
     Signature { receiver, params, results, min_args, max_args }
-    Base { of, kind, term, at }
+    Base { of, kind, term, at, scope, place }
     Constraint { decl, first, end, term }
-    Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound }
+    Import {
+        from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound, standing, place
+    }
+    Among { each, is_open }
+    Tag { label, parameter, marks }
     Export { name, target, type_only }
     FileFacts {
-        language, lines, names, scopes, decls, uses, terms, lists, signatures, bases, constraints, imports, exports,
-        additions, errors, documented, quotes, package, build_tag, is_module, is_opaque, passes_on, is_untyped, given,
-        derived, by_stable
+        language, lines, names, scopes, decls, uses, terms, lists, tags, among, signatures, bases, constraints, imports,
+        exports, additions, errors, documented, quotes, package, build_tag, is_module, is_opaque, passes_on, is_untyped,
+        given, derived, by_stable
     }
 }
 
 stored_variants! {
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
-    Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument } }
+    Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid }
     DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
     Place {
         0 Declaration(decl), 1 Bare, 2 Member(term), 3 Key(term), 4 Import(import), 5 ImportAlias(import),
         6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced,
-        11 KeyOrName(term)
+        11 KeyOrName(term), 12 Argument(term), 13 Also(term)
     }
+    Binder { 0 Decl(decl), 1 Import(import) }
+    Standing { 0 Sole, 1 Shared, 2 Replaced }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
     Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName }
-    Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure }
+    Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure, 4 Among(among) }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
     Part { 0 Key, 1 Value }
     Term {
@@ -266,7 +273,7 @@ stored_variants! {
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),
         25 ConstraintOf { base, index }
     }
-    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins }
+    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }
     BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }

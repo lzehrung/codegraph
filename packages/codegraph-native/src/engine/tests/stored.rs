@@ -5,19 +5,21 @@ use std::sync::Arc;
 use super::accounting::every_source;
 use super::support::{ask, everything, file_id, language_of, on_deep_stack, Fixture};
 use crate::engine::arena::Id;
-use crate::engine::facts::testing::with_broken_rule;
-use crate::engine::facts::{lower, FileFacts, Opening, Stored};
+use crate::engine::facts::testing::{with_broken_rule, ROOT_PATH};
+use crate::engine::facts::{
+    lower, Among, Base, BaseKind, Binder, Language, Lexical, Marks, Opening, Place, ScopeKind, Standing, Stored, Tag,
+};
 use crate::engine::generation::{Generation, Kept};
 
 const MAIL: &str = "export interface Mail { to: string }\n";
 
 /// The bytes that a store would have for each listed file, in the order of the listing.
-fn kept(generation: &Generation) -> Vec<Option<Vec<u8>>> {
+pub(super) fn kept(generation: &Generation) -> Vec<Option<Vec<u8>>> {
     generation.listed().iter().map(|id| Kept::of(generation.file(*id)).map(|kept| kept.to_bytes())).collect()
 }
 
 /// The next process: it gets `bytes` in place of the texts, and reads what they leave open.
-fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Generation>, Vec<usize>) {
+pub(super) fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Generation>, Vec<usize>) {
     let mut next = project.unread();
     let mut started = next.start();
     assert_eq!(started.update.stale().len(), bytes.len());
@@ -62,19 +64,61 @@ fn the_facts_of_every_fixture_come_back_as_they_were() {
         for path in every_source() {
             let text = std::fs::read_to_string(&path).unwrap();
             let (facts, _) = lower(path.to_str().and_then(language_of).unwrap(), &text);
-            let mut bytes = Vec::new();
-            facts.put(&mut bytes);
-            let mut rest = bytes.as_slice();
-            let back = FileFacts::take(&mut rest).unwrap();
-            assert!(rest.is_empty());
-            assert!(format!("{back:?}") == format!("{facts:?}"), "{}", path.display());
+            assert!(comes_back(&facts), "{}", path.display());
         }
     });
-    // Neither language makes one of these.
-    for opening in [Opening::MembersOf(Id::new(3)), Opening::ReceiverOfArgument { call: Id::new(300), argument: 1 }] {
-        let mut bytes = Vec::new();
-        opening.put(&mut bytes);
-        assert_eq!(Opening::take(&mut bytes.as_slice()), Some(opening));
+}
+
+/// Whether all bytes of a value give the same value again.
+fn comes_back<T: Stored + std::fmt::Debug>(value: &T) -> bool {
+    let mut bytes = Vec::new();
+    value.put(&mut bytes);
+    let mut rest = bytes.as_slice();
+    let back = T::take(&mut rest).unwrap();
+    rest.is_empty() && format!("{back:?}") == format!("{value:?}")
+}
+
+/// Nobody asks for it in a language where the order of statements means nothing, but every rule goes through the same walk.
+#[test]
+fn an_import_and_a_base_stand_where_their_statement_does() {
+    let lines = |language: Language, source: &str| {
+        let (facts, _) = lower(language, source);
+        let line = |place| facts.lines.line_and_column(place).0;
+        let imports: Vec<_> = facts.imports.iter().map(|(_, import)| line(import.place)).collect();
+        let bases: Vec<_> = facts.bases.iter().map(|base| (line(base.place), facts.scopes[base.scope].kind)).collect();
+        (imports, bases)
+    };
+    let source = "import './a'\nimport {\n  b,\n} from './b'\n\nclass C extends b {}\nconst d = require('./d')\n";
+    let (imports, bases) = lines(Language::TypeScript, source);
+    assert!(matches!(imports[..], [1, 2..=4, 7]), "{imports:?}");
+    assert_eq!(bases, [(6, ScopeKind::Head)]);
+    let source = "package kit\n\nimport (\n\t\"fmt\"\n\tother \"os\"\n)\n\ntype Box struct {\n\tfmt.State\n}\n";
+    assert_eq!(lines(Language::Go, source), (vec![4, 5], vec![(9, ScopeKind::Type)]));
+}
+
+/// Neither language makes one of these.
+#[test]
+fn facts_that_no_language_records_yet_come_back_as_they_were() {
+    let (mut facts, _) = lower(Language::TypeScript, "import { port } from './server'\nstart(port)\n");
+    let (term, name) = (Id::new(3), facts.imports[Id::new(0)].local);
+    facts.imports[Id::new(0)].standing = Standing::Replaced;
+    facts.tags = vec![
+        (0, Tag { label: name, ..Tag::default() }),
+        (7, Tag { parameter: Some(Id::new(300)), marks: Marks::ONLY_NAMED, ..Tag::default() }),
+    ];
+    let each = vec![Binder::Decl(Id::new(300)), Binder::Import(Id::new(0))];
+    let among = facts.among.push(Among { each, is_open: true });
+    facts.bases.push(Base { of: ROOT_PATH, kind: BaseKind::Adds, term, at: None, scope: Id::new(0), place: 300 });
+    let places = [Place::Argument(term), Place::Also(term)];
+    for (each, place) in facts.uses.as_mut_slice().iter_mut().zip(places) {
+        each.place = place;
+        each.lexical = Lexical::Among(among);
+    }
+    assert!(comes_back(&facts));
+    let argument = Opening::ReceiverOfArgument { call: Id::new(300), argument: 1 };
+    for opening in [Opening::MembersOf(term), argument, Opening::Unsaid] {
+        facts.scopes[Id::new(0)].opening = Some(opening);
+        assert!(comes_back(&facts));
     }
 }
 

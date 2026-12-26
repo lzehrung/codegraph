@@ -5,16 +5,18 @@
 use std::sync::LazyLock;
 
 use super::ecma_modules::{EcmaTarget, Loading};
-use super::passed::{End, Rest};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, Decl, DeclKind, ExportId, ImportKind, EXPORTS_PATH, WHOLE};
+use crate::engine::facts::{BaseKind, Bound, Decl, DeclKind, ExportId, ImportKind, NameShape, EXPORTS_PATH, WHOLE};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{Candidates, ExportRow, FoundBase};
+use crate::engine::tables::{Candidates, Clause, End, ExportRow, FoundBase, Given, Rest, Stars};
 
 /// The names that platforms use for the object that holds all global names.
 pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
     LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
+
+/// The names that `export *` leaves out.
+static KEPT: LazyLock<HashedSet<Name>> = LazyLock::new(|| HashedSet::from_iter([Name::new("default")]));
 
 /// The names of modules that a lookup is in the middle of. Most ways between modules are known by name alone. A lookup
 /// only goes on to the next module by itself where the type of a value decides, or the meaning of a name with several
@@ -77,6 +79,12 @@ impl<'g> Resolver<'g> {
         self.each_meaning(usage, taken)
     }
 
+    pub(crate) fn ecma_written_import(&self, at: Written, import: ImportId, usage: Usage) -> Resolution {
+        let (from, kind, by_require) = at.import(import);
+        let loading = Loading::of(kind, by_require);
+        self.each_meaning(usage, |meaning| self.imported(at.file(), from, loading, kind, meaning, &mut Vec::new()))
+    }
+
     /// What an import takes from the module that it leads to. If other builds have another module there, the name means
     /// something in each of them.
     fn imported(
@@ -135,7 +143,7 @@ impl<'g> Resolver<'g> {
             let import = &self.facts.imports[import];
             (&import.from, import.kind.shared(self.facts), import.by_require)
         } else {
-            let unit = self.unit_of(at.file()).filter(|_| name.of.is_none())?;
+            let unit = self.unit_of(at.file()).filter(|_| name.of.is_none() && name.bound == Bound::Outer)?;
             let import = self.reader.binding(unit, name.name)?;
             (&import.from, import.kind, import.by_require)
         };
@@ -241,7 +249,7 @@ impl<'g> Resolver<'g> {
 
     /// The type of `require("./other")` and of `import("./other")`.
     pub(super) fn loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
-        let (from, by_require) = at.load(import);
+        let (from, _, by_require) = at.import(import);
         let lead = self.ecma_lead(at.file(), from, if by_require { Loading::Require } else { Loading::Call });
         let ty = self.versions(&lead, if by_require { ImportKind::Whole } else { ImportKind::Namespace });
         if by_require {
@@ -254,15 +262,11 @@ impl<'g> Resolver<'g> {
     /// What a file exports under a name, or nothing.
     fn exported(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
         let asked = Given { module: file, name };
-        // The file itself says most names, and whoever reads its clause notes that.
-        if self.modules.passes(file).source(name).is_none() {
-            let mut clauses = self.reader.export(file, name).peekable();
-            if clauses.peek().is_some() {
-                return self.by_clauses(asked, clauses, meaning, seen);
-            }
-        }
+        let Some(ends) = self.reader.ends(asked) else {
+            return self.by_clauses(asked, self.reader.export(file, name), meaning, seen);
+        };
         let mut found = None;
-        for end in self.ends(asked).places.iter() {
+        for end in ends.places.iter() {
             let next = match end {
                 End::Clause(at) => self.by_clauses(*at, self.reader.export(at.module, at.name), meaning, seen),
                 End::Nobody(rest) => match rest.taken {
@@ -278,12 +282,6 @@ impl<'g> Resolver<'g> {
             }
         }
         found
-    }
-
-    /// Where a name comes from that a module passes on.
-    fn ends(&self, asked: Given) -> Ends {
-        let find = || self.modules.passed().ends(self.modules, asked);
-        self.given.borrow_mut().entry(asked).or_insert_with(find).clone()
     }
 
     /// What the clauses of a module for a name stand for.
@@ -366,68 +364,61 @@ impl<'g> Resolver<'g> {
         self.of_whole(at.module, name, meaning, seen)
     }
 
-    /// The names that the file takes from one module each, and the modules of which it passes on all names.
+    /// What the file says of each name that it exports, and the modules of which it passes on all names.
     pub(crate) fn ecma_passes(&self) -> Passes {
         let facts = self.facts;
-        let mut passes = Passes { spreads: facts.bases.iter().any(|base| base.of == EXPORTS_PATH), ..Passes::NOTHING };
+        let spreads = facts.bases.iter().any(|base| base.of == EXPORTS_PATH);
+        let mut stars = Stars { spreads, kept: Some(&KEPT), ..Stars::NONE };
+        let mut clauses = Vec::with_capacity(facts.exports.len());
         if facts.exports.len() == 0 {
-            return passes;
+            return Passes::new(clauses, stars);
         }
         let mut bound = HashedMap::default();
-        for (id, import) in facts.imports.iter().filter(|(_, import)| facts.scopes[import.scope].parent.is_none()) {
+        for (id, import) in facts.imports.iter().filter(|(id, _)| facts.is_found_by_name(*id)) {
             if let Some(local) = import.local {
                 bound.entry(facts.name(local)).or_insert(id);
             }
         }
-        let is_whole = |name: Name| name == Name::new(WHOLE);
+        let whole = Name::new(WHOLE);
         let module_of = |target| if let EcmaTarget::File(module) = target { Some(module) } else { None };
-        for (_, export) in facts.exports.iter() {
-            let (lead, from) = match &export.target {
-                ExportTarget::Star { from } => {
-                    let lead = self.ecma_lead(self.file, from, Loading::Clause);
-                    match module_of(lead.target) {
-                        _ if lead.others.is_some() => passes.versions.push(lead.each().map(module_of).collect()),
-                        Some(module) => passes.all_of.push(module),
-                        None => passes.is_open = true,
-                    }
-                    continue;
-                }
+        let taken = |target: &ExportTarget| {
+            let (lead, name) = match target {
                 ExportTarget::From { from, imported } => {
                     let name = facts.name(*imported);
-                    let loading = if is_whole(name) { Loading::Require } else { Loading::Clause };
+                    let loading = if name == whole { Loading::Require } else { Loading::Clause };
                     (self.ecma_lead(self.file, from, loading), name)
                 }
                 ExportTarget::Local(name) => {
-                    let Some(id) = bound.get(&facts.name(*name)) else { continue };
-                    let import = &facts.imports[*id];
+                    let import = &facts.imports[*bound.get(&facts.name(*name))?];
                     let name = match import.kind {
-                        _ if import.is_rebound => continue,
+                        _ if import.is_rebound => return None,
                         ImportKind::Named(name) => facts.name(name),
                         ImportKind::Default => Name::new("default"),
-                        ImportKind::Whole => Name::new(WHOLE),
-                        _ => continue,
+                        ImportKind::Whole => whole,
+                        _ => return None,
                     };
                     let loading = Loading::of(import.kind.shared(facts), import.by_require);
                     (self.ecma_lead(self.file, &import.from, loading), name)
                 }
-                _ => continue,
+                _ => return None,
             };
             // Where builds differ, only a lookup tells what the name is in each of them.
-            let module = module_of(lead.target).filter(|_| lead.others.is_none());
-            if let Some((module, name)) = module.zip(export.name) {
-                passes.names.push((facts.name(name), Given { module, name: from }));
+            let module = module_of(lead.target).filter(|_| lead.others.is_none())?;
+            Some(Given { module, name })
+        };
+        for (_, export) in facts.exports.iter() {
+            if let ExportTarget::Star { from } = &export.target {
+                let lead = self.ecma_lead(self.file, from, Loading::Clause);
+                match module_of(lead.target) {
+                    _ if lead.others.is_some() => stars.versions.push(lead.each().map(module_of).collect()),
+                    Some(module) => stars.all_of.push(module),
+                    None => stars.is_open = true,
+                }
+            } else if let Some(name) = export.name {
+                clauses.push((facts.name(name), taken(&export.target).map_or(Clause::Own, Clause::Taken)));
             }
         }
-        if !passes.names.is_empty() {
-            // Only a lookup by meaning tells which of two things a name is.
-            let mut clauses = HashedMap::<Name, u32>::default();
-            for name in facts.exports.iter().filter_map(|(_, export)| export.name) {
-                *clauses.entry(facts.name(name)).or_default() += 1;
-            }
-            passes.names.retain(|(name, _)| clauses[name] == 1);
-            passes.names.sort_unstable_by_key(|(name, _)| *name);
-        }
-        passes
+        Passes::new(clauses, stars)
     }
 
     /// A bare name at the top of any file.
@@ -628,13 +619,12 @@ impl<'g> Resolver<'g> {
         let name = at.name(id);
         // The key of a literal is no name of the platform, whatever it spells.
         let is_key = || at.is_own() && self.facts.uses[id].place != Place::Bare;
-        let is_free =
-            || !is_key() && self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
+        let is_free = || !is_key() && !self.is_imported(at.file(), name);
         if name.of.is_none() && GLOBAL_OBJECTS.contains(&name.name) && is_free() {
             return Ty::Module(Module::Globals);
         }
         // Typed code gives an outside name no other value, so nobody there has to ask which import binds the name.
-        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.is_given(name.name) {
+        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.reader.is_given(name.name) {
             return Ty::Unknown;
         }
         Ty::Outside(match receiver {
@@ -649,15 +639,21 @@ impl<'g> Resolver<'g> {
     pub(crate) fn ecma_outside_applied(&self, base: Written<'g>, args: &[Ty<'g>]) -> Ty<'g> {
         let Term::Name(id) = base.term() else { return Ty::Outside(Origin::Carrier) };
         match base.name(id) {
-            name if name.of.is_none() => self.ecma_applied(base.file(), name.name, args),
+            name if name.of.is_none() => self.ecma_applied(base.file(), name, args),
             _ => Ty::Unknown,
         }
+    }
+
+    /// Whether an import can bind a bare name, so that the platform does not have to declare it.
+    fn is_imported(&self, file: FileId, name: NameShape) -> bool {
+        let has_binding = |unit| self.reader.binding(unit, name.name).is_some();
+        matches!(name.bound, Bound::Import(_)) || self.unit_of(file).is_none_or(has_binding)
     }
 
     /// What applying an outside generic type to types of the project gives: `Promise<T>` and the array types are
     /// understood, and a class of the platform has members of its own. Everything else can pass on members of its
     /// arguments, so nothing is known: `Pick<T, K>`, or a type from a package.
-    fn ecma_applied(&self, file: FileId, name: Name, args: &[Ty<'g>]) -> Ty<'g> {
+    fn ecma_applied(&self, file: FileId, name: NameShape, args: &[Ty<'g>]) -> Ty<'g> {
         const PASS_ON: [&str; 14] = [
             "Awaited",
             "ConstructorParameters",
@@ -674,9 +670,8 @@ impl<'g> Resolver<'g> {
             "ThisParameterType",
             "ThisType",
         ];
-        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name);
-        let is_imported = self.unit_of(file).is_none_or(|unit| self.reader.binding(unit, name).is_some());
-        if is_imported || is(&PASS_ON) {
+        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
+        if self.is_imported(file, name) || is(&PASS_ON) {
             return Ty::Unknown;
         }
         let first = args.first().cloned().unwrap_or(Ty::Unknown);

@@ -595,6 +595,19 @@ export async function isPhysicalPathWithinRoot(projectRoot: string, filePath: st
   }
 }
 
+/** The directories of some files and those around them, up to `root`. All of them are normalized absolute paths. */
+export function directoriesAround(root: string, files: Iterable<string>): Set<string> {
+  const directories = new Set<string>();
+  for (const file of files) {
+    let directory = path.posix.dirname(file);
+    while (directory.length >= root.length && !directories.has(directory)) {
+      directories.add(directory);
+      directory = path.posix.dirname(directory);
+    }
+  }
+  return directories;
+}
+
 export async function confineResolvedPath(
   projectRoot: string,
   filePath: string | null | undefined,

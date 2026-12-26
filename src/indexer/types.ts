@@ -1,4 +1,4 @@
-import type { FileStates } from "../util/file-state.js";
+import type { Observation, Observations } from "../util/observation.js";
 import type { GraphAdjacencyIndex } from "../graphs/adjacency.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { LogLevel } from "../logging.js";
@@ -265,7 +265,7 @@ export type ResolverConfigInputs = {
   readFiles: string[];
   absentFiles: string[];
   /** The digest of the text read from each of `readFiles`, in the same order. */
-  readDigests: string[];
+  readDigests: Observation[];
   signature: string;
 };
 
@@ -302,7 +302,7 @@ export type ProjectIndex = {
   /** Internal: the config files the resolver environment read, set by builds that cache (see `ResolverConfigInputs`). */
   resolverConfigInputs?: ResolverConfigInputs;
   /** Internal: what the index follows beside the texts of its listed files (`index-inputs.ts`), as the build found it. */
-  inputs?: FileStates;
+  inputs?: Observations;
   /** Internal: the content identity of the root Python packaging input this build read. */
   pythonPackagingDigest?: string;
 };

@@ -1,7 +1,10 @@
 //! Where ECMAScript modules lead, and what CommonJS modules hand out.
 
+use std::collections::BTreeSet;
+
 use super::support::{ask, everything, uses_of, Fixture, UNREAD};
 use crate::engine::answers::Purpose;
+use crate::engine::generation::Generation;
 
 /// What the name at `quote` in `user.ts` or `user.js` means in a project with these files besides.
 fn meant(files: &[(&str, &str)], user: &str, quote: &str) -> String {
@@ -296,6 +299,14 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
     // The one value of a module can be an object with members of its own.
     let value = [("app/lib.js", "class Job { run() {} }\nmodule.exports = new Job()\n")];
     assert_eq!(meant(&value, "const { run } = require('./lib')\nuse(run)\n", "|run)"), "app/lib.js:1:13 run");
+    let default = [("app/lib.js", "class Job { run() {} }\nexport default new Job()\n")];
+    assert_eq!(meant(&default, "import job from './lib'\njob.run()\n", ".|run()"), "app/lib.js:1:13 run");
+    // Any file can give a property of it another value.
+    let member = [("app/lib.js", "class Job { run() {} }\nexports.job = new Job()\n")];
+    assert_eq!(
+        meant(&member, "const lib = require('./lib')\nlib.job.run()\n", ".|run()"),
+        "Unresolved(UnknownReceiver)"
+    );
     // `exports` of its own is not the module's.
     assert_eq!(at("function go(exports) { exports.run = 1 }\n", "run"), "Unresolved(UnknownName)");
     // The name can be a variable of the function.
@@ -573,6 +584,56 @@ fn an_import_can_lead_to_a_file_that_nobody_lists() {
     assert_eq!(at("run, |gone"), "Unresolved(MissingModule)");
 }
 
+/// Something that nobody can or may read takes its place all the same, so no later file stands for the path.
+#[test]
+fn an_import_does_not_pass_by_what_nobody_can_read() {
+    let user = "import { run } from './ignored/kit'\nrun()\n";
+    let index = ("ignored/kit/index.ts", RUN);
+    let leads = |files: &[(&str, &str)]| {
+        let now = Fixture::new(&[files, &[("user.ts", user)]].concat()).now();
+        ask(&now, "user.ts", user, "|run()").join(", ")
+    };
+    assert_eq!(leads(&[index]), "Unresolved(Unsupported)");
+    assert_eq!(leads(&[index, ("ignored/kit.ts", UNREAD)]), "Unresolved(MissingModule)");
+    let listed = "import { run } from './kit'\nrun()\n";
+    let mut project = Fixture::new(&[("user.ts", listed), ("kit/index.ts", RUN), ("kit.json", UNREAD)]);
+    let meant = |of: &Fixture| ask(&of.now(), "user.ts", listed, "|run()").join(", ");
+    assert_eq!(meant(&project), "Unresolved(MissingModule)");
+    project.edit("kit.json", None);
+    assert_eq!(meant(&project), "kit/index.ts:1:17 run");
+}
+
+/// Which files count that nobody lists depends on what is there now, and not on the way to it.
+#[test]
+fn unlisted_files_come_and_go_like_in_a_new_engine() {
+    let user = "import data from './ignored/kit'\nimport other from './ignored/other.json'\ndata; other\n";
+    let mut project = Fixture::new(&[("user.ts", user), ("ignored/kit.json", "{}"), ("lone.ts", "export {}\n")]);
+    let steps: [&[(&str, Option<&str>)]; 9] = [
+        // The next place that the import looks at only counts now.
+        &[("ignored/kit.json", None), ("ignored/kit.vue", Some(""))],
+        &[("ignored/kit.tsx", Some(""))],
+        // Two places at once, of which the later one means nothing.
+        &[("ignored/kit.tsx", None), ("ignored/kit.json", Some("{}")), ("ignored/other.json", Some("{}"))],
+        &[("lone.ts", Some("export const one = 1\n"))],
+        &[("ignored/kit.vue", None)],
+        &[("ignored/kit.json", None), ("ignored/other.json", None)],
+        &[("kit.ts", Some("import all from './ignored/kit.vue'\nall\n")), ("ignored/kit.vue", Some(""))],
+        // Something that nobody can read is no missing file, and can be read later.
+        &[("ignored/kit.ts", Some(UNREAD)), ("ignored/kit.vue", Some(UNREAD))],
+        &[("ignored/kit.ts", None), ("ignored/kit.vue", Some(""))],
+    ];
+    for step in steps {
+        step.iter().for_each(|(path, text)| project.write(path, *text));
+        let now = project.build();
+        let fresh = project.fresh();
+        assert_eq!(everything(&now), everything(&fresh), "{step:?}");
+        let beside =
+            |of: &Generation| of.unlisted().iter().map(|file| of.file(*file).path.to_string()).collect::<BTreeSet<_>>();
+        let sought = |of: &Generation| of.sought().into_iter().collect::<BTreeSet<_>>();
+        assert_eq!((beside(&now), sought(&now)), (beside(&fresh), sought(&fresh)), "{step:?}");
+    }
+}
+
 #[test]
 fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
     let lib = "export default function run() {}\n";
@@ -602,4 +663,26 @@ fn a_commonjs_property_keeps_its_spelling() {
     // In a module of clauses the compiler reads no other exports.
     let both = "export function run() {}\nmodule.exports = { run }\n";
     assert_eq!(sites(both), ["lib.js:2:20 run", "user.js:2:5 run"]);
+}
+
+/// A function can load another module under a name that the file has already, or that nothing outside of it has.
+#[test]
+fn a_value_keeps_the_import_that_its_name_meant_where_it_was_written() {
+    let repo = "class Repo { save() {} }\nexports.Repo = Repo\n";
+    let inner = "let box\nfunction set() {\n  const { Repo } = require('./a')\n  box = new Repo()\n}\nset()\n";
+    let user = "const { box } = require('./kit')\nbox.save()\n";
+    for outer in ["", "const { Repo } = require('./b')\n"] {
+        let kit = format!("{outer}{inner}module.exports = {{ box }}\n");
+        let files = [("a.js", repo), ("b.js", repo), ("c.js", repo), ("kit.js", &kit), ("user.js", user)];
+        let mut project = Fixture::new(&files);
+        for module in ["a", "c", "a"] {
+            let now = project.edit("kit.js", Some(&kit.replace("./a", &format!("./{module}"))));
+            assert_eq!(ask(&now, "user.js", user, "box.|save"), [format!("{module}.js:1:14 save")]);
+            for other in ["a", "b", "c"] {
+                let uses = uses_of(&now, &format!("{other}.js"), repo, "{ |save", Purpose::Read);
+                assert_eq!(uses, if other == module { vec!["user.js:2:5 save"] } else { Vec::new() });
+            }
+            assert_eq!(everything(&now), everything(&project.fresh()));
+        }
+    }
 }

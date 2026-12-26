@@ -1166,7 +1166,8 @@ describe("agent session", () => {
       }
 
       readSpy.mockRestore();
-      expect(await session.checkFreshness?.()).toEqual({ state: "refreshed", changedFiles: [] });
+      // Only one of the engines records the config that it could not read, and names it.
+      expect(await session.checkFreshness?.()).toMatchObject({ state: "refreshed" });
       const recovered = await session.loadProject({ symbolGraph: "skip" });
       expect(recovered).not.toBe(snapshot);
       now += AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1;

@@ -14,10 +14,17 @@ export declare class EngineGeneration {
   files(): Uint32Array
   /** The path of a file by its number. */
   path(file: number): string
-  /** The paths of files that nobody lists and that an import would take before the one it leads to, if they were there. */
+  /**
+   * The paths that decide where imports lead and that nobody lists: those of files that an import would take before the
+   * one it leads to, if they were there, and those of the files that `beside` added.
+   */
   sought(): Array<string>
-  /** The same state with files that nobody lists, some of those that were sought. Imports can lead to them. */
-  beside(paths: Array<string>): EngineGeneration
+  /**
+   * The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
+   * them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
+   * After any other answer it can seek further paths.
+   */
+  beside(files: Array<string>, closed: Array<string>): EngineGeneration | null
   /** The contents of the module index of these files. */
   modules(files: Uint32Array): ModuleColumns
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */

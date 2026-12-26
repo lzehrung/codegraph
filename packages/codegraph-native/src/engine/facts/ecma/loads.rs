@@ -373,11 +373,8 @@ impl Ecma<'_, '_> {
     }
 
     fn hand_out(&mut self, first: Option<DeclId>) {
-        let mut next = first;
-        while let Some(decl) = next {
-            let decl = &mut self.b.facts.decls[decl];
-            decl.flags |= Flags::HANDED_OUT;
-            next = decl.next;
+        for decl in first.map(|first| self.b.bound_from(first)).into_iter().flatten() {
+            self.b.facts.decls[decl].flags |= Flags::HANDED_OUT;
         }
     }
 
@@ -420,7 +417,7 @@ impl Ecma<'_, '_> {
         let path = self.b.facts.decls.iter().find(|(_, decl)| is_meant(decl)).map(|(_, decl)| decl.path);
         if let Some(of) = path.filter(|_| self.b.facts.exports.len() > 1) {
             let term = self.b.term(Term::Exports);
-            self.b.facts.bases.push(Base { of, kind: BaseKind::Extends, term, at: None });
+            self.b.base(of, BaseKind::Extends, term, None);
         }
     }
 }

@@ -22,9 +22,9 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
-use crate::engine::resolve::{Given, ImportTarget, Module, Modules, Resolution};
+use crate::engine::resolve::{ImportTarget, Module, Resolution};
 use crate::engine::rules::Sharing;
-use crate::engine::tables::{FileId, TypeKey};
+use crate::engine::tables::{FileId, Modules, TypeKey};
 use crate::engine::work::{count, Work};
 
 /// `is_taken` says that a type around the members has the name.
@@ -164,7 +164,7 @@ fn between(facts: &FileFacts, at: UseId) -> Option<impl Iterator<Item = ScopeId>
             let known: Vec<_> = known.map(|(scope, _)| scope).collect();
             around.find(|scope| known.contains(scope))
         }
-        Lexical::Free | Lexical::Unsure => None,
+        Lexical::Free | Lexical::Unsure | Lexical::Among(_) => None,
     };
     Some(facts.scopes_from(each.scope).map(|(scope, _)| scope).take_while(move |scope| Some(*scope) != holder))
 }
@@ -326,7 +326,7 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
         let stars = facts.exports.iter().filter(|(_, export)| matches!(export.target, ExportTarget::Star { .. }));
         let mut modules = stars.flat_map(|(id, _)| leads.exports_of(id).collect::<Vec<_>>());
         modules.any(
-            |target| matches!(target, ImportTarget::File(module) if generation.exports(Given { module, name: new })),
+            |target| matches!(target, ImportTarget::File(module) if generation.passes(module).clause(new).is_some()),
         )
     });
     if found.is_empty() {

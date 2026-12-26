@@ -6,6 +6,8 @@
 mod builder;
 mod docs;
 pub(crate) mod ecma;
+#[allow(dead_code, reason = "no language of this phase binds a name again")]
+mod flow;
 pub(crate) mod go;
 mod language;
 mod lexical;
@@ -26,17 +28,20 @@ use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR};
 pub(crate) use lower::{lower, words_of, LowerError};
-pub(crate) use shape::{BaseShape, Bound, ItemShape, NameShape, TermShape, Words};
+pub(crate) use shape::{BaseShape, Bound, ImportShape, ItemShape, NameShape, TermShape, Words};
 pub(crate) use stored::Stored;
 pub(crate) use tokens::Kind;
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+
+    use super::FileFacts;
 
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
+    pub(crate) use super::flow::Exit;
     pub(crate) use super::tokens::{kinds_of, Tokens};
 
     #[derive(Clone, Copy, PartialEq)]
@@ -47,6 +52,19 @@ pub(crate) mod testing {
 
     thread_local! {
         static DEFECT: RefCell<Option<(String, Defect)>> = const { RefCell::new(None) };
+        static RULES: Cell<Option<fn(&str) -> FileFacts>> = const { Cell::new(None) };
+    }
+
+    /// Runs `work` as if every text were written in the language that `rules` read.
+    pub(crate) fn with_rules<T>(rules: fn(&str) -> FileFacts, work: impl FnOnce() -> T) -> T {
+        RULES.set(Some(rules));
+        let result = work();
+        RULES.set(None);
+        result
+    }
+
+    pub(super) fn read_by_rules(source: &str) -> Option<FileFacts> {
+        RULES.get().map(|rules| rules(source))
     }
 
     fn with_defect<T>(kind: &str, defect: Defect, work: impl FnOnce() -> T) -> T {
@@ -66,11 +84,12 @@ pub(crate) mod testing {
         with_defect(kind, Defect::Panics, work)
     }
 
-    /// Gives a worker the defect of the thread that started it.
+    /// Gives a worker the defect and the rules of the thread that started it.
     pub(crate) fn in_worker<T>(work: impl Fn() -> T) -> impl Fn() -> T {
-        let defect = DEFECT.with_borrow(Option::clone);
+        let (defect, rules) = (DEFECT.with_borrow(Option::clone), RULES.get());
         move || {
             DEFECT.set(defect.clone());
+            RULES.set(rules);
             work()
         }
     }
@@ -90,6 +109,7 @@ pub(crate) type TermId = Id<Term>;
 pub(crate) type SignatureId = Id<Signature>;
 pub(crate) type ImportId = Id<Import>;
 pub(crate) type ExportId = Id<Export>;
+pub(crate) type AmongId = Id<Among>;
 
 #[derive(Debug)]
 pub(crate) struct NameText {
@@ -181,6 +201,8 @@ pub(crate) enum Opening {
     MembersOf(TermId),
     /// The receiver of the parameter that this lambda is passed to, as the callee declares it.
     ReceiverOfArgument { call: TermId, argument: u32 },
+    /// No rule says what the function opens, so a bare name in it can be a member of anything.
+    Unsaid,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -285,7 +307,7 @@ impl Flags {
     pub(crate) const AUGMENTS: Self = Self(1 << 15);
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
-    /// Holds more than the value it starts with, if any file gives it another one ([`FileFacts::given`]).
+    /// A class whose name gets another value later, or a variable that every script can give one ([`FileFacts::given`]).
     pub(crate) const LOOSE: Self = Self(1 << 17);
     /// Written with `private` or `protected`, so that no value of another type can stand in for one that has it.
     pub(crate) const GUARDED: Self = Self(1 << 18);
@@ -297,6 +319,18 @@ impl Flags {
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
     }
+}
+
+#[allow(dead_code, reason = "neither language of this phase says one of these")]
+impl Flags {
+    /// A parameter that a call can write by its name, so that other files can spell it.
+    pub(crate) const NAMED: Self = Self(1 << 21);
+    /// A later binding of the name certainly takes its place before the scope ends, so that nobody outside finds it.
+    pub(crate) const REPLACED: Self = Self(1 << 22);
+    /// All declarations with the same path that say so are one thing: a partial class, a reopened one.
+    pub(crate) const PART: Self = Self(1 << 23);
+    /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
+    pub(crate) const VARIANT: Self = Self(1 << 24);
 }
 
 impl std::ops::BitOr for Flags {
@@ -345,8 +379,6 @@ pub(crate) struct Decl {
     pub visible_from: u32,
     pub typing: Typing,
     pub signature: Option<SignatureId>,
-    /// The next declaration of the same name in the same scope.
-    pub next: Option<DeclId>,
     /// The declaration a reader means by this one, when a branch only narrows its type (a Go type-switch clause).
     pub narrows: Option<DeclId>,
     /// The declaration with a body that this overload belongs to.
@@ -375,6 +407,10 @@ pub(crate) enum Place {
     /// The name an `export ... from` takes from the other file.
     ReExport(ExportId),
     Label,
+    /// The label of an argument in the call that is the term.
+    Argument(TermId),
+    /// The token declares something, and names the member of the term as well if there is one. The two are one thing then.
+    Also(TermId),
     /// It names no declaration, and a rule knows why.
     Excluded(Exclusion),
     /// No rule took the name, so it can be a use or a declaration of anything.
@@ -431,8 +467,26 @@ pub(crate) enum Lexical {
     Local(DeclId),
     /// The name in scope is an import's.
     Import(ImportId),
+    /// One of several, and each can be in force there.
+    Among(AmongId),
     /// A name that no rule took stands in a scope nearer than any declaration, and could be one.
     Unsure,
+}
+
+/// What gives a name a meaning in a scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Binder {
+    Decl(DeclId),
+    Import(ImportId),
+}
+
+/// The bindings of one name that can be in force where it is used.
+#[derive(Debug)]
+pub(crate) struct Among {
+    /// Each of them on some way. A reader is shown the first.
+    pub each: Vec<Binder>,
+    /// It can be something else as well.
+    pub is_open: bool,
 }
 
 /// One role of one identifier token. A token with two roles is two uses with the same span, the one a reader means
@@ -462,6 +516,48 @@ impl List {
     pub(crate) fn range(self) -> std::ops::Range<usize> {
         self.start as usize..(self.start + self.len) as usize
     }
+}
+
+/// What an item of a list says besides its term: an argument to the call, or a parameter to its callers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tag<N = NameId, D = DeclId> {
+    /// The name that a call can write in front of the value.
+    pub label: Option<N>,
+    /// The parameter that such a call means. Two functions of one name have a parameter each, and inside a function it can
+    /// have another name than outside.
+    pub parameter: Option<D>,
+    pub marks: Marks,
+}
+
+impl<N, D> Default for Tag<N, D> {
+    fn default() -> Self {
+        Self { label: None, parameter: None, marks: Marks::default() }
+    }
+}
+
+/// How a value gets from a call to a parameter, combined with `|`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Marks(u8);
+
+#[allow(dead_code, reason = "neither language of this phase needs one to tell what a call means")]
+impl Marks {
+    /// The parameter has a value of its own.
+    pub(crate) const OPTIONAL: Self = Self(1);
+    /// The parameter takes any number of values, or the argument stands for any number.
+    pub(crate) const MANY: Self = Self(1 << 1);
+    /// Only a label leads to the parameter.
+    pub(crate) const ONLY_NAMED: Self = Self(1 << 2);
+    /// The parameter takes whatever label no other one has.
+    pub(crate) const ANY_NAME: Self = Self(1 << 3);
+    /// The argument stands behind the brackets and goes to the last parameter.
+    pub(crate) const BEHIND: Self = Self(1 << 4);
+}
+
+/// The tags of the items of one list, out of those of all lists by the place of the item.
+fn tags_in<T>(tags: &[(u32, T)], list: List) -> &[(u32, T)] {
+    let first = tags.partition_point(|(item, _)| *item < list.start);
+    let count = tags[first..].partition_point(|(item, _)| *item < list.start + list.len);
+    &tags[first..first + count]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -577,6 +673,8 @@ pub(crate) enum BaseKind {
     Same,
     /// A new type with the fields, but not the methods, of the written one.
     Defines,
+    /// The other way around: what stands in this block belongs to the written type, as in `impl Type {}`.
+    Adds,
 }
 
 #[derive(Debug)]
@@ -586,6 +684,9 @@ pub(crate) struct Base {
     pub term: TermId,
     /// The written base, for the edge that cites it.
     pub at: Option<Span>,
+    pub scope: ScopeId,
+    /// Like [`Import::place`].
+    pub place: u32,
 }
 
 /// What an import takes from the module, with a name by its number in the file or as every file knows it.
@@ -633,6 +734,31 @@ pub(crate) struct Import {
     pub scope: ScopeId,
     /// Whether code gives the local name another value, so that nobody knows what it stands for.
     pub is_rebound: bool,
+    pub standing: Standing,
+    /// Where it stands in the text, like the span of a use or a declaration, so that a name can be looked up as of there.
+    /// What came before it decides what `import *`, `using` and `#include` bring along.
+    pub place: u32,
+}
+
+impl Import {
+    /// An import that binds nothing yet. [`Builder::import`] says where it stands.
+    pub(crate) fn new(from: Box<str>, kind: ImportKind, scope: ScopeId) -> Self {
+        let (local, local_span, imported_span) = (None, None, None);
+        let (type_only, by_require, is_rebound, standing, place) = (false, false, false, Standing::Sole, 0);
+        Self { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound, standing, place }
+    }
+}
+
+/// What is left of an import when its scope has run, which is when other files ask for its name. [`Flags::VARIANT`] and
+/// [`Flags::REPLACED`] say the same of a declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// Nothing else gives the name another meaning.
+    Sole,
+    /// Something else does on another way through the code.
+    Shared,
+    /// Something later certainly does.
+    Replaced,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -685,6 +811,9 @@ pub(crate) struct FileFacts {
     pub uses: Arena<Use>,
     pub terms: Arena<Term>,
     pub lists: Vec<TermId>,
+    /// What an item of the lists says besides its term, by its place. Most say nothing.
+    pub tags: Vec<(u32, Tag)>,
+    pub among: Arena<Among>,
     pub signatures: Arena<Signature>,
     pub bases: Vec<Base>,
     pub constraints: Vec<Constraint>,
@@ -710,9 +839,9 @@ pub(crate) struct FileFacts {
     pub passes_on: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
-    /// The values that code gives to names of objects that nobody here knows, and to names that no scope declares. Another
-    /// file can declare what is meant.
-    pub given: Vec<(NameId, TermId)>,
+    /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
+    /// `window.app = new App()`.
+    pub given: Vec<NameId>,
     /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.
