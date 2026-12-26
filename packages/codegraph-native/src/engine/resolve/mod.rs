@@ -4,6 +4,7 @@
 //! else goes in or out, so two runs over equal input give equal results, and an update may keep a result whose reads
 //! did not change.
 
+mod calls;
 pub(crate) mod ecma;
 pub(crate) mod ecma_modules;
 mod eval;
@@ -24,6 +25,8 @@ use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
 use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
+#[cfg(test)]
+pub(crate) use calls::fit;
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
@@ -278,6 +281,8 @@ pub(crate) struct Resolver<'g> {
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
+    /// What each call with labels or function literals can mean.
+    calls: RefCell<HashedMap<TermId, Rc<calls::Matches<'g>>>>,
     memory: Memory,
     sets: RefCell<Vec<Set>>,
     /// The number of each set by its hash.
@@ -412,6 +417,7 @@ impl<'g> Resolver<'g> {
             reader,
             uses: RefCell::new(vec![None; facts.uses.len()]),
             terms: RefCell::default(),
+            calls: RefCell::default(),
             memory: Memory::default(),
             sought: RefCell::default(),
             reached: RefCell::default(),
@@ -437,8 +443,9 @@ impl<'g> Resolver<'g> {
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
-            Place::Unplaced | Place::Argument(_) => Resolution::Unresolved(Reason::Unsupported),
+            Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
             Place::Also(of) => self.added_to(id, of, name),
+            Place::Argument(call) => self.parameter(call, name),
             Place::Label => match each.lexical {
                 Lexical::Local(decl) => Resolution::Local(decl),
                 _ => Resolution::NotAReference,
@@ -662,7 +669,7 @@ impl<'g> Resolver<'g> {
     fn among(&self, id: AmongId, usage: Usage) -> Resolution {
         let Among { each, is_open } = &self.facts.among[id];
         let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
-        let (targets, mut others) = self.parted(each.iter().map(|binder| match self.bound(*binder, usage) {
+        let results = each.iter().map(|binder| match self.bound(*binder, usage) {
             // A set names the declarations of this file as other files do.
             Resolution::Local(decl) => {
                 Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
@@ -670,11 +677,16 @@ impl<'g> Resolver<'g> {
             // It has room for a file, and not for a whole package.
             Resolution::Module(module) if !matches!(module, Module::File(_)) => unknown,
             other => other,
-        }));
-        others.extend(is_open.then_some(unknown));
-        // Whatever is not known counts more than something outside the project.
+        });
+        self.whichever(results.chain(is_open.then_some(unknown))).unwrap_or(unknown)
+    }
+
+    /// The result for a token that can mean each of these, or nothing without any. Whatever is not known counts more than
+    /// something outside the project.
+    fn whichever(&self, results: impl Iterator<Item = Resolution>) -> Option<Resolution> {
+        let (symbols, others) = self.parted(results);
         let rest = others.iter().find(|other| **other != Resolution::External).or(others.first()).copied();
-        self.several(targets.into_iter(), rest).or(rest).unwrap_or(unknown)
+        self.several(symbols.into_iter(), rest).or(rest)
     }
 
     /// What the open scopes between a use and its lexical answer say about the name, from the inside out. Nothing if
@@ -689,7 +701,7 @@ impl<'g> Resolver<'g> {
         between.filter_map(|(_, scope)| scope.opening).find_map(|opening| {
             let ty = match opening {
                 Opening::MembersOf(term) => self.eval(self.own(term)),
-                Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument),
+                Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
                 Opening::Unsaid => Ty::Unknown,
             };
             let found = self.member(&ty, name, each.usage, self.file);

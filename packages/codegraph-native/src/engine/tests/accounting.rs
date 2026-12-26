@@ -9,7 +9,7 @@ use tree_sitter::Node;
 
 use super::support::{ask, describe, file_id, language_of, on_deep_stack, place, uses_of, Fixture};
 use crate::engine::answers::{is_type, references, Declared, Purpose};
-use crate::engine::facts::testing::{parts, with_defect, with_table, Defect};
+use crate::engine::facts::testing::{parts, with_defect, with_rules, with_table, Defect};
 use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, LANGUAGES};
 use crate::engine::generation::Generation;
 use crate::engine::rules::{At, Rules};
@@ -232,7 +232,10 @@ fn targets(generation: &Generation) -> BTreeMap<(String, usize), String> {
         let results = generation.results(file).unwrap();
         for (id, each) in facts.uses.iter() {
             let target = describe(generation, file, results.uses[id.index()]);
-            if target.contains(':') {
+            // Whether it can be something else as well is the business of the lists.
+            let known: Vec<_> = target.split(" + ").filter(|part| part.contains(':')).collect();
+            let target = known.join(" + ");
+            if !target.is_empty() {
                 let at = place(generation, file, each.span.start, "");
                 let role = (0..).find(|role| !found.contains_key(&(at.clone(), *role))).unwrap();
                 found.insert((at, role), target);
@@ -443,25 +446,42 @@ fn a_forgotten_use_leaves_a_doubt() {
     let found: BTreeSet<_> =
         projects.iter().flat_map(|project| project.sources().map(|(_, each, _)| each.id())).collect();
     assert_eq!(found, LANGUAGES.map(|each| each.id()).into(), "a language has no project among the fixtures");
-    check_all(projects, |project| {
-        let mut wrong = Vec::new();
-        for (file, _, text) in project.sources() {
-            let facts = project.now.facts(file).unwrap();
-            let source: Arc<str> = text.into();
-            for (_, each) in facts.uses.iter() {
-                // Without its name a type would have no members either, and those are not taken back here.
-                let is_type = matches!(each.place, Place::Declaration(decl) if is_type(facts.decls[decl].kind));
-                if is_type || matches!(each.place, Place::Excluded(_) | Place::Unplaced) {
-                    continue;
-                }
-                let (start, role) = (each.span.start, Roles::of(each.place, &facts.decls));
-                let defect = Defect::Forgets { source: source.clone(), start, role };
-                let broken = with_defect(defect, || built(&project.files));
-                let what = format!("{role:?} at {}", place(&project.now, file, start, ""));
-                wrong.extend(project.wrong_without(&what, &broken));
+    check_all(projects, wrong_when_forgotten);
+}
+
+fn wrong_when_forgotten(project: &Whole) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (file, _, text) in project.sources() {
+        let facts = project.now.facts(file).unwrap();
+        let source: Arc<str> = text.into();
+        for (_, each) in facts.uses.iter() {
+            // Without its name a type would have no members either, and those are not taken back here.
+            let is_type = matches!(each.place, Place::Declaration(decl) if is_type(facts.decls[decl].kind));
+            if is_type || matches!(each.place, Place::Excluded(_) | Place::Unplaced) {
+                continue;
             }
+            let (start, role) = (each.span.start, Roles::of(each.place, &facts.decls));
+            let defect = Defect::Forgets { source: source.clone(), start, role };
+            let broken = with_defect(defect, || built(&project.files));
+            let what = format!("{role:?} at {}", place(&project.now, file, start, ""));
+            wrong.extend(project.wrong_without(&what, &broken));
         }
-        wrong
+    }
+    wrong
+}
+
+/// The same for a language in which a call can name a parameter. None of those that the engine reads is one yet.
+#[test]
+fn a_forgotten_label_leaves_a_doubt() {
+    with_table(super::python::table(), || {
+        with_rules(super::python::lower, || {
+            let files = super::calls::PROGRAM.map(|(path, short)| (path.to_string(), super::order::code(short)));
+            let project = Whole::new("PROGRAM".into(), files.into());
+            let labels = project.now.listed().iter().flat_map(|file| project.now.facts(*file).unwrap().uses.iter());
+            assert!(labels.filter(|(_, each)| matches!(each.place, Place::Argument(_))).count() > 12);
+            let wrong = wrong_when_forgotten(&project);
+            assert!(wrong.is_empty(), "{} wrong answers\n{}", wrong.len(), wrong.join("\n"));
+        })
     });
 }
 

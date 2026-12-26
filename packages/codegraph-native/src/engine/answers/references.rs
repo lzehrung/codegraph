@@ -189,6 +189,13 @@ fn find(
         }));
         let mut known_as = HashedSet::from_iter([name]);
         let mut public = known_as.clone();
+        // A call can name a parameter in another way than its function does: `func send(to port: Int)`.
+        let own = facts.tags.iter().filter(|(_, tag)| tag.parameter == Some(target.decl));
+        let labels: Vec<_> = own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)).collect();
+        // It can also pass the new name already, or run a method that overrides this one. Nobody looks for that yet.
+        let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
+        found.obstacles.extend(labels.contains(&name).then_some(linked));
+        known_as.extend(labels);
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
@@ -197,7 +204,6 @@ fn find(
             if purpose == Purpose::Rename {
                 found.obstacles.extend(unfollowed(generation, target.file, &decls, true));
             }
-            let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
             found.obstacles.extend(is_renamed_back.then_some(linked));
         }
         (targets, decls, one_file, known_as, public, Ways)
@@ -724,6 +730,7 @@ impl Search<'_> {
             Place::Member(_) if !self.public.contains(&facts.name(each.name)) => return true,
             Place::Member(_) => At::Dot,
             Place::Key(_) => At::Key,
+            Place::Argument(_) => At::Label,
             Place::Bare if !matches!(each.lexical, Lexical::Import(_)) => At::Bare,
             Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
             _ => return false,

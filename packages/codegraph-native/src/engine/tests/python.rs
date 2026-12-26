@@ -6,10 +6,28 @@ use tree_sitter::Node;
 use super::fit::lower_with;
 use crate::engine::facts::testing::{parts, Builder, Exit, ROOT_PATH};
 use crate::engine::facts::{
-    Decl, DeclId, DeclKind, Exclusion, Export, ExportTarget, FileFacts, Flags, Import, ImportKind, Lexical, Literal,
-    NameId, Place, ScopeId, ScopeKind, Signature, Term, TermId, TypePath, Typing, Usage,
+    BaseKind, Decl, DeclId, DeclKind, Exclusion, Export, ExportTarget, FileFacts, Flags, Import, ImportKind, Language,
+    Lexical, List, Literal, Marks, NameId, Place, ScopeId, ScopeKind, Signature, Tag, Term, TermId, TypePath, Typing,
+    Usage,
 };
 use crate::engine::name::Name;
+use crate::engine::resolve::{Resolution, Resolver, Ty};
+use crate::engine::rules::{At, Reach, Rules};
+use crate::engine::tables::FileId;
+
+/// What Python answers about calls. The other answers are those of TypeScript.
+pub(super) fn table() -> Rules {
+    let own = Language::TypeScript.rules();
+    let others = own.reach.iter().copied().filter(|(at, _)| *at != At::Label);
+    let reach: Vec<_> = others.chain([(At::Label, &[Reach::Parameter, Reach::Member][..])]).collect();
+    Rules { reach: reach.leak(), constructor: Some("__init__"), member, ..*own }
+}
+
+/// A class has the members of its values.
+fn member<'g>(resolver: &Resolver<'g>, of: &Ty<'g>, name: Name, usage: Usage, _: FileId) -> Resolution {
+    let of = if let Ty::TypeName(ty) = of { ty } else { of };
+    resolver.ecma_member(of, name, usage)
+}
 
 /// The facts of a module that shows all of its names.
 pub(super) fn lower(source: &str) -> FileFacts {
@@ -48,10 +66,28 @@ fn read(node: Node, b: &mut Builder) {
         "import_statement" | "import_from_statement" => import(node, b),
         "class_definition" => {
             let (decl, held) = b.hold(|b| declare(field(node, "name"), DeclKind::Class, b));
+            for base in node.child_by_field_name("superclasses").map(parts).unwrap_or_default() {
+                let term = value(base, b);
+                b.base(b.facts.decls[decl].path, BaseKind::Extends, term, Some(b.span(base)));
+            }
             let scope = b.enter(ScopeKind::Type, b.span(field(node, "body")));
             b.facts.scopes[scope].decl = Some(decl);
             b.enter_container(b.facts.decls[decl].path);
+            let first = b.facts.decls.len();
             read(field(node, "body"), b);
+            // Its fields are what the constructor takes.
+            if node.parent().is_some_and(|around| b.text(around).starts_with("@dataclass")) {
+                let fields = b.facts.decls.iter().skip(first).filter(|(_, decl)| decl.flags.has(Flags::MEMBER));
+                let tag = |(id, decl): (_, &Decl)| Tag {
+                    label: Some(decl.name),
+                    parameter: Some(id),
+                    marks: Marks::OPTIONAL,
+                };
+                let params: Vec<_> = fields.map(|field| (Builder::unknown(), tag(field))).collect();
+                let params = b.tagged(&params);
+                b.facts.decls[decl].signature =
+                    Some(b.facts.signatures.push(Signature { params, ..Signature::default() }));
+            }
             b.leave_container();
             b.leave();
             b.release(held);
@@ -235,19 +271,51 @@ fn write(target: Node, b: &mut Builder) -> Option<DeclId> {
 }
 
 fn function(node: Node, b: &mut Builder) {
-    let class = (b.facts.scopes[b.scope()].kind == ScopeKind::Type).then(|| b.container());
+    let is_static = node.parent().is_some_and(|around| b.text(around).starts_with("@staticmethod"));
+    let is_method = !is_static && b.facts.scopes[b.scope()].kind == ScopeKind::Type;
+    let class = is_method.then(|| b.container());
     let decl = declare(field(node, "name"), DeclKind::Function, b);
     b.enter(ScopeKind::Function, b.span(node));
-    for (index, name) in parts(field(node, "parameters")).into_iter().enumerate() {
-        let parameter = b.declare(name, DeclKind::Variable, Flags::PARAMETER);
-        if let Some(class) = class.filter(|_| index == 0) {
-            let this = b.term(Term::This { class, instance: true });
-            b.facts.decls[parameter].typing = Typing::Value(this);
-        }
-    }
-    b.facts.decls[decl].signature = Some(b.facts.signatures.push(Signature::default()));
+    let params = parameters(field(node, "parameters"), class, b);
+    b.facts.decls[decl].signature = Some(b.facts.signatures.push(Signature { params, ..Signature::default() }));
     read(field(node, "body"), b);
     b.leave();
+}
+
+/// The parameters of a function, or of a method of `class`, with what a call has to know about each.
+fn parameters(node: Node, class: Option<TypePath>, b: &mut Builder) -> List {
+    let (mut params, mut only_named) = (Vec::new(), Marks::default());
+    for each in parts(node) {
+        let (name, mut marks) = match each.kind() {
+            "positional_separator" => {
+                params.iter_mut().for_each(|(_, tag): &mut (_, Tag)| *tag = Tag { marks: tag.marks, ..Tag::default() });
+                continue;
+            }
+            "keyword_separator" => {
+                only_named = Marks::ONLY_NAMED;
+                continue;
+            }
+            "list_splat_pattern" => (parts(each)[0], Marks::MANY),
+            "dictionary_splat_pattern" => (parts(each)[0], Marks::ANY_NAME),
+            "default_parameter" => (field(each, "name"), Marks::OPTIONAL | only_named),
+            _ => (each, only_named),
+        };
+        let parameter = b.declare(name, DeclKind::Variable, Flags::PARAMETER);
+        if let Some(class) = class.filter(|_| params.is_empty()) {
+            let this = b.term(Term::This { class, instance: true });
+            b.facts.decls[parameter].typing = Typing::Value(this);
+            marks = marks | Marks::RECEIVER;
+        }
+        let is_one = !marks.has(Marks::MANY) && !marks.has(Marks::ANY_NAME);
+        if !is_one {
+            only_named = Marks::ONLY_NAMED;
+        }
+        let (label, parameter) = (b.facts.decls[parameter].name, parameter);
+        let tag = Tag { label: is_one.then_some(label), parameter: is_one.then_some(parameter), marks };
+        params.push((Builder::unknown(), tag));
+        each.child_by_field_name("value").map(|value| read(value, b));
+    }
+    b.tagged(&params)
 }
 
 fn import(node: Node, b: &mut Builder) {
@@ -291,13 +359,13 @@ fn value(node: Node, b: &mut Builder) -> TermId {
         }
         "call" => {
             let callee = value(field(node, "function"), b);
-            let args: Vec<_> = parts(field(node, "arguments")).into_iter().map(|part| value(part, b)).collect();
-            let args = b.list(&args);
-            b.term(Term::Call { callee, args })
-        }
-        "keyword_argument" => {
-            b.add_use(field(node, "name"), Place::Argument(Builder::unknown()), Usage::Read);
-            value(field(node, "value"), b)
+            // The labels need the call before it is read to its end.
+            let call = b.term(Term::Unknown);
+            let args =
+                parts(field(node, "arguments")).into_iter().map(|part| argument(part, call, b)).collect::<Vec<_>>();
+            let args = b.tagged(&args);
+            b.facts.terms[call] = Term::Call { callee, args };
+            call
         }
         "identifier" => b.name_term(node, Place::Bare, Usage::Read),
         "string" | "integer" => b.term(Term::Literal(Literal::Other)),
@@ -305,5 +373,17 @@ fn value(node: Node, b: &mut Builder) -> TermId {
             read(node, b);
             Builder::unknown()
         }
+    }
+}
+
+fn argument(node: Node, call: TermId, b: &mut Builder) -> (TermId, Tag) {
+    match node.kind() {
+        "keyword_argument" => {
+            let id = b.add_use(field(node, "name"), Place::Argument(call), Usage::Read);
+            let label = Some(b.facts.uses[id].name);
+            (value(field(node, "value"), b), Tag { label, ..Tag::default() })
+        }
+        "list_splat" | "dictionary_splat" => (value(node, b), Tag { marks: Marks::MANY, ..Tag::default() }),
+        _ => (value(node, b), Tag::default()),
     }
 }
