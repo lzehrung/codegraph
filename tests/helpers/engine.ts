@@ -23,7 +23,11 @@ type TypeScriptEnginePart =
   /** How the resolver reads configs, manifests and candidates. */
   | "resolver reads"
   /** The JavaScript file-edge collector, which the Rust engine bypasses. */
-  | "file edge collector";
+  | "file edge collector"
+  /** Simulated failures in the JavaScript pipeline for parsing a file and reading its captures. */
+  | "parser fault injection"
+  /** Retained syntax trees, spelling tables and handoff between TypeScript index generations. */
+  | "query syntax cache";
 
 /**
  * Lets the TypeScript engine index in the current test. The test looks into a part that only that engine has, or it states answers of
