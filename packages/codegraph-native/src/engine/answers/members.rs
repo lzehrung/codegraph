@@ -300,7 +300,7 @@ impl<'g> Kin<'g> {
             if !known.insert(name) {
                 continue;
             }
-            let uses = references(self.generation, name, Purpose::ReadMeaning, self.threads);
+            let uses = references(self.generation, name, Purpose::Read, self.threads);
             // One of these can extend the type.
             found.doubts.extend(uses.doubts);
             for part in uses.sites.chunk_by(|one, other| one.file == other.file) {
@@ -347,7 +347,7 @@ impl<'g> Kin<'g> {
     fn is_used(&self, holder: Holder) -> bool {
         let names = self.declarations(holder);
         let is_named = |name: &Declared| {
-            let uses = references(self.generation, *name, Purpose::ReadMeaning, self.threads);
+            let uses = references(self.generation, *name, Purpose::Read, self.threads);
             !uses.sites.is_empty() || !uses.doubts.is_empty()
         };
         names.is_empty() || names.iter().any(is_named)

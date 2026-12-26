@@ -519,6 +519,17 @@ fn a_new_name_is_free_whatever_the_other_one_means() {
     assert_eq!(changing_to(&[("a.ts", nested)], "two", "one"), None);
 }
 
+/// `import own from` gives the value a name that only its file knows, and `export { own }` passes that one on.
+#[test]
+fn a_name_that_an_import_gives_a_default_export_stays() {
+    let a = "export default function own() {}\n";
+    let (b, c) = ("import own from './a'\nexport { own }\n", "import { own } from './b'\nown()\n");
+    let now = Fixture::new(&[("a.ts", a), ("b.ts", b), ("c.ts", c)]).now();
+    assert_eq!(uses_of(&now, "a.ts", a, "function |own", Purpose::Rename), [""; 0]);
+    let read = ["b.ts:1:8 own", "b.ts:2:10 own", "c.ts:1:10 own", "c.ts:2:1 own"];
+    assert_eq!(uses_of(&now, "a.ts", a, "function |own", Purpose::Read), read);
+}
+
 /// Also if both exports lead to one thing.
 #[test]
 fn a_module_exports_a_name_once() {

@@ -1221,10 +1221,12 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.location.file === "x.ts");
       if (!target) throw new Error("Missing default barrel rename target");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "Renamed" });
-      // Renaming the declaration must not edit the barrel's export name or the importers' `{ D }` unless the preview can
-      // keep them consistent, so it reports the barrel's export declaration as unproven instead of claiming safety.
-      expect(result.safe).toBe(false);
-      expect(result.unsafeSites.map((site) => site.location.file)).toContain("b3.ts");
+      // Renaming the declaration must not edit the barrel's export name or the importers' `{ D }`. The Rust engine knows
+      // that they are names of their own. The TypeScript engine reports the barrel's export declaration as unproven.
+      expect(result.safe).toBe(RUST_ENGINE);
+      if (!RUST_ENGINE) expect(result.unsafeSites.map((site) => site.location.file)).toContain("b3.ts");
+      else expect(result.edits.map((edit) => edit.file)).toEqual(["x.ts"]);
+      if (RUST_ENGINE) expect(await newTypeErrors(root, result.edits)).toBe(0);
       expect(result.edits.some((edit) => edit.file === "decoy.ts")).toBe(false);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -2096,9 +2098,9 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expect(result.safe).toBe(false);
-    const reason = RUST_ENGINE ? "ambiguous_target" : "unresolved_reference";
-    expect(result.unsafeSites.map((site) => site.reason)).toEqual([reason]);
+    // `group.value()` goes through the alias, which keeps the public name. Only the Rust engine proves that.
+    expect(result.safe).toBe(RUST_ENGINE);
+    expect(result.unsafeSites.map((site) => site.reason)).toEqual(RUST_ENGINE ? [] : ["unresolved_reference"]);
     expect(result.edits.map(({ file, range, oldText, newText }) => [file, range.start.line, oldText, newText])).toEqual(
       [
         ["alias.ts", 1, "value", "renamedValue"],
@@ -2202,9 +2204,9 @@ describe("rename preview", () => {
       const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
       // The public export stays `value`, so `group.value()` must not become `group.renamedValue()`.
-      expect(result.safe).toBe(false);
-      const reason = RUST_ENGINE && !usesComponent ? "ambiguous_target" : "unresolved_reference";
-      expect(result.unsafeSites.some((site) => site.reason === reason)).toBe(true);
+      const isProven = RUST_ENGINE && !usesComponent;
+      expect(result.safe).toBe(isProven);
+      expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(!isProven);
       expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.newText === "renamedValue")).toBe(false);
       if (!usesComponent) {
         expect(await typeErrorsAfter(root, [])).toEqual([]);

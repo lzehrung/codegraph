@@ -74,7 +74,7 @@ pub(crate) fn related(generation: &Generation, targets: &[Declared], _: Option<N
     while let Some(owner) = open.pop() {
         let types = HashSet::from([owner]);
         let handing = Handing { generation, types: &types, member };
-        let uses = references(generation, owner, Purpose::ReadMeaning, threads);
+        let uses = references(generation, owner, Purpose::Read, threads);
         for part in uses.sites.chunk_by(|one, other| one.file == other.file) {
             let file = part[0].file;
             let Some(facts) = generation.facts(file) else { continue };

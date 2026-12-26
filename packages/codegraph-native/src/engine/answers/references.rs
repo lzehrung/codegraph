@@ -10,7 +10,7 @@ use super::renames::{can_be_in_a_value, near_open_loads, new_name_obstacles, obs
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
-    Term, TermId, Typing, Use, UseId, EXPORTS_PATH, WHOLE,
+    Term, TermId, Typing, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About, Clause};
@@ -122,9 +122,6 @@ pub(crate) struct References {
 #[derive(Default)]
 pub(crate) struct Twins {
     pub paired: Vec<Declared>,
-    /// Declarations with the same name and another meaning, such as `const Shape` beside `type Shape`. Whoever reads about
-    /// one wants the uses of both, but the other one is no use of it.
-    pub beside: Vec<Declared>,
     /// A name declared twice in a build that could contain both declarations.
     pub rival: Option<Declared>,
 }
@@ -133,8 +130,6 @@ pub(crate) struct Twins {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {
     Read,
-    /// Like reading, for one meaning of the name: the uses of a type without those of a value beside it.
-    ReadMeaning,
     Rename,
 }
 
@@ -175,8 +170,7 @@ fn find(
         }
     }
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
-    let others = found.twins.iter().copied().chain(twins.beside);
-    let mut targets: Vec<_> = std::iter::once(target).chain(others).collect();
+    let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
     let name = facts.name(facts.decls[target.decl].name);
     let new_name = new_name.filter(|proposed| Name::new(proposed) != name);
     if let (Purpose::Rename, Some(related)) = (purpose, facts.rules().related) {
@@ -709,8 +703,11 @@ impl Search<'_> {
             if meant.is_some() {
                 let is_rename = self.purpose == Purpose::Rename;
                 let is_renamed = !is_rename || self.takes_new_name(facts, each);
-                // `export { name as name }` and `module.exports = { name }`: whoever takes the name from here keeps it.
-                let is_alias = matches!(each.place, Place::ExportAlias(_)) && facts.name(each.name) == self.name;
+                // `export { name as name }`, `export { name }` behind `import name from`, and `module.exports = { name }`:
+                // whoever takes the name from here keeps it.
+                let is_clause = each.place == Place::Bare && each.usage == Usage::Either;
+                let is_named = is_clause || matches!(each.place, Place::ExportAlias(_));
+                let is_alias = is_named && facts.name(each.name) == self.name;
                 let is_kept = if is_renamed { is_rename && is_exported_key(facts, id) } else { is_alias };
                 if is_kept && !self.is_exported_as_named(facts) {
                     walk.fixed.insert(file);
@@ -795,6 +792,8 @@ impl Search<'_> {
         };
         let is_keeping = |id: UseId, each: &Use| match each.place {
             Place::ExportAlias(export) => is_own(&facts.exports[export]),
+            // The clause behind `import name from` passes on what the import calls the value.
+            Place::Bare if each.usage == Usage::Either => !self.takes_new_name(facts, each),
             Place::Bare => is_exported_key(facts, id),
             _ => false,
         };

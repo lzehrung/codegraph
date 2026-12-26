@@ -502,10 +502,19 @@ export async function previewRenameInSnapshot(
   // reference edits already cover; the ECMAScript export-text scan would match comments.
   const hasOwnExports =
     isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file);
-  const exportDeclarations: ExportDeclarationScan =
-    listsClauses || hasOwnExports
-      ? { candidates: [], missingFiles: [] }
-      : await collectExportDeclarationCandidates(snapshot, resolved.def, loadSource);
+  const scannedExports: ExportDeclarationScan = hasOwnExports
+    ? { candidates: [], missingFiles: [] }
+    : await collectExportDeclarationCandidates(snapshot, resolved.def, loadSource);
+  // There the scan only tells which of the listed names stand in an export clause.
+  const listed = new Set(selectedReferences.map(({ file, range }) => shorthandKey(file, range.start.index)));
+  const exportDeclarations: ExportDeclarationScan = listsClauses
+    ? {
+        candidates: scannedExports.candidates.filter(({ file, range }) =>
+          listed.has(shorthandKey(file, range.start.index)),
+        ),
+        missingFiles: [],
+      }
+    : scannedExports;
   const allCandidates: CandidateEdit[] = [
     ...definitionCandidates,
     ...importDeclarations.candidates,

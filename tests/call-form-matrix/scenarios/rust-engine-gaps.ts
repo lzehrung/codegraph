@@ -15,6 +15,7 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, EngineDifference>> = {
   "js/this-field": "a field of a script class",
   "js/inherited-field": "a field of a script class",
   "ts/constructed-callable-field": "a call through a property",
+  "ts/qualified-call-shadowed": "an unknown value beside a module",
   "ts/interface-property-read": "an implemented interface",
   "ts/redeclared-interface-property-call": "an implemented interface",
   "tsx/interface-property-read": "an implemented interface",
@@ -41,12 +42,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename impl to size: says unsafe",
     ],
   },
-  "ts/redeclared-member": {
-    frequency: "usual",
-    reason:
-      "The program is a script, whose interfaces a type of the platform can add to, so the rename of a member is refused.",
-    failures: ["cautious: rename impl to paint: says unsafe", "cautious: rename base to paint: says unsafe"],
-  },
+
   "ts/parameter-names": {
     frequency: "usual",
     reason:
@@ -89,12 +85,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename impl to size: says unsafe",
     ],
   },
-  "tsx/redeclared-member": {
-    frequency: "usual",
-    reason:
-      "The program is a script, whose interfaces a type of the platform can add to, so the rename of a member is refused.",
-    failures: ["cautious: rename impl to paint: says unsafe", "cautious: rename base to paint: says unsafe"],
-  },
+
   "tsx/parameter-names": {
     frequency: "usual",
     reason:

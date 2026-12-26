@@ -1802,6 +1802,42 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "an unknown value beside a module": {
+    why: "Only the type of the parameter is unknown. No code uses the module as a value, so the parameter cannot be it.",
+    files: {
+      "api.ts": "export function run() { return 1; }\n",
+      "use.ts":
+        'import * as api from "./api";\nexport const one = api.run();\nexport function other(api) { return api.run(); }\n',
+    },
+    uses: [
+      {
+        file: "use.ts",
+        line: 3,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "api.ts",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial api.ts:1:17 use.ts:2:24"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete api.ts:1:17 use.ts:2:24"],
+      safe: [true],
+      calls: [],
+    },
+  },
 });
 
 export type EngineDifference = keyof typeof ENGINE_DIFFERENCES;

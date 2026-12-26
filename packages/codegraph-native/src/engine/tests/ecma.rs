@@ -5,7 +5,7 @@ use crate::engine::answers::Purpose;
 use crate::engine::facts::DeclKind;
 
 #[test]
-fn a_type_never_answers_for_a_value_of_its_name() {
+fn a_type_and_a_value_of_one_name_have_their_own_uses() {
     let shapes = "export interface Shape { area(): number }\nexport const Shape = { unit: 1 }\nexport type Size = number\nexport namespace Size { export type Unit = string }\nexport class Box { static make(): void {} }\nexport namespace Box { export const empty = 1 }\n";
     let user = "import { Box, Shape, Size } from './shapes'\nlet shape: Shape\nshape.area()\nShape.unit\nlet unit: Size.Unit\nlet size: Size\nBox.make()\nBox.empty\n";
     let now = Fixture::new(&[("shapes.ts", shapes), ("user.ts", user)]).now();
@@ -19,10 +19,8 @@ fn a_type_never_answers_for_a_value_of_its_name() {
     assert_eq!(at("Box.|make"), ["shapes.ts:5:27 make"]);
     assert_eq!(at("Box.|empty"), ["shapes.ts:6:37 empty"]);
     let uses = |quote: &str, purpose| uses_of(&now, "shapes.ts", shapes, quote, purpose);
-    // To the compiler they are one symbol, whose list has the uses of both.
-    for quote in ["interface |Shape", "const |Shape"] {
-        assert_eq!(uses(quote, Purpose::Read), ["user.ts:1:15 Shape", "user.ts:2:12 Shape", "user.ts:4:1 Shape"]);
-    }
+    assert_eq!(uses("interface |Shape", Purpose::Read), ["user.ts:1:15 Shape", "user.ts:2:12 Shape"]);
+    assert_eq!(uses("const |Shape", Purpose::Read), ["user.ts:1:15 Shape", "user.ts:4:1 Shape"]);
     // A class and the namespace that adds to it are one thing.
     assert_eq!(uses("class |Box", Purpose::Rename), uses("namespace |Box", Purpose::Rename));
     assert_eq!(uses("class |Box", Purpose::Rename), ["user.ts:1:10 Box", "user.ts:7:1 Box", "user.ts:8:1 Box"]);
@@ -288,13 +286,12 @@ fn a_type_and_a_value_of_one_name_are_renamed_together() {
     let uses = |quote: &str, purpose| uses_of(&now, "kit.ts", kit, quote, purpose);
     let (inside, clause) = ("kit.ts:2:28 Shape", "user.ts:1:10 Shape");
     let (as_type, as_value) = ("user.ts:2:12 Shape", "user.ts:2:20 Shape");
-    for quote in ["const |Shape", "type |Shape"] {
-        assert_eq!(uses(quote, Purpose::Read), [inside, clause, as_type, as_value]);
-    }
+    assert_eq!(uses("const |Shape", Purpose::Read), [inside, clause, as_value]);
+    assert_eq!(uses("type |Shape", Purpose::Read), [clause, as_type]);
     for quote in ["const |Shape", "type |Shape"] {
         assert_eq!(uses(quote, Purpose::Rename), [inside, clause, as_type, as_value]);
     }
-    assert_eq!(uses("type |local", Purpose::Read), ["kit.ts:5:23 local"]);
+    assert_eq!(uses("type |local", Purpose::Read), [""; 0]);
     assert_eq!(uses("type |local", Purpose::Rename), ["kit.ts:5:23 local"]);
 }
 

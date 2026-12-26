@@ -12,28 +12,19 @@ use crate::engine::tables::FileId;
 pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose) -> Twins {
     let Some(facts) = generation.facts(target.file) else { return Twins::default() };
     let decl = &facts.decls[target.decl];
-    let of_file = |ids: Vec<DeclId>| -> Vec<_> {
-        let others = ids.into_iter().filter(|other| *other != target.decl);
-        others.map(|decl| Declared { decl, ..target }).collect()
-    };
-    // `const Shape` and `type Shape` are one symbol to the compiler, which takes a new name as a whole.
-    let same_name = facts.same_name(target.decl);
-    let (mut paired, mut beside) = if purpose == Purpose::Rename {
-        (same_name, Vec::new())
-    } else {
-        let own = facts.namesakes(target.decl);
-        same_name.into_iter().partition(|other| own.contains(other))
-    };
-    if purpose == Purpose::ReadMeaning {
-        beside.clear();
-    }
     // `constructor(private store: Store)` declares a parameter and a field with one token.
-    paired.extend(facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id));
-    let (mut paired, beside) = (of_file(paired), of_file(beside));
+    let same_token = facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id);
+    // `const Shape` and `type Shape` have uses of their own, and take a new name together.
+    let same_name = match purpose {
+        Purpose::Read => facts.namesakes(target.decl),
+        Purpose::Rename => facts.same_name(target.decl),
+    };
+    let own = same_name.into_iter().chain(same_token).filter(|other| *other != target.decl);
+    let mut others: Vec<_> = own.map(|other| Declared { decl: other, ..target }).collect();
     if !is_inner(decl) && !decl.flags.has(Flags::MEMBER) {
-        paired.extend(parts(generation, target).into_iter().filter(|part| part.file != target.file));
+        others.extend(parts(generation, target).into_iter().filter(|part| part.file != target.file));
     }
-    Twins { paired, beside, rival: None }
+    Twins { paired: others, rival: None }
 }
 
 /// The types that the compiler takes from the namespace `JSX`.
