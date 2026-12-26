@@ -142,6 +142,15 @@ impl<'s> Lowering<'s> for Go<'_, 's> {
         }
         Builder::unknown()
     }
+
+    /// The grammar wraps it like the types that a constraint allows, but nothing is converted here.
+    fn type_argument(&mut self, node: Node) -> TermId {
+        if node.kind() == "type_elem" {
+            self.content(node)
+        } else {
+            self.node(node)
+        }
+    }
 }
 
 impl Go<'_, '_> {

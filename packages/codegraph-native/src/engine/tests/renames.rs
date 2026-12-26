@@ -280,6 +280,9 @@ fn a_go_field_is_free_of_structs_that_never_meet_its_own() {
         "type View struct { At *Time; Count int }\nvar last = View(load())\nfunc load() any { return nil }\n",
         "type View struct { Count int }\nvar last = View(load())\nfunc load() any { return nil }\n",
         "type View struct { Count int; At *Time }\nvar _ any = (*View)(nil)\n",
+        // A type argument converts nothing.
+        "type View struct { Count int; At *Time }\ntype Pair[K, V any] map[any]V\nvar last = Pair[Row, View]{1: {}}\n",
+        "type View struct { Count int; At *Time }\nfunc make[K, V any](k K) {}\nfunc run() { make[Row, View](Row{}) }\n",
         "import \"unsafe\"\ntype View struct { Count int; At *Time }\nfunc view(r *Row) *View { return (*View)(unsafe.Pointer(r)) }\n",
     ] {
         assert_eq!(against_row(apart), [""; 0], "{apart}");

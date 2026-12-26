@@ -43,10 +43,15 @@ pub(super) trait Lowering<'s>: Sized {
         first_part(node).map_or(Builder::unknown(), |inner| self.node(inner))
     }
 
+    /// Reads one of the types that a generic one is given.
+    fn type_argument(&mut self, node: Node) -> TermId {
+        self.node(node)
+    }
+
     /// `base` with the type arguments in a list, if there is one.
     fn applied(&mut self, list: Option<Node>, base: TermId) -> TermId {
         let Some(arguments) = list else { return base };
-        let args: Vec<_> = parts(arguments).into_iter().map(|argument| self.node(argument)).collect();
+        let args: Vec<_> = parts(arguments).into_iter().map(|argument| self.type_argument(argument)).collect();
         let args = self.builder().list(&args);
         self.builder().term(Term::Applied { base, args })
     }
