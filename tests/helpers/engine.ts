@@ -63,7 +63,9 @@ type DifferenceAfterEdit =
   /** The Rust engine looks for the files behind missing imports in every build. */
   | "a new ignored file"
   /** Go can reach a field through a typed receiver or a typed result from another package. */
-  | "a field reached through another package";
+  | "a field reached through another package"
+  /** A Go type parameter can name a method declared by its constraint, but not one on the concrete namesake. */
+  | "a Go constraint method";
 
 /** What a test expects of the engine that answers in this run. */
 export function byEngine<T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: T): T {
