@@ -34,9 +34,10 @@ pub(crate) struct Builder<'s> {
     names: HashedMap<Name, NameId>,
     pub(super) docs: Docs,
     bindings: Bindings,
-    import_bindings: HashedMap<(ScopeId, Name), ImportId>,
     path_counts: HashedMap<TypePath, u32>,
     scope: ScopeId,
+    /// Where the node starts that was read last.
+    at: usize,
     /// Paths of the named declarations around the current place.
     containers: Vec<TypePath>,
 }
@@ -71,6 +72,8 @@ impl<'s> Builder<'s> {
                 uses: Arena::default(),
                 terms,
                 lists: Vec::new(),
+                tags: Vec::new(),
+                among: Arena::default(),
                 signatures: Arena::default(),
                 bases: Vec::new(),
                 constraints: Vec::new(),
@@ -93,9 +96,9 @@ impl<'s> Builder<'s> {
             names: HashedMap::default(),
             docs: Docs::default(),
             bindings: Bindings::default(),
-            import_bindings: HashedMap::default(),
             path_counts: HashedMap::default(),
             scope,
+            at: 0,
             containers: Vec::new(),
         }
     }
@@ -115,6 +118,11 @@ impl<'s> Builder<'s> {
 
     pub(super) fn byte_span(&self, range: &std::ops::Range<usize>) -> Span {
         Span { start: self.offsets.at(range.start), end: self.offsets.at(range.end) }
+    }
+
+    /// Takes note of the place in the text that the rules have come to.
+    pub(crate) fn arrive(&mut self, node: Node) {
+        self.at = node.start_byte();
     }
 
     pub(crate) fn name(&mut self, text: &str) -> NameId {
@@ -262,7 +270,6 @@ impl<'s> Builder<'s> {
             visible_from: 0,
             typing: Typing::Unknown,
             signature: None,
-            next: None,
             narrows: None,
             implementation: None,
         });
@@ -279,25 +286,33 @@ impl<'s> Builder<'s> {
     }
 
     pub(crate) fn bind_in(&mut self, scope: ScopeId, decl: DeclId) {
-        let key = (scope, self.facts.name(self.facts.decls[decl].name));
-        let chain = self.bindings.entry(key).or_insert(Chain { first: decl, last: decl });
-        if chain.last != decl {
-            self.facts.decls[chain.last].next = Some(decl);
-            chain.last = decl;
-        }
+        self.add_binding(scope, self.facts.decls[decl].name, Binder::Decl(decl));
+    }
+
+    fn add_binding(&mut self, scope: ScopeId, name: NameId, binder: Binder) {
+        let key = (scope, self.facts.name(name));
+        self.bindings.entry(key).or_insert_with(|| Chain::new(binder)).add(binder);
     }
 
     /// Declares `decl` again in the current scope with a narrower type. It has no token of its own.
     pub(crate) fn narrow(&mut self, decl: DeclId, typing: Typing, visible_from: u32) {
         let of = &self.facts.decls[decl];
-        let again = Decl { doc: None, scope: self.scope, visible_from, typing, next: None, narrows: Some(decl), ..*of };
+        let again = Decl { doc: None, scope: self.scope, visible_from, typing, narrows: Some(decl), ..*of };
         let id = self.facts.decls.push(again);
         self.bind(id);
     }
 
     /// The first declaration of `text` directly in the current scope.
     pub(crate) fn bound_here(&self, text: &str) -> Option<DeclId> {
-        self.bindings.get(&(self.scope, Name::new(text))).map(|chain| chain.first)
+        self.bindings.get(&(self.scope, Name::new(text)))?.decls().next()
+    }
+
+    /// A declaration, and those that its scope binds to the same name after it.
+    pub(crate) fn bound_from(&self, decl: DeclId) -> Vec<DeclId> {
+        let Decl { scope, name, .. } = &self.facts.decls[decl];
+        let chain = self.bindings.get(&(*scope, self.facts.name(*name)));
+        let later = chain.into_iter().flat_map(Chain::decls).skip_while(|each| *each != decl).skip(1);
+        std::iter::once(decl).chain(later).collect()
     }
 
     /// The innermost scope around the current place that has declared the name so far.
@@ -312,11 +327,12 @@ impl<'s> Builder<'s> {
         let name = self.facts.name(name);
         let mut scopes = self.facts.scopes_from(scope).map(|(scope, _)| scope);
         let Some(scope) = scopes.find(|scope| self.binds(*scope, name)) else { return (None, false) };
-        (self.bindings.get(&(scope, name)).map(|chain| chain.first), scope != Self::module_scope())
+        let first = self.bindings.get(&(scope, name)).and_then(|chain| chain.decls().next());
+        (first, scope != Self::module_scope())
     }
 
     fn binds(&self, scope: ScopeId, name: Name) -> bool {
-        self.bindings.contains_key(&(scope, name)) || self.import_bindings.contains_key(&(scope, name))
+        self.bindings.contains_key(&(scope, name))
     }
 
     /// Whether what this scope declares stays inside a function or a block.
@@ -371,6 +387,21 @@ impl<'s> Builder<'s> {
         List { start, len: items.len() as u32 }
     }
 
+    /// [`Self::list`] for items that can say more than their term.
+    #[allow(dead_code, reason = "neither language of this phase needs it to tell what a call means")]
+    pub(crate) fn tagged(&mut self, items: &[(TermId, Tag)]) -> List {
+        let list = self.list(&items.iter().map(|(term, _)| *term).collect::<Vec<_>>());
+        let said = (list.start..).zip(items).filter(|(_, (_, tag))| *tag != Tag::default());
+        self.facts.tags.extend(said.map(|(item, (_, tag))| (item, *tag)));
+        list
+    }
+
+    /// Records how a type gets members from the type that is the term.
+    pub(crate) fn base(&mut self, of: TypePath, kind: BaseKind, term: TermId, at: Option<Span>) {
+        let place = at.map_or(self.offsets.at(self.at), |at| at.start);
+        self.facts.bases.push(Base { of, kind, term, at, scope: self.scope, place });
+    }
+
     /// Changes what the name under `term` is used for, once the syntax around it is known.
     pub(crate) fn set_usage(&mut self, term: TermId, usage: Usage) {
         if let Term::Name(id) = self.facts.terms[term] {
@@ -378,17 +409,18 @@ impl<'s> Builder<'s> {
         }
     }
 
-    pub(crate) fn import(&mut self, import: Import) -> ImportId {
-        let local = import.local.map(|name| (import.scope, self.facts.name(name)));
+    pub(crate) fn import(&mut self, mut import: Import) -> ImportId {
+        import.place = self.offsets.at(self.at);
+        let Import { scope, local, .. } = import;
         let id = self.facts.imports.push(import);
-        if let Some(key) = local {
-            self.import_bindings.entry(key).or_insert(id);
+        if let Some(name) = local {
+            self.add_binding(scope, name, Binder::Import(id));
         }
         id
     }
 
     pub(crate) fn finish(mut self) -> FileFacts {
-        lexical::link(&mut self.facts, &self.bindings, &self.import_bindings);
+        lexical::link(&mut self.facts, self.bindings);
         let in_tables = |decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
             !(variable && decl.flags.has(Flags::LOCAL))
@@ -405,6 +437,7 @@ impl<'s> Builder<'s> {
         self.facts.uses.shrink();
         self.facts.terms.shrink();
         self.facts.lists.shrink_to_fit();
+        self.facts.tags.shrink_to_fit();
         self.facts.signatures.shrink();
         self.facts
     }

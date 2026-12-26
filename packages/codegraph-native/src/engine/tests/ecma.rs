@@ -662,3 +662,22 @@ fn a_used_resource_is_declared_in_its_block() {
     let now = Fixture::new(&[("main.js", source), ("other.ts", "export {}\n")]).now();
     assert_eq!(ask(&now, "main.js", source, "\n  |open()"), ["main.js:1:10 open"]);
 }
+
+/// Inside a function only its scopes say what a name means, and one name can have several declarations there.
+#[test]
+fn a_local_name_with_several_declarations_means_the_one_that_fits() {
+    let source = "export function run() {
+  type Size = number
+  const Size = 1
+  function pad(a: string): void
+  function pad(a: number): void
+  function pad(a: any) {}
+  let own: Size = Size
+  pad(own)
+}
+";
+    let now = Fixture::new(&[("main.ts", source)]).now();
+    let at = |quote: &str| ask(&now, "main.ts", source, quote).join(", ");
+    assert_eq!([at("own: |Size"), at("own: Size = |Size")], ["main.ts:2:8 Size", "main.ts:3:9 Size"]);
+    assert_eq!(at("|pad(own)"), "main.ts:6:12 pad");
+}

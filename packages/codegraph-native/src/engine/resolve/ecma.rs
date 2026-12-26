@@ -8,7 +8,7 @@ use super::ecma_modules::{EcmaTarget, Loading};
 use super::passed::{End, Rest};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, Decl, DeclKind, ExportId, ImportKind, EXPORTS_PATH, WHOLE};
+use crate::engine::facts::{BaseKind, Bound, Decl, DeclKind, ExportId, ImportKind, NameShape, EXPORTS_PATH, WHOLE};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{Candidates, ExportRow, FoundBase};
 
@@ -77,6 +77,12 @@ impl<'g> Resolver<'g> {
         self.each_meaning(usage, taken)
     }
 
+    pub(crate) fn ecma_written_import(&self, at: Written, import: ImportId, usage: Usage) -> Resolution {
+        let (from, kind, by_require) = at.import(import);
+        let loading = Loading::of(kind, by_require);
+        self.each_meaning(usage, |meaning| self.imported(at.file(), from, loading, kind, meaning, &mut Vec::new()))
+    }
+
     /// What an import takes from the module that it leads to. If other builds have another module there, the name means
     /// something in each of them.
     fn imported(
@@ -135,7 +141,7 @@ impl<'g> Resolver<'g> {
             let import = &self.facts.imports[import];
             (&import.from, import.kind.shared(self.facts), import.by_require)
         } else {
-            let unit = self.unit_of(at.file()).filter(|_| name.of.is_none())?;
+            let unit = self.unit_of(at.file()).filter(|_| name.of.is_none() && name.bound == Bound::Outer)?;
             let import = self.reader.binding(unit, name.name)?;
             (&import.from, import.kind, import.by_require)
         };
@@ -241,7 +247,7 @@ impl<'g> Resolver<'g> {
 
     /// The type of `require("./other")` and of `import("./other")`.
     pub(super) fn loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
-        let (from, by_require) = at.load(import);
+        let (from, _, by_require) = at.import(import);
         let lead = self.ecma_lead(at.file(), from, if by_require { Loading::Require } else { Loading::Call });
         let ty = self.versions(&lead, if by_require { ImportKind::Whole } else { ImportKind::Namespace });
         if by_require {
@@ -628,8 +634,7 @@ impl<'g> Resolver<'g> {
         let name = at.name(id);
         // The key of a literal is no name of the platform, whatever it spells.
         let is_key = || at.is_own() && self.facts.uses[id].place != Place::Bare;
-        let is_free =
-            || !is_key() && self.unit_of(at.file()).is_some_and(|unit| self.reader.binding(unit, name.name).is_none());
+        let is_free = || !is_key() && !self.is_imported(at.file(), name);
         if name.of.is_none() && GLOBAL_OBJECTS.contains(&name.name) && is_free() {
             return Ty::Module(Module::Globals);
         }
@@ -649,15 +654,21 @@ impl<'g> Resolver<'g> {
     pub(crate) fn ecma_outside_applied(&self, base: Written<'g>, args: &[Ty<'g>]) -> Ty<'g> {
         let Term::Name(id) = base.term() else { return Ty::Outside(Origin::Carrier) };
         match base.name(id) {
-            name if name.of.is_none() => self.ecma_applied(base.file(), name.name, args),
+            name if name.of.is_none() => self.ecma_applied(base.file(), name, args),
             _ => Ty::Unknown,
         }
+    }
+
+    /// Whether an import can bind a bare name, so that the platform does not have to declare it.
+    fn is_imported(&self, file: FileId, name: NameShape) -> bool {
+        let has_binding = |unit| self.reader.binding(unit, name.name).is_some();
+        matches!(name.bound, Bound::Import(_)) || self.unit_of(file).is_none_or(has_binding)
     }
 
     /// What applying an outside generic type to types of the project gives: `Promise<T>` and the array types are
     /// understood, and a class of the platform has members of its own. Everything else can pass on members of its
     /// arguments, so nothing is known: `Pick<T, K>`, or a type from a package.
-    fn ecma_applied(&self, file: FileId, name: Name, args: &[Ty<'g>]) -> Ty<'g> {
+    fn ecma_applied(&self, file: FileId, name: NameShape, args: &[Ty<'g>]) -> Ty<'g> {
         const PASS_ON: [&str; 14] = [
             "Awaited",
             "ConstructorParameters",
@@ -674,9 +685,8 @@ impl<'g> Resolver<'g> {
             "ThisParameterType",
             "ThisType",
         ];
-        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name);
-        let is_imported = self.unit_of(file).is_none_or(|unit| self.reader.binding(unit, name).is_some());
-        if is_imported || is(&PASS_ON) {
+        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
+        if self.is_imported(file, name) || is(&PASS_ON) {
             return Ty::Unknown;
         }
         let first = args.first().cloned().unwrap_or(Ty::Unknown);

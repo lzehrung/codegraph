@@ -428,7 +428,7 @@ impl<'g> Resolver<'g> {
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
-            Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
+            Place::Unplaced | Place::Argument(_) | Place::Also(_) => Resolution::Unresolved(Reason::Unsupported),
             Place::Label => match each.lexical {
                 Lexical::Local(decl) => Resolution::Local(decl),
                 _ => Resolution::NotAReference,
@@ -540,7 +540,7 @@ impl<'g> Resolver<'g> {
         match self.facts.uses[id].lexical {
             Lexical::Local(decl) => self.declared(decl),
             Lexical::Import(import) => (self.rules.imported)(self, import, usage),
-            Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
+            Lexical::Unsure | Lexical::Among(_) => Resolution::Unresolved(Reason::Unsupported),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
         }
     }
@@ -558,6 +558,7 @@ impl<'g> Resolver<'g> {
             let ty = match opening {
                 Opening::MembersOf(term) => self.eval(self.own(term)),
                 Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument),
+                Opening::Unsaid => Ty::Unknown,
             };
             let found = self.member(&ty, name, each.usage, self.file);
             (found != Resolution::Unresolved(Reason::NoSuchMember)).then_some(found)

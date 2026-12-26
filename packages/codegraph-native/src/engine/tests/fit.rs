@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use tree_sitter::{Node, Parser};
 
+use crate::engine::arena::Id;
 use crate::engine::facts::testing::{kinds_of, lower_ecma, parts, Builder, Tokens, ROOT_PATH};
 use crate::engine::facts::{
-    Base, BaseKind, DeclKind, FileFacts, Flags, Import, ImportKind, Language, Meaning, Opening, Place, ScopeKind,
-    Signature, Term, TermId, Typing, Usage,
+    BaseKind, DeclKind, Export, ExportTarget, FileFacts, Flags, Import, ImportKind, Language, Lexical, Marks, Meaning,
+    Opening, Place, ScopeKind, Signature, Standing, Tag, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
 use crate::engine::resolve::{resolve_file, Given, Modules, Passed, Passes, Resolution};
@@ -270,6 +271,138 @@ fn a_python_attribute_assigned_in_the_constructor_is_a_member_with_a_type() {
     assert_eq!(project.targets(0, "save"), [(2, "service.py:2".into()), (10, "service.py:2".into())]);
 }
 
+const REPO: &str = "class Repo:\n    def save(self):\n        pass\n";
+const KIT: &str = "from a import Repo
+box = Repo()
+held = box
+box.save()
+from b import Repo
+box = Repo()
+box.save()
+";
+
+/// The statements of a module, which shows all of its names.
+fn python_module(node: Node, b: &mut Builder) {
+    b.facts.is_module = true;
+    let field = |name| node.child_by_field_name(name);
+    let shown = match node.kind() {
+        "import_from_statement" => {
+            let (span, name) = b.spelled(field("name").unwrap());
+            let from = format!("./{}", b.text(field("module_name").unwrap())).into();
+            b.arrive(node);
+            b.import(Import {
+                local: Some(name),
+                local_span: Some(span),
+                imported_span: Some(span),
+                ..Import::new(from, ImportKind::Named(name), b.scope())
+            });
+            name
+        }
+        "assignment" => {
+            let decl = b.declare(field("left").unwrap(), DeclKind::Variable, Flags::EXPORTED);
+            let value = python_value(field("right").unwrap(), b);
+            b.facts.decls[decl].typing = Typing::Value(value);
+            b.facts.decls[decl].name
+        }
+        "class_definition" => {
+            python(node, b);
+            b.spelled(field("name").unwrap()).1
+        }
+        "call" => {
+            python_value(node, b);
+            return;
+        }
+        _ => return parts(node).into_iter().for_each(|part| python_module(part, b)),
+    };
+    if b.facts.exports.iter().all(|(_, export)| export.name != Some(shown)) {
+        b.facts.exports.push(Export { name: Some(shown), target: ExportTarget::Local(shown), type_only: false });
+    }
+}
+
+/// [`KIT`], in which the second binding of a name takes the place of the first from the second import on.
+fn kit(first: &str) -> FileFacts {
+    let source = KIT.replacen("from a", &format!("from {first}"), 1);
+    let mut facts = lower_with("python", &source, python_module);
+    let boxes: Vec<_> = facts.decls.iter().filter(|(_, decl)| facts.text(decl.name) == "box").collect();
+    let [first, second] = boxes[..] else { panic!("the name is given two values") };
+    let (first, second, later) = (first.0, second.0, facts.imports[Id::new(1)].place);
+    facts.imports[Id::new(0)].standing = Standing::Replaced;
+    facts.decls[first].flags |= Flags::REPLACED;
+    for each in facts.uses.as_mut_slice().iter_mut().filter(|each| each.span.start > later) {
+        each.lexical = match each.lexical {
+            Lexical::Import(_) => Lexical::Import(Id::new(1)),
+            Lexical::Local(_) => Lexical::Local(second),
+            other => other,
+        };
+    }
+    facts
+}
+
+#[test]
+fn a_python_value_keeps_the_binding_that_its_name_had_when_it_was_made() {
+    // The module rules of ECMAScript stand in for those of Python, so the files have an ending that those know.
+    let lower = |source: &str| lower_with("python", source, python_module);
+    let [held, last] = ["held", "box"].map(|name| lower(&format!("from kit import {name}\n{name}.save()\n")));
+    let files = [("/a.ts", lower(REPO)), ("/b.ts", lower(REPO)), ("/c.ts", lower(REPO)), ("/kit.ts", kit("a"))];
+    let mut project = Project::new(files.into_iter().chain([("/held.ts", held), ("/last.ts", last)]).collect());
+    let targets = |project: &Project| [3, 4, 5].map(|file| project.targets(file, "save"));
+    let expected = |first: &str| {
+        let (first, second) = (format!("/{first}.ts:2"), "/b.ts:2".to_string());
+        [vec![(4, first.clone()), (7, second.clone())], vec![(2, first)], vec![(2, second)]]
+    };
+    assert_eq!(targets(&project), expected("a"));
+    let reads = |project: &Project, file: u32| {
+        resolve_file(FileId(file), &project.files[file as usize].1, Reader::new(&project.tables), project).reads
+    };
+    let (of_held, of_last) = (reads(&project, 4), reads(&project, 5));
+    // Whoever asks for the value hears of the import, and whoever only asks for the name does not.
+    let changed = project.put("/kit.ts", kit("c"));
+    assert!(of_held.iter().any(|key| changed.contains(key)));
+    assert!(!of_last.iter().any(|key| changed.contains(key)));
+    assert_eq!(targets(&project), expected("c"));
+}
+
+/// Functions whose parameters are functions themselves, which take any number of values.
+fn python_functions(node: Node, b: &mut Builder) {
+    if node.kind() != "function_definition" {
+        return parts(node).into_iter().for_each(|part| python_functions(part, b));
+    }
+    let decl = b.declare(node.child_by_field_name("name").unwrap(), DeclKind::Function, Flags::EXPORTED);
+    b.enter(ScopeKind::Function, b.span(node));
+    let mut params = Vec::new();
+    for name in parts(node.child_by_field_name("parameters").unwrap()) {
+        let inner = b.tagged(&[(Builder::unknown(), Tag { marks: Marks::MANY, ..Tag::default() })]);
+        let inner = b.facts.signatures.push(Signature { params: inner, ..Signature::default() });
+        let parameter = b.declare(name, DeclKind::Variable, Flags::PARAMETER);
+        let (label, parameter) = (Some(b.facts.decls[parameter].name), Some(parameter));
+        params.push((b.term(Term::Function(inner)), Tag { label, parameter, marks: Marks::default() }));
+    }
+    let signature = Signature { params: b.tagged(&params), ..Signature::default() };
+    b.facts.decls[decl].signature = Some(b.facts.signatures.push(signature));
+    b.leave();
+}
+
+#[test]
+fn a_python_parameter_belongs_to_one_of_several_functions_with_the_same_name() {
+    let source = "def send(port): pass\ndef send(port, deep): pass\n";
+    let facts = lower_with("python", source, python_functions);
+    let stable = |name: &str| -> Vec<_> {
+        facts.decls.iter().filter(|(_, decl)| facts.text(decl.name) == name).map(|(_, decl)| decl.stable).collect()
+    };
+    let [ports, deeps] = ["port", "deep"].map(stable);
+    assert!(ports.len() == 2 && ports[0] != ports[1]);
+    let many = |item| (item, Tag { marks: Marks::MANY, ..Tag::default() });
+    let named = |item, name: &str, stable| {
+        (item, Tag { label: Some(Name::new(name)), parameter: Some(stable), marks: Marks::default() })
+    };
+    let shapes = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
+    let tags: Vec<_> = shapes.map(|(id, _)| facts.item_shape(id).words.tags.to_vec()).collect();
+    // The list of a parameter stands before the one that it belongs to.
+    let first = vec![many(0), named(1, "port", ports[0])];
+    let second = vec![many(0), many(1), named(2, "port", ports[1]), named(3, "deep", deeps[0])];
+    assert_eq!(tags, [first, second]);
+}
+
 const HEADER: &str = "namespace geo { struct Point { int norm(); }; }\nusing namespace geo;\n";
 const MAIN: &str = "#include \"geo.hpp\"\nint use(Point p) { return p.norm(); }\n";
 
@@ -294,14 +427,12 @@ fn cpp(node: Node, b: &mut Builder) {
         // The top level of the file gets the members of the namespace, and so does whoever includes the file.
         "using_declaration" => {
             let term = b.name_term(node.named_child(0).unwrap(), Place::Bare, Usage::Read);
-            b.facts.bases.push(Base { of: ROOT_PATH, kind: BaseKind::Embeds, term, at: None });
+            b.base(ROOT_PATH, BaseKind::Embeds, term, None);
         }
         "preproc_include" => {
             let from = b.text(field("path")).trim_matches('"').into();
-            let kind = ImportKind::Star;
-            let (scope, type_only, by_require, is_rebound) = (b.scope(), false, false, false);
-            let (local, local_span, imported_span) = (None, None, None);
-            b.import(Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound });
+            b.arrive(node);
+            b.import(Import::new(from, ImportKind::Star, b.scope()));
         }
         "type_identifier" => {
             b.name_term(node, Place::Bare, Usage::Type);

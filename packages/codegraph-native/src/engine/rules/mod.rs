@@ -79,6 +79,9 @@ pub(crate) struct Rules {
     pub module_versions: for<'g> fn(&Resolver<'g>, Written<'g>, UseId) -> Option<Ty<'g>>,
     /// What does a name mean that an import binds, or that an import clause takes?
     pub imported: fn(&Resolver, ImportId, Usage) -> Resolution,
+    /// The same for a name in a term from any file of the family, where asking that file for the name gives another
+    /// answer.
+    pub written_import: fn(&Resolver, Written, ImportId, Usage) -> Resolution,
     /// What can others take from the file although it comes from elsewhere?
     pub passes: fn(&Resolver) -> Passes,
     /// Which names does a clause leave out that passes on all names of a module?

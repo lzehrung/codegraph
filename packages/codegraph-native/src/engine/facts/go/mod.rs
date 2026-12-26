@@ -173,15 +173,9 @@ impl Go<'_, '_> {
         let local = alias.map(|name| self.b.name(self.b.text(name)));
         let from = self.b.text(path).trim_matches(['"', '`']).into();
         let id = self.b.import(Import {
-            from,
-            kind,
             local,
             local_span: alias.map(|name| self.b.span(name)),
-            imported_span: None,
-            type_only: false,
-            by_require: false,
-            scope: Builder::module_scope(),
-            is_rebound: false,
+            ..Import::new(from, kind, Builder::module_scope())
         });
         match (alias, written) {
             (Some(name), _) => self.b.add_use(name, Place::ImportAlias(id), Usage::Write),

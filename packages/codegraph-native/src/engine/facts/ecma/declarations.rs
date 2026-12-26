@@ -319,7 +319,7 @@ impl Ecma<'_, '_> {
         let written =
             Some(node).filter(|node| node.kind() == "generic_type").and_then(|node| node.child_by_field_name("name"));
         let at = Some(self.b.span(written.unwrap_or(node)));
-        self.b.facts.bases.push(Base { of, kind, term, at });
+        self.b.base(of, kind, term, at);
         term
     }
 

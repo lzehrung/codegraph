@@ -9,24 +9,46 @@ use crate::engine::name::HashedMap;
 use crate::engine::rules::Sharing;
 use crate::engine::work::{count, Work};
 
-/// The declarations of one name in one scope, linked in source order through `Decl::next`.
-#[derive(Clone, Copy)]
+/// What binds one name in one scope, in source order.
 pub(super) struct Chain {
-    pub first: DeclId,
-    pub last: DeclId,
+    first: Binder,
+    /// Few names have more than one, and an empty list costs no allocation.
+    others: Vec<Binder>,
+}
+
+impl Chain {
+    pub(super) fn new(first: Binder) -> Self {
+        Self { first, others: Vec::new() }
+    }
+
+    /// Adds what binds the name next, unless the chain ends with it already.
+    pub(super) fn add(&mut self, binder: Binder) {
+        if *self.others.last().unwrap_or(&self.first) != binder {
+            self.others.push(binder);
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = Binder> + '_ {
+        std::iter::once(self.first).chain(self.others.iter().copied())
+    }
+
+    pub(super) fn decls(&self) -> impl Iterator<Item = DeclId> + '_ {
+        self.iter().filter_map(|binder| if let Binder::Decl(id) = binder { Some(id) } else { None })
+    }
+
+    fn import(&self) -> Option<ImportId> {
+        self.iter().find_map(|binder| if let Binder::Import(id) = binder { Some(id) } else { None })
+    }
 }
 
 pub(super) type Bindings = HashedMap<(ScopeId, Name), Chain>;
 
-pub(super) type ImportBindings = HashedMap<(ScopeId, Name), ImportId>;
-
-pub(super) fn link(facts: &mut FileFacts, bindings: &Bindings, imports: &ImportBindings) {
-    for chain in bindings.values() {
-        shorten(facts, chain.first);
+pub(super) fn link(facts: &mut FileFacts, mut bindings: Bindings) {
+    for chain in bindings.values_mut().filter(|chain| !chain.others.is_empty()) {
+        shorten(facts, chain);
     }
-    let has_inner_imports = facts.imports.iter().any(|(_, import)| facts.scopes[import.scope].parent.is_some());
     let (open, labels, parts) = (open_names(facts), labels(facts), parts(facts));
-    let linker = Linker { facts, bindings, imports, has_inner_imports, open, labels, parts };
+    let linker = Linker { facts, bindings, open, labels, parts };
     let found: Vec<_> = facts.uses.iter().map(|(_, each)| linker.answer(each)).collect();
     for ((lexical, opened), each) in found.into_iter().zip(facts.uses.as_mut_slice()) {
         if let (Lexical::Import(import), Usage::Write) = (lexical, each.usage) {
@@ -40,19 +62,14 @@ pub(super) fn link(facts: &mut FileFacts, bindings: &Bindings, imports: &ImportB
 
 /// Leaves out of a chain what no lookup can end at, because an earlier declaration always answers first. Otherwise each
 /// use of a name would walk over all of its declarations, and a generated file can have thousands.
-fn shorten(facts: &mut FileFacts, first: DeclId) {
-    if facts.decls[first].next.is_none() {
-        return;
-    }
+fn shorten(facts: &FileFacts, chain: &mut Chain) {
     // By meaning, from where on a declaration with a body answers a lookup, and from where on any does.
     let mut answered = [[u32::MAX; 2]; Meaning::COUNT];
-    let mut last = first;
-    let mut next = Some(first);
-    while let Some(id) = next {
+    let mut is_reached = |binder: Binder| {
+        let Binder::Decl(id) = binder else { return true };
         let decl = &facts.decls[id];
-        next = decl.next;
         let has_body = !decl.flags.has(Flags::SIGNATURE);
-        let mut is_reached = id == first;
+        let mut is_reached = false;
         for meaning in decl.meaning.each() {
             let [whole, any] = &mut answered[meaning.index()];
             is_reached |= decl.visible_from < if has_body { *whole } else { *any };
@@ -61,19 +78,15 @@ fn shorten(facts: &mut FileFacts, first: DeclId) {
                 *whole = decl.visible_from.min(*whole);
             }
         }
-        if is_reached && id != first {
-            facts.decls[last].next = Some(id);
-            last = id;
-        }
-    }
-    facts.decls[last].next = None;
+        is_reached
+    };
+    is_reached(chain.first);
+    chain.others.retain(|binder| is_reached(*binder));
 }
 
 struct Linker<'f> {
     facts: &'f FileFacts,
-    bindings: &'f Bindings,
-    imports: &'f ImportBindings,
-    has_inner_imports: bool,
+    bindings: Bindings,
     /// The names that no rule took, under each scope that they could be declared in: from the one around them up to
     /// the one that a hoisted declaration would go to.
     open: HashSet<(ScopeId, Name)>,
@@ -152,9 +165,9 @@ impl Linker<'_> {
                 // A Go package qualifier is file-scoped, unlike the types and values declared at the top level.
                 return (Lexical::Free, opened);
             }
-            let first = self.bindings.get(&(scope, name)).map(|chain| chain.first);
-            let candidates = std::iter::successors(first, |id| facts.decls[*id].next);
-            let candidates = candidates.inspect(|_| count(Work::PartsCompared, 1));
+            // Whatever the scope declares comes before what it imports.
+            let chain = self.bindings.get(&(scope, name));
+            let candidates = chain.into_iter().flat_map(Chain::decls).inspect(|_| count(Work::PartsCompared, 1));
             let mut found = None;
             for id in candidates.filter(|id| binds(&facts.decls[*id], wanted, meaning)) {
                 // Overloads stand before the implementation they belong to.
@@ -171,10 +184,8 @@ impl Linker<'_> {
                 opened = opened.or(Some(scope));
             }
             at = facts.scopes[scope].parent;
-            let can_import = at.is_none() || self.has_inner_imports;
-            let import = if can_import { self.imports.get(&(scope, name)) } else { None };
-            match import {
-                Some(&import) => return (Lexical::Import(import), opened),
+            match chain.and_then(Chain::import) {
+                Some(import) => return (Lexical::Import(import), opened),
                 None if !self.open.is_empty() && self.open.contains(&(scope, name)) => {
                     return (Lexical::Unsure, opened);
                 }

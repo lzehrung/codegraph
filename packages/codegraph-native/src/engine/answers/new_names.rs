@@ -164,7 +164,7 @@ fn between(facts: &FileFacts, at: UseId) -> Option<impl Iterator<Item = ScopeId>
             let known: Vec<_> = known.map(|(scope, _)| scope).collect();
             around.find(|scope| known.contains(scope))
         }
-        Lexical::Free | Lexical::Unsure => None,
+        Lexical::Free | Lexical::Unsure | Lexical::Among(_) => None,
     };
     Some(facts.scopes_from(each.scope).map(|(scope, _)| scope).take_while(move |scope| Some(*scope) != holder))
 }

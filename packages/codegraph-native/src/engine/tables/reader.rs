@@ -3,13 +3,13 @@
 use std::cell::RefCell;
 
 use super::{
-    Contribution, ExportRow, FileId, ImportRow, Key, KeyHash, Manifest, ManifestName, Package, PathRules, Row, Symbol,
-    Tables, TypeKey, UnitId,
+    Contribution, ExportRow, FileId, Key, KeyHash, Manifest, ManifestName, Package, PathRules, Row, Symbol, Tables,
+    TypeKey, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, Language, List, Meaning, NameShape, Signature,
-    SignatureId, Term, TermId, TypePath, Typing, UseId, Words,
+    BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List, Meaning,
+    NameShape, Signature, SignatureId, Term, TermId, TypePath, Typing, UseId, Words,
 };
 use crate::engine::name::{HashedSet, Name};
 
@@ -95,7 +95,7 @@ impl<'g> Reader<'g> {
     }
 
     /// The import that binds the name in a module.
-    pub(crate) fn binding(&self, unit: UnitId, name: Name) -> Option<&'g ImportRow> {
+    pub(crate) fn binding(&self, unit: UnitId, name: Name) -> Option<&'g ImportShape> {
         self.rows(Key::Binding(unit, name)).find_map(|(_, row)| match row {
             Row::Import(import) => Some(import.as_ref()),
             _ => None,
@@ -153,7 +153,7 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn imports(&self, file: FileId) -> impl Iterator<Item = &'g ImportRow> + use<'g> {
+    pub(crate) fn imports(&self, file: FileId) -> impl Iterator<Item = &'g ImportShape> + use<'g> {
         self.rows(Key::Imports(file)).filter_map(|(_, row)| match row {
             Row::Import(import) => Some(import.as_ref()),
             _ => None,
@@ -347,7 +347,7 @@ impl<'g> Written<'g> {
 
     pub(crate) fn list(&self, list: List) -> impl Iterator<Item = Self> + use<'g> {
         let place = *self;
-        let lists = match self.source {
+        let lists: &[_] = match self.source {
             Source::Own(facts) => &facts.lists,
             Source::Carried(words) => &words.lists,
         };
@@ -361,13 +361,16 @@ impl<'g> Written<'g> {
         }
     }
 
-    /// The specifier of a loaded module, and whether it is loaded by `require`.
-    pub(crate) fn load(&self, id: ImportId) -> (&'g str, bool) {
+    /// The specifier of an import, what it takes, and whether it is a `require`.
+    pub(crate) fn import(&self, id: ImportId) -> (&'g str, ImportKind<Name>, bool) {
         match self.source {
-            Source::Own(facts) => (&facts.imports[id].from, facts.imports[id].by_require),
+            Source::Own(facts) => {
+                let import = &facts.imports[id];
+                (&import.from, import.kind.shared(facts), import.by_require)
+            }
             Source::Carried(words) => {
-                let load = &words.loads[Id::new(id.index())];
-                (&load.from, load.by_require)
+                let import = &words.imports[Id::new(id.index())];
+                (&import.from, import.kind, import.by_require)
             }
         }
     }
