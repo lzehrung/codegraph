@@ -2,6 +2,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { buildProjectIndex, findReferences, goToDefinition, symbolId, type ProjectIndex } from "../src/index.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
 
@@ -284,9 +285,11 @@ describe("a string that equals a member's name", () => {
       ].join("\n"),
     };
     expect(await renaming(go, { file: "a.go", line: 5, token: "Title" }, ["Head"])).toEqual({
-      Head: "unaccounted_occurrence",
+      Head: byEngine("an exported Go method", "unaccounted_occurrence", "ambiguous_target,unaccounted_occurrence"),
     });
-    expect(await renaming(go, { file: "a.go", line: 6, token: "Body" }, ["Text"])).toEqual({ Text: "safe" });
+    expect(await renaming(go, { file: "a.go", line: 6, token: "Body" }, ["Text"])).toEqual({
+      Text: byEngine("an exported Go method", "safe", "ambiguous_target"),
+    });
   });
 });
 

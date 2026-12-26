@@ -328,7 +328,8 @@ export async function expectUnprovenGoCallableCounterparts(): Promise<void> {
         handle: symbolId(result.definition),
         newName: `${declaration.token}Updated`,
       });
-      expect(preview.safe).toBe(independent);
+      const isMethod = declaration.token.endsWith("Method");
+      expect(preview.safe).toBe(independent && byEngine("an exported Go method", true, !isMethod));
       expect(preview.edits.map(({ file, range }) => siteOf(root, path.join(root, file), range))).toEqual([
         location(fixture, declaration),
       ]);
@@ -386,7 +387,10 @@ export async function expectGoBuildTagCallableCacheTransitions(cache: "memory" |
         Array.from({ length: declarations.length }, () => ({ coverage: proven ? "complete" : "partial" })),
       );
       const safe = proven && byEngine("a Go name selected under different build conditions", true, !paired);
-      expect(warm.renames).toMatchObject(declarations.map(() => ({ safe })));
+      const isFree = byEngine("an exported Go method", true, false);
+      expect(warm.renames).toMatchObject(
+        declarations.map((declaration) => ({ safe: safe && (isFree || functions.includes(declaration)) })),
+      );
       expect(warm.calls.some((edge) => edge.startsWith(`${USE}:Run -> ${DEFAULT}:Validate `))).toBe(located);
       expect(warm.calls.some((edge) => edge.startsWith(`${ALTERNATE}:RunAlternate -> ${ALTERNATE}:Validate `))).toBe(
         state !== "single",

@@ -362,7 +362,7 @@ export async function expectGoInterfaceMethodCacheTransitions(cache: "memory" | 
         expect(cold.renames[0]).toMatchObject({
           safe: false,
           sites: ["main.go:3:15"],
-          warnings: ["ambiguous_target:main.go:3:15"],
+          warnings: Array(byEngine("an exported Go method", 1, 2)).fill("ambiguous_target:main.go:3:15"),
         });
         expect(cold.calls).toEqual([`main.go:Use -> ${file}:Run @main.go:4:24`]);
       } else {

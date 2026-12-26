@@ -1798,7 +1798,8 @@ describe("rename preview", () => {
             const answers = [];
             for (const [file, line, name, newName, expected] of forms) {
               const { safe, conflicts, edits, unsafeSites } = await preview(file, line, name, newName);
-              expect(safe, `${file}:${line} ${name} -> ${newName}`).toBe(!expected.length);
+              const isFree = name !== "Mark3" || byEngine("an exported Go method", true, false);
+              expect(safe, `${file}:${line} ${name} -> ${newName}`).toBe(!expected.length && isFree);
               const collisions = conflicts.filter(({ reason }) => reason === "name_collision");
               expect(collisions.map(({ file, location }) => [file, location?.range.start.line]).sort()).toEqual(
                 [...expected].sort(),
