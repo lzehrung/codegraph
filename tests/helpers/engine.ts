@@ -30,6 +30,8 @@ type TypeScriptEnginePart =
   | "file edge collector"
   /** Simulated failures in the JavaScript pipeline for parsing a file and reading its captures. */
   | "parser fault injection"
+  /** What becomes of a file whose syntax tree is too large to keep. `engine/tests/limits.rs` covers such files. */
+  | "syntax tree limits"
   /** Retained syntax trees, spelling tables and handoff between TypeScript index generations. */
   | "query syntax cache";
 
@@ -68,6 +70,8 @@ type DifferenceAfterEdit =
   | "the place of a doubt"
   /** Declarations stand in the order of the text. */
   | "the order of declarations"
+  /** The list for a rename holds every edit, also the one in the export clause of another file. */
+  | "the list of a rename"
   /** The index lists what a function expression or an assignment names. */
   | "a name for a value"
   /** The scripts of a project share their names, also those of the other language. */
@@ -86,10 +90,6 @@ type DifferenceAfterEdit =
   | "a Go constraint method";
 
 /** What a test expects of the engine that answers in this run. */
-export function byEngine<T, R = T>(
-  _difference: EngineDifference | DifferenceAfterEdit,
-  typescript: T,
-  rust: R,
-): T | R {
+export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
   return RUST_ENGINE ? rust : typescript;
 }

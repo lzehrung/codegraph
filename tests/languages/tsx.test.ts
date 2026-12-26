@@ -2,6 +2,7 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "../helpers/typescript-split-method-fixture.js";
+import { byEngine } from "../helpers/engine.js";
 import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
@@ -232,8 +233,14 @@ describe("TSX declaration-only exports", () => {
         expect(overloaded.definition.file).toBe(apiFile);
         expect(overloaded.definition.range.start.line).toBe(1);
       }
+      const imported = await goToDefinition(index, {
+        file: consumerFile,
+        line: 1,
+        column: consumerSource.indexOf("Toolkit") + 1,
+      });
+      expect(imported.status === "ok" && imported.definition.range.start.line).toBe(2);
       const toolkit = await goToDefinition(index, { file: consumerFile, line: 3, column: 1 });
-      expect(toolkit.status).toBe("ok");
+      expect(toolkit.status).toBe(byEngine("a namespace without a value", "ok", "not_found"));
       if (toolkit.status === "ok") {
         expect(toolkit.definition.file).toBe(apiFile);
         expect(toolkit.definition.range.start.line).toBe(2);
@@ -348,7 +355,8 @@ describe("TSX named function expression self-binding", () => {
         .map((symbol) => symbol.name)
         .filter((name) => ["inner", "gen", "refresh", "anonymous", "arrow"].includes(name))
         .sort();
-      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh"]);
+      const ownNames = byEngine("a name for a value", [], ["refresh"]);
+      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh", ...ownNames]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

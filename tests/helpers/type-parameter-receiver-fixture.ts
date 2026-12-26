@@ -313,6 +313,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
       },
       use: `m.${language}`,
       declaration: { file: `t.${language}`, line: 1, token: "hello" },
+      constraint: { file: `i.${language}`, line: 1, token: "hello" },
       sites: [
         { line: 3, token: "hello", caller: "bounded", resolves: false },
         { line: 4, token: "hello", caller: "method", resolves: false },
@@ -452,7 +453,8 @@ async function expectRowConsumers(
   const useLines = row.files[row.use]!.split("\n");
   const declarationFile = paths[row.declaration.file]!;
   const declarationLines = row.files[row.declaration.file]!.split("\n");
-  const constraint = row.constraint && byEngine("a Go constraint method", undefined, row.constraint);
+  const difference = row.language === "go" ? "a Go constraint method" : "a type parameter";
+  const constraint = row.constraint && byEngine(difference, undefined, row.constraint);
 
   for (const site of row.sites) {
     const label = `${scope}: ${row.language} ${row.use}:${site.line}`;

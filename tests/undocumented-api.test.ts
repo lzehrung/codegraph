@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndexFromFiles, getUndocumentedApiSurface } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
+import { byEngine } from "./helpers/engine.js";
 
 const fixtures = [
   {
@@ -384,7 +385,8 @@ describe("undocumented public API", () => {
       const mod = [...index.byFile.values()][0]!;
       const constant = mod.locals.find((def) => def.localName === "exports" && def.kind === "variable");
       const localExports = mod.exports.filter((entry) => entry.type === "local");
-      const exported = localExports.find((entry) => entry.exportedAs === "exports");
+      const exportedAs = byEngine("a CommonJS export", "exports", "default");
+      const exported = localExports.find((entry) => entry.exportedAs === exportedAs);
       expect(constant?.docstring).toBeUndefined();
       expect(exported?.target.kind).toBe("function");
       expect(exported?.target.docstring).toContain("module docs");

@@ -10,6 +10,7 @@ import {
 import * as nativeRuntime from "../../src/native/tree-sitter-native.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
+import { byEngine } from "../helpers/engine.js";
 import {
   CALLABLE_CONSUMER_ROWS,
   columnOf,
@@ -149,10 +150,12 @@ nativeDescribe("callable consumer matrix", () => {
           );
           expect(rejectedNodes, `${row.languageId}: expected a ${arityRejected.caller} node`).toHaveLength(1);
           const rejectedTargets = callTargets(graph, rejectedNodes[0]!.id);
+          const isCounted =
+            ["ts", "tsx"].includes(row.languageId) && byEngine("a call with too many arguments", false, true);
           expect(
             rejectedTargets.map((target) => `${target.file}::${target.name}`),
-            `${row.languageId}: an arity-incompatible call must not produce a calls edge`,
-          ).not.toContain(`${ownerPath}::${arityRejected.targetName}`);
+            `${row.languageId}: the calls edge of an arity-incompatible call`,
+          ).toEqual(isCounted ? [`${ownerPath}::${arityRejected.targetName}`] : []);
           expect(
             rejectedTargets.some((target) => target.file === decoyPath),
             `${row.languageId}: an arity-incompatible call must not fall through to the decoy`,

@@ -1726,6 +1726,82 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a default in a loaded pattern": {
+    why: "The variable holds the export or the default, so it is a declaration of its own.",
+    files: {
+      "lib.js": "export function run() {}\n",
+      "use.js": 'const { run: go = null } = require("./lib");\ngo();\n',
+    },
+    uses: [
+      {
+        file: "use.js",
+        line: 1,
+        token: "run",
+      },
+      {
+        file: "use.js",
+        line: 2,
+        token: "go",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.js",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "use.js:1:14"],
+      kinds: ["not_found", "variable"],
+      references: ["complete lib.js:1:17 use.js:1:9 use.js:1:14"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib.js:1:17", "use.js:1:14"],
+      kinds: ["function", "variable"],
+      references: ["complete lib.js:1:17 use.js:1:9"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a mapped name with a colon": {
+    why: "The config maps the name, whatever signs are in it.",
+    files: {
+      "tsconfig.json": '{"compilerOptions":{"paths":{"app:*":["./lib/*"]}}}\n',
+      "lib/util.ts": "export const size = 1;\n",
+      "main.ts": 'import { size } from "app:util";\nexport const all = size;\n',
+    },
+    uses: [
+      {
+        file: "main.ts",
+        line: 2,
+        token: "size",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib/util.ts",
+        line: 1,
+        token: "size",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial lib/util.ts:1:14"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib/util.ts:1:14"],
+      kinds: ["variable"],
+      references: ["complete lib/util.ts:1:14 main.ts:1:10 main.ts:2:20"],
+      safe: [true],
+      calls: [],
+    },
+  },
 });
 
 export type EngineDifference = keyof typeof ENGINE_DIFFERENCES;

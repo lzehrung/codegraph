@@ -6,6 +6,7 @@ import { buildProjectIndex } from "../src/indexer/build-index.js";
 import { findImplementations, findTypeHierarchy } from "../src/indexer/type-hierarchy.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import { INTERFACE_INHERITANCE_FIXTURES, expectInterfaceInheritance } from "./helpers/interface-inheritance-fixture.js";
 import { expectKotlinSecondaryConstructorHierarchyInProject } from "./helpers/kotlin-secondary-constructor-fixture.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
@@ -831,7 +832,7 @@ nativeDescribe("type hierarchy language parity", () => {
     },
   );
 
-  it("adds no edge for a TypeScript namespace-qualified heritage type instead of binding a same-named local", async () => {
+  it("never binds a TypeScript namespace-qualified heritage type to a same-named local", async () => {
     const root = await mkTmpDir("cg-hierarchy-ts-qualified-");
     roots.push(root);
     await writeFixtureFiles(root, {
@@ -855,11 +856,17 @@ nativeDescribe("type hierarchy language parity", () => {
     });
     const index = await buildProjectIndex(root, { cache: "off" });
     const graph = await buildSymbolGraphDetailed(index);
-    // `ns.Contract` names a member of the namespace import; its bare name `Contract` is the local decoy, so neither
-    // heritage clause proves a base and neither adds an edge to the real contract or the local interface.
-    expect(
-      graph.edges.filter((edge) => edge.label && ["extends", "implements", "trait", "mixin"].includes(edge.label)),
-    ).toEqual([]);
+    // `ns.Contract` names a member of the namespace import; its bare name `Contract` is the local decoy. The TypeScript
+    // engine takes neither heritage clause for a proof.
+    const nameOf = (id: string) => graph.nodes.get(id)?.name;
+    const relations = graph.edges
+      .filter((edge) => edge.label && ["extends", "implements", "trait", "mixin"].includes(edge.label))
+      .map((edge) => [nameOf(edge.from), edge.label, path.basename(graph.nodes.get(edge.to)?.file ?? "")]);
+    const toTheModule = [
+      ["Widget", "implements", "contracts.ts"],
+      ["Refined", "extends", "contracts.ts"],
+    ];
+    expect(relations).toEqual(byEngine("a base behind a namespace", [], toTheModule));
     for (const file of ["contracts.ts", "use.ts"]) {
       const contract = [...graph.nodes.values()].find(
         (node) => node.name === "Contract" && path.basename(node.file) === file,

@@ -21,6 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -247,8 +248,13 @@ nativeDescribe("receiver proof syntax-site isolation", () => {
       ].join("\n"),
     });
     try {
-      for (const line of [8, 16]) {
-        await assertConsumerAgreement(fixture, { file: "scope.ts", line, token: "run", expected: "not_found" });
+      for (const [line, declared] of [
+        [8, 3],
+        [16, 12],
+      ] as const) {
+        // The parameter says in its type which member it has.
+        const expected = byEngine("a member behind a known type", "not_found", { file: "scope.ts", line: declared });
+        await assertConsumerAgreement(fixture, { file: "scope.ts", line, token: "run", expected });
       }
       for (const line of [5, 10, 18, 26]) {
         await assertConsumerAgreement(fixture, {
@@ -412,11 +418,12 @@ nativeDescribe("receiver method call edges", () => {
         .filter((edge) => edge.label === "calls")
         .map((edge) => [graph.nodes.get(edge.from)?.name, edge.to, edge.site?.range.start.line])
         .sort();
-      expect(calls).toEqual([
+      const throughFields = [
         ["inherited", fieldId(4), 2],
         ["viaClass", fieldId(5), 3],
         ["viaThis", fieldId(4), 11],
-      ]);
+      ];
+      expect(calls).toEqual(byEngine("a call through a property", throughFields, []));
     } finally {
       await disposeConsumerAgreementFixture(fixture);
     }
@@ -438,7 +445,8 @@ nativeDescribe("receiver method call edges", () => {
     const derived = nodeIn(graph, "derived.ts", "shared");
     const run = nodeIn(graph, "derived.ts", "run");
     expect(callsiteTexts(graph, base, run, files)).toBeNull();
-    expect(callsiteTexts(graph, derived, run, files)).toBeNull();
+    const found = byEngine("a call with too many arguments", null, ["shared"]);
+    expect(callsiteTexts(graph, derived, run, files)).toEqual(found);
   });
 
   it("does not turn names inside a computed TypeScript extends expression into inheritance", async () => {
@@ -2123,7 +2131,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
     expect(missing, "typed-parameter receivers must resolve").toEqual([]);
   });
 
-  it("keeps fixed Java and Go receiver types but not an unproven TypeScript reassignment", async () => {
+  it("keeps fixed Java and Go receiver types and a TypeScript one only if every value is known", async () => {
     const cases: { prefix: string; file: string; source: string; member: string; caller: string }[] = [
       {
         prefix: "cg-reassign-ts-",
@@ -2171,7 +2179,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
       const member = nodeIn(graph, testCase.file, testCase.member);
       if (callsiteTexts(graph, member, caller, files)) resolved.push(testCase.file);
     }
-    expect(resolved).toEqual(["Run.java", "run.go"]);
+    expect(resolved).toEqual([...byEngine("a member behind a known type", [], ["run.ts"]), "Run.java", "run.go"]);
   });
 
   it("records static calls through Java values without crossing C# or PHP member scopes", async () => {
@@ -3226,10 +3234,11 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
         callsiteTexts(graph, member, nodeIn(graph, testCase.file, testCase.oneCaller), files),
         `${testCase.file} one-argument control call`,
       ).toEqual([testCase.member]);
+      const isCounted = /\.[jt]sx?$/.test(testCase.file) && byEngine("a call with too many arguments", false, true);
       expect(
         callsiteTexts(graph, member, nodeIn(graph, testCase.file, testCase.badCaller), files),
-        `${testCase.file} over-arity call must stay unresolved`,
-      ).toBeNull();
+        `${testCase.file} over-arity call`,
+      ).toEqual(isCounted ? [testCase.member] : null);
     }
   });
   it("reports fixed positional member arity without default, modifier, or explicit-receiver noise", async () => {

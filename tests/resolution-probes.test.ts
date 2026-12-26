@@ -15,6 +15,7 @@ import {
 import { loadWorkspaceConfig } from "../src/util/workspace.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -207,6 +208,7 @@ describe("builtin names and tsconfig mappings", () => {
     );
     const shim = await write(root, "shims/fs.ts");
     await write(root, "lib/util.ts");
+    const util = normalizePath(path.join(root, "lib/util.ts"));
     const main = await write(root, "src/main.ts", 'import fs from "fs";\nimport "app:util";\nexport {};\n');
 
     expect(await resolveBothWays(main, "fs", root, { tsconfig: true })).toBe(normalizePath(shim));
@@ -216,7 +218,7 @@ describe("builtin names and tsconfig mappings", () => {
     const index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
     const edges = index.graph.edges.filter((edge) => edge.from === normalizePath(main));
     expect(edges.map((edge) => (edge.to.type === "file" ? edge.to.path : `external:${edge.to.name}`)).sort()).toEqual(
-      [normalizePath(shim), "external:app:util"].sort(),
+      [normalizePath(shim), byEngine("a mapped name with a colon", "external:app:util", util)].sort(),
     );
   });
 

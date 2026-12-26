@@ -6,6 +6,8 @@ import * as indexer from "../src/indexer.js";
 import type { FindReferencesResult, ProjectIndex, SymbolDef } from "../src/indexer.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
+import type { ReferenceCoverage } from "../src/indexer/types.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 
 function definitionFor(index: ProjectIndex, file: string, localName: string): SymbolDef {
@@ -35,6 +37,12 @@ function expectHonestCoverageForUnverifiedUse(
   expect(result.referenceCoverage.state).toBe("partial");
   expect(result.referenceCoverage.reasons).toContain("strategy_unavailable");
   expect(result.referenceCoverage.affectedFiles).toContain(consumerFile);
+}
+
+/** Only the export key of util.js itself stays unaccounted for: callers reach the function through it. */
+function expectOnlyTheKey(coverage: ReferenceCoverage, root: string): void {
+  if (byEngine("a CommonJS export", true, false)) expectReferenceDoubt(coverage, root, "util.js:1:9");
+  else expect(coverage.state).toBe("complete");
 }
 
 describe("no complete coverage while a same-name use resolves to nothing", () => {
@@ -159,8 +167,7 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(result.references.every((reference) => reference.file !== consumerFile)).toBe(true);
-      // Only the export key of util.js itself stays unaccounted for: callers reach the function through it.
-      expectReferenceDoubt(result.referenceCoverage, root, "util.js:1:9");
+      expectOnlyTheKey(result.referenceCoverage, root);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -190,8 +197,7 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(result.references.every((reference) => reference.file !== consumerFile)).toBe(true);
-      // Only the export key of util.js itself stays unaccounted for: callers reach the function through it.
-      expectReferenceDoubt(result.referenceCoverage, root, "util.js:1:9");
+      expectOnlyTheKey(result.referenceCoverage, root);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

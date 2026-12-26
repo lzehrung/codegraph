@@ -8,6 +8,7 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
+import { byEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -598,10 +599,11 @@ it.each(SHADOWS)("takes a receiver type only from its binding: $name", async (ro
         const target = binding === "item" ? row.resolvedShadow : "member";
         expect(cold.result).toBe(target ? cold.references[target]?.id : "not_found");
         expect(cold.edges).toEqual(target ? [{ caller: "run", target: cold.references[target]?.id }] : []);
+        const isAlike = row.file.endsWith(".ts") && byEngine("a class with the same members", false, true);
         for (const [key, answer] of Object.entries(cold.references)) {
           expect(answer).toMatchObject({
             coverage: target ? "complete" : "partial",
-            safe: !!target,
+            safe: !!target && !isAlike,
             includes: target === key,
             edits: target === key,
           });
