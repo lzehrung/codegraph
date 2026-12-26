@@ -57,9 +57,12 @@ fn a_name_or_an_address_of_a_module_opens_its_file() {
         ("calls.ts", calls),
         ("clauses.ts", clauses),
         ("hand.js", hand),
+        ("hub.ts", "export { again as further } from './names'\n"),
+        ("last.ts", "import { further } from './hub'\nfurther.first()\n"),
         ("more.ts", "export function third() {}\n"),
         ("names.ts", NAMES),
         ("old.js", old),
+        ("only.ts", "import './tools'\n"),
         ("part.js", part),
         ("tools.ts", TOOLS),
         ("user.ts", USER),
@@ -76,6 +79,10 @@ fn a_name_or_an_address_of_a_module_opens_its_file() {
         "clauses.ts:5:8 all",
         "clauses.ts:5:23 ./tools",
         "hand.js:1:27 ./tools",
+        "hub.ts:1:10 again",
+        "hub.ts:1:19 further",
+        "last.ts:1:10 further",
+        "last.ts:2:1 further",
         "names.ts:1:13 tools",
         "names.ts:1:25 ./tools",
         "names.ts:3:13 again",
@@ -84,6 +91,7 @@ fn a_name_or_an_address_of_a_module_opens_its_file() {
         "old.js:1:7 tools",
         "old.js:1:24 ./tools",
         "old.js:2:1 tools",
+        "only.ts:1:9 ./tools",
         "part.js:1:24 ./tools",
         "part.js:2:29 ./tools",
         "user.ts:1:10 again",
@@ -109,20 +117,29 @@ fn a_name_or_an_address_of_a_module_opens_its_file() {
     assert_eq!(opens(&now, "names.ts", NAMES, "|more.third"), "more.ts");
     // What the module declares has its own uses, and none of these.
     let first = uses_of(&now, "tools.ts", TOOLS, "function |first", Purpose::Read);
-    let own =
-        ["clauses.ts:2:10 first", "names.ts:4:7 first", "old.js:2:7 first", "part.js:1:9 run", "part.js:1:34 first"];
-    assert_eq!(first, [&own[..], &["user.ts:4:7 first", "user.ts:5:13 first"]].concat());
+    let own = [
+        "clauses.ts:2:10 first",
+        "last.ts:2:9 first",
+        "names.ts:4:7 first",
+        "old.js:2:7 first",
+        "part.js:1:9 run",
+        "part.js:1:34 first",
+        "user.ts:4:7 first",
+        "user.ts:5:13 first",
+    ];
+    assert_eq!(first, own);
 }
 
 /// Agents take the place of a string from its opening quote, or count from 0.
 #[test]
 fn a_place_on_either_quote_means_the_address() {
-    let user = "import * as kit from './kit'\nkit['run']()\n";
+    let user = "import * as kit from './kit'\nkit['run']()\nimport './gone'\nimport 'far'\n";
     let now = Fixture::new(&[("kit.ts", "export function run() {}\n"), ("user.ts", user)]).now();
     for quote in ["from |'./kit'", "from '|./kit'", "from './|kit'", "from './kit|'"] {
         assert_eq!(opens(&now, "user.ts", user, quote), "kit.ts", "{quote}");
     }
-    assert_eq!(opens(&now, "user.ts", user, "|from"), "Nothing");
+    let others = ["|from", "'|./gone", "'|far"].map(|quote| opens(&now, "user.ts", user, quote));
+    assert_eq!(others, ["Nothing", "Open(MissingModule)", "External"]);
     assert_eq!(ask(&now, "user.ts", user, "kit[|'run'"), ["kit.ts:1:17 run"]);
 }
 
@@ -153,7 +170,7 @@ const DOTTED: &str = "package main\n\nimport . \"m/kit\"\n\nvar opened = Size\n"
 /// No one file is a package, so its name opens the import, also of one that is not in the project.
 #[test]
 fn the_name_of_a_package_opens_the_import_that_binds_it() {
-    let project = Fixture::new(&[
+    let mut project = Fixture::new(&[
         ("go.mod", "module m\n"),
         ("app/dot.go", DOTTED),
         ("app/main.go", MAIN),
@@ -175,6 +192,9 @@ fn the_name_of_a_package_opens_the_import_that_binds_it() {
             assert_eq!(names_of(&now, "app/main.go", MAIN, quote), expected[1..], "{quote}");
         }
     }
+    // Only the file itself gives a package a name there.
+    let unread = project.edit("app/lost.go", Some(UNREAD));
+    assert_eq!(names_of(&unread, "app/main.go", MAIN, "|out.P"), ["app/main.go:5:2 out", "app/main.go:13:2 out"]);
     // A dot import binds no name of the package, and what it brings along are declarations.
     assert_eq!(opens(&now, "app/dot.go", DOTTED, "\"m/|kit"), "app/dot.go:3:10 kit");
     assert_eq!(names_of(&now, "app/dot.go", DOTTED, "\"m/|kit"), [""; 0]);
@@ -212,6 +232,18 @@ fn a_name_for_a_module_of_each_build_is_one_of_all() {
     }
     let own = ["user.ts:2:13 web", "user.ts:2:23 ./web", "user.ts:3:1 kit", "user.ts:4:1 web"];
     assert_eq!(names_of(&now, "user.ts", user, "|web.run"), [&shared[..], &own].concat());
+    // One build has a function there, and the other one a module. The usual one is shown, and both have the name.
+    let (user, given) = ("import { run } from '#kit'\nrun\n", "export * as run from './far'\n");
+    let usual = ["node.ts:1:13 run", "node.ts:1:23 ./far", "user.ts:1:10 run", "user.ts:2:1 run"];
+    let other = ["user.ts:1:10 run", "user.ts:2:1 run", "web.ts:1:13 run", "web.ts:1:23 ./far"];
+    for (node, web, shown, giving, all) in
+        [(run, given, "Found", "web.ts", other), (given, run, "far.ts", "node.ts", usual)]
+    {
+        let files = [("far.ts", ""), ("node.ts", node), ("package.json", manifest), ("user.ts", user), ("web.ts", web)];
+        let now = Fixture::new(&files).now();
+        assert!(opens(&now, "user.ts", user, "\n|run").starts_with(shown), "{shown}");
+        assert_eq!(names_of(&now, giving, given, "'|./far"), all);
+    }
 }
 
 /// Whatever could be another name of the module keeps the list from being complete, and nothing else does.
@@ -237,13 +269,23 @@ fn a_list_of_a_module_says_what_it_does_not_know() {
         ("import { run } from 'outside'\n", r#"{ "dependencies": { "outside": "1" } }"#, ""),
         // The same words that are no address of it, or a name for something else.
         ("import * as kit from './far'\nconst own = { './kit': 1 }\nkit.far; own['./kit']; './kit'\n", "{}", ""),
+        ("export const text = ['\\'./kit', '\\é./kit']\n", "{}", ""),
         ("const kit = 1\nexport const use = (all: any) => all.kit + kit\n", "{}", ""),
+        ("import * as own from './kit'\nexport const use = (all: any) => all.own + own.run\n", "{}", ""),
+        ("export { run } from './kit'\nexport const use = (all: any) => all.run\n", "{}", ""),
         // Somebody hands the module out by a name, and nobody knows what this one belongs to.
         (
             "import * as own from './kit'\nexport { own as handed }\nexport const use = (all: any) => all.handed\n",
             "{}",
             "OpenUse(UnknownReceiver) more.ts:3:38 handed",
         ),
+        // Behind the second star could be the same name, and then nobody gets either.
+        (
+            "import * as own from './kit'\nexport { own as handed }\nexport * from './gone'\n",
+            "{}",
+            "UnresolvedImport more.ts",
+        ),
+        ("import * as own from './kit'\nown.run(\n", "{}", "SyntaxError more.ts:2:1 own"),
     ] {
         let (sites, doubts) = with("more.ts", text, manifest);
         assert_eq!(doubts, doubt, "{text}");

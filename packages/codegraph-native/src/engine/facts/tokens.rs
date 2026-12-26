@@ -290,8 +290,11 @@ impl<'t> Walk<'_, 't> {
     /// Takes the names by which code can look for a member: the whole text of a string, or a field in a Go template.
     fn quote(&mut self, range: Range<usize>, is_broken: bool) {
         let text = &self.source[range.clone()];
-        let [before, behind] = [range.start - 1, range.end].map(|at| self.source.as_bytes().get(at));
-        let is_quoted = matches!(before, Some(b'"' | b'\'' | b'`'));
+        let bytes = self.source.as_bytes();
+        let [before, behind] = [range.start - 1, range.end].map(|at| bytes.get(at));
+        // The text behind `\'` inside of a string is a piece of its own to the parser, and no string.
+        let is_escaped = bytes[..range.start - 1].ends_with(b"\\");
+        let is_quoted = matches!(before, Some(b'"' | b'\'' | b'`')) && !is_escaped;
         let is_whole = is_quoted && before == behind;
         // Where a string can be the name of a member, it is one until a rule takes it for a value or an address.
         if is_whole && self.is_below(Kind::STRING) || is_quoted && is_broken {
