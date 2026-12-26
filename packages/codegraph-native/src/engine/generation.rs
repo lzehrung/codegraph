@@ -10,8 +10,8 @@ use super::mentions::{Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
 use super::resolve::{
-    ecma_modules::has_packages_around, has_member, resolve_file, resolve_imports, taken_behind_dot, FileResults, Given,
-    ImportResults, Modules, News, Passed, Passes,
+    has_member, resolve_file, resolve_imports, taken_behind_dot, FileResults, Given, ImportResults, Modules, News,
+    Passed, Passes,
 };
 use super::tables::{
     ChangedKeys, Contribution, FileId, FileState, KeyHash, PathKey, PathRules, Reader, Row, Tables, UnitId,
@@ -472,9 +472,9 @@ impl Generation {
         self.facts(id).is_some_and(|facts| has_member(id, facts, Reader::new(&self.tables), self, ty, name))
     }
 
-    /// Whether some manifest around a file asks for packages.
-    pub(crate) fn has_packages_around(&self, id: FileId) -> bool {
-        has_packages_around(&Reader::new(&self.tables), &self.file(id).path)
+    /// What all files say together, for a question that only one family asks.
+    pub(crate) fn reader(&self) -> Reader<'_> {
+        Reader::new(&self.tables)
     }
 
     /// Where the imports of one file lead.

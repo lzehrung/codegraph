@@ -71,6 +71,7 @@ pub(super) static RULES: Rules = Rules {
     frameworks: &["angular"],
     files_behind: resolve::ecma_modules::files_behind,
     loads_any: resolve::ecma_modules::loads_any,
+    may_be_outside: answers::ecma::may_be_declared_outside,
     global_objects: &resolve::ecma::GLOBAL_OBJECTS,
     platform_names: &resolve::ecma::PLATFORM_NAMES,
     spells_name: ecma::spells_name,

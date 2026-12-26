@@ -17,8 +17,8 @@ use super::references::{Doubt, DoubtKind, Site};
 use super::renames::is_global;
 use super::Declared;
 use crate::engine::facts::{
-    Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId, ScopeKind, Term,
-    UseId,
+    Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId,
+    ScopeKind, Term, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;

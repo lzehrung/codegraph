@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Purpose, Related, Site, Twins};
-use super::facts::{BuildTag, Builder, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
+use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
 use super::resolve::{self, ImportTarget, Lead, Passes, Resolution, Resolver, Ty};
@@ -140,6 +140,8 @@ pub(crate) struct Rules {
     pub files_behind: fn(&str, usize) -> Vec<String>,
     /// Does a file load modules without saying which?
     pub loads_any: fn(&FileFacts) -> bool,
+    /// Can the platform or a package declare the global name of this declaration as well?
+    pub may_be_outside: fn(&Generation, FileId, &Decl) -> bool,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// Which names does the platform itself declare for every script?

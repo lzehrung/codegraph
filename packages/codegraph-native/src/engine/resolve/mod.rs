@@ -17,10 +17,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use super::facts::{
-    Base, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
-    TermId, TypePath, Usage, UseId,
-};
+use super::facts::{Base, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term, TermId, TypePath, Typing, Usage, UseId};
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Rules};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
@@ -306,6 +303,41 @@ impl Resolver<'_> {
         });
         files.collect()
     }
+}
+
+/// Whether code does more with a module that one of these terms loads than to take names from it, as in
+/// `const { name } = await import("./module")`. With each term goes whether it gives a promise of the module.
+pub(crate) fn hands_on(facts: &FileFacts, loads: &[(TermId, bool)]) -> bool {
+    if loads.is_empty() {
+        return false;
+    }
+    let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
+        Place::Member(of) => Some(of),
+        _ => None,
+    });
+    let before_dot: HashSet<_> = before_dot.map(|term| term.index()).collect();
+    let opened = before_dot.iter().filter_map(|term| match facts.terms[TermId::new(*term)] {
+        Term::Name(id) => Some(id.index()),
+        _ => None,
+    });
+    let opened: HashSet<_> = opened.collect();
+    // Whether the variable only stands before dots.
+    let is_only_opened = |decl: DeclId| {
+        let mut uses = facts.uses.iter().filter(|(_, each)| each.lexical == Lexical::Local(decl));
+        !facts.decls[decl].flags.has(Flags::EXPORTED) && uses.all(|(id, _)| opened.contains(&id.index()))
+    };
+    loads.iter().any(|(load, is_promise)| {
+        let value = if *is_promise { Term::Await(*load) } else { facts.terms[*load] };
+        let values: HashSet<_> =
+            facts.terms.iter().filter(|(_, term)| **term == value).map(|(id, _)| id.index()).collect();
+        let held = facts.decls.iter().filter(|(_, decl)| match decl.typing {
+            Typing::Value(term) => values.contains(&term.index()),
+            _ => false,
+        });
+        let mut held = held.map(|(decl, _)| decl).peekable();
+        let is_taken_apart = values.iter().any(|value| before_dot.contains(value));
+        !is_taken_apart && held.peek().is_none() || !held.all(is_only_opened)
+    })
 }
 
 fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Vec<(UseId, Module)> {

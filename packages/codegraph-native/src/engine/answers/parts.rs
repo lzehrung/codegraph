@@ -3,7 +3,6 @@
 
 use std::collections::HashSet;
 
-use super::ecma::may_be_declared_outside;
 use super::renames::is_global;
 use super::Declared;
 use crate::engine::facts::{of_name, of_values, DeclId, DeclKind, FileFacts, Flags};
@@ -38,7 +37,8 @@ pub(super) fn is_of_outside(generation: &Generation, at: Declared) -> bool {
         let top = Declared { decl: outermost(facts, at.decl), ..at };
         return !matches!(addition(generation, top), Some(Addition::To(_) | Addition::New));
     }
-    decl.kind == DeclKind::Interface && is_global(facts, decl) && may_be_declared_outside(generation, at.file, decl)
+    let may_be_outside = facts.rules().may_be_outside;
+    decl.kind == DeclKind::Interface && is_global(facts, decl) && may_be_outside(generation, at.file, decl)
 }
 
 /// The other parts of a declaration, in all modules.

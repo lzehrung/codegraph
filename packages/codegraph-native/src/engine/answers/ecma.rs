@@ -70,9 +70,11 @@ pub(crate) fn unproven(generation: &Generation, target: Declared) -> Option<Doub
 
 /// Whether something from outside the project can declare the global name of a script as well: the platform, or a package
 /// that the project asks for, as `@types/jquery` does.
-pub(super) fn may_be_declared_outside(generation: &Generation, file: FileId, decl: &Decl) -> bool {
+pub(crate) fn may_be_declared_outside(generation: &Generation, file: FileId, decl: &Decl) -> bool {
     let is_of_platform = |facts: &FileFacts| facts.rules().platform_names.contains(&facts.name(decl.name));
-    generation.facts(file).is_none_or(is_of_platform) || generation.has_packages_around(file)
+    let path = &generation.file(file).path;
+    generation.facts(file).is_none_or(is_of_platform)
+        || resolve::ecma_modules::has_packages_around(&generation.reader(), path)
 }
 
 /// A type from outside can ask for any member, unless it only carries another type. Nobody knows what a function from

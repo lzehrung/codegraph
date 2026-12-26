@@ -585,16 +585,15 @@ fn an_unknown_value_is_no_module_unless_one_is_used_as_a_value() {
     ] {
         assert_eq!(uses(harmless), [""; 0], "{harmless}");
     }
-    for rest in [
-        "import * as lib from './lib'\nexport const all = [lib]",
-        "export const load = () => import('./lib')",
-    ] {
+    for rest in ["import * as lib from './lib'\nexport const all = [lib]", "export const load = () => import('./lib')"]
+    {
         let open = ["2:29", "3:9", "5:33", "6:23"].map(|at| format!("OpenUse(UnknownReceiver) user.ts:{at} show"));
         assert_eq!(uses(rest), open, "{rest}");
     }
     let lib = "export default function () {}\n";
     let uses = |rest: &str| {
-        let files = [("lib.ts", lib), ("user.ts", "function open(it) { return it }\nopen().default\n"), ("rest.ts", rest)];
+        let files =
+            [("lib.ts", lib), ("user.ts", "function open(it) { return it }\nopen().default\n"), ("rest.ts", rest)];
         uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|export", Purpose::Read)
     };
     assert_eq!(uses("export {}"), [""; 0]);

@@ -118,7 +118,9 @@ pub(super) fn near_open_loads(generation: &Generation, family: Family) -> HashSe
     for file in loading {
         near.extend(importers(generation, file));
         let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { continue };
-        near.extend(facts.uses.iter().flat_map(|(id, _)| Declared::all(generation, file, results, id)).map(|used| used.file));
+        near.extend(
+            facts.uses.iter().flat_map(|(id, _)| Declared::all(generation, file, results, id)).map(|used| used.file),
+        );
     }
     near
 }

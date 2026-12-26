@@ -15,9 +15,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About, Clause};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{
-    ecma_modules::hands_on, Given, ImportResults, ImportTarget, Module, Modules, Reason, Resolution, Set,
-};
+use crate::engine::resolve::{hands_on, Given, ImportResults, ImportTarget, Module, Modules, Reason, Resolution, Set};
 use crate::engine::tables::{FileId, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -278,9 +276,7 @@ fn find(
                 return true;
             };
             let given = Given { module, name };
-            !*kept
-                .entry(module)
-                .or_insert_with(|| generation.passed().keeps_spelling(generation, given, &walk.fixed))
+            !*kept.entry(module).or_insert_with(|| generation.passed().keeps_spelling(generation, given, &walk.fixed))
         });
         found.obstacles.extend(unsure.map(|site| Doubt {
             kind: DoubtKind::Linked,
@@ -578,7 +574,8 @@ fn spellings(
         let mut given = if name == whole { vec![(default, true)] } else { Vec::new() };
         for file in generation.mentions().of([About::Renames(name)]) {
             let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
-            let known = renames(facts, leads).filter(|(known, _, clause)| *known == name && !is_elsewhere(leads, *clause));
+            let known =
+                renames(facts, leads).filter(|(known, _, clause)| *known == name && !is_elsewhere(leads, *clause));
             given.extend(known.map(|(_, given, clause)| (given, matches!(clause, Clause::Export(_)))));
         }
         if name == default || name == whole {
@@ -810,7 +807,8 @@ impl Search<'_> {
     /// changes with the one of the target, and only a mapping that nobody here reads could lead to its module. An ordinary
     /// mapping keeps a part of the path, or the name says what is meant.
     fn is_of_another_module(&self, facts: &FileFacts, each: &Use) -> bool {
-        let ((Place::ImportAlias(import), _) | (Place::Bare, Lexical::Import(import))) = (each.place, each.lexical) else {
+        let ((Place::ImportAlias(import), _) | (Place::Bare, Lexical::Import(import))) = (each.place, each.lexical)
+        else {
             return false;
         };
         let import = &facts.imports[import];
@@ -818,9 +816,8 @@ impl Search<'_> {
             return false;
         }
         let ways = self.ways.get_or_init(|| ways_out(self.generation, &[self.target.file], About::PassesOn));
-        let is_part = |part: &str| {
-            ways.iter().any(|way| segments(&self.generation.file(*way).path).any(|other| other == part))
-        };
+        let is_part =
+            |part: &str| ways.iter().any(|way| segments(&self.generation.file(*way).path).any(|other| other == part));
         let own_name = self.target.get(self.generation).zip(self.generation.facts(self.target.file));
         let is_named = own_name.is_some_and(|(decl, own)| own.name(decl.name) == facts.name(each.name));
         self.purpose == Purpose::Rename || !is_named && !segments(&import.from).any(is_part)
@@ -863,7 +860,9 @@ impl Search<'_> {
     /// With `is_passed` it is made of whatever a caller passes.
     fn is_followed(&self, file: FileId, value: TermId, is_passed: bool, depth: u32) -> bool {
         const MAX_DEPTH: u32 = 16;
-        let Some((facts, results)) = self.generation.facts(file).zip(self.generation.results(file)) else { return false };
+        let Some((facts, results)) = self.generation.facts(file).zip(self.generation.results(file)) else {
+            return false;
+        };
         if depth >= MAX_DEPTH {
             return false;
         }
@@ -881,7 +880,9 @@ impl Search<'_> {
                         match decl.typing {
                             Typing::Written(_) => true,
                             Typing::Value(value) => self.is_followed(each.file, value, is_parameter, depth + 1),
-                            Typing::Unknown => is_parameter || decl.kind != DeclKind::Variable || decl.signature.is_some(),
+                            Typing::Unknown => {
+                                is_parameter || decl.kind != DeclKind::Variable || decl.signature.is_some()
+                            }
                         }
                     };
                     Declared::all(self.generation, file, results, id).all(is_followed)
@@ -1007,7 +1008,8 @@ pub(super) fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
 
 /// Whether a use is the `name` in `module.exports = { name }`, which others go on to find under the same name.
 fn is_exported_key(facts: &FileFacts, id: UseId) -> bool {
-    let is_key = |role: &Use| matches!(role.place, Place::Declaration(decl) if facts.decls[decl].container == EXPORTS_PATH);
+    let is_key =
+        |role: &Use| matches!(role.place, Place::Declaration(decl) if facts.decls[decl].container == EXPORTS_PATH);
     facts.uses[id].place == Place::Bare && roles(facts, id).iter().any(is_key)
 }
 

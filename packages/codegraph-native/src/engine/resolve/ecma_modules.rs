@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::{Family, Import, ImportKind, Language, List, Typing, Use};
+use crate::engine::facts::{Family, Import, ImportKind, Language, List, Use};
 use crate::engine::name::hash_of;
 use crate::engine::tables::{
     best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package,
@@ -47,41 +47,6 @@ pub(crate) fn has_packages_around(reader: &Reader, path: &str) -> bool {
     manifests.any(|manifest| !matches!(manifest, Manifest::Package(own) if own.dependencies.is_empty()))
 }
 
-/// Whether code does more with a module that one of these terms loads than to take names from it, as in
-/// `const { name } = await import("./module")`. With each term goes whether it gives a promise of the module.
-pub(crate) fn hands_on(facts: &FileFacts, loads: &[(TermId, bool)]) -> bool {
-    if loads.is_empty() {
-        return false;
-    }
-    let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
-        Place::Member(of) => Some(of),
-        _ => None,
-    });
-    let before_dot: HashSet<_> = before_dot.map(|term| term.index()).collect();
-    let opened = before_dot.iter().filter_map(|term| match facts.terms[TermId::new(*term)] {
-        Term::Name(id) => Some(id.index()),
-        _ => None,
-    });
-    let opened: HashSet<_> = opened.collect();
-    // Whether the variable only stands before dots.
-    let is_only_opened = |decl: DeclId| {
-        let mut uses = facts.uses.iter().filter(|(_, each)| each.lexical == Lexical::Local(decl));
-        !facts.decls[decl].flags.has(Flags::EXPORTED) && uses.all(|(id, _)| opened.contains(&id.index()))
-    };
-    loads.iter().any(|(load, is_promise)| {
-        let value = if *is_promise { Term::Await(*load) } else { facts.terms[*load] };
-        let values: HashSet<_> =
-            facts.terms.iter().filter(|(_, term)| **term == value).map(|(id, _)| id.index()).collect();
-        let held = facts.decls.iter().filter(|(_, decl)| match decl.typing {
-            Typing::Value(term) => values.contains(&term.index()),
-            _ => false,
-        });
-        let mut held = held.map(|(decl, _)| decl).peekable();
-        let is_taken_apart = values.iter().any(|value| before_dot.contains(value));
-        !is_taken_apart && held.peek().is_none() || !held.all(is_only_opened)
-    })
-}
-
 /// Whether a file uses a module as a value without saying which one in a way that the engine reads: `import(path)`, and the
 /// loaders of bundlers and test tools.
 pub(crate) fn loads_any(facts: &FileFacts) -> bool {
@@ -100,9 +65,7 @@ pub(crate) fn loads_any(facts: &FileFacts) -> bool {
         // `require.context(directory)`
         let is_of_loader = matches!(facts.terms[of], Term::Name(id) if facts.text(facts.uses[id].name) == "require");
         // `vi.mock("./module", async (original) => ...)`
-        let takes_module = |value: &TermId| {
-            matches!(facts.terms[*value], Term::Function(id) if facts.signatures[id].max_args != Some(0))
-        };
+        let takes_module = |value: &TermId| matches!(facts.terms[*value], Term::Function(id) if facts.signatures[id].max_args != Some(0));
         let is_mock = matches!(text, "doMock" | "mock") && args.get(1).is_some_and(takes_module);
         let is_more = OF_ALL.contains(&text) || is_of_loader && text != "resolve" || is_mock;
         known.map(Some).or(is_more.then_some(None))
