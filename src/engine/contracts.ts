@@ -49,6 +49,8 @@ export type EngineReferences = {
   names: string[];
   sites: Uint32Array;
   doubts: Uint32Array;
+  /** Whether the engine has looked everywhere and left nothing open. It says so itself, whatever the doubts are. */
+  complete: boolean;
   obstacles: Uint32Array;
   twins: Uint32Array;
   shorthands: Uint32Array;

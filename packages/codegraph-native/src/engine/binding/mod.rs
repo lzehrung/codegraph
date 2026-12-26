@@ -79,6 +79,8 @@ pub struct EngineReferences {
     pub names: Vec<String>,
     pub sites: Uint32Array,
     pub doubts: Uint32Array,
+    /// Whether nothing else can be a use.
+    pub complete: bool,
     pub obstacles: Uint32Array,
     pub twins: Uint32Array,
     pub shorthands: Uint32Array,

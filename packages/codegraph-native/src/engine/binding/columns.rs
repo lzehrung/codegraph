@@ -387,6 +387,7 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         names: names.list,
         sites: sites.into(),
         doubts: doubt_rows(generation, &found.doubts).into(),
+        complete: found.is_complete(),
         obstacles: doubt_rows(generation, &found.obstacles).into(),
         twins: twins.into(),
         shorthands: shorthands.into(),
@@ -420,7 +421,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    10
+    11
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

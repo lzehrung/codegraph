@@ -108,6 +108,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         keys: Vec::new(),
         key_owner: None,
         is_spelling: false,
+        naming: None,
     };
     ecma.has_documented_types =
         ecma.b.facts.is_untyped && ecma.b.docs.comments(ecma.b.source).any(comments::gives_type);
@@ -143,31 +144,56 @@ pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
     (is_whole && node.end_byte() >= node.start_byte() + 2).then(|| node.start_byte() + 1..node.end_byte() - 1)
 }
 
-/// Whether a token stands where it is a name, and a string where a name can stand: `object["name"]`, `{ "name": value }`,
-/// `Type["name"]`.
-pub(crate) fn spells_name<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> bool {
-    let Some(parent) = around.next() else { return false };
-    if !matches!(node.kind(), "string" | "template_string" | "template_literal_type") {
-        // `undefined` in a type is a type of the language.
-        return node.kind() != "undefined" || parent.kind() != "literal_type";
+/// What a token has to be accounted for as, or nothing where it spells no name. A string spells one only where a name can
+/// stand: `object["name"]`, `{ "name": value }`, `Type["name"]`.
+pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> Option<Roles> {
+    let kind = node.kind();
+    let is_string = matches!(kind, "string" | "template_string" | "template_literal_type");
+    let (mut named, mut parent) = (node, around.next()?);
+    let is_computed = is_string && parent.kind() == "computed_property_name";
+    if is_computed {
+        (named, parent) = (parent, around.next()?);
     }
-    match parent.kind() {
-        "subscript_expression" => parent.child_by_field_name("index") == Some(node),
-        "pair" | "pair_pattern" => parent.child_by_field_name("key") == Some(node),
-        "computed_property_name" | "enum_body" | "import_specifier" | "export_specifier" | "namespace_export" => true,
+    let is_at = |field: &str| parent.child_by_field_name(field) == Some(named);
+    let is_name = match parent.kind() {
+        "object" => return Some(Roles::VALUE | Roles::PROPERTY),
+        "object_pattern" | "object_assignment_pattern" if kind == "shorthand_property_identifier_pattern" => {
+            return Some(Roles::VALUE | Roles::KEY);
+        }
+        // `constructor(private store: Store)`
+        "required_parameter" | "optional_parameter"
+            if parent.start_byte() < node.start_byte() && is_at("pattern") && can_be_field(parent) =>
+        {
+            return Some(Roles::VALUE | Roles::DECLARES);
+        }
+        "pair" if kind == "property_identifier" || is_string && is_at("key") => return Some(Roles::PROPERTY),
+        "method_definition" if around.next().is_some_and(|outer| outer.kind() == "object") => {
+            return Some(Roles::PROPERTY);
+        }
+        "subscript_expression" => is_at("index"),
+        "pair_pattern" => is_at("key"),
+        "enum_body" | "import_specifier" | "export_specifier" | "namespace_export" => true,
         "method_definition"
         | "method_signature"
         | "abstract_method_signature"
         | "public_field_definition"
         | "property_signature"
-        | "enum_assignment" => parent.child_by_field_name("name") == Some(node),
-        "field_definition" => parent.child_by_field_name("property") == Some(node),
+        | "enum_assignment" => is_at("name"),
+        "field_definition" => is_at("property"),
+        // `undefined` in a type is a type of the language.
+        "literal_type" if !is_string => return (kind != "undefined").then_some(Roles::ANY),
         "literal_type" => {
             let outer = around.next().filter(|outer| outer.kind() == "lookup_type");
             outer.is_some_and(|outer| parts(outer).first() != Some(&parent))
         }
         _ => false,
-    }
+    };
+    (is_name || is_computed || !is_string).then_some(Roles::ANY)
+}
+
+/// Whether a word before a parameter makes it a field as well if the function is a constructor.
+fn can_be_field(parameter: Node) -> bool {
+    ["accessibility_modifier", "override_modifier", "readonly"].iter().any(|word| has_token(parameter, word))
 }
 
 /// Whether a text without a tree imports or exports anything, so that its other names are its own.
@@ -183,6 +209,9 @@ fn is_written_as_module(source: &str) -> bool {
 pub(crate) fn skim(source: &str, builder: &mut Builder) {
     builder.facts.is_module = is_written_as_module(source);
 }
+
+/// The member of some type.
+const MEMBER: Option<Place> = Some(Place::Key(Builder::unknown()));
 
 struct Ecma<'b, 's> {
     b: &'b mut Builder<'s>,
@@ -223,6 +252,8 @@ struct Ecma<'b, 's> {
     key_owner: Option<TermId>,
     /// Whether the current type makes names out of other ones: a template, `Capitalize<K>`.
     is_spelling: bool,
+    /// The place of a string here if it can be the name of a member: in an index, a computed key, the argument of a type.
+    naming: Option<Place>,
 }
 
 /// An operator that the parser library takes for a part of the callee although it applies to the whole expression behind
@@ -308,6 +339,10 @@ fn holds_types_only(body: Node) -> bool {
 impl<'s> Lowering<'s> for Ecma<'_, 's> {
     fn builder(&mut self) -> &mut Builder<'s> {
         self.b
+    }
+
+    fn type_argument(&mut self, node: Node) -> TermId {
+        self.naming(MEMBER, |ecma| ecma.node(node))
     }
 
     fn read(&mut self, node: Node) -> TermId {
@@ -427,6 +462,23 @@ impl Ecma<'_, '_> {
         words.any(|word| word.kind() == "type" || word.is_error() && self.b.text(word) == "type")
     }
 
+    /// Takes a string for a value or an address, unless it can be the name of a member. Nobody works out of which one.
+    fn text(&mut self, node: Node) {
+        if let Some(place) = self.naming.filter(|_| quoted(node).is_some()) {
+            self.b.add_use(node, place, Usage::Perhaps);
+        } else {
+            self.b.lacks(node, Roles::KEY);
+        }
+    }
+
+    /// Reads something in which strings can stand at a place for names, or are only values.
+    fn naming<T>(&mut self, place: Option<Place>, read: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.naming, place);
+        let result = read(self);
+        self.naming = outer;
+        result
+    }
+
     /// The text of a string literal without its quotes.
     fn string(&self, node: Node) -> Box<str> {
         self.b.text(node).trim_matches(['"', '\'', '`']).into()
@@ -478,7 +530,9 @@ impl Ecma<'_, '_> {
     /// Leaves out every name inside `node`.
     fn exclude(&mut self, node: Node, why: Exclusion) {
         for part in parts(node) {
-            if part.named_child_count() > 0 {
+            if quoted(part).is_some() {
+                self.text(part);
+            } else if part.named_child_count() > 0 {
                 self.exclude(part, why);
             } else if part.kind().ends_with("identifier") {
                 self.b.add_use(part, Place::Excluded(why), Usage::Read);

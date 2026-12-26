@@ -295,6 +295,10 @@ fn value(node: Node, b: &mut Builder) -> TermId {
             let args = b.list(&args);
             b.term(Term::Call { callee, args })
         }
+        "keyword_argument" => {
+            b.add_use(field(node, "name"), Place::Argument(Builder::unknown()), Usage::Read);
+            value(field(node, "value"), b)
+        }
         "identifier" => b.name_term(node, Place::Bare, Usage::Read),
         "string" | "integer" => b.term(Term::Literal(Literal::Other)),
         _ => {

@@ -8,14 +8,19 @@ use std::sync::Arc;
 
 use tree_sitter::{Node, Parser};
 
-use crate::engine::arena::Id;
-use crate::engine::facts::testing::{kinds_of, lower_ecma, parts, Builder, Tokens, ROOT_PATH};
+use super::support::{uses_of, Fixture};
+use crate::engine::answers::Purpose;
+use crate::engine::arena::{Arena, Id};
+use crate::engine::facts::testing::{
+    kinds_of, lower_ecma, parts, with_defect, with_rules, with_table, Builder, Defect, Tokens, ROOT_PATH,
+};
 use crate::engine::facts::{
-    BaseKind, DeclKind, Export, ExportTarget, FileFacts, Flags, Import, ImportKind, Language, Lexical, Marks, Meaning,
-    Opening, Place, ScopeKind, Signature, Standing, Tag, Term, TermId, Typing, Usage,
+    BaseKind, DeclKind, Export, ExportTarget, FileFacts, Flags, Import, ImportKind, Kind, Language, Lexical, Marks,
+    Meaning, Opening, Place, Roles, ScopeKind, Signature, Standing, Tag, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
 use crate::engine::resolve::{resolve_file, resolve_imports, ImportResults, Resolution};
+use crate::engine::rules::{At, Reach, Rules};
 use crate::engine::tables::{
     FileId, FileState, Found, Key, KeyHash, Modules, Passed, Passes, PathRules, Reader, Row, Tables, TypeKey,
 };
@@ -214,6 +219,82 @@ fn a_kotlin_lambda_with_receiver_takes_names_from_the_type_its_callee_declares()
     let calls: Vec<_> = targets.iter().filter(|(line, _)| *line > 4).collect();
     // Inside the lambda the member of `Server` comes before the parameter around it, and after it the parameter is back.
     assert_eq!(calls, [&(5, "main.kt:1".to_string()), &(6, "main.kt:4".to_string())]);
+}
+
+/// Without a word about bare names each can be a member, so nothing is certain in a function until its rule says what the
+/// function opens.
+#[test]
+fn a_function_that_can_open_a_type_leaves_its_bare_names_open() {
+    const SOURCE: &str = "class Server { fun start() {} }
+fun start() {}
+fun run() { start() }
+fun main(stop: Server) { fun inner() { stop() } }
+";
+    let read = |source: &str| lower_with("kotlin", source, kotlin);
+    let uses = |quote: &str| {
+        let now = with_rules(read, || Fixture::new(&[("main.ts", SOURCE)]).now());
+        uses_of(&now, "main.ts", SOURCE, quote, Purpose::Read)
+    };
+    let quotes = ["{ fun |start", "}\nfun |start", "|stop:"];
+    assert_eq!(
+        quotes.map(uses),
+        [vec![], vec!["main.ts:3:13 start".to_string()], vec!["main.ts:4:40 stop".to_string()]]
+    );
+    let open = with_table(Rules { reach: &[], ..*Language::TypeScript.rules() }, || quotes.map(uses));
+    let [start, stop] = ["3:13 start", "4:40 stop"].map(|at| vec![format!("OpenUse(UnknownReceiver) main.ts:{at}")]);
+    assert_eq!(open, [start.clone(), start, stop]);
+}
+
+/// `send(port=1)` names a parameter from another file. Nobody works out yet which one, so a label is a doubt for each of its
+/// name, also if no rule has thought of labels.
+#[test]
+fn a_label_can_be_the_parameter_of_a_function_elsewhere() {
+    const BARE: (At, &[Reach]) = (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]);
+    let kit = "def send(port, size):\n  return port\n";
+    let uses = |reach: &'static [(At, &'static [Reach])], job: &str, quote: &str| {
+        let now = || with_rules(super::python::lower, || Fixture::new(&[("kit.ts", kit), ("job.ts", job)]).now());
+        let table = Rules { reach, ..*Language::TypeScript.rules() };
+        with_table(table, || uses_of(&now(), "kit.ts", kit, quote, Purpose::Read))
+    };
+    let (own, call) = ("kit.ts:2:10 port", "from kit import send\nport = 2\nsend(port=1)\n");
+    let jobs = [
+        (call, "OpenUse(Unsupported) job.ts:3:6 port"),
+        ("send(port=1\n", "SyntaxError job.ts:1:6 port"),
+        ("from kit import send # \u{FFFD}\n", "UnreadableFile job.ts"),
+    ];
+    let role = Roles::of(Place::Argument(Id::new(0)), &Arena::default());
+    let forgotten = Defect::Forgets { source: call.into(), start: 35, role };
+    for reach in [&[BARE, (At::Label, &[Reach::Parameter])][..], &[BARE]] {
+        for (job, doubt) in jobs {
+            assert_eq!(uses(reach, job, "(|port"), [own, doubt]);
+        }
+        assert_eq!(with_defect(forgotten.clone(), || uses(reach, call, "(|port")), [own, jobs[0].1]);
+        assert_eq!(uses(reach, call, "|size"), [""; 0]);
+    }
+    // In a language without labels only the function itself can name it.
+    for (language, (job, _)) in
+        [Language::Go, Language::TypeScript].into_iter().flat_map(|each| jobs.map(|job| (each, job)))
+    {
+        assert_eq!(uses(language.rules().reach, job, "(|port"), [own], "{job}");
+    }
+}
+
+/// `def f() -> "tuple[A, B]"`: each word of a quoted type is a name of its own, which a rule can take or leave open.
+#[test]
+fn every_word_of_a_quoted_type_is_a_name() {
+    let table = Rules {
+        kinds: &[(Kind::STRING, &["string"]), (Kind::TEXT, &["string_content"])],
+        quoted: |node| (node.kind() == "string").then(|| node.start_byte() + 1..node.end_byte() - 1),
+        roles: |node, around| match around.next().map(|parent| parent.kind()) {
+            Some("type") => Some(Roles::WORDS),
+            _ => (node.kind() != "string").then_some(Roles::ANY),
+        },
+        ..*Language::TypeScript.rules()
+    };
+    let source = "def f() -> 'tuple[A, B]':\n  return 'A'\n";
+    let facts = with_table(table, || lower_with("python", source, |_, _| {}));
+    let open = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced);
+    assert_eq!(open.map(|(_, each)| facts.text(each.name)).collect::<Vec<_>>(), ["f", "tuple", "A", "B"]);
 }
 
 const PYTHON: &str = "class Repo:

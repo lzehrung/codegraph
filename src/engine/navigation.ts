@@ -314,7 +314,7 @@ function completeCoverage(index: ProjectIndex, definition: SymbolDef): Reference
 
 function readCoverage(
   view: EngineView,
-  { doubts }: EngineReferences,
+  { doubts, complete }: EngineReferences,
   truncated: boolean,
 ): ReferenceCoverage | undefined {
   const reasons = new Set<ReferenceCoverageReason>();
@@ -330,6 +330,7 @@ function readCoverage(
     if (kind !== LINKED && range.start.line) unaccounted ??= { file, range };
   }
   if (truncated) reasons.add("truncated");
+  if (!complete && !reasons.size) reasons.add("strategy_unavailable");
   if (!reasons.size) return undefined;
   return {
     scope: "indexed_candidates",

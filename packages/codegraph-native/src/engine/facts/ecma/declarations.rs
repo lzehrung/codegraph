@@ -71,7 +71,7 @@ impl Ecma<'_, '_> {
         match key_name(key) {
             Some(name) => self.b.name_term(name, Place::Member(of), Usage::Read),
             None => {
-                self.children(key);
+                self.naming(Some(Place::Member(of)), |ecma| ecma.children(key));
                 Builder::unknown()
             }
         }
@@ -324,8 +324,10 @@ impl Ecma<'_, '_> {
         let is_constructor = |id: DeclId| {
             self.b.facts.text(self.b.facts.decls[id].name) == "constructor" && self.receiver.class.is_some()
         };
-        let is_property = self.b.facts.scopes[scope].decl.is_some_and(is_constructor)
-            && ["accessibility_modifier", "override_modifier", "readonly"].iter().any(|kind| has_token(node, kind));
+        let is_property = self.b.facts.scopes[scope].decl.is_some_and(is_constructor) && can_be_field(node);
+        if !is_property {
+            self.b.lacks(pattern, Roles::DECLARES);
+        }
         let class = self.b.facts.scopes[scope].parent.filter(|_| is_property).zip(self.receiver.class);
         if let Some((body, path)) = class {
             // `constructor(private store: Store)` declares a field with the same token.
@@ -490,7 +492,7 @@ impl Ecma<'_, '_> {
             // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
             let flags = Flags::MEMBER | self.modifiers(node);
             let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
-            self.children(key);
+            self.naming(MEMBER, |ecma| ecma.children(key));
             return Some(decl);
         };
         // A private name is read through the class around the code, which does not tell static ones apart.

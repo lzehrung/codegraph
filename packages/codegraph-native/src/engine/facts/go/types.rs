@@ -150,7 +150,6 @@ impl Go<'_, '_> {
                 node.child_by_field_name("type").map_or_else(|| (Builder::unknown(), None), |base| self.embedded(base));
             return (self.applied(node.child_by_field_name("type_arguments"), base), field);
         }
-        // Both roles come from this one rule, so the token cannot be left with half of them.
         let term = match node.kind() {
             "type_identifier" => self.b.name_term(node, Place::Bare, Usage::Type),
             "qualified_type" => self.qualified(node),
