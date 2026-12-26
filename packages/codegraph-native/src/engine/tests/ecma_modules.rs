@@ -512,20 +512,6 @@ fn only_a_public_name_can_be_meant_from_elsewhere() {
     assert_eq!(uses, ["user.ts:1:18 show", "user.ts:1:26 path", "user.ts:3:1 path", open]);
 }
 
-/// A barrel gives a name to the one value of each of its modules. None of them has the name of another one.
-#[test]
-fn a_default_export_has_only_the_names_that_it_gets() {
-    let one = "export default function () {}\n";
-    let barrel = "export { default as one } from './one'\nexport { default as two } from './two'\n";
-    let user = "import { one } from './index'\none()\nexport const get = (it) => [it.one, it.two]\n";
-    let load = "export const load = (path) => import(path)\n";
-    let files = [("one.js", one), ("two.js", one), ("index.js", barrel), ("user.js", user), ("load.js", load)];
-    let found = uses_of(&Fixture::new(&files).now(), "one.js", one, "|export", Purpose::Read);
-    let open = "OpenUse(UnknownReceiver) user.js:3:32 one";
-    let sites = ["index.js:1:10 default", "index.js:1:21 one", "user.js:1:10 one", "user.js:2:1 one"];
-    assert_eq!(found, [&sites[..], &[open]].concat());
-}
-
 /// Every manifest and every file that a lookup missed reaches exactly the files that asked for it.
 #[test]
 fn an_edited_manifest_redoes_the_files_that_it_places() {
@@ -589,22 +575,18 @@ fn an_import_can_lead_to_a_file_that_nobody_lists() {
 
 #[test]
 fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
-    let uses = |path: &str, user: &str| {
-        let lib = "export default function run() {}\n";
+    let lib = "export default function run() {}\n";
+    let uses = |user: &str| {
         let kit = ("kit/package.json", r#"{ "name": "kit", "exports": "./dist/index.js" }"#);
-        let files = [(path, lib), kit, ("node_modules", "/p/kit"), ("user.ts", user)];
-        uses_of(&Fixture::new(&files).now(), path, lib, "|run", Purpose::Read)
+        let files = [("lib.ts", lib), kit, ("node_modules", "/p/kit"), ("user.ts", user)];
+        uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|run", Purpose::Read)
     };
-    assert_eq!(uses("lib.ts", "import other from './gone'\nother()\n"), [""; 0]);
+    assert_eq!(uses("import other from './gone'\nother()\n"), [""; 0]);
     let named = ["UnresolvedImport user.ts:1:10 run", "UnresolvedImport user.ts:2:1 run"];
-    assert_eq!(uses("lib.ts", "import { run } from './gone'\nrun()\n"), named);
-    // The package is there, and nobody knows which of its files this is. A file somewhere else is none of them.
+    assert_eq!(uses("import { run } from './gone'\nrun()\n"), named);
+    // The package is there, and nobody knows which of its files this is.
     let default = ["UnresolvedImport user.ts:1:8 other", "UnresolvedImport user.ts:2:1 other"];
-    assert_eq!(uses("kit/src/run.ts", "import other from 'kit'\nother()\n"), default);
-    assert_eq!(uses("lib.ts", "import other from 'kit'\nother()\n"), [""; 0]);
-    assert_eq!(uses("lib.ts", "import other from '@/lib'\nother()\n"), default);
-    let same = ["UnresolvedImport user.ts:1:8 run", "UnresolvedImport user.ts:2:1 run"];
-    assert_eq!(uses("lib.ts", "import run from '@/kit'\nrun()\n"), same);
+    assert_eq!(uses("import other from 'kit'\nother()\n"), default);
 }
 
 /// The property written by a CommonJS assignment keeps its spelling, also in `{ run }`, and so do all that load it.

@@ -14,7 +14,7 @@ fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<Doubt
         .obstacles
         .into_iter()
         .map(|doubt| doubt.kind)
-        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken | DoubtKind::Exported))
+        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken))
 }
 
 #[test]
@@ -467,16 +467,6 @@ fn a_name_that_an_import_gives_a_default_export_stays() {
     assert_eq!(uses_of(&now, "a.ts", a, "function |own", Purpose::Rename), [""; 0]);
     let read = ["b.ts:1:8 own", "b.ts:2:10 own", "c.ts:1:10 own", "c.ts:2:1 own"];
     assert_eq!(uses_of(&now, "a.ts", a, "function |own", Purpose::Read), read);
-}
-
-/// Also if both exports lead to one thing.
-#[test]
-fn a_module_exports_a_name_once() {
-    let other = ("b.ts", "export { own as other } from './a'\n");
-    let twice = ("a.ts", "export function own() {}\nexport { other as taken } from './b'\n");
-    assert_eq!(changing_to(&[twice, other], "own", "taken"), Some(DoubtKind::Exported));
-    let through_a_star = ("c.ts", "export * from './a'\nexport { own as taken } from './a'\n");
-    assert_eq!(changing_to(&[("a.ts", "export function own() {}\n"), through_a_star], "own", "taken"), None);
 }
 
 #[test]

@@ -16,8 +16,8 @@ use std::collections::HashSet;
 use super::references::{Doubt, DoubtKind, Site};
 use super::Declared;
 use crate::engine::facts::{
-    Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId,
-    ScopeKind, Term, UseId,
+    Builder, Decl, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId, ScopeKind, Term,
+    UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -301,19 +301,11 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
     let is_way = |target: ImportTarget| matches!(target, ImportTarget::File(file) if ways.contains(&file));
     let named = generation.mentions().of([About::Name(new)]).into_iter().filter_map(|file| {
         let (facts, results, leads) = (generation.facts(file)?, generation.results(file)?, generation.imports(file)?);
-        // `export { old as new }` beside `export * from` the same module gives both names to one thing.
-        let is_meant = |at: UseId| Declared::all(generation, file, results, at).any(|each| targets.contains(&each));
-        let is_own = |export: ExportId| {
-            let is_clause = |place: Place| place == Place::ReExport(export) || place == Place::ExportAlias(export);
-            facts.uses.iter().any(|(at, each)| is_clause(each.place) && is_meant(at))
-        };
-        let public = |wanted| facts.exports.iter().filter(move |(_, each)| each.name.is_some_and(|name| facts.name(name) == wanted));
-        // Only what a star gives can have both names. Two clauses cannot export one name.
-        let is_spelled = public(old).next().is_some();
-        if ways.contains(&file) && public(new).any(|(export, _)| is_spelled || !is_own(export)) {
+        let is_public = |name| facts.name(name) == new;
+        if ways.contains(&file) && facts.exports.iter().any(|(_, each)| each.name.is_some_and(is_public)) {
             return Some(Doubt { kind: DoubtKind::Exported, file, at: uses_of(facts, new).next() });
         }
-        let found = uses_of(facts, new).filter(|at| !is_meant(*at)).find(|at| match facts.uses[*at].place {
+        let found = uses_of(facts, new).find(|at| match facts.uses[*at].place {
             Place::Import(import) => leads.targets_of(import).any(is_way),
             Place::ReExport(export) => leads.exports_of(export).any(is_way),
             Place::Member(of) => match facts.terms[of] {

@@ -1,7 +1,7 @@
 //! Every use of a declaration, every place that keeps the list from being called complete, and whatever stands against
 //! a new name although the list is complete. The last two are different questions.
 
-use std::cell::{LazyCell, OnceCell};
+use std::cell::OnceCell;
 use std::collections::HashSet;
 
 use super::members::{files_that_see, form, Form};
@@ -13,9 +13,9 @@ use crate::engine::facts::{
     Term, TermId, Typing, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
-use crate::engine::mentions::{renames, About, Clause};
+use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{Given, ImportResults, ImportTarget, Module, Modules, Reason, Resolution, Set};
+use crate::engine::resolve::{Given, ImportTarget, Module, Modules, Reason, Resolution, Set};
 use crate::engine::tables::{FileId, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -196,9 +196,7 @@ fn find(
     }));
     let mut known_as = HashedSet::from_iter([name]);
     let mut public = known_as.clone();
-    // No clause exports a member.
-    let has_clauses = decls.iter().any(|decl| !decl.flags.has(Flags::MEMBER) || decl.flags.has(Flags::EXPORTED));
-    if facts.rules().renames_imports && !one_file && has_clauses {
+    if facts.rules().renames_imports && !one_file {
         let modules = targets.iter().map(|each| each.file).collect();
         let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
         found.doubts.extend(unfollowed(generation, target.file, &decls, false));
@@ -232,7 +230,6 @@ fn find(
     let targets: HashSet<_> = targets.into_iter().collect();
     let form_of = |each: &Declared| form(generation.facts(each.file)?, each.get(generation)?);
     let is_in_literal = targets.iter().all(|each| form_of(each) == Some(Form::Object));
-    let (seeing, ways) = (OnceCell::new(), OnceCell::new());
     let search = Search {
         generation,
         purpose,
@@ -245,8 +242,7 @@ fn find(
         is_global,
         is_in_literal,
         way,
-        seeing,
-        ways,
+        seeing: OnceCell::new(),
     };
     let mut walk = Walk::default();
     for &file in &files {
@@ -333,7 +329,7 @@ fn find(
         let near = replaced.into_iter().filter(is_near);
         found.doubts.extend(near.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
     }
-    if purpose != Purpose::Rename {
+    if purpose == Purpose::Read {
         found.obstacles.clear();
     }
     found
@@ -355,14 +351,6 @@ fn unread_takers(generation: &Generation, module: FileId) -> Vec<FileId> {
     }
     let named = generation.mentions().of(names.into_iter().map(About::Name));
     named.into_iter().filter(|file| generation.facts(*file).is_some_and(|facts| facts.is_opaque)).collect()
-}
-
-/// The parts of a path, without extensions and the signs that stand before a name.
-fn segments(path: &str) -> impl Iterator<Item = &str> {
-    path.split('/').filter_map(|part| {
-        let name = part.trim_start_matches(|each: char| !each.is_alphanumeric()).split('.').next();
-        name.filter(|name| !name.is_empty())
-    })
 }
 
 /// The module whose public spelling an edit would change.
@@ -552,16 +540,6 @@ fn spellings(
     public: &mut HashedSet<Name>,
 ) -> bool {
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
-    let ways = LazyCell::new(|| ways_out(generation, &modules, About::PassesOn));
-    let is_way = |target: ImportTarget| matches!(target, ImportTarget::File(module) if ways.contains(&module));
-    // `export { default as other } from "./other"` names what another module has.
-    let is_elsewhere = |leads: &ImportResults, clause: Clause| {
-        let is_other = |target: ImportTarget| matches!(target, ImportTarget::File(_)) && !is_way(target);
-        match clause {
-            Clause::Import(id) => leads.targets_of(id).all(is_other),
-            Clause::Export(id) => leads.exports_of(id).next().is_some() && leads.exports_of(id).all(is_other),
-        }
-    };
     let mut is_renamed_back = false;
     let mut open = vec![own];
     while let Some(name) = open.pop() {
@@ -569,17 +547,20 @@ fn spellings(
         let mut given = if name == whole { vec![(default, true)] } else { Vec::new() };
         for file in generation.mentions().of([About::Renames(name)]) {
             let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
-            let known =
-                renames(facts, leads).filter(|(known, _, clause)| *known == name && !is_elsewhere(leads, *clause));
-            given.extend(known.map(|(_, given, clause)| (given, matches!(clause, Clause::Export(_)))));
+            let known = renames(facts, leads).filter(|(known, ..)| *known == name);
+            given.extend(known.map(|(_, given, is_public)| (given, is_public)));
         }
         if name == default || name == whole {
             let kind = if name == default { ImportKind::Default } else { ImportKind::Whole };
+            let ways = ways_out(generation, &modules, About::PassesOn);
             for file in generation.mentions().of(ways.iter().map(|way| About::TakesValue(*way))) {
                 let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
                 count(Work::ClausesSeen, facts.imports.len());
-                let is_taken = |id: ImportId| leads.targets_of(id).any(is_way);
-                let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_taken(*id));
+                let is_way = |id: ImportId| {
+                    let mut targets = leads.targets_of(id);
+                    targets.any(|target| matches!(target, ImportTarget::File(module) if ways.contains(&module)))
+                };
+                let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_way(*id));
                 given.extend(taken.filter_map(|(_, import)| Some((facts.name(import.local?), false))));
             }
         }
@@ -627,8 +608,6 @@ struct Search<'g> {
     way: Option<FileId>,
     /// The files that can have a value of the types around the targets, or nothing if all can.
     seeing: OnceCell<Option<HashSet<FileId>>>,
-    /// The modules that give out what the one of the target has.
-    ways: OnceCell<HashSet<FileId>>,
 }
 
 /// What only all files together decide.
@@ -743,13 +722,6 @@ impl Search<'_> {
             if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
-            let is_known = match reason {
-                Reason::MissingModule => self.is_of_another_module(facts, each),
-                _ => false,
-            };
-            if is_known {
-                continue;
-            }
             found.doubts.push(doubt(match reason {
                 Reason::MissingModule => DoubtKind::UnresolvedImport,
                 _ => DoubtKind::OpenUse(reason),
@@ -795,26 +767,6 @@ impl Search<'_> {
         facts.exports.iter().filter(|(_, export)| is_own(export)).count() > keeping
     }
 
-    /// Whether a name for the one value of a module that is not there has nothing to do with the target. That name never
-    /// changes with the one of the target, and only a mapping that nobody here reads could lead to its module. An ordinary
-    /// mapping keeps a part of the path, or the name says what is meant.
-    fn is_of_another_module(&self, facts: &FileFacts, each: &Use) -> bool {
-        let ((Place::ImportAlias(import), _) | (Place::Bare, Lexical::Import(import))) = (each.place, each.lexical)
-        else {
-            return false;
-        };
-        let import = &facts.imports[import];
-        if !matches!(import.kind, ImportKind::Default | ImportKind::Whole) {
-            return false;
-        }
-        let ways = self.ways.get_or_init(|| ways_out(self.generation, &[self.target.file], About::PassesOn));
-        let is_part =
-            |part: &str| ways.iter().any(|way| segments(&self.generation.file(*way).path).any(|other| other == part));
-        let own_name = self.target.get(self.generation).zip(self.generation.facts(self.target.file));
-        let is_named = own_name.is_some_and(|(decl, own)| own.name(decl.name) == facts.name(each.name));
-        self.purpose == Purpose::Rename || !is_named && !segments(&import.from).any(is_part)
-    }
-
     /// Whether code in a file can have a value of one of the types that declare the targets. A type comes with what the file
     /// imports, but untyped code can get any value, and a form that nobody understands can be an import.
     fn is_seen_from(&self, file: FileId, facts: &FileFacts) -> bool {
@@ -851,16 +803,16 @@ impl Search<'_> {
             return true;
         }
         let is_hidden = rules.hides_unexported && !is_member && !decl.flags.has(Flags::EXPORTED);
-        // What a module exports is a member of the module and of no type.
-        let is_of_type = is_member && decl.container != EXPORTS_PATH;
-        let is_unseen = || is_of_type && rules.has_module_values && !self.is_seen_from(file, facts);
+        // What a module exports is a member of no type.
+        let is_of_type = is_member && decl.container != EXPORTS_PATH && rules.has_module_values;
+        let is_unseen = || is_of_type && !self.is_seen_from(file, facts);
         match each.place {
             // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
             // object.
             Place::Member(_) => {
                 is_hidden && !self.is_global || !self.public.contains(&facts.name(each.name)) || is_unseen()
             }
-            Place::Key(_) => !is_of_type || is_unseen(),
+            Place::Key(_) => !is_member || is_unseen(),
             // An import that finds nothing asked for a name that the module does not export.
             Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => is_hidden,
             Place::Bare if rules.hides_unexported && matches!(each.lexical, Lexical::Import(_)) => is_hidden,
