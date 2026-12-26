@@ -156,6 +156,8 @@ pub(crate) struct Generation {
     files: Vec<SourceFile>,
     /// The listed files in the project's order, which is the order of every answer.
     listed: Vec<FileId>,
+    /// The files that nobody lists and that an import leads to, such as data and what a project ignores.
+    beside: HashedSet<FileId>,
     tables: Tables,
     /// Filled when somebody asks. A reader of an old generation fills them from the old tables.
     imports: Lazy<ImportResults>,
@@ -186,6 +188,20 @@ pub(crate) struct UpdateStats {
     pub tables_us: u32,
 }
 
+impl UpdateStats {
+    /// The work of two updates in a row. What the second one drops was not kept.
+    pub(crate) fn and(self, next: Self) -> Self {
+        Self {
+            lowered: self.lowered + next.lowered,
+            changed_keys: self.changed_keys + next.changed_keys,
+            kept_results: next.kept_results,
+            dropped_results: self.dropped_results + next.dropped_results,
+            facts_us: self.facts_us + next.facts_us,
+            tables_us: self.tables_us + next.tables_us,
+        }
+    }
+}
+
 impl Generation {
     pub(crate) fn empty(rules: PathRules) -> Self {
         Self {
@@ -193,6 +209,7 @@ impl Generation {
             numbers: Arc::default(),
             files: Vec::new(),
             listed: Vec::new(),
+            beside: HashedSet::default(),
             tables: Tables::new(rules),
             imports: Vec::new(),
             results: Vec::new(),
@@ -209,6 +226,7 @@ impl Generation {
         numbers: Arc<HashedMap<PathKey, FileId>>,
         changes: Vec<Change>,
         listed: Vec<FileId>,
+        beside: HashedSet<FileId>,
         threads: usize,
     ) -> (Self, UpdateStats) {
         let rules = self.rules();
@@ -242,6 +260,7 @@ impl Generation {
             numbers,
             files,
             listed,
+            beside,
             tables,
             imports,
             results: Vec::new(),
@@ -473,34 +492,54 @@ impl Generation {
         Some(self.imports[id.index()].get_or_init(resolve))
     }
 
-    /// The paths where imports without a target look for one, best first for each import.
+    /// The paths that decide where imports lead and that nobody lists: where one looks for a file in vain, best first for
+    /// each import, and where one leads to a file of [`Self::beside`].
     pub(crate) fn sought(&self) -> Vec<String> {
-        let imports = self.listed.iter().filter_map(|file| Some((self.facts(*file)?.rules(), self.imports(*file)?)));
+        let imports = || self.listed.iter().filter_map(|file| Some((self.facts(*file)?.rules(), self.imports(*file)?)));
         let mut known = HashedSet::default();
-        let paths = imports.flat_map(|(rules, imports)| {
+        let in_vain = imports().flat_map(|(rules, imports)| {
             imports.sought.iter().flat_map(|(path, count)| (rules.files_behind)(path, *count))
         });
-        paths.filter(|path| known.insert(self.rules().key(path))).collect()
+        let reached = imports().flat_map(|(_, imports)| imports.reached.iter());
+        let reached = reached.filter(|file| self.beside.contains(file)).map(|file| self.file(*file).path.to_string());
+        in_vain.chain(reached).filter(|path| known.insert(self.rules().key(path))).collect()
     }
 
-    /// This state with files that nobody lists, such as data and what a project ignores, so that imports can lead there.
-    pub(crate) fn beside(&self, paths: Vec<String>, threads: usize) -> Self {
+    /// The files that nobody lists.
+    pub(crate) fn unlisted(&self) -> &HashedSet<FileId> {
+        &self.beside
+    }
+
+    /// This state with exactly these files beside the listed ones, so that imports can lead there. Nothing if it has them
+    /// already.
+    ///
+    /// Whoever adds some or takes some away has to look at [`Self::sought`] again, because an import that loses its file
+    /// looks further. A file that no import leads to any more is none of these. So what is left in the end does not depend
+    /// on where it started.
+    pub(crate) fn beside(&self, paths: Vec<String>, threads: usize) -> Option<(Self, UpdateStats)> {
         let mut numbers = self.numbers.clone();
-        let mut change = |path: String| {
-            let next = FileId(numbers.len() as u32);
-            let file = *Arc::make_mut(&mut numbers).entry(self.rules().key(&path)).or_insert(next);
-            Change {
-                file,
-                path: path.into(),
-                language: None,
-                signature: None,
-                kind: ChangeKind::Foreign,
-                is_utf8: true,
-            }
+        let mut beside = HashedSet::default();
+        let mut changes = Vec::new();
+        let mut change = |file, path, kind| {
+            changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         };
-        let mut changes: Vec<_> = paths.into_iter().map(&mut change).collect();
+        for path in paths {
+            let (key, next) = (self.rules().key(&path), FileId(numbers.len() as u32));
+            let known = numbers.get(&key).copied();
+            let file = known.unwrap_or_else(|| *Arc::make_mut(&mut numbers).entry(key).or_insert(next));
+            if !self.beside.contains(&file) || *self.file(file).path != *path {
+                change(file, path.into(), ChangeKind::Foreign);
+            }
+            beside.insert(file);
+        }
+        for &file in self.beside.iter().filter(|file| !beside.contains(file)) {
+            change(file, self.file(file).path.clone(), ChangeKind::Gone);
+        }
+        if changes.is_empty() {
+            return None;
+        }
         changes.sort_by_key(|change| change.file);
-        self.next(numbers, changes, self.listed.clone(), threads).0
+        Some(self.next(numbers, changes, self.listed.clone(), beside, threads))
     }
 
     /// Works out the results of many files side by side. Resolving is the expensive part of an answer, and it is only

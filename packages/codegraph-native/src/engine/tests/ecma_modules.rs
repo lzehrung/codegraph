@@ -1,7 +1,10 @@
 //! Where ECMAScript modules lead, and what CommonJS modules hand out.
 
+use std::collections::BTreeSet;
+
 use super::support::{ask, everything, uses_of, Fixture, UNREAD};
 use crate::engine::answers::Purpose;
+use crate::engine::generation::Generation;
 
 /// What the name at `quote` in `user.ts` or `user.js` means in a project with these files besides.
 fn meant(files: &[(&str, &str)], user: &str, quote: &str) -> String {
@@ -571,6 +574,34 @@ fn an_import_can_lead_to_a_file_that_nobody_lists() {
     // Code can pass on what the project declares, also code that nobody lists.
     assert_eq!(at("run, |run"), "Unresolved(Unsupported)");
     assert_eq!(at("run, |gone"), "Unresolved(MissingModule)");
+}
+
+/// Which files count that nobody lists depends on what is there now, and not on the way to it.
+#[test]
+fn unlisted_files_come_and_go_like_in_a_new_engine() {
+    let user = "import data from './ignored/kit'\nimport other from './ignored/other.json'\ndata; other\n";
+    let mut project = Fixture::new(&[("user.ts", user), ("ignored/kit.json", "{}"), ("lone.ts", "export {}\n")]);
+    let steps: [&[(&str, Option<&str>)]; 7] = [
+        // The next place that the import looks at only counts now.
+        &[("ignored/kit.json", None), ("ignored/kit.vue", Some(""))],
+        &[("ignored/kit.tsx", Some(""))],
+        // Two places at once, of which the later one means nothing.
+        &[("ignored/kit.tsx", None), ("ignored/kit.json", Some("{}")), ("ignored/other.json", Some("{}"))],
+        &[("lone.ts", Some("export const one = 1\n"))],
+        &[("ignored/kit.vue", None)],
+        &[("ignored/kit.json", None), ("ignored/other.json", None)],
+        &[("kit.ts", Some("import all from './ignored/kit.vue'\nall\n")), ("ignored/kit.vue", Some(""))],
+    ];
+    for step in steps {
+        step.iter().for_each(|(path, text)| project.write(path, *text));
+        let now = project.build();
+        let fresh = project.fresh();
+        assert_eq!(everything(&now), everything(&fresh), "{step:?}");
+        let beside =
+            |of: &Generation| of.unlisted().iter().map(|file| of.file(*file).path.to_string()).collect::<BTreeSet<_>>();
+        let sought = |of: &Generation| of.sought().into_iter().collect::<BTreeSet<_>>();
+        assert_eq!((beside(&now), sought(&now)), (beside(&fresh), sought(&fresh)), "{step:?}");
+    }
 }
 
 #[test]

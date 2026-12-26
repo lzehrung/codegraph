@@ -170,14 +170,24 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   );
   clock("engine-commit");
   // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
-  // of a listed file that it would find later.
-  const sought = finished.sought();
-  const present = await presentFiles(sought);
-  for (const file of sought) inputs.set(file, NO_FILE);
-  for (const file of present) inputs.set(file, SOME_FILE);
-  const confined = await mapLimit(present, READ_CONCURRENCY, (file) => confineResolvedPath(projectRoot, file));
-  const beside = confined.filter((file) => file !== null);
-  const generation = beside.length ? finished.beside(beside) : finished;
+  // of a listed file that it would find later. The earlier state may have led to some that are gone, and whoever loses
+  // its file looks further. So this asks again until nothing is new.
+  const unlisted = new Map<string, FileState>();
+  const admitted = new Set<string>();
+  let generation = finished;
+  let sought: string[] = [];
+  for (let next: EngineGeneration | null = finished; next; ) {
+    generation = next;
+    sought = generation.sought();
+    const unseen = sought.filter((file) => !unlisted.has(file));
+    const present = await presentFiles(unseen);
+    for (const file of unseen) unlisted.set(file, NO_FILE);
+    for (const file of present) unlisted.set(file, SOME_FILE);
+    const confined = await mapLimit(present, READ_CONCURRENCY, (file) => confineResolvedPath(projectRoot, file));
+    for (const file of confined) if (file !== null) admitted.add(file);
+    next = generation.beside(sought.filter((file) => admitted.has(file)));
+  }
+  for (const file of sought) inputs.set(file, unlisted.get(file)!);
   clock("engine-unlisted");
   const { factsUs, tablesUs, unsettled } = generation.work();
   if (opts?.report) {

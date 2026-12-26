@@ -348,6 +348,9 @@ impl<'g> Resolver<'g> {
             self.sought.borrow_mut().push((path.into(), first));
         }
         let Some((_, (mut file, mut language), path)) = found else { return false };
+        if language.is_none() {
+            self.reached.borrow_mut().push(file);
+        }
         let mut scripts = described_by(&path).filter_map(|script| self.reader.file_at(&script));
         let script = scripts.find(|(_, language)| language.is_some());
         // Nobody reads this declaration file, and the script that it describes is there.

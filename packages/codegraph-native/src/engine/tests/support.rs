@@ -114,9 +114,8 @@ impl Fixture {
     pub(super) fn take_over(&mut self, started: &Started) -> (Arc<Generation>, UpdateStats) {
         (self.now, self.last) = started.finish();
         let on_disk = |path: &String| is_unlisted(path) && self.files.contains_key(path);
-        let beside: Vec<_> = self.now.sought().into_iter().filter(on_disk).collect();
-        if !beside.is_empty() {
-            self.now = Arc::new(self.now.beside(beside, 1));
+        while let Some((next, work)) = self.now.beside(self.now.sought().into_iter().filter(on_disk).collect(), 1) {
+            (self.now, self.last) = (Arc::new(next), self.last.and(work));
         }
         (self.now(), self.last)
     }

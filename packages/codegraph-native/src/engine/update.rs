@@ -140,13 +140,15 @@ impl Update {
             let kind = text.map_or(ChangeKind::NoText, ChangeKind::Text);
             changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         }
-        for file in self.base.files_left().filter(|file| !present.contains(file)) {
+        // What nobody lists stays until somebody has looked whether it is still there ([`Generation::beside`]).
+        let beside: HashedSet<_> = self.base.unlisted().difference(&present).copied().collect();
+        for file in self.base.files_left().filter(|file| !present.contains(file) && !beside.contains(file)) {
             let path = self.base.file(file).path.clone();
             let kind = ChangeKind::Gone;
             changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         }
         // New numbers must arrive in order.
         changes.sort_by_key(|change| change.file);
-        Ok(self.base.next(numbers, changes, listed, threads))
+        Ok(self.base.next(numbers, changes, listed, beside, threads))
     }
 }

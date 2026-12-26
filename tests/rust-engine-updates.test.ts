@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
 import type { EngineHistory } from "../src/engine/build.js";
 import type { EngineGeneration, EngineUpdate } from "../src/engine/contracts.js";
+import { engineViewOf } from "../src/engine/view.js";
 import { buildProjectIndex, goToDefinition, type BuildOptions } from "../src/index.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
@@ -212,6 +213,37 @@ describe("an update of the Rust engine", () => {
     await abandoned;
     expect(await answers(loaded.index)).toEqual(await freshAnswers());
     expect((await answers(before.index)).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
+  });
+
+  it("keeps what it knows about the importers of a file that nobody lists", async () => {
+    const importer = (name: string): string => `import data from "./${name}.json";\nexport const all = data;\n`;
+    for (let at = 0; at < 12; at += 1) await write(`use${at}.ts`, importer("shared"));
+    for (const [file, text] of [
+      ["shared.json", "{}"],
+      ["own.json", "{}"],
+      ["own.ts", importer("own")],
+    ] as const) {
+      await write(file, text);
+    }
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "auto" } });
+    await session.loadProject();
+    /** How many files keep their results over an edit and how many do not, and where an import of each data file leads. */
+    const after = async (edit: Promise<void>): Promise<unknown[]> => {
+      await edit;
+      session.markChanged!();
+      expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+      const { index } = await session.loadProject();
+      const { keptResults, droppedResults } = engineViewOf(index)!.generation.work();
+      const targets = ["use7.ts", "own.ts"].map((file) => {
+        const edge = index.graph.edges.find(({ from }) => path.basename(from) === file)!;
+        return edge.to.type === "file" ? path.basename(edge.to.path) : edge.to.type;
+      });
+      return [keptResults, droppedResults, ...targets];
+    };
+    expect(await after(write("lib.ts", `${LIB}// more\n`))).toEqual([14, 1, "shared.json", "own.json"]);
+    expect(await after(fsp.rm(path.join(root, "own.json")))).toEqual([14, 1, "shared.json", "external"]);
+    expect(await after(write("own.json", "[]"))).toEqual([14, 1, "shared.json", "own.json"]);
+    session.invalidate();
   });
 
   it("keeps nothing for builds without an owner", async () => {

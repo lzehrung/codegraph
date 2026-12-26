@@ -180,6 +180,8 @@ pub(crate) struct ImportResults {
     /// The paths that stand for no listed file, or for one behind better places. A file there can be one that nobody
     /// lists. The number says how many of the files that a path stands for were looked for in vain.
     pub sought: Box<[(Box<str>, usize)]>,
+    /// The files without code of this engine that are the first to stand for a path. Nobody may list them.
+    pub reached: Box<[FileId]>,
     pub reads: Box<[KeyHash]>,
 }
 
@@ -238,6 +240,8 @@ pub(crate) struct Resolver<'g> {
     imports: RefCell<Vec<(UseId, ImportId)>>,
     /// See [`ImportResults::sought`].
     sought: RefCell<Vec<(Box<str>, usize)>>,
+    /// See [`ImportResults::reached`].
+    reached: RefCell<Vec<FileId>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<TypeKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
@@ -366,11 +370,11 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -
     });
     let exports = exports.collect();
     let passes = (resolver.rules.passes)(&resolver);
-    let sought = resolver.sought.take().into();
+    let (sought, reached) = (resolver.sought.take().into(), resolver.reached.take().into());
     let (other_targets, other_exports) = (other_targets.into(), other_exports.into());
     let Reads { keys: reads, own, ends } = resolver.reader.into_reads();
     assert!(own.is_empty() && ends.is_empty(), "what modules give comes from here");
-    ImportResults { targets, exports, other_targets, other_exports, passes, sought, reads }
+    ImportResults { targets, exports, other_targets, other_exports, passes, sought, reached, reads }
 }
 
 impl<'g> Resolver<'g> {
@@ -388,6 +392,7 @@ impl<'g> Resolver<'g> {
             terms: RefCell::default(),
             memory: Memory::default(),
             sought: RefCell::default(),
+            reached: RefCell::default(),
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
         }

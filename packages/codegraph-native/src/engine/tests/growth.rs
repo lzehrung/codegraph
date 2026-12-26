@@ -476,6 +476,30 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
     assert_eq!(asked(&project, "kit.ts"), [1, 3, 6]);
 }
 
+/// Data and ignored files stand in no listing. An edit elsewhere is no news about them.
+#[test]
+fn an_edit_leaves_the_importers_of_a_file_that_nobody_lists() {
+    let mut files: Files =
+        each(50, |at| (format!("m{at}.ts"), format!("import data from './data.json'\nexport const k{at} = data\n")))
+            .chain([
+                file("own.ts", "import more from './more.json'\nmore\n"),
+                file("lone.ts", "export const one = 1\n"),
+            ])
+            .collect();
+    files.extend([file("data.json", "{}"), file("more.json", "{}")]);
+    let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    let mut project = Fixture::new(&listed);
+    graph(&project.now(), project.now().listed(), Extent::All, 1);
+    let mut costs = [("lone.ts", Some("export const one = 12\n")), ("more.json", None), ("more.json", Some("[]"))]
+        .map(|(path, text)| (cost(&mut project, path, text), project.last.kept_results, project.last.dropped_results));
+    // An importer that loses its file looks for it under every other path, and finds it again when it comes back.
+    assert_eq!(
+        costs.each_mut().map(|(cost, kept, dropped)| ([cost[2]], *kept, *dropped)),
+        [([1], 51, 1), ([1], 51, 1), ([1], 51, 1)]
+    );
+    assert!(costs[0].0[3] < 20, "{costs:?}");
+}
+
 /// What it costs to ask for the uses of some declarations, by their file and their number there, and to rename them.
 fn questions(files: &Files, asked: &[(&str, usize)]) -> Vec<Counts> {
     let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();

@@ -1,13 +1,11 @@
 //! What JavaScript and TypeScript answer.
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
 use super::{Rules, Sharing};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Usage};
 use crate::engine::generation::Generation;
-use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve;
 
 pub(super) static RULES: Rules = Rules {

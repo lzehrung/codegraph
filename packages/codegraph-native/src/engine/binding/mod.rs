@@ -218,17 +218,23 @@ impl EngineGeneration {
         self.generation.file(FileId(file)).path.to_string()
     }
 
-    /// The paths of files that nobody lists and that an import would take before the one it leads to, if they were there.
+    /// The paths that decide where imports lead and that nobody lists: those of files that an import would take before the
+    /// one it leads to, if they were there, and those of the files that `beside` added.
     #[napi]
     pub fn sought(&self) -> Result<Vec<String>> {
         guarded(|| self.generation.sought())
     }
 
-    /// The same state with files that nobody lists, some of those that were sought. Imports can lead to them.
+    /// The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
+    /// them. Nothing if it has them already. After any other answer it can seek further paths.
     #[napi]
-    pub fn beside(&self, paths: Vec<String>) -> Result<EngineGeneration> {
-        let generation = guarded(|| self.generation.beside(paths, self.threads))?;
-        Ok(EngineGeneration { generation: Arc::new(generation), work: self.work, threads: self.threads })
+    pub fn beside(&self, paths: Vec<String>) -> Result<Option<EngineGeneration>> {
+        let next = guarded(|| self.generation.beside(paths, self.threads))?;
+        Ok(next.map(|(generation, work)| EngineGeneration {
+            generation: Arc::new(generation),
+            work: self.work.and(work),
+            threads: self.threads,
+        }))
     }
 
     /// The contents of the module index of these files.
