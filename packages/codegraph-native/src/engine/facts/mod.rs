@@ -26,33 +26,39 @@ use crate::engine::name::Name;
 use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
-pub(crate) use language::{Family, Language, JSON_GRAMMAR};
+pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lower::{lower, words_of, LowerError};
 pub(crate) use shape::{BaseShape, Bound, ImportShape, ItemShape, NameShape, TermShape, Words};
 pub(crate) use stored::Stored;
-pub(crate) use tokens::Kind;
+pub(crate) use tokens::{Kind, Roles};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
 pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
 
-    use super::FileFacts;
+    use super::{Arc, FileFacts, Place, Roles, Rules, Term};
 
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
     pub(crate) use super::flow::Exit;
     pub(crate) use super::tokens::{kinds_of, Tokens};
 
-    #[derive(Clone, Copy, PartialEq)]
-    enum Defect {
-        Missing,
-        Panics,
+    /// What goes wrong while a text is read.
+    #[derive(Clone, PartialEq)]
+    pub(crate) enum Defect {
+        /// No rule exists for the kind of node.
+        NoRule(String),
+        /// The rule for the kind of node panics.
+        Panics(String),
+        /// In the text with this source, the rules forget that the name which starts there has this role as well.
+        Forgets { source: Arc<str>, start: u32, role: Roles },
     }
 
     thread_local! {
-        static DEFECT: RefCell<Option<(String, Defect)>> = const { RefCell::new(None) };
+        static DEFECT: RefCell<Option<Defect>> = const { RefCell::new(None) };
         static RULES: Cell<Option<fn(&str) -> FileFacts>> = const { Cell::new(None) };
+        static TABLE: Cell<Option<&'static Rules>> = const { Cell::new(None) };
     }
 
     /// Runs `work` as if every text were written in the language that `rules` read.
@@ -63,41 +69,78 @@ pub(crate) mod testing {
         result
     }
 
+    /// Runs `work` as if every language answered the questions of the engine like this.
+    pub(crate) fn with_table<T>(table: Rules, work: impl FnOnce() -> T) -> T {
+        TABLE.set(Some(Box::leak(Box::new(table))));
+        let result = work();
+        TABLE.set(None);
+        result
+    }
+
+    pub(crate) fn table() -> Option<&'static Rules> {
+        TABLE.get()
+    }
+
     pub(super) fn read_by_rules(source: &str) -> Option<FileFacts> {
         RULES.get().map(|rules| rules(source))
     }
 
-    fn with_defect<T>(kind: &str, defect: Defect, work: impl FnOnce() -> T) -> T {
-        DEFECT.set(Some((kind.to_string(), defect)));
+    pub(crate) fn with_defect<T>(defect: Defect, work: impl FnOnce() -> T) -> T {
+        DEFECT.set(Some(defect));
         let result = work();
         DEFECT.set(None);
         result
     }
 
-    /// Runs `work` as if no rule existed for the node kind.
-    pub(crate) fn without_rule<T>(kind: &str, work: impl FnOnce() -> T) -> T {
-        with_defect(kind, Defect::Missing, work)
-    }
-
     /// Runs `work` with a rule for the node kind that panics.
     pub(crate) fn with_broken_rule<T>(kind: &str, work: impl FnOnce() -> T) -> T {
-        with_defect(kind, Defect::Panics, work)
+        with_defect(Defect::Panics(kind.to_string()), work)
     }
 
     /// Gives a worker the defect and the rules of the thread that started it.
     pub(crate) fn in_worker<T>(work: impl Fn() -> T) -> impl Fn() -> T {
-        let (defect, rules) = (DEFECT.with_borrow(Option::clone), RULES.get());
+        let (defect, rules, table) = (DEFECT.with_borrow(Option::clone), RULES.get(), TABLE.get());
         move || {
             DEFECT.set(defect.clone());
             RULES.set(rules);
+            TABLE.set(table);
             work()
         }
     }
 
     pub(super) fn is_removed(kind: &str) -> bool {
-        let defect = DEFECT.with_borrow(|defect| defect.as_ref().filter(|(of, _)| of == kind).map(|(_, how)| *how));
-        assert!(defect != Some(Defect::Panics), "the rule for {kind} is broken");
-        defect.is_some()
+        DEFECT.with_borrow(|defect| match defect {
+            Some(Defect::Panics(of)) => {
+                assert!(of != kind, "the rule for {kind} is broken");
+                false
+            }
+            Some(Defect::NoRule(of)) => of == kind,
+            _ => false,
+        })
+    }
+
+    /// Takes back what the rules made of one name in one role, as if none of them had thought of it.
+    pub(super) fn forget(builder: &mut Builder) {
+        let Some(Defect::Forgets { source, start, role }) = DEFECT.with_borrow(Option::clone) else { return };
+        if *source != *builder.source {
+            return;
+        }
+        let nameless = builder.name("");
+        let facts = &mut builder.facts;
+        let mut moved = Vec::new();
+        for each in std::mem::take(&mut facts.uses).into_iter() {
+            let is_lost = each.span.start == start && Roles::of(each.place, &facts.decls) == role;
+            if let (Place::Declaration(decl), true) = (each.place, is_lost) {
+                facts.decls[decl].name = nameless;
+                builder.bindings.retain(|_, chain| chain.decls().all(|each| each != decl));
+            }
+            moved.push((!is_lost).then(|| facts.uses.push(each)));
+        }
+        for term in facts.terms.as_mut_slice() {
+            if let Term::Name(id) = *term {
+                *term = moved[id.index()].map_or(Term::Unknown, Term::Name);
+            }
+        }
     }
 }
 
@@ -323,8 +366,6 @@ impl Flags {
 
 #[allow(dead_code, reason = "neither language of this phase says one of these")]
 impl Flags {
-    /// A parameter that a call can write by its name, so that other files can spell it.
-    pub(crate) const NAMED: Self = Self(1 << 21);
     /// A later binding of the name certainly takes its place before the scope ends, so that nobody outside finds it.
     pub(crate) const REPLACED: Self = Self(1 << 22);
     /// All declarations with the same path that say so are one thing: a partial class, a reopened one.
@@ -445,6 +486,8 @@ pub(crate) enum Usage {
     Either,
     /// The name of an element that refers to a value, not a built-in tag.
     ElementName,
+    /// A string that can be the name or another one: `object[flag ? "one" : "two"]`.
+    Perhaps,
 }
 
 impl Usage {

@@ -142,6 +142,6 @@ fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseI
     matches!(results.uses[module.index()], Resolution::Module(_)).then_some(module)
 }
 
-fn is_type(kind: DeclKind) -> bool {
+pub(crate) fn is_type(kind: DeclKind) -> bool {
     matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type | DeclKind::Enum)
 }

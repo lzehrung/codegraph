@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
     BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape, Language,
-    Meaning, Place, ScopeKind, Standing, TermShape, TypePath, Usage, GLOBAL_PATH,
+    Meaning, Place, Scope, ScopeKind, Standing, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -207,12 +207,15 @@ impl Rows<'_> {
         let facts = self.facts;
         let mut keys = HashedSet::default();
         for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
-            // What stands inside a function stays there.
-            let mut around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
-            let outer = around.find(|scope| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Head));
-            let Some(scope) = outer.filter(|scope| scope.kind != ScopeKind::Function) else { continue };
-            for meaning in Usage::Either.meaning(facts.rules()).each() {
-                keys.insert(KeyHash::from(self.key_of(scope.kind, scope.container, meaning, facts.name(each.name))));
+            // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
+            let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
+            let is_inner =
+                |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Head | ScopeKind::Function);
+            for scope in around.filter(|scope| !is_inner(scope)) {
+                for meaning in Usage::Either.meaning(facts.rules()).each() {
+                    let key = self.key_of(scope.kind, scope.container, meaning, facts.name(each.name));
+                    keys.insert(KeyHash::from(key));
+                }
             }
         }
         self.rows.extend(keys.into_iter().map(|key| (key, Row::Open)));

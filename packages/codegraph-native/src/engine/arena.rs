@@ -9,7 +9,7 @@ use std::ops::{Index, IndexMut};
 pub(crate) struct Id<T>(NonZeroU32, PhantomData<fn() -> T>);
 
 impl<T> Id<T> {
-    pub(crate) fn new(index: usize) -> Self {
+    pub(crate) const fn new(index: usize) -> Self {
         // A source is limited to far fewer than u32::MAX tokens before facts are built.
         Self(NonZeroU32::MIN.saturating_add(index as u32), PhantomData)
     }

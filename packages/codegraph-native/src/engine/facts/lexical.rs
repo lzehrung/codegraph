@@ -103,16 +103,10 @@ struct Linker<'f> {
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
-    let mut open = HashSet::new();
-    for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
-        for (id, scope) in facts.scopes_from(each.scope) {
-            open.insert((id, facts.name(each.name)));
-            if !matches!(scope.kind, ScopeKind::Block | ScopeKind::Head) {
-                break;
-            }
-        }
-    }
-    open
+    let unplaced = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced);
+    let around =
+        |each: &Use| facts.scopes_from(each.scope).map(|(id, _)| (id, facts.name(each.name))).collect::<Vec<_>>();
+    unplaced.flat_map(|(_, each)| around(each)).collect()
 }
 
 fn labels(facts: &FileFacts) -> HashMap<(ScopeId, NameId), DeclId> {

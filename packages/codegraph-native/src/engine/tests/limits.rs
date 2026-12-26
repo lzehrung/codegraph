@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use super::support::{ask, describe, everything, file_id, uses_of, Fixture, UNREAD};
-use crate::engine::answers::{definition, graph, Answer, Extent, Purpose};
+use crate::engine::answers::{definition, graph, references, Answer, Declared, Extent, Purpose};
+use crate::engine::arena::Id;
 use crate::engine::facts::testing::with_broken_rule;
 use crate::engine::facts::{lower, Language, LowerError};
 use crate::engine::generation::{Generation, Outcome};
@@ -77,6 +78,10 @@ fn a_file_that_nobody_can_read_keeps_lists_open() {
         assert!(used("|run")[0].starts_with("UnreadableFile user.ts"), "{name}");
         // The words of a text are known even if nothing else is, so a list without them stays complete.
         assert_eq!(used("|walk").is_empty(), outcome != Outcome::NoText, "{name}");
+        if outcome == Outcome::NoText {
+            let nobody = Declared { file: user, decl: Id::new(0) };
+            assert!(!references(&now, nobody, Purpose::Read, 1).is_complete());
+        }
         assert!(graph(&now, &[user], Extent::All, 1).edges.is_empty());
     }
 }

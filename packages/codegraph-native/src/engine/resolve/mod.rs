@@ -423,7 +423,12 @@ impl<'g> Resolver<'g> {
             Place::Bare => self.bare(id, name),
             Place::Member(of) => {
                 let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
-                self.member(&receiver, name, each.usage, self.file)
+                let found = self.member(&receiver, name, each.usage, self.file);
+                if each.usage == Usage::Perhaps {
+                    self.perhaps(found)
+                } else {
+                    found
+                }
             }
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => (self.rules.imported)(self, import, each.usage),
@@ -487,6 +492,18 @@ impl<'g> Resolver<'g> {
     fn at_most(&self, symbols: impl Iterator<Item = Symbol>, reason: Reason) -> Resolution {
         let rest = Some(Resolution::Ambiguous(reason));
         Resolution::OneOf(self.set(Set { symbols: symbols.collect(), rest }))
+    }
+
+    /// The result for a string that means `found` if it is the name. Nobody works out whether it is, but it can be no other
+    /// member of the object.
+    fn perhaps(&self, found: Resolution) -> Resolution {
+        let only = match found {
+            Resolution::Target(symbol) => symbol,
+            Resolution::Local(decl) => Symbol { file: self.file, stable: self.facts.decls[decl].stable },
+            Resolution::External | Resolution::Ambiguous(_) | Resolution::Unresolved(_) => return found,
+            _ => return Resolution::Unresolved(Reason::SeveralMembers),
+        };
+        self.at_most(std::iter::once(only), Reason::Unsupported)
     }
 
     /// The number of a set, which is the same for equal ones.
