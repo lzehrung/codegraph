@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { git, REPO } from "../shared/projects.mjs";
+import { sample } from "../shared/breaks.mjs";
+import { positionKey } from "../shared/scorer.mjs";
 
 export const ANSWERS = path.join(REPO, "tests/accuracy/python/answers");
 const EDGE = "tests/edge-corpus/python";
@@ -131,7 +133,7 @@ function startCheck(project) {
 
 /** Checks renames of a project, in several processes if it is large, because each check takes up to seconds. */
 export function createRenameCheck(project) {
-  const count = Math.min(MOST_CHECKS, Math.ceil(project.files.length / FILES_PER_CHECK));
+  const count = project.commit ? Math.min(MOST_CHECKS, Math.ceil(project.files.length / FILES_PER_CHECK)) : 1;
   const idle = Array.from({ length: count }, () => ({ process: undefined }));
   const queue = [];
   async function work(place) {
@@ -150,13 +152,29 @@ export function createRenameCheck(project) {
     }
     idle.push(place);
   }
+  function submit(rename) {
+    return new Promise((resolve, reject) => {
+      queue.push({ rename, resolve, reject });
+      if (idle.length) void work(idle.pop());
+    });
+  }
   return {
-    check(at, name, next, edits) {
-      return new Promise((resolve, reject) => {
-        queue.push({ rename: { at, name, next, edits }, resolve, reject });
-        if (idle.length) void work(idle.pop());
-      });
+    async choices(data) {
+      let declarations = data.declarations;
+      if (project.commit) {
+        const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
+        declarations = [
+          ...sample(
+            declarations.map(({ at }) => sites.get(positionKey(at))),
+            data.files,
+          ),
+        ];
+      }
+      const { candidates } = await submit({ candidates: declarations.map(({ at }) => at) });
+      return (_decl, key) => candidates[key] ?? {};
     },
+    check: (at, name, next, edits) => submit({ at, name, next, edits }),
+    checkGroup: (group) => submit({ group }),
     dispose: () => Promise.all(idle.map(({ process }) => process?.end())),
   };
 }

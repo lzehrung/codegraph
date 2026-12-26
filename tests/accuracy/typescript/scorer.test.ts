@@ -154,8 +154,9 @@ describe("TypeScript compiler answer scorer", () => {
         extra: [["use.ts", fieldCall[1], fieldCall[2]]],
       },
     ]);
-    // Field.area's rename is exact; Circle.area's misses the interface and both calls.
-    expect(score.renameCounts).toMatchObject({ exact: 1, falseSafe: 1 });
+    // A byte-exact rename is not proof for the untyped missing.area() call.
+    expect(score.renameCounts).toMatchObject({ unknown: 1, falseSafe: 1 });
+    expect(score.unknownReasons).toMatchObject({ "any-receiver": 1 });
     // The interface goes unimplemented and the typed call breaks.
     expect(score.falseSafe).toMatchObject([{ name: "area", errorCount: 2 }]);
   });

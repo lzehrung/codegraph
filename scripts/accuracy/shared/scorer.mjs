@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { findBreaks } from "./breaks.mjs";
+import { judgeRenames, sample } from "./breaks.mjs";
 
 const MOST_UNSAMPLED = 1000;
 const SAMPLE_SHARE = 11;
@@ -43,30 +43,45 @@ export function freshName(base, spellings) {
  * model.declarations               iterable of [key, { at, name }]
  * model.references(decl, key, target)  { want: Map<key, position>, optional?: Set<key> }
  * model.isTarget(decl, key)        whether a reference list's declaration is an accepted one
- * model.newName(decl)              a fresh name, or null when the declaration is not renameable
- * model.checkRename(decl, key, next, preview)  promise of { verdict, record? }
- * model.sampleRenames              whether more than 1,000 safe previews are checked on the fixed sample only
- * model.addedErrors(group, near)   optional: the new errors of renames that are applied together, see breaks.mjs
+ * model.newName(decl, suffix)     an unused name, or null when the declaration is not renameable
+ * model.inspect(decl, key, next, edits)   differences from the compiler's own edits
+ * model.judge                     effect checker and optional project-derived candidate names
  *
  * The probe returns positions in the compiler file table, or file -1 for a
  * target outside the input. It must not use the expected answer to query.
  */
-export async function scoreAnswers(model, probe, counts, renameCounts) {
+export async function prepareScore(model, probe, counts, renameCounts) {
   const show = (position) => describePosition(model.files, position);
-  const refCounts = { complete: 0, partial: 0, unavailable: 0, falseComplete: 0 };
+  const refCounts = {
+    complete: 0,
+    partial: 0,
+    unavailable: 0,
+    falseComplete: 0,
+    wrongPartial: 0,
+    wrongPartialSites: 0,
+    unknownSites: 0,
+  };
+  const claims = { files: model.files, right: [], wrong: [] };
+  const wrongPartial = [];
+  const unknownReasons = {};
+  const breaks = [];
   const wrong = [];
   const falseComplete = [];
   const falseSafe = [];
   const renameFailed = [];
-  const renamed = new Set();
-  const safe = [];
-  const renames = [];
+  const judge = model.judge;
+  const asked = new Set();
+  const offered = [];
+  const safeApartFromTestLimit = { offered: 0, fresh: 0, falseSafe: 0, unknown: 0 };
+  const challenges = {};
 
   for (const site of model.sites) {
     const actual = await probe.definition(site.at);
     const result = model.definition(site, actual);
     counts[result]++;
+    if (result === "right" || result === "refusesCorrectly") claims.right.push([site.at, "definition"]);
     if (result !== "wrong" && result !== "claimsNonProject") continue;
+    claims.wrong.push([site.at, "definition", actual]);
     wrong.push({
       at: show(site.at),
       name: site.name,
@@ -77,58 +92,152 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
     });
   }
 
-  for (const [key, decl] of model.declarations) {
+  const declarations = new Map(model.declarations);
+  for (const [key, decl] of declarations) {
     const refs = await probe.references(decl.at);
-    if (refs === null) refCounts.unavailable++;
-    else if (!refs.complete) refCounts.partial++;
-    else {
-      refCounts.complete++;
-      const { want, optional } = model.references(decl, key, refs.target);
-      const actual = new Map(refs.sites.map((p) => [positionKey(p), p]));
-      actual.delete(key); // Some consumers display the declaration with its usages.
-      const missing = [...want].filter(([id]) => !actual.has(id)).map(([, p]) => show(p));
-      const extra = [...actual].filter(([id]) => !want.has(id) && !optional?.has(id)).map(([, p]) => show(p));
-      const wrongTarget = !model.isTarget(decl, positionKey(refs.target));
-      if (missing.length || extra.length || wrongTarget) {
-        refCounts.falseComplete++;
-        falseComplete.push({ at: show(decl.at), name: decl.name, actualTarget: show(refs.target), missing, extra });
+    if (refs === null) {
+      refCounts.unavailable++;
+      continue;
+    }
+    if (refs.complete) refCounts.complete++;
+    else refCounts.partial++;
+    const { want, optional, unknown } = model.references(decl, key, refs.target);
+    const actual = new Map(refs.sites.map((p) => [positionKey(p), p]));
+    actual.delete(key); // Some consumers display the declaration with its usages.
+    const wrongTarget = !model.isTarget(decl, positionKey(refs.target));
+    const missing = [];
+    const extra = [];
+    if (wrongTarget) claims.wrong.push([decl.at, "target", refs.target]);
+    else claims.right.push([decl.at, "target"]);
+    for (const [id, p] of actual) {
+      if (want.has(id) || optional?.has(id)) {
+        if (!wrongTarget) claims.right.push([decl.at, "reference", p]);
+      } else if (unknown?.has(id)) {
+        refCounts.unknownSites++;
+      } else {
+        extra.push(show(p));
+        claims.wrong.push([decl.at, refs.complete ? "completeSite" : "partialSite", p]);
       }
     }
-
-    const next = model.newName(decl);
-    if (next === null) continue;
-    const preview = await probe.rename(decl.at, next);
-    renamed.add(key);
-    if (!preview) renameCounts.unavailable++;
-    else if (preview.failed) {
-      renameCounts.failed++;
-      renameFailed.push({ at: show(decl.at), name: decl.name });
-    } else if (!preview.safe) renameCounts.refused++;
-    else {
-      safe.push({ at: decl.at, name: decl.name, next, edits: preview.edits });
-      const check = async () => ({ decl, ...(await model.checkRename(decl, key, next, preview)) });
-      // A check can take seconds. Those that are due in any case start while the other previews are made.
-      const isDue = !model.sampleRenames || inSample(show(decl.at), decl.name);
-      renames.push({ check, started: isDue ? check() : undefined });
+    if (refs.complete) {
+      for (const [id, p] of want) {
+        if (actual.has(id)) continue;
+        missing.push(show(p));
+        claims.wrong.push([decl.at, "omittedSite", p]);
+      }
+    }
+    const invalid = missing.length || extra.length || wrongTarget;
+    if (refs.complete) claims[invalid ? "wrong" : "right"].push([decl.at, "complete"]);
+    if (!invalid) continue;
+    const record = { at: show(decl.at), name: decl.name, actualTarget: show(refs.target), missing, extra };
+    if (refs.complete) {
+      refCounts.falseComplete++;
+      falseComplete.push(record);
+    } else {
+      refCounts.wrongPartial++;
+      refCounts.wrongPartialSites += extra.length;
+      wrongPartial.push(record);
     }
   }
-  const isSampled = model.sampleRenames && renames.length > MOST_UNSAMPLED;
-  const due = isSampled ? renames.filter(({ started }) => started) : renames;
-  for (const { decl, verdict, record } of await Promise.all(due.map(({ check, started }) => started ?? check()))) {
-    renameCounts[verdict]++;
-    if (verdict === "falseSafe") falseSafe.push({ at: show(decl.at), name: decl.name, ...record });
+
+  // Include declarations only the engine knows about. Judge their effects,
+  // but do not invent an expected edit set or use them to choose collisions.
+  const selected = judge.large || judge.sampleChallenges ? sample([...declarations.values()], model.files) : null;
+  // Sample questions, not an engine's answers. No safe preview may be
+  // silently discarded, even if the engine offers thousands of them.
+  const sampled = judge.sampleRenames && declarations.size > MOST_UNSAMPLED;
+  for (const decl of probe.declared?.() ?? []) {
+    const key = positionKey(decl.at);
+    if (!declarations.has(key)) declarations.set(key, { ...decl, engineOnly: true });
   }
-  const renamesChecked = { checked: due.length, of: renames.length };
-  const score = { counts, refCounts, renameCounts, renamesChecked, wrong, falseComplete, falseSafe, renameFailed };
-  // Without a compiler nobody knows whether anything breaks, which is not the same as nothing.
-  if (!model.addedErrors) return { ...score, safe: safe.length, breaks: undefined };
-  // The engine can offer to rename more than the compiler declares. No verdict covers such a preview, but it must not
-  // break anything either.
-  for (const decl of probe.declared()) {
-    const next = renamed.has(positionKey(decl.at)) ? null : model.newName(decl);
-    const preview = next && (await probe.rename(decl.at, next));
-    if (preview?.safe) safe.push({ ...decl, next, edits: preview.edits });
+  for (const [key, decl] of declarations) {
+    const hostile = !decl.engineOnly && (!selected || selected.has(decl)) && judge.candidates;
+    const askFresh = !sampled || inSample(show(decl.at), decl.name);
+    if (!askFresh && !hostile) continue;
+    const suffix = judge.large ? `_${decl.at.join("_")}` : "";
+    const fresh = model.newName(decl, suffix);
+    if (fresh === null) continue;
+    const choices = hostile ? await judge.candidates(decl, key) : {};
+    asked.clear();
+    for (const [kind, next] of Object.entries({ fresh, ...choices })) {
+      if (kind === "fresh" && !askFresh) continue;
+      if (!next || next === decl.name || asked.has(next)) continue;
+      asked.add(next);
+      challenges[kind] = (challenges[kind] ?? 0) + 1;
+      const preview = await probe.rename(decl.at, next);
+      if (!preview) renameCounts.unavailable++;
+      else if (preview.failed) {
+        renameCounts.failed++;
+        renameFailed.push({ at: show(decl.at), name: decl.name, next });
+      } else if (!preview.safe && !preview.safeApartFromTestLimit) renameCounts.refused++;
+      else {
+        const { at, name, engineOnly } = decl;
+        const inspection = engineOnly
+          ? { doubt: "no judge declaration" }
+          : model.inspect(decl, key, next, preview.edits);
+        const limited = preview.safeApartFromTestLimit;
+        if (limited) {
+          safeApartFromTestLimit.offered++;
+          if (kind === "fresh") safeApartFromTestLimit.fresh++;
+        }
+        offered.push({ at, name, next, kind, edits: preview.edits, limited, ...inspection });
+      }
+    }
   }
-  const breaks = await findBreaks(safe, model.addedErrors);
-  return { ...score, safe: safe.length, breaks: breaks.map((rename) => ({ ...rename, at: show(rename.at) })) };
+  const verdicts = judgeRenames(offered, model.files, judge);
+  // All probes are complete. A sealed runner can now gather every project,
+  // release the indexes and start one container before awaiting the scores.
+  return finish;
+
+  async function finish() {
+    const { results, audit } = await verdicts;
+    const equivalent = [];
+    for (const [i, item] of offered.entries()) {
+      const { at, name, next, kind, exact, difference, doubt, violation, limited } = item;
+      const question = limited ? "renameApartFromTestLimit" : "rename";
+      const { verdict, ...detail } = results[i];
+      const record = { at: show(at), name, next, kind };
+      if (limited) record.safeApartFromTestLimit = true;
+      if (verdict === "falseSafe" || violation) {
+        renameCounts.falseSafe++;
+        if (limited) safeApartFromTestLimit.falseSafe++;
+        claims.wrong.push([at, question, null, next]);
+        falseSafe.push({ ...record, ...difference, ...detail, violation });
+        if (detail.errors?.length) breaks.push({ ...record, errors: detail.errors });
+      } else if (verdict === "unknown" || doubt) {
+        renameCounts.unknown++;
+        if (limited) safeApartFromTestLimit.unknown++;
+        const reason = detail.why ?? detail.doubts?.[0]?.[0] ?? doubt;
+        if (!reason) throw new Error("An unknown rename verdict needs a reason");
+        unknownReasons[reason] = (unknownReasons[reason] ?? 0) + 1;
+      } else if (verdict === "equivalent") {
+        claims.right.push([at, question, null, next]);
+        if (exact) renameCounts.exact++;
+        else {
+          renameCounts.equivalent++;
+          equivalent.push({ ...record, ...difference });
+        }
+      } else throw new Error(`Unexpected rename verdict: ${verdict}`);
+    }
+    const renamesChecked = { checked: results.length, of: offered.length };
+    return {
+      counts,
+      refCounts,
+      renameCounts,
+      renamesChecked,
+      challenges,
+      audit,
+      unknownReasons,
+      wrong,
+      falseComplete,
+      wrongPartial,
+      falseSafe,
+      renameFailed,
+      equivalent,
+      safe: offered.length - safeApartFromTestLimit.offered,
+      safeApartFromTestLimit,
+      breaks,
+      claims,
+    };
+  }
 }

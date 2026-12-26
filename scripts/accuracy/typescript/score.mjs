@@ -12,10 +12,12 @@ import { ANSWERS, indexedFiles, programs, projects, projectTexts } from "./proje
 import { createRenameCheck } from "./rename-check.mjs";
 
 const PROGRAMS = "programs";
-const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2);
+const SAMPLE = "--sample-renames";
+const sampleRenames = process.argv.includes(SAMPLE);
+const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2).filter((arg) => arg !== SAMPLE);
 if (!dist || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/typescript/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory]\n" +
+    `Usage: node scripts/accuracy/typescript/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id] [answer-directory] [${SAMPLE}]\n` +
       `The project-id ${PROGRAMS} scores only the small programs in tests/accuracy/typescript/programs.json.`,
   );
 }
@@ -34,14 +36,18 @@ async function score(project, commit, data) {
   const checker = createRenameCheck(project.id, project.options, data, texts);
   const started = performance.now();
   try {
+    const large = Boolean(project.commit);
+    const sampled = large && sampleRenames;
     const found = await withEngine(engine, project.root, { table: data.files, files: indexed, support }, (probe) =>
-      scoreView(data, probe, checker.check, { addedErrors: checker.addedErrors }),
+      scoreView(data, probe, checker.check, { ...checker, large, sampleRenames: sampled, controlSize: 40 }),
     );
-    reports.push({ project: project.id, commit, ...found });
+    reports.push({ project: project.id, commit, sampleRenames: sampled, ...found });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     console.log(
       `${project.id} ${JSON.stringify(found.counts)} ${found.refCounts.falseComplete} false complete, ` +
-        `${found.renameCounts.falseSafe} false safe, ${found.breaks.length} of ${found.safe} safe renames break it, ${seconds} s`,
+        `${found.safe} safe, ${found.safeApartFromTestLimit.offered} safe apart from the test limit, ` +
+        `${found.renameCounts.falseSafe} false safe (${found.safeApartFromTestLimit.falseSafe} behind the limit), ` +
+        `${found.audit.missed} misses in ${found.audit.checked} controls, ${seconds} s`,
     );
     for (const { at, name, errors } of found.breaks) console.log(`  ${at.join(":")} ${name}: ${errors[0].message}`);
   } finally {
@@ -49,10 +55,13 @@ async function score(project, commit, data) {
   }
 }
 
-const sets = only ? manifest.sets.filter(({ id }) => id === only) : manifest.sets;
-const withPrograms = !only || only === PROGRAMS;
+const small = only === "small";
+const sets = manifest.sets.filter(({ id }) => !only || id === only || (small && !["hono", "zod"].includes(id)));
+const withPrograms = !only || only === PROGRAMS || small;
 if (!sets.length && !withPrograms) throw new Error("No matching TypeScript answer sets.");
-const available = new Map(sets.length ? projects(pinned).map((project) => [project.id, project]) : []);
+const available = new Map(
+  sets.length ? projects(small ? undefined : pinned).map((project) => [project.id, project]) : [],
+);
 for (const set of sets) {
   const project = available.get(set.id);
   if (!project) throw new Error(`No input project for answer set ${set.id}.`);
@@ -79,6 +88,7 @@ const total = (count) => reports.reduce((sum, report) => sum + count(report), 0)
 console.log(
   `${reports.length} projects: ${total(({ counts }) => counts.wrong)} wrong, ` +
     `${total(({ refCounts }) => refCounts.falseComplete)} false complete, ` +
-    `${total(({ breaks }) => breaks.length)} of ${total(({ safe }) => safe)} safe renames break a project`,
+    `${total(({ renameCounts }) => renameCounts.falseSafe)} false safe of ` +
+    `${total(({ safe }) => safe)} safe and ${total(({ safeApartFromTestLimit }) => safeApartFromTestLimit.offered)} safe apart from the test limit`,
 );
-writeReport(output, { version: 1, typescript: ts.version, reports });
+writeReport(output, { version: 2, typescript: ts.version, reports });

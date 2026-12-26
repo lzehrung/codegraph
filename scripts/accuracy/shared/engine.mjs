@@ -110,17 +110,7 @@ export function withEngine(engine, source, { table, files, support }, callback) 
             includeFilenames: false,
             maxEdits: 10_000,
           });
-          return {
-            safe: result.safe,
-            edits: result.safe
-              ? result.edits.map(({ file, range, oldText, newText }) => ({
-                  start: position(file, range.start),
-                  end: position(file, range.end),
-                  before: oldText,
-                  after: newText,
-                }))
-              : [],
-          };
+          return renameOffer(result, position);
         } catch (error) {
           if (error instanceof Error && error.message.startsWith("Symbol handle is stale or missing.")) return null;
           return { failed: true };
@@ -128,4 +118,33 @@ export function withEngine(engine, source, { table, files, support }, callback) 
       },
     });
   });
+}
+
+// This is not a user-visible safe preview. The product reports the candidate
+// test cap as an unsafe site and can skip subsequent occurrence proofs.
+// Retain the edits only when that cap is the sole reported obstacle.
+export function renameOffer(result, position) {
+  const site = result.unsafeSites[0];
+  const safeApartFromTestLimit =
+    !result.safe &&
+    result.omittedCounts.candidateTests > 0 &&
+    !result.omittedCounts.edits &&
+    !result.conflicts.length &&
+    result.unsafeSites.length === 1 &&
+    site.reason === "limit_exceeded" &&
+    site.provenance.reason === "Candidate test scan exceeded the response limit." &&
+    (result.freshness.state === "fresh" || result.freshness.state === "refreshed");
+  return {
+    safe: result.safe,
+    safeApartFromTestLimit,
+    edits:
+      result.safe || safeApartFromTestLimit
+        ? result.edits.map(({ file, range, oldText, newText }) => ({
+            start: position(file, range.start),
+            end: position(file, range.end),
+            before: oldText,
+            after: newText,
+          }))
+        : [],
+  };
 }
