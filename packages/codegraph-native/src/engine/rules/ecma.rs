@@ -17,6 +17,7 @@ pub(super) static RULES: Rules = Rules {
     kinds: &[
         (Kind::NO_NAME, &ecma::NOT_NAMES),
         (Kind::STRING, &["string", "template_string", "template_literal_type"]),
+        (Kind::TEXT, &["string_fragment"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "property_identifier"]),
         (Kind::DECLARATOR, &["variable_declarator"]),
         (Kind::EXPORT, &["export_statement"]),
@@ -29,6 +30,7 @@ pub(super) static RULES: Rules = Rules {
     applies_types: false,
     sharing: Sharing::Scripts,
     conditions: |_, _| Vec::new(),
+    can_meet: |_, _| true,
     telling_decls: 1,
     import_target: |resolver, import| resolver.ecma_import_target(import),
     export_target: |resolver, from| resolver.ecma_export_target(from),

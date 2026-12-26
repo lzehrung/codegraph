@@ -66,6 +66,8 @@ pub(crate) struct Rules {
     pub sharing: Sharing,
     /// What must hold for a file at a path to be in a build? Every build has a file without any condition.
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
+    /// Can one build have two files with these conditions?
+    pub can_meet: fn(&[BuildTag], &[BuildTag]) -> bool,
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
     pub telling_decls: usize,

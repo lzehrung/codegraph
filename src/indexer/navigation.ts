@@ -948,16 +948,17 @@ export type NamedOccurrenceProof = (
   editsDeclaration?: (definition: SymbolDef) => boolean,
 ) => Promise<ReferenceCoverage | undefined>;
 
-type FindRenameReferencesOptions = FindReferencesOptions & NewNameOptions & {
-  /** Exact declarations that the same preview already plans to edit. */
-  includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
-  /** A reference group adds this declaration to the same preview without rescanning its uses. */
-  includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
-  /** An internal family-discovery probe must not change which edits the preview collects. */
-  skipNamedOccurrenceProof?: true;
-  /** A preview runs the proof after its declaration family and all edit ranges are known. */
-  deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
-};
+type FindRenameReferencesOptions = FindReferencesOptions &
+  NewNameOptions & {
+    /** Exact declarations that the same preview already plans to edit. */
+    includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
+    /** A reference group adds this declaration to the same preview without rescanning its uses. */
+    includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
+    /** An internal family-discovery probe must not change which edits the preview collects. */
+    skipNamedOccurrenceProof?: true;
+    /** A preview runs the proof after its declaration family and all edit ranges are known. */
+    deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
+  };
 
 export async function findReferences(
   index: ProjectIndex,

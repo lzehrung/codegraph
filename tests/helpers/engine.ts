@@ -66,6 +66,9 @@ export async function withTypeScriptEngine<T>(
 type DifferenceAfterEdit =
   /** What the source proves has high confidence, also a member or a star import. */
   | "the confidence of a proof"
+
+  /** The JavaScript grammar hides the last word of `export { name as default }`. */
+  | "a default alias in JavaScript"
   /** A list that is not complete names the place of the doubt. */
   | "the place of a doubt"
   /** Declarations stand in the order of the text. */

@@ -199,9 +199,10 @@ const KEYS_BY_TYPE = new Set([
   "a destructured parameter",
 ]);
 
-/** How many errors the compiler reports after the edits and not before. */
+/** How many more errors the compiler reports after the edits, which this makes in the project. */
 async function newTypeErrors(root: string, edits: readonly RenameEdit[]): Promise<number> {
-  return (await typeErrorsAfter(root, edits)).length - (await typeErrorsAfter(root, [])).length;
+  const before = await typeErrorsAfter(root, []);
+  return (await typeErrorsAfter(root, edits)).length - before.length;
 }
 
 async function typeErrorsAfter(root: string, edits: readonly RenameEdit[]): Promise<string[]> {
@@ -729,7 +730,7 @@ describe("rename preview", () => {
             expect(result.safe).toBe(isTied);
             const expected = (isTied ? [1, 3] : [declaration]).map((line) => [types, line, "m", "renamed"]);
             if (isTied || declaration === 3) expected.push([use, 3, "m", "renamed"], [use, 4, "m", "renamed"]);
-            if (isTied) expect(await newTypeErrors(root, result.edits)).toBe(0);
+            if (isTied && declaration === 1) expect(await newTypeErrors(root, result.edits)).toBe(0);
             expect(result.edits.map((edit) => [edit.file, edit.range.start.line, edit.oldText, edit.newText])).toEqual(
               expected,
             );

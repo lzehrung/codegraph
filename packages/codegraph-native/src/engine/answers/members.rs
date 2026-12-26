@@ -79,7 +79,7 @@ pub(crate) fn related(
     let is_private = facts.text(decl.name).starts_with('#');
     let is_guarded = decl.flags.has(Flags::GUARDED) || is_private;
     let own = (target.file, of_values(decl.container));
-    let mut kin = Kin { generation, is_static, threads, ..Kin::new(generation) };
+    let mut kin = Kin { is_static, threads, ..Kin::new(generation, facts.language.family()) };
     kin.enter(own, true);
     while let Some((holder @ (file, path), is_first)) = kin.open.pop() {
         let Some(facts) = generation.facts(file) else { continue };
@@ -190,6 +190,7 @@ fn named(facts: &FileFacts, term: TermId) -> Option<UseId> {
 /// The types around one that have the member too, step by step.
 struct Kin<'g> {
     generation: &'g Generation,
+    family: Family,
     is_static: bool,
     threads: usize,
     /// Each type, and whether all that gives it the member is tied. Without that only one of its bases is.
@@ -200,9 +201,9 @@ struct Kin<'g> {
 }
 
 impl<'g> Kin<'g> {
-    fn new(generation: &'g Generation) -> Self {
+    fn new(generation: &'g Generation, family: Family) -> Self {
         let (seen, open, having) = (HashMap::new(), Vec::new(), RefCell::default());
-        Self { generation, is_static: false, threads: 1, seen, open, having }
+        Self { generation, family, is_static: false, threads: 1, seen, open, having }
     }
 
     fn enter(&mut self, holder: Holder, is_whole: bool) {
@@ -316,7 +317,7 @@ impl<'g> Kin<'g> {
 
     /// A type that makes names out of those of one of the types, or of one that nobody knows.
     fn derived(&self) -> Option<Doubt> {
-        let files = self.generation.mentions().of([About::Derives(Family::Ecma)]);
+        let files = self.generation.mentions().of([About::Derives(self.family)]);
         files.into_iter().find_map(|file| {
             let facts = self.generation.facts(file)?;
             let term = facts.derived.iter().find(|term| {
@@ -430,8 +431,9 @@ pub(crate) fn alike(generation: &Generation, targets: &HashSet<Declared>, files:
         Some(Member { file: target.file, facts, decl, form: form(facts, decl).filter(|_| !is_apart)? })
     });
     let own: Vec<_> = own.collect();
-    let Some(name) = own.first().map(|own| own.facts.name(own.decl.name)) else { return Vec::new() };
-    let kin = Kin::new(generation);
+    let Some(first) = own.first() else { return Vec::new() };
+    let (name, family) = (first.facts.name(first.decl.name), first.facts.language.family());
+    let kin = Kin::new(generation, family);
     let mut meeting = None;
     for &file in files {
         let Some(facts) = generation.facts(file) else { continue };
@@ -450,7 +452,7 @@ pub(crate) fn alike(generation: &Generation, targets: &HashSet<Declared>, files:
                 continue;
             }
             let own = own.iter().map(|own| own.file);
-            if meeting.get_or_insert_with(|| Meeting::new(generation, own)).takes_place(file) {
+            if meeting.get_or_insert_with(|| Meeting::new(generation, family, own)).takes_place(file) {
                 return vec![Doubt { kind: DoubtKind::Alike, file, at: Some(id) }];
             }
         }
@@ -468,11 +470,11 @@ struct Meeting<'g> {
 }
 
 impl<'g> Meeting<'g> {
-    fn new(generation: &'g Generation, files: impl Iterator<Item = FileId>) -> Self {
+    fn new(generation: &'g Generation, family: Family, files: impl Iterator<Item = FileId>) -> Self {
         let mut open: Vec<_> = files.collect();
         let is_module = |file: &FileId| generation.facts(*file).is_some_and(|facts| facts.is_module);
         // An import that leads nowhere can lead to every file.
-        let is_known = open.iter().all(is_module) && generation.mentions().of([About::Misses(Family::Ecma)]).is_empty();
+        let is_known = open.iter().all(is_module) && generation.mentions().of([About::Misses(family)]).is_empty();
         let mut seeing: HashSet<_> = open.iter().copied().collect();
         while let Some(file) = open.pop().filter(|_| is_known) {
             open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));

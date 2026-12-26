@@ -1726,6 +1726,13 @@
       "reason": "Not read by a detailed-graph unit: type hierarchy over a finished symbol graph."
     },
     {
+      "file": "src/indexer/unread-script.ts",
+      "kind": "module-state",
+      "site": "let reaching: ReadonlySet<string> | undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: local state of one reference query, which follows the modules once."
+    },
+    {
       "file": "src/indexer/workspace-symbols.ts",
       "kind": "module-scan",
       "site": "for (const moduleIndex of index.byFile.values()) {",

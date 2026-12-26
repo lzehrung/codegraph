@@ -172,20 +172,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.",
     failures: ["cautious: rename base to ID: says unsafe"],
   },
-  "go/unread-text": {
-    frequency: "everyday",
-    reason: "The rename preview, which both engines share, does not see that a string names the method.",
-    failures: ["wrong: rename fn to Heading: says safe"],
-  },
-  "go/rename-target": {
-    frequency: "usual",
-    reason: "The rename preview, which both engines share, takes a reserved word and a name that a local captures.",
-    failures: [
-      "wrong: rename fn to func: says safe",
-      "wrong: rename fn to read: says safe",
-      "wrong: rename fn to init: says safe",
-    ],
-  },
   "go/static-and-mixin": {
     frequency: "usual",
     reason: "The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.",

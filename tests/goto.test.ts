@@ -588,7 +588,9 @@ describe("Go to Definition", () => {
         await expectGoto(fixture, index, { file: "uses.tsx", line, token: "sku" }, target);
       }
       await expectGoto(fixture, index, { file: "uses.tsx", line: 41, token: "sku", nth: 2 }, "not_found");
-      await expectGoto(fixture, index, { file: "uses.tsx", line: 15, token: "hidden" }, "not_found");
+      const key = { file: "types.ts", line: 6, token: "hidden" };
+      const nested = byEngine("a key of a nested type", "not_found", key);
+      await expectGoto(fixture, index, { file: "uses.tsx", line: 15, token: "hidden" }, nested);
       await expectGoto(fixture, index, { file: "uses.tsx", line: 26, token: "merged" }, "not_found");
       await expectGoto(fixture, index, { file: "uses.tsx", line: 33, token: "ghost" }, "not_found");
 

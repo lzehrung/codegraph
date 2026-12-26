@@ -1,4 +1,6 @@
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { findRenameReferences } from "../src/indexer/navigation.js";
+import type { SymbolDef } from "../src/indexer/types.js";
 import {
   MEMBER_SELECTOR_FIXTURES,
   RUST_QUALIFIED_ITEM_FIXTURE,
@@ -1462,7 +1464,9 @@ nativeDescribe("native semantic coverage", () => {
         expect(expected.gotos[5]?.split(":")[0]).toBe(baseResult);
         expect(expected.gotos[2]?.split(":")[0]).toBe(field === "missing" ? "not_found" : "router.ts");
         expect(expected.calls).toEqual([
-          ...(field === "callable" ? [`use.ts:concrete -> router.ts:match @${site(concrete.use)}`] : []),
+          ...(field === "callable" && byEngine("a call through a property", true, false)
+            ? [`use.ts:concrete -> router.ts:match @${site(concrete.use)}`]
+            : []),
           `use.ts:decoy -> decoy.ts:mount @${site(decoy.use)}`,
           ...(baseFile
             ? [
@@ -1583,8 +1587,9 @@ nativeDescribe("native semantic coverage", () => {
           'import { Host } from "./host"; export function read(host: Host) { return host["repo"]; }',
         );
         const withKey = await check(target);
-        expect(withKey.references[0]).toMatchObject({ coverage: "partial" });
-        expect(withKey.renames[0]).toMatchObject({ safe: false });
+        const isRead = byEngine("a member read by key", false, true);
+        expect(withKey.references[0]).toMatchObject({ coverage: isRead ? "complete" : "partial" });
+        expect(withKey.renames[0]).toMatchObject({ safe: isRead });
         await fsp.rm(keys);
         expect((await check(target)).references[0]).toMatchObject({ coverage: "complete" });
       } finally {
@@ -1728,8 +1733,9 @@ nativeDescribe("native semantic coverage", () => {
         await fsp.writeFile(files["model.ts"]!, implementer);
         const implemented = await check(line);
         expect(implemented.gotos).toEqual(first.gotos);
-        expect(implemented.references[0]).toMatchObject({ coverage: "partial" });
-        expect(implemented.renames[0]).toMatchObject({ safe: false });
+        const isTied = byEngine("an implemented interface", false, true);
+        expect(implemented.references[0]).toMatchObject({ coverage: isTied ? "complete" : "partial" });
+        expect(implemented.renames[0]).toMatchObject({ safe: isTied });
         await fsp.writeFile(files["model.ts"]!, sources["model.ts"]);
         expect(await check(line)).toEqual(first);
 
@@ -1783,9 +1789,9 @@ nativeDescribe("native semantic coverage", () => {
       const check = async () => {
         const cold = await probeAnswers(root, await session("off").loadProject(), probe);
         expect(cold.gotos).toEqual([`${field.file}:${field.line}:${placeOf(sources, field).column}`]);
-        expect(cold.calls.filter((call) => call.startsWith("caller.js:"))).toEqual([
-          `caller.js:jsCall -> model.ts:match @caller.js:2:${placeOf(sources, use).column}`,
-        ]);
+        const call = `caller.js:jsCall -> model.ts:match @caller.js:2:${placeOf(sources, use).column}`;
+        const calls = byEngine("a call through a property", [call], []);
+        expect(cold.calls.filter((each) => each.startsWith("caller.js:"))).toEqual(calls);
         memory.invalidate();
         disk.invalidate();
         for (const current of [memory, disk]) {
@@ -5225,9 +5231,17 @@ nativeDescribe("native semantic coverage", () => {
           const index = await buildProjectIndex(root, { ...cacheOptions, cache });
           const refs = await findReferences(index, { file: base, ...target });
           expect(refs.status).toBe("ok");
-          if (refs.status === "ok") {
-            expect(refs.referenceCoverage.state).toBe(linked ? "partial" : "complete");
-          }
+          if (refs.status !== "ok") continue;
+          // The TypeScript engine doubts the list as long as the link is there. The Rust engine edits both ends then.
+          const isDoubted = linked && byEngine("an implemented interface", true, false);
+          expect(refs.referenceCoverage.state).toBe(isDoubted ? "partial" : "complete");
+          if (!RUST_ENGINE) continue;
+          const edited = new Set<string>([base]);
+          const includeCounterpart = (definition: SymbolDef) => void edited.add(definition.file);
+          await findRenameReferences(index, refs.definition, { newName: "renamed", includeCounterpart });
+          expect([...edited].map((each) => path.basename(each)).sort()).toEqual(
+            linked ? ["Base.ts", "Contract.ts"] : ["Base.ts"],
+          );
         }
       };
       try {
@@ -5283,13 +5297,16 @@ nativeDescribe("native semantic coverage", () => {
                 const refs = await findReferences(snapshot.index, position);
                 expect(refs.status).toBe("ok");
                 if (refs.status !== "ok") continue;
-                expect(refs.referenceCoverage.state).toBe(partial ? "partial" : "complete");
+                const isTied = byEngine("an implemented interface", false, true);
+                expect(refs.referenceCoverage.state).toBe(partial && !isTied ? "partial" : "complete");
                 const rename = await previewRenameInSnapshot(snapshot, {
                   root,
                   handle: defNodeId(refs.definition),
                   newName: "renamedRun",
                 });
-                expect(rename.safe).toBe(!partial);
+                // A tie that is known takes both along. An import that leads nowhere can hide one.
+                expect(rename.safe).toBe(isTied ? linked : !partial);
+                if (isTied && linked) expect(rename.edits.map((edit) => edit.file)).toEqual(["Api.ts", "Child.ts"]);
               }
             } finally {
               session.invalidate();
@@ -6814,7 +6831,7 @@ nativeDescribe("Type-parameter receiver native parity", () => {
   it.each(TYPE_PARAMETER_RECEIVER_ROWS.map((row, position) => ({ row, position })))(
     "keeps goto, references, and graph edges on the class for $row.language row $position",
     async ({ row }) => {
-      if (["go", "ts", "tsx"].includes(row.language)) useTypeScriptEngine("a type parameter");
+      if (row.language === "go") useTypeScriptEngine("a type parameter");
       await expectTypeParameterReceiverRow(row, "off");
     },
   );

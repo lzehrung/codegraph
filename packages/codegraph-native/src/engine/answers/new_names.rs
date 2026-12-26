@@ -22,7 +22,6 @@ use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
 use crate::engine::resolve::{Given, ImportTarget, Module, Modules, Resolution};
 use crate::engine::rules::Sharing;
-use crate::engine::tables::go_condition::{conditions_of, Builds};
 use crate::engine::tables::{FileId, TypeKey};
 use crate::engine::work::{count, Work};
 
@@ -65,12 +64,12 @@ fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec
     files.extend(generation.mentions().of([About::Name(name)]));
     generation.mentions().sort(&mut files);
     let conditions = |file: FileId| {
-        let tag = generation.facts(file).and_then(|facts| facts.build_tag.as_ref());
-        conditions_of(&generation.file(file).path, tag)
+        let facts = generation.facts(file)?;
+        Some((facts.rules().conditions)(&generation.file(file).path, facts.build_tag.as_ref()))
     };
-    let meet = |one: FileId, other: FileId| {
-        let (one, other) = (conditions(one), conditions(other));
-        Builds::of(&[&one, &other]).is_none_or(|builds| builds.with(&one) & builds.with(&other) != 0)
+    let meet = |own: FileId, facts: &FileFacts, file: FileId| {
+        let both = conditions(own).zip(conditions(file));
+        both.is_none_or(|(one, other)| (facts.rules().can_meet)(&one, &other))
     };
     let mut found = Vec::new();
     for file in files {
@@ -79,7 +78,7 @@ fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec
             let Place::Declaration(id) = facts.uses[at].place else { return None };
             let decl = Some(&facts.decls[id]).filter(|decl| decl.flags.has(Flags::MEMBER))?;
             let ty = key(file, decl);
-            let is_same = |(own, known): &(FileId, Option<TypeKey>)| *known == ty && meet(*own, file);
+            let is_same = |(own, known): &(FileId, Option<TypeKey>)| *known == ty && meet(*own, facts, file);
             types.iter().any(is_same).then_some(Doubt { kind: DoubtKind::Taken, file, at: Some(at) })
         }));
     }

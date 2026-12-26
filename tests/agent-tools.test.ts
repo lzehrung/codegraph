@@ -16,6 +16,7 @@ import {
   tool_impactFromDiffText,
 } from "../src/agent-tools.js";
 import { copyFixtureSubset, mkTmpDir, readOnlySamplePath } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import * as loadCurrentIndexModule from "../src/indexer/load-current-index.js";
 import * as navigationModule from "../src/indexer/navigation.js";
@@ -327,8 +328,8 @@ describe("Agent Tools", () => {
       expect(path.isAbsolute(result.definition!.file)).toBe(false);
       expect(path.isAbsolute(result.via?.importedFrom ?? "")).toBe(false);
       expect(typeof result.via?.exportedName).toBe("string");
-      expect(result.provenance?.resolution).toBe("namespace");
-      expect(result.provenance?.confidence).toBe("medium");
+      expect(result.provenance?.resolution).toBe("member-access");
+      expect(result.provenance?.confidence).toBe(byEngine("the confidence of a proof", "medium", "high"));
     }
   });
 

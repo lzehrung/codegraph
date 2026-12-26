@@ -37,7 +37,7 @@ impl Kind {
     /// A token with a kind of its own that spells no name.
     pub(crate) const NO_NAME: Self = Self(1 << 6);
     /// The text between the quotes of a string.
-    const TEXT: Self = Self(1 << 7);
+    pub(crate) const TEXT: Self = Self(1 << 7);
     /// An import, whose string is the address of a module.
     const IMPORT: Self = Self(1 << 8);
     /// Gives a value to a name that it can declare: `exports.name = value`.
@@ -53,12 +53,7 @@ impl Kind {
         let listed = rules.kinds.iter().filter(|(_, kinds)| kinds.contains(&kind));
         let mut own = listed.fold(Self::default(), |all, (each, _)| Self(all.0 | each.0));
         // The grammars of all languages name these alike.
-        let is_text = kind == "string_fragment" || kind.ends_with("string_literal_content");
-        let named = [
-            (kind.contains("comment"), Self::COMMENT),
-            (is_text, Self::TEXT),
-            (kind.starts_with("import_"), Self::IMPORT),
-        ];
+        let named = [(kind.contains("comment"), Self::COMMENT), (kind.starts_with("import_"), Self::IMPORT)];
         for (_, each) in named.into_iter().filter(|(is_one, _)| *is_one) {
             own.0 |= each.0;
         }

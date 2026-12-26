@@ -28,7 +28,7 @@ import { createAgentSession } from "../src/agent/session.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { resolveModuleExports } from "../src/indexer/navigation-resolve.js";
-import type { ResolvedExport } from "../src/indexer/types.js";
+import type { GoToResult, ResolvedExport } from "../src/indexer/types.js";
 import { expectReferenceDoubt, referenceDoubtSite } from "./helpers/coverage-witness.js";
 
 function columnOf(source: string, line: number, token: string): number {
@@ -2012,8 +2012,9 @@ describe("TypeScript and JavaScript navigation", () => {
       );
       const interfaceTarget = tokenIndex(declarations, 9, "parse");
       expect(callTargetIds(graph, "interfaceRun").some((id) => id.endsWith(`::parse::${interfaceTarget}`))).toBe(true);
-      expect(callTargetIds(graph, "namespaceWrong")).toEqual([]);
-      expect(callTargetIds(graph, "interfaceWrong")).toEqual([]);
+      const wrongCalls = byEngine("a call with too many arguments", 0, 1);
+      expect(callTargetIds(graph, "namespaceWrong")).toHaveLength(wrongCalls);
+      expect(callTargetIds(graph, "interfaceWrong")).toHaveLength(wrongCalls);
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
     }
@@ -3081,6 +3082,14 @@ describe("TypeScript and JavaScript navigation", () => {
       const readDecoy = isKnown ? undefined : lineOf("readDecoy()");
       await checkRefs(3, "#value", accessorSites, readDecoy);
       await checkRefs(4, "#value", accessorSites, readDecoy);
+      // The TypeScript engine takes the getter and the setter of a property for two things.
+      const expectAlike = (hidden: GoToResult, open: GoToResult, declared: number[]): void => {
+        const lines = [hidden, open].map((each) =>
+          each.status === "ok" ? each.definition.range.start.line : each.status,
+        );
+        expect(lines).toEqual(isKnown ? declared : ["not_found", "not_found"]);
+        if (!isKnown) expect(hidden).toEqual(open);
+      };
       for (const [privateLine, publicLine] of [
         [11, lineOf("readPlain()")],
         [12, lineOf("writePlain(")],
@@ -3095,8 +3104,7 @@ describe("TypeScript and JavaScript navigation", () => {
           line: publicLine,
           column: columnOf(source, publicLine, ".plain") + 1,
         });
-        expect(publicResult.status).toBe("not_found");
-        expect(privateResult).toEqual(publicResult);
+        expectAlike(privateResult, publicResult, [3, lineOf("get plain()")]);
       }
       await checkRefs(5, "#make", [indexOf(5, "#make"), indexOf(13, "#make")]);
       await checkGoto(13, "#make", indexOf(5, "#make"));
@@ -3132,8 +3140,7 @@ describe("TypeScript and JavaScript navigation", () => {
           line: publicLine,
           column: columnOf(source, publicLine, ".plainStatic") + 1,
         });
-        expect(publicResult.status).toBe("not_found");
-        expect(privateResult).toEqual(publicResult);
+        expectAlike(privateResult, publicResult, [getReading, lineOf("static get plainStatic()")]);
       }
 
       const graph = await buildSymbolGraphDetailed(fixture.index);
@@ -4165,12 +4172,12 @@ describe("TypeScript and JavaScript navigation", () => {
             sites: sites(["b1:1:10", "b1:1:15", "b1:2:10", "b1:2:15", "c:1:10", "c:3:19", "x:1:17"]),
             coverage: "complete",
           });
-          // The pinned JavaScript grammar does not expose the `default` alias of `export { D as default }`, so that clause is
-          // not indexed there and the barrel's consumers stay unresolved; TypeScript and TSX index it.
-          const defaultSites =
-            extension === "js"
-              ? ["b2:1:8", "b2:2:10", "x:2:25"]
-              : ["b2:1:8", "b2:2:10", "b2:2:15", "c:2:8", "c:3:24", "x:2:25"];
+          // The pinned JavaScript grammar does not expose the `default` alias of `export { D as default }`, so the
+          // TypeScript engine does not index that clause there and the barrel's consumers stay unresolved.
+          const isHidden = extension === "js" && byEngine("a default alias in JavaScript", true, false);
+          const defaultSites = isHidden
+            ? ["b2:1:8", "b2:2:10", "x:2:25"]
+            : ["b2:1:8", "b2:2:10", "b2:2:15", "c:2:8", "c:3:24", "x:2:25"];
           expect(await refs("x", 2, "D")).toEqual({ sites: sites(defaultSites), coverage: "complete" });
           expect(await refs("decoy", 1, "X")).toEqual({
             sites: sites(["decoy:1:17", "decoy:2:10", "decoy:2:15"]),
