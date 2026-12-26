@@ -21,7 +21,9 @@ type TypeScriptEnginePart =
   /** Which importers of an edited file are read again. The Rust engine compares what each file asked for. */
   | "importers of an edit"
   /** How the resolver reads configs, manifests and candidates. */
-  | "resolver reads";
+  | "resolver reads"
+  /** The JavaScript file-edge collector, which the Rust engine bypasses. */
+  | "file edge collector";
 
 /**
  * Lets the TypeScript engine index in the current test. The test looks into a part that only that engine has, or it states answers of

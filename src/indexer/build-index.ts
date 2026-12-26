@@ -3496,6 +3496,7 @@ async function buildIndexFromFileListInProbeCache(
             fileReport[count] = (fileReport[count] ?? 0) + 1;
           }
           if (failure) {
+            graphCollectionFailed = true;
             recordFileFailure(report, file, failure);
             logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, failure);
           }
