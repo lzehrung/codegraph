@@ -336,12 +336,17 @@ fn a_name_that_nobody_understands_keeps_lists_open() {
     assert_eq!(used(&broken, "|run()", Purpose::Read), ["SyntaxError a.ts:3:1 run"]);
     // The error is about one name, not about the file.
     assert_eq!(used(&broken, "|walk", Purpose::Read), [""; 0]);
-    let user = "import { show } from 'outside'\nshow({ title: 'x', other: 1 })\nconst own = { title: 'y' }\nown.title";
+    let user = "import { show } from 'outside'\nimport { Options } from './a'\nshow({ title: 'x', other: 1 })\nconst own = { title: 'y' }\nown.title";
     let options = [("a.ts", "export interface Options { title: string; size: number }"), ("b.ts", user)];
-    assert_eq!(used(&options, "|title", Purpose::Read)[0], "OpenUse(UnknownReceiver) b.ts:2:8 title");
+    assert_eq!(used(&options, "|title", Purpose::Read)[0], "OpenUse(UnknownReceiver) b.ts:3:8 title");
     assert_eq!(used(&options, "|size", Purpose::Read), [""; 0]);
+    // A file that imports nothing of the type cannot have a value of it.
+    let apart = user.replace("'./a'", "'other'");
+    assert_eq!(used(&[options[0], ("b.ts", &apart)], "|title", Purpose::Read), [""; 0]);
+    let through = [options[0], ("b.ts", &user.replace("'./a'", "'./c'")), ("c.ts", "export * from './a'")];
+    assert_eq!(used(&through, "|title", Purpose::Read)[0], "OpenUse(UnknownReceiver) b.ts:3:8 title");
     // The object has the property itself, so its own name for it is no open question.
-    assert_eq!(ask(&Fixture::new(&options).now(), "b.ts", user, "own.|title"), ["b.ts:3:15 title"]);
+    assert_eq!(ask(&Fixture::new(&options).now(), "b.ts", user, "own.|title"), ["b.ts:4:15 title"]);
 }
 
 /// A module that nobody can name from here is `External` only when the project proves that it is not its own.

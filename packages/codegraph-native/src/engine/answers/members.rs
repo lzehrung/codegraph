@@ -292,7 +292,7 @@ impl<'g> Kin<'g> {
             if !known.insert(name) {
                 continue;
             }
-            let uses = references(self.generation, name, Purpose::Read, self.threads);
+            let uses = references(self.generation, name, Purpose::ReadMeaning, self.threads);
             // One of these can extend the type.
             doubts.extend(uses.doubts);
             for part in uses.sites.chunk_by(|one, other| one.file == other.file) {
@@ -334,7 +334,7 @@ impl<'g> Kin<'g> {
     fn is_used(&self, holder: Holder) -> bool {
         let names = self.declarations(holder);
         let is_named = |name: &Declared| {
-            let uses = references(self.generation, *name, Purpose::Read, self.threads);
+            let uses = references(self.generation, *name, Purpose::ReadMeaning, self.threads);
             !uses.sites.is_empty() || !uses.doubts.is_empty()
         };
         names.is_empty() || names.iter().any(is_named)
@@ -362,7 +362,7 @@ impl<'g> Kin<'g> {
 
 /// How a member can stand for one of another type that has the same name.
 #[derive(Clone, Copy, PartialEq)]
-enum Form {
+pub(super) enum Form {
     /// In an interface or an object type, whose place a value of any type can take that has the member.
     Shape,
     /// In a class. A value of another type can take its place, unless the class has members that only its own code sees.
@@ -373,7 +373,7 @@ enum Form {
     Named,
 }
 
-fn form(facts: &FileFacts, decl: &Decl) -> Option<Form> {
+pub(super) fn form(facts: &FileFacts, decl: &Decl) -> Option<Form> {
     let scope = &facts.scopes[decl.scope];
     let owner = scope.decl.map(|owner| &facts.decls[owner]);
     if scope.kind == ScopeKind::Namespace {
@@ -503,6 +503,6 @@ impl<'g> Meeting<'g> {
 }
 
 /// The files that take something from a module or pass it on.
-fn importers(generation: &Generation, module: FileId) -> Vec<FileId> {
+pub(super) fn importers(generation: &Generation, module: FileId) -> Vec<FileId> {
     generation.mentions().of([About::Takes(module), About::PassesOn(module)])
 }

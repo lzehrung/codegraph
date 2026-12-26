@@ -12,10 +12,10 @@ pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose)
     let decl = &facts.decls[target.decl];
     // `constructor(private store: Store)` declares a parameter and a field with one token.
     let same_token = facts.decls.iter().filter(|(_, other)| other.span == decl.span).map(|(id, _)| id);
-    // `const Shape` and `type Shape` have uses of their own, and take a new name together.
+    // `const Shape` and `type Shape` are one symbol to the compiler, with one list of uses and one name.
     let same_name = match purpose {
-        Purpose::Read => facts.namesakes(target.decl),
-        Purpose::Rename => facts.same_name(target.decl),
+        Purpose::ReadMeaning => facts.namesakes(target.decl),
+        Purpose::Read | Purpose::Rename => facts.same_name(target.decl),
     };
     let own = same_name.into_iter().chain(same_token).filter(|other| *other != target.decl);
     let mut others: Vec<_> = own.map(|other| Declared { decl: other, ..target }).collect();

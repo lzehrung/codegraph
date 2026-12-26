@@ -575,29 +575,35 @@ fn an_import_can_lead_to_a_file_that_nobody_lists() {
 
 #[test]
 fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
-    let lib = "export default function run() {}\n";
-    let uses = |user: &str| {
+    let uses = |path: &str, user: &str| {
+        let lib = "export default function run() {}\n";
         let kit = ("kit/package.json", r#"{ "name": "kit", "exports": "./dist/index.js" }"#);
-        let files = [("lib.ts", lib), kit, ("node_modules", "/p/kit"), ("user.ts", user)];
-        uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|run", Purpose::Read)
+        let files = [(path, lib), kit, ("node_modules", "/p/kit"), ("user.ts", user)];
+        uses_of(&Fixture::new(&files).now(), path, lib, "|run", Purpose::Read)
     };
-    assert_eq!(uses("import other from './gone'\nother()\n"), [""; 0]);
+    assert_eq!(uses("lib.ts", "import other from './gone'\nother()\n"), [""; 0]);
     let named = ["UnresolvedImport user.ts:1:10 run", "UnresolvedImport user.ts:2:1 run"];
-    assert_eq!(uses("import { run } from './gone'\nrun()\n"), named);
-    // The package is there, and nobody knows which of its files this is.
+    assert_eq!(uses("lib.ts", "import { run } from './gone'\nrun()\n"), named);
+    // The package is there, and nobody knows which of its files this is. A file somewhere else is none of them.
     let default = ["UnresolvedImport user.ts:1:8 other", "UnresolvedImport user.ts:2:1 other"];
-    assert_eq!(uses("import other from 'kit'\nother()\n"), default);
+    assert_eq!(uses("kit/src/run.ts", "import other from 'kit'\nother()\n"), default);
+    assert_eq!(uses("lib.ts", "import other from 'kit'\nother()\n"), [""; 0]);
+    assert_eq!(uses("lib.ts", "import other from '@/lib'\nother()\n"), default);
+    let same = ["UnresolvedImport user.ts:1:8 run", "UnresolvedImport user.ts:2:1 run"];
+    assert_eq!(uses("lib.ts", "import run from '@/kit'\nrun()\n"), same);
 }
 
-/// The property written by a CommonJS assignment keeps its spelling. In `{ run }` the property is the variable, and all
-/// that load it are uses.
+/// The property written by a CommonJS assignment keeps its spelling, also in `{ run }`, and so do all that load it.
 #[test]
-fn a_commonjs_property_keeps_its_spelling_unless_it_is_the_variable() {
+fn a_commonjs_property_keeps_its_spelling() {
     let user = "const lib = require('./lib')\nlib.run()\n";
     let sites = |lib: &str| {
         let now = Fixture::new(&[("lib.js", lib), ("user.js", user)]).now();
         uses_of(&now, "lib.js", lib, "function |run", Purpose::Rename)
     };
-    assert_eq!(sites("function run() {}\nmodule.exports = { run }\n"), ["lib.js:2:20 run", "user.js:2:5 run"]);
-    assert_eq!(sites("function run() {}\nexports.run = run\n"), ["lib.js:2:15 run", "Linked lib.js:2:9 run"]);
+    assert_eq!(sites("function run() {}\nmodule.exports = { run }\n"), ["lib.js:2:20 run"]);
+    assert_eq!(sites("function run() {}\nexports.run = run\nexports.run()\n"), ["lib.js:2:15 run"]);
+    // In a module of clauses the compiler reads no other exports.
+    let both = "export function run() {}\nmodule.exports = { run }\n";
+    assert_eq!(sites(both), ["lib.js:2:20 run", "user.js:2:5 run"]);
 }

@@ -66,6 +66,28 @@ pub(super) fn parts(generation: &Generation, target: Declared) -> Vec<Declared> 
     found
 }
 
+/// The module that the `declare module` around a declaration names.
+fn way_of(generation: &Generation, at: Declared) -> Option<FileId> {
+    let module = generation.facts(at.file)?.module_of_addition(at.get(generation)?.container)?;
+    match generation.imports(at.file)?.targets[module.index()] {
+        ImportTarget::File(file) => Some(file),
+        _ => None,
+    }
+}
+
+/// The module that an addition names, if others add to the same declaration through another module. The compiler joins each
+/// group with the declaration itself, and not with the other group.
+pub(super) fn own_way(generation: &Generation, target: Declared) -> Option<FileId> {
+    let way = way_of(generation, target)?;
+    let others = parts(generation, target);
+    others.iter().any(|part| !is_on_way(generation, *part, way)).then_some(way)
+}
+
+/// Whether a part of a declaration is the declaration itself, or is added to it through one module.
+pub(super) fn is_on_way(generation: &Generation, part: Declared, way: FileId) -> bool {
+    way_of(generation, part).is_none_or(|other| other == way)
+}
+
 /// Whether a declaration in the body of a `declare module` or `declare global` can belong to one of the targets although
 /// it is none of them, or is one whose other parts nobody knows.
 pub(super) fn may_be_part(generation: &Generation, at: Declared, targets: &HashSet<Declared>) -> bool {

@@ -251,11 +251,12 @@ fn a_name_in_a_documentation_tag_is_no_use_and_still_needed() {
 
 #[test]
 fn a_declaration_that_another_one_can_belong_to_is_not_renamed_alone() {
-    let alias = [("a.ts", "export function value() {}\n"), ("b.ts", "export { value as value } from './a'\n")];
-    assert_eq!(against(&alias, "|value"), ["Linked b.ts:1:19 value"]);
     // Under its new name the declaration would come back from `c` as something else.
-    let back =
-        [alias[0], ("b.ts", "export { value as it } from './a'\n"), ("c.ts", "export { it as value } from './b'\n")];
+    let back = [
+        ("a.ts", "export function value() {}\n"),
+        ("b.ts", "export { value as it } from './a'\n"),
+        ("c.ts", "export { it as value } from './b'\n"),
+    ];
     assert_eq!(against(&back, "|value")[0], "Linked a.ts");
     let scripts = [("one.js", "const helper = 1\n"), ("two.js", "let helper\nhelper = 2\n")];
     assert_eq!(against(&scripts, "|helper"), ["Linked two.js:1:5 helper"]);
@@ -272,10 +273,8 @@ fn a_same_spelling_export_alias_keeps_its_consumers_names() {
         ("use.ts", user),
     ])
     .now();
-    assert_eq!(
-        uses_of(&now, "a.ts", source, "|value", Purpose::Rename),
-        ["b.ts:1:10 value", "use.ts:4:8 value", "Linked b.ts:1:19 value"]
-    );
+    let renamed = uses_of(&now, "a.ts", source, "|value", Purpose::Rename);
+    assert_eq!(renamed, ["b.ts:1:10 value", "use.ts:4:8 value"]);
     assert!(uses_of(&now, "a.ts", source, "|value", Purpose::Read).contains(&"use.ts:2:6 value".to_string()));
 }
 
