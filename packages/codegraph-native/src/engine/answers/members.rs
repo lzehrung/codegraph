@@ -16,8 +16,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use super::new_names::uses_of;
-use super::parts::{is_of_outside, parts};
 use super::references::{references, Doubt, DoubtKind, Purpose};
+use super::things::{is_of_outside, same};
 use super::{is_type, Declared};
 use crate::engine::facts::{
     of_name, of_values, Base, BaseKind, Decl, DeclId, DeclKind, Family, FileFacts, Flags, Meaning, Place, ScopeKind,
@@ -134,8 +134,9 @@ pub(crate) fn related(
             let is_added = !is_guarded && is_of_outside(generation, part);
             let at = facts.declaring_use(part.decl);
             found.obstacles.extend(is_added.then(|| doubt(DoubtKind::Outside, at)));
-            for other in parts(generation, part).into_iter().filter(|other| other.file != file) {
-                kin.enter((other.file, other.get(generation).map_or(0, |decl| decl.path)), is_whole);
+            for other in same(generation, part).members {
+                let path = other.get(generation).map_or(0, |decl| of_values(decl.path));
+                kin.enter((other.file, path), is_whole);
             }
         }
         kin.enter_extending(holder, &mut found.doubts);
@@ -149,7 +150,7 @@ pub(crate) fn related(
 }
 
 /// What the token of a declaration declares: `constructor(private store: Store)` makes a field and a parameter.
-fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ {
+pub(super) fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ {
     let near = [id.index().checked_sub(1), Some(id.index()), Some(id.index() + 1)].into_iter().flatten();
     let is_same =
         move |at: &usize| facts.decls.as_slice().get(*at).is_some_and(|decl| decl.span == facts.decls[id].span);

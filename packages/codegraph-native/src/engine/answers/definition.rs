@@ -1,7 +1,7 @@
 use super::{qualifier, Declared, How, Through};
 use crate::engine::facts::{DeclId, ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution};
+use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::tables::FileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,9 +30,9 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
     let (leads, results) = (generation.imports(file)?, generation.results(file)?);
     let own = facts.text(facts.uses[id].name);
     if let Some(module) = qualifier(facts, results, id) {
-        return match results.uses[module.index()] {
-            Resolution::Module(Module::File(from) | Module::Package(_, from)) => Some(Taken { from, name: own }),
-            _ => None,
+        return match results.modules(module).next()? {
+            Module::File(from) | Module::Package(_, from) => Some(Taken { from, name: own }),
+            Module::Globals => None,
         };
     }
     let (target, name) = match facts.uses[id].place {
@@ -70,8 +70,10 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         |id: &UseId| matches!(results.uses[id.index()], Resolution::Several(_)) || results.open(*id).is_none();
     let answered = facts.uses_at(offset).find(is_found);
     let Some(id) = answered.or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
+    let shown = results.set(id).and_then(|set| set.targets.first());
     match results.uses[id.index()] {
         Resolution::Module(_) => Answer::Module,
+        Resolution::Several(_) if matches!(shown, Some(Target::File(_))) => Answer::Module,
         Resolution::External => data_behind(generation, file, facts, id).map_or(Answer::External, Answer::Data),
         Resolution::NotAReference => Answer::Nothing,
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {

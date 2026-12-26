@@ -27,6 +27,15 @@ pub(crate) const EXPORTS_PATH: TypePath = 8 | 1;
 /// The name under which a module exports one value in place of names: `export = value`.
 pub(crate) const WHOLE: &str = "export=";
 
+/// A named declaration or a block around the current place.
+#[derive(Clone, Copy)]
+struct Container {
+    path: TypePath,
+    /// In a block that adds to something elsewhere: the term for what holds there what stands here. Nobody knows that of
+    /// `declare global`.
+    adds_to: Option<TermId>,
+}
+
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
     offsets: Utf16Offsets<'s>,
@@ -38,8 +47,7 @@ pub(crate) struct Builder<'s> {
     scope: ScopeId,
     /// Where the node starts that was read last.
     at: usize,
-    /// Paths of the named declarations around the current place.
-    containers: Vec<TypePath>,
+    containers: Vec<Container>,
 }
 
 impl<'s> Builder<'s> {
@@ -78,7 +86,6 @@ impl<'s> Builder<'s> {
                 bases: Vec::new(),
                 constraints: Vec::new(),
                 imports: Arena::default(),
-                additions: Vec::new(),
                 exports: Arena::default(),
                 errors: Vec::new(),
                 documented: Vec::new(),
@@ -173,21 +180,44 @@ impl<'s> Builder<'s> {
     }
 
     pub(crate) fn container(&self) -> TypePath {
-        self.containers.last().copied().unwrap_or(ROOT_PATH)
+        self.containers.last().map_or(ROOT_PATH, |around| around.path)
     }
 
     /// Everything declared from here on belongs to a path, as a value does to its variable.
     pub(crate) fn enter_value(&mut self, path: TypePath) {
-        self.containers.push(path);
+        self.containers.push(Container { path, adds_to: None });
     }
 
-    /// [`Self::enter_value`] for a scope that was just entered and is the body of what has the path.
+    /// [`Self::enter_value`] for a scope that was just entered and is the body of what has the path. What stands in a
+    /// declaration that adds to another one adds to what that one has.
     pub(crate) fn enter_container(&mut self, path: TypePath) {
-        self.enter_value(path);
+        let adds_to = self.adds_like(path);
+        self.enter_block(path, adds_to);
+    }
+
+    /// [`Self::enter_container`] for a block that adds to what `adds_to` stands for.
+    pub(crate) fn enter_block(&mut self, path: TypePath, adds_to: Option<TermId>) {
+        self.containers.push(Container { path, adds_to });
         let scope = &mut self.facts.scopes[self.scope];
         if matches!(scope.kind, ScopeKind::Type | ScopeKind::Head | ScopeKind::Namespace) {
             scope.container = path;
         }
+    }
+
+    /// What holds elsewhere what the last declaration holds here, if that one has the path and names something elsewhere.
+    fn adds_like(&mut self, path: TypePath) -> Option<TermId> {
+        let around = self.containers.last()?;
+        let of = around.adds_to?;
+        if around.path == path {
+            return Some(of);
+        }
+        let is_last = self.facts.decls.as_slice().last().is_some_and(|decl| decl.path == path);
+        let also = self.last_added().filter(|_| is_last)?;
+        if of == Self::unknown() {
+            return Some(of);
+        }
+        let name = self.term(Term::Name(also));
+        Some(if path == of_name(path) { name } else { self.term(Term::Cast(name)) })
     }
 
     pub(crate) fn leave_container(&mut self) {
@@ -277,7 +307,31 @@ impl<'s> Builder<'s> {
             self.bind(decl);
         }
         self.push_use(name, span, Place::Declaration(decl), Usage::Write);
+        if let Some(&Container { path: around, adds_to: Some(of) }) = self.containers.last() {
+            let is_inside = of_values(container) == of_values(around) && !flags.has(Flags::LOCAL);
+            // Nothing adds to an alias of the platform.
+            if is_inside && (of != Self::unknown() || !flags.has(Flags::ALIAS)) {
+                self.add_to(decl, of);
+            }
+        }
         decl
+    }
+
+    /// Takes note of what the token of a declaration in a block names elsewhere.
+    fn add_to(&mut self, id: DeclId, of: TermId) {
+        let Decl { name, span, path, flags, meaning, .. } = self.facts.decls[id];
+        let usage = if meaning.overlaps(Meaning::TYPE) { Usage::Type } else { Usage::Read };
+        let also = self.push_use(name, span, Place::Also(of), usage);
+        if of != Self::unknown() && !flags.has(Flags::MEMBER) {
+            let term = self.term(Term::Name(also));
+            self.base(of_values(path), BaseKind::Adds, term, Some(span));
+        }
+    }
+
+    /// What the last declaration names elsewhere besides, if it stands in a block and was the last name to be read.
+    pub(crate) fn last_added(&self) -> Option<UseId> {
+        let last = Id::new(self.facts.uses.len().checked_sub(1)?);
+        self.facts.declared_with(last).map(|_| last)
     }
 
     /// Makes a declaration visible to bare names of its scope, after the earlier ones of the same name.
@@ -429,7 +483,6 @@ impl<'s> Builder<'s> {
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
         find_implementations(&mut self.facts);
-        self.facts.additions.sort_unstable_by_key(|(_, path)| *path);
         self.facts.passes_on = passes_on(&self.facts);
         self.facts.names.shrink();
         self.facts.scopes.shrink();

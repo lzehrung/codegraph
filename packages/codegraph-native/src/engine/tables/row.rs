@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
+use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, ItemShape, Language, Meaning, Place,
-    ScopeKind, Standing, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseKind, BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape,
+    Language, Lexical, Meaning, Place, ScopeKind, Standing, Term, TermId, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -16,12 +16,14 @@ pub(crate) enum Row {
         stable: u64,
         kind: DeclKind,
         flags: Flags,
-        ty: TypeKey,
+        ty: ThingKey,
     },
     /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
+    /// A block that adds to something elsewhere, and how it writes that.
+    Adds(ThingKey, Arc<BaseShape>),
     Constraint(Arc<TermShape>),
     Given(Arc<TermShape>),
     Import(Arc<ImportShape>),
@@ -177,8 +179,8 @@ impl Rows<'_> {
         self.rows.push((key.into(), row));
     }
 
-    fn type_key(&self, path: TypePath) -> TypeKey {
-        TypeKey::new(self.unit, self.file, path)
+    fn type_key(&self, path: TypePath) -> ThingKey {
+        ThingKey::new(self.unit, self.file, path)
     }
 
     fn unit_rows(&mut self, package: Option<Name>) {
@@ -253,7 +255,29 @@ impl Rows<'_> {
     fn bases(&mut self) {
         let facts = self.facts;
         for base in &facts.bases {
-            self.push(Key::Bases(self.type_key(base.of)), Row::Base(Arc::new(facts.base_shape(base))));
+            let (of, shape) = (self.type_key(base.of), Arc::new(facts.base_shape(base)));
+            if let Some(name) = self.last_name(base.term).filter(|_| base.kind == BaseKind::Adds) {
+                self.push(Key::Adding(name), Row::Adds(of, shape.clone()));
+            }
+            self.push(Key::Bases(of), Row::Base(shape));
+        }
+    }
+
+    /// The last word of a written type, as the file that declares the type spells it.
+    fn last_name(&self, term: TermId) -> Option<Name> {
+        let facts = self.facts;
+        match facts.terms[term] {
+            Term::Name(id) => {
+                let each = &facts.uses[id];
+                let import = if let Lexical::Import(import) = each.lexical { Some(import) } else { None };
+                let name = match import.map(|import| facts.imports[import].kind) {
+                    Some(ImportKind::Named(name)) => name,
+                    _ => each.name,
+                };
+                Some(facts.name(name))
+            }
+            Term::Applied { base, .. } => self.last_name(base),
+            _ => None,
         }
     }
 

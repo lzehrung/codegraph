@@ -224,6 +224,9 @@ impl Go<'_, '_> {
             if is_exported(self.b.text(name)) {
                 flags |= Flags::EXPORTED;
             }
+            if owner.is_none() && self.b.text(name) == "init" {
+                flags |= Flags::REPLACED;
+            }
             // The compiler checks a blank function like any other, so what it uses is used.
             let is_blank = self.is_blank(name);
             self.b.facts.scopes[scope].is_discarded = is_blank;

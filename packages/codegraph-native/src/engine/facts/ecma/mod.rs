@@ -353,7 +353,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
             "ambient_declaration" => {
                 let names = parts(node).into_iter().find(|part| part.kind() == "statement_block");
                 match names.filter(|_| has_token(node, "global")) {
-                    Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None),
+                    Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None, None),
                     None => self.children(node),
                 }
             }

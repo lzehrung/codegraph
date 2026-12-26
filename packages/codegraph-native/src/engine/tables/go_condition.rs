@@ -4,6 +4,7 @@
 //! the conditions of a file are the set of the builds that have it.
 
 use crate::engine::facts::BuildTag;
+use crate::engine::rules::Relation;
 
 const SYSTEMS: [&str; 18] = [
     "aix",
@@ -239,37 +240,23 @@ pub(crate) fn conditions_of(path: &str, constraint: Option<&BuildTag>) -> Vec<Bu
     found
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BuildRelation {
-    /// Both files can declare the name in one build, or their conditions cannot be proved disjoint.
-    Rival,
-    /// Every build that has what both files need has exactly one of them.
-    Paired,
-    /// Some builds have each file, but they never appear together and need not supply one shared name.
-    Separate,
-}
-
-pub(crate) fn relation(left: &[BuildTag], right: &[BuildTag]) -> BuildRelation {
+/// Two files whose conditions nobody can prove apart can be in one build.
+pub(crate) fn relation(left: &[BuildTag], right: &[BuildTag]) -> Relation {
     if left.is_empty() && right.is_empty() {
-        return BuildRelation::Rival;
+        return Relation::Together;
     }
-    let Some(builds) = Builds::of(&[left, right]) else { return BuildRelation::Rival };
+    let Some(builds) = Builds::of(&[left, right]) else { return Relation::Together };
     let (left_builds, right_builds) = (builds.with(left), builds.with(right));
     if left_builds & right_builds != 0 {
-        return BuildRelation::Rival;
+        return Relation::Together;
     }
     if left_builds != 0 && right_builds != 0 {
         let common: Vec<_> = left.iter().filter(|each| right.contains(each)).cloned().collect();
         if left_builds | right_builds == builds.with(&common) {
-            return BuildRelation::Paired;
+            return Relation::Paired;
         }
     }
-    BuildRelation::Separate
-}
-
-/// Whether one build can have two files with these conditions.
-pub(crate) fn can_meet(one: &[BuildTag], other: &[BuildTag]) -> bool {
-    Builds::of(&[one, other]).is_none_or(|builds| builds.with(one) & builds.with(other) != 0)
+    Relation::Separate
 }
 
 #[cfg(test)]
@@ -279,7 +266,7 @@ mod tests {
     #[test]
     fn a_constraint_is_the_set_of_the_builds_that_it_allows() {
         let written = |text: &str| vec![BuildTag::Other(format!("//go:build {text}").into())];
-        let opposite = |left: &str, right: &str| relation(&written(left), &written(right)) == BuildRelation::Paired;
+        let opposite = |left: &str, right: &str| relation(&written(left), &written(right)) == Relation::Paired;
         for (left, right) in [
             ("linux || darwin", "!linux && !darwin"),
             ("!a && !b && !(c && (linux || windows))", "a || b || c && (windows || linux)"),

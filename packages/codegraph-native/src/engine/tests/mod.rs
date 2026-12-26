@@ -12,4 +12,5 @@ mod renames;
 mod sizes;
 mod stored;
 mod support;
+mod things;
 mod updates;

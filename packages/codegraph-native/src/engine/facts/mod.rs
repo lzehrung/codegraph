@@ -33,7 +33,9 @@ pub(crate) use tokens::Kind;
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+
+    use super::Rules;
 
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
@@ -47,6 +49,19 @@ pub(crate) mod testing {
 
     thread_local! {
         static DEFECT: RefCell<Option<(String, Defect)>> = const { RefCell::new(None) };
+        static TABLE: Cell<Option<&'static Rules>> = const { Cell::new(None) };
+    }
+
+    /// Runs `work` as if every language answered the questions of the engine like this.
+    pub(crate) fn with_table<T>(table: Rules, work: impl FnOnce() -> T) -> T {
+        TABLE.set(Some(Box::leak(Box::new(table))));
+        let result = work();
+        TABLE.set(None);
+        result
+    }
+
+    pub(crate) fn table() -> Option<&'static Rules> {
+        TABLE.get()
     }
 
     fn with_defect<T>(kind: &str, defect: Defect, work: impl FnOnce() -> T) -> T {
@@ -66,11 +81,12 @@ pub(crate) mod testing {
         with_defect(kind, Defect::Panics, work)
     }
 
-    /// Gives a worker the defect of the thread that started it.
+    /// Gives a worker the defect and the table of the thread that started it.
     pub(crate) fn in_worker<T>(work: impl Fn() -> T) -> impl Fn() -> T {
-        let defect = DEFECT.with_borrow(Option::clone);
+        let (defect, table) = (DEFECT.with_borrow(Option::clone), TABLE.get());
         move || {
             DEFECT.set(defect.clone());
+            TABLE.set(table);
             work()
         }
     }
@@ -105,7 +121,7 @@ pub(crate) struct NameText {
 /// name itself, such as static members or the names of a namespace.
 ///
 /// The second bit marks what only its own file can mean: a type without a name, one inside a function, and whatever they
-/// contain. Two files can have such paths in common by chance, so [`crate::engine::tables::TypeKey`] keeps them apart.
+/// contain. Two files can have such paths in common by chance, so [`crate::engine::tables::ThingKey`] keeps them apart.
 pub(crate) type TypePath = u64;
 
 const OWN_FILE: TypePath = 1 << 1;
@@ -284,8 +300,6 @@ impl Flags {
     pub(crate) const UNLISTED: Self = Self(1 << 13);
     /// A method that says that another one stands behind it: `abstract`, `override`.
     pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
-    /// Stands in `declare module` or `declare global`, so it can be a part of a declaration somewhere else.
-    pub(crate) const AUGMENTS: Self = Self(1 << 15);
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
     /// Holds more than the value it starts with, if any file gives it another one ([`FileFacts::given`]).
@@ -296,22 +310,24 @@ impl Flags {
     pub(crate) const NOMINAL: Self = Self(1 << 19);
     /// Written with `?`, so that a value of the type can lack it.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
+    /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
+    /// language itself starts it, like `init` in Go.
+    pub(crate) const REPLACED: Self = Self(1 << 22);
+    /// All declarations with the same path that say so are one thing if their files belong together: an interface that is
+    /// written twice, an overload, a partial class.
+    pub(crate) const PART: Self = Self(1 << 23);
+    /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
+    pub(crate) const VARIANT: Self = Self(1 << 24);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
     }
 }
 
-#[allow(dead_code, reason = "neither language of this phase says one of these")]
+#[allow(dead_code, reason = "neither language of this phase says it")]
 impl Flags {
     /// A parameter that a call can write by its name, so that other files can spell it.
     pub(crate) const NAMED: Self = Self(1 << 21);
-    /// A later binding of the name certainly takes its place before the scope ends, so that nobody outside finds it.
-    pub(crate) const REPLACED: Self = Self(1 << 22);
-    /// All declarations with the same path that say so are one thing: a partial class, a reopened one.
-    pub(crate) const PART: Self = Self(1 << 23);
-    /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
-    pub(crate) const VARIANT: Self = Self(1 << 24);
 }
 
 impl std::ops::BitOr for Flags {
@@ -800,9 +816,6 @@ pub(crate) struct FileFacts {
     pub constraints: Vec<Constraint>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
-    /// The bodies of `declare module "./other" {}`: the import that names the module, and the container of what stands
-    /// there. It belongs to that module. Sorted by path.
-    pub additions: Vec<(ImportId, TypePath)>,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
     /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
@@ -880,10 +893,18 @@ impl FileFacts {
         self.decl_with_stable(numbered_path(path, 1))
     }
 
-    /// The import that names the module to which the body of a `declare module` with this path belongs.
-    pub(crate) fn module_of_addition(&self, path: TypePath) -> Option<ImportId> {
-        let index = self.additions.binary_search_by_key(&path, |(_, path)| *path).ok()?;
-        Some(self.additions[index].0)
+    /// The stable identity of the first declaration with a path, in whichever file.
+    pub(crate) fn first_stable(path: TypePath) -> u64 {
+        numbered_path(path, 1)
+    }
+
+    /// The declaration at the token of a [`Place::Also`], which is the role before it. Nothing for any other place.
+    pub(crate) fn declared_with(&self, id: UseId) -> Option<DeclId> {
+        let Place::Also(_) = self.uses[id].place else { return None };
+        match self.uses[Id::new(id.index() - 1)].place {
+            Place::Declaration(decl) => Some(decl),
+            _ => None,
+        }
     }
 
     /// The use that is the name token of a declaration.
@@ -898,13 +919,11 @@ impl FileFacts {
     /// Whether the scopes of the file prove that a use means something inside a function, so that it has nothing to do with
     /// what other files see.
     pub(crate) fn is_confined(&self, each: &Use) -> bool {
-        // The compiler can join what a `declare module` holds with something elsewhere.
-        let is_inside = |id: DeclId| is_inner(&self.decls[id]) && !self.decls[id].flags.has(Flags::AUGMENTS);
         let is_inside = match (each.place, each.lexical) {
-            (Place::Declaration(decl), _) => is_inside(decl),
+            (Place::Declaration(decl), _) => is_inner(&self.decls[decl]),
             // An export clause passes on everything that has the name.
             (Place::Bare, Lexical::Local(decl)) => {
-                is_inside(decl) && each.opened.is_none() && each.usage != Usage::Either
+                is_inner(&self.decls[decl]) && each.opened.is_none() && each.usage != Usage::Either
             }
             (Place::Label | Place::Excluded(_), _) => true,
             _ => false,

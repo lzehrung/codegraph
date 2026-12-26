@@ -3,17 +3,17 @@
 
 use std::collections::HashSet;
 
-use super::parts::may_be_part;
 use super::renames::{new_name_obstacles, obstacles};
+use super::things::{same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term,
-    TermId, Typing, Use, UseId, EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId, Typing,
+    Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
+use crate::engine::resolve::{ImportTarget, Module, Reason, Set};
 use crate::engine::tables::{FileId, Given, Modules, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -116,14 +116,6 @@ pub(crate) struct References {
     pub is_variable: bool,
 }
 
-/// What other declarations could mean the same name before a use is even read.
-#[derive(Default)]
-pub(crate) struct Twins {
-    pub paired: Vec<Declared>,
-    /// A name declared twice in a build that could contain both declarations.
-    pub rival: Option<Declared>,
-}
-
 /// Whether the caller wants to read about the uses or to change them all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {
@@ -151,29 +143,18 @@ fn find(
     if !is_inner(&facts.decls[target.decl]) {
         generation.mentions_with(threads);
     }
-    let twins = (facts.rules().twins)(generation, target, purpose);
-    found.twins = twins.paired;
-    if let Some(rival) = twins.rival {
-        let at = generation.facts(rival.file).and_then(|other| other.declaring_use(rival.decl));
-        found.doubts.push(Doubt { kind: DoubtKind::Linked, file: rival.file, at });
-    }
-    if purpose == Purpose::Rename && !facts.rules().rename_twins {
-        if let Some(twin) = found.twins.first() {
-            let at = generation.facts(twin.file).and_then(|other| other.declaring_use(twin.decl));
-            found.obstacles.push(Doubt { kind: DoubtKind::Linked, file: twin.file, at });
-        }
-    }
+    let one = same(generation, target);
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
-    let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
+    let mut targets: Vec<_> = std::iter::once(target).chain(one.members.iter().copied()).collect();
+    (found.twins, found.doubts, found.obstacles) = (one.members, one.doubts, one.obstacles);
     let name = facts.name(facts.decls[target.decl].name);
     let new_name = new_name.filter(|proposed| Name::new(proposed) != name);
-    if let (Purpose::Rename, Some(related)) = (purpose, facts.rules().related) {
-        let related = related(generation, &targets, new_name.map(Name::new), threads);
-        let others: Vec<_> = related.members.into_iter().filter(|each| !targets.contains(each)).collect();
-        found.twins.extend(&others);
-        targets.extend(others);
-        found.doubts.extend(related.doubts);
-        found.obstacles.extend(related.obstacles);
+    if purpose == Purpose::Rename {
+        let others = together(generation, &targets, new_name.map(Name::new), threads);
+        found.twins.extend(&others.members);
+        targets.extend(others.members);
+        found.doubts.extend(others.doubts);
+        found.obstacles.extend(others.obstacles);
     }
     let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
     let family = facts.language.family();
@@ -311,7 +292,7 @@ fn unread_takers(generation: &Generation, module: FileId) -> Vec<FileId> {
 fn source_module(generation: &Generation, site: &Site) -> Option<FileId> {
     let (facts, results) = (generation.facts(site.file)?, generation.results(site.file)?);
     if let Some(module) = qualifier(facts, results, site.at) {
-        if let Resolution::Module(Module::File(file)) = results.uses[module.index()] {
+        if let Some(Module::File(file)) = results.modules(module).next() {
             return Some(file);
         }
     }
@@ -578,14 +559,17 @@ impl Search<'_> {
         }
         for (id, each) in named {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
-            if let Place::Declaration(decl) = each.place {
-                let other = &facts.decls[decl];
-                let is_rival = self.is_rival(file, facts, other);
-                let is_part = || may_be_part(self.generation, Declared { file, decl }, &self.targets);
-                if other.flags.has(Flags::AUGMENTS) && is_part() || is_rival && adds_up(other) {
+            if let Some(part) = facts.declared_with(id) {
+                // The token of a part declares it, and is no use of the others.
+                let is_part = self.targets.contains(&Declared { file, decl: part });
+                let mut others = Declared::all(self.generation, file, results, id);
+                // An export can give the thing another name, and nothing looks for blocks under that one.
+                let is_other = !is_part && others.any(|other| self.targets.contains(&other));
+                if is_other || results.open(id).is_some() {
                     found.doubts.push(doubt(DoubtKind::Linked));
-                } else if is_rival {
-                    found.obstacles.push(doubt(DoubtKind::Linked));
+                }
+                if !is_other {
+                    continue;
                 }
             }
             // The parser guessed what stands here, so whatever a rule made of it is a guess as well.
@@ -630,7 +614,7 @@ impl Search<'_> {
             }
             let Some(reason) = open else { continue };
             let is_candidate = |set: &Set| {
-                let mut each = set.symbols.iter().filter_map(|symbol| Declared::of_symbol(self.generation, *symbol));
+                let mut each = set.targets.iter().filter_map(|target| Declared::of_target(self.generation, *target));
                 each.any(|each| self.targets.contains(&each))
             };
             if !results.candidates(id).is_none_or(is_candidate) {
@@ -644,14 +628,6 @@ impl Search<'_> {
                 _ => DoubtKind::OpenUse(reason),
             }));
         }
-    }
-
-    /// Whether another script declares the same name in the same place. The two are one thing if both scripts run in one
-    /// program, and nothing says whether they do.
-    fn is_rival(&self, file: FileId, facts: &FileFacts, other: &Decl) -> bool {
-        let is_global =
-            self.is_global && file != self.target.file && !facts.is_module && !other.flags.has(Flags::LOCAL);
-        is_global && self.unlike.iter().any(|decl| decl.container == other.container)
     }
 
     /// Whether a use changes with the name of the declaration. One that goes through an alias keeps its spelling, also
@@ -753,11 +729,4 @@ enum OtherName {
     Tied,
     /// A property or a variable, which the longer form names apart: `{ name: name }`.
     Shorthand,
-}
-
-/// Whether several declarations of one name make one thing, whose uses belong to all of them. Others only collide.
-fn adds_up(decl: &Decl) -> bool {
-    matches!(decl.kind, DeclKind::Interface | DeclKind::Namespace | DeclKind::Enum)
-        || decl.flags.has(Flags::STRUCTURAL)
-        || decl.flags.has(Flags::SIGNATURE)
 }

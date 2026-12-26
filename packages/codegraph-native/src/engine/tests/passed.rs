@@ -398,25 +398,25 @@ fn a_name_from_another_module_in_each_build_means_all_of_them() {
     assert_eq!(against, ["HandedOn user.js", "HandedOn user.js:2:21 all"]);
 }
 
-/// A name for a module that is another one in each build is followed in the file that imports it, and by nobody who has it
-/// from there.
+/// A name can stand for a module that is another one in each build. Whoever has the name means something in each of them,
+/// also behind a clause that hands it on, and no single module can change alone.
 #[test]
 fn a_clause_hands_on_the_module_of_every_build() {
     let row = "import * as kit from '#kit'\n";
     let (named, all) = (format!("{row}export {{ kit }}\n"), "export * as kit from '#kit'\n".to_string());
     let (default, script) = (format!("{row}export default kit\n"), "const kit = require('#kit')\nexports.kit = kit\n");
-    for (index, place) in [(&*named, "2:10"), (&all, "1:13"), (&default, "2:16"), (script, "2:15")] {
+    for index in [&*named, &all, &default, script] {
         let take = if index == default { "import kit" } else { "import { kit }" };
         let user = format!("{take} from './index'\nkit.run()\nconst {{ run }} = kit\n");
         let files =
             [("package.json", BY_BUILD), ("node.js", NODE), ("web.js", WEB), ("index.js", index), ("user.js", &user)];
         let now = Fixture::new(&files).now();
         for (path, text) in [("node.js", NODE), ("web.js", WEB)] {
-            let uses = uses_of(&now, path, text, "|run", Purpose::Read);
-            let open = ["2:5", "3:9"].map(|at| format!("OpenUse(UnknownReceiver) user.js:{at} run"));
-            assert_eq!(uses, open, "{path} behind {index}");
+            let uses = ["user.js:2:5 run", "user.js:3:9 run"];
+            assert_eq!(uses_of(&now, path, text, "|run", Purpose::Read), uses, "{path} behind {index}");
             let against = uses_of(&now, path, text, "|run", Purpose::Rename);
-            assert!(against.contains(&format!("HandedOn index.js:{place} kit")), "{path} behind {index}: {against:?}");
+            let is_shared = uses.iter().all(|at| against.contains(&format!("SharedToken {at}")));
+            assert!(is_shared, "{path} behind {index}: {against:?}");
         }
     }
     // The file that imports it knows each. Behind a value of it there is one of them, and nobody knows which.

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use super::facts::{ExportTarget, Family, FileFacts, ImportKind, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
 use super::parallel;
-use super::resolve::{Addition, FileResults, ImportResults, ImportTarget};
-use super::tables::{FileId, FileIndex, KeyHash, Moves, Symbol, UnitId};
+use super::resolve::{ImportResults, ImportTarget};
+use super::tables::{FileId, FileIndex, KeyHash, Moves, UnitId};
 use super::work::{count, Work};
 
 /// What a file can have to do with something.
@@ -42,8 +42,6 @@ pub(crate) enum About<'a> {
     HandsOut(FileId),
     /// It imports something under a specifier that leads to no file.
     TakesFromOutside(&'a str),
-    /// It adds to the declaration of another module: `declare module "./module" { interface Name {} }`.
-    AddsTo(Symbol),
     /// It belongs to the family, and one of its types makes names out of those of members.
     Derives(Family),
     /// It belongs to the family, and one of its imports leads nowhere.
@@ -69,8 +67,6 @@ pub(crate) struct Source {
     pub facts: Option<Arc<FileFacts>>,
     /// Where its imports lead, if the clauses of its family say more than its names do.
     pub leads: Option<Arc<ImportResults>>,
-    /// What it declares for other modules, if anything.
-    pub additions: Option<Arc<FileResults>>,
     pub is_utf8: bool,
 }
 
@@ -100,11 +96,6 @@ impl Source {
             let is_lost = targets.any(|target| *target == ImportTarget::Missing);
             keys.extend(is_lost.then(|| KeyHash::from(About::Misses(self.family))));
         }
-        let additions = self.additions.iter().flat_map(|results| &results.additions);
-        keys.extend(additions.filter_map(|(_, addition)| match addition {
-            Addition::To(symbol) => Some(KeyHash::from(About::AddsTo(*symbol))),
-            _ => None,
-        }));
         keys.sort_unstable();
         keys.dedup();
         keys

@@ -156,7 +156,8 @@ impl Ecma<'_, '_> {
 
     pub(super) fn function(&mut self, node: Node) {
         let Some(name) = node.child_by_field_name("name") else { return };
-        let flags = if node.kind() == "function_signature" { Flags::SIGNATURE } else { Flags::default() };
+        let is_signature = node.kind() == "function_signature";
+        let flags = if is_signature { Flags::SIGNATURE | Flags::PART } else { Flags::default() };
         let decl = self.b.declare(name, DeclKind::Function, flags);
         self.callable(node, Some(decl), Receiver::default());
     }
@@ -428,7 +429,7 @@ impl Ecma<'_, '_> {
         let flags = &mut self.b.facts.decls[decl].flags;
         *flags |= Flags::METHOD;
         if node.child_by_field_name("body").is_none() {
-            *flags |= Flags::SIGNATURE;
+            *flags |= Flags::SIGNATURE | Flags::PART;
         }
         if is_overridable {
             *flags |= Flags::OVERRIDABLE;
@@ -456,7 +457,7 @@ impl Ecma<'_, '_> {
         let decl = &mut self.b.facts.decls[decl];
         decl.typing = if typed == Term::Unknown { Typing::Unknown } else { Typing::Value(source) };
         if node.kind() == "property_signature" {
-            decl.flags |= Flags::STRUCTURAL;
+            decl.flags |= Flags::STRUCTURAL | Flags::PART;
         }
     }
 }

@@ -271,8 +271,6 @@ impl Settings<'_> {
 pub(crate) struct Memory {
     /// Where modules are, by the file that imports, and the hash of what it writes.
     modules: RefCell<HashedMap<(FileId, u64), Lead<EcmaTarget>>>,
-    /// Whether one of them is another module in other builds.
-    pub(super) has_versions: Cell<bool>,
     /// Whether to look for browser replacements of each imported file.
     has_replaced: OnceCell<bool>,
 }
@@ -307,9 +305,7 @@ impl<'g> Resolver<'g> {
             self.named_module(importer, specifier, loading, &mut places)
         };
         let lead = places.lead(otherwise);
-        let Memory { modules, has_versions, .. } = &self.memory.ecma;
-        has_versions.set(has_versions.get() || lead.others.is_some());
-        modules.borrow_mut().insert(key, lead.clone());
+        self.memory.ecma.modules.borrow_mut().insert(key, lead.clone());
         lead
     }
 

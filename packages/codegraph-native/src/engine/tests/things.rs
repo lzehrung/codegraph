@@ -1,0 +1,325 @@
+//! One thing from several declarations, also where they stand in different files.
+
+use std::collections::HashSet;
+
+use tree_sitter::Node;
+
+use super::support::{ask, everything, file_id, uses_of, Fixture};
+use crate::engine::answers::{rename_references, Declared, Purpose};
+use crate::engine::facts::testing::{lower_ecma, with_table};
+use crate::engine::facts::{Builder, DeclKind, Flags, Language};
+use crate::engine::rules::{Relation, Rules, Sharing};
+
+const USER: &str = "export interface User { id: number }\n";
+const MORE: &str = "declare module \"./user\" {\n  interface User { extra: string }\n}\nexport {};\n";
+const USE: &str =
+    "import type { User } from \"./user\";\nexport const show = (user: User) => user.id + user.extra;\n";
+
+/// Runs each state of a file, and compares it with an engine that never saw another one.
+fn after_each(project: &mut Fixture, path: &str, texts: &[Option<&str>], mut look: impl FnMut(&Fixture)) {
+    for text in texts {
+        everything(&project.now());
+        project.edit(path, *text);
+        assert_eq!(everything(&project.now()), everything(&project.fresh()), "{path} {text:?}");
+        look(project);
+    }
+}
+
+/// `declare module "./user"` adds to a type of another module. Whoever has a value of the type finds what it adds.
+#[test]
+fn a_block_adds_to_a_type_of_another_module() {
+    let mut project = Fixture::new(&[("more.ts", MORE), ("other.ts", USER), ("use.ts", USE), ("user.ts", USER)]);
+    let now = project.now();
+    let extra = |project: &Fixture| ask(&project.now(), "use.ts", USE, "user.|extra").join(", ");
+    assert_eq!(extra(&project), "more.ts:2:20 extra");
+    for purpose in [Purpose::Read, Purpose::Rename] {
+        assert_eq!(uses_of(&now, "more.ts", MORE, "|extra", purpose), ["use.ts:2:52 extra"], "{purpose:?}");
+        for (path, text) in [("user.ts", USER), ("more.ts", MORE)] {
+            let uses = uses_of(&now, path, text, "interface |User", purpose);
+            assert_eq!(uses, ["use.ts:1:15 User", "use.ts:2:28 User"], "{purpose:?} from {path}");
+        }
+    }
+    // The token declares a part first, and names what the part belongs to.
+    assert_eq!(ask(&now, "more.ts", MORE, "interface |User"), ["more.ts:2:13 User", "user.ts:1:18 User"]);
+    // The other module has a type of the same name, which has nothing to do with this one.
+    assert_eq!(uses_of(&now, "other.ts", USER, "interface |User", Purpose::Rename), [""; 0]);
+
+    let (missing, unknown) = ("Unresolved(NoSuchMember)", "Ambiguous(SeveralMembers)");
+    let to = |module: &str| MORE.replace("./user", module);
+    let (other, lost, outside) = (to("./other"), to("./lost"), to("outside"));
+    // Nobody knows to which type of the name a block for a lost module adds.
+    let states = [(Some(&*other), missing), (Some(&*lost), unknown), (Some(&*outside), missing), (None, missing)];
+    for (text, expected) in states {
+        after_each(&mut project, "more.ts", &[text], |project| assert_eq!(extra(project), expected, "{text:?}"));
+        after_each(&mut project, "more.ts", &[Some(MORE)], |project| assert_eq!(extra(project), "more.ts:2:20 extra"));
+    }
+    after_each(&mut project, "user.ts", &[None, Some("export class User { id = 1 }\n"), Some(USER)], |_| {});
+    assert_eq!(extra(&project), "more.ts:2:20 extra");
+}
+
+/// What a block adds comes before what the type gets from others, and a block can bring along types of its own.
+#[test]
+fn a_block_brings_along_whatever_it_extends() {
+    let user = "export interface User extends Base { id: number }\ninterface Base { label: 1; name: 1 }\n";
+    let more = "interface Named { name: string; short: string }\ndeclare module './user' {\n  interface User extends Named { label: string; both: User['id'] }\n}\nexport {}\n";
+    let user_of = "import type { User } from './user'\nexport const show = (user: User) => [user.label, user.name, user.short]\n";
+    let now = Fixture::new(&[("more.ts", more), ("use.ts", user_of), ("user.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "use.ts", user_of, quote).join(", ");
+    assert_eq!(at("user.|label"), "more.ts:3:34 label");
+    assert_eq!(at("user.|name"), "user.ts:2:28 name");
+    assert_eq!(at("user.|short"), "more.ts:1:33 short");
+    // Inside of the block the name means the whole type as well.
+    assert_eq!(ask(&now, "more.ts", more, "User['|id"), ["user.ts:1:38 id"]);
+}
+
+/// A namespace adds to what stands behind the name of a class, and an interface to its values.
+#[test]
+fn a_block_adds_to_one_side_of_a_class() {
+    let kit = "export class Stream { run() {} }\n";
+    let more = "declare module './kit' {\n  namespace Stream { const ajax: number }\n  interface Stream { tap(): void }\n}\nexport {}\n";
+    let user =
+        "import { Stream } from './kit'\nconst one = new Stream()\nStream.ajax\none.tap()\none.ajax\nStream.tap\none.run()\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("more.ts", more), ("use.ts", user)]).now();
+    let at = |quote: &str| ask(&now, "use.ts", user, quote).join(", ");
+    assert_eq!((at("Stream.|ajax"), at("one.|tap")), ("more.ts:2:28 ajax".into(), "more.ts:3:22 tap".into()));
+    let missing = "Unresolved(NoSuchMember)";
+    assert_eq!((at("one.|ajax"), at("Stream.|tap")), (missing.into(), missing.into()));
+    assert_eq!(at("one.|run"), "kit.ts:1:23 run");
+    let tokens = ["use.ts:1:10 Stream", "use.ts:2:17 Stream", "use.ts:3:1 Stream", "use.ts:6:1 Stream"];
+    for (path, text, quote) in
+        [("kit.ts", kit, "|Stream"), ("more.ts", more, "space |Stream"), ("more.ts", more, "face |Stream")]
+    {
+        assert_eq!(uses_of(&now, path, text, quote, Purpose::Read), tokens, "{quote}");
+    }
+}
+
+/// Parts of a type can write one member more than once. A lookup shows the first one, and all of them have its uses.
+#[test]
+fn a_member_that_several_parts_write_is_one() {
+    let block = "declare module './user' { interface User { extra: string; go(): void } }\nexport {}\n";
+    let user = "import type { User } from './user'\nexport const show = (user: User) => user.go(user.extra)\n";
+    let kit = "export interface User { id: number }\n";
+    let mut project = Fixture::new(&[("one.ts", block), ("two.ts", block), ("use.ts", user), ("user.ts", kit)]);
+    let extra = "use.ts:2:50 extra";
+    let lists = |project: &Fixture, paths: &[(&str, &str)]| {
+        for (path, text) in paths {
+            for purpose in [Purpose::Read, Purpose::Rename] {
+                assert_eq!(uses_of(&project.now(), path, text, "|extra", purpose), [extra], "{path} {purpose:?}");
+            }
+        }
+    };
+    assert_eq!(ask(&project.now(), "use.ts", user, "user.|extra"), ["one.ts:1:44 extra"]);
+    lists(&project, &[("one.ts", block), ("two.ts", block)]);
+    // The type itself comes first.
+    let whole = "export interface User { id: number; extra: string }\n";
+    after_each(&mut project, "user.ts", &[Some(whole)], |project| {
+        assert_eq!(ask(&project.now(), "use.ts", user, "user.|extra"), ["user.ts:1:37 extra"]);
+        lists(project, &[("one.ts", block), ("two.ts", block), ("user.ts", whole)]);
+    });
+    // The compiler makes one member of a method with a body and a signature elsewhere as well.
+    let class = "export class User { go() {} }\n";
+    let now = project.edit("user.ts", Some(class));
+    for (path, text) in [("user.ts", class), ("one.ts", block)] {
+        assert_eq!(uses_of(&now, path, text, "|go", Purpose::Rename), ["use.ts:2:42 go"], "{path}");
+    }
+}
+
+/// Behind a block for a module that nobody finds can be any type of the name, and whoever imports an outside module gets
+/// the names of the block from there.
+#[test]
+fn a_block_for_an_unknown_module_leaves_lists_open() {
+    let kit = "export interface Page { id: 1; far: 1 }\nexport const Pages = 1\n";
+    let block = |module: &str| format!("declare module '{module}' {{ interface Page {{ far: 1 }} }}\nexport {{}}\n");
+    let (lost, outside) = (block("./gone"), block("outside"));
+    let manifest = ("package.json", "{ \"name\": \"kit\", \"dependencies\": { \"outside\": \"1\" } }");
+    let files = [("kit.ts", kit), ("lost.ts", &*lost), ("outside.ts", &*outside), manifest];
+    let now = Fixture::new(&files).now();
+    let doubt = "Linked lost.ts:1:37 Page";
+    assert_eq!(uses_of(&now, "kit.ts", kit, "|Page", Purpose::Read), [doubt]);
+    assert_eq!(uses_of(&now, "lost.ts", &lost, "|Page", Purpose::Read), [doubt]);
+    // The block can repeat a member of any type of the name.
+    assert_eq!(uses_of(&now, "kit.ts", kit, "|far", Purpose::Read), ["Linked lost.ts:1:44 far"]);
+    assert_eq!(uses_of(&now, "kit.ts", kit, "|id", Purpose::Read), [""; 0]);
+    assert_eq!(uses_of(&now, "kit.ts", kit, "|Pages", Purpose::Read), [""; 0]);
+    assert_eq!(uses_of(&now, "outside.ts", &outside, "|Page", Purpose::Read), [doubt]);
+    let taker = [&files[..], &[("taker.ts", "import * as it from 'outside'\nit.show()\n")]].concat();
+    let found = uses_of(&Fixture::new(&taker).now(), "outside.ts", &outside, "|Page", Purpose::Read);
+    assert_eq!(found, ["Linked outside.ts:1:38 Page", doubt]);
+    // The platform can declare more of whatever stands in `declare global`, but nothing adds to an alias.
+    let global = "declare global { interface Window { app: 1 } type Alias = 1 }\nexport {}\n";
+    let now = Fixture::new(&[("global.ts", global)]).now();
+    let of = |quote: &str| uses_of(&now, "global.ts", global, quote, Purpose::Read);
+    assert_eq!((of("|Window"), of("|app")), (vec!["Linked global.ts:1:28 Window".into()], vec!["Linked global.ts:1:37 app".into()]));
+    assert_eq!(of("|Alias"), [""; 0]);
+}
+
+/// An export can give a type another name, and a block adds to it under that name. Nothing looks for blocks under every
+/// name that a type has, so the list says that it does not know.
+#[test]
+fn a_block_under_another_name_is_a_doubt() {
+    let kit = "interface Own { id: 1 }\nexport { Own as Page }\n";
+    let more = "declare module './kit' { interface Page { id: 1; next: Page } }\nexport {}\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("more.ts", more)]).now();
+    let found = uses_of(&now, "kit.ts", kit, "|Own", Purpose::Read);
+    assert_eq!(found, ["kit.ts:2:10 Own", "kit.ts:2:17 Page", "more.ts:1:36 Page", "Linked more.ts:1:36 Page"]);
+    let found = uses_of(&now, "kit.ts", kit, "|id", Purpose::Read);
+    assert_eq!(found, ["more.ts:1:43 id", "Linked more.ts:1:43 id"]);
+    assert_eq!(uses_of(&now, "more.ts", more, "|id", Purpose::Read), ["Linked more.ts:1:43 id"]);
+}
+
+/// Runs `work` in a language whose classes can have parts in any file of a project, like C#. All files share one table of
+/// names. The first letter of a file says to which project it belongs, and nobody knows more about two projects.
+fn with_partial_classes(work: impl FnOnce()) {
+    let table = Rules {
+        lower: |root, builder| {
+            lower_ecma(root, builder);
+            let classes = builder.facts.decls.as_mut_slice().iter_mut().filter(|decl| decl.kind == DeclKind::Class);
+            classes.for_each(|decl| decl.flags |= Flags::PART);
+        },
+        sharing: Sharing::Package,
+        relation: |reader, one, other| {
+            let project = |file| reader.path_of(file).rsplit('/').next().map(|name| name.as_bytes()[0]);
+            if project(one) == project(other) { Relation::Together } else { Relation::Unknown }
+        },
+        ..*Language::TypeScript.rules()
+    };
+    with_table(table, work);
+}
+
+const ONE: &str = "export namespace Lib { export class R { save() {} } }\n";
+const TWO: &str = "export namespace Lib { export class R { run() { this.save() } } }\n";
+const MAKER: &str = "import { Lib } from './a_one'\nconst r = new Lib.R()\nr.save()\nr.run()\n";
+
+/// Two files of one project that write a part of a class write one class.
+#[test]
+fn the_parts_of_a_class_in_one_project_are_one_thing() {
+    with_partial_classes(|| {
+        let mut project = Fixture::new(&[("a_one.ts", ONE), ("a_two.ts", TWO), ("a_use.ts", MAKER)]);
+        let now = project.now();
+        assert_eq!(ask(&now, "a_two.ts", TWO, "this.|save"), ["a_one.ts:1:41 save"]);
+        assert_eq!(ask(&now, "a_use.ts", MAKER, "Lib.|R"), ["a_one.ts:1:37 R + a_two.ts:1:37 R"]);
+        for purpose in [Purpose::Read, Purpose::Rename] {
+            for (path, text) in [("a_one.ts", ONE), ("a_two.ts", TWO)] {
+                assert_eq!(uses_of(&now, path, text, "class |R", purpose), ["a_use.ts:2:19 R"], "{purpose:?} {path}");
+            }
+            let saves = ["a_two.ts:1:54 save", "a_use.ts:3:3 save"];
+            assert_eq!(uses_of(&now, "a_one.ts", ONE, "|save", purpose), saves, "{purpose:?}");
+            assert_eq!(uses_of(&now, "a_two.ts", TWO, "|run", purpose), ["a_use.ts:4:3 run"], "{purpose:?}");
+        }
+        // A file that leaves takes its part along.
+        after_each(&mut project, "a_one.ts", &[None], |project| {
+            assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["Unresolved(NoSuchMember)"]);
+        });
+        let empty = "export namespace Lib { export class R {} }\n";
+        after_each(&mut project, "a_one.ts", &[Some(ONE), Some(empty), Some(ONE)], |_| {});
+        assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["a_one.ts:1:41 save"]);
+    });
+}
+
+/// Another project can have a class of the same name. Nobody says that the two are one, and nobody says that they are not.
+#[test]
+fn a_class_that_may_belong_to_another_project_is_a_doubt() {
+    with_partial_classes(|| {
+        let without = "export namespace Lib { export class R { stop() {} } }\n";
+        let files = [("a_one.ts", ONE), ("a_two.ts", TWO), ("a_use.ts", MAKER), ("b_decoy.ts", without)];
+        let mut project = Fixture::new(&files);
+        // All parts that certainly belong to the class agree, and the other project has no such member.
+        assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["a_one.ts:1:41 save"]);
+        let linked = |path: &str| format!("Linked {path}:1:37 R");
+        for purpose in [Purpose::Read, Purpose::Rename] {
+            let found = uses_of(&project.now(), "a_one.ts", ONE, "class |R", purpose);
+            assert!(found.contains(&linked("b_decoy.ts")), "{purpose:?} {found:?}");
+            assert!(!found.contains(&linked("a_two.ts")), "{purpose:?} {found:?}");
+            let found = uses_of(&project.now(), "b_decoy.ts", without, "class |R", purpose);
+            assert!(["a_one.ts", "a_two.ts"].iter().all(|path| found.contains(&linked(path))), "{purpose:?} {found:?}");
+        }
+        let open = "OpenUse(SeveralMembers) a_two.ts:1:54 save";
+        after_each(&mut project, "b_decoy.ts", &[Some(ONE)], |project| {
+            let both = "one of a_one.ts:1:41 save + b_decoy.ts:1:41 save";
+            assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), [both]);
+            for path in ["a_one.ts", "b_decoy.ts"] {
+                let found = uses_of(&project.now(), path, ONE, "|save", Purpose::Read);
+                assert!(found.iter().any(|line| line == open), "{path} {found:?}");
+            }
+        });
+        // Only the other project has the member. That it is the only one proves nothing.
+        after_each(&mut project, "a_one.ts", &[None], |project| {
+            assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["one of b_decoy.ts:1:41 save"]);
+            let found = uses_of(&project.now(), "b_decoy.ts", ONE, "|save", Purpose::Read);
+            assert!(found.iter().any(|line| line == open), "{found:?}");
+        });
+        // The same holds for what the other one extends.
+        let base = "class Base { save() {} }\nexport namespace Lib { export class R extends Base {} }\n";
+        after_each(&mut project, "b_decoy.ts", &[Some(base)], |project| {
+            assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["Ambiguous(SeveralMembers)"]);
+        });
+    });
+}
+
+/// Both arms of a condition can declare one name, and whoever uses it means either. Without that word of theirs two
+/// declarations of one build are rivals.
+#[test]
+fn a_name_with_a_variant_means_both() {
+    let variants: fn(Node, &mut Builder) = |root, builder| {
+        lower_ecma(root, builder);
+        builder.facts.decls.as_mut_slice().iter_mut().for_each(|decl| decl.flags |= Flags::VARIANT);
+    };
+    let (arm, user) = ("function send() {}\n", "send()\n");
+    let (both, either) = ("a.ts:1:10 send + b.ts:1:10 send", "one of a.ts:1:10 send + b.ts:1:10 send");
+    for (lower, expected) in [(variants, both), (lower_ecma, either)] {
+        let table = Rules { lower, relation: |_, _, _| Relation::Together, ..*Language::TypeScript.rules() };
+        with_table(table, || {
+            let now = Fixture::new(&[("a.ts", arm), ("b.ts", arm), ("user.ts", user)]).now();
+            assert_eq!(ask(&now, "user.ts", user, "|send"), [expected]);
+        });
+    }
+}
+
+/// A lookup of a name that many blocks add to must not look at all of them. A list goes through every file with the name.
+#[test]
+fn too_many_blocks_of_one_name_leave_a_doubt() {
+    let project = |count: usize| {
+        let kit = |at| (format!("kit{at}.ts"), "export interface Pad { own: 1 }\n".to_string());
+        let more = |at| (format!("more{at}.ts"), format!("declare module './kit{at}' {{ interface Pad {{ a{at}: 1 }} }}\nexport {{}}\n"));
+        let user = "import type { Pad } from './kit7'\nexport const show = (pad: Pad) => [pad.a7, pad.own]\n";
+        let files = (0..count).flat_map(|at| [kit(at), more(at)]).chain([("user.ts".into(), user.into())]);
+        let files: Vec<_> = files.collect();
+        let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        let now = Fixture::new(&listed).now();
+        let kit = uses_of(&now, "kit7.ts", &files[14].1, "|Pad", Purpose::Read);
+        (ask(&now, "user.ts", user, "pad.|a7"), ask(&now, "user.ts", user, "pad.|own"), kit)
+    };
+    let (added, own, uses) = project(20);
+    assert_eq!((&added[0][..], &own[0][..]), ("more7.ts:1:43 a7", "kit7.ts:1:24 own"));
+    let sites = ["user.ts:1:15 Pad", "user.ts:2:27 Pad"];
+    assert_eq!(uses, sites);
+    let (added, own, uses) = project(100);
+    assert_eq!((&added[0][..], &own[0][..]), ("Unresolved(TooFar)", "kit7.ts:1:24 own"));
+    assert_eq!(uses, sites);
+}
+
+/// Which of several equal reasons stands against a new name must not depend on chance.
+#[test]
+fn the_same_rename_has_one_answer() {
+    let overloads = "export interface Shape { area(a: 1): void; area(b: 2): void }\n";
+    let parts = "interface Deep { size: 1 }\ninterface One extends Deep { area: 1 }\ninterface Two extends Deep, One { area: 1 }\n";
+    let stars = "export const run = 1\n";
+    let files = [
+        ("a.ts", overloads),
+        ("b.ts", parts),
+        ("c.ts", stars),
+        ("d.ts", "export * from './c'\nexport * from './go'\n"),
+        ("e.ts", "export * from './c'\nexport * from './go'\n"),
+        ("go.ts", "export const go = 1\n"),
+    ];
+    let now = Fixture::new(&files).now();
+    for (path, name, new) in [("a.ts", "area", "new"), ("b.ts", "area", "size"), ("c.ts", "run", "go")] {
+        let file = file_id(&now, path);
+        let facts = now.facts(file).unwrap();
+        let decl = facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == name).unwrap().0;
+        let ask = || format!("{:?}", rename_references(&now, Declared { file, decl }, new, 1).obstacles);
+        let answers: HashSet<_> = (0..200).map(|_| ask()).collect();
+        assert_eq!(answers.len(), 1, "{name} to {new}: {answers:?}");
+        assert!(!answers.contains("[]"), "{name} to {new} is refused");
+    }
+}

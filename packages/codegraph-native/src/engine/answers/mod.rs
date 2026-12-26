@@ -8,18 +8,19 @@ pub(crate) mod go_structs;
 mod graph;
 pub(crate) mod members;
 mod new_names;
-mod parts;
 mod references;
 mod renames;
+mod things;
 
 use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, Usage, UseId};
 use super::generation::Generation;
-use super::resolve::{FileResults, Resolution};
+use super::resolve::{FileResults, Resolution, Target};
+use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{declared_at, definition, Answer};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use members::Related;
-pub(crate) use references::{references, rename_references, Doubt, DoubtKind, Purpose, References, Site, Twins};
+pub(crate) use references::{references, rename_references, Doubt, DoubtKind, Purpose, References, Site};
 
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,10 +40,17 @@ impl Declared {
         let (one, several) = match results.uses[id.index()] {
             Resolution::Local(decl) => (Some(Self { file, decl }), &[][..]),
             Resolution::Target(symbol) => (Self::of_symbol(generation, symbol), &[][..]),
-            Resolution::Several(set) => (None, &results.sets[set as usize].symbols[..]),
+            Resolution::Several(set) => (None, &results.sets[set as usize].targets[..]),
             _ => (None, &[][..]),
         };
-        one.into_iter().chain(several.iter().filter_map(|symbol| Self::of_symbol(generation, *symbol)))
+        one.into_iter().chain(several.iter().filter_map(|target| Self::of_target(generation, *target)))
+    }
+
+    fn of_target(generation: &Generation, target: Target) -> Option<Self> {
+        match target {
+            Target::Declaration(symbol) => Self::of_symbol(generation, symbol),
+            Target::File(_) => None,
+        }
     }
 
     pub(crate) fn of_symbol(generation: &Generation, symbol: Symbol) -> Option<Self> {
@@ -139,7 +147,17 @@ impl Through {
 fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseId> {
     let Place::Member(of) = facts.uses[id].place else { return None };
     let Term::Name(module) = facts.terms[of] else { return None };
-    matches!(results.uses[module.index()], Resolution::Module(_)).then_some(module)
+    results.modules(module).next().is_some().then_some(module)
+}
+
+/// Whether a name at the top of one file is a name at the top of the other one as well.
+fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
+    let Some((left, right)) = generation.facts(one).zip(generation.facts(other)) else { return false };
+    match left.rules().sharing {
+        _ if one == other => true,
+        Sharing::Package => generation.unit(one) == generation.unit(other),
+        Sharing::Scripts => !left.is_module && !right.is_module,
+    }
 }
 
 fn is_type(kind: DeclKind) -> bool {
