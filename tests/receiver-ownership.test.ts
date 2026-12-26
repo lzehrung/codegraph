@@ -97,6 +97,7 @@ type ContainerCase = {
   decoyPartial?: true;
   decoyDoubt?: string;
   memberRenameUnsafe?: true;
+  decoyRenameUnsafe?: true;
 };
 
 // Reduced from the receiver census. For the negative cases the member may exist on the value's type,
@@ -106,13 +107,15 @@ const CONTAINERS: ContainerCase[] = [
     name: "Go traversal assignment",
     files: {
       "main.go": `package main
-  type Node struct { next *Node }
+  type Node struct { @member@next *Node }
   func walk(head *Node) {
     @decoy@next := head
     for next != nil { next = next.@use@next }
   }
 `,
     },
+    // An assignment never changes the type of a Go variable.
+    ...byEngine("a local value", { memberPartial: true } as const, { target: true } as const),
   },
   {
     name: "Kotlin same-spelled local",
@@ -344,8 +347,11 @@ func run(o interface{ @member@goCall() }) { o.@use@goCall() }
     },
     target: true,
     caller: "run",
-    memberPartial: true,
-    decoyPartial: true,
+    ...byEngine(
+      "an interface method",
+      { memberPartial: true, decoyPartial: true } as const,
+      { memberRenameUnsafe: true, decoyRenameUnsafe: true } as const,
+    ),
   },
   {
     name: "Ruby runtime class factory",
@@ -400,7 +406,7 @@ it.each(CONTAINERS)("resolves members only through a proven container: $name", a
       includes: false,
       edits: false,
       coverage: row.decoyPartial || row.decoyDoubt ? "partial" : "complete",
-      safe: !row.decoyPartial && !row.decoyDoubt,
+      safe: !row.decoyPartial && !row.decoyDoubt && !row.decoyRenameUnsafe,
     });
     expect(decoy?.doubt).toBe(row.decoyDoubt);
     for (const options of [memory, disk]) {
