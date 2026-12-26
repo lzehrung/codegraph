@@ -556,6 +556,13 @@
   },
   {
     "kind": "lostRight",
+    "project": "parenkey",
+    "at": ["a.ts", 1, 19],
+    "question": "complete",
+    "reason": "The key in parentheses reads this method, and a rename that leaves it alone breaks the program. The compiler's own list does not have it."
+  },
+  {
+    "kind": "lostRight",
     "project": "global",
     "at": ["b.ts", 1, 11],
     "question": "complete",
@@ -775,49 +782,49 @@
     "kind": "gainedWrong",
     "project": "hono",
     "at": ["src/middleware/jwt/index.ts", 8, 13],
-    "question": "completeSite",
+    "question": "partialSite",
     "site": ["src/context.ts", 57, 18],
-    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+    "reason": "The original interface, which belongs to the symbol of every block that adds to it."
   },
   {
     "kind": "gainedWrong",
     "project": "hono",
     "at": ["src/middleware/language/index.ts", 11, 13],
-    "question": "completeSite",
+    "question": "partialSite",
     "site": ["src/context.ts", 57, 18],
-    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+    "reason": "The original interface, which belongs to the symbol of every block that adds to it."
   },
   {
     "kind": "gainedWrong",
     "project": "hono",
     "at": ["src/middleware/request-id/index.ts", 6, 13],
-    "question": "completeSite",
+    "question": "partialSite",
     "site": ["src/context.ts", 57, 18],
-    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+    "reason": "The original interface, which belongs to the symbol of every block that adds to it."
   },
   {
     "kind": "gainedWrong",
     "project": "hono",
     "at": ["src/middleware/secure-headers/index.test.ts", 7, 13],
-    "question": "completeSite",
+    "question": "partialSite",
     "site": ["src/context.ts", 57, 18],
-    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+    "reason": "The original interface, which belongs to the symbol of every block that adds to it."
   },
   {
     "kind": "gainedWrong",
     "project": "hono",
     "at": ["src/middleware/secure-headers/index.ts", 7, 13],
-    "question": "completeSite",
+    "question": "partialSite",
     "site": ["src/context.ts", 57, 18],
-    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+    "reason": "The original interface, which belongs to the symbol of every block that adds to it."
   },
   {
     "kind": "gainedWrong",
     "project": "hono",
     "at": ["src/middleware/timing/index.ts", 7, 13],
-    "question": "completeSite",
+    "question": "partialSite",
     "site": ["src/context.ts", 57, 18],
-    "reason": "The original interface declaration belongs to this augmented symbol. This does not make every use of the original a use of the augmentation."
+    "reason": "The original interface, which belongs to the symbol of every block that adds to it."
   },
   {
     "kind": "gainedWrong",
@@ -1281,14 +1288,6 @@
     "reason": "For string keys the compiler also lists those of the base interface and of its other children. Go-to-definition leads each of these keys to another declaration."
   },
   {
-    "kind": "gainedWrong",
-    "project": "zod",
-    "at": ["packages/zod/src/v4/mini/tests/prototypes.test.ts", 26, 13],
-    "question": "renameApartFromTestLimit",
-    "next": "CodegraphTruthName_332_26_13",
-    "reason": "The interface and all type uses move together. The constructor and its value uses stay together. TypeScript splits the merged declaration set but the renamed type still has the augmented method."
-  },
-  {
     "kind": "lostRight",
     "project": "edge-corpus-typescript-parameter-properties",
     "question": "rename",
@@ -1390,7 +1389,7 @@
     "kind": "lostRight",
     "project": "hono",
     "question": "complete",
-    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing.",
+    "reason": "Blocks for two modules add to this type. Only the order of the files says whether the compiler makes one type of both, so the list is partial.",
     "places": {
       "src/middleware/jwt/index.ts": "8:13",
       "src/middleware/language/index.ts": "11:13",
@@ -1407,20 +1406,6 @@
     "reason": "Code uses the object that holds this name as a value, so it can read the name by key. Nothing proves that it does not.",
     "places": {
       "src/jsx/hooks/index.ts": "294:14 352:14"
-    }
-  },
-  {
-    "kind": "gainedWrong",
-    "project": "hono",
-    "question": "complete",
-    "reason": "The only extra site is the original interface declaration, which belongs to this augmented symbol. No use is missing.",
-    "places": {
-      "src/middleware/jwt/index.ts": "8:13",
-      "src/middleware/language/index.ts": "11:13",
-      "src/middleware/request-id/index.ts": "6:13",
-      "src/middleware/secure-headers/index.test.ts": "7:13",
-      "src/middleware/secure-headers/index.ts": "7:13",
-      "src/middleware/timing/index.ts": "7:13"
     }
   },
   {
