@@ -25,6 +25,7 @@ pub(super) trait Lowering<'s>: Sized {
             }
             return Builder::unknown();
         }
+        self.builder().arrive(node);
         self.read(node)
     }
 

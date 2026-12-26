@@ -493,8 +493,7 @@ impl Ecma<'_, '_> {
     /// An import that binds nothing here.
     fn load(&mut self, from: Box<str>, kind: ImportKind, form: Form) -> ImportId {
         let Form { scope, type_only, by_require } = form;
-        let (local, local_span, imported_span, is_rebound) = (None, None, None, false);
-        self.b.import(Import { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound })
+        self.b.import(Import { type_only, by_require, ..Import::new(from, kind, scope) })
     }
 
     fn bind(&mut self, from: &str, kind: ImportKind, imported: Option<Node>, local: Node, form: Form) -> ImportId {
@@ -502,15 +501,12 @@ impl Ecma<'_, '_> {
         let (local_span, name) = self.b.spelled(local);
         let imported_span = imported.map(|name| self.b.spelled(name).0);
         let id = self.b.import(Import {
-            from: from.into(),
-            kind,
             local: Some(name),
             local_span: Some(local_span),
             imported_span,
             type_only,
             by_require,
-            scope,
-            is_rebound: false,
+            ..Import::new(from.into(), kind, scope)
         });
         if let Some(name) = imported {
             self.b.add_use(name, Place::Import(id), Usage::Either);

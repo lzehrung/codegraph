@@ -28,7 +28,7 @@ impl Go<'_, '_> {
             _ => {
                 let term = self.node(ty);
                 let how = if flags.has(Flags::ALIAS) { BaseKind::Same } else { BaseKind::Defines };
-                self.b.facts.bases.push(Base { of: path, kind: how, term, at: None });
+                self.b.base(path, how, term, None);
                 term
             }
         };
@@ -104,7 +104,7 @@ impl Go<'_, '_> {
                     let term = self.node(part);
                     if part.kind() == "type_elem" && part.named_child_count() == 1 {
                         let at = Some(self.b.span(part));
-                        self.b.facts.bases.push(Base { of: path, kind: BaseKind::Embeds, term, at });
+                        self.b.base(path, BaseKind::Embeds, term, at);
                     }
                 }
             }
@@ -130,7 +130,7 @@ impl Go<'_, '_> {
             // The arguments of `Box[int]` are no part of the relation.
             let named = ty.child_by_field_name("type").filter(|_| ty.kind() == "generic_type").unwrap_or(ty);
             let at = Some(self.b.span(named));
-            self.b.facts.bases.push(Base { of: path, kind: BaseKind::Embeds, term, at });
+            self.b.base(path, BaseKind::Embeds, term, at);
             return;
         }
         let named = self.b.facts.scopes[self.b.scope()].decl.is_some();

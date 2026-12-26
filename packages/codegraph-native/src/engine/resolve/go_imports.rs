@@ -5,8 +5,8 @@ use std::rc::Rc;
 use super::go_builtins::go_origin;
 use super::ty::{Module, Origin};
 use super::*;
-use crate::engine::facts::ImportKind;
-use crate::engine::tables::{directory_of, go_manifest::Module as GoModule, join, ImportRow, Manifest};
+use crate::engine::facts::{ImportKind, ImportShape};
+use crate::engine::tables::{directory_of, go_manifest::Module as GoModule, join, Manifest};
 
 /// One import of one file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub(crate) struct GoImports {
 }
 
 impl GoImports {
-    fn add(&mut self, row: &ImportRow, target: GoTarget) {
+    fn add(&mut self, row: &ImportShape, target: GoTarget) {
         let id = ImportId::new(self.targets.len());
         self.targets.push(target);
         let mut bind = |name| {

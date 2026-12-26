@@ -388,7 +388,7 @@ impl Ecma<'_, '_> {
                 // `{ ...rest }` has the members of what it spreads.
                 _ => {
                     let term = self.content(part);
-                    self.b.facts.bases.push(Base { of: path, kind: BaseKind::Extends, term, at: None });
+                    self.b.base(path, BaseKind::Extends, term, None);
                 }
             }
         }

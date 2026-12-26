@@ -601,3 +601,25 @@ fn a_commonjs_property_keeps_its_spelling_unless_it_is_the_variable() {
     assert_eq!(sites("function run() {}\nmodule.exports = { run }\n"), ["lib.js:2:20 run", "user.js:2:5 run"]);
     assert_eq!(sites("function run() {}\nexports.run = run\n"), ["lib.js:2:15 run", "Linked lib.js:2:9 run"]);
 }
+
+/// A function can load another module under a name that the file has already, or that nothing outside of it has.
+#[test]
+fn a_value_keeps_the_import_that_its_name_meant_where_it_was_written() {
+    let repo = "class Repo { save() {} }\nexports.Repo = Repo\n";
+    let inner = "function set() {\n  const { Repo } = require('./a')\n  exports.box = new Repo()\n}\nset()\n";
+    let user = "const { box } = require('./kit')\nbox.save()\n";
+    for outer in ["", "const { Repo } = require('./b')\n"] {
+        let kit = format!("{outer}{inner}");
+        let files = [("a.js", repo), ("b.js", repo), ("c.js", repo), ("kit.js", &kit), ("user.js", user)];
+        let mut project = Fixture::new(&files);
+        for module in ["a", "c", "a"] {
+            let now = project.edit("kit.js", Some(&kit.replace("./a", &format!("./{module}"))));
+            assert_eq!(ask(&now, "user.js", user, "box.|save"), [format!("{module}.js:1:14 save")]);
+            for other in ["a", "b", "c"] {
+                let uses = uses_of(&now, &format!("{other}.js"), repo, "{ |save", Purpose::Read);
+                assert_eq!(uses, if other == module { vec!["user.js:2:5 save"] } else { Vec::new() });
+            }
+            assert_eq!(everything(&now), everything(&project.fresh()));
+        }
+    }
+}

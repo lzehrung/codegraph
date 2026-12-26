@@ -9,6 +9,7 @@ mod growth;
 mod limits;
 mod passed;
 mod renames;
+mod sizes;
 mod stored;
 mod support;
 mod updates;

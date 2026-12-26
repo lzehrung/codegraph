@@ -24,5 +24,5 @@ pub(crate) use manifest::{Manifest, ManifestName};
 pub(crate) use node_manifest::{best_match, mapped_places, Condition, Config, Mappings, Package};
 pub(crate) use paths::{directory_of, join, PathKey, PathRules};
 pub(crate) use reader::{Candidates, Found, FoundBase, Item, Reader, Written};
-pub(crate) use row::{Contribution, ExportRow, ImportRow, Row};
+pub(crate) use row::{Contribution, ExportRow, Row};
 pub(crate) use store::{ChangedKeys, FileState, Tables};

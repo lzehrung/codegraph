@@ -153,7 +153,7 @@ impl Ecma<'_, '_> {
                 let path = self.b.unnamed_path();
                 for part in parts(node) {
                     let term = self.node(part);
-                    self.b.facts.bases.push(Base { of: path, kind: BaseKind::Joins, term, at: None });
+                    self.b.base(path, BaseKind::Joins, term, None);
                 }
                 Term::Inline(path)
             }

@@ -165,6 +165,7 @@ impl<'g> Resolver<'g> {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
             (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
+            (None, Bound::Import(import)) => (self.rules.written_import)(self, at, import, name.usage),
             (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
         }
     }
