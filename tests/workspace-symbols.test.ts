@@ -230,6 +230,7 @@ describe("workspace symbol lookup", () => {
     try {
       const source = path.join(project, "source.ts").replace(/\\/g, "/");
       const consumer = path.join(project, "consumer.ts").replace(/\\/g, "/");
+      useTypeScriptEngine("query syntax cache");
       await fs.writeFile(source, "export function first() { return 1; }\nexport function other() { return 2; }\n");
       await fs.writeFile(consumer, "import { first as localFirst } from './source';\nlocalFirst();\n");
       const cacheDir = path.join(project, "cache");

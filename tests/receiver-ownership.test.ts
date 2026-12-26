@@ -463,6 +463,7 @@ function run(item: Outer, others: Inner[]) {
   }
 }
 `,
+    ...byEngine("a member behind a known type", {}, { resolvedShadow: "decoy" as const }),
   },
   {
     name: "Python with variable",

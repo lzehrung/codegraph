@@ -226,6 +226,10 @@ fn find(
     }
     if !one_file {
         let unread = generation.mentions().of([About::Unread(family)]).into_iter();
+        // Whoever imports one of these names gives it another one.
+        let is_unnamed = ["default", WHOLE].iter().any(|name| search.public.contains(&Name::new(name)));
+        let renaming = if is_unnamed { unread_takers(generation, target.file) } else { Vec::new() };
+        let unread = unread.chain(renaming.into_iter().filter(|file| !files.contains(file)));
         found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
     }
     // Where bytes were replaced, the name itself can have stood, so there its spelling says nothing about a file.
@@ -245,6 +249,24 @@ fn find(
         found.obstacles.clear();
     }
     found
+}
+
+/// The files that nobody could read but for their words, and that spell a module which gives out what this one exports.
+fn unread_takers(generation: &Generation, module: FileId) -> Vec<FileId> {
+    let last_word = |part: &str| {
+        let mut words = part.rsplit(|each: char| !each.is_alphanumeric() && each != '_' && each != '$');
+        words.find(|word| !word.is_empty()).map(Name::new)
+    };
+    let mut names = Vec::new();
+    for way in ways_out(generation, &[module], About::PassesOn) {
+        let mut parts = generation.file(way).path.rsplit('/');
+        let stem = parts.next().and_then(|file| file.split('.').next()).unwrap_or_default();
+        names.extend(last_word(stem));
+        // `import kit from "./kit"` leads to `kit/index.ts`.
+        names.extend(parts.next().filter(|_| stem == "index").and_then(last_word));
+    }
+    let named = generation.mentions().of(names.into_iter().map(About::Name));
+    named.into_iter().filter(|file| generation.facts(*file).is_some_and(|facts| facts.is_opaque)).collect()
 }
 
 /// The module whose public spelling an edit would change.

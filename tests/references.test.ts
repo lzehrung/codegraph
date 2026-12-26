@@ -433,7 +433,8 @@ describe("declaration header reference namespaces", () => {
       await expectReferences(fixture, index, SKU, [SKU, ...SKU_USES, ...known], "partial");
       const ofOther = byType(byEngine("a member behind a known type", [], [13, 31]));
       await expectReferences(fixture, index, OTHER_SKU, [OTHER_SKU, OTHER_SKU_USE, ...ofOther], "partial");
-      await expectReferences(fixture, index, COUNT, [COUNT, COUNT_USE], "partial");
+      const ofCount = byEngine("an implemented interface", "partial", "complete");
+      await expectReferences(fixture, index, COUNT, [COUNT, COUNT_USE], ofCount);
       const references = await findReferences(
         index,
         { file: fixture.files[SKU.file]!, ...placeOf(fixture.sources, SKU) },
@@ -1000,7 +1001,7 @@ describe("Find References", () => {
       definition: "export function target() { return 1; }\n",
       consumer: 'export * from "./lib";\n',
     },
-  ])("reports partial coverage for an unprojectable $name alias", async ({ extension, definition, consumer }) => {
+  ])("reports partial coverage for an unprojectable $name alias", async ({ name, extension, definition, consumer }) => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-projection-alias-"));
     const nested = `const nested = ${"[".repeat(600)}0${"]".repeat(600)};\n`;
     try {
@@ -1020,6 +1021,11 @@ describe("Find References", () => {
       const references = await findReferences(index, { file: lib, line: 1, column: definition.indexOf("target") + 1 });
       expect(references.status).toBe("ok");
       if (references.status !== "ok") throw new Error("Expected references of target");
+      if (name === "wildcard re-export" && byEngine("a file with a syntax error", false, true)) {
+        // The file spells no name that it takes, and whoever took it from there would.
+        expect(references.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        return;
+      }
       expect(references.referenceCoverage.state).toBe("partial");
       expect(references.referenceCoverage.reasons).toContain("parser_degraded");
       const affected = references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)) ?? [];

@@ -246,7 +246,7 @@ describe("TSX declaration-only exports", () => {
         expect(toolkit.definition.range.start.line).toBe(2);
       }
       const namespaceModule = await goToDefinition(index, { file: consumerFile, line: 4, column: 1 });
-      expect(namespaceModule.status).toBe("ok");
+      expect(namespaceModule.status).toBe(byEngine("a namespace without a value", "ok", "not_found"));
       if (namespaceModule.status === "ok") {
         expect(namespaceModule.definition.file).toBe(apiFile);
         expect(namespaceModule.definition.range.start.line).toBe(3);

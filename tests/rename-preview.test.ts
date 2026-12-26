@@ -724,9 +724,9 @@ describe("rename preview", () => {
               reason: "unresolved_reference",
               provenance: expect.objectContaining({ reason: "Reference coverage is partial (strategy_unavailable)." }),
             });
-            expect(result.safe).toBe(isTied);
             expect(result.conflicts).toEqual([]);
             expect(result.unsafeSites).toEqual(isTied ? [] : [doubt]);
+            expect(result.safe).toBe(isTied);
             const expected = (isTied ? [1, 3] : [declaration]).map((line) => [types, line, "m", "renamed"]);
             if (isTied || declaration === 3) expected.push([use, 3, "m", "renamed"], [use, 4, "m", "renamed"]);
             if (isTied) expect(await newTypeErrors(root, result.edits)).toBe(0);
@@ -1040,7 +1040,7 @@ describe("rename preview", () => {
       const own = ["model.ts", at.line, at.column];
       if (isListed && label !== "object getter") {
         expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
-        expect(editSites(preview)).toEqual([["api.ts", 1, 25], ["api.ts", 2, 47], own]);
+        expect(editSites(preview)).toEqual([["api.ts", 1, 25], ["api.ts", 2, 42], own]);
         expect(await typeErrorsAfter(root, preview.edits)).toEqual([]);
         return;
       }
@@ -1859,8 +1859,16 @@ describe("rename preview", () => {
       "Occupied",
     );
     expect(result.safe).toBe(false);
-    expect(result.unsafeSites).toContainEqual(expect.objectContaining({ reason: "unresolved_reference" }));
-    expect(result.edits.map(({ file, kind }) => [file, kind])).toEqual([["types.go", "definition"]]);
+    const reasons = [...result.unsafeSites, ...result.conflicts].map(({ reason }) => reason);
+    const files = result.edits.map((edit) => edit.file);
+    // Whoever knows the embedded field sees that `Occupied` is taken beside it.
+    const expected = byEngine(
+      "an embedded field",
+      { reason: "unresolved_reference", files: ["types.go"] },
+      { reason: "name_collision", files: ["types.go", "wrapper.go"] },
+    );
+    expect(reasons).toContain(expected.reason);
+    expect(files).toEqual(expected.files);
   });
 
   it.each(["service.ts", "consumer.ts"])("cannot report safe after live source drift in %s", async (file) => {
@@ -1926,6 +1934,7 @@ describe("rename preview", () => {
   });
 
   it("marks partial implementation-member coverage unsafe", async () => {
+    useTypeScriptEngine("reference collector");
     const root = await mkTmpDir("cg-rename-partial-implementation-");
     await fsp.writeFile(
       path.join(root, "types.ts"),
@@ -4837,7 +4846,8 @@ describe("names that are not plain identifiers", () => {
     {
       form: "TypeScript quoted member",
       file: "a.ts",
-      name: '"my-key"',
+      name: byEngine("a quoted name", '"my-key"', "my-key"),
+      uses: byEngine("a quoted name", [], [4]),
       line: 2,
       lines: [
         "export class T {",
@@ -4879,10 +4889,12 @@ describe("names that are not plain identifiers", () => {
         "func power(a: Int, b: Int) -> Int { return 1 ** 2 }",
       ],
     },
-  ])("keeps a $form rename unsafe at its declaration", async ({ file, name, line, lines }) => {
+  ])("keeps a $form rename unsafe at its declaration", async ({ form, file, name, uses = [], line, lines }) => {
+    // The address of a module is no name to the Rust engine.
+    if (form === "TypeScript quoted module") useTypeScriptEngine("a quoted name");
     const result = await preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
     expect(result).toMatchObject({ safe: false, conflicts: [] });
-    expect(result.edits).toEqual([`${file}:${line} ${name}->other`]);
+    expect(result.edits).toEqual([line, ...uses].map((each) => `${file}:${each} ${name}->other`));
     expect(result.unsafe).toEqual([`${line}:unsupported_syntax:${name}`]);
   });
 

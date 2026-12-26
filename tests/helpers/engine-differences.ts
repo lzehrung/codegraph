@@ -1754,7 +1754,7 @@ export const ENGINE_DIFFERENCES = table({
     typescript: {
       gotos: ["not_found", "use.js:1:14"],
       kinds: ["not_found", "variable"],
-      references: ["complete lib.js:1:17 use.js:1:9 use.js:1:14"],
+      references: ["complete lib.js:1:17 use.js:1:14 use.js:1:9"],
       safe: [true],
       calls: [],
     },

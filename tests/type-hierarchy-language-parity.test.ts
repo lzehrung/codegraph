@@ -874,8 +874,10 @@ nativeDescribe("type hierarchy language parity", () => {
       expect(contract, `${file} Contract`).toBeDefined();
       const implementations = findImplementations(index, graph, contract!.id);
       expect(implementations.status, file).toBe("ok");
-      if (implementations.status !== "ok") throw new Error("Expected an empty implementation result");
-      expect(implementations.implementations, file).toEqual([]);
+      if (implementations.status !== "ok") throw new Error("Expected an implementation result");
+      const implementing = implementations.implementations.map((each) => nameOf(each.symbolId));
+      const isBase = file === "contracts.ts" && byEngine("a base behind a namespace", false, true);
+      expect(implementing, file).toEqual(isBase ? ["Widget"] : []);
     }
   });
 

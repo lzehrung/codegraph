@@ -278,7 +278,9 @@ nativeDescribe("receiver proof syntax-site isolation", () => {
         .filter((edge) => edge.label === "calls" && fixture.graph.nodes.get(edge.to)?.name === "run")
         .sort((a, b) => (a.site?.range.start.index ?? 0) - (b.site?.range.start.index ?? 0))
         .map((edge) => ({ line: edge.site?.range.start.line, target: edge.to }));
-      expect(calls).toEqual([
+      const inline = calls.filter(({ target }) => target !== outer[0] && target !== inner[0]);
+      expect(inline.map(({ line }) => line)).toEqual(byEngine("a member behind a known type", [], [8, 16]));
+      expect(calls.filter((call) => !inline.includes(call))).toEqual([
         { line: 5, target: outer[0] },
         { line: 10, target: outer[0] },
         { line: 18, target: outer[0] },
