@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-With `CODEGRAPH_ENGINE=rust`, the references of exported names are no longer partial because of unknown values that cannot be their module. A rename of a function in `module.exports = { name }` keeps the exported key, and a rename is refused where a type from outside the project can ask for the member, also for Go methods.
+With `CODEGRAPH_ENGINE=rust`, the references of a member are no longer partial because of an unknown value in a file whose code cannot have a value of its type. A rename of a function in `module.exports = { name }` keeps the exported key. A rename of an exported Go method is refused, because an interface of another module can need it.

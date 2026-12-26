@@ -12,8 +12,11 @@
 //! Values of two classes can stand for each other as well, but only if one class has all public members of the other one.
 //! Most classes that share the name of a method have nothing else in common.
 //!
-//! Not seen: a key written by hand in the form that a type gives to other names, such as `$purge` for the method
-//! `purge` behind `` `$${Method}` ``. The facts do not keep the text around the hole of a template type.
+//! Not seen:
+//! - A value that is returned, assigned or passed where a type from outside is written, such as a `ClientResponse` of the
+//!   project for a `Response`. Only the clauses of a type are looked at.
+//! - A key written by hand in the form that a type gives to other names, such as `$purge` for the method `purge` behind
+//!   `` `$${Method}` ``. The facts do not keep the text around the hole of a template type.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
