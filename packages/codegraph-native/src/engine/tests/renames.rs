@@ -185,8 +185,11 @@ fn a_name_that_the_language_looks_for_keeps_its_spelling() {
     let jsx = "declare namespace JSX { interface IntrinsicElements { a: string } }\nexport {}\n";
     assert_eq!(against(&[("a.tsx", jsx)], "|JSX"), ["Fixed a.tsx:1:19 JSX"]);
     assert_eq!(against(&[("a.tsx", jsx)], "|IntrinsicElements"), ["Fixed a.tsx:1:35 IntrinsicElements"]);
-    let other = "declare namespace Kit { interface IntrinsicElements { a: string } }\nexport {}\n";
-    assert_eq!(against(&[("a.tsx", other)], "|IntrinsicElements"), [""; 0]);
+    // The compiler takes nothing from another namespace, and only certain types from this one.
+    let kit = "declare namespace Kit { interface IntrinsicElements { a: string } }\nexport {}\n";
+    assert_eq!(against(&[("a.tsx", kit)], "|IntrinsicElements"), [""; 0]);
+    let other = "export namespace JSX { interface Attributes { a: string } }\n";
+    assert_eq!(against(&[("a.tsx", other)], "|Attributes"), [""; 0]);
     let class = "class Box { private constructor() {} }";
     assert_eq!(against(&[("a.ts", class)], "|constructor"), ["Fixed a.ts:1:21 constructor"]);
     let main = "package main\n\nfunc init() {}\n\nfunc main() {}\n\ntype box struct{}\n\nfunc (box) init() {}\n";
@@ -239,13 +242,16 @@ fn a_member_keeps_its_name_where_a_value_meets_a_type_from_outside() {
         "export const all: Promise<Box> = Promise.resolve(box)",
         "export const all: Map<string, Box> = new Map([['a', box]])",
         "export function keep(of: Box, into: Response): Box {\n  return of\n}",
+        "export function open(): Response {\n  const own = box\n  return new Response(own.run)\n}",
     ] {
         against_run(&format!("{source}{text}"));
     }
-    let go = |text: &str| {
-        let source = format!("package a\n\nimport \"example.test/codec\"\n\ntype Box struct{{}}\n\nfunc (b Box) Run() {{}}\n\n{text}\n");
-        against(&[("a.go", &source), ("go.mod", "module a\n")], "|Run")
+    let go_method = |name: &str, text: &str| {
+        let imports = "import (\n\t\"example.test/codec\"\n\t\"fmt\"\n\t\"github.com/stretchr/testify/assert\"\n)";
+        let source = format!("package a\n\n{imports}\n\ntype Box struct{{}}\n\nfunc (b Box) {name}() {{}}\n\n{text}\n");
+        against(&[("a.go", &source), ("go.mod", "module a\n")], &format!("|{name}"))
     };
+    let go = |text: &str| go_method("Run", text);
     for text in [
         "func Make() codec.Encoder {\n\treturn Box{}\n}",
         "var shared = &Box{}\n\nfunc Make() codec.Encoder { return shared }",
@@ -253,8 +259,19 @@ fn a_member_keeps_its_name_where_a_value_meets_a_type_from_outside() {
         "var _ = []codec.Encoder{Box{}}",
         "var kit = codec.Kit{Encoder: Box{}}",
         "type Outer struct{ Box }\n\nvar _ codec.Encoder = Outer{}",
+        "func Use() { codec.Take(Box{}) }",
+        "func Use() {\n\tout := codec.New()\n\tout.Take(Box{})\n}",
     ] {
         assert_eq!(go(text).len(), 1, "{text} {:?}", go(text));
+    }
+    // Go's own library only asks for the methods of its interfaces, and a check in a test looks at the value.
+    for text in [
+        "func Use() { fmt.Println(Box{}) }",
+        "func Use(t any) { assert.Equal(t, Box{}, nil) }",
+        "type Kit struct{ out fmt.State }\n\nfunc (k Kit) Use() { k.out.Write(Box{}) }",
+    ] {
+        assert_eq!(go(text), [""; 0], "{text}");
+        assert_eq!(go_method("String", text).len(), 1, "{text}");
     }
     for text in [
         "func Make() *Box {\n\tcodec.Start()\n\treturn &Box{}\n}",

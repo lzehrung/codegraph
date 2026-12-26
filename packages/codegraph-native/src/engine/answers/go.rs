@@ -1,11 +1,14 @@
 //! What belongs to a Go declaration besides its uses.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use super::outside::{first_name, Handing};
 use super::references::references;
-use super::{Declared, DoubtKind, Purpose, Related, Twins};
-use crate::engine::facts::{is_own_file, BaseKind, DeclKind, FileFacts, Flags, Place, Term, UseId};
+use super::{Declared, DoubtKind, Purpose, Related, Through, Twins};
+use crate::engine::facts::{
+    is_own_file, BaseKind, DeclKind, FileFacts, Flags, Place, Term, TermId, Typing, Usage, UseId,
+};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -48,8 +51,8 @@ pub(crate) fn twins(generation: &Generation, target: Declared, _: Purpose) -> Tw
     Twins { paired, ..Twins::default() }
 }
 
-/// What stands against a new name for a method. A value of its type goes to a type of another module, which can ask for the
-/// method and nobody here knows. A type that embeds this one has the method as well.
+/// What stands against a new name for a method: a value of its type goes to a type from outside that can ask for the
+/// method. A type that embeds this one has the method as well.
 pub(crate) fn related(generation: &Generation, targets: &[Declared], _: Option<Name>, threads: usize) -> Related {
     let mut found = Related::default();
     let is_method = |flags: Flags| flags.has(Flags::MEMBER) && flags.has(Flags::METHOD) && flags.has(Flags::EXPORTED);
@@ -89,11 +92,55 @@ pub(crate) fn related(generation: &Generation, targets: &[Declared], _: Option<N
     found
 }
 
-/// A type of another module can ask for any method, and so can the parameter of a function there. Of the predeclared types
-/// only `error` asks for one.
-pub(crate) fn asks_for(facts: &FileFacts, id: UseId, member: &str) -> bool {
+/// The exported methods that some interface in the library of Go 1.27 asks for, without those interfaces that no other
+/// package can satisfy.
+static LIBRARY_METHODS: LazyLock<HashSet<&str>> =
+    LazyLock::new(|| include_str!("go_library.txt").split_whitespace().collect());
+
+/// Packages whose functions take any value and only look at it.
+const LOOKING: [&str; 4] = [
+    "github.com/davecgh/go-spew/spew",
+    "github.com/google/go-cmp/cmp",
+    "github.com/stretchr/testify/assert",
+    "github.com/stretchr/testify/require",
+];
+
+/// The library asks for the methods of its own interfaces, whatever the type or the function is. Nobody here knows what
+/// another module asks for.
+pub(crate) fn asks_for(generation: &Generation, file: FileId, id: UseId, member: &str) -> bool {
+    let Some(facts) = generation.facts(file) else { return true };
     let each = &facts.uses[id];
-    matches!(each.place, Place::Member(_)) || member == "Error" && facts.text(each.name) == "error"
+    if each.place == Place::Bare {
+        return member == "Error" && facts.text(each.name) == "error";
+    }
+    let is_known = package_of(generation, file, id, 0).is_some_and(|path| {
+        let is_library = path.split('/').next().is_some_and(|first| !first.contains('.'));
+        is_library || matches!(each.usage, Usage::Call(_)) && LOOKING.contains(&path)
+    });
+    !is_known || LIBRARY_METHODS.contains(member)
+}
+
+/// The path of the package that a value or a type comes from.
+fn package_of(generation: &Generation, file: FileId, id: UseId, depth: u32) -> Option<&str> {
+    const MAX_DEPTH: u32 = 16;
+    let (facts, results) = (generation.facts(file)?, generation.results(file)?);
+    if let Some(through) = Through::of(facts, results, id) {
+        return Some(&facts.imports[through.import].from);
+    }
+    let behind = |file: FileId, of: TermId| {
+        let next = first_name(generation.facts(file)?, of).filter(|_| depth < MAX_DEPTH)?;
+        package_of(generation, file, next, depth + 1)
+    };
+    // A field has the type that it is declared with, and what stands outside belongs to the value before the dot.
+    let declared = Declared::all(generation, file, results, id).next();
+    match (declared, facts.uses[id].place) {
+        (Some(each), _) => match each.get(generation)?.typing {
+            Typing::Written(of) | Typing::Value(of) => behind(each.file, of),
+            Typing::Unknown => None,
+        },
+        (None, Place::Member(of)) => behind(file, of),
+        _ => None,
+    }
 }
 
 /// No form works out a name, but the language itself starts `main` and `init`.

@@ -121,7 +121,7 @@ pub(crate) struct Rules {
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
     /// Can a type from outside the project, or a function there, ask for a member of this name? The use names it.
-    pub asks_for: fn(&FileFacts, UseId, &str) -> bool,
+    pub asks_for: fn(&Generation, FileId, UseId, &str) -> bool,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&Generation, Declared) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have?
@@ -138,6 +138,8 @@ pub(crate) struct Rules {
     /// Which files that nobody lists could stand behind a path in an import, although none of the first ones that the path
     /// can mean is listed?
     pub files_behind: fn(&str, usize) -> Vec<String>,
+    /// Does a file load modules without saying which?
+    pub loads_any: fn(&FileFacts) -> bool,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// Which names does the platform itself declare for every script?

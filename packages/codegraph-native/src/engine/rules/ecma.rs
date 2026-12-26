@@ -70,6 +70,7 @@ pub(super) static RULES: Rules = Rules {
     // AngularJS
     frameworks: &["angular"],
     files_behind: resolve::ecma_modules::files_behind,
+    loads_any: resolve::ecma_modules::loads_any,
     global_objects: &resolve::ecma::GLOBAL_OBJECTS,
     platform_names: &resolve::ecma::PLATFORM_NAMES,
     spells_name: ecma::spells_name,

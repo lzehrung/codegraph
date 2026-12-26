@@ -36,15 +36,28 @@ pub(crate) fn twins(generation: &Generation, target: Declared, purpose: Purpose)
     Twins { paired, beside, rival: None }
 }
 
+/// The types that the compiler takes from the namespace `JSX`.
+const JSX_TYPES: [&str; 9] = [
+    "Element",
+    "ElementAttributesProperty",
+    "ElementChildrenAttribute",
+    "ElementClass",
+    "ElementType",
+    "IntrinsicAttributes",
+    "IntrinsicClassAttributes",
+    "IntrinsicElements",
+    "LibraryManagedAttributes",
+];
+
 /// Names that the compiler or the platform looks for. What else needs a member says `members`.
 pub(crate) fn unproven(generation: &Generation, target: Declared) -> Option<DoubtKind> {
     let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
     let name = facts.text(decl.name);
     let scope = &facts.scopes[decl.scope];
     let is_member = decl.flags.has(Flags::MEMBER);
-    // The compiler takes the types of elements from the namespace `JSX`, and elements call `React` by default.
     let is_jsx = |decl: &Decl| decl.kind == DeclKind::Namespace && facts.text(decl.name) == "JSX";
-    let is_in_jsx = |around: DeclId| is_jsx(&facts.decls[around]);
+    let is_in_jsx = |around: DeclId| is_jsx(&facts.decls[around]) && JSX_TYPES.contains(&name);
+    // Elements call `React` by default.
     let is_constructor = decl.flags.has(Flags::METHOD) && name == "constructor";
     let is_react = name == "React" && !is_member && !decl.flags.has(Flags::LOCAL);
     if is_constructor || is_react || is_jsx(decl) || scope.decl.is_some_and(is_in_jsx) {
@@ -64,7 +77,9 @@ pub(super) fn may_be_declared_outside(generation: &Generation, file: FileId, dec
 
 /// A type from outside can ask for any member, unless it only carries another type. Nobody knows what a function from
 /// outside asks for, and most take anything.
-pub(crate) fn asks_for(facts: &FileFacts, id: UseId, _: &str) -> bool {
-    let each = &facts.uses[id];
-    !matches!(each.usage, Usage::Call(_)) && !resolve::ecma::is_carrier(facts.name(each.name))
+pub(crate) fn asks_for(generation: &Generation, file: FileId, id: UseId, _: &str) -> bool {
+    generation.facts(file).is_none_or(|facts| {
+        let each = &facts.uses[id];
+        !matches!(each.usage, Usage::Call(_)) && !resolve::ecma::is_carrier(facts.name(each.name))
+    })
 }

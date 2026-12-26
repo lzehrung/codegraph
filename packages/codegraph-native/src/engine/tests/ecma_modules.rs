@@ -504,12 +504,53 @@ fn parts_of_a_type_in_several_modules_are_one() {
 #[test]
 fn only_a_public_name_can_be_meant_from_elsewhere() {
     let lib = "export function show() {}\nfunction hidden() {}\n";
-    let user = "import { hidden, show as path } from './lib'\nhidden()\npath()\nunknown().path\nunknown().show\nfunction unknown(it) { return it }\n";
+    let user = "import { hidden, show as path } from './lib'\nhidden()\npath()\nunknown().path\nunknown().show\nfunction unknown(it) { return it }\nimport * as lib from './lib'\nunknown(lib)\n";
     let now = Fixture::new(&[("lib.ts", lib), ("user.ts", user)]).now();
     assert_eq!(uses_of(&now, "lib.ts", lib, "|hidden", Purpose::Read), [""; 0]);
     let open = "OpenUse(UnknownReceiver) user.ts:5:11 show";
     let uses = uses_of(&now, "lib.ts", lib, "|show", Purpose::Read);
     assert_eq!(uses, ["user.ts:1:18 show", "user.ts:1:26 path", "user.ts:3:1 path", open]);
+}
+
+/// An unknown value can be a module only if some code uses that module as a value, or loads one without saying which.
+#[test]
+fn an_unknown_value_is_no_module_unless_one_is_used_as_a_value() {
+    let lib = "export function show() {}\n";
+    let user = "function open(it) { return it }\nexport const found = open().show\n";
+    let barrel = "export { show as other } from './lib'\n";
+    let uses = |rest: &str| {
+        let files = [("lib.ts", lib), ("user.ts", user), ("barrel.ts", barrel), ("rest.ts", rest)];
+        let found = uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|show", Purpose::Read);
+        found.into_iter().filter(|line| line.starts_with("OpenUse")).collect::<Vec<_>>()
+    };
+    for harmless in [
+        "export {}",
+        "import * as lib from './lib'\nlib.show()",
+        "import * as path from 'node:path'\nexport const all = [path]",
+        "import * as all from './barrel'\nexport const kept = [all]",
+        "export class Box extends Object { constructor() { super(1) } }",
+        "export const at = require.resolve('./lib')",
+        "vi.mock('./lib', () => ({}))",
+        // What is taken apart where it is loaded goes nowhere else.
+        "export const env = async (path: string) => (await import(path)).env",
+        "export async function env(path: string) {\n  const { one, two } = await import(path)\n  return [one, two]\n}",
+        "export async function env(path: string) {\n  const all = await import(path)\n  return all.env\n}",
+    ] {
+        assert_eq!(uses(harmless), [""; 0], "{harmless}");
+    }
+    for rest in [
+        "import * as lib from './lib'\nexport const all = [lib]",
+        "export const load = () => import('./lib')",
+        "export const load = (path: string) => import(path)",
+        "export const load = (path: string) => require(path)",
+        "export const all = require.context('.')",
+        "export const all = import.meta.glob('./*.ts')",
+        "export const actual = vi.importActual('./lib')",
+        "vi.mock('./lib', async (original) => ({ ...(await original()) }))",
+        "define(['./lib'], (lib) => lib)",
+    ] {
+        assert_eq!(uses(rest), ["OpenUse(UnknownReceiver) user.ts:2:29 show"], "{rest}");
+    }
 }
 
 /// Every manifest and every file that a lookup missed reaches exactly the files that asked for it.

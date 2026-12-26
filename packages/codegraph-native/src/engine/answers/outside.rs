@@ -109,9 +109,15 @@ impl<'g> Handing<'g> {
         let taken = taken_in(facts);
         let free = facts.terms.ids().filter(|id| !taken.contains(&id.index()));
         let held = free.filter(|id| self.holds(of, *id, 0));
+        // A variable holds a copy of its value.
+        let of_decls = facts.decls.iter().filter_map(|(_, decl)| match decl.typing {
+            Typing::Value(value) => first_name(facts, value).map(|id| id.index()),
+            _ => None,
+        });
+        let of_decls: HashSet<_> = of_decls.collect();
         // `Row[Key]` in a type is no value.
-        let names = held.filter_map(|id| first_name(facts, id)).filter(|id| !is_in_type(&facts.uses[*id]));
-        let mut values: Vec<_> = names.collect();
+        let is_value = |id: &UseId| !is_in_type(&facts.uses[*id]) && !of_decls.contains(&id.index());
+        let mut values: Vec<_> = held.filter_map(|id| first_name(facts, id)).filter(is_value).collect();
         values.sort_unstable_by_key(|id| id.index());
         let returned = values.iter().find(|value| {
             let mut around = facts.scopes_from(facts.uses[**value].scope);
@@ -264,7 +270,7 @@ impl<'g> Handing<'g> {
     }
 
     fn asks(&self, of: Source<'g>, id: UseId) -> bool {
-        (of.facts.rules().asks_for)(of.facts, id, self.member)
+        (of.facts.rules().asks_for)(self.generation, of.file, id, self.member)
     }
 
     fn declared(&self, of: Source<'g>, id: UseId) -> impl Iterator<Item = (Declared, &'g FileFacts)> + use<'g> {
@@ -346,6 +352,7 @@ pub(super) fn first_name(facts: &FileFacts, term: TermId) -> Option<UseId> {
         Term::Name(id) => Some(id),
         Term::Call { callee: of, .. }
         | Term::Applied { base: of, .. }
+        | Term::Item { of, .. }
         | Term::Construct(of)
         | Term::Cast(of)
         | Term::Address(of)
