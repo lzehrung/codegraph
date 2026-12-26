@@ -172,27 +172,38 @@ impl Passed {
         // Up to the first fork, each place has the same ends as the one before it.
         let (mut way, mut is_forked) = (Vec::new(), false);
         let mut seen = HashedMap::default();
+        // What the stars behind a clause, or behind the place asked for, leave of a name that nobody there has.
+        let mut in_vain = HashedMap::<Given, Rest>::default();
         // Each place with what the last clause before it takes.
         let mut open = vec![(asked, None)];
         while let Some((at, taken)) = open.pop() {
             count(Work::ClausesSeen, 1);
             let number = seen.len();
-            if let Some(first) = seen.get(&at) {
+            let clause = taken.unwrap_or(asked);
+            if let Some((first, other)) = seen.get(&at) {
                 // Who stands in a circle has all of it before him, also what the way came through earlier.
                 let circle = way.split_off(way.len().min(first + 1));
                 circle.iter().for_each(|(at, _): &(Given, _)| names.add(at.name));
+                // The stars behind two clauses can meet, and then both take the name in vain.
+                if let Some(rest) = in_vain.get(other).filter(|_| *other != clause).cloned() {
+                    places.push(End::Nobody(Rest { taken, ..rest.clone() }));
+                    in_vain.insert(clause, rest);
+                }
                 continue;
             }
-            seen.insert(at, number);
-            let end_from_here = |end| match end {
-                End::Nobody(rest) => End::Nobody(Rest { taken: rest.taken.or(taken), ..rest }),
-                clause => clause,
+            seen.insert(at, (number, clause));
+            let mut end_from_here = |end| match end {
+                End::Nobody(rest) if rest.taken.is_none() => {
+                    in_vain.insert(clause, rest.clone());
+                    End::Nobody(Rest { taken, ..rest })
+                }
+                other => other,
             };
             if let Some(known) = known(&self.ends, &at) {
                 if at == asked {
                     return known;
                 }
-                places.extend(known.places.iter().cloned().map(end_from_here));
+                places.extend(known.places.iter().cloned().map(&mut end_from_here));
                 names.add_all(&known.names);
                 continue;
             }

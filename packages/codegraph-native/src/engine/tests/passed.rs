@@ -223,6 +223,31 @@ fn a_module_that_appears_is_known_to_those_who_ask_for_uses() {
     assert_eq!(kinds, [DoubtKind::HandedOn], "a function that somebody can reach through `all`");
 }
 
+/// The stars behind two clauses can lead to one module. Each clause still stands for a module of its own.
+#[test]
+fn two_clauses_whose_stars_meet_are_two() {
+    let files = [
+        ("index.ts", "export * from './a'\nexport * from './b'\n"),
+        ("a.js", "module.exports = require('./x')\n"),
+        ("b.js", "module.exports = require('./z')\n"),
+        ("x.ts", "export * from './kit'\n"),
+        ("z.ts", "export * from './kit'\n"),
+        ("kit.ts", X),
+        ("one.ts", "import all = require('./index')\nall\n"),
+        ("two.ts", "import all = require('./b')\nall\n"),
+    ];
+    let [one, two] = [files[6], files[7]];
+    let asked = |order: [(&str, &str); 2]| {
+        let now = Fixture::new(&files).now();
+        let mut found = order.map(|(path, text)| (path.to_string(), ask(&now, path, text, "|all\n")));
+        found.sort();
+        found.map(|(_, found)| found.join(" "))
+    };
+    let expected = ["Ambiguous(SeveralMembers)", "module z.ts"];
+    assert_eq!(asked([one, two]), expected);
+    assert_eq!(asked([two, one]), expected);
+}
+
 /// What a file keeps about the way of a name does not depend on who went a part of it before. Otherwise an edit elsewhere
 /// would find another way to the same place, and renew the file for nothing.
 #[test]
