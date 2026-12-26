@@ -5,6 +5,7 @@ import { apply, getBlob } from "./fixture.mjs";
 import { checkContract, compare, decode, encode, expected, project } from "./format.mjs";
 import { effective } from "./capture.mjs";
 import { compareQuestion } from "./gaps.mjs";
+import { openEngine } from "../accuracy/shared/engine.mjs";
 
 const dist = path.resolve(import.meta.dirname, "../../dist");
 const load = (file) => import(pathToFileURL(path.join(dist, file + ".js")).href);
@@ -19,7 +20,7 @@ export function loadEngine() {
 
 async function importEngine() {
   const [api, navigation, rename, cache, parse, build, discovery, plans, paths, graphs, analysis] = await Promise.all([
-    load("index"),
+    openEngine(dist),
     load("indexer/navigation"),
     load("agent/rename-preview"),
     load("indexer/build-cache"),
@@ -31,8 +32,8 @@ async function importEngine() {
     load("graphs/symbol-graph"),
     load("analysis-summary"),
   ]);
-  if (!api.isNativeTreeSitterAvailable()) throw new Error("Native engine required for conformance");
   return {
+    checkEngine: api.checkEngine,
     resetIdentity: paths.resetFileIdentityCaseSensitivityForTests,
     project,
     buildProjectIndex: api.buildProjectIndex,
@@ -49,11 +50,11 @@ async function importEngine() {
         input.verifyConfig ? parent.index.resolverConfigInputs?.signature : undefined,
         input.verifyResolver ? manifest.resolverEnvironmentFingerprint : undefined,
       );
-      if (snapshot) return snapshot.index;
-      // The Rust engine keeps what it knows beside the snapshot, which is no index of its own then.
-      if (process.env.CODEGRAPH_ENGINE !== "rust") return null;
+      if (snapshot || process.env.CODEGRAPH_ENGINE !== "rust") return snapshot?.index ?? null;
+      // Rust facts live beside the stored projection. Attest the real build that restores them.
       const report = { timings: {} };
       const index = await api.buildProjectIndexIncremental(root, { ...options, report });
+      api.checkEngine(index, effective(index, options).selected, "disk snapshot reopen");
       return report.files.parsed ? null : index;
     },
     async buildDiscoveredProjectIndex(root, options, plan) {
@@ -221,7 +222,8 @@ export async function runCase(entry, blobs, base, api, { visit, judge, byContrac
         if (step.input.prime) {
           if (op !== "build" || mode !== "disk" || step.input.plan?.kind !== "incrementalPlan")
             throw new Error("invalid cache prime");
-          await api.buildProjectIndex(root, options);
+          const index = await api.buildProjectIndex(root, options);
+          api.checkEngine(index, effective(index, options).selected, `${entry.id}/${generation} cache prime`);
         }
         // Public disk builds close their own database; a direct snapshot read leaves its rows open.
         if (kind === "tryLoadProjectIndexSnapshot") openSnapshot = options;
@@ -239,6 +241,8 @@ export async function runCase(entry, blobs, base, api, { visit, judge, byContrac
         else {
           const settings = effective(result, options);
           if (step.effective) compare(step.effective, encode(root, settings));
+          if (kind !== "tryLoadProjectIndexSnapshot")
+            api.checkEngine(result, settings.selected, `${entry.id}/${generation}`);
           records.set(generation, { index: result, options, signatures: signatures(settings.selected) });
           const parent = records.get(step.parent)?.index;
           lineage.set(result, { root, id: entry.id, generation, parent });
