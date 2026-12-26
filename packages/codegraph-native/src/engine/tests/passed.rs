@@ -432,15 +432,20 @@ fn a_clause_hands_on_the_module_of_every_build() {
     }
 }
 
-/// In one build a module is none of the project. Nothing is written about what that one hands back, so it can be anything.
+/// In one build the module is none of the project, and what its functions hand back can be whatever they were given.
 #[test]
-fn an_outside_module_of_one_build_can_hand_back_anything() {
-    let manifest = r##"{ "type": "module", "imports": { "#kit": { "browser": "outside", "default": "./node.js" } }, "dependencies": { "outside": "1" } }"##;
-    let user = "import * as kit from '#kit'\nclass Own { save() {} }\nkit.make().save()\n";
-    let node = "export function make() { return 1 }\n";
-    let files = [("package.json", manifest), ("node.js", node), ("user.js", user)];
-    let uses = uses_of(&Fixture::new(&files).now(), "user.js", user, "|save", Purpose::Read);
-    assert_eq!(uses, ["OpenUse(UnknownReceiver) user.js:3:12 save"]);
+fn an_outside_module_of_one_build_can_hand_back_what_it_gets() {
+    let manifest = r##"{ "type": "module", "imports": { "#kit": { "browser": "outside", "default": "./node.ts" } }, "dependencies": { "outside": "1" } }"##;
+    let node = "export class Box { save() {} }\nexport function wrap(value: unknown): Box { return new Box() }\n";
+    let own = "class Own { save() {} }\n";
+    for (user, at) in [
+        (format!("import {{ wrap }} from '#kit'\n{own}wrap(new Own()).save()\n"), "3:17"),
+        (format!("import * as kit from '#kit'\n{own}kit.wrap(new Own()).save()\n"), "3:21"),
+    ] {
+        let now = Fixture::new(&[("package.json", manifest), ("node.ts", node), ("user.ts", &user)]).now();
+        let uses = uses_of(&now, "user.ts", &user, "|save", Purpose::Read);
+        assert_eq!(uses, [format!("OpenUse(UnknownReceiver) user.ts:{at} save")]);
+    }
 }
 
 #[test]

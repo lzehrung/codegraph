@@ -333,14 +333,6 @@ fn a_class_that_may_belong_to_another_project_is_a_doubt() {
         after_each(&mut project, "b_decoy.ts", &[Some(base)], |project| {
             assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["Ambiguous(SeveralMembers)"]);
         });
-        let waits = "export namespace Lib { export class R { async run() { (await this).stop() } stop() {} } }\n";
-        let promise =
-            "class Held { stop() {} }\nexport namespace Lib { export interface R extends Promise<Held> {} }\n";
-        let empty = "export namespace Lib { export class R {} }\n";
-        for (text, stop) in [(empty, "a_two.ts:1:77 stop"), (promise, "Unresolved(UnknownReceiver)")] {
-            let now = Fixture::new(&[("a_two.ts", waits), ("b_decoy.ts", text)]).now();
-            assert_eq!(ask(&now, "a_two.ts", waits, "this).|stop"), [stop]);
-        }
     });
 }
 

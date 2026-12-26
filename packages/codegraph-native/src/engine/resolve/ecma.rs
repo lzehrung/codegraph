@@ -542,10 +542,10 @@ impl<'g> Resolver<'g> {
 
     /// What a promise holds, also one that a type extends or joins. Nothing for a type that is no promise.
     fn held(&self, ty: &Ty<'g>, seen: &mut Vec<ThingKey>) -> Option<Ty<'g>> {
-        let (key, symbol) = match ty {
+        let key = match ty {
             Ty::Promised(held) => return Some(held.as_ref().clone()),
             Ty::Outside(Origin::Carrier) | Ty::Unknown => return Some(Ty::Unknown),
-            ty => ty.thing()?,
+            ty => ty.thing()?.0,
         };
         if seen.contains(&key) || seen.len() >= MAX_STEPS as usize {
             return None;
@@ -553,7 +553,6 @@ impl<'g> Resolver<'g> {
         seen.push(key);
         for base in self.bases(key).into_iter().filter(gives_members) {
             let held = match self.eval_value(base.written) {
-                _ if !self.is_part_of(symbol.map(|symbol| symbol.file), base.written.file()) => Some(Ty::Unknown),
                 // A class from outside can be a promise.
                 Ty::Outside(_) => Some(Ty::Unknown),
                 base => self.held(&base, seen),
