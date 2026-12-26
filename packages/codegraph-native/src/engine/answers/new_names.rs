@@ -16,8 +16,8 @@ use std::collections::HashSet;
 use super::references::{Doubt, DoubtKind, Site};
 use super::{share_names, Declared};
 use crate::engine::facts::{
-    Builder, Decl, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId, ScopeKind, Term,
-    UseId,
+    Builder, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId,
+    ScopeKind, Term, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -44,7 +44,7 @@ pub(super) fn conflicts(
         found.extend(inherited(generation, &each, new));
         found.extend(behind_dots(generation, &own, sites, new));
     }
-    found.extend(in_scopes(generation, &own, sites, new));
+    found.extend(in_scopes(generation, &each, sites, new));
     found.extend(in_modules(generation, targets, (old, new)));
     found
 }
@@ -124,27 +124,33 @@ fn is_lexical(facts: &FileFacts, decl: &Decl) -> bool {
     }
 }
 
-/// The scope and meaning of a name that introduces a lexical binding. A clause of a type switch declares the variable
-/// once more, for which its uses there stand.
-fn binding(facts: &FileFacts, at: UseId) -> Option<(ScopeId, Meaning)> {
+/// The places a declaration binds, including clauses where a type switch binds an unused name.
+fn binds_at(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = (ScopeId, Meaning, u32)> + '_ {
+    let decl = &facts.decls[id];
+    let written = (decl.visible_from != u32::MAX).then_some(decl);
+    let clauses = if written.is_some() { &[] } else { &facts.decls.as_slice()[id.index() + 1..] };
+    let copies = clauses
+        .iter()
+        .take_while(move |each| facts.scopes[decl.scope].span.contains(each.span))
+        .filter(move |each| each.narrows == Some(id));
+    written.into_iter().chain(copies).map(|each| (each.scope, each.meaning, each.visible_from))
+}
+
+fn bindings(facts: &FileFacts, at: UseId) -> impl Iterator<Item = (ScopeId, Meaning, u32)> + '_ {
     let each = &facts.uses[at];
-    match each.place {
-        Place::Declaration(id) => {
-            let decl = &facts.decls[id];
-            is_lexical(facts, decl).then_some((decl.scope, decl.meaning))
-        }
+    let decl = match each.place {
+        Place::Declaration(id) if is_lexical(facts, &facts.decls[id]) => Some(id),
+        _ => None,
+    };
+    let import = match each.place {
         Place::Import(id) | Place::ImportAlias(id) => {
             let import = &facts.imports[id];
             let meaning = if import.type_only { Meaning::TYPE | Meaning::NAMESPACE } else { Meaning::ANY };
-            (import.local_span == Some(each.span)).then_some((import.scope, meaning))
-        }
-        Place::Bare => {
-            let Lexical::Local(id) = each.lexical else { return None };
-            let decl = &facts.decls[id];
-            decl.narrows.is_some().then_some((decl.scope, decl.meaning))
+            (import.local_span == Some(each.span)).then_some((import.scope, meaning, 0))
         }
         _ => None,
-    }
+    };
+    decl.into_iter().flat_map(move |id| binds_at(facts, id)).chain(import)
 }
 
 /// The scopes from a use up to the one that holds what it means, or nothing if they do not decide about it.
@@ -159,8 +165,8 @@ fn between(facts: &FileFacts, at: UseId) -> Option<impl Iterator<Item = ScopeId>
         Lexical::Local(id) => Some(facts.decls[id].scope),
         Lexical::Import(id) => Some(facts.imports[id].scope),
         _ if is_private => {
-            let known = uses_of(facts, facts.name(each.name)).filter_map(|at| binding(facts, at));
-            let known: Vec<_> = known.map(|(scope, _)| scope).collect();
+            let known = uses_of(facts, facts.name(each.name)).flat_map(|at| bindings(facts, at));
+            let known: Vec<_> = known.map(|(scope, _, _)| scope).collect();
             around.find(|scope| known.contains(scope))
         }
         Lexical::Free | Lexical::Unsure | Lexical::Among(_) => None,
@@ -177,8 +183,12 @@ fn beside(generation: &Generation, file: FileId, decl: &Decl, name: Name) -> Vec
         return Vec::new();
     }
     let mut found = Vec::new();
+    let reader = generation.reader();
     for other in generation.mentions().of([About::Name(name)]) {
         let Some(them) = generation.facts(other).filter(|_| share_names(generation, file, other)) else { continue };
+        if matches!((facts.rules().relation)(&reader, file, other), Relation::Paired | Relation::Separate) {
+            continue;
+        }
         if kind == ScopeKind::Module {
             found.push((other, decl.scope));
             continue;
@@ -189,22 +199,39 @@ fn beside(generation: &Generation, file: FileId, decl: &Decl, name: Name) -> Vec
     found
 }
 
-fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], name: Name) -> Option<Doubt> {
-    let own = own.iter().filter(|(file, decl)| generation.facts(*file).is_some_and(|facts| is_lexical(facts, decl)));
-    let own: Vec<_> = own.copied().collect();
-    let meaning = own.iter().map(|(_, decl)| decl.meaning).reduce(|one, other| one | other)?;
-    let mut scopes: HashSet<_> = own.iter().map(|(file, decl)| (*file, decl.scope)).collect();
-    let mut files: Vec<_> = own.iter().map(|(file, _)| *file).chain(sites.iter().map(|site| site.file)).collect();
-    for (file, decl) in &own {
-        let others = beside(generation, *file, decl, name);
-        files.extend(others.iter().map(|(other, _)| *other));
-        scopes.extend(others);
+fn in_scopes(generation: &Generation, own: &[Declared], sites: &[Site], name: Name) -> Option<Doubt> {
+    let mut meaning: Option<Meaning> = None;
+    let mut scopes = HashedMap::default();
+    let mut files = Vec::new();
+    let add = |scopes: &mut HashedMap<_, (u32, bool)>, at, start: u32, owns| {
+        let (from, declaring) = scopes.entry(at).or_insert((start, owns));
+        *from = start.min(*from);
+        *declaring |= owns;
+    };
+    for each in own {
+        let facts = generation.facts(each.file)?;
+        let decl = &facts.decls[each.decl];
+        if !is_lexical(facts, decl) {
+            continue;
+        }
+        meaning = Some(meaning.map_or(decl.meaning, |one| one | decl.meaning));
+        files.push(each.file);
+        for (scope, _, from) in binds_at(facts, each.decl) {
+            add(&mut scopes, (each.file, scope), from, true);
+        }
+        for (other, scope) in beside(generation, each.file, decl, name) {
+            files.push(other);
+            add(&mut scopes, (other, scope), 0, true);
+        }
     }
-    let declaring = scopes.clone();
+    let meaning = meaning?;
+    files.extend(sites.iter().map(|site| site.file));
     for site in sites {
         let facts = generation.facts(site.file)?;
-        if !matches!(facts.uses[site.at].place, Place::ImportAlias(_)) {
-            scopes.extend(binding(facts, site.at).map(|(scope, _)| (site.file, scope)));
+        if matches!(facts.uses[site.at].place, Place::Import(_)) {
+            for (scope, _, from) in bindings(facts, site.at) {
+                add(&mut scopes, (site.file, scope), from, false);
+            }
         }
     }
     generation.mentions().sort(&mut files);
@@ -213,21 +240,23 @@ fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], n
     for file in files {
         let facts = generation.facts(file)?;
         for at in uses_of(facts, name) {
-            if let Some((scope, other)) = binding(facts, at) {
-                // A type and a value of one name in one scope compile, and are one thing from then on.
-                if scopes.contains(&(file, scope)) {
+            for (scope, other, from) in bindings(facts, at) {
+                if let Some(&(_, declaring)) = scopes.get(&(file, scope)) {
                     let is_code = matches!(facts.scopes[scope].kind, ScopeKind::Function | ScopeKind::Block);
-                    let is_beside = !is_code && declaring.contains(&(file, scope));
-                    let kind = if is_beside { DoubtKind::Taken } else { DoubtKind::Captured };
+                    let kind = if !is_code && declaring { DoubtKind::Taken } else { DoubtKind::Captured };
                     return Some(Doubt { kind, file, at: Some(at) });
                 }
                 for one in other.each() {
-                    taken.entry((file, scope, one.index())).or_insert(at);
+                    let old: &mut (u32, UseId) = taken.entry((file, scope, one.index())).or_insert((from, at));
+                    if from < old.0 {
+                        *old = (from, at);
+                    }
                 }
             }
             let is_meant = facts.uses[at].usage.meaning(facts.rules()).overlaps(meaning);
             let mut nearer = between(facts, at).filter(|_| is_meant).into_iter().flatten();
-            if nearer.any(|scope| scopes.contains(&(file, scope))) {
+            let start = facts.uses[at].span.start;
+            if nearer.any(|scope| scopes.get(&(file, scope)).is_some_and(|&(from, _)| from <= start)) {
                 return captured(file, at);
             }
         }
@@ -238,9 +267,11 @@ fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], n
     sites.iter().find_map(|site| {
         let facts = generation.facts(site.file)?;
         let meaning = facts.uses[site.at].usage.meaning(facts.rules());
-        let nearer = between(facts, site.at)?
-            .find_map(|scope| meaning.each().find_map(|one| taken.get(&(site.file, scope, one.index()))));
-        captured(site.file, *nearer?)
+        let start = facts.uses[site.at].span.start;
+        let visible =
+            |scope, one: Meaning| taken.get(&(site.file, scope, one.index())).filter(|&&(from, _)| from <= start);
+        let nearer = between(facts, site.at)?.find_map(|scope| meaning.each().find_map(|one| visible(scope, one)));
+        captured(site.file, nearer?.1)
     })
 }
 

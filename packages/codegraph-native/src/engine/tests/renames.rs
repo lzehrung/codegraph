@@ -497,3 +497,30 @@ fn a_new_name_in_go_hides_nothing() {
     assert_eq!(go(switch, "it", "each"), None);
     assert_eq!(go(switch, "err", "failure"), None);
 }
+
+#[test]
+fn a_rename_checks_the_names_in_force_at_each_go_use() {
+    let go = |source: &str, symbol: &str, name: &str| changing_to(&[("a.go", source)], symbol, name);
+    let range = "package a\nfunc visit(items []int) { for _, item := range items { _ = item } }\n";
+    for (old, new) in [("items", "item"), ("item", "items")] {
+        assert_eq!(go(range, old, new), None);
+        assert_eq!(go(&range.replace("_ = item", "_, _ = item, items"), old, new), Some(DoubtKind::Captured));
+    }
+    let switch = "package a\nfunc pick(value, text any) any { switch it := value.(type) {\ncase string: return it\ncase int: return text\n}; return nil }\n";
+    for (old, new) in [("it", "text"), ("text", "it")] {
+        assert_eq!(go(switch, old, new), Some(DoubtKind::Captured));
+    }
+    assert_eq!(go(switch, "value", "it"), None);
+    let unused = switch.replace("case int: return text", "case int: err := 1; return err");
+    assert_eq!(go(&unused, "err", "it"), Some(DoubtKind::Captured));
+}
+
+#[test]
+fn a_new_package_name_does_not_collide_with_a_disjoint_build() {
+    let name = ("small.go", "//go:build small\n\npackage a\nfunc Small() {}\nvar _ = Small\n");
+    let other = "//go:build !small\n\npackage a\nvar Size = 4\nvar _ = Size\n";
+    let files = |other| [name, ("default.go", other)];
+    assert_eq!(changing_to(&files(other), "Small", "Size"), None);
+    let overlaps = other.replace("!small", "small || extra");
+    assert_eq!(changing_to(&files(&overlaps), "Small", "Size"), Some(DoubtKind::Taken));
+}
