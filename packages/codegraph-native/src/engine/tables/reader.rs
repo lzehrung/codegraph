@@ -137,13 +137,6 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn stars(&self, file: FileId) -> impl Iterator<Item = &'g str> + use<'g> {
-        self.rows(Key::Stars(file)).filter_map(|(_, row)| match row {
-            Row::Star(from) => Some(from.as_ref()),
-            _ => None,
-        })
-    }
-
     pub(crate) fn imports(&self, file: FileId) -> impl Iterator<Item = &'g ImportRow> + use<'g> {
         self.rows(Key::Imports(file)).filter_map(|(_, row)| match row {
             Row::Import(import) => Some(import.as_ref()),

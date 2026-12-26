@@ -13,7 +13,7 @@ use crate::engine::facts::{
     Signature, Term, TermId, Typing, Usage,
 };
 use crate::engine::name::Name;
-use crate::engine::resolve::{resolve_file, Resolution};
+use crate::engine::resolve::{resolve_file, Given, Modules, Passed, Passes, Resolution};
 use crate::engine::tables::{FileId, FileState, Found, Key, KeyHash, PathRules, Reader, Row, Tables, TypeKey};
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -37,11 +37,31 @@ fn lower_with(grammar: &str, source: &str, rules: fn(Node, &mut Builder)) -> Fil
 struct Project {
     tables: Tables,
     files: Vec<(&'static str, Arc<FileFacts>)>,
+    passed: Passed,
+}
+
+impl Modules for Project {
+    fn facts(&self, module: FileId) -> Option<&FileFacts> {
+        Some(&self.files[module.index()].1)
+    }
+
+    fn passes(&self, _: FileId) -> &Passes {
+        const { &Passes::NOTHING }
+    }
+
+    fn exports(&self, given: Given) -> bool {
+        self.tables.exports(given.module, given.name)
+    }
+
+    fn passed(&self) -> &Passed {
+        &self.passed
+    }
 }
 
 impl Project {
     fn new(files: Vec<(&'static str, FileFacts)>) -> Self {
-        let mut project = Self { tables: Tables::new(PathRules::default()), files: Vec::new() };
+        let tables = Tables::new(PathRules::default());
+        let mut project = Self { tables, files: Vec::new(), passed: Passed::default() };
         for (path, facts) in files {
             project.put(path, facts);
         }
@@ -67,7 +87,7 @@ impl Project {
     /// Line and target of every use of `name` in a file, the target as file and line.
     fn targets(&self, file: usize, name: &str) -> Vec<(u32, String)> {
         let facts = &self.files[file].1;
-        let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables));
+        let results = resolve_file(FileId(file as u32), facts, Reader::new(&self.tables), self);
         let uses = facts.uses.iter().filter(|(_, each)| facts.text(each.name) == name);
         uses.map(|(id, each)| {
             (facts.lines.line_and_column(each.span.start).0, self.show(file, results.uses[id.index()]))

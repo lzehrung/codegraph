@@ -1,13 +1,15 @@
 //! One immutable state of the project, and how the next one is made from it.
 
+use std::cell::LazyCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored};
+use super::mentions::{Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet};
 use super::parallel;
-use super::resolve::{resolve_file, resolve_imports, FileResults, ImportResults};
+use super::resolve::{resolve_file, resolve_imports, FileResults, Given, ImportResults, Modules, News, Passed, Passes};
 use super::tables::{
     ChangedKeys, Contribution, FileId, FileState, KeyHash, PathKey, PathRules, Reader, Row, Tables, UnitId,
 };
@@ -65,6 +67,12 @@ pub(crate) struct SourceFile {
 }
 
 impl SourceFile {
+    /// Whether its facts are those of an earlier generation, so that everything that comes of them alone is the same.
+    fn has_facts_of(&self, old: Option<&Self>) -> bool {
+        let old = old.and_then(|old| old.facts.as_ref());
+        self.facts.as_ref().zip(old).is_some_and(|(is, was)| Arc::ptr_eq(is, was))
+    }
+
     /// What TypeScript shows of the file: the code of its outcome, or that it was read with replaced bytes.
     pub(crate) fn code(&self) -> u32 {
         if !self.is_utf8 && self.outcome == Outcome::Read {
@@ -151,6 +159,10 @@ pub(crate) struct Generation {
     /// Filled when somebody asks. A reader of an old generation fills them from the old tables.
     imports: Lazy<ImportResults>,
     results: Lazy<FileResults>,
+    passed: Passed,
+    mentions: OnceLock<Mentions>,
+    /// What an earlier generation had there.
+    outdated: Option<Outdated>,
 }
 
 /// Below this many files, numbers of deleted ones are not worth a fresh start.
@@ -182,6 +194,9 @@ impl Generation {
             tables: Tables::new(rules),
             imports: Vec::new(),
             results: Vec::new(),
+            passed: Passed::default(),
+            mentions: OnceLock::new(),
+            outdated: None,
         }
     }
 
@@ -216,19 +231,92 @@ impl Generation {
         let (tables, changed) = self.tables.with(states);
         stats.tables_us = started.elapsed().as_micros() as u32;
         stats.changed_keys = changed.len() as u32;
-        let same_facts = |index: usize| match (self.files.get(index).map(|old| &old.facts), &files[index].facts) {
-            (Some(Some(old)), Some(new)) => Arc::ptr_eq(old, new),
-            _ => false,
+        let imports = carry_over(&self.imports, files.len(), |index, old| {
+            files[index].has_facts_of(self.files.get(index)) && !touched(&old.reads, &changed)
+        });
+        let mut next = Self {
+            number: self.number + 1,
+            numbers,
+            files,
+            listed,
+            tables,
+            imports,
+            results: Vec::new(),
+            passed: Passed::default(),
+            mentions: OnceLock::new(),
+            outdated: None,
         };
-        let imports =
-            carry_over(&self.imports, files.len(), |index, old| same_facts(index) && !touched(&old.reads, &changed));
-        let results = carry_over(&self.results, files.len(), |index, old| {
-            let holds = same_facts(index) && !touched(&old.reads, &changed);
+        let news = LazyCell::new(|| self.news(&next));
+        next.results = carry_over(&self.results, next.files.len(), |index, old| {
+            // What modules pass on is asked for again, and the results only fall if the answer is another one.
+            let is_found_again = || {
+                old.given.iter().all(|(asked, ends)| !news.concern(ends) || next.passed.ends(&next, *asked) == *ends)
+            };
+            let is_same = next.files[index].has_facts_of(self.files.get(index));
+            let holds = is_same && !touched(&old.reads, &changed) && is_found_again();
             stats.kept_results += u32::from(holds);
             stats.dropped_results += u32::from(!holds);
             holds
         });
-        (Self { number: self.number + 1, numbers, files, listed, tables, imports, results }, stats)
+        next.outdated = self.outdated(&next);
+        (next, stats)
+    }
+
+    /// What the next generation has to tell about the names that modules give.
+    fn news(&self, next: &Self) -> News {
+        let mut news = News::default();
+        for index in 0..next.files.len() {
+            let file = FileId(index as u32);
+            if !is_kept(&self.imports, &next.imports, index) {
+                let [was, is] = [self, next].map(|each| (each.facts(file), each.passes(file)));
+                news.note(was, is);
+            }
+        }
+        news
+    }
+
+    /// What is left of [`Self::mentions`] for the next generation, if anybody asked for it.
+    fn outdated(&self, next: &Self) -> Option<Outdated> {
+        let mut outdated = self.mentions.get().map(Outdated::from).or_else(|| self.outdated.clone())?;
+        for (index, file) in next.files.iter().enumerate() {
+            let id = FileId(index as u32);
+            let old = self.files.get(index);
+            if file.language.is_none() && old.is_none_or(|old| old.language.is_none()) {
+                continue;
+            }
+            let has_leads =
+                |facts: &FileFacts| !facts.rules().renames_imports || is_kept(&self.imports, &next.imports, index);
+            let has_additions =
+                |facts: &FileFacts| facts.additions.is_empty() || is_kept(&self.results, &next.results, index);
+            let is_same = file.has_facts_of(old)
+                && old.is_some_and(|old| old.is_utf8 == file.is_utf8)
+                && file.facts.as_ref().is_some_and(|facts| has_leads(facts) && has_additions(facts));
+            if !is_same {
+                outdated.files.entry(id).or_insert_with(|| self.source(id));
+            }
+        }
+        Some(outdated)
+    }
+
+    /// What decides about a file in [`Self::mentions`], or nothing for one that this engine does not read.
+    fn source(&self, id: FileId) -> Option<Source> {
+        let SourceFile { language, facts, is_utf8, .. } = self.files.get(id.index())?;
+        let has_clauses = facts.as_ref().is_some_and(|facts| facts.rules().renames_imports);
+        let leads = if has_clauses { self.imports(id).cloned() } else { None };
+        let has_additions = facts.as_ref().is_some_and(|facts| !facts.additions.is_empty());
+        let additions = if has_additions { self.results(id).cloned() } else { None };
+        Some(Source { family: (*language)?.family(), facts: facts.clone(), leads, additions, is_utf8: *is_utf8 })
+    }
+
+    /// Which files have to do with a name or a module.
+    pub(crate) fn mentions(&self) -> &Mentions {
+        self.mentions_with(1)
+    }
+
+    /// The same, with so many threads if nobody asked before.
+    pub(crate) fn mentions_with(&self, threads: usize) -> &Mentions {
+        let source = |file| self.source(file);
+        self.mentions.get_or_init(|| Mentions::new(self.outdated.as_ref(), &self.listed, source, threads))
     }
 
     pub(crate) fn rules(&self) -> &PathRules {
@@ -359,13 +447,15 @@ impl Generation {
     /// The results of one file, worked out on the first request.
     pub(crate) fn results(&self, id: FileId) -> Option<&Arc<FileResults>> {
         let facts = self.facts(id)?;
-        Some(self.results[id.index()].get_or_init(|| Arc::new(resolve_file(id, facts, Reader::new(&self.tables)))))
+        let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables), self));
+        Some(self.results[id.index()].get_or_init(resolve))
     }
 
     /// Where the imports of one file lead.
     pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
         let facts = self.facts(id)?;
-        Some(self.imports[id.index()].get_or_init(|| Arc::new(resolve_imports(id, facts, Reader::new(&self.tables)))))
+        let resolve = || Arc::new(resolve_imports(id, facts, Reader::new(&self.tables), self));
+        Some(self.imports[id.index()].get_or_init(resolve))
     }
 
     /// The paths where imports without a target look for one, best first for each import.
@@ -415,6 +505,29 @@ impl Generation {
     }
 }
 
+impl Modules for Generation {
+    fn facts(&self, module: FileId) -> Option<&FileFacts> {
+        self.facts(module)
+    }
+
+    fn passes(&self, module: FileId) -> &Passes {
+        const NOTHING: &Passes = &Passes::NOTHING;
+        let known = self.imports.get(module.index()).and_then(OnceLock::get);
+        // Most modules pass on nothing, which their facts tell without a look at where their imports lead.
+        let is_needed = || self.facts(module).is_some_and(|facts| facts.passes_on);
+        let leads = known.or_else(|| if is_needed() { self.imports(module) } else { None });
+        leads.map_or(NOTHING, |leads| &leads.passes)
+    }
+
+    fn exports(&self, given: Given) -> bool {
+        self.tables.exports(given.module, given.name)
+    }
+
+    fn passed(&self) -> &Passed {
+        &self.passed
+    }
+}
+
 /// Whether a result comes from something that changed. Its reads are sorted, and an edit changes few keys.
 fn touched(reads: &[KeyHash], changed: &ChangedKeys) -> bool {
     let halvings = reads.len().checked_ilog2().unwrap_or(0) as usize + 1;
@@ -424,6 +537,12 @@ fn touched(reads: &[KeyHash], changed: &ChangedKeys) -> bool {
     }
     let mut reads = reads.iter().inspect(|_| count(Work::ReadsCompared, 1));
     reads.any(|key| changed.contains(key))
+}
+
+/// Whether a value was taken over. One that is merely there can have been worked out anew since.
+fn is_kept<T>(old: &Lazy<T>, new: &Lazy<T>, index: usize) -> bool {
+    let [was, is] = [old, new].map(|values| values.get(index).and_then(OnceLock::get));
+    was.zip(is).is_some_and(|(was, is)| Arc::ptr_eq(was, is))
 }
 
 /// The values of the last generation that still hold.

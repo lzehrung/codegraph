@@ -1,38 +1,13 @@
 //! The immutable index over the rows of all files, and what an edit changes in it.
 
 use std::cmp::Ordering;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
-use super::{Contribution, FileId, Key, KeyHash, PathRules, Row, UnitId};
-use crate::engine::name::{HashedMap, HashedSet};
+use super::{Contribution, FileId, FileIndex, Key, KeyHash, Moves, PathRules, Row, UnitId};
+use crate::engine::name::{HashedSet, Name};
 use crate::engine::work::{count, Work};
 
-/// Enough shards that an edit copies little, few enough that sharing them costs nothing.
-const SHARDS: usize = 256;
-
 pub(crate) type ChangedKeys = HashedSet<KeyHash>;
-
-/// The files that have rows under a key, in path order, so that no answer depends on the order of past edits.
-#[derive(Clone, Debug)]
-enum Files {
-    One(FileId),
-    Many(Box<[FileId]>),
-}
-
-impl Files {
-    fn as_slice(&self) -> &[FileId] {
-        match self {
-            Self::One(file) => std::slice::from_ref(file),
-            Self::Many(files) => files,
-        }
-    }
-}
-
-type Shard = HashedMap<KeyHash, Files>;
-
-/// The files that join or leave the list behind a key, in the order of the changes.
-type Moves = HashedMap<KeyHash, Vec<(FileId, bool)>>;
 
 /// One file as the tables see it. The rows are all that is known about it here.
 #[derive(Clone, Debug)]
@@ -41,30 +16,18 @@ pub(crate) struct FileState {
     pub rows: Contribution,
 }
 
-/// Rows of every file, by key. A new version shares each shard that no edit touched.
+/// Rows of every file, by key.
 #[derive(Clone, Debug)]
 pub(crate) struct Tables {
     rules: PathRules,
-    shards: Vec<Arc<Shard>>,
+    /// The files that have rows under a key, in path order, so that no answer depends on the order of past edits.
+    index: FileIndex,
     files: Vec<FileState>,
-}
-
-fn shard_of(key: KeyHash) -> usize {
-    // The map inside the shard uses the low bits.
-    (key.0 >> 56) as usize % SHARDS
-}
-
-/// A shard to write in. If an older version has it too, that one keeps its own.
-fn own(shard: &mut Arc<Shard>) -> &mut Shard {
-    if Arc::strong_count(shard) > 1 {
-        count(Work::KeysCopied, shard.len());
-    }
-    Arc::make_mut(shard)
 }
 
 impl Tables {
     pub(crate) fn new(rules: PathRules) -> Self {
-        Self { rules, shards: vec![Arc::default(); SHARDS], files: Vec::new() }
+        Self { rules, index: FileIndex::default(), files: Vec::new() }
     }
 
     pub(crate) fn rules(&self) -> &PathRules {
@@ -87,15 +50,15 @@ impl Tables {
                 // Rows stand in path order, so another spelling can change the order under every key.
                 for (key, _) in old.groups() {
                     changed.insert(key);
-                    moves.entry(key).or_default().push((file, false));
+                    next.index.turn(key, file, false, &mut moves);
                 }
                 old = Contribution::default();
             }
             let mut new = state.rows.clone();
             compare(&old, &new, |key, was, is| {
                 changed.insert(key);
-                if was != is && !(is && next.is_first(key, file)) {
-                    moves.entry(key).or_default().push((file, is));
+                if was != is {
+                    next.index.turn(key, file, is, &mut moves);
                 }
             });
             if old == new {
@@ -103,50 +66,23 @@ impl Tables {
             }
             next.files[file.index()] = FileState { rows: new, ..state };
         }
-        for (key, moved) in moves {
-            next.list(key, moved);
-        }
+        let Self { index, files, .. } = &mut next;
+        index.finish(moves, |file| &*files[file.index()].path);
         (next, changed)
-    }
-
-    /// Puts a file under a key that no other file has. Almost every key is one of these.
-    fn is_first(&mut self, key: KeyHash, file: FileId) -> bool {
-        match own(&mut self.shards[shard_of(key)]).entry(key) {
-            Entry::Vacant(free) => {
-                free.insert(Files::One(file));
-                true
-            }
-            Entry::Occupied(_) => false,
-        }
-    }
-
-    /// Writes the list behind a key anew, once for all files that join or leave it.
-    fn list(&mut self, key: KeyHash, mut moved: Vec<(FileId, bool)>) {
-        // A file with another spelling of its path leaves and joins, and the last word counts.
-        moved.reverse();
-        moved.sort_by_key(|(file, _)| *file);
-        moved.dedup_by_key(|(file, _)| *file);
-        let shard = own(&mut self.shards[shard_of(key)]);
-        let known = shard.get(&key).map_or(&[][..], Files::as_slice);
-        count(Work::EntriesCopied, known.len() + moved.len());
-        let stays = |file: &&FileId| moved.binary_search_by_key(*file, |(each, _)| *each).is_err();
-        let joining = moved.iter().filter(|(_, joins)| *joins).map(|(file, _)| file);
-        let mut files: Vec<_> = known.iter().filter(stays).chain(joining).copied().collect();
-        files.sort_by(|left, right| self.files[left.index()].path.cmp(&self.files[right.index()].path));
-        match files[..] {
-            [] => shard.remove(&key),
-            [only] => shard.insert(key, Files::One(only)),
-            _ => shard.insert(key, Files::Many(files.into())),
-        };
     }
 
     /// Only a [`super::Reader`] may look something up, because it notes the key first.
     pub(super) fn rows(&self, key: KeyHash) -> impl Iterator<Item = (FileId, &Row)> + use<'_> {
-        let files = self.shards[shard_of(key)].get(&key).map_or(&[][..], Files::as_slice);
         count(Work::TableReads, 1);
+        let files = self.index.files(key);
         let rows =
             files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)));
         rows.inspect(|_| count(Work::RowsSeen, 1))
+    }
+
+    /// Whether a file has a clause that exports a name, for lookups whose answers are not noted but asked for again.
+    pub(crate) fn exports(&self, file: FileId, name: Name) -> bool {
+        self.rows(Key::Export(file, name).into()).next().is_some()
     }
 
     /// The unit of a file, for answers. A resolver asks its reader instead.

@@ -657,7 +657,7 @@ pub(crate) struct FileFacts {
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
     /// The bodies of `declare module "./other" {}`: the import that names the module, and the container of what stands
-    /// there. It belongs to that module.
+    /// there. It belongs to that module. Sorted by path.
     pub additions: Vec<(ImportId, TypePath)>,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
@@ -670,6 +670,8 @@ pub(crate) struct FileFacts {
     pub is_module: bool,
     /// Whether nothing but the words of the text is known ([`lower`] says why).
     pub is_opaque: bool,
+    /// Whether others can take something from the file that comes from elsewhere.
+    pub passes_on: bool,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
@@ -720,6 +722,17 @@ impl FileFacts {
         on_side(path).chain(on_side(of_name(path)))
     }
 
+    /// The first declaration with a path, if other files can lead to it.
+    pub(crate) fn first_with_path(&self, path: TypePath) -> Option<DeclId> {
+        self.decl_with_stable(numbered_path(path, 1))
+    }
+
+    /// The import that names the module to which the body of a `declare module` with this path belongs.
+    pub(crate) fn module_of_addition(&self, path: TypePath) -> Option<ImportId> {
+        let index = self.additions.binary_search_by_key(&path, |(_, path)| *path).ok()?;
+        Some(self.additions[index].0)
+    }
+
     /// The use that is the name token of a declaration.
     pub(crate) fn declaring_use(&self, id: DeclId) -> Option<UseId> {
         let uses = self.uses.as_slice();
@@ -727,6 +740,23 @@ impl FileFacts {
         let first = uses.partition_point(|each| each.span.start < start);
         let mut here = (first..uses.len()).take_while(|&index| uses[index].span.start == start);
         here.find(|&index| uses[index].place == Place::Declaration(id)).map(Id::new)
+    }
+
+    /// Whether the scopes of the file prove that a use means something inside a function, so that it has nothing to do with
+    /// what other files see.
+    pub(crate) fn is_confined(&self, each: &Use) -> bool {
+        // The compiler can join what a `declare module` holds with something elsewhere.
+        let is_inside = |id: DeclId| is_inner(&self.decls[id]) && !self.decls[id].flags.has(Flags::AUGMENTS);
+        let is_inside = match (each.place, each.lexical) {
+            (Place::Declaration(decl), _) => is_inside(decl),
+            // An export clause passes on everything that has the name.
+            (Place::Bare, Lexical::Local(decl)) => {
+                is_inside(decl) && each.opened.is_none() && each.usage != Usage::Either
+            }
+            (Place::Label | Place::Excluded(_), _) => true,
+            _ => false,
+        };
+        is_inside && !self.is_broken(each.span)
     }
 
     /// Whether the parser could not read the text at a place, or only guessed what stands there.

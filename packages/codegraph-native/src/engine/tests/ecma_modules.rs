@@ -211,9 +211,10 @@ fn an_export_that_does_not_lead_back_leaves_its_list_open() {
     assert_eq!(found, ["lib.js:2:35 Job", whole[0], whole[1]]);
     let found = uses("var |run = go()\nif (typeof run === 'function') { exports.run = run }\n");
     assert_eq!(found, ["lib.js:2:12 run", "lib.js:2:42 run", "lib.js:2:48 run", named[0], named[1]]);
-    // The first of two values is the one that is found.
+    // Of two values nobody knows which one counts, unless both are the same.
     let found = uses("function |run() {}\nfunction go() {}\nexports.run = run\nexports.run = go\n");
-    assert_eq!(found, ["lib.js:3:9 run", "lib.js:3:15 run", named[0], named[1]]);
+    let open = named.map(|line| format!("OpenUse(SeveralMembers) {line}"));
+    assert_eq!(found, ["lib.js:3:9 run", "lib.js:3:15 run", &open[0], &open[1]]);
     let found = uses("function |run() {}\nexports.run = run\nif (now) exports.run = run\n");
     assert_eq!(found[found.len() - 2..], named);
     // An object of a class of the module is not the class, and what a function in the expression reads stays there.

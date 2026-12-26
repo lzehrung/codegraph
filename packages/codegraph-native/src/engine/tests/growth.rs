@@ -34,7 +34,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 23] = [
+const SHAPES: [Shape; 28] = [
     Shape {
         name: "Go: files of one package",
         edited: "f1.go",
@@ -176,8 +176,60 @@ const SHAPES: [Shape; 23] = [
             let link = |at| (format!("f{}.ts", at + 1), format!("export {{ run }} from './f{at}'\n"));
             each(n - 1, link).chain([file("f0.ts", "export function run() {}\n")]).collect()
         },
-        // Each file follows the chain on its own, up to the limit of 64 modules.
+        faster: &[],
+    },
+    Shape {
+        name: "TypeScript: a chain of modules that pass on everything",
+        edited: "f0.ts",
+        files: |n| {
+            let text = |at| {
+                format!("export * from './f{}'\nexport const k{at} = 1\nimport {{ k0 }} from './f{at}'\nk0\n", at - 1)
+            };
+            each(n - 1, |at| (format!("f{}.ts", at + 1), text(at + 1)))
+                .chain([file("f0.ts", "export const k0 = 1\n")])
+                .collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "TypeScript: a circle of modules",
+        edited: "f1.ts",
+        files: |n| {
+            let text = |at: usize| {
+                format!(
+                    "export * from './f{}'\nexport const k{at} = 1\nimport {{ k{} }} from './f{at}'\nk{}\n",
+                    (at + 1) % n,
+                    at / 2,
+                    at / 2
+                )
+            };
+            each(n, |at| (format!("f{at}.ts"), text(at))).collect()
+        },
+        // Each module asks for a name of its own that stands half a circle away.
+        faster: &[("resolve", Work::ClausesSeen), ("resolve", Work::TableReads)],
+    },
+    Shape {
+        name: "TypeScript: one name behind every star",
+        edited: "u1.ts",
+        files: |n| {
+            let module = |at| (format!("f{at}.ts"), "export const pad = 1\n".into());
+            let user = |at| (format!("u{at}.ts"), "import { pad } from './index'\npad\n".into());
+            let index = file("index.ts", many(n, |at| format!("export * from './f{at}'\n")));
+            each(n, module).chain(each(n, user)).chain([index]).collect()
+        },
+        // Two of them settle that nobody knows which value is meant, but each could be the only one with a type.
         faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
+    },
+    Shape {
+        name: "TypeScript: a module that names many defaults",
+        edited: "u1.ts",
+        files: |n| {
+            let module = |at| (format!("f{at}.ts"), format!("export default function f{at}() {{}}\n"));
+            let user = |at| (format!("u{at}.ts"), format!("import {{ K{at} }} from './index'\nK{at}()\n"));
+            let index = file("index.ts", many(n, |at| format!("export {{ default as K{at} }} from './f{at}'\n")));
+            each(n, module).chain(each(n, user)).chain([index]).collect()
+        },
+        faster: &[],
     },
     Shape {
         name: "TypeScript: importers of a module that passes on many others",
@@ -188,8 +240,19 @@ const SHAPES: [Shape; 23] = [
             let index = file("index.ts", many(n, |at| format!("export * from './f{at}'\n")));
             each(n, module).chain(each(n, user)).chain([index]).collect()
         },
-        // Each import asks one module after the other, up to the same limit.
-        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
+        faster: &[],
+    },
+    Shape {
+        name: "TypeScript: names that two modules have, behind many stars",
+        edited: "u1.ts",
+        files: |n| {
+            let both = |at| format!("export const k{at} = 1\nexport const k{} = 1\n", (at + 1) % n);
+            let module = |at| (format!("f{at}.ts"), both(at));
+            let user = |at| (format!("u{at}.ts"), format!("import {{ k{at} }} from './index'\nk{at}\n"));
+            let index = file("index.ts", many(n, |at| format!("export * from './f{at}'\n")));
+            each(n, module).chain(each(n, user)).chain([index]).collect()
+        },
+        faster: &[],
     },
     Shape {
         name: "TypeScript: two ways to every module",
@@ -239,8 +302,7 @@ const SHAPES: [Shape; 23] = [
             let part = |at| format!("import './k{at}'\ndeclare module './k{at}' {{ interface Pad {{ a{at}: 1 }} }}\n");
             each(n, kit).chain(each(n, |at| (format!("f{at}.ts"), part(at)))).collect()
         },
-        // Each addition looks for the other parts of what it adds to.
-        faster: &[("references", Work::FilesSeen), ("rename", Work::FilesSeen)],
+        faster: &[],
     },
     Shape {
         name: "TypeScript: additions of one file",
@@ -249,8 +311,7 @@ const SHAPES: [Shape; 23] = [
             let more = many(n, |at| format!("declare module 'k{at}' {{ interface Pad {{ a{at}: 1 }} }}\n"));
             vec![file("more.ts", format!("export {{}}\n{more}"))]
         },
-        // Each addition is sought among all declarations of its file.
-        faster: &[("references", Work::PartsCompared), ("rename", Work::PartsCompared)],
+        faster: &[],
     },
     Shape {
         name: "TypeScript: uses of one local name",
@@ -307,7 +368,8 @@ fn twice_the_project_takes_about_twice_the_work() {
     for shape in SHAPES {
         let runs = [25, 50, 100].map(|size| measure(&(shape.files)(size), shape.edited));
         for (at, task) in TASKS.iter().enumerate() {
-            let kinds: BTreeSet<Work> = runs.iter().flat_map(|run| run[at].keys().copied()).collect();
+            let known = shape.faster.iter().filter(|(of, _)| of == task).map(|(_, kind)| *kind);
+            let kinds: BTreeSet<Work> = runs.iter().flat_map(|run| run[at].keys().copied()).chain(known).collect();
             for kind in kinds {
                 let steps = [0, 1, 2].map(|run: usize| runs[run][at].get(&kind).copied().unwrap_or(0));
                 if grows_faster(steps) != shape.faster.contains(&(task, kind)) {
@@ -333,6 +395,7 @@ fn cost(project: &mut Fixture, path: &str, text: Option<&str>) -> [usize; 4] {
 /// The files with uses of the first declaration of a file, these uses, and all uses that the question visits.
 fn asked(project: &Fixture, path: &str) -> [usize; 3] {
     let now = project.now();
+    now.mentions();
     let file = file_id(&now, path);
     let decl = now.facts(file).unwrap().decls.ids().next().unwrap();
     let (found, counts) = counted(|| references(&now, Declared { file, decl }, Purpose::Read, 1));
@@ -410,4 +473,92 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
     ];
     assert_eq!(costs, expected);
     assert_eq!(asked(&project, "kit.ts"), [1, 3, 6]);
+}
+
+/// What it costs to ask for the uses of the first declaration of each file, and to rename it.
+fn questions(files: &Files, asked: &[&str]) -> Vec<Counts> {
+    let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    let now = Fixture::new(&listed).now();
+    graph(&now, now.listed(), Extent::All, 1);
+    now.mentions();
+    let ask = |(path, purpose): (&str, Purpose)| {
+        let file = file_id(&now, path);
+        let decl = now.facts(file).unwrap().decls.ids().next().unwrap();
+        counted(|| references(&now, Declared { file, decl }, purpose, 1)).1
+    };
+    let both = asked.iter().flat_map(|path| [(*path, Purpose::Read), (*path, Purpose::Rename)]);
+    both.map(ask).collect()
+}
+
+#[test]
+fn a_question_costs_nothing_for_files_that_have_nothing_to_do_with_it() {
+    let go = |n: usize| -> Files {
+        // The names are there, and mean something inside a function.
+        let other = |at| {
+            format!(
+                "package p{at}\n\nimport \"m/p{}\"\n\nfunc Lone{at}(Pad int) int {{ Open := Pad; return Open }}\n",
+                at + 1
+            )
+        };
+        let kit = [
+            file("go.mod", "module m\n"),
+            file("kit/pad_linux.go", "package kit\n\nfunc Pad() {}\n"),
+            file("kit/pad_windows.go", "package kit\n\nfunc Pad() {}\n"),
+            file("kit/open.go", "package kit\n\nfunc Open() { Pad() }\n"),
+        ];
+        each(n, |at| (format!("p{at}/f.go"), other(at))).chain(kit).collect()
+    };
+    let modules = |n: usize| -> Files {
+        let other = |at: usize| {
+            let next = at + 1;
+            format!(
+                "import {{ a{next} as b{next} }} from './f{next}'\nimport * as all{next} from './f{next}'\n\
+                 import value{next} from './f{next}'\nexport * from './lost{at}'\nexport * from './f{next}'\n\
+                 export {{ b{next} as c{at}, all{next} }}\nexport function a{at}(run) {{ const Pad = run; return Pad }}\n\
+                 export default a{at}\ndeclare module './f{next}' {{ interface Part{next} {{ extra: 1 }} }}\n\
+                 import('./f{next}').then(all{next}, value{next})\n"
+            )
+        };
+        let kit = [
+            file("kit.ts", "export function run() {}\n"),
+            file("pad.ts", "export interface Pad {}\n"),
+            file("show.ts", "export default function show() {}\n"),
+            file("index.ts", "export * from './kit'\nexport { Pad as Pads } from './pad'\n"),
+            file(
+                "app.ts",
+                "import { run as go, Pads } from './index'\nimport see from './show'\ngo(see)\nlet pad: Pads\n",
+            ),
+            file("more.ts", "import './pad'\ndeclare module './pad' { interface Pad { extra: 1 } }\n"),
+        ];
+        each(n, |at| (format!("f{at}.ts"), other(at))).chain(kit).collect()
+    };
+    let families: [(&dyn Fn(usize) -> Files, &[&str]); 2] =
+        [(&go, &["kit/pad_linux.go", "kit/open.go"]), (&modules, &["kit.ts", "pad.ts", "show.ts"])];
+    for (files, asked) in families {
+        assert_eq!(questions(&files(10), asked), questions(&files(40), asked), "{asked:?}");
+    }
+}
+
+/// Whoever asked before an edit pays for the edited file only when asking again.
+#[test]
+fn an_edit_costs_the_next_question_one_file() {
+    let project = |n: usize| {
+        let other = |at| (format!("f{at}.ts"), format!("export function lone{at}() {{}}\nlone{at}()\n"));
+        let files: Files = each(n, other).chain([file("kit.ts", "export function run() {}\n")]).collect();
+        let listed: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        Fixture::new(&listed)
+    };
+    let costs = [20, 80].map(|n| {
+        let mut project = project(n);
+        project.now().mentions();
+        // Nobody asks the generation between the two.
+        project.edit("f1.ts", Some("import { run } from './kit'\nrun()\n"));
+        let now = project.edit("f2.ts", Some("import { run as go } from './kit'\ngo()\n"));
+        let mut costs = counted(|| now.mentions()).1;
+        assert_eq!(asked(&project, "kit.ts"), [2, 5, 6]);
+        // How full a part of the index is depends on chance.
+        costs.remove(&Work::KeysCopied);
+        costs
+    });
+    assert_eq!(costs[0], costs[1]);
 }

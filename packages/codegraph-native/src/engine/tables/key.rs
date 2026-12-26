@@ -73,8 +73,6 @@ pub(crate) enum Key {
     /// Kind, written type and signature of a declaration.
     Item(Symbol),
     Export(FileId, Name),
-    /// The `export * from` clauses of a file.
-    Stars(FileId),
     Imports(FileId),
     /// The unit a file belongs to, and the conditions for building the file.
     Unit(FileId),

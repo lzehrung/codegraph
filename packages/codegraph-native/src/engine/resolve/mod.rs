@@ -10,6 +10,7 @@ mod eval;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
+mod passed;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -23,6 +24,7 @@ use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Rules};
 use super::tables::{FileId, Found, KeyHash, Reader, Symbol, TypeKey, UnitId, Written};
 use super::work::{count, Work};
+pub(crate) use passed::{Ends, Given, Modules, News, Passed, Passes};
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
@@ -117,7 +119,12 @@ pub(crate) struct FileResults {
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
     pub handed_on: Box<[(UseId, Module)]>,
+    /// What the file declares for other modules, by the declarations at the top of each `declare module`.
+    pub additions: Box<[(DeclId, Addition)]>,
     pub reads: Box<[KeyHash]>,
+    /// The names of modules that these pass on from others, each with what was found. The results hold as long as all of
+    /// this is found again.
+    pub given: Box<[(Given, Ends)]>,
 }
 
 impl FileResults {
@@ -162,8 +169,8 @@ pub(crate) struct ImportResults {
     pub targets: Box<[ImportTarget]>,
     /// By export, for those that name another module.
     pub exports: Box<[Option<ImportTarget>]>,
-    /// What the file declares for other modules, by the declarations at the top of each `declare module`.
-    pub additions: Box<[(DeclId, Addition)]>,
+    /// What others can take from here although it comes from elsewhere.
+    pub passes: Passes,
     /// What the imports without a target stand for. A file there can be one that nobody listed.
     pub sought: Box<[Box<str>]>,
     pub reads: Box<[KeyHash]>,
@@ -175,6 +182,8 @@ pub(crate) struct Resolver<'g> {
     rules: &'static Rules,
     unit: UnitId,
     reader: Reader<'g>,
+    modules: &'g dyn Modules,
+    given: RefCell<HashedMap<Given, Ends>>,
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
@@ -190,20 +199,22 @@ pub(crate) struct Resolver<'g> {
     depth: Cell<u32>,
 }
 
-/// How far a chain of types, aliases and re-exports is followed. Ordinary code needs a handful of steps.
+/// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
-pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
+pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader, modules: &dyn Modules) -> FileResults {
     count(Work::FilesResolved, 1);
-    let resolver = Resolver::new(file, facts, reader);
+    let resolver = Resolver::new(file, facts, reader, modules);
     let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
     let handed_on = handed_on(facts, &uses);
-    let Resolver { sets, imports, reader, .. } = resolver;
+    let additions = resolver.additions();
+    let Resolver { sets, imports, reader, given, .. } = resolver;
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
     let (sets, imports) = (sets.into_inner().into(), imports.into());
-    FileResults { sets, uses, imports, owners, handed_on, reads: reader.into_reads() }
+    let given = given.into_inner().into_iter().collect();
+    FileResults { sets, uses, imports, owners, handed_on, additions, reads: reader.into_reads(), given }
 }
 
 fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]> {
@@ -212,7 +223,7 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]
         _ if each.usage == Usage::Either => None,
         (Resolution::Module(module @ Module::File(_)), Place::Bare | Place::Member(_)) => Some((id, module)),
         (Resolution::External, Place::Bare) => {
-            (facts.rules().is_global_object)(facts.name(each.name)).then_some((id, Module::Globals))
+            facts.rules().global_objects.contains(&facts.name(each.name)).then_some((id, Module::Globals))
         }
         _ => None,
     });
@@ -229,8 +240,9 @@ fn handed_on(facts: &FileFacts, results: &[Resolution]) -> Box<[(UseId, Module)]
     found.into()
 }
 
-pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {
-    let resolver = Resolver::new(file, facts, reader);
+/// Asks the modules for nothing, because what they pass on comes from here.
+pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader, modules: &dyn Modules) -> ImportResults {
+    let resolver = Resolver::new(file, facts, reader, modules);
     let targets = facts.imports.ids().map(|id| (resolver.rules.import_target)(&resolver, id)).collect();
     let exports = facts.exports.iter().map(|(_, export)| match &export.target {
         ExportTarget::Local(_) | ExportTarget::Own(_) | ExportTarget::Open => None,
@@ -239,13 +251,13 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -
         }
     });
     let exports = exports.collect();
+    let passes = (resolver.rules.passes)(&resolver);
     let sought = resolver.sought.take().into();
-    let additions = resolver.additions();
-    ImportResults { targets, exports, additions, sought, reads: resolver.reader.into_reads() }
+    ImportResults { targets, exports, passes, sought, reads: resolver.reader.into_reads() }
 }
 
 impl<'g> Resolver<'g> {
-    fn new(file: FileId, facts: &'g FileFacts, reader: Reader<'g>) -> Self {
+    fn new(file: FileId, facts: &'g FileFacts, reader: Reader<'g>, modules: &'g dyn Modules) -> Self {
         Self {
             file,
             facts,
@@ -255,6 +267,8 @@ impl<'g> Resolver<'g> {
             set_numbers: RefCell::default(),
             imports: RefCell::default(),
             reader,
+            modules,
+            given: RefCell::default(),
             uses: RefCell::new(vec![None; facts.uses.len()]),
             terms: RefCell::default(),
             memory: Memory::default(),

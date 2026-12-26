@@ -1,16 +1,17 @@
 //! Every use of a declaration, every place that keeps the list from being called complete, and whatever stands against
 //! a new name although the list is complete. The last two are different questions.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::parts::may_be_part;
 use super::renames::obstacles;
 use super::{is_type, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, Use, UseId,
+    is_inner, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Use, UseId,
     EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
+use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Reason, Set};
 use crate::engine::tables::FileId;
@@ -98,6 +99,9 @@ pub(crate) enum Purpose {
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
+    if !is_inner(&facts.decls[target.decl]) {
+        generation.mentions_with(threads);
+    }
     found.twins = (facts.rules().twins)(generation, target, purpose);
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
     let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
@@ -111,7 +115,8 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     let mut known_as = HashedSet::from_iter([name]);
     let mut public = known_as.clone();
     if facts.rules().renames_imports && !one_file {
-        let is_renamed_back = spellings(generation, name, &mut known_as, &mut public);
+        let modules = targets.iter().map(|each| each.file).collect();
+        let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
         found.doubts.extend(unfollowed(generation, target.file, &decls, false));
         // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
         found.obstacles.extend(unfollowed(generation, target.file, &decls, true));
@@ -121,16 +126,12 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
     if purpose == Purpose::Rename {
         found.obstacles.extend(obstacles(generation, &targets, threads));
     }
-    let mentions = |file: &FileId| {
-        let other = generation.facts(*file).filter(|other| other.language.family() == family);
-        other.is_some_and(|other| {
-            let mut names = other.names.iter().inspect(|_| count(Work::NamesSeen, 1));
-            names.any(|(_, text)| known_as.contains(&text.name))
-        })
-    };
-    let files: Vec<_> = match one_file {
-        true => vec![target.file],
-        false => generation.listed().iter().copied().filter(mentions).collect(),
+    let files = if one_file {
+        vec![target.file]
+    } else {
+        let mut files = generation.mentions().of(known_as.iter().map(|name| About::Name(*name)));
+        files.retain(|file| generation.facts(*file).is_some_and(|other| other.language.family() == family));
+        files
     };
     generation.resolve(&files, threads);
     if purpose == Purpose::Rename && decls.iter().any(|decl| is_type(decl.kind)) {
@@ -148,13 +149,8 @@ pub(crate) fn references(generation: &Generation, target: Declared, purpose: Pur
         search.collect(file, &mut found);
     }
     if !one_file {
-        let unreadable = |file: &&FileId| {
-            let each = generation.file(**file);
-            each.language.is_some_and(|language| language.family() == family) && each.facts.is_none()
-        };
-        let doubt = |file: &FileId| Doubt { kind: DoubtKind::UnreadableFile, file: *file, at: None };
-        count(Work::FilesSeen, generation.listed().len());
-        found.doubts.extend(generation.listed().iter().filter(unreadable).map(doubt));
+        let unread = generation.mentions().of([About::Unread(family)]).into_iter();
+        found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
     }
     // A name can have stood where bytes were replaced, so a list over a file that is not UTF-8 is not proven.
     let replaced = files.iter().filter(|file| !generation.file(**file).is_utf8);
@@ -201,102 +197,97 @@ fn unfollowed(generation: &Generation, module: FileId, decls: &[&Decl], as_value
     if !decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED)) {
         return Vec::new();
     }
-    // What `export = value` gives to `import * as value from` depends on the compiler's options.
-    let hands_out_one = own.exports.iter().any(|(_, export)| export.name.is_some_and(|name| own.text(name) == WHOLE));
-    let is_open = |kind| match kind {
-        ImportKind::Dynamic => as_value,
-        ImportKind::Namespace => hands_out_one && !as_value,
-        _ => false,
-    };
-    let is_star = |export: &Export| !as_value && matches!(export.target, ExportTarget::Star { .. });
-    let starred = ways_out(generation, module, is_star);
-    let leads_there = |file: &&FileId| {
-        let Some((facts, leads)) = generation.facts(**file).zip(generation.imports(**file)) else { return false };
-        count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
-        let mut loads = facts.imports.iter().filter(|(_, import)| is_open(import.kind));
+    let mentions = generation.mentions();
+    let mut files = Vec::new();
+    if as_value {
+        files = mentions.of([About::Loads(module)]);
+    } else {
+        // What `export = value` gives to `import * as value from` depends on the compiler's options.
+        if own.exports.iter().any(|(_, export)| export.name.is_some_and(|name| own.text(name) == WHOLE)) {
+            files = mentions.of([About::Holds(module)]);
+            files.retain(|file| binds_all_names(generation, *file, module));
+        }
         // Behind `export * from "./missing"` could be the same name, and then nobody gets either.
-        let mut stars = facts.exports.iter().filter(|(_, export)| starred.contains(*file) && is_star(export));
-        loads.any(|(id, _)| leads.targets[id.index()] == ImportTarget::File(module))
-            || stars.any(|(id, _)| leads.exports[id.index()] == Some(ImportTarget::Missing))
-    };
-    let files = generation.listed().iter().filter(leads_there);
-    files.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file: *file, at: None }).collect()
+        let starred = ways_out(generation, &[module], About::PassesOnAll);
+        files.extend(starred.into_iter().filter(|file| passes_on_the_unknown(generation, *file)));
+        mentions.sort(&mut files);
+    }
+    files.into_iter().map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }).collect()
 }
 
-/// The modules from which others can take a name of `module`: itself, and step by step those that export from one of
-/// them in a way that `counts`.
-pub(super) fn ways_out(generation: &Generation, module: FileId, counts: impl Fn(&Export) -> bool) -> HashSet<FileId> {
-    let mut takers = HashMap::<FileId, Vec<FileId>>::new();
-    for &file in generation.listed() {
-        let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
-        count(Work::ClausesSeen, facts.imports.len() + facts.exports.len());
-        let mut exports = facts.exports.iter().filter(|(_, export)| counts(export)).peekable();
-        if exports.peek().is_none() {
-            continue;
-        }
-        let imports = facts.imports.iter().map(|(id, import)| (import.local, leads.targets[id.index()]));
-        let imported: HashMap<_, _> = imports.collect();
-        for (id, export) in exports {
-            let lead = match export.target {
-                ExportTarget::Local(name) => imported.get(&Some(name)).copied(),
-                _ => leads.exports[id.index()],
-            };
-            if let Some(ImportTarget::File(from)) = lead {
-                takers.entry(from).or_default().push(file);
-            }
-        }
-    }
-    let mut ways = HashSet::from([module]);
-    let mut open = vec![module];
+/// Whether a file has `import * as name from` a module.
+fn binds_all_names(generation: &Generation, file: FileId, module: FileId) -> bool {
+    let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return false };
+    count(Work::ClausesSeen, facts.imports.len());
+    let mut all = facts.imports.iter().filter(|(_, import)| import.kind == ImportKind::Namespace);
+    all.any(|(id, _)| leads.targets[id.index()] == ImportTarget::File(module))
+}
+
+/// Whether a file has `export * from` a module that is not there.
+fn passes_on_the_unknown(generation: &Generation, file: FileId) -> bool {
+    let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return false };
+    count(Work::ClausesSeen, facts.exports.len());
+    let mut stars = facts.exports.iter().filter(|(_, export)| matches!(export.target, ExportTarget::Star { .. }));
+    stars.any(|(id, _)| leads.exports[id.index()] == Some(ImportTarget::Missing))
+}
+
+/// The modules from which others can take what these modules have: they themselves, and step by step those that export
+/// from one of them in the given way.
+pub(super) fn ways_out(
+    generation: &Generation,
+    modules: &[FileId],
+    exports: fn(FileId) -> About<'static>,
+) -> HashSet<FileId> {
+    let mut ways = modules.iter().copied().collect::<HashSet<_>>();
+    let mut open = modules.to_vec();
     while let Some(from) = open.pop() {
-        open.extend(takers.get(&from).into_iter().flatten().filter(|file| ways.insert(**file)));
+        open.extend(generation.mentions().of([exports(from)]).into_iter().filter(|file| ways.insert(*file)));
     }
     ways
 }
 
-/// Adds the names that ECMAScript imports and exports give a declaration on its way, and to `public` those that exports
-/// give it. Returns whether one of them gets back to its own name, so that an equal spelling no longer means the same
-/// name.
-fn spellings(generation: &Generation, own: Name, names: &mut HashedSet<Name>, public: &mut HashedSet<Name>) -> bool {
+/// Adds the names that ECMAScript imports and exports give a declaration of these modules on its way, and to `public`
+/// those that exports give it. Returns whether one of them gets back to its own name, so that an equal spelling no longer
+/// means the same name.
+fn spellings(
+    generation: &Generation,
+    own: Name,
+    modules: Vec<FileId>,
+    names: &mut HashedSet<Name>,
+    public: &mut HashedSet<Name>,
+) -> bool {
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
-    // `import value from` takes the one value that a module exports in place of names.
-    let mut given = vec![(whole, default, true)];
-    let files = generation.listed().iter().filter_map(|file| generation.facts(*file).zip(generation.imports(*file)));
-    for (file, leads) in files {
-        count(Work::ClausesSeen, file.imports.len() + file.exports.len());
-        let imported = file.imports.iter().filter_map(|(id, import)| {
-            // Without a name, a module that is not there says nothing about whom it is missed for.
-            let is_nowhere = import.from.starts_with('.') && leads.targets[id.index()] == ImportTarget::Missing;
-            let known = match import.kind {
-                ImportKind::Named(name) => file.name(name),
-                ImportKind::Default if !is_nowhere => default,
-                ImportKind::Whole if !is_nowhere => whole,
-                _ => return None,
-            };
-            Some((known, file.name(import.local?), false))
-        });
-        let exported = file.exports.iter().filter_map(|(_, export)| {
-            let known = match &export.target {
-                ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => *name,
-                ExportTarget::Own(decl) => file.decls[*decl].name,
-                _ => return None,
-            };
-            Some((file.name(known), file.name(export.name?), true))
-        });
-        given.extend(imported.chain(exported).filter(|(from, to, _)| from != to));
-    }
-    given.sort_unstable_by_key(|(from, ..)| *from);
     let mut is_renamed_back = false;
     let mut open = vec![own];
     while let Some(name) = open.pop() {
-        let first = given.partition_point(|(from, ..)| *from < name);
-        for (_, to, is_public) in given[first..].iter().take_while(|(from, ..)| *from == name) {
-            is_renamed_back |= *is_public && *to == own;
-            if *is_public {
-                public.insert(*to);
+        // `import value from` takes the one value that a module exports in place of names.
+        let mut given = if name == whole { vec![(default, true)] } else { Vec::new() };
+        for file in generation.mentions().of([About::Renames(name)]) {
+            let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
+            let known = renames(facts, leads).filter(|(known, ..)| *known == name);
+            given.extend(known.map(|(_, given, is_public)| (given, is_public)));
+        }
+        if name == default || name == whole {
+            let kind = if name == default { ImportKind::Default } else { ImportKind::Whole };
+            let ways = ways_out(generation, &modules, About::PassesOn);
+            for file in generation.mentions().of(ways.iter().map(|way| About::TakesValue(*way))) {
+                let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
+                count(Work::ClausesSeen, facts.imports.len());
+                let is_way = |id: ImportId| match leads.targets[id.index()] {
+                    ImportTarget::File(module) => ways.contains(&module),
+                    _ => false,
+                };
+                let taken = facts.imports.iter().filter(|(id, import)| import.kind == kind && is_way(*id));
+                given.extend(taken.filter_map(|(_, import)| Some((facts.name(import.local?), false))));
             }
-            if names.insert(*to) {
-                open.push(*to);
+        }
+        for (to, is_public) in given {
+            is_renamed_back |= is_public && to == own;
+            if is_public {
+                public.insert(to);
+            }
+            if names.insert(to) {
+                open.push(to);
             }
         }
     }
@@ -334,8 +325,9 @@ impl Search<'_> {
     fn collect(&self, file: FileId, found: &mut References) {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
-        let spelled = |each: &Use| facts.name(each.name);
-        let mut named = facts.uses.iter().filter(|(_, each)| self.known_as.contains(&spelled(each)));
+        // Looking up each name once is much faster than looking up every use.
+        let is_known: Vec<_> = facts.names.iter().map(|(_, text)| self.known_as.contains(&text.name)).collect();
+        let mut named = facts.uses.iter().filter(|(_, each)| is_known[each.name.index()]);
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
             return found.doubts.extend(first);

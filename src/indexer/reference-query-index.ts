@@ -82,6 +82,8 @@ export type ReferenceModuleTable = {
   readonly rankByKey: ReadonlyMap<string, number>;
   /** Files that admit references without imports, in `entries` order. */
   readonly globalNameFiles: readonly FileId[];
+  /** Files that import something into script that no parser reads, by the family of that script, in `entries` order. */
+  readonly unreadScripts: ReadonlyMap<string, readonly ReferenceModuleEntry[]>;
 };
 
 /** All modules sorted once per index, with the identity key and language each whole-project scan needs per file. */
@@ -94,12 +96,15 @@ export const referenceModuleTable = perIndexCache((index): ReferenceModuleTable 
   entries.sort((left, right) => compareStrings(left.file, right.file));
   const rankByKey = new Map<string, number>();
   const globalNameFiles: FileId[] = [];
+  const unreadScripts = new Map<string, ReferenceModuleEntry[]>();
   for (let rank = 0; rank < entries.length; rank += 1) {
     const entry = entries[rank]!;
     rankByKey.set(entry.key, rank);
     if (entry.globalNameReferences) globalNameFiles.push(entry.file);
+    const unreadFamily = entry.support?.unreadScriptFamily;
+    if (unreadFamily && entry.module.imports.length) pushDistinct(unreadScripts, unreadFamily, entry);
   }
-  return { entries, rankByKey, globalNameFiles };
+  return { entries, rankByKey, globalNameFiles, unreadScripts };
 });
 
 export type JvmModuleEntry = {
@@ -303,6 +308,19 @@ export const localExportsByName = perIndexCache((index): LocalExportTable => {
 /** Local export entries published as `exportedAs`, in module order and then entry order. */
 export function localExportsNamed(index: ProjectIndex, exportedAs: string): readonly LocalExportRef[] {
   return localExportsByName(index).get(exportedAs) ?? [];
+}
+
+const modulesByExportedName = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {
+  const byName = new Map<string, ModuleIndex[]>();
+  for (const module of index.byFile.values()) {
+    for (const entry of module.exports) if ("exportedAs" in entry) pushDistinct(byName, entry.exportedAs, module);
+  }
+  return byName;
+});
+
+/** The modules that export anything as `exportedAs`, declared there or passed on, in module order. */
+export function modulesExporting(index: ProjectIndex, exportedAs: string): readonly ModuleIndex[] {
+  return modulesByExportedName(index).get(exportedAs) ?? [];
 }
 
 /**

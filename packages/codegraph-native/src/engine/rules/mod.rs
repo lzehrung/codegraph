@@ -10,14 +10,15 @@ mod ecma;
 mod go;
 
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use tree_sitter::Node;
 
 use super::answers::{Declared, DoubtKind, Purpose};
 use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
-use super::name::Name;
-use super::resolve::{self, ImportTarget, Resolution, Resolver, Ty};
+use super::name::{HashedSet, Name};
+use super::resolve::{self, ImportTarget, Passes, Resolution, Resolver, Ty};
 use super::tables::{FileId, Written};
 
 impl Family {
@@ -71,6 +72,10 @@ pub(crate) struct Rules {
     pub export_target: fn(&Resolver, &str) -> ImportTarget,
     /// What does a name mean that an import binds, or that an import clause takes?
     pub imported: fn(&Resolver, ImportId, Usage) -> Resolution,
+    /// What can others take from the file although it comes from elsewhere?
+    pub passes: fn(&Resolver) -> Passes,
+    /// Which names does a clause leave out that passes on all names of a module?
+    pub kept_from_stars: &'static LazyLock<HashedSet<Name>>,
     /// What does an entry of an export clause stand for?
     pub exported: fn(&Resolver, ExportId) -> Resolution,
     /// What does a bare name mean that the file does not bind?
@@ -89,7 +94,7 @@ pub(crate) struct Rules {
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
     /// Can a variable hold a type itself, and not only values of it?
     pub holds_types: bool,
-    /// Does a call through a field name the declaration of the field?
+    /// Does the graph count the call of what a field holds as a call of the field, and not only as a use?
     pub calls_fields: bool,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
@@ -111,8 +116,8 @@ pub(crate) struct Rules {
     pub frameworks: &'static [&'static str],
     /// Which files can a path in an import stand for, best first?
     pub files_behind: fn(&str) -> Vec<String>,
-    /// Does the platform use the name for the object that holds all global names?
-    pub is_global_object: fn(Name) -> bool,
+    /// Which names does the platform use for the object that holds all global names?
+    pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.
     pub spells_name: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> bool,
 }

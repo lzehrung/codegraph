@@ -58,9 +58,9 @@ fn re_exports_are_followed_by_file_and_name() {
     let files: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
     let now = Fixture::new(&files).now();
     assert_eq!(ask(&now, "user.ts", user, "|Y()"), ["a.ts:2:17 Z"]);
-    // Two different functions arrive under one name, and a chain can be longer than anybody writes.
+    // Two different functions arrive under one name, and a chain can be of any length.
     assert_eq!(ask(&now, "user.ts", user, "|run()"), ["Ambiguous(SeveralMembers)"]);
-    assert_eq!(ask(&now, "user.ts", user, "|f()"), ["Unresolved(TooFar)"]);
+    assert_eq!(ask(&now, "user.ts", user, "|f()"), ["80.ts:1:17 f"]);
 }
 
 #[test]

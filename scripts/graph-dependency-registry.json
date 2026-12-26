@@ -1519,7 +1519,7 @@
       "site": "for (const module of index.byFile.values()) {",
       "key": "family:*",
       "reason": "Runs only while perIndexCache fills a table with recording suspended; perIndexCache records the all-modules key on every read.",
-      "count": 3
+      "count": 4
     },
     {
       "file": "src/indexer/reference-query-index.ts",
@@ -1567,6 +1567,13 @@
       "file": "src/indexer/reference-query-index.ts",
       "kind": "per-index-cache",
       "site": "const modulesByDirectory = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "const modulesByExportedName = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {",
       "key": "family:*",
       "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
     },

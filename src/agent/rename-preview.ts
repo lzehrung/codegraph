@@ -13,6 +13,7 @@ import {
 } from "../indexer/navigation.js";
 import { resolveExport } from "../indexer/navigation-resolve.js";
 import { listedReferenceTokens } from "../indexer/reference-context.js";
+import { modulesExporting } from "../indexer/reference-query-index.js";
 import { memberLookupPolicyFor } from "../indexer/member-lookup-policies/index.js";
 import { memberLookupDeps } from "../indexer/navigation-goto.js";
 import { getCachedScope, rangesEqual } from "../indexer/navigation-references.js";
@@ -775,7 +776,7 @@ function addExportDeclarationConflicts(
   newName: string,
   conflicts: RenameConflict[],
 ): void {
-  for (const moduleIndex of snapshot.index.byFile.values()) {
+  for (const moduleIndex of modulesExporting(snapshot.index, newName)) {
     const editedExport = moduleIndex.exports.some((entry) => {
       if (entry.type === "local") {
         return definitions.has(defNodeId(entry.target)) && entry.exportedAs === entry.target.localName;

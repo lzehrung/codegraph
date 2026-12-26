@@ -13,8 +13,8 @@ use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
 use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning};
 use crate::engine::generation::Generation;
-use crate::engine::resolve::{ImportTarget, Module};
-use crate::engine::tables::FileId;
+use crate::engine::mentions::About;
+use crate::engine::resolve::Module;
 
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
     let known = |target: &Declared| Some((*target, generation.facts(target.file)?, target.get(generation)?));
@@ -57,19 +57,22 @@ pub(super) fn is_global(facts: &FileFacts, decl: &Decl) -> bool {
 
 /// A place that uses as a value what holds the names of `holder`: the object itself, or a module that passes them on.
 fn handed_on(generation: &Generation, holder: Module, family: Family, threads: usize) -> Option<Doubt> {
+    let mentions = generation.mentions();
     let ways = match holder {
-        Module::File(module) => ways_out(generation, module, |_| true),
+        Module::File(module) => ways_out(generation, &[module], About::PassesOn),
         _ => Default::default(),
     };
-    let is_way = |target: &ImportTarget| matches!(target, ImportTarget::File(file) if ways.contains(file));
-    let can_hold = |file: &FileId| match holder {
-        Module::File(_) => generation.imports(*file).is_some_and(|leads| leads.targets.iter().any(is_way)),
-        _ => generation.facts(*file).is_some_and(|facts| {
-            let mut names = facts.names.iter();
-            facts.language.family() == family && names.any(|(_, text)| (facts.rules().is_global_object)(text.name))
-        }),
+    let files = if holder == Module::Globals {
+        let mut files = mentions.of(family.rules().global_objects.iter().map(|name| About::Name(*name)));
+        files.retain(|file| generation.facts(*file).is_some_and(|facts| facts.language.family() == family));
+        files
+    } else {
+        // Whoever takes names from a module that gives one of the ways a name can have that way by it.
+        let handing_out = mentions.of(ways.iter().map(|way| About::HandsOut(*way)));
+        let given = ways_out(generation, &handing_out, About::PassesOn);
+        let held = ways.iter().map(|way| About::Holds(*way));
+        mentions.of(held.chain(given.into_iter().map(About::Takes)))
     };
-    let files: Vec<_> = generation.listed().iter().copied().filter(can_hold).collect();
     generation.resolve(&files, threads);
     let is_held = |module: &Module| match module {
         Module::File(file) => ways.contains(file),
