@@ -22,7 +22,7 @@ use crate::engine::name::Name;
 use crate::engine::resolve::{resolve_file, resolve_imports, ImportResults, Resolution};
 use crate::engine::rules::{At, Reach, Rules};
 use crate::engine::tables::{
-    FileId, FileState, Found, Key, KeyHash, Modules, Passed, Passes, PathRules, Reader, Row, Tables, ThingKey,
+    FileId, FileState, Found, Key, KeyHash, Modules, Passed, Passes, PathRules, Reader, Row, Tables, ThingKey, Written,
 };
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -59,6 +59,10 @@ impl Modules for Project {
 
     fn passed(&self) -> &Passed {
         &self.passed
+    }
+
+    fn facts(&self, file: FileId) -> Option<&FileFacts> {
+        Some(&self.files[file.index()].1)
     }
 }
 
@@ -444,16 +448,15 @@ fn a_python_parameter_belongs_to_one_of_several_functions_with_the_same_name() {
     };
     let [ports, deeps] = ["port", "deep"].map(stable);
     assert!(ports.len() == 2 && ports[0] != ports[1]);
-    let many = |item| (item, Tag { marks: Marks::MANY, ..Tag::default() });
     let named = |item, name: &str, stable| {
         (item, Tag { label: Some(Name::new(name)), parameter: Some(stable), marks: Marks::default() })
     };
-    let shapes = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
-    let tags: Vec<_> = shapes.map(|(id, _)| facts.item_shape(id).words.tags.to_vec()).collect();
-    // The list of a parameter stands before the one that it belongs to.
-    let first = vec![many(0), named(1, "port", ports[0])];
-    let second = vec![many(0), many(1), named(2, "port", ports[1]), named(3, "deep", deeps[0])];
-    assert_eq!(tags, [first, second]);
+    let functions = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
+    let place = Written::own(FileId(0), &facts, Id::new(0));
+    let params = functions.map(|(_, decl)| place.signature(decl.signature.unwrap()).params);
+    let tags: Vec<_> = params.map(|params| place.tags(params)).collect();
+    let second = vec![named(0, "port", ports[1]), named(1, "deep", deeps[0])];
+    assert_eq!(tags, [vec![named(0, "port", ports[0])], second]);
 }
 
 const HEADER: &str = "namespace geo { struct Point { int norm(); }; }\nusing namespace geo;\n";

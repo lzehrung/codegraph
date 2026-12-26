@@ -97,30 +97,6 @@ impl<T> Arena<T> {
     }
 }
 
-/// An arena that is complete, without room to grow.
-#[derive(Debug, PartialEq)]
-pub(crate) struct Frozen<T>(Box<[T]>);
-
-impl<T> Default for Frozen<T> {
-    fn default() -> Self {
-        Self(Box::default())
-    }
-}
-
-impl<T> From<Arena<T>> for Frozen<T> {
-    fn from(arena: Arena<T>) -> Self {
-        Self(arena.0.into())
-    }
-}
-
-impl<T> Index<Id<T>> for Frozen<T> {
-    type Output = T;
-
-    fn index(&self, id: Id<T>) -> &T {
-        &self.0[id.index()]
-    }
-}
-
 impl<T> Index<Id<T>> for Arena<T> {
     type Output = T;
 

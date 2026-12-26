@@ -596,6 +596,10 @@ impl Modules for Generation {
     fn passed(&self) -> &Passed {
         &self.passed
     }
+
+    fn facts(&self, file: FileId) -> Option<&FileFacts> {
+        self.facts(file)
+    }
 }
 
 /// Whether a result comes from something that changed. Its reads are sorted, and an edit changes few keys.

@@ -54,17 +54,14 @@ impl Tables {
                 }
                 old = Contribution::default();
             }
-            let mut new = state.rows.clone();
-            compare(&old, &new, |key, was, is| {
+            // They are kept even if they say the same, because they lead into the facts that they were made from.
+            compare(&old, &state.rows, |key, was, is| {
                 changed.insert(key);
                 if was != is {
                     next.index.turn(key, file, is, &mut moves);
                 }
             });
-            if old == new {
-                new = old;
-            }
-            next.files[file.index()] = FileState { rows: new, ..state };
+            next.files[file.index()] = state;
         }
         let Self { index, files, .. } = &mut next;
         index.finish(moves, |file| &*files[file.index()].path);

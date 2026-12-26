@@ -1,14 +1,16 @@
 //! What a declaration says to other files: names and structure, never positions.
 //!
-//! A shape is at once what another file reads and what an update compares. So whatever a reader can see is part of the
-//! comparison, without a second list of what counts, and a text that only moved leaves every shape equal. Nothing else
-//! about a declaration leaves its file.
+//! Other files read it where it stands, in the facts of its file. An update only has to know whether they would read
+//! the same as before, and for that a [`Print`] is enough: a number made of all that they can reach from there, and of
+//! nothing else. So a text that only moved leaves every print equal.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::mem::discriminant;
 
 use super::*;
-use crate::engine::arena::Frozen;
 
 /// How a name is bound in its own file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Bound {
     /// To something that only its own file can explain: a name inside a function, an open name.
     Inside,
@@ -16,14 +18,13 @@ pub(crate) enum Bound {
     Parameter(usize),
     /// To a declaration of its own file with this stable identity.
     Here(u64),
-    /// To an import that nobody finds who asks the file for the name. A term keeps it as it is written, because where it
-    /// leads changes without the file.
+    /// To an import that nobody finds who asks the file for the name.
     Import(ImportId),
     /// Nothing in the file declares it, so it is an import, a name of another file or one of the language.
     Outer,
 }
 
-/// A name inside a carried term.
+/// A name as other files read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NameShape {
     pub name: Name,
@@ -34,47 +35,12 @@ pub(crate) struct NameShape {
 }
 
 /// An import as it is written.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ImportShape {
     pub from: Box<str>,
     pub kind: ImportKind<Name>,
     pub local: Option<Name>,
     pub by_require: bool,
-}
-
-/// Terms that have left their file. They refer to each other like the terms of a [`FileFacts`], by their own numbers.
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct Words {
-    pub terms: Frozen<Term>,
-    pub lists: Box<[TermId]>,
-    pub tags: Box<[(u32, Tag<Name, u64>)]>,
-    pub signatures: Frozen<Signature>,
-    pub names: Frozen<NameShape>,
-    pub imports: Frozen<ImportShape>,
-}
-
-/// A term that has left its file.
-#[derive(Debug, PartialEq)]
-pub(crate) struct TermShape {
-    pub term: TermId,
-    pub words: Words,
-}
-
-#[derive(Debug, PartialEq)]
-pub(crate) struct ItemShape {
-    pub name: Name,
-    pub kind: DeclKind,
-    pub flags: Flags,
-    pub path: TypePath,
-    pub typing: Typing,
-    pub signature: Option<SignatureId>,
-    pub words: Words,
-}
-
-#[derive(Debug, PartialEq)]
-pub(crate) struct BaseShape {
-    pub kind: BaseKind,
-    pub ty: TermShape,
 }
 
 /// More terms than any written type has. The type of a larger table of data counts as unknown.
@@ -90,35 +56,26 @@ impl FileFacts {
         }
     }
 
-    pub(crate) fn item_shape(&self, id: DeclId) -> ItemShape {
-        let decl = &self.decls[id];
-        let mut carrier = Carrier::new(self);
-        let typing = match decl.typing {
-            Typing::Unknown => Typing::Unknown,
-            Typing::Written(term) => Typing::Written(carrier.term(term)),
-            Typing::Value(term) => Typing::Value(carrier.term(term)),
-        };
-        let signature = decl.signature.map(|signature| carrier.signature(signature));
-        let Decl { name, kind, flags, path, .. } = *decl;
-        let name = self.name(name);
-        let (typing, signature, words) = match carrier.finish() {
-            Some(words) => (typing, signature, words),
-            None => (Typing::Unknown, None, Words::default()),
-        };
-        ItemShape { name, kind, flags, path, typing, signature, words }
-    }
-
-    pub(crate) fn term_shape(&self, term: TermId) -> TermShape {
-        let mut carrier = Carrier::new(self);
-        let term = carrier.term(term);
-        match carrier.finish() {
-            Some(words) => TermShape { term, words },
-            None => self.term_shape(Id::new(0)),
+    pub(crate) fn item_print(&self, id: DeclId) -> Print {
+        let Decl { name, kind, flags, path, typing, signature, .. } = self.decls[id];
+        let mut printer = Printer::new(self, (self.name(name), kind, flags, path));
+        printer.add((discriminant(&typing), signature.is_some()));
+        if let Typing::Written(term) | Typing::Value(term) = typing {
+            printer.term(term);
         }
+        signature.into_iter().for_each(|signature| printer.signature(signature));
+        printer.finish()
     }
 
-    pub(crate) fn base_shape(&self, base: &Base) -> BaseShape {
-        BaseShape { kind: base.kind, ty: self.term_shape(base.term) }
+    pub(crate) fn base_print(&self, base: &Base) -> Print {
+        self.term_print(base.kind, base.term)
+    }
+
+    /// `role` is what else there is to say about the term.
+    pub(crate) fn term_print(&self, role: impl Hash, term: TermId) -> Print {
+        let mut printer = Printer::new(self, role);
+        printer.term(term);
+        printer.finish()
     }
 
     pub(crate) fn import_shape(&self, id: ImportId) -> ImportShape {
@@ -166,95 +123,117 @@ impl FileFacts {
     }
 }
 
-/// Copies terms with everything below them out of the facts of a file.
-struct Carrier<'f> {
-    facts: &'f FileFacts,
-    terms: Arena<Term>,
-    lists: Vec<TermId>,
-    tags: Vec<(u32, Tag<Name, u64>)>,
-    signatures: Arena<Signature>,
-    names: Arena<NameShape>,
-    imports: Arena<ImportShape>,
+/// Two are equal if other files read the same, but for the chance of one in 2^63.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Print(u64);
+
+impl Print {
+    /// Whether it is about all terms. Nobody reads the terms of one that is not.
+    pub(crate) fn is_whole(self) -> bool {
+        self.0 & 1 != 0
+    }
 }
 
-impl<'f> Carrier<'f> {
-    fn new(facts: &'f FileFacts) -> Self {
-        let mut terms = Arena::default();
-        // As in the facts of a file, the first term is the unknown one.
-        terms.push(Term::Unknown);
-        let (lists, tags) = (Vec::new(), Vec::new());
-        let (signatures, names, imports) = (Arena::default(), Arena::default(), Arena::default());
-        Self { facts, terms, lists, tags, signatures, names, imports }
+/// Walks everything that other files can reach from a declaration. Each part says first how much of it follows.
+struct Printer<'f> {
+    facts: &'f FileFacts,
+    /// What there is to say without the terms.
+    role: DefaultHasher,
+    all: DefaultHasher,
+    terms: usize,
+}
+
+impl<'f> Printer<'f> {
+    fn new(facts: &'f FileFacts, role: impl Hash) -> Self {
+        let mut hasher = DefaultHasher::new();
+        role.hash(&mut hasher);
+        Self { facts, role: hasher.clone(), all: hasher, terms: 1 }
     }
 
-    fn finish(self) -> Option<Words> {
-        let Self { terms, lists, tags, signatures, names, imports, .. } = self;
-        (terms.len() < MAX_TERMS).then(|| Words {
-            terms: terms.into(),
-            lists: lists.into(),
-            tags: tags.into(),
-            signatures: signatures.into(),
-            names: names.into(),
-            imports: imports.into(),
-        })
+    fn finish(self) -> Print {
+        let is_whole = self.terms < MAX_TERMS;
+        let told = if is_whole { self.all } else { self.role };
+        Print(told.finish() & !1 | u64::from(is_whole))
     }
 
-    fn list(&mut self, list: List) -> List {
-        let items: Vec<_> = self.facts.list(list).iter().map(|&term| self.term(term)).collect();
-        let start = self.lists.len() as u32;
-        self.lists.extend_from_slice(&items);
-        let tags = tags_in(&self.facts.tags, list).iter();
-        self.tags.extend(tags.map(|(item, tag)| (item - list.start + start, tag.shared(self.facts))));
-        List { start, len: list.len }
+    fn add(&mut self, value: impl Hash) {
+        value.hash(&mut self.all);
     }
 
-    fn signature(&mut self, id: SignatureId) -> SignatureId {
-        let Signature { receiver, params, results, min_args, max_args } = self.facts.signatures[id];
-        let receiver = receiver.map(|receiver| self.term(receiver));
-        let (params, results) = (self.list(params), self.list(results));
-        self.signatures.push(Signature { receiver, params, results, min_args, max_args })
-    }
-
-    fn name(&mut self, id: UseId) -> UseId {
-        let shape = self.facts.name_shape(id);
-        let of = shape.of.map(|of| self.term(of));
-        let bound = if let Bound::Import(id) = shape.bound { Bound::Import(self.import(id)) } else { shape.bound };
-        Id::new(self.names.push(NameShape { of, bound, ..shape }).index())
-    }
-
-    fn import(&mut self, id: ImportId) -> ImportId {
-        Id::new(self.imports.push(self.facts.import_shape(id)).index())
-    }
-
-    fn term(&mut self, id: TermId) -> TermId {
-        if self.terms.len() >= MAX_TERMS {
-            return Id::new(0);
+    fn list(&mut self, list: List) {
+        let facts = self.facts;
+        let tags = tags_in(&facts.tags, list);
+        self.add((list.len, tags.len()));
+        facts.list(list).iter().for_each(|term| self.term(*term));
+        for (item, tag) in tags {
+            self.add((item - list.start, tag.shared(facts)));
         }
-        let term = match self.facts.terms[id] {
-            Term::Unknown => return Id::new(0),
-            Term::Name(name) => Term::Name(self.name(name)),
-            Term::Loaded(import) => Term::Loaded(self.import(import)),
-            term @ (Term::This { .. } | Term::Literal(_) | Term::Inline(_) | Term::Exports) => term,
-            Term::Call { callee, args } => Term::Call { callee: self.term(callee), args: self.list(args) },
-            Term::Construct(inner) => Term::Construct(self.term(inner)),
-            Term::Cast(inner) => Term::Cast(self.term(inner)),
-            Term::Element { of, part } => Term::Element { of: self.term(of), part },
-            Term::Item { of, index, count } => Term::Item { of: self.term(of), index, count },
-            Term::Address(inner) => Term::Address(self.term(inner)),
-            Term::Dereference(inner) => Term::Dereference(self.term(inner)),
-            Term::Either(left, right) => Term::Either(self.term(left), self.term(right)),
-            Term::Await(inner) => Term::Await(self.term(inner)),
-            Term::Function(signature) => Term::Function(self.signature(signature)),
-            Term::Pointer(inner) => Term::Pointer(self.term(inner)),
-            Term::Sequence(inner) => Term::Sequence(self.term(inner)),
-            Term::Channel(inner) => Term::Channel(self.term(inner)),
-            Term::Map(key, value) => Term::Map(self.term(key), self.term(value)),
-            Term::Union(list) => Term::Union(self.list(list)),
-            Term::OneOf(list) => Term::OneOf(self.list(list)),
-            Term::Applied { base, args } => Term::Applied { base: self.term(base), args: self.list(args) },
-            Term::ConstraintOf { base, index } => Term::ConstraintOf { base: self.term(base), index },
-            Term::TypeOf(inner) => Term::TypeOf(self.term(inner)),
-        };
-        self.terms.push(term)
+    }
+
+    fn signature(&mut self, id: SignatureId) {
+        let Signature { receiver, params, results, min_args, max_args } = self.facts.signatures[id];
+        self.add((receiver.is_some(), min_args, max_args));
+        receiver.into_iter().for_each(|receiver| self.term(receiver));
+        self.list(params);
+        self.list(results);
+    }
+
+    fn name(&mut self, id: UseId) {
+        let NameShape { name, of, usage, bound } = self.facts.name_shape(id);
+        self.add((name, of.is_some(), usage));
+        match bound {
+            // Where it leads changes without the file.
+            Bound::Import(import) => self.add(self.facts.import_shape(import)),
+            _ => self.add(bound),
+        }
+        of.into_iter().for_each(|of| self.term(of));
+    }
+
+    fn term(&mut self, id: TermId) {
+        if self.terms >= MAX_TERMS {
+            return;
+        }
+        let term = self.facts.terms[id];
+        self.terms += usize::from(term != Term::Unknown);
+        self.add(discriminant(&term));
+        match term {
+            Term::Unknown | Term::Exports => {}
+            Term::Name(name) => self.name(name),
+            Term::Loaded(import) => self.add(self.facts.import_shape(import)),
+            Term::This { class, instance } => self.add((class, instance)),
+            Term::Literal(literal) => self.add(literal),
+            Term::Inline(path) => self.add(path),
+            Term::Function(signature) => self.signature(signature),
+            Term::Element { of, part } => {
+                self.add(part);
+                self.term(of);
+            }
+            Term::Item { of, index, count } => {
+                self.add((index, count));
+                self.term(of);
+            }
+            Term::ConstraintOf { base, index } => {
+                self.add(index);
+                self.term(base);
+            }
+            Term::Union(list) | Term::OneOf(list) => self.list(list),
+            Term::Call { callee: of, args } | Term::Applied { base: of, args } => {
+                self.term(of);
+                self.list(args);
+            }
+            Term::Either(one, other) | Term::Map(one, other) => {
+                self.term(one);
+                self.term(other);
+            }
+            Term::Construct(inner)
+            | Term::Cast(inner)
+            | Term::Address(inner)
+            | Term::Dereference(inner)
+            | Term::Await(inner)
+            | Term::Pointer(inner)
+            | Term::Sequence(inner)
+            | Term::Channel(inner)
+            | Term::TypeOf(inner) => self.term(inner),
+        }
     }
 }

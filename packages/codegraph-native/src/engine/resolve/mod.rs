@@ -280,7 +280,7 @@ pub(crate) struct Resolver<'g> {
     reader: Reader<'g>,
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
-    terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
+    terms: RefCell<HashedMap<(FileId, bool, TermId), Option<Ty<'g>>>>,
     /// What each call with labels or function literals can mean.
     calls: RefCell<HashedMap<TermId, Rc<calls::Matches<'g>>>>,
     memory: Memory,

@@ -28,7 +28,7 @@ use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lower::{lower, words_of, LowerError};
-pub(crate) use shape::{BaseShape, Bound, ImportShape, ItemShape, NameShape, TermShape, Words};
+pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
 pub(crate) use stored::Stored;
 pub(crate) use tokens::{Kind, Roles};
 
@@ -476,7 +476,7 @@ pub(crate) enum Exclusion {
 }
 
 /// What an identifier is used for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Usage {
     Read,
     Write,
@@ -566,7 +566,7 @@ impl List {
 }
 
 /// What an item of a list says besides its term: an argument to the call, or a parameter to its callers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Tag<N = NameId, D = DeclId> {
     /// The name that a call can write in front of the value.
     pub label: Option<N>,
@@ -591,7 +591,7 @@ impl Tag {
 }
 
 /// How a value gets from a call to a parameter, combined with `|`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Marks(u8);
 
 #[allow(dead_code, reason = "neither language of this phase needs one to tell what a call means")]
@@ -759,7 +759,7 @@ pub(crate) struct Base {
 }
 
 /// What an import takes from the module, with a name by its number in the file or as every file knows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ImportKind<N = NameId> {
     Namespace,
     Named(N),

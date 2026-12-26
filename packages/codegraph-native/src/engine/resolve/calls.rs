@@ -132,7 +132,7 @@ impl<'g> Resolver<'g> {
     fn constructor(&self, ty: &Ty<'g>) -> Option<Ty<'g>> {
         let item = if let Ty::Named { symbol, .. } = ty { self.item_of(*symbol) } else { None };
         if let Some((item, id)) = item.and_then(|item| Some((item, item.signature?))) {
-            return Some(Ty::Function(item.place(), id, None));
+            return Some(Ty::Function(item.place, id, None));
         }
         let runs = self.member(ty, Name::new(self.rules.constructor?), Usage::Read, self.file);
         let is_elsewhere = matches!(runs, Resolution::External | Resolution::Unresolved(Reason::NoSuchMember));

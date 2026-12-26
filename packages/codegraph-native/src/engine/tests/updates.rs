@@ -65,6 +65,16 @@ fn several_threads_give_what_one_gives() {
     }
 }
 
+/// The type of a large table counts as unknown, so what it holds is no news to anybody.
+#[test]
+fn an_edit_inside_a_large_table_changes_nothing_for_others() {
+    let table = |last: &str| format!("export const table = [{}{last}]\n", "1, ".repeat(1 << 14));
+    let user = "import { table } from './table'\ntable.length\n";
+    let mut project = Fixture::new(&[("table.ts", &table("1")), ("user.ts", user)]);
+    project.edit("table.ts", Some(&table("'one'")));
+    assert_eq!((project.last.lowered, project.last.changed_keys), (1, 0));
+}
+
 #[test]
 fn a_signature_edit_redoes_the_readers_of_that_signature_only() {
     let mut project = workspace();

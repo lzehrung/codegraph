@@ -4,10 +4,7 @@
 
 use std::mem::size_of;
 
-use crate::engine::facts::{
-    Base, BaseShape, Decl, Import, ItemShape, Lexical, NameShape, Place, Scope, Signature, Tag, Term, TermShape, Use,
-    Words,
-};
+use crate::engine::facts::{Base, Decl, Import, Lexical, Place, Scope, Signature, Tag, Term, Use};
 use crate::engine::resolve::Resolution;
 use crate::engine::tables::{KeyHash, Row};
 
@@ -35,15 +32,6 @@ fn what_a_project_has_most_of_stays_small() {
         ("Base", size_of::<Base>(), 40),
         // Item 4, label 4, parameter 4, marks 1. Only arguments and parameters that say more than a value have one.
         ("Tag", size_of::<(u32, Tag)>(), 16),
-        // Six lists without room to grow, 16 each: terms, items, tags, signatures, names, imports.
-        ("Words", size_of::<Words>(), 96),
-        // The words, name 8, kind 1, flags 4, path 8, type 8, signature 4.
-        ("ItemShape", size_of::<ItemShape>(), 136),
-        // The words and the first term 4, and for a base its kind 1.
-        ("TermShape", size_of::<TermShape>(), 104),
-        ("BaseShape", size_of::<BaseShape>(), 112),
-        // Name 8, term before the dot 4, usage 6, how its file binds it 16.
-        ("NameShape", size_of::<NameShape>(), 40),
         // The hash of the key 8, and in the row a declaration: stable identity 8, type 8, flags 4, kind 1.
         ("KeyHash and Row", size_of::<(KeyHash, Row)>(), 40),
         // What it is 4, and a file with a stable identity 12.
