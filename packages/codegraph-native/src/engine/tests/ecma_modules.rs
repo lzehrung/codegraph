@@ -299,6 +299,14 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
     // The one value of a module can be an object with members of its own.
     let value = [("app/lib.js", "class Job { run() {} }\nmodule.exports = new Job()\n")];
     assert_eq!(meant(&value, "const { run } = require('./lib')\nuse(run)\n", "|run)"), "app/lib.js:1:13 run");
+    let default = [("app/lib.js", "class Job { run() {} }\nexport default new Job()\n")];
+    assert_eq!(meant(&default, "import job from './lib'\njob.run()\n", ".|run()"), "app/lib.js:1:13 run");
+    // Any file can give a property of it another value.
+    let member = [("app/lib.js", "class Job { run() {} }\nexports.job = new Job()\n")];
+    assert_eq!(
+        meant(&member, "const lib = require('./lib')\nlib.job.run()\n", ".|run()"),
+        "Unresolved(UnknownReceiver)"
+    );
     // `exports` of its own is not the module's.
     assert_eq!(at("function go(exports) { exports.run = 1 }\n", "run"), "Unresolved(UnknownName)");
     // The name can be a variable of the function.
@@ -659,10 +667,10 @@ fn a_commonjs_property_keeps_its_spelling_unless_it_is_the_variable() {
 #[test]
 fn a_value_keeps_the_import_that_its_name_meant_where_it_was_written() {
     let repo = "class Repo { save() {} }\nexports.Repo = Repo\n";
-    let inner = "function set() {\n  const { Repo } = require('./a')\n  exports.box = new Repo()\n}\nset()\n";
+    let inner = "let box\nfunction set() {\n  const { Repo } = require('./a')\n  box = new Repo()\n}\nset()\n";
     let user = "const { box } = require('./kit')\nbox.save()\n";
     for outer in ["", "const { Repo } = require('./b')\n"] {
-        let kit = format!("{outer}{inner}");
+        let kit = format!("{outer}{inner}module.exports = {{ box }}\n");
         let files = [("a.js", repo), ("b.js", repo), ("c.js", repo), ("kit.js", &kit), ("user.js", user)];
         let mut project = Fixture::new(&files);
         for module in ["a", "c", "a"] {

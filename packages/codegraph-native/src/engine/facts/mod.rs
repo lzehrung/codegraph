@@ -6,6 +6,8 @@
 mod builder;
 mod docs;
 pub(crate) mod ecma;
+#[allow(dead_code, reason = "no language of this phase binds a name again")]
+mod flow;
 pub(crate) mod go;
 mod language;
 mod lexical;
@@ -33,10 +35,13 @@ pub(crate) use tokens::Kind;
 /// For tests that lower a language of their own, or lower one with a rule missing.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+
+    use super::FileFacts;
 
     pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
+    pub(crate) use super::flow::Exit;
     pub(crate) use super::tokens::{kinds_of, Tokens};
 
     #[derive(Clone, Copy, PartialEq)]
@@ -47,6 +52,19 @@ pub(crate) mod testing {
 
     thread_local! {
         static DEFECT: RefCell<Option<(String, Defect)>> = const { RefCell::new(None) };
+        static RULES: Cell<Option<fn(&str) -> FileFacts>> = const { Cell::new(None) };
+    }
+
+    /// Runs `work` as if every text were written in the language that `rules` read.
+    pub(crate) fn with_rules<T>(rules: fn(&str) -> FileFacts, work: impl FnOnce() -> T) -> T {
+        RULES.set(Some(rules));
+        let result = work();
+        RULES.set(None);
+        result
+    }
+
+    pub(super) fn read_by_rules(source: &str) -> Option<FileFacts> {
+        RULES.get().map(|rules| rules(source))
     }
 
     fn with_defect<T>(kind: &str, defect: Defect, work: impl FnOnce() -> T) -> T {
@@ -66,11 +84,12 @@ pub(crate) mod testing {
         with_defect(kind, Defect::Panics, work)
     }
 
-    /// Gives a worker the defect of the thread that started it.
+    /// Gives a worker the defect and the rules of the thread that started it.
     pub(crate) fn in_worker<T>(work: impl Fn() -> T) -> impl Fn() -> T {
-        let defect = DEFECT.with_borrow(Option::clone);
+        let (defect, rules) = (DEFECT.with_borrow(Option::clone), RULES.get());
         move || {
             DEFECT.set(defect.clone());
+            RULES.set(rules);
             work()
         }
     }
@@ -288,7 +307,7 @@ impl Flags {
     pub(crate) const AUGMENTS: Self = Self(1 << 15);
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
-    /// Holds more than the value it starts with, if any file gives it another one ([`FileFacts::given`]).
+    /// A class whose name gets another value later, or a variable that every script can give one ([`FileFacts::given`]).
     pub(crate) const LOOSE: Self = Self(1 << 17);
     /// Written with `private` or `protected`, so that no value of another type can stand in for one that has it.
     pub(crate) const GUARDED: Self = Self(1 << 18);
@@ -455,7 +474,7 @@ pub(crate) enum Lexical {
 }
 
 /// What gives a name a meaning in a scope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Binder {
     Decl(DeclId),
     Import(ImportId),
@@ -464,9 +483,9 @@ pub(crate) enum Binder {
 /// The bindings of one name that can be in force where it is used.
 #[derive(Debug)]
 pub(crate) struct Among {
-    /// In source order.
+    /// Each of them on some way. A reader is shown the first.
     pub each: Vec<Binder>,
-    /// Whether nobody worked out if there are others, or if each of them gets as far as the use.
+    /// It can be something else as well.
     pub is_open: bool,
 }
 
@@ -820,9 +839,9 @@ pub(crate) struct FileFacts {
     pub passes_on: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
-    /// The values that code gives to names of objects that nobody here knows, and to names that no scope declares. Another
-    /// file can declare what is meant.
-    pub given: Vec<(NameId, TermId)>,
+    /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
+    /// `window.app = new App()`.
+    pub given: Vec<NameId>,
     /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.

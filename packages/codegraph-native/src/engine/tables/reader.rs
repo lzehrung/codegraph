@@ -146,12 +146,9 @@ impl<'g> Reader<'g> {
         })
     }
 
-    /// The values that code gives to names spelled like this, whatever objects they belong to.
-    pub(crate) fn given(&self, name: Name) -> impl Iterator<Item = Written<'g>> + use<'g> {
-        self.rows(Key::Given(name)).filter_map(|(file, row)| match row {
-            Row::Given(value) => Some(Written { file, source: Source::Carried(&value.words), term: value.term }),
-            _ => None,
-        })
+    /// Whether code gives something to an outside name: `window.app = new App()`.
+    pub(crate) fn is_given(&self, name: Name) -> bool {
+        self.rows(Key::Given(name)).next().is_some()
     }
 
     pub(crate) fn item(&self, symbol: Symbol) -> Option<Item<'g>> {

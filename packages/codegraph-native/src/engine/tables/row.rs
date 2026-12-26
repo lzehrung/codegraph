@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, TypeKey, UnitId};
 use crate::engine::facts::{
-    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, ItemShape, Language, Meaning, Place,
-    ScopeKind, Standing, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape, Language,
+    Meaning, Place, ScopeKind, Standing, TermShape, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -23,7 +23,6 @@ pub(crate) enum Row {
     Item(Arc<ItemShape>),
     Base(Arc<BaseShape>),
     Constraint(Arc<TermShape>),
-    Given(Arc<TermShape>),
     Import(Arc<ImportShape>),
     Export(Arc<ExportRow>),
     Unit {
@@ -236,6 +235,11 @@ impl Rows<'_> {
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             for meaning in decl.meaning.each().filter(|_| !is_replaced) {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+                if decl.flags.has(Flags::VARIANT) {
+                    // No row can say yet that others find one of several.
+                    self.rows.push((key, Row::Open));
+                    continue;
+                }
                 let count = counts.entry(key).or_default();
                 if *count < facts.rules().telling_decls {
                     *count += 1;
@@ -268,16 +272,18 @@ impl Rows<'_> {
     }
 
     fn given(&mut self) {
-        let facts = self.facts;
-        for (name, value) in &facts.given {
-            self.push(Key::Given(facts.name(*name)), Row::Given(Arc::new(facts.term_shape(*value))));
+        for name in &self.facts.given {
+            self.push(Key::Given(self.facts.name(*name)), Row::Open);
         }
     }
 
     fn imports_and_exports(&mut self) {
         let facts = self.facts;
         for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
-            let shape = facts.import_shape(id);
+            let mut shape = facts.import_shape(id);
+            if import.standing == Standing::Shared {
+                shape.kind = ImportKind::Dynamic;
+            }
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
             // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
             let is_own_unit = self.unit == UnitId::file(self.file);

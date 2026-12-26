@@ -1,6 +1,11 @@
 //! Functions, classes, types, variables and binding patterns.
 
+use std::collections::BTreeMap;
+
 use super::*;
+
+/// Code that gives one name more values than this is not followed.
+const MAX_VALUES: usize = 8;
 
 impl Ecma<'_, '_> {
     /// Takes `source` apart. Without a binding the pattern assigns to names that exist.
@@ -96,7 +101,7 @@ impl Ecma<'_, '_> {
         self.b.facts.terms[source] = self.typed(written, value);
         // A name that starts with nothing gets its type from what it holds later.
         let is_empty = value.is_none_or(|value| self.b.facts.terms[value] == Term::Literal(Literal::Nothing));
-        if is_single && written.is_none() && is_empty && !(self.b.facts.is_untyped && value.is_some()) {
+        if is_single && written.is_none() && is_empty {
             self.b.facts.decls[decl].typing = Typing::Unknown;
         }
     }
@@ -114,6 +119,103 @@ impl Ecma<'_, '_> {
             self.variable_of(left, None, Some(right), self.b.scope());
         }
         is_using
+    }
+
+    /// Takes note that the name under `target` gets a value.
+    pub(super) fn give(&mut self, target: TermId, value: TermId) {
+        if let Term::Name(id) = self.b.facts.terms[target] {
+            self.given.push((id, value));
+        }
+    }
+
+    /// What a name holds that gets the value. Nothing written says what code puts into an array later.
+    pub(super) fn held(&mut self, value: TermId) -> TermId {
+        match self.b.facts.terms[value] {
+            Term::Sequence(_) if self.b.facts.is_untyped => self.b.term(Term::Sequence(Builder::unknown())),
+            _ => value,
+        }
+    }
+
+    /// Settles what the names of the file hold, once all values are known that the file gives them.
+    pub(super) fn settle_values(&mut self) {
+        let mut values = BTreeMap::<usize, Vec<TermId>>::new();
+        for (id, value) in std::mem::take(&mut self.given) {
+            let Use { name, scope, place, .. } = self.b.facts.uses[id];
+            if let Some(decl) = self.b.meant(scope, name).0.filter(|_| place == Place::Bare) {
+                values.entry(decl.index()).or_default().push(value);
+                continue;
+            }
+            // Nobody knows the object, and another file can declare the name. A number or `null` has no members.
+            let of = if let Place::Member(of) = place { self.b.facts.terms[of] } else { Term::Unknown };
+            let is_own = matches!(of, Term::This { .. } | Term::Exports);
+            if self.b.facts.is_untyped && !is_own && !matches!(self.b.facts.terms[value], Term::Literal(_)) {
+                self.b.facts.given.push(name);
+            }
+        }
+        self.b.facts.given.sort_unstable_by_key(|name| name.index());
+        self.b.facts.given.dedup();
+        for (decl, values) in values {
+            self.hold(Id::new(decl), values);
+        }
+        if self.b.facts.is_untyped {
+            self.forget_values();
+        }
+    }
+
+    /// Says what a declaration holds that gets these values later. The compiler of TypeScript checks each of them against
+    /// the first one, so there only a variable gets a type from them that starts without a type and without a value.
+    /// Nobody checks JavaScript, so there it has to be the only value besides `null`, which has no members.
+    fn hold(&mut self, id: DeclId, values: Vec<TermId>) {
+        let is_untyped = self.b.facts.is_untyped;
+        let Decl { kind, typing, .. } = self.b.facts.decls[id];
+        if kind == DeclKind::Class && is_untyped {
+            self.b.facts.decls[id].flags |= Flags::LOOSE;
+        }
+        let is_empty = typing == Typing::Unknown;
+        if kind != DeclKind::Variable || !is_empty && !is_untyped {
+            return;
+        }
+        let values: Vec<_> = values.into_iter().map(|value| self.held(value)).collect();
+        let terms = &self.b.facts.terms;
+        let is_value = |value: &&TermId| terms[**value] != Term::Literal(Literal::Nothing);
+        let is_checked = !is_untyped || is_empty && values.iter().filter(is_value).count() <= 1;
+        if values.iter().any(|value| matches!(terms[*value], Term::Function(_))) {
+            self.b.facts.decls[id].flags |= Flags::CALLABLE;
+        }
+        let (literals, mut all): (Vec<_>, Vec<_>) =
+            values.into_iter().partition(|value| matches!(terms[*value], Term::Literal(_)));
+        if all.is_empty() {
+            all.extend(literals.first());
+        }
+        let is_known = is_checked && all.len() <= MAX_VALUES && all.iter().all(|value| terms[*value] != Term::Unknown);
+        self.b.facts.decls[id].typing = if is_known {
+            let all = self.b.list(&all);
+            Typing::Value(self.b.term(Term::OneOf(all)))
+        } else {
+            Typing::Unknown
+        };
+    }
+
+    /// Takes the type of its value from every JavaScript name that can get another one unseen: a member, which any code
+    /// can reach, and a name that is declared twice.
+    fn forget_values(&mut self) {
+        for index in 0..self.b.facts.decls.len() {
+            let id = Id::new(index);
+            let Decl { name, kind, flags, scope, container, .. } = self.b.facts.decls[id];
+            // No other file can replace the value of a module: `module.exports = new App()`, `export default new App()`.
+            let is_whole = ["default", "exports", WHOLE].contains(&self.b.facts.text(name));
+            if kind != DeclKind::Variable || container == EXPORTS_PATH && is_whole {
+                continue;
+            }
+            let first = self.b.meant(scope, name).0.filter(|_| !flags.has(Flags::MEMBER));
+            if first != Some(id) {
+                self.b.facts.decls[id].typing = Typing::Unknown;
+                first.into_iter().for_each(|first| self.b.facts.decls[first].typing = Typing::Unknown);
+            }
+            if !self.b.facts.is_module && scope == Builder::module_scope() {
+                self.b.facts.decls[id].flags |= Flags::LOOSE;
+            }
+        }
     }
 
     /// Reads the value that a declaration starts with. A function without a name goes by the name of the declaration.

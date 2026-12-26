@@ -17,8 +17,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::facts::{
-    Base, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning, Opening, Place, ScopeId, Term,
-    TermId, TypePath, Usage, UseId,
+    Among, AmongId, Base, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning,
+    Opening, Place, ScopeId, Term, TermId, TypePath, Usage, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Rules};
@@ -248,9 +248,6 @@ pub(crate) struct Resolver<'g> {
     depth: Cell<u32>,
 }
 
-/// How many values of names with one spelling are looked at before nobody knows what such a name holds.
-const MAX_GIVEN: usize = 8;
-
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
 
@@ -463,19 +460,9 @@ impl<'g> Resolver<'g> {
             return find(meaning);
         }
         let found: Vec<_> = meaning.each().map(find).collect();
-        let (mut symbols, mut rest) = (Vec::new(), None);
-        for each in &found {
-            match *each {
-                Resolution::Target(symbol) => symbols.push(symbol),
-                Resolution::Several(set) => {
-                    let set = &self.sets.borrow()[set as usize];
-                    symbols.extend_from_slice(&set.symbols);
-                    rest = rest.or(set.rest);
-                }
-                _ => {}
-            }
-        }
-        self.several(symbols.into_iter(), rest).unwrap_or_else(|| {
+        let named = found.iter().filter(|each| matches!(each, Resolution::Target(_) | Resolution::Several(_)));
+        let (symbols, rest) = self.parted(named.copied());
+        self.several(symbols.into_iter(), rest.first().copied()).unwrap_or_else(|| {
             let is_open = |each: &&Resolution| **each != Resolution::External;
             *found.iter().find(is_open).unwrap_or(&Resolution::External)
         })
@@ -528,9 +515,53 @@ impl<'g> Resolver<'g> {
         match self.facts.uses[id].lexical {
             Lexical::Local(decl) => self.declared(decl),
             Lexical::Import(import) => (self.rules.imported)(self, import, usage),
-            Lexical::Unsure | Lexical::Among(_) => Resolution::Unresolved(Reason::Unsupported),
+            Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
+            Lexical::Among(id) => self.among(id, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
         }
+    }
+
+    fn bound(&self, binder: Binder, usage: Usage) -> Resolution {
+        match binder {
+            Binder::Decl(decl) => self.declared(decl),
+            Binder::Import(import) => (self.rules.imported)(self, import, usage),
+        }
+    }
+
+    /// What a name means that is one of several bindings: whatever one of them means.
+    fn among(&self, id: AmongId, usage: Usage) -> Resolution {
+        let Among { each, is_open } = &self.facts.among[id];
+        let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
+        let (symbols, mut others) = self.parted(each.iter().map(|binder| match self.bound(*binder, usage) {
+            // A set names the declarations of this file as other files do.
+            Resolution::Local(decl) => {
+                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
+            }
+            // It has no room for a module yet.
+            Resolution::Module(_) => unknown,
+            other => other,
+        }));
+        others.extend(is_open.then_some(unknown));
+        // Whatever is not known counts more than something outside the project.
+        let rest = others.iter().find(|other| **other != Resolution::External).or(others.first()).copied();
+        self.several(symbols.into_iter(), rest).or(rest).unwrap_or(unknown)
+    }
+
+    /// The declarations of several results, and whatever else they say.
+    fn parted(&self, results: impl Iterator<Item = Resolution>) -> (Vec<Symbol>, Vec<Resolution>) {
+        let (mut symbols, mut others) = (Vec::new(), Vec::new());
+        for result in results {
+            match result {
+                Resolution::Target(symbol) => symbols.push(symbol),
+                Resolution::Several(set) => {
+                    let set = &self.sets.borrow()[set as usize];
+                    symbols.extend_from_slice(&set.symbols);
+                    others.extend(set.rest);
+                }
+                other => others.push(other),
+            }
+        }
+        (symbols, others)
     }
 
     /// What the open scopes between a use and its lexical answer say about the name, from the inside out. Nothing if

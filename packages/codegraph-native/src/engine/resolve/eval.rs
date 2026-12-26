@@ -82,14 +82,24 @@ impl<'g> Resolver<'g> {
         // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
         let receiver = name.of.map(|of| self.eval_value(at.at(of)));
         if let Some(outside @ Ty::Outside(_)) = receiver {
-            return if self.is_given(name.name) { Ty::Unknown } else { outside };
+            let is_given = self.facts.is_untyped && self.reader.is_given(name.name);
+            return if is_given { Ty::Unknown } else { outside };
         }
         if let (Bound::Parameter(index), false) = (name.bound, at.is_own()) {
             let symbol = Symbol { file: at.file(), stable: index as u64 };
             return Ty::Parameter { symbol, index, constraint: Rc::new(Ty::Unknown) }.type_name();
         }
-        if let Some(narrowed) = at.is_own().then(|| self.narrowed(id)).flatten() {
-            return self.type_of_item(Item::own(self.file, self.facts, narrowed));
+        match at.is_own().then(|| self.facts.uses[id].lexical) {
+            // This declaration only narrows the type of the one that the name means.
+            Some(Lexical::Local(decl)) if self.facts.decls[decl].narrows.is_some() => {
+                return self.type_of_item(Item::own(self.file, self.facts, decl));
+            }
+            Some(Lexical::Among(among)) => {
+                let Among { each, is_open } = &self.facts.among[among];
+                let types = each.iter().map(|binder| self.type_of(self.bound(*binder, name.usage)));
+                return self.per_build(types.chain(is_open.then_some(Ty::Unknown)).collect());
+            }
+            _ => {}
         }
         let resolution = self.meaning(at, id);
         if resolution == Resolution::External {
@@ -102,8 +112,6 @@ impl<'g> Resolver<'g> {
                     self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
                 };
                 match item.typing {
-                    // What code in other files gives to the member decides here as well.
-                    _ if item.flags.has(Flags::LOOSE) => known(),
                     Typing::Unknown => known(),
                     Typing::Written(term) | Typing::Value(term) => {
                         self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
@@ -170,14 +178,6 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// The declaration that only narrows the type of the one the name means.
-    fn narrowed(&self, id: UseId) -> Option<DeclId> {
-        match self.facts.uses[id].lexical {
-            Lexical::Local(decl) if self.facts.decls[decl].narrows.is_some() => Some(decl),
-            _ => None,
-        }
-    }
-
     pub(super) fn type_of(&self, resolution: Resolution) -> Ty<'g> {
         match resolution {
             Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
@@ -219,25 +219,6 @@ impl<'g> Resolver<'g> {
         } else {
             Origin::Open
         }
-    }
-
-    /// Whether code gives something of the project to an outside name: `window.app = new App()`.
-    pub(super) fn is_given(&self, name: Name) -> bool {
-        let is_own = |(at, value)| at == MAX_GIVEN || !self.eval(value).is_of_platform();
-        self.facts.is_untyped && self.reader.given(name).enumerate().any(is_own)
-    }
-
-    /// The type of what starts with a value of the type `own` and takes any other one that code gives it. Who gives it to
-    /// which object, nobody here follows, so every value for a name of the same spelling has to agree.
-    fn kept(&self, own: Ty<'g>, name: Name) -> Ty<'g> {
-        let mut values = self.reader.given(name).enumerate();
-        let kept = values.try_fold(own, |own, (at, value)| match self.eval(value) {
-            _ if at == MAX_GIVEN => None,
-            value if self.is_same(&own, &value) => Some(own),
-            value if own.is_of_platform() && value.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
-            _ => None,
-        });
-        kept.unwrap_or(Ty::Unknown)
     }
 
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
@@ -282,10 +263,8 @@ impl<'g> Resolver<'g> {
                 _ => typing(),
             },
             DeclKind::Variable => match item.typing {
-                Typing::Value(value) if self.rules.holds_types => match self.eval(item.written(value)) {
-                    own if flags.has(Flags::LOOSE) && !matches!(own, Ty::Unknown) => self.kept(own, item.name),
-                    own => own,
-                },
+                Typing::Value(_) if flags.has(Flags::LOOSE) && self.reader.is_given(item.name) => Ty::Unknown,
+                Typing::Value(value) if self.rules.holds_types => self.eval(item.written(value)),
                 _ => typing(),
             },
             // Its name stands for another value later.

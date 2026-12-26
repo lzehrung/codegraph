@@ -374,7 +374,7 @@ impl<'g> Resolver<'g> {
             return Passes::new(clauses, stars);
         }
         let mut bound = HashedMap::default();
-        for (id, import) in facts.imports.iter().filter(|(_, import)| facts.scopes[import.scope].parent.is_none()) {
+        for (id, import) in facts.imports.iter().filter(|(id, _)| facts.is_found_by_name(*id)) {
             if let Some(local) = import.local {
                 bound.entry(facts.name(local)).or_insert(id);
             }
@@ -624,7 +624,7 @@ impl<'g> Resolver<'g> {
             return Ty::Module(Module::Globals);
         }
         // Typed code gives an outside name no other value, so nobody there has to ask which import binds the name.
-        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.is_given(name.name) {
+        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.reader.is_given(name.name) {
             return Ty::Unknown;
         }
         Ty::Outside(match receiver {
