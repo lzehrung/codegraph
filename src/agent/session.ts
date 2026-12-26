@@ -59,7 +59,7 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
-import { STAMP_GRAIN_MS } from "../util/observation.js";
+import { isSettled, STAMP_GRAIN_MS, type Observation } from "../util/observation.js";
 import {
   PYTHON_LEGACY_SETUP,
   PYTHON_MANIFEST,
@@ -974,13 +974,14 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       now: performance.now(),
     });
 
-  // Asks about the inputs that `watch` raises no event for, such as the manifest of a package under `node_modules`.
-  // Undefined when the watch reports on every one of them.
+  // Asks about the inputs that `watch` raises no event for: those in ignored directories, such as the manifest of a package
+  // under `node_modules`, and those that the system refused, which it can grant without a trace. Undefined without any.
   const checkOutsideWatch = (watch: AgentChangeWatch): InputCheck | undefined => {
     if (!cachedInputs) return undefined;
     if (unwatchedInputs?.of !== cachedInputs || unwatchedInputs.watch !== watch) {
       const { inputs } = cachedInputs;
-      const outside = [...inputs.keys()].filter((file) => !watch.reportsChangesTo(file));
+      const isReported = (file: string, seen: Observation): boolean => isSettled(seen) && watch.reportsChangesTo(file);
+      const outside = [...inputs].flatMap(([file, seen]) => (isReported(file, seen) ? [] : [file]));
       const check = outside.length ? createInputCheck(options.root, inputs, outside, cachedInputs) : undefined;
       unwatchedInputs = { of: cachedInputs, watch, check };
     }

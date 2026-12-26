@@ -8,6 +8,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from "../src/agent/session.js";
+import { attachSessionChangeWatch, runWithWatchedFreshness } from "../src/agent/watched-freshness.js";
 import { engineViewOf } from "../src/engine/view.js";
 import { goToDefinition, type BuildOptions } from "../src/index.js";
 import { createInputCheck, type InputCheck } from "../src/indexer/index-inputs.js";
@@ -399,14 +400,19 @@ describe("an index that follows files beside its listing", () => {
     const session = open(root, { cache: "memory" });
     const before = await answers(root, await session.loadProject(), AT);
     const grant = refuse(normalizePath(path.join(root, "base.json")), ["looks", "reads"]);
+    let clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
     const ask = async (): Promise<unknown[]> => {
-      session.markChanged!();
-      const { state } = await session.checkFreshness!();
+      clock += 6_000;
+      const { state } = await runWithWatchedFreshness(session, async () => await session.checkFreshness!());
       const cold = await answers(root, await open(root, { cache: "off" }).loadProject(), AT);
       expect(await answers(root, await session.loadProject(), AT)).toEqual(cold);
       return [state, JSON.stringify(cold) === JSON.stringify(before)];
     };
     expect(await ask()).toEqual(["refreshed", false]);
+    // Nobody writes the file when the system grants it, so a watch that reports every change stays quiet.
+    attachSessionChangeWatch(session, { coverage: () => 1, reportsChangesTo: () => true, settled: () => true });
+    expect(await ask()).toEqual(["fresh", false]);
     expect(await ask()).toEqual(["fresh", false]);
     grant();
     expect(await ask()).toEqual(["refreshed", true]);
