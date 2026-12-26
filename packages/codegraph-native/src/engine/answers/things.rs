@@ -84,7 +84,7 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
 }
 
 /// What the token of a declaration in a block names besides, and the term for what holds that.
-fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution)> {
+pub(super) fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution)> {
     let facts = generation.facts(at.file)?;
     let also = UseId::new(facts.declaring_use(at.decl)?.index() + 1);
     let Place::Also(of) = facts.uses.as_slice().get(also.index())?.place else { return None };
@@ -138,6 +138,25 @@ fn parts_in(generation: &Generation, file: FileId, name: Name, own: &[Declared])
         own.contains(&Declared::of_symbol(generation, symbol)?).then_some(Declared { file, decl })
     });
     parts.collect()
+}
+
+/// The module that the block around a declaration at its top names.
+fn way_of(generation: &Generation, at: Declared) -> Option<FileId> {
+    let Term::Loaded(import) = generation.facts(at.file)?.terms[added_to(generation, at)?.0] else { return None };
+    match generation.imports(at.file)?.targets[import.index()] {
+        ImportTarget::File(file) => Some(file),
+        _ => None,
+    }
+}
+
+/// Leaves out the parts that blocks add through another module than the one around the target does, and gives that
+/// module if there are any. Only the order of the files says whether the compiler makes one type of both groups, so the
+/// search meets each of these parts as a doubt.
+pub(super) fn keep_way(generation: &Generation, target: Declared, parts: &mut Vec<Declared>) -> Option<FileId> {
+    let way = way_of(generation, target)?;
+    let all = parts.len();
+    parts.retain(|part| way_of(generation, *part).is_none_or(|other| other == way));
+    (parts.len() < all).then_some(way)
 }
 
 /// Whether some file imports the module to which a block adds. `of` holds there what the target adds to.

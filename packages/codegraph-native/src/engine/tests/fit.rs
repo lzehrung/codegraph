@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use tree_sitter::{Node, Parser};
 
-use super::support::{uses_of, Fixture};
+use super::support::{ask, uses_of, Fixture};
 use crate::engine::answers::Purpose;
 use crate::engine::arena::{Arena, Id};
 use crate::engine::facts::testing::{
@@ -159,14 +159,21 @@ fn kotlin(node: Node, b: &mut Builder) {
             let flags = if is_member { Flags::MEMBER } else { Flags::default() };
             let decl = b.declare(node.child_by_field_name("name").unwrap(), DeclKind::Function, flags);
             b.enter(ScopeKind::Function, b.span(node));
-            let mut params = Vec::new();
-            for parameter in parts(child(node, "function_value_parameters").unwrap()) {
-                let [name, ty] = parts(parameter)[..] else { panic!("a parameter has a name and a type") };
+            let mut params: Vec<(TermId, Tag)> = Vec::new();
+            for part in parts(child(node, "function_value_parameters").unwrap()) {
+                if part.kind() != "parameter" {
+                    // The grammar puts the value of a parameter behind it.
+                    params.last_mut().unwrap().1.marks = Marks::OPTIONAL;
+                    continue;
+                }
+                let [name, ty] = parts(part)[..] else { panic!("a parameter has a name and a type") };
                 let parameter = b.declare(name, DeclKind::Variable, Flags::PARAMETER);
-                params.push(kotlin_type(ty, b));
-                b.facts.decls[parameter].typing = Typing::Written(*params.last().unwrap());
+                let ty = kotlin_type(ty, b);
+                b.facts.decls[parameter].typing = Typing::Written(ty);
+                let label = Some(b.facts.decls[parameter].name);
+                params.push((ty, Tag { label, parameter: Some(parameter), ..Tag::default() }));
             }
-            let signature = Signature { params: b.list(&params), ..Signature::default() };
+            let signature = Signature { params: b.tagged(&params), ..Signature::default() };
             b.facts.decls[decl].signature = Some(b.facts.signatures.push(signature));
             kotlin(child(node, "function_body").unwrap(), b);
             b.leave();
@@ -185,29 +192,44 @@ fn kotlin_type(node: Node, b: &mut Builder) -> TermId {
     if node.kind() == "user_type" {
         return b.name_term(node.named_child(0).unwrap(), Place::Bare, Usage::Type);
     }
-    let [receiver, _, result] = parts(node)[..] else { panic!("the snippet has one function type") };
-    let (receiver, result) = (kotlin_type(receiver, b), kotlin_type(result, b));
-    let signature = Signature { receiver: Some(receiver), results: b.list(&[result]), ..Signature::default() };
+    let (receiver, result) = match parts(node)[..] {
+        [receiver, _, result] => (Some(kotlin_type(receiver, b)), kotlin_type(result, b)),
+        [_, result] => (None, kotlin_type(result, b)),
+        _ => panic!("a function type has parameters and a result"),
+    };
+    let signature = Signature { receiver, results: b.list(&[result]), ..Signature::default() };
     let signature = b.facts.signatures.push(signature);
     b.term(Term::Function(signature))
 }
 
-/// `callee(arguments) { body }`: the lambda is the last argument, and its scope takes names from a receiver that only
-/// the declaration of the callee names.
+/// `callee(argument, label = argument) { body }`: a lambda takes names from a receiver that only the declaration of the
+/// callee names.
 fn kotlin_call(node: Node, b: &mut Builder) -> TermId {
-    let lambda = child(node, "annotated_lambda");
-    let inner = lambda.and_then(|_| child(node, "call_expression")).unwrap_or(node);
+    let behind = child(node, "annotated_lambda");
+    let inner = behind.and_then(|_| child(node, "call_expression")).unwrap_or(node);
     let callee = b.name_term(inner.named_child(0).unwrap(), Place::Bare, Usage::Call(None));
-    let mut args: Vec<_> = parts(child(inner, "value_arguments").unwrap()).iter().map(|_| Builder::unknown()).collect();
+    // The labels and the lambdas need the call before it is read to its end.
     let call = b.term(Term::Unknown);
-    if let Some(lambda) = lambda {
-        let scope = b.enter(ScopeKind::Function, b.span(lambda));
-        b.facts.scopes[scope].opening = Some(Opening::ReceiverOfArgument { call, argument: args.len() as u32 });
-        parts(lambda).into_iter().for_each(|part| kotlin(part, b));
-        b.leave();
-        args.push(Builder::unknown());
+    let mut args = Vec::new();
+    for arg in child(inner, "value_arguments").map(parts).unwrap_or_default().into_iter().chain(behind) {
+        let marks = if Some(arg) == behind { Marks::BEHIND } else { Marks::default() };
+        let words = parts(arg);
+        let label = words[..words.len() - 1].first().map(|label| {
+            let id = b.add_use(*label, Place::Argument(call), Usage::Read);
+            b.facts.uses[id].name
+        });
+        let value = *words.last().unwrap();
+        if value.kind() == "lambda_literal" {
+            let scope = b.enter(ScopeKind::Function, b.span(value));
+            b.facts.scopes[scope].opening = Some(Opening::ReceiverOfArgument { call, argument: args.len() as u32 });
+            parts(value).into_iter().for_each(|part| kotlin(part, b));
+            b.leave();
+        } else {
+            kotlin(value, b);
+        }
+        args.push((Builder::unknown(), Tag { label, parameter: None, marks }));
     }
-    let args = b.list(&args);
+    let args = b.tagged(&args);
     b.facts.terms[call] = Term::Call { callee, args };
     call
 }
@@ -219,6 +241,35 @@ fn a_kotlin_lambda_with_receiver_takes_names_from_the_type_its_callee_declares()
     let calls: Vec<_> = targets.iter().filter(|(line, _)| *line > 4).collect();
     // Inside the lambda the member of `Server` comes before the parameter around it, and after it the parameter is back.
     assert_eq!(calls, [&(5, "main.kt:1".to_string()), &(6, "main.kt:4".to_string())]);
+}
+
+/// The lambda goes to the last parameter, or to the one with its label. A function type without a receiver opens nothing,
+/// which is not the same as nobody knowing.
+#[test]
+fn a_kotlin_lambda_opens_what_its_own_parameter_says() {
+    let (member, outside) = ("main.ts:1:17 save", "main.ts:2:5 save");
+    let unknown = "Unresolved(UnknownReceiver)";
+    let cases = [
+        ("Box.() -> Unit", "configure { save() }", member),
+        ("Box.() -> Unit", "configure(2) { save() }", member),
+        ("Box.() -> Unit", "configure(block = { save() }, n = 2)", member),
+        ("() -> Unit", "configure { save() }", outside),
+        ("() -> Unit", "configure(block = { save() })", outside),
+        // The call can only fail, or nobody here knows what it calls.
+        ("Box.() -> Unit", "configure(1, 2) { save() }", unknown),
+        ("Box.() -> Unit", "elsewhere { save() }", unknown),
+        ("Box", "configure { save() }", unknown),
+    ];
+    for (block, call, expected) in cases {
+        let source = format!(
+            "class Box {{ fun save() {{}} }}\nfun save() {{}}\nfun configure(n: Int = 1, block: {block}) {{}}\nfun main() {{ {call} }}\n"
+        );
+        let read = |source: &str| lower_with("kotlin", source, kotlin);
+        let found = with_table(super::python::table(), || {
+            with_rules(read, || ask(&Fixture::new(&[("main.ts", &source)]).now(), "main.ts", &source, "{ |save()"))
+        });
+        assert_eq!(found, [expected], "{call} for a parameter of the type {block}");
+    }
 }
 
 /// Without a word about bare names each can be a member, so nothing is certain in a function until its rule says what the
@@ -245,7 +296,7 @@ fun main(stop: Server) { fun inner() { stop() } }
     assert_eq!(open, [start.clone(), start, stop]);
 }
 
-/// `send(port=1)` names a parameter from another file. Nobody works out yet which one, so a label is a doubt for each of its
+/// `send(port=1)` can name a parameter from another file. Where nobody finds out which one, it is a doubt for each of its
 /// name, also if no rule has thought of labels.
 #[test]
 fn a_label_can_be_the_parameter_of_a_function_elsewhere() {
@@ -258,7 +309,7 @@ fn a_label_can_be_the_parameter_of_a_function_elsewhere() {
     };
     let (own, call) = ("kit.ts:2:10 port", "from kit import send\nport = 2\nsend(port=1)\n");
     let jobs = [
-        (call, "OpenUse(Unsupported) job.ts:3:6 port"),
+        (call, "OpenUse(NoSuchMember) job.ts:3:6 port"),
         ("send(port=1\n", "SyntaxError job.ts:1:6 port"),
         ("from kit import send # \u{FFFD}\n", "UnreadableFile job.ts"),
     ];
@@ -268,7 +319,8 @@ fn a_label_can_be_the_parameter_of_a_function_elsewhere() {
         for (job, doubt) in jobs {
             assert_eq!(uses(reach, job, "(|port"), [own, doubt]);
         }
-        assert_eq!(with_defect(forgotten.clone(), || uses(reach, call, "(|port")), [own, jobs[0].1]);
+        let found = with_defect(forgotten.clone(), || uses(reach, call, "(|port"));
+        assert_eq!(found, [own, "OpenUse(Unsupported) job.ts:3:6 port"]);
         assert_eq!(uses(reach, call, "|size"), [""; 0]);
     }
     // In a language without labels only the function itself can name it.

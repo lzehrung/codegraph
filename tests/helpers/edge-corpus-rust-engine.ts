@@ -23,6 +23,11 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
     "go/receiver-guards/embedded-selectors/main.go:82 @goto box_type: expected tests/edge-corpus/go/receiver-guards/embedded-selectors/store/repo.go:7, observed embedded-selectors/main.go:75:24",
     "go/receiver-guards/embedded-selectors/main.go:82 @ref box_type: expected a reference, observed none",
   ],
+  "The class behind `new (class extends Base {})()` is known, so every use is found and its override is renamed along.":
+    [
+      "typescript/receiver-guards/class-expression-override/base.ts:2 @coverage class_expression_override_base: expected partial, observed complete",
+      "typescript/receiver-guards/class-expression-override/base.ts:2 @rename class_expression_override_base: expected unsafe, observed safe",
+    ],
   "In a case with one type the variable has that type, and the scopes prove its uses.": [
     "go/receiver-guards/embedded-selectors/main.go:53 @coverage case_binding: expected partial, observed complete",
     "go/receiver-guards/embedded-selectors/main.go:53 @rename case_binding: expected unsafe, observed safe",

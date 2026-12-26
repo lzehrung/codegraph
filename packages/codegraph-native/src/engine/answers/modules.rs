@@ -104,7 +104,7 @@ fn ways_to_file(
     let mentions = generation.mentions();
     let mut files = mentions.of([About::Takes(module), About::Runs(module), About::PassesOn(module)]);
     // An import that finds no package can lead to every file.
-    let astray = mentions.of([About::Misses(family, false)]).into_iter();
+    let astray = mentions.of([About::Strays(family)]).into_iter();
     doubts.extend(astray.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }));
     let (mut names, mut public, mut held) = (Names::default(), Names::default(), Names::default());
     for &file in &files {

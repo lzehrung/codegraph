@@ -32,6 +32,7 @@ pub(super) static RULES: Rules = Rules {
     conditions: |_, _| Vec::new(),
     // Which scripts run in one program is written in configuration that nothing here reads.
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Unknown },
+    constructor: None,
     telling_decls: 1,
     import_target: |resolver, import| resolver.ecma_import_target(import),
     export_target: |resolver, from| resolver.ecma_export_target(from),

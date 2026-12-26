@@ -46,8 +46,10 @@ pub(crate) enum About<'a> {
     TakesFromOutside(&'a str),
     /// It belongs to the family, and one of its types makes names out of those of members.
     Derives(Family),
-    /// It belongs to the family, and one of its imports leads nowhere. A relative path at least says where to.
-    Misses(Family, bool),
+    /// It belongs to the family, and one of its imports leads nowhere.
+    Misses(Family),
+    /// The same for an import that finds no package, while a relative path at least says where it leads.
+    Strays(Family),
     /// It has the word in a text that no rule took, where it can name anything.
     Lost(Name),
 }
@@ -98,6 +100,9 @@ impl Source {
         if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
             keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
             clauses(facts, leads, |about| keys.push(about.into()));
+            let mut targets = leads.targets.iter().chain(leads.exports.iter().flatten());
+            let is_lost = targets.any(|target| *target == ImportTarget::Missing);
+            keys.extend(is_lost.then(|| KeyHash::from(About::Misses(self.family))));
         }
         keys.sort_unstable();
         keys.dedup();
@@ -154,12 +159,13 @@ pub(crate) fn renames<'f>(
 
 /// What the import and export clauses of a file have to do with modules.
 fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About)) {
-    let misses = |from: &str| About::Misses(facts.language.family(), from.starts_with('.'));
+    let family = facts.language.family();
+    let is_stray = |target: ImportTarget, from: &str| target == ImportTarget::Missing && !from.starts_with('.');
     for (id, import) in facts.imports.iter() {
         let is_effect = import.kind == ImportKind::Effect;
         for target in leads.targets_of(id) {
-            if target == ImportTarget::Missing {
-                add(misses(&import.from));
+            if is_stray(target, &import.from) {
+                add(About::Strays(family));
             }
             let ImportTarget::File(module) = target else {
                 if !is_effect {
@@ -208,8 +214,8 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
             ExportTarget::Own(_) | ExportTarget::Open => continue,
         };
         leads.exports_of(id).for_each(|target| pass_on(target, is_whole));
-        if leads.exports_of(id).any(|target| target == ImportTarget::Missing) {
-            add(misses(from));
+        if leads.exports_of(id).any(|target| is_stray(target, from)) {
+            add(About::Strays(family));
         }
     }
 }

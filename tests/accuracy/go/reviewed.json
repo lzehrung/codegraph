@@ -1,0 +1,181 @@
+[
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-double-pointer-invalid",
+    "tags": [],
+    "view": "production",
+    "at": ["store/repo.go", 5, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-double-pointer-invalid",
+    "tags": [],
+    "view": "production",
+    "at": ["store/repo.go", 5, 16],
+    "question": "rename",
+    "next": "len",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-pkg-name-shadowed-before-var",
+    "tags": [],
+    "view": "production",
+    "at": ["store/repo.go", 5, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-pkg-name-shadowed-before-var",
+    "tags": [],
+    "view": "production",
+    "at": ["store/repo.go", 5, 16],
+    "question": "rename",
+    "next": "len",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-type-definition-no-method-inheritance",
+    "tags": [],
+    "view": "production",
+    "at": ["store/repo.go", 5, 16],
+    "question": "rename",
+    "next": "CodegraphTruthName",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-type-definition-no-method-inheritance",
+    "tags": [],
+    "view": "production",
+    "at": ["store/repo.go", 5, 16],
+    "question": "rename",
+    "next": "len",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": [],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_5_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["jsoniter"],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_5_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["nomsgpack"],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_4_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "tags": ["sonic"],
+    "view": "tests",
+    "at": ["binding/binding_test.go", 99, 2],
+    "question": "rename",
+    "next": "CodegraphTruthName_5_99_2",
+    "reason": "Another type has the same members, and code sees values of both. Nothing proves that they never meet, and then a new name parts the types."
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-cross-file-receivers",
+    "question": "rename",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one.",
+    "places": {
+      "other/repo.go": "4:17",
+      "store/repo.go": "5:16"
+    }
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-ambiguous-embedded-promotion",
+    "question": "rename",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one.",
+    "places": {
+      "a/repo.go": "5:16",
+      "b/repo.go": "5:17"
+    }
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-receiver-guards-embedded-selectors",
+    "question": "rename",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one.",
+    "places": {
+      "main.go": "11:15",
+      "store/repo.go": "5:14"
+    }
+  },
+  {
+    "kind": "lostRight",
+    "project": "edge-corpus-go-resolution",
+    "question": "rename",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one.",
+    "places": {
+      "widget/methods.go": "9:19 14:16"
+    }
+  },
+  {
+    "kind": "lostRight",
+    "project": "sample-go-main-core",
+    "question": "rename",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one.",
+    "places": {
+      "embedding.go": "7:24 16:25"
+    }
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "question": "rename",
+    "reason": "A string has the name of the member, and nothing says whether code reads the member by it.",
+    "places": {
+      "binding/default_validator_test.go": "53:3 54:3",
+      "binding/form_mapping.go": "142:2",
+      "context_test.go": "3618:2",
+      "response_writer.go": "51:2",
+      "response_writer_test.go": "39:2"
+    }
+  },
+  {
+    "kind": "lostRight",
+    "project": "gin",
+    "question": "rename",
+    "reason": "An interface of another module can need any exported method, and nothing here says which one.",
+    "places": {
+      "binding/json_test.go": "117:19 124:19 173:27 180:27",
+      "context.go": "158:19 164:19 186:19 208:19 216:19 222:19 231:19 239:19 247:19 305:19 320:19 325:19 330:19 335:19 340:19 345:19 350:19 355:19 360:19 365:19 370:19 375:19 380:19 385:19 390:19 395:19 400:19 405:19 410:19 415:19 420:19 425:19 430:19 435:19 440:19 445:19 450:19 455:19 460:19 465:19 470:19 475:19 480:19 485:19 491:19 521:19 547:19 563:19 572:19 589:19 596:19 603:19 618:19 633:19 642:19 662:19 669:19 676:19 733:19 785:19 790:19 795:19 800:19 805:19 810:19 815:19 832:19 860:19 889:19 895:19 901:19 907:19 913:19 919:19 925:19 931:19 941:19 950:19 968:19 973:19 978:19 983:19 988:19 997:19 1049:19 1058:19 1064:19 1138:19 1143:19 1151:19 1177:19 1220:19 1234:19 1241:19 1248:19 1265:19 1271:19 1277:19 1283:19 1288:19 1293:19 1298:19 1303:19 1330:19 1345:19 1363:19 1373:19 1382:19 1418:19 1454:19 1485:19",
+      "deprecated.go": "17:19",
+      "errors.go": "49:19 98:20 116:20 130:20",
+      "gin.go": "67:24 288:23 344:23 371:23 474:23 658:23 673:23 709:23",
+      "logger.go": "94:30 112:30 133:30 157:30 162:30",
+      "render/render_test.go": "335:17",
+      "routergroup.go": "106:27",
+      "testdata/protoexample/test.pb.go": "39:14 105:14 124:16 131:16 138:16 145:16 173:28 192:30",
+      "tree.go": "40:18"
+    }
+  }
+]

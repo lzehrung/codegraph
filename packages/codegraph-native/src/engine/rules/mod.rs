@@ -117,6 +117,8 @@ pub(crate) struct Rules {
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
     /// How do two files of the family stand to each other?
     pub relation: fn(&Reader, FileId, FileId) -> Relation,
+    /// Which member runs when code calls a type? Nobody asks where a call cannot name a parameter.
+    pub constructor: Option<&'static str>,
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
     pub telling_decls: usize,

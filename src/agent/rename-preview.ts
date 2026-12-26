@@ -493,17 +493,28 @@ export async function previewRenameInSnapshot(
   const boundedSemanticReferences = boundList(semanticReferences, maxEdits);
   const referenceLimitExceeded = boundedSemanticReferences.omitted > 0;
   const selectedReferences = boundedSemanticReferences.items;
-  const importDeclarations = await collectImportDeclarationCandidates(
-    selectedReferences,
-    resolved.def.localName,
-    loadSource,
-  );
+  // The Rust engine lists each name in an import or export clause that changes, and leaves out those that stay.
+  const listsClauses = !!engineFileOf(snapshot.index, resolved.def.file);
+  const importDeclarations: ImportDeclarationScan = listsClauses
+    ? { candidates: [], missing: [] }
+    : await collectImportDeclarationCandidates(selectedReferences, resolved.def.localName, loadSource);
   // Terraform exports are its `variable` and `output` declarations, which the definition and
   // reference edits already cover; the ECMAScript export-text scan would match comments.
-  const exportDeclarations: ExportDeclarationScan =
-    isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file)
-      ? { candidates: [], missingFiles: [] }
-      : await collectExportDeclarationCandidates(snapshot, resolved.def, loadSource);
+  const hasOwnExports =
+    isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file);
+  const scannedExports: ExportDeclarationScan = hasOwnExports
+    ? { candidates: [], missingFiles: [] }
+    : await collectExportDeclarationCandidates(snapshot, resolved.def, loadSource);
+  // There the scan only tells which of the listed names stand in an export clause.
+  const listed = new Set(selectedReferences.map(({ file, range }) => shorthandKey(file, range.start.index)));
+  const exportDeclarations: ExportDeclarationScan = listsClauses
+    ? {
+        candidates: scannedExports.candidates.filter(({ file, range }) =>
+          listed.has(shorthandKey(file, range.start.index)),
+        ),
+        missingFiles: [],
+      }
+    : scannedExports;
   const allCandidates: CandidateEdit[] = [
     ...definitionCandidates,
     ...importDeclarations.candidates,

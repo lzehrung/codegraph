@@ -557,10 +557,15 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(preview.unsafeSites).toMatchObject(sites);
   });
 
-  // A rename edits the callers of `exports.helper` but not that key, so it must not be called safe.
+  // A rename edits the callers of `exports.helper` but not that key, so it must not be called safe. The name of a function
+  // that such a key holds is its own.
   it.each([
     ["exports.helper = function helper() { return 1; };", 2, "partial"],
-    ["function helper() { return 1; }\nexports.helper = helper;", 1, byEngine("a CommonJS export", "partial", "kept")],
+    [
+      "function helper() { return 1; }\nexports.helper = helper;",
+      1,
+      byEngine("a CommonJS export", "partial", "complete"),
+    ],
     ["module.exports.helper = function helper() { return 1; };", 2, "partial"],
     ["function helper() { return 1; }\nmodule.exports = { helper };", 1, "complete"],
     ["export function helper() { return 1; }", 1, "complete"],
@@ -575,8 +580,7 @@ describe("reference coverage accounts for same-name tokens", () => {
     const target = await requestAt(root, { file: "util.js", line: 1, token: "helper", occurrence });
     const refs = await findReferences(index, target);
     if (refs.status !== "ok") throw new Error(refs.reason);
-    // Every use is in the list, and the property that others load keeps its spelling.
-    expect(refs.referenceCoverage.state).toBe(state === "kept" ? "complete" : state);
+    expect(refs.referenceCoverage.state).toBe(state);
     const handle = symbolId(refs.definition);
     const preview = await previewRenameInSnapshot(await snapshotOf(root, index), { root, handle, newName: "renamed" });
     expect(preview.safe).toBe(state === "complete");

@@ -91,6 +91,7 @@ fn a_member_that_nothing_else_needs_takes_a_new_name() {
         "export class Box { run() {} }\nexport class Can { run() {} }\nexport const box = new Box()",
         "export class Box { private run() {} }\nexport interface Can { run(): void }",
         "export class Box { private run() {} }\nexport const get = (box: Box) => box['run']",
+        "export class Box { run() {} }\nexport type Texts<T extends string[]> = { [K in keyof T]: `${T[K]}` }",
     ] {
         against_run(source);
     }
@@ -185,8 +186,11 @@ fn a_name_that_the_language_looks_for_keeps_its_spelling() {
     let jsx = "declare namespace JSX { interface IntrinsicElements { a: string } }\nexport {}\n";
     assert_eq!(against(&[("a.tsx", jsx)], "|JSX"), ["Fixed a.tsx:1:19 JSX"]);
     assert_eq!(against(&[("a.tsx", jsx)], "|IntrinsicElements"), ["Fixed a.tsx:1:35 IntrinsicElements"]);
-    let other = "declare namespace Kit { interface IntrinsicElements { a: string } }\nexport {}\n";
-    assert_eq!(against(&[("a.tsx", other)], "|IntrinsicElements"), [""; 0]);
+    // The compiler takes nothing from another namespace, and only certain types from this one.
+    let kit = "declare namespace Kit { interface IntrinsicElements { a: string } }\nexport {}\n";
+    assert_eq!(against(&[("a.tsx", kit)], "|IntrinsicElements"), [""; 0]);
+    let other = "export namespace JSX { interface Attributes { a: string } }\n";
+    assert_eq!(against(&[("a.tsx", other)], "|Attributes"), [""; 0]);
     let class = "class Box { private constructor() {} }";
     assert_eq!(against(&[("a.ts", class)], "|constructor"), ["Fixed a.ts:1:21 constructor"]);
     let main = "package main\n\nfunc init() {}\n\nfunc main() {}\n\ntype box struct{}\n\nfunc (box) init() {}\n";
@@ -203,6 +207,19 @@ fn a_global_type_can_be_a_part_of_one_that_the_platform_declares() {
     assert_eq!(against(&[("a.d.ts", "interface Shape { a: 1 }")], "|Shape"), ["Linked a.d.ts:1:11 Shape"]);
     assert_eq!(against(&[("a.d.ts", "type Shape = { a: 1 }")], "|Shape"), [""; 0]);
     assert_eq!(against(&[("a.ts", "interface Shape { a: 1 }\nexport {}")], "|Shape"), [""; 0]);
+}
+
+/// `suite.Run` looks for `SetupTest`, and no name here says so.
+#[test]
+fn another_module_can_need_an_exported_go_method() {
+    let source = "package a\n\ntype Box struct{ Size int }\n\nfunc (b *Box) SetupTest() {}\n\nfunc (b *Box) size() int { return b.Size }\n\n\
+        type Kit interface{ Open() }\n\nfunc Open() {}\n";
+    let to = |quote| against(&[("a.go", source)], quote);
+    assert_eq!(to("|SetupTest"), ["Outside a.go:5:15 SetupTest"]);
+    assert_eq!(to("|Open() }"), ["Outside a.go:9:21 Open"]);
+    for quote in ["|Size int", "|size", "func |Open"] {
+        assert_eq!(to(quote), [""; 0], "{quote}");
+    }
 }
 
 /// JavaScript has its types in comments, which the compiler reads. In TypeScript a comment is only read by people.
@@ -251,11 +268,12 @@ fn a_name_in_a_documentation_tag_is_no_use_and_still_needed() {
 
 #[test]
 fn a_declaration_that_another_one_can_belong_to_is_not_renamed_alone() {
-    let alias = [("a.ts", "export function value() {}\n"), ("b.ts", "export { value as value } from './a'\n")];
-    assert_eq!(against(&alias, "|value"), ["Linked b.ts:1:19 value"]);
     // Under its new name the declaration would come back from `c` as something else.
-    let back =
-        [alias[0], ("b.ts", "export { value as it } from './a'\n"), ("c.ts", "export { it as value } from './b'\n")];
+    let back = [
+        ("a.ts", "export function value() {}\n"),
+        ("b.ts", "export { value as it } from './a'\n"),
+        ("c.ts", "export { it as value } from './b'\n"),
+    ];
     assert_eq!(against(&back, "|value")[0], "Linked a.ts");
     let scripts = [("one.js", "const helper = 1\n"), ("two.js", "let helper\nhelper = 2\n")];
     assert_eq!(against(&scripts, "|helper"), ["Linked two.js:1:5 helper"]);
@@ -272,10 +290,8 @@ fn a_same_spelling_export_alias_keeps_its_consumers_names() {
         ("use.ts", user),
     ])
     .now();
-    assert_eq!(
-        uses_of(&now, "a.ts", source, "|value", Purpose::Rename),
-        ["b.ts:1:10 value", "use.ts:4:8 value", "Linked b.ts:1:19 value"]
-    );
+    let renamed = uses_of(&now, "a.ts", source, "|value", Purpose::Rename);
+    assert_eq!(renamed, ["b.ts:1:10 value", "use.ts:4:8 value"]);
     assert!(uses_of(&now, "a.ts", source, "|value", Purpose::Read).contains(&"use.ts:2:6 value".to_string()));
 }
 
@@ -440,6 +456,17 @@ fn a_new_name_is_free_whatever_the_other_one_means() {
     }
     let nested = "export const two = 2\nexport function run(one: number) { return one }";
     assert_eq!(changing_to(&[("a.ts", nested)], "two", "one"), None);
+}
+
+/// `import own from` gives the value a name that only its file knows, and `export { own }` passes that one on.
+#[test]
+fn a_name_that_an_import_gives_a_default_export_stays() {
+    let a = "export default function own() {}\n";
+    let (b, c) = ("import own from './a'\nexport { own }\n", "import { own } from './b'\nown()\n");
+    let now = Fixture::new(&[("a.ts", a), ("b.ts", b), ("c.ts", c)]).now();
+    assert_eq!(uses_of(&now, "a.ts", a, "function |own", Purpose::Rename), [""; 0]);
+    let read = ["b.ts:1:8 own", "b.ts:2:10 own", "c.ts:1:10 own", "c.ts:2:1 own"];
+    assert_eq!(uses_of(&now, "a.ts", a, "function |own", Purpose::Read), read);
 }
 
 #[test]

@@ -464,11 +464,11 @@ describe("Go interface method declarations", () => {
       });
       expect(answers.renames).toEqual([
         { safe: false, sites: ["owner/resource.go:3:18"] },
-        { safe: true, sites: ["decoy/resource.go:4:18"] },
+        { safe: byEngine("an exported Go method", true, false), sites: ["decoy/resource.go:4:18"] },
         { safe: false, sites: ["decoy/resource.go:5:18"] },
         { safe: false, sites: ["decoy/resource.go:6:18"] },
         { safe: false, sites: ["builtin/error.go:3:14"] },
-        { safe: true, sites: ["builtin/error.go:6:14"] },
+        { safe: byEngine("an exported Go method", true, false), sites: ["builtin/error.go:6:14"] },
       ]);
     });
   });
@@ -878,7 +878,8 @@ describe("Go receiver chains through a declaration's own type", () => {
       });
       const coverage = answers.references.map((answer) => (typeof answer === "string" ? answer : answer.coverage));
       expect(coverage).toEqual(["complete"]);
-      expect(answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe))).toEqual([true]);
+      const safe = answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe));
+      expect(safe).toEqual([byEngine("an exported Go method", true, false)]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -376,18 +376,6 @@ impl<'g> Resolver<'g> {
         given.unwrap_or_else(|| self.results(place, id))
     }
 
-    /// The receiver that a callee declares for the function it takes as an argument: `block: Server.() -> Unit`.
-    pub(super) fn receiver_of_argument(&self, call: TermId, argument: u32) -> Ty<'g> {
-        let call = self.own(call);
-        let Term::Call { callee, .. } = call.term() else { return Ty::Unknown };
-        let Ty::Function(place, id, _) = self.eval(call.at(callee)) else { return Ty::Unknown };
-        let parameter = place.list(place.signature(id).params).nth(argument as usize);
-        let Some(Ty::Function(place, id, _)) = parameter.map(|parameter| self.eval_value(parameter)) else {
-            return Ty::Unknown;
-        };
-        place.signature(id).receiver.map_or(Ty::Unknown, |receiver| self.eval_value(place.at(receiver)))
-    }
-
     pub(super) fn results(&self, place: Written<'g>, id: SignatureId) -> Ty<'g> {
         let mut results = place.list(place.signature(id).results);
         match (results.next(), results.next()) {
@@ -492,11 +480,16 @@ impl<'g> Resolver<'g> {
         types.all(|other| self.is_same(&first, &other)).then_some(first)
     }
 
-    /// Whether both certainly have the same members, or for functions, whether their results do.
+    /// Whether both certainly have the same members, or for functions, whether their results do. A call can tell functions
+    /// apart by what they say about their parameters.
     fn is_same(&self, left: &Ty<'g>, right: &Ty<'g>) -> bool {
         let (Ty::Function(left, one, _), Ty::Function(right, other, _)) = (left, right) else {
             return left.is_same(right);
         };
+        let is_tagged = |place: &Written, id| !place.tags(place.signature(id).params).is_empty();
+        if is_tagged(left, *one) || is_tagged(right, *other) {
+            return false;
+        }
         let results = |place: &Written<'g>, id| -> Vec<_> {
             place.list(place.signature(id).results).map(|result| self.eval_value(result)).collect()
         };

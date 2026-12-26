@@ -656,17 +656,19 @@ fn a_module_that_is_not_there_leaves_a_doubt_for_the_names_it_is_asked_for() {
     assert_eq!(of("|walk"), [""; 0]);
 }
 
-/// The property written by a CommonJS assignment keeps its spelling. In `{ run }` the property is the variable, and all
-/// that load it are uses.
+/// The property written by a CommonJS assignment keeps its spelling, also in `{ run }`, and so do all that load it.
 #[test]
-fn a_commonjs_property_keeps_its_spelling_unless_it_is_the_variable() {
+fn a_commonjs_property_keeps_its_spelling() {
     let user = "const lib = require('./lib')\nlib.run()\n";
     let sites = |lib: &str| {
         let now = Fixture::new(&[("lib.js", lib), ("user.js", user)]).now();
         uses_of(&now, "lib.js", lib, "function |run", Purpose::Rename)
     };
-    assert_eq!(sites("function run() {}\nmodule.exports = { run }\n"), ["lib.js:2:20 run", "user.js:2:5 run"]);
-    assert_eq!(sites("function run() {}\nexports.run = run\n"), ["lib.js:2:15 run", "Linked lib.js:2:9 run"]);
+    assert_eq!(sites("function run() {}\nmodule.exports = { run }\n"), ["lib.js:2:20 run"]);
+    assert_eq!(sites("function run() {}\nexports.run = run\nexports.run()\n"), ["lib.js:2:15 run"]);
+    // In a module of clauses the compiler reads no other exports.
+    let both = "export function run() {}\nmodule.exports = { run }\n";
+    assert_eq!(sites(both), ["lib.js:2:20 run", "user.js:2:5 run"]);
 }
 
 /// A function can load another module under a name that the file has already, or that nothing outside of it has.

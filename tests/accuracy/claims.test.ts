@@ -12,12 +12,11 @@ const data = {
     targets: [at === decoy ? decoy : value],
     alternates: [],
   })),
-  declarations: [{ at: value }],
 };
 
-async function run(good: number[], bad: number[], sites: number[][]) {
+async function run(good: number[], bad: number[], sites: number[][], dropped: number[][] = []) {
   const score = await scoreView(
-    data,
+    { ...data, declarations: [{ at: value, dropped }] },
     {
       definition(at: number[]) {
         if (at === good) return value;
@@ -52,6 +51,32 @@ describe("per-claim gate", () => {
       { kind: "gainedWrong", question: "partialSite", site: ["unit.py", 4, 1] },
       { kind: "gainedWrong", question: "partialSite", site: ["unit.py", 999, 1] },
     ]);
+  });
+
+  it("neither wins nor loses a use that the compiler's own list leaves out", async () => {
+    const both = await run(first, second, [first, second], [second]);
+    const required = await run(first, second, [first], [second]);
+    expect(both.reports[0].wrongPartial).toEqual([]);
+    expect(compareClaims(both, required)).toEqual([]);
+    expect(compareClaims(required, both)).toEqual([]);
+    const other = await run(first, second, [second], [second]);
+    expect(compareClaims(both, other)).toMatchObject([
+      { kind: "lostRight", question: "reference", site: ["unit.py", 2, 1] },
+    ]);
+  });
+
+  it("takes one reason for several places, and only for those", async () => {
+    const before = await run(first, second, [first]);
+    const after = await run(second, first, [first]);
+    const lost = { kind: "lostRight", project: "sample", question: "definition", reason: "Reviewed fixture" };
+    const all = compareClaims(before, after);
+    expect(all).toMatchObject([
+      { kind: "lostRight", at: ["unit.py", 2, 1] },
+      { kind: "gainedWrong", at: ["unit.py", 2, 1] },
+    ]);
+    expect(compareClaims(before, after, [{ ...lost, places: { "unit.py": "9:1 2:1" } }])).toEqual([all[1]]);
+    expect(compareClaims(before, after, [{ ...lost, places: { "unit.py": "9:1 3:1" } }])).toEqual(all);
+    expect(compareClaims(before, after, [{ ...lost, places: { "other.py": "2:1" } }])).toEqual(all);
   });
 
   it("reports the loss and new error when wins elsewhere leave totals unchanged", async () => {
