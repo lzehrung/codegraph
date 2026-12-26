@@ -168,6 +168,10 @@ impl Ecma<'_, '_> {
 
     /// Whether the node is the object that holds the exports of the module: `exports` or `module.exports`.
     pub(super) fn is_exports(&self, node: Node) -> bool {
+        // Every name of a file comes here, and the text rules out nearly all of them.
+        if !self.b.text(node).ends_with("exports") {
+            return false;
+        }
         let is_free = |node: Node, name: &str| {
             node.kind() == "identifier" && self.b.text(node) == name && self.b.declaring_scope(name).is_none()
         };

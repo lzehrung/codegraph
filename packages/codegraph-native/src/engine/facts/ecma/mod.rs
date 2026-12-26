@@ -137,7 +137,7 @@ pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
     let is_whole = match node.kind() {
         "string" => true,
         "template_string" | "template_literal_type" => {
-            parts(node).iter().all(|part| matches!(part.kind(), "string_fragment" | "escape_sequence"))
+            parts(node).all(|part| matches!(part.kind(), "string_fragment" | "escape_sequence"))
         }
         _ => false,
     };
@@ -211,7 +211,7 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
         "literal_type" if !is_string => return (kind != "undefined").then_some(Roles::ANY),
         "literal_type" => {
             let outer = around.next().filter(|outer| outer.kind() == "lookup_type");
-            outer.is_some_and(|outer| parts(outer).first() != Some(&parent))
+            outer.is_some_and(|outer| first_part(outer) != Some(parent))
         }
         _ => false,
     };
@@ -380,7 +380,7 @@ fn key_name(node: Node) -> Option<Node> {
 
 /// Whether a namespace has no value of its own, so that a value of the same name is something else.
 fn holds_types_only(body: Node) -> bool {
-    parts(body).into_iter().all(|part| match part.kind() {
+    parts(body).all(|part| match part.kind() {
         "interface_declaration" | "type_alias_declaration" => true,
         "export_statement" | "expression_statement" => holds_types_only(part),
         "internal_module" => part.child_by_field_name("body").is_none_or(holds_types_only),
@@ -434,7 +434,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
             "enum_declaration" => self.enumeration(node),
             "internal_module" | "module" => self.namespace(node),
             "ambient_declaration" => {
-                let names = parts(node).into_iter().find(|part| part.kind() == "statement_block");
+                let names = parts(node).find(|part| part.kind() == "statement_block");
                 match names.filter(|_| has_token(node, "global")) {
                     Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None, None),
                     None => self.children(node),
@@ -538,7 +538,7 @@ impl Ecma<'_, '_> {
 
     fn import(&mut self, node: Node) {
         self.b.facts.is_module = true;
-        let clause = parts(node).into_iter().find(|part| part.kind() == "import_require_clause");
+        let clause = parts(node).find(|part| part.kind() == "import_require_clause");
         if let Some((clause, name)) = clause.zip(clause.and_then(first_part)) {
             // `import name = require("./other")`
             if let Some(source) = clause.child_by_field_name("source") {
@@ -551,7 +551,7 @@ impl Ecma<'_, '_> {
         let type_only = self.is_of_types(node);
         let form = Form::clause(type_only);
         let count = self.b.facts.imports.len();
-        for part in parts(node).into_iter().filter(|part| part.kind() == "import_clause").flat_map(parts) {
+        for part in parts(node).filter(|part| part.kind() == "import_clause").flat_map(parts) {
             match part.kind() {
                 "identifier" => {
                     self.bind(&from, ImportKind::Default, None, part, form);
@@ -574,7 +574,7 @@ impl Ecma<'_, '_> {
         if self.b.facts.imports.len() == count {
             self.load(from, ImportKind::Effect, form);
         }
-        for options in parts(node).into_iter().filter(|part| part.kind() == "import_attribute") {
+        for options in parts(node).filter(|part| part.kind() == "import_attribute") {
             self.exclude(options, Exclusion::LoaderOption);
         }
     }

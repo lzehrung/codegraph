@@ -1,6 +1,7 @@
 //! One immutable state of the project, and how the next one is made from it.
 
 use std::cell::LazyCell;
+use std::cmp::Reverse;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -235,11 +236,19 @@ impl Generation {
         let rules = self.rules();
         let threads = parallel::threads_for(changes.len(), threads);
         let started = Instant::now();
-        let built = parallel::map(&changes, threads, |change| self.build(rules, change));
+        // Whoever starts the largest text last keeps all other threads waiting, so it goes first.
+        let size = |change: &Change| if let ChangeKind::Text(text) = &change.kind { text.len() } else { 0 };
+        let mut order: Vec<_> = changes.iter().collect();
+        if threads > 1 {
+            order.sort_by_key(|change| Reverse(size(change)));
+        }
+        let built = parallel::map(&order, threads, |change| self.build(rules, change));
         let mut stats = UpdateStats { facts_us: started.elapsed().as_micros() as u32, ..UpdateStats::default() };
         let mut files = self.files.clone();
         let mut states = Vec::with_capacity(built.len());
-        for (change, (file, rows)) in changes.iter().zip(built) {
+        let mut built: Vec<_> = order.into_iter().zip(built).collect();
+        built.sort_unstable_by_key(|(change, _)| change.file);
+        for (change, (file, rows)) in built {
             let old = files.get(change.file.index()).and_then(|old: &SourceFile| old.facts.as_ref());
             let is_new = |facts: &Arc<FileFacts>| old.is_none_or(|old| !Arc::ptr_eq(old, facts));
             let is_read = matches!(change.kind, ChangeKind::Text(_));

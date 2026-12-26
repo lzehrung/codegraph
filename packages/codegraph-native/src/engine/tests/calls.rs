@@ -314,7 +314,9 @@ fn a_parameter_keeps_its_identity_when_other_code_changes() {
 fn swift(source: &str) -> FileFacts {
     lower_with("swift", source, |root, b| {
         b.facts.is_module = true;
-        parts(root).into_iter().for_each(|part| drop(swift_node(part, b)));
+        for part in parts(root) {
+            swift_node(part, b);
+        }
         let name = b.name("send");
         b.facts.exports.push(Export { name: Some(name), target: ExportTarget::Local(name), type_only: false });
     })
@@ -356,7 +358,11 @@ fn swift_node(node: Node, b: &mut Builder) -> TermId {
             return call;
         }
         "simple_identifier" => return b.name_term(node, Place::Bare, Usage::Read),
-        _ => parts(node).into_iter().for_each(|part| drop(swift_node(part, b))),
+        _ => {
+            for part in parts(node) {
+                swift_node(part, b);
+            }
+        }
     }
     Builder::unknown()
 }

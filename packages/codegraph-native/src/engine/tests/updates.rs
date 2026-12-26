@@ -1,6 +1,7 @@
 //! An update must give what a fresh build gives, redo little, and leave older generations alone.
 
 use super::support::{ask, everything, Fixture};
+use crate::engine::generation::Generation;
 use crate::engine::update::{Listing, Reading, Update, UpdateError};
 
 const WORK: &str = "go 1.22\n\nuse ./app\nuse ./lib\n";
@@ -25,7 +26,7 @@ fn workspace() -> Fixture {
     ])
 }
 
-fn show(generation: &crate::engine::generation::Generation) -> [Vec<String>; 3] {
+fn show(generation: &Generation) -> [Vec<String>; 3] {
     ["lib.|New", "s.|Get", ").|Show"].map(|quote| ask(generation, "app/main.go", APP, quote))
 }
 
@@ -41,6 +42,27 @@ fn a_body_edit_moves_targets_without_redoing_their_readers() {
     assert_eq!(show(&new), [["lib/lib.go:11:6 New"], ["lib/base.go:5:15 Get"], ["lib/lib.go:7:15 Show"]]);
     assert_eq!(everything(&new), everything(&project.fresh()));
     assert_eq!(everything(&old), before);
+}
+
+/// Threads take the largest text first, and nobody can tell from what comes of it: not in a first build, and not in an
+/// update of many files.
+#[test]
+fn several_threads_give_what_one_gives() {
+    let mut project = Fixture::new(&[]);
+    for calls in [1, 3] {
+        for nth in 1..14 {
+            let before = nth - 1;
+            let body = format!("  f{before}()\n").repeat(nth * calls);
+            let text = format!("import {{ f{before} }} from './f{before}'\nexport function f{nth}() {{\n{body}}}\n");
+            project.write(&format!("f{nth}.ts"), Some(&text));
+        }
+        let started = project.start();
+        let several = started.update.finish(started.texts.clone(), Vec::new(), 4).unwrap().0;
+        let one = project.take_over(&started).0;
+        let paths = |of: &Generation| of.listed().iter().map(|id| (*id, of.file(*id).path.clone())).collect::<Vec<_>>();
+        assert_eq!(paths(&several), paths(&one));
+        assert_eq!(everything(&several), everything(&one));
+    }
 }
 
 #[test]

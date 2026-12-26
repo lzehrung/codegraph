@@ -1,14 +1,15 @@
 //! The edges of the detailed symbol graph. Its nodes are the declarations and imports of the modules themselves.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::{is_type, qualifier, Declared, Through};
 use crate::engine::facts::{
     BaseKind, Builder, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId,
 };
 use crate::engine::generation::Generation;
+use crate::engine::name::HashedSet;
 use crate::engine::parallel;
-use crate::engine::resolve::FileResults;
+use crate::engine::resolve::{FileResults, Resolution};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -66,7 +67,8 @@ pub(crate) enum Extent {
 /// pass over the finished graph, which also sees the files of other engines.
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
     let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
-        let mut part = FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashSet::new() };
+        let mut part =
+            FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashedSet::default() };
         part.collect();
         part.graph
     });
@@ -84,7 +86,7 @@ struct FileGraph<'g> {
     extent: Extent,
     graph: Graph,
     /// Relations that are recorded once per pair, wherever and how often they are written.
-    seen: HashSet<(Declared, Declared, EdgeLabel)>,
+    seen: HashedSet<(Declared, Declared, EdgeLabel)>,
 }
 
 impl<'g> FileGraph<'g> {
@@ -93,7 +95,16 @@ impl<'g> FileGraph<'g> {
         let Some(results) = self.generation.results(self.file) else { return };
         self.memberships(facts, results);
         self.bases(facts, results);
-        for id in facts.uses.ids() {
+        for (id, each) in facts.uses.iter() {
+            let is_from_here = match results.uses[id.index()] {
+                Resolution::Local(_) => true,
+                Resolution::Target(symbol) => symbol.file == self.file,
+                _ => false,
+            };
+            // Most names are neither called nor taken from another file, and leave no edge.
+            if is_from_here && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_)) {
+                continue;
+            }
             for target in Declared::all(self.generation, self.file, results, id) {
                 self.usage(facts, results, id, target);
             }

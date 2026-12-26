@@ -580,13 +580,12 @@ fn find_implementations(facts: &mut FileFacts) {
 
 /// The first named child that carries meaning, such as the content of brackets.
 pub(crate) fn first_part(node: Node) -> Option<Node> {
-    (0..node.named_child_count() as u32).filter_map(|index| node.named_child(index)).find(|child| !child.is_extra())
+    parts(node).next()
 }
 
-/// The named children that carry meaning.
-pub(crate) fn parts<'t>(node: Node<'t>) -> Vec<Node<'t>> {
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor).filter(|child| !child.is_extra()).collect()
+/// The named children that carry meaning. Most nodes have few, so asking for each costs less than a cursor and a list.
+pub(crate) fn parts<'t>(node: Node<'t>) -> impl Iterator<Item = Node<'t>> {
+    (0..node.named_child_count() as u32).filter_map(move |at| node.named_child(at)).filter(|child| !child.is_extra())
 }
 
 /// The children behind one field that may repeat.

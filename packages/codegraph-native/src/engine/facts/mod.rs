@@ -39,10 +39,15 @@ pub(crate) mod testing {
 
     use super::{Arc, FileFacts, Place, Roles, Rules, Term};
 
-    pub(crate) use super::builder::{parts, Builder, ROOT_PATH};
+    pub(crate) use super::builder::{Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
     pub(crate) use super::flow::Exit;
     pub(crate) use super::tokens::{kinds_of, Tokens};
+
+    /// The parts of a node as a list, for rules that pick them by their place.
+    pub(crate) fn parts<'t>(node: tree_sitter::Node<'t>) -> Vec<tree_sitter::Node<'t>> {
+        super::builder::parts(node).collect()
+    }
 
     /// What goes wrong while a text is read.
     #[derive(Clone, PartialEq)]
