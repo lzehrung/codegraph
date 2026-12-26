@@ -77,6 +77,11 @@ impl Tables {
         rows.inspect(|_| count(Work::RowsSeen, 1))
     }
 
+    /// All that a file says to others.
+    pub(crate) fn rows_of(&self, file: FileId) -> Contribution {
+        self.files[file.index()].rows.clone()
+    }
+
     /// The unit of a file, for answers. A resolver asks its reader instead.
     pub(crate) fn unit(&self, file: FileId) -> Option<UnitId> {
         Contribution::unit_of(self.rows(Key::Unit(file).into()))

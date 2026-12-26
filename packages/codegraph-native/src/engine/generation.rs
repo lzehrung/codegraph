@@ -425,8 +425,14 @@ impl Generation {
             }
         };
         file.text = text.map_or(0, hash_of);
+        let old = self.files.get(change.file.index());
         let Some(language) = change.language else {
             file.outcome = Outcome::Manifest;
+            // Every update brings all of them, and most say what they said before.
+            if old.is_some_and(|old| old.outcome == Outcome::Manifest && old.text == file.text) {
+                return (file, self.tables.rows_of(change.file));
+            }
+            count(Work::FactsBuilt, 1);
             return (file, Row::of_manifest(rules, &change.path, text));
         };
         let rows_of = |facts: Option<&FileFacts>| Row::of_file(rules, change.file, &change.path, Some(language), facts);
@@ -434,7 +440,6 @@ impl Generation {
             file.outcome = Outcome::NoText;
             return (file, rows_of(None));
         };
-        let old = self.files.get(change.file.index());
         let is_same =
             |old: &&SourceFile| old.outcome.is_reusable() && old.text == file.text && old.language == file.language;
         if let Some(same) = old.filter(is_same) {

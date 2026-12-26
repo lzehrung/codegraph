@@ -3,6 +3,7 @@
 use super::support::{ask, everything, Fixture};
 use crate::engine::generation::Generation;
 use crate::engine::update::{Listing, Reading, Update, UpdateError};
+use crate::engine::work::{counted, Work};
 
 const WORK: &str = "go 1.22\n\nuse ./app\nuse ./lib\n";
 const APP: &str =
@@ -42,6 +43,17 @@ fn a_body_edit_moves_targets_without_redoing_their_readers() {
     assert_eq!(show(&new), [["lib/lib.go:11:6 New"], ["lib/base.go:5:15 Get"], ["lib/lib.go:7:15 Show"]]);
     assert_eq!(everything(&new), everything(&project.fresh()));
     assert_eq!(everything(&old), before);
+}
+
+/// Every update brings the texts of all manifests.
+#[test]
+fn a_manifest_is_read_again_only_when_it_says_something_else() {
+    let mut project = workspace();
+    for (path, text) in [("app/helpers.go", "package main\n"), ("other/go.mod", "module example.com/other\n")] {
+        let (now, work) = counted(|| project.edit(path, Some(text)));
+        assert_eq!(work.get(&Work::FactsBuilt), Some(&1), "{path}");
+        assert_eq!(everything(&now), everything(&project.fresh()), "{path}");
+    }
 }
 
 /// Threads take the largest text first, and nobody can tell from what comes of it: not in a first build, and not in an
