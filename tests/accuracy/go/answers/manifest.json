@@ -1,7 +1,7 @@
 {
   "version": 1,
   "image": "golang@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e",
-  "collectorSha256": "c584c41a4499fc44678d9a826f0ac71d25a9bd9123c3180d7d016f508802d9f1",
+  "collectorSha256": "301a3b71832f067e48452a3f95181b2b267b0cd0690a7ef6d8369d59ee5e49a9",
   "sets": [
     {
       "id": "accuracy-go-cases-external-selector",

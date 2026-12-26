@@ -192,14 +192,14 @@ export function createRenameCheck(id, options, data, texts) {
           starts.set(token.file, nodes);
         }
         const got = new Set();
-        let reason;
-        let found = false;
+        let matchesReason = false;
         for (let at = moved.offset; at < moved.offset + moved.length; at++) {
           const node = nodes.get(at);
           if (!node) continue;
-          found = true;
+          // A shorthand can expand to two tokens. The untyped property
+          // may still be unknown even though the local binding survived.
           const verdict = scratch.verdict(node);
-          reason ??= verdict.reason;
+          if (verdict.reason === beforeReason) matchesReason = true;
           for (const a of offsetsOf(scratch, verdict.targets)) {
             got.add(`${a.file}:${maps.get(a.file)?.backward(a.offset) ?? a.offset}`);
           }
@@ -207,10 +207,7 @@ export function createRenameCheck(id, options, data, texts) {
         const here = `${token.file}:${token.offset}`;
         got.delete(here);
         const same =
-          found &&
-          want.size === got.size &&
-          [...want].every((anchor) => got.has(anchor)) &&
-          (want.size || beforeReason === reason);
+          (want.size || matchesReason) && want.size === got.size && [...want].every((anchor) => got.has(anchor));
         if (same && !unknown) continue;
         const owner = owners.get(here) ?? owners.get([...want].find((key) => owners.has(key)));
         const affected = !same && owner !== undefined && watching.has(owner) ? [owner] : watching;
@@ -225,6 +222,7 @@ export function createRenameCheck(id, options, data, texts) {
         }
       }
     }
+    return starts;
   }
 
   // Applies edits to the scratch program while `use` runs, which gets the offset map of each edited file.
@@ -377,13 +375,21 @@ export function createRenameCheck(id, options, data, texts) {
       const errors = diagnostics(files, maps);
       if (files || (errors.length && group.length > 1)) return { errors };
       const results = requests.map(inspect);
-      bindingsAfter(requests, maps, results);
+      const starts = bindingsAfter(requests, maps, results);
       for (const [i, result] of results.entries()) {
-        const { at, next, edits: preview } = requests[i];
+        const { at, next } = requests[i];
         const decl = byPosition.get(at.join(":"));
-        const changed = decl
-          ? preview.some((e) => e.file === decl.file && e.offset === decl.offset && e.after.includes(next))
-          : group[i].edits.some((e) => e.start.join(":") === at.join(":") && e.after.includes(next));
+        const changed = group[i].edits.some((edit) => {
+          if (edit.start.join(":") !== at.join(":")) return false;
+          if (edit.after === next) return true;
+          if (!decl) return false;
+          const moved = maps.get(decl.file).forward(decl.offset);
+          const nodes = starts.get(decl.file);
+          for (let pos = moved.offset; pos < moved.offset + moved.length; pos++) {
+            if (nodes?.get(pos)?.text === next) return true;
+          }
+          return false;
+        });
         if (!changed) result.why = "declaration not renamed";
         result.reboundCount = result.rebound.length;
         result.rebound.length = Math.min(result.rebound.length, SHOWN);

@@ -97,6 +97,23 @@ const ok: Same = 1;`;
         rebound: ["unit.ts:2:40"],
       });
       expect(check.check([0, 2, 12], "old", "unit", []).verdict).toBe("falseSafe");
+      expect(check.check([0, 2, 12], "old", "unit", rename("units")).verdict).toBe("falseSafe");
+    } finally {
+      check.dispose();
+    }
+  });
+
+  it("does not mistake an unchanged destructuring key for a captured read", () => {
+    const source = "const show = ({ user }) => user;";
+    const files = new Map([["unit.ts", source]]);
+    const check = createRenameCheck("destructure", options, { files: [...files.keys()] }, files);
+    const at = [0, 1, source.indexOf("user") + 1];
+    const use = [0, 1, source.lastIndexOf("user") + 1];
+    const rename = (after: string) =>
+      check.check(at, "user", "fresh", [edit(at, "user", after), edit(use, "user", "fresh")]);
+    try {
+      expect(rename("user: fresh").verdict).toBe("equivalent");
+      expect(rename("fresh").verdict).toBe("falseSafe");
     } finally {
       check.dispose();
     }

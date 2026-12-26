@@ -497,9 +497,48 @@ func binding(obj types.Object) token.Pos {
 	return obj.Pos()
 }
 
+// Struct fields and methods share a namespace but have no lexical
+// Object.Parent. Index it once, including anonymous structs and interfaces.
+func memberPeers(p *listed, peers map[types.Object][]types.Object) {
+	collect := func(t types.Type) {
+		var members []types.Object
+		if named, ok := t.(*types.Named); ok {
+			for i := range named.NumMethods() {
+				members = append(members, named.Method(i))
+			}
+		}
+		switch body := t.Underlying().(type) {
+		case *types.Struct:
+			for i := range body.NumFields() {
+				members = append(members, body.Field(i))
+			}
+		case *types.Interface:
+			for i := range body.NumExplicitMethods() {
+				members = append(members, body.ExplicitMethod(i))
+			}
+		}
+		for _, member := range members {
+			if len(members) > len(peers[member]) {
+				peers[member] = members
+			}
+		}
+	}
+	for _, obj := range p.info.Defs {
+		if name, ok := obj.(*types.TypeName); ok && !name.IsAlias() {
+			collect(name.Type())
+		}
+	}
+	for expr, typed := range p.info.Types {
+		switch expr.(type) {
+		case *ast.StructType, *ast.InterfaceType:
+			collect(typed.Type)
+		}
+	}
+}
+
 // Pick names from the compiler's scopes, never from an engine answer. Dot
 // imports have the same capture risk as star imports in other languages.
-func (l *loader) candidates(at position, id identifier, ids map[position]identifier) map[string]string {
+func (l *loader) candidates(at position, id identifier, ids map[position]identifier, peers map[types.Object][]types.Object) map[string]string {
 	names := map[string]string{}
 	if id.node == nil {
 		return names
@@ -519,6 +558,9 @@ func (l *loader) candidates(at position, id identifier, ids map[position]identif
 		for _, candidate := range owner.Names() {
 			choose("same", candidate)
 		}
+	}
+	for _, peer := range peers[object] {
+		choose("same", peer.Name())
 	}
 	for pos, other := range ids {
 		def := other.pkg.info.Defs[other.node]
@@ -573,8 +615,12 @@ func (l *loader) judge(r *review, packages []*listed) {
 		}
 	}
 	if r.Jobs == nil {
+		peers := map[types.Object][]types.Object{}
+		for _, p := range active {
+			memberPeers(p, peers)
+		}
 		for _, at := range r.Requests {
-			r.Candidates = append(r.Candidates, l.candidates(at, ids[at], ids))
+			r.Candidates = append(r.Candidates, l.candidates(at, ids[at], ids, peers))
 		}
 		return
 	}
