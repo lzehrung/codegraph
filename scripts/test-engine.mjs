@@ -66,13 +66,9 @@ try {
 } finally {
   fs.rmSync(probe, { recursive: true, force: true });
 }
-const env = { ...process.env };
-delete env.NODE_OPTIONS;
-delete env.CODEGRAPH_CACHE_DIR;
 const excludes = engine === "rust" ? UNNEEDED_WITH_RUST.flatMap((file) => ["--exclude", `tests/${file}`]) : [];
 const { status } = spawnSync(process.execPath, [vitest, "run", ...excludes, ...options], {
   cwd: root,
-  env,
   stdio: "inherit",
   windowsHide: true,
 });
