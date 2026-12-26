@@ -89,12 +89,27 @@ npm run conform:pin -- <recording>
 - `conform:mutants` replays engines that are broken on purpose. Each one must be caught. `PASSED` and `UNTRIED` show a hole in the cases. When you think of a mistake that a new engine could make, add it to `scripts/conform/mutants.mjs`.
 - `conform:pin` writes `tests/conform/baseline.json`. Check that no count went down without a reason, and commit the file with that reason.
 
+### Write a client journey
+
+In `tests/session-journey-*.test.ts`, give `runJourney` a small tree and named edits. Ask `goto`, `refs`, `rename-preview`, `callers`, `search`, `impact`, and a detailed call-graph question at positions whose meaning you can state. Write the expected declarations, exact reference sites and coverage, and forbidden edges or edits. Comparing to a cache-off build alone cannot catch an answer both builds get wrong.
+
+The same questions run through `createAgentSession`, `mcp serve` over stdio, and new CLI processes sharing one disk cache. Deliver watcher events through the fake watcher, not a delay; reopen the client when that is part of the case. Use the file-read seam for deterministic permission errors. Pin known failures to the affected engine, client, step, and observed answer. A stale answer labeled `fresh` is reported separately.
+
+```sh
+npm run build
+node scripts/test-engine.mjs off session-journey --maxWorkers=4
+node scripts/test-engine.mjs rust session-journey --maxWorkers=4
+node scripts/conform/journey-mutants.mjs
+```
+
+The runners reject mismatched `dist` and native addons before trusting engine results. The mutant runner temporarily edits product code, runs one journey per break, and restores the original bytes; run it only in a checkout no other process is building or testing.
+
 ## Local checks and CI
 
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
 - Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures, snapshots and generated documentation examples.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite. `npm run merge:pr` skips that full local run, because it merges only after CI has run every suite.
-- `npm run test:engine` runs the cache, session and navigation suites with the Rust engine selected, and `npm run test:engine:off` runs the same suites without it. A test that looks into a part of the TypeScript engine says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Where the engines answer differently on purpose, `tests/helpers/engine-differences.ts` holds the program, the reason and both answers.
+- `npm run test:engine` uses Vitest's default discovery with Rust selected, except for the non-engine suites listed in `scripts/test-engine.mjs`. `npm run test:engine:off` uses default discovery with Rust off. A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
 - Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
 - CI runs Linux coverage in six shards of two workers each, plus Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).

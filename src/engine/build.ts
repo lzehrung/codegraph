@@ -208,6 +208,10 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     isUnsettled: unsettled > 0,
     reportFiles: (report) => {
       if (!report) return;
+      if (report.engine) {
+        report.engine.addon = { layout: engine.engineLayout(), digest: generation.builtFrom() };
+        for (const family of selection.families) report.engine.families[family]!.engine = "rust";
+      }
       if (opts?.cache && opts.cache !== "off") {
         const cache = initCacheReport(report, opts.cache)!;
         cache.hits += rows.size - stale.length;

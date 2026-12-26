@@ -526,6 +526,22 @@ export type QueryIndexDiagnostics = {
   fallbackReason?: string;
 };
 
+/** @internal Evidence from index routing, not the parser backend. */
+export type EngineBuildReport = {
+  addon?: { layout: number; digest: string };
+  families: Record<
+    string,
+    {
+      engine: "rust" | "typescript";
+      files: number;
+      fallback?: {
+        files: number;
+        reason: "unported-family" | "shared-family" | "resolver-options" | "addon-unavailable";
+      };
+    }
+  >;
+};
+
 export type BuildReport = {
   timings: BuildTimingReport;
   cache?: CacheReport;
@@ -534,6 +550,8 @@ export type BuildReport = {
   backend?: BackendReport;
   workerPool?: WorkerPoolReport;
   queryIndex?: QueryIndexDiagnostics;
+  /** @internal Source-checkout conformance evidence. */
+  engine?: EngineBuildReport;
 };
 
 export type GraphDeltaReport = {

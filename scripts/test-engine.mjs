@@ -6,6 +6,10 @@
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { openEngine } from "./accuracy/shared/engine.mjs";
 
 // Exact names keep a new suite in both runs unless it is explicitly excluded.
 const UNNEEDED_WITH_RUST = [
@@ -39,13 +43,32 @@ if (engine !== "rust" && engine !== "off") {
 }
 const root = fileURLToPath(new URL("..", import.meta.url));
 const vitest = fileURLToPath(new URL("../node_modules/vitest/vitest.mjs", import.meta.url));
-const env = { ...process.env };
-if (engine === "rust") env.CODEGRAPH_ENGINE = "rust";
-else delete env.CODEGRAPH_ENGINE;
+// A positive control even when Vitest is filtered: every ported language must answer a real build.
+if (engine === "rust") process.env.CODEGRAPH_ENGINE = "rust";
+else delete process.env.CODEGRAPH_ENGINE;
+const api = await openEngine(path.join(root, "dist"));
+const probe = fs.mkdtempSync(path.join(os.tmpdir(), "cg-engine-route-"));
+try {
+  const sources = {
+    "route.go": "package route\nfunc Route() int { return 1 }\n",
+    "route.ts": "export function typed(): number { return 1; }\n",
+    "route.js": "export function plain() { return 1; }\n",
+  };
+  for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(probe, name), text);
+  const files = Object.keys(sources).map((name) => path.join(probe, name));
+  const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
+  api.checkEngine(index, files, "test-engine positive control");
+  for (const family of ["js", "go"]) {
+    if (index.buildReport.engine.families[family].fallback) {
+      throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
+    }
+  }
+} finally {
+  fs.rmSync(probe, { recursive: true, force: true });
+}
 const excludes = engine === "rust" ? UNNEEDED_WITH_RUST.flatMap((file) => ["--exclude", `tests/${file}`]) : [];
 const { status } = spawnSync(process.execPath, [vitest, "run", ...excludes, ...options], {
   cwd: root,
-  env,
   stdio: "inherit",
   windowsHide: true,
 });
