@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { createAgentSession } from "../src/agent/session.js";
 import { buildProjectIndex, findReferences, goToDefinition, symbolId, type ProjectIndex } from "../src/index.js";
 import type { FindReferencesResult } from "../src/indexer/types.js";
 import * as referenceCollector from "../src/indexer/navigation-references.js";
@@ -679,6 +680,39 @@ describe("reference coverage accounts for same-name tokens", () => {
         hidden: "complete",
         save: "strategy_unavailable b.mdx",
       });
+    });
+
+    it.each([
+      [
+        "a.vue",
+        '<script setup lang="ts">\nfunction save() {}\nconst label = 1;\nconst plain = 2;\n</script>\n<template>\n<b @click="save">plain {{ label }}</b>\n</template>\n',
+        { save: "a.vue:7:12", label: "a.vue:7:27" },
+      ],
+      [
+        "a.svelte",
+        "<script>\nfunction save() {}\nconst label = 1;\nconst plain = 2;\n</script>\n<!-- {plain} -->\n<b on:click={save}>plain {label}</b>\n",
+        { save: "a.svelte:7:14", label: "a.svelte:7:27" },
+      ],
+    ])("finds what the markup of %s uses, in a session and in a bare index", async (file, source, uses) => {
+      const root = await roots.create("cg-proof-markup-");
+      await writeFiles(root, { [file]: source });
+      const session = createAgentSession({ root, buildOptions: options });
+      const snapshots = [await session.loadProject(), await snapshotOf(root, await buildProjectIndex(root, options))];
+      for (const snapshot of snapshots) {
+        const found: Record<string, string> = {};
+        for (const [line, token] of ["save", "label", "plain"].entries()) {
+          const site = await requestAt(root, { file, line: line + 2, token });
+          const target = await goToDefinition(snapshot.index, site);
+          if (target.status !== "ok") throw new Error(target.reason);
+          const request = { root, handle: symbolId(target.definition), newName: "fresh" };
+          const { safe, unsafeSites } = await previewRenameInSnapshot(snapshot, request, { state: "fresh" });
+          expect(safe, token).toBe(!unsafeSites.length);
+          for (const { location } of unsafeSites) {
+            found[token] = `${location.file}:${location.range.start.line}:${location.range.start.column}`;
+          }
+        }
+        expect(found).toEqual(uses);
+      }
     });
 
     it("keeps a list complete where the file cannot reach the declaration", async () => {

@@ -94,8 +94,8 @@ console.log(go(false), go(true));
     },
     uses: { u: { either: ["first", "second"] } },
     refs: {
-      first: { optional: ["u", "second"], partial: true },
-      second: { optional: ["u", "first"], partial: true },
+      first: { possible: ["u"], optional: ["second"] },
+      second: { possible: ["u"], optional: ["first"] },
     },
     renames: [
       { of: "first", to: "start", unsafe: true, edits: ["first", "second", "u"] },
@@ -118,8 +118,8 @@ console.log(greet(@[v1]User.parse("ann")));
     uses: { q: "value", t1: "type", v1: "value" },
     refs: { type: ["t1"], value: ["q", "v1"] },
     renames: [
-      { of: "type", to: "Account", edits: ["type", "t1"] },
-      { of: "value", to: "users", edits: ["value", "q", "v1"] },
+      { of: "type", to: "Account", edits: ["type", "t1"], alternative: ["type", "t1", "value", "q", "v1"] },
+      { of: "value", to: "users", edits: ["value", "q", "v1"], alternative: ["value", "q", "v1", "type", "t1"] },
     ],
   },
   "unknown-receiver": {
@@ -137,7 +137,7 @@ console.log(start(new Job()));
 `,
     },
     uses: { u: null },
-    refs: { run: { optional: ["u"], partial: true } },
+    refs: { run: { possible: ["u"] } },
     renames: [{ of: "run", to: "execute", unsafe: true, edits: ["run", "u"] }],
   },
   "override-rename": {
@@ -392,7 +392,7 @@ export function run(): number {
     },
     broken: true,
     uses: { u: "fn" },
-    refs: { fn: { sites: ["u"], optional: ["b"], partial: true } },
+    refs: { fn: { sites: ["u"], possible: ["b"] } },
     renames: [{ of: "fn", to: "read", unsafe: true, edits: ["fn", "b", "u"] }],
   },
   "rename-target": {

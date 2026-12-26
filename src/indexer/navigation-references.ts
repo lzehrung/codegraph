@@ -15,6 +15,7 @@ import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { UnprovenReferenceContext } from "./member-lookup-policies/types.js";
 import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
+import { findTemplateUse, stringsNaming } from "./text-uses.js";
 import {
   classifyReceiver,
   declaredTypeNameNode,
@@ -595,7 +596,7 @@ export async function collectSameFileParameterLabels(
 }
 
 /** Build a repeated lookup's table during its candidate walk, without another pass over the requested bucket. */
-function visitNamedNodeSpellings(
+export function visitNamedNodeSpellings(
   index: ProjectIndex,
   file: string,
   parsed: ParsedFileContext,
@@ -786,7 +787,34 @@ type ReferenceDefinitionResolver = (
   parsed: ParsedFileContext,
 ) => Promise<{ status: string; definition?: SymbolDef; provenance?: ResolutionProvenance; reason?: string }>;
 
-/** Check indexed spellings, not just the files reached by the reference finder. This never collects references. */
+/** Coverage that stops at an occurrence of the name whose meaning is not proven. */
+function unaccountedAt(file: FileId, range: Range): ReferenceCoverage {
+  const reasons: ReferenceCoverage["reasons"] = ["unaccounted_occurrence"];
+  return { scope: "indexed_candidates", state: "partial", reasons, unaccountedOccurrence: { file, range } };
+}
+
+/** What calls write for the callable `owner`: its name, and that of its type when it is a constructor. */
+export function labelledCallNames(owner: SyntaxNodeLike | null | undefined): string[] {
+  if (!owner) return [];
+  const name = owner.childForFieldName("name")?.text ?? "init";
+  if (!/^(?:__init__|__construct|initialize|init)$/.test(name)) return [name];
+  let type = owner.parent;
+  while (type && !type.childForFieldName("name")) type = type.parent;
+  return [name, type?.childForFieldName("name")?.text ?? name];
+}
+
+/** The name before the argument list that holds `label`: `area` in `area(width=2)`, `Box` in `Box.new(width: 2)`. */
+function calledName(label: SyntaxNodeLike, source: string): string | undefined {
+  let list = label.parent;
+  while (list && !/argument(?:s|_list)$/.test(list.type)) list = list.parent;
+  const before = list ? source.slice(Math.max(0, list.startIndex - 200), list.startIndex) : "";
+  return /([\p{ID_Continue}$]+)(?:\.new)?\s*$/u.exec(before)?.[1];
+}
+
+/**
+ * Check indexed spellings, not just the files reached by the reference finder. This never collects references. A label
+ * counts in a call of one of `callNames` (`area(width=2)`), and a string only for a rename, which does not edit it.
+ */
 export async function findUnprovenNamedOccurrenceFile(
   index: ProjectIndex,
   definition: SymbolDef,
@@ -796,6 +824,9 @@ export async function findUnprovenNamedOccurrenceFile(
   hasReference: (file: FileId, range: Range) => boolean,
   inFamily: (definition: SymbolDef) => boolean,
   resolveDefinition: ReferenceDefinitionResolver,
+  callNames: readonly string[],
+  onlyLabels: boolean,
+  checksStrings: boolean,
 ): Promise<ReferenceCoverage | undefined> {
   const family = dependencyFamilyOfLanguage(origin.sup.id);
   const names = [definition.localName];
@@ -806,19 +837,26 @@ export async function findUnprovenNamedOccurrenceFile(
     originModule &&
     referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
   let reaching: ReadonlySet<string> | undefined;
+  // Whether a file can see the definition. An object can bring its members through modules that never name them.
+  const reaches = (key: string): boolean => {
+    reaching ??= definition.isMember
+      ? reverseReachableModules(index, [definition.file], { throughImports: true }).keys
+      : new Set([originKey, ...importers.map(fileIdentityKey)]);
+    return reaching.has(key);
+  };
   for (const { file, key, support, module } of referenceModuleTable(index).entries) {
     if (!support) continue;
     const hidesUses = support.unreadScriptFamily === family;
     if (!hidesUses && dependencyFamilyOfLanguage(support.id) !== family) continue;
-    if (fileLocal && key !== originKey) continue;
     if (hidesUses && !module.imports.length) continue;
-    if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, names)) continue;
+    const filter = index.bloomFilters?.get(key);
+    if (!bloomFilterMayContainName(filter, support, names)) continue;
+    const use = detectSFCFramework(file) && reaches(key) && (await findTemplateUse(index, file, definition.localName));
+    if (use) return unaccountedAt(file, use);
+    const readsLabels = onlyLabels || (!!fileLocal && key !== originKey);
+    if (readsLabels && !checksStrings && !bloomFilterMayContainName(filter, support, callNames.slice(-1))) continue;
     if (hidesUses) {
-      // An object can bring its members through modules that never name them.
-      reaching ??= definition.isMember
-        ? reverseReachableModules(index, [definition.file], { throughImports: true }).keys
-        : new Set(importers.map(fileIdentityKey));
-      if (!reaching.has(key)) continue;
+      if (!reaches(key)) continue;
       return {
         scope: "indexed_candidates",
         state: "partial",
@@ -850,7 +888,8 @@ export async function findUnprovenNamedOccurrenceFile(
       );
       for (const node of pending ?? []) {
         const role = policy.occurrenceRole?.(node, definition, definitionName, key === originKey);
-        if (role === "other") continue;
+        const isPassed = !!role && callNames.includes(calledName(node, parsed.source) ?? "");
+        if (role === "other" || ((readsLabels || role === "label") && !isPassed)) continue;
         const range = toRange(node);
         const { shorthandPropertyIdentifier, shorthandPropertyParent } = sup.nodeTypes;
         const otherRole =
@@ -879,13 +918,11 @@ export async function findUnprovenNamedOccurrenceFile(
           !inFamily(result.definition);
         if (!otherRole && otherDeclaration) continue;
         if (!otherRole && result.reason === CSHARP_NAMESPACE_NAME_REASON) continue;
-        return {
-          scope: "indexed_candidates",
-          state: "partial",
-          reasons: ["unaccounted_occurrence"],
-          unaccountedOccurrence: { file, range },
-        };
+        return unaccountedAt(file, range);
       }
+      const strings = checksStrings ? stringsNaming(parsed, definition.localName) : [];
+      const string = strings.map((node) => toRange(node)).find((range) => !hasReference(file, range));
+      if (string) return unaccountedAt(file, string);
     } catch (error) {
       // The reference finder did not need this file, so a file that is gone or changed only leaves the list unproven.
       if (!isQuerySourceUnavailable(error)) throw error;

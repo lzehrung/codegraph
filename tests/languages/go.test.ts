@@ -855,6 +855,7 @@ describe("Go receiver chains through a declaration's own type", () => {
         uses: [],
         declarations: [site("bug/bug.go", 5, "Report")],
         rename: true,
+        newName: "SurfaceArea",
       });
       const coverage = answers.references.map((answer) => (typeof answer === "string" ? answer : answer.coverage));
       expect(coverage).toEqual(["complete"]);

@@ -36,7 +36,7 @@ export const phpReferenceHooks: ReferenceHooks = {
   occurrenceFileLocal: (node) => !!variableFunction(node),
   occurrenceRole(node, target, declaration) {
     if (node.parent?.type === "argument" && node.parent.childForFieldName("name")?.id === node.id) {
-      return target.isMember && target.kind === SymbolKind.Variable ? "multiple" : "other";
+      return target.isMember && target.kind === SymbolKind.Variable ? "multiple" : "label";
     }
     const variable = isVariableToken(node);
     // `$name` never names a function, type or constant; a bare `name` names a variable only as a property selector.
@@ -44,6 +44,7 @@ export const phpReferenceHooks: ReferenceHooks = {
     const scope = target.isMember ? undefined : variableFunction(declaration);
     return scope && !containsNode(scope, node) ? "other" : undefined;
   },
+  labelledParameterOwner: ({ parent }) => (parent?.type.endsWith("_parameter") ? parent.parent?.parent : undefined),
   globalNameStrategy: "php_qualified_name",
   unboundImportFiles: phpFilesWithUnboundUseOf,
   namedNodeVisitor(parsed, canonicalName, symbolKind, filter, importDeclarationKeys, collection, rangeKey) {

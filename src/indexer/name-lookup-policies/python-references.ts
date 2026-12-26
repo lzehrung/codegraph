@@ -32,8 +32,9 @@ export const pythonReferenceHooks: ReferenceHooks = {
     const parent = node.parent;
     if (parent?.type !== "keyword_argument" || parent.childForFieldName("name")?.id !== node.id) return;
     // A dataclass keyword can be the field name even if positioned lookup finds a parameter.
-    return target.isMember && target.kind === SymbolKind.Variable ? "multiple" : "other";
+    return target.isMember && target.kind === SymbolKind.Variable ? "multiple" : "label";
   },
+  labelledParameterOwner: pythonKeywordParameterOwner,
   namespaceBindingScope: "effective-import",
   partialOnUnprovenBinding: true,
   unprovenNamedImportReferences(imp, { tree, sup }, scope) {

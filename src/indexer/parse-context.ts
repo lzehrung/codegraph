@@ -27,6 +27,7 @@ export type ParsedFileCacheEntry = {
   tree: SyntaxTreeLike;
   sup: LanguageSupport | undefined;
   nativeQueries?: NativeQueryResults | null;
+  embeddedBlocks?: PreparedSFCEmbeddedBlock[];
 };
 
 export type PreparedFileContext = {
@@ -264,6 +265,7 @@ export async function ensureParsedContext(
       source: parsedEntry.source,
       tree: parsedEntry.tree,
       sup: parsedEntry.sup,
+      ...(parsedEntry.embeddedBlocks ? { embeddedBlocks: parsedEntry.embeddedBlocks } : {}),
       nativeQueries: parsedEntry.nativeQueries ?? null,
     };
   }

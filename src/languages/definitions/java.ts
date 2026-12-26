@@ -16,7 +16,12 @@ export const JAVA_DEF: LanguageDefinition = {
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
   // Java identifiers also take currency and connector characters, such as `$`.
-  identifierValidation: { writtenPattern: /^[\p{ID_Start}\p{Sc}\p{Pc}][\p{ID_Continue}\p{Sc}]*$/u },
+  identifierValidation: {
+    writtenPattern: /^[\p{ID_Start}\p{Sc}\p{Pc}][\p{ID_Continue}\p{Sc}]*$/u,
+    reservedNames:
+      /^\.?(?:_|abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|false|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|return|short|static|strictfp|super|switch|synchronized|this|throw|throws|transient|true|try|void|volatile|while)$/,
+    fixedNames: /^(?:equals|finalize|hashCode|main|toString)$/,
+  },
   structure: {
     blocks: [
       {

@@ -100,6 +100,8 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "main.py", line: 23, token: "acc" },
     decoy: { file: "main.py", line: 3, token: "acc" },
     decoyKind: "callable",
+    // `g(acc=acc)` passes the decoy by its name, and the label is not listed.
+    decoyOccurrence: "main.py:26:7",
   },
   {
     id: "python/rebound-recursive-keyword-argument-label",
@@ -124,6 +126,7 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "main.py", line: 30, token: "dest" },
     decoy: { file: "main.py", line: 3, token: "dest" },
     decoyKind: "callable",
+    decoyOccurrence: "main.py:8:14",
   },
   {
     id: "python/bare-call",
