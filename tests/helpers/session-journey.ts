@@ -160,7 +160,7 @@ function projectReply(root: string, question: Question, value: unknown, client: 
       if (typeof reply.safe !== "boolean") throw new Error("Rename preview omitted its safety verdict");
       facts = [reply.safe ? "safe" : "unsafe"];
       facts.push(...list(reply.conflicts).map((conflict) => `conflict:${string(row(conflict).reason)}`));
-      if (reply.safe) facts.push(...list(reply.edits).map(site));
+      if (reply.safe) facts.push(...list(reply.edits).map((edit) => `${site(edit)} -> ${string(row(edit).newText)}`));
       break;
     }
     case "callers":
@@ -488,6 +488,8 @@ function cli(root: string, cacheDir: string): Client {
         "1",
         "--json",
       ];
+      const reportsEngine = kind === "graph" || kind === "search";
+      if (reportsEngine) await fs.rm(reportFile, { force: true });
       const result = hold
         ? await execHeld(command, env, hold)
         : await exec(process.execPath, command, { env, windowsHide: true, timeout: 15_000 }).catch((error: unknown) => {
@@ -496,7 +498,7 @@ function cli(root: string, cacheDir: string): Client {
             throw error;
           });
       const reply = projectReply(root, question, JSON.parse(result.stdout), "cli");
-      if (kind === "graph" || kind === "search") {
+      if (reportsEngine) {
         const { index } = row(JSON.parse(await fs.readFile(reportFile, "utf8")));
         requireEngineReport(index, await checkout(), mode(), `CLI ${kind} ${at}`);
         reply.families = row(row(index).engine).families;

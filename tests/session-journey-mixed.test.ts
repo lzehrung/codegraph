@@ -32,7 +32,11 @@ function joined(
   return [
     ask("goto", "caller.ts:3:10", `function joined @ ${at}`),
     ask("refs", at, ...coverage, at, ...sites),
-    rename(`${file}::joined`, "renamedJoin", ...(peer === "unreadable" ? ["unsafe"] : ["safe", at, ...sites])),
+    rename(
+      `${file}::joined`,
+      "renamedJoin",
+      ...(peer === "unreadable" ? ["unsafe"] : ["safe", ...[at, ...sites].map((place) => `${place} -> renamedJoin`)]),
+    ),
     ask("callers", `${file}::joined`, ...callers),
     ask("search", "joined", at, "decoy.ts:1:33"),
     baseOnly

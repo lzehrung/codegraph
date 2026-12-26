@@ -60,7 +60,12 @@ function goGaps(mode: "off" | "rust"): KnownFinding[] {
         {
           step,
           query: "rename platform_default.go::Platform",
-          got: ["main.go:7:3", "platform_default.go:5:6", "platform_feature.go:5:6", "safe"],
+          got: [
+            "main.go:7:3 -> PlatformRenamed",
+            "platform_default.go:5:6 -> PlatformRenamed",
+            "platform_feature.go:5:6 -> PlatformRenamed",
+            "safe",
+          ],
           because: "Previewing the rename of one build variant is not certified safe.",
         },
       );
