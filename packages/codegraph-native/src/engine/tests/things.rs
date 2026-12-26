@@ -41,6 +41,8 @@ fn a_block_adds_to_a_type_of_another_module() {
     }
     // The token declares a part first, and names what the part belongs to.
     assert_eq!(ask(&now, "more.ts", MORE, "interface |User"), ["more.ts:2:13 User", "user.ts:1:18 User"]);
+    let edge = "more.ts:2:13 User Extends user.ts:1:18 User";
+    assert!(everything(&now).iter().any(|line| line == edge));
     // Neither token stands for two things that a rename would have to spell out.
     let more = file_id(&now, "more.ts");
     for decl in now.facts(more).unwrap().decls.ids() {
@@ -154,9 +156,15 @@ fn a_block_for_an_unknown_module_leaves_lists_open() {
     let with_base = Fixture::new(&[("kit.ts", kit), ("lost.ts", &more)]).now();
     assert_eq!(uses_of(&with_base, "kit.ts", kit, "|id", Purpose::Rename)[0], doubt);
     assert_eq!(uses_of(&now, "outside.ts", &outside, "|Page", Purpose::Read), [doubt]);
+    let far = "Linked lost.ts:1:44 far";
+    assert_eq!(uses_of(&now, "outside.ts", &outside, "|far", Purpose::Read), [far]);
     let taker = [&files[..], &[("taker.ts", "import * as it from 'outside'\nit.show()\n")]].concat();
-    let found = uses_of(&Fixture::new(&taker).now(), "outside.ts", &outside, "|Page", Purpose::Read);
-    assert_eq!(found, ["Linked outside.ts:1:38 Page", doubt]);
+    let taken = Fixture::new(&taker).now();
+    let of = |quote: &str| uses_of(&taken, "outside.ts", &outside, quote, Purpose::Read);
+    assert_eq!((&of("|Page")[..], &of("|far")[..]), (
+        &["Linked outside.ts:1:38 Page".into(), doubt.into()][..],
+        &["Linked outside.ts:1:45 far".into(), far.into()][..],
+    ));
     // The platform can declare more of whatever stands in `declare global`, but nothing adds to an alias.
     let global = "declare global { interface Window { app: 1 } type Alias = 1 }\nexport {}\n";
     let now = Fixture::new(&[("global.ts", global)]).now();
@@ -171,11 +179,15 @@ fn a_block_for_an_unknown_module_leaves_lists_open() {
 fn a_block_under_another_name_is_a_doubt() {
     let kit = "interface Own { id: 1 }\nexport { Own as Page }\n";
     let more = "declare module './kit' { interface Page { id: 1; next: Page } }\nexport {}\n";
-    let now = Fixture::new(&[("kit.ts", kit), ("more.ts", more)]).now();
+    let user = "import type { Page } from './kit'\nexport const show = (page: Page) => page.id\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("more.ts", more), ("use.ts", user)]).now();
     let found = uses_of(&now, "kit.ts", kit, "|Own", Purpose::Read);
-    assert_eq!(found, ["kit.ts:2:10 Own", "kit.ts:2:17 Page", "more.ts:1:36 Page", "Linked more.ts:1:36 Page"]);
+    assert_eq!(found[..3], ["kit.ts:2:10 Own", "kit.ts:2:17 Page", "more.ts:1:36 Page"]);
+    assert_eq!(found.last().unwrap(), "Linked more.ts:1:36 Page");
     let found = uses_of(&now, "kit.ts", kit, "|id", Purpose::Read);
-    assert_eq!(found, ["more.ts:1:43 id", "Linked more.ts:1:43 id"]);
+    assert_eq!(found, ["more.ts:1:43 id", "use.ts:2:42 id", "Linked more.ts:1:43 id"]);
+    // The token in the block leads to the other one, so the two are known to be one.
+    assert_eq!(uses_of(&now, "more.ts", more, "|id", Purpose::Read), ["use.ts:2:42 id"]);
     let found = uses_of(&now, "more.ts", more, "|Page", Purpose::Read);
     assert_eq!(found, ["more.ts:1:56 Page", "Linked more.ts:1:36 Page"]);
 }
@@ -285,6 +297,13 @@ fn a_class_that_may_belong_to_another_project_is_a_doubt() {
         after_each(&mut project, "b_decoy.ts", &[Some(base)], |project| {
             assert_eq!(ask(&project.now(), "a_two.ts", TWO, "this.|save"), ["Ambiguous(SeveralMembers)"]);
         });
+        let waits = "export namespace Lib { export class R { async run() { (await this).stop() } stop() {} } }\n";
+        let promise = "export namespace Lib { export class R extends Promise<1> {} }\n";
+        let empty = "export namespace Lib { export class R {} }\n";
+        for (text, stop) in [(empty, "a_two.ts:1:77 stop"), (promise, "Unresolved(UnknownReceiver)")] {
+            let now = Fixture::new(&[("a_two.ts", waits), ("b_decoy.ts", text)]).now();
+            assert_eq!(ask(&now, "a_two.ts", waits, "this).|stop"), [stop]);
+        }
     });
 }
 
