@@ -1,12 +1,12 @@
 //! Every use of a declaration, every place that keeps the list from being called complete, and whatever stands against
 //! a new name although the list is complete. The last two are different questions.
 
-use std::cell::{LazyCell, OnceCell, RefCell};
+use std::cell::{LazyCell, OnceCell};
 use std::collections::HashSet;
 
-use super::members::{form, importers, Form};
+use super::members::{files_that_see, form, Form};
 use super::parts::{is_on_way, may_be_part, own_way};
-use super::renames::{can_be_in_a_value, near_open_loads, new_name_obstacles, obstacles};
+use super::renames::{new_name_obstacles, obstacles};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, DeclKind, Export, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
@@ -15,7 +15,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About, Clause};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{hands_on, Given, ImportResults, ImportTarget, Module, Modules, Reason, Resolution, Set};
+use crate::engine::resolve::{Given, ImportResults, ImportTarget, Module, Modules, Reason, Resolution, Set};
 use crate::engine::tables::{FileId, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -247,9 +247,6 @@ fn find(
         way,
         seeing,
         ways,
-        in_values: RefCell::default(),
-        near_loads: OnceCell::new(),
-        threads,
     };
     let mut walk = Walk::default();
     for &file in &files {
@@ -358,28 +355,6 @@ fn unread_takers(generation: &Generation, module: FileId) -> Vec<FileId> {
     }
     let named = generation.mentions().of(names.into_iter().map(About::Name));
     named.into_iter().filter(|file| generation.facts(*file).is_some_and(|facts| facts.is_opaque)).collect()
-}
-
-/// The files whose code can get at values of what some modules declare: they themselves, and step by step all that take
-/// something from one of them or pass it on. An import that leads nowhere can lead to any of them. Nothing if every file
-/// sees the declarations.
-fn files_that_see(generation: &Generation, targets: &HashSet<Declared>) -> Option<HashSet<FileId>> {
-    let mut open = Vec::new();
-    for target in targets {
-        let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
-        if !facts.is_module || decl.flags.has(Flags::AUGMENTS) {
-            return None;
-        }
-        open.push(target.file);
-        if open.len() == 1 {
-            open.extend(generation.mentions().of([About::Misses(facts.language.family())]));
-        }
-    }
-    let mut seeing: HashSet<_> = open.iter().copied().collect();
-    while let Some(file) = open.pop() {
-        open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));
-    }
-    Some(seeing)
 }
 
 /// The parts of a path, without extensions and the signs that stand before a name.
@@ -494,19 +469,45 @@ fn unfollowed(generation: &Generation, module: FileId, decls: &[&Decl], as_value
     files.into_iter().map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }).collect()
 }
 
-/// Whether a file does more with a module that it loads as a value than to take names from it.
-pub(super) fn hands_on_loaded(generation: &Generation, file: FileId, module: FileId) -> bool {
+/// Whether a file does more with a module that it loads as a value than to take names from it, as in
+/// `const { name } = await import("./module")`.
+fn hands_on_loaded(generation: &Generation, file: FileId, module: FileId) -> bool {
     let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return true };
     count(Work::PartsCompared, facts.terms.len() + facts.decls.len());
     count(Work::UsesSeen, facts.uses.len());
-    let loads = facts.terms.iter().filter_map(|(load, term)| {
-        let Term::Loaded(import) = *term else { return None };
+    let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
+        Place::Member(of) => Some(of),
+        _ => None,
+    });
+    let before_dot: HashSet<_> = before_dot.map(|term| term.index()).collect();
+    let opened = before_dot.iter().filter_map(|term| match facts.terms[TermId::new(*term)] {
+        Term::Name(id) => Some(id.index()),
+        _ => None,
+    });
+    let opened: HashSet<_> = opened.collect();
+    // Whether the variable only stands before dots.
+    let is_only_opened = |decl: DeclId| {
+        let mut uses = facts.uses.iter().filter(|(_, each)| each.lexical == Lexical::Local(decl));
+        !facts.decls[decl].flags.has(Flags::EXPORTED) && uses.all(|(id, _)| opened.contains(&id.index()))
+    };
+    facts.terms.iter().any(|(load, term)| {
+        let Term::Loaded(import) = *term else { return false };
         // `const { name } = require("./module")` takes names and no module.
         let is_whole = facts.imports[import].kind == ImportKind::Dynamic;
-        let is_it = is_whole && leads.targets_of(import).any(|target| target == ImportTarget::File(module));
-        is_it.then_some((load, !facts.imports[import].by_require))
-    });
-    hands_on(facts, &loads.collect::<Vec<_>>())
+        if !is_whole || !leads.targets_of(import).any(|target| target == ImportTarget::File(module)) {
+            return false;
+        }
+        let value = if facts.imports[import].by_require { *term } else { Term::Await(load) };
+        let values: HashSet<_> =
+            facts.terms.iter().filter(|(_, term)| **term == value).map(|(id, _)| id.index()).collect();
+        let held = facts.decls.iter().filter(|(_, decl)| match decl.typing {
+            Typing::Value(term) => values.contains(&term.index()),
+            _ => false,
+        });
+        let mut held = held.map(|(decl, _)| decl).peekable();
+        let is_taken_apart = values.iter().any(|value| before_dot.contains(value));
+        !is_taken_apart && held.peek().is_none() || !held.all(is_only_opened)
+    })
 }
 
 /// Whether a file has `import * as name from` a module.
@@ -628,11 +629,6 @@ struct Search<'g> {
     seeing: OnceCell<Option<HashSet<FileId>>>,
     /// The modules that give out what the one of the target has.
     ways: OnceCell<HashSet<FileId>>,
-    /// Whether an unknown value can be a module that gives one of the targets out, by the name that it gives it.
-    in_values: RefCell<HashedMap<Name, bool>>,
-    /// See [`near_open_loads`].
-    near_loads: OnceCell<HashSet<FileId>>,
-    threads: usize,
 }
 
 /// What only all files together decide.
@@ -749,9 +745,6 @@ impl Search<'_> {
             }
             let is_known = match reason {
                 Reason::MissingModule => self.is_of_another_module(facts, each),
-                // A module is no value of a type that is declared here.
-                Reason::NoSuchMember => !facts.is_untyped && self.wanted_module(facts, each).is_some(),
-                Reason::UnknownReceiver => self.is_no_module(file, facts, id),
                 _ => false,
             };
             if is_known {
@@ -822,100 +815,17 @@ impl Search<'_> {
         self.purpose == Purpose::Rename || !is_named && !segments(&import.from).any(is_part)
     }
 
-    /// The value in front of a name, if it has to be a module to give one of the targets.
-    fn wanted_module(&self, facts: &FileFacts, each: &Use) -> Option<TermId> {
-        let Place::Member(of) = each.place else { return None };
-        // An export without a name of its own is a member of the exports. Untyped code can use their object as well.
-        let has_object = self.generation.facts(self.target.file).is_none_or(|own| own.is_untyped);
-        let is_of_type = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && (has_object || decl.container != EXPORTS_PATH);
-        let has_member = self.unlike.iter().any(is_of_type);
-        (!has_member && !self.is_global && facts.rules().has_module_values).then_some(of)
-    }
-
-    /// Whether the unknown value in front of a name cannot be a module that gives one of the targets out by it. Only the
-    /// type of the value may be unknown, not where it comes from.
-    fn is_no_module(&self, file: FileId, facts: &FileFacts, id: UseId) -> bool {
-        let Some(of) = self.wanted_module(facts, &facts.uses[id]) else { return false };
-        // Untyped code can pass a loaded module on to anywhere.
-        let near = self.near_loads.get_or_init(|| near_open_loads(self.generation, facts.language.family()));
-        if near.contains(&file) || facts.is_untyped && !near.is_empty() {
-            return false;
-        }
-        // `({ name }) => name` takes a parameter apart.
-        let is_parameter = |role: &Use| matches!(role.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::PARAMETER));
-        if !roles(facts, id).iter().any(is_parameter) && !self.is_followed(file, of, false, 0) {
-            return false;
-        }
-        let name = facts.name(facts.uses[id].name);
-        let known = self.in_values.borrow().get(&name).copied();
-        !known.unwrap_or_else(|| {
-            let is_in = can_be_in_a_value(self.generation, &self.targets, name, self.threads);
-            self.in_values.borrow_mut().insert(name, is_in);
-            is_in
-        })
-    }
-
-    /// Whether everything that a value is made of is declared here or comes from outside, and nothing of it is a module.
-    /// With `is_passed` it is made of whatever a caller passes.
-    fn is_followed(&self, file: FileId, value: TermId, is_passed: bool, depth: u32) -> bool {
-        const MAX_DEPTH: u32 = 16;
-        let Some((facts, results)) = self.generation.facts(file).zip(self.generation.results(file)) else {
-            return false;
-        };
-        if depth >= MAX_DEPTH {
-            return false;
-        }
-        let inside = |value: TermId| self.is_followed(file, value, is_passed, depth + 1);
-        match facts.terms[value] {
-            Term::Unknown => is_passed,
-            Term::Name(id) => match results.uses[id.index()] {
-                Resolution::External => true,
-                Resolution::Module(_) => false,
-                Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
-                    let is_followed = |each: Declared| {
-                        let Some(them) = self.generation.facts(each.file) else { return false };
-                        let decl = &them.decls[each.decl];
-                        let is_parameter = decl.flags.has(Flags::PARAMETER);
-                        match decl.typing {
-                            Typing::Written(_) => true,
-                            Typing::Value(value) => self.is_followed(each.file, value, is_parameter, depth + 1),
-                            Typing::Unknown => {
-                                is_parameter || decl.kind != DeclKind::Variable || decl.signature.is_some()
-                            }
-                        }
-                    };
-                    Declared::all(self.generation, file, results, id).all(is_followed)
-                }
-                _ => matches!(facts.uses[id].place, Place::Member(of) if inside(of)),
-            },
-            Term::Call { callee: of, .. }
-            | Term::Applied { base: of, .. }
-            | Term::Element { of, .. }
-            | Term::Item { of, .. }
-            | Term::Await(of)
-            | Term::TypeOf(of) => inside(of),
-            Term::Either(one, other) => inside(one) && inside(other),
-            Term::OneOf(list) => facts.list(list).iter().all(|each| inside(*each)),
-            Term::This { .. }
-            | Term::Literal(_)
-            | Term::Construct(_)
-            | Term::Cast(_)
-            | Term::Function(_)
-            | Term::Inline(_)
-            | Term::Sequence(_) => true,
-            _ => false,
-        }
-    }
-
     /// Whether code in a file can have a value of one of the types that declare the targets. A type comes with what the file
     /// imports, but untyped code can get any value, and a form that nobody understands can be an import.
     fn is_seen_from(&self, file: FileId, facts: &FileFacts) -> bool {
         let is_open = |(_, each): (UseId, &Use)| each.place == Place::Unplaced;
-        if facts.is_untyped || !facts.errors.is_empty() || facts.uses.iter().any(is_open) {
-            return true;
-        }
-        let seeing = self.seeing.get_or_init(|| files_that_see(self.generation, &self.targets));
-        seeing.as_ref().is_none_or(|seeing| seeing.contains(&file))
+        let seeing = self.seeing.get_or_init(|| {
+            let is_added = |each: &Declared| each.get(self.generation).is_none_or(|decl| decl.flags.has(Flags::AUGMENTS));
+            let is_known = !self.targets.iter().any(is_added);
+            files_that_see(self.generation, self.targets.iter().map(|each| each.file)).filter(|_| is_known)
+        });
+        let sees = |seeing: &HashSet<FileId>| seeing.contains(&file);
+        facts.is_untyped || !facts.errors.is_empty() || facts.uses.iter().any(is_open) || seeing.as_ref().is_none_or(sees)
     }
 
     /// Whether the place of a name without a target proves that the declaration is not meant. Only proof keeps the name

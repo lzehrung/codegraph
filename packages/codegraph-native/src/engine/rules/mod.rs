@@ -136,8 +136,6 @@ pub(crate) struct Rules {
     /// Which files that nobody lists could stand behind a path in an import, although none of the first ones that the path
     /// can mean is listed?
     pub files_behind: fn(&str, usize) -> Vec<String>,
-    /// Does a file load modules without saying which?
-    pub loads_any: fn(&FileFacts) -> bool,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.

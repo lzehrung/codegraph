@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::{Family, Import, ImportKind, Language, List, Use};
+use crate::engine::facts::{Family, Import, ImportKind, Language};
 use crate::engine::name::hash_of;
 use crate::engine::tables::{
     best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package,
@@ -39,47 +39,6 @@ const DATA: [&str; 40] = [
     ".postcss", ".sass", ".scss", ".sql", ".styl", ".svg", ".toml", ".ttf", ".txt", ".wasm", ".webp", ".woff",
     ".woff2", ".yaml",
 ];
-
-/// Whether a file uses a module as a value without saying which one in a way that the engine reads: `import(path)`, and the
-/// loaders of bundlers and test tools.
-pub(crate) fn loads_any(facts: &FileFacts) -> bool {
-    const AT_ONCE: [&str; 5] = ["esmock", "proxyquire", "require", "requireActual", "requireMock"];
-    const AS_PROMISE: [&str; 5] = ["import", "importActual", "importMock", "importOriginal", "rewire"];
-    const OF_ALL: [&str; 2] = ["glob", "globEager"];
-    // What a call loads, and whether it gives a promise of that.
-    let loaded = |id: UseId, args: List| {
-        let Use { name, place, lexical, .. } = facts.uses[id];
-        let (text, args) = (facts.text(name), facts.list(args));
-        let known = AT_ONCE.contains(&text).then_some(false).or(AS_PROMISE.contains(&text).then_some(true));
-        let Place::Member(of) = place else {
-            let is_amd = text == "define" && lexical == Lexical::Free && args.len() > 1;
-            return known.map(Some).or(is_amd.then_some(None));
-        };
-        // `require.context(directory)`
-        let is_of_loader = matches!(facts.terms[of], Term::Name(id) if facts.text(facts.uses[id].name) == "require");
-        // `vi.mock("./module", async (original) => ...)`
-        let takes_module = |value: &TermId| matches!(facts.terms[*value], Term::Function(id) if facts.signatures[id].max_args != Some(0));
-        let is_mock = matches!(text, "doMock" | "mock") && args.get(1).is_some_and(takes_module);
-        let is_more = OF_ALL.contains(&text) || is_of_loader && text != "resolve" || is_mock;
-        known.map(Some).or(is_more.then_some(None))
-    };
-    let mut loads = Vec::new();
-    for (load, term) in facts.terms.iter() {
-        let Term::Call { callee, args } = *term else { continue };
-        let found = match facts.terms[callee] {
-            // `import(path)` has no name in front of its arguments.
-            Term::Unknown if !facts.list(args).is_empty() => Some(Some(true)),
-            Term::Name(id) => loaded(id, args),
-            _ => None,
-        };
-        match found {
-            Some(Some(is_promise)) => loads.push((load, is_promise)),
-            Some(None) => return true,
-            None => {}
-        }
-    }
-    hands_on(facts, &loads)
-}
 
 /// The modules of Node itself.
 const BUILT_IN: [&str; 42] = [

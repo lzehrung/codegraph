@@ -477,15 +477,10 @@ struct Meeting<'g> {
 
 impl<'g> Meeting<'g> {
     fn new(generation: &'g Generation, family: Family, files: impl Iterator<Item = FileId>) -> Self {
-        let mut open: Vec<_> = files.collect();
-        let is_module = |file: &FileId| generation.facts(*file).is_some_and(|facts| facts.is_module);
-        // An import that leads nowhere can lead to every file.
-        let is_known = open.iter().all(is_module) && generation.mentions().of([About::Misses(family)]).is_empty();
-        let mut seeing: HashSet<_> = open.iter().copied().collect();
-        while let Some(file) = open.pop().filter(|_| is_known) {
-            open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));
-        }
-        Self { generation, seeing: is_known.then_some(seeing), apart: HashSet::new() }
+        // An import that leads nowhere can lead to both.
+        let is_known = generation.mentions().of([About::Misses(family)]).is_empty();
+        let seeing = files_that_see(generation, files).filter(|_| is_known);
+        Self { generation, seeing, apart: HashSet::new() }
     }
 
     fn takes_place(&mut self, file: FileId) -> bool {
@@ -506,7 +501,25 @@ impl<'g> Meeting<'g> {
     }
 }
 
+/// The files whose code can get at values of the types of some modules: they themselves, and step by step all that take
+/// something from one of them or pass it on. An import that leads nowhere can lead to any of them. Nothing if every file
+/// sees one of them.
+pub(super) fn files_that_see(
+    generation: &Generation,
+    modules: impl Iterator<Item = FileId>,
+) -> Option<HashSet<FileId>> {
+    let mut open: Vec<_> = modules.collect();
+    let facts = open.iter().map(|file| generation.facts(*file).filter(|facts| facts.is_module));
+    let family = facts.collect::<Option<Vec<_>>>()?.first()?.language.family();
+    open.extend(generation.mentions().of([About::Misses(family)]));
+    let mut seeing: HashSet<_> = open.iter().copied().collect();
+    while let Some(file) = open.pop() {
+        open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));
+    }
+    Some(seeing)
+}
+
 /// The files that take something from a module or pass it on.
-pub(super) fn importers(generation: &Generation, module: FileId) -> Vec<FileId> {
+fn importers(generation: &Generation, module: FileId) -> Vec<FileId> {
     generation.mentions().of([About::Takes(module), About::PassesOn(module)])
 }

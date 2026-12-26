@@ -504,7 +504,7 @@ fn parts_of_a_type_in_several_modules_are_one() {
 #[test]
 fn only_a_public_name_can_be_meant_from_elsewhere() {
     let lib = "export function show() {}\nfunction hidden() {}\n";
-    let user = "import { hidden, show as path } from './lib'\nhidden()\npath()\nunknown().path\nunknown().show\nfunction unknown(it) { return it }\nimport * as lib from './lib'\nunknown(lib)\n";
+    let user = "import { hidden, show as path } from './lib'\nhidden()\npath()\nunknown().path\nunknown().show\nfunction unknown(it) { return it }\n";
     let now = Fixture::new(&[("lib.ts", lib), ("user.ts", user)]).now();
     assert_eq!(uses_of(&now, "lib.ts", lib, "|hidden", Purpose::Read), [""; 0]);
     let open = "OpenUse(UnknownReceiver) user.ts:5:11 show";
@@ -524,81 +524,6 @@ fn a_default_export_has_only_the_names_that_it_gets() {
     let open = "OpenUse(UnknownReceiver) user.js:3:32 one";
     let sites = ["index.js:1:10 default", "index.js:1:21 one", "user.js:1:10 one", "user.js:2:1 one"];
     assert_eq!(found, [&sites[..], &[open]].concat());
-}
-
-/// A module that code loads without saying which one goes to the files next to it, and in untyped code to any file.
-#[test]
-fn a_module_loaded_by_any_path_goes_to_the_files_around() {
-    let lib = "export function show() {}\n";
-    let get = "export function get(it) { return it.show }\n";
-    let is_open = |user: (&str, &str), rest: &str| {
-        let now = Fixture::new(&[("lib.ts", lib), user, ("rest.ts", rest)]).now();
-        let found = uses_of(&now, "lib.ts", lib, "|show", Purpose::Read);
-        found.iter().any(|line| line.starts_with("OpenUse"))
-    };
-    let takes = format!("import {{ load }} from './rest'\nexport const all = [load]\n{get}");
-    for load in [
-        "export const load = (path: string) => import(path)",
-        "export const load = (path: string) => require(path)",
-        "export const load = require.context('.')",
-        "export const load = import.meta.glob('./*.ts')",
-        "export const load = vi.importActual('./lib')",
-        "vi.mock('./lib', async (original) => ({ ...(await original()) }))",
-        "define(['./lib'], (lib) => lib)",
-    ] {
-        assert!(!is_open(("user.ts", get), load), "{load}");
-        assert!(is_open(("user.js", get), load), "{load}");
-        assert!(is_open(("user.ts", &takes), load), "{load}");
-        let calls = format!("import {{ get }} from './user'\n{load}\nget(1)\n");
-        assert!(is_open(("user.ts", get), &calls), "{load}");
-    }
-    // A value of a class that has no such member is no module, unless untyped code changes the value.
-    let own = "class Box {}\nexport const found = new Box().show\n";
-    assert!(!is_open(("user.ts", own), "export {}"));
-    assert!(is_open(("user.js", own), "export {}"));
-}
-
-/// An unknown value can be a module only if some code uses that module as a value.
-#[test]
-fn an_unknown_value_is_no_module_unless_one_is_used_as_a_value() {
-    let lib = "export function show() {}\n";
-    let user = "function open(it) { return it }\nexport const found = open().show\nopen(({ show }) => show)\n\
-        class Kit { static make = (it) => it }\nexport const made = Kit.make(1).show\nopen(({ kit }) => kit.show)\n";
-    let barrel = "export { show as other } from './lib'\n";
-    let uses = |rest: &str| {
-        let files = [("lib.ts", lib), ("user.ts", user), ("barrel.ts", barrel), ("rest.ts", rest)];
-        let found = uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|show", Purpose::Read);
-        found.into_iter().filter(|line| line.starts_with("OpenUse")).collect::<Vec<_>>()
-    };
-    for harmless in [
-        "export {}",
-        "import * as lib from './lib'\nlib.show()",
-        "import * as path from 'node:path'\nexport const all = [path]",
-        "import * as all from './barrel'\nexport const kept = [all]",
-        "export class Box extends Object { constructor() { super(1) } }",
-        "export const at = require.resolve('./lib')",
-        "vi.mock('./lib', () => ({}))",
-        // What is taken apart where it is loaded goes nowhere else.
-        "export const env = async (path: string) => (await import(path)).env",
-        "export async function env(path: string) {\n  const { one, two } = await import(path)\n  return [one, two]\n}",
-        "export async function env(path: string) {\n  const all = await import(path)\n  return all.env\n}",
-    ] {
-        assert_eq!(uses(harmless), [""; 0], "{harmless}");
-    }
-    for rest in ["import * as lib from './lib'\nexport const all = [lib]", "export const load = () => import('./lib')"]
-    {
-        let open = ["2:29", "3:9", "5:33", "6:23"].map(|at| format!("OpenUse(UnknownReceiver) user.ts:{at} show"));
-        assert_eq!(uses(rest), open, "{rest}");
-    }
-    let lib = "export default function () {}\n";
-    let uses = |rest: &str| {
-        let files =
-            [("lib.ts", lib), ("user.ts", "function open(it) { return it }\nopen().default\n"), ("rest.ts", rest)];
-        uses_of(&Fixture::new(&files).now(), "lib.ts", lib, "|export", Purpose::Read)
-    };
-    assert_eq!(uses("export {}"), [""; 0]);
-    let held = "import * as lib from './lib'\nexport const all = [lib]";
-    assert_eq!(uses(held), ["OpenUse(UnknownReceiver) user.ts:2:8 default"]);
 }
 
 /// Every manifest and every file that a lookup missed reaches exactly the files that asked for it.

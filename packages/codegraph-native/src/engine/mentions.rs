@@ -34,8 +34,6 @@ pub(crate) enum About<'a> {
     TakesValue(FileId),
     /// It loads the module as a value that nobody follows: `import("./module")`.
     Loads(FileId),
-    /// It belongs to the family, and loads a module without saying which: `import(path)`.
-    LoadsAny(Family),
     /// It exports something of the module.
     PassesOn(FileId),
     /// `export * from "./module"`
@@ -94,9 +92,6 @@ impl Source {
         }
         if self.facts.as_ref().is_some_and(|facts| !facts.derived.is_empty()) {
             keys.push(About::Derives(self.family).into());
-        }
-        if self.facts.as_ref().is_some_and(|facts| (facts.rules().loads_any)(facts)) {
-            keys.push(About::LoadsAny(self.family).into());
         }
         if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
             keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));

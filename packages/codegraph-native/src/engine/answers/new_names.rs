@@ -252,7 +252,7 @@ fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], n
 
 /// The modules from which others take a declaration by the name that it has: its own ones, and step by step those that
 /// pass it on without giving it another name.
-pub(super) fn ways_by_name(generation: &Generation, own: &HashSet<Declared>, name: Name) -> HashSet<FileId> {
+fn ways_out(generation: &Generation, own: &HashSet<Declared>, name: Name) -> HashSet<FileId> {
     let is_way = |ways: &HashSet<FileId>, target: ImportTarget| matches!(target, ImportTarget::File(file) if ways.contains(&file));
     let has_it = |ways: &HashSet<FileId>, file: FileId| {
         let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return false };
@@ -297,7 +297,7 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
     if facts.is_none_or(|facts| !facts.rules().has_export_clauses) {
         return Vec::new();
     }
-    let ways = ways_by_name(generation, &own, old);
+    let ways = ways_out(generation, &own, old);
     let is_way = |target: ImportTarget| matches!(target, ImportTarget::File(file) if ways.contains(&file));
     let named = generation.mentions().of([About::Name(new)]).into_iter().filter_map(|file| {
         let (facts, results, leads) = (generation.facts(file)?, generation.results(file)?, generation.imports(file)?);
