@@ -6,9 +6,6 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
     "go/build-tag-variables/store/small.go:5 @coverage smallMode: expected partial, observed complete",
     "go/build-tag-variables/store/small.go:7 @coverage smallLimit: expected partial, observed complete",
   ],
-  "The corpus asks for a name that starts with a small letter, which the package that uses this one could not see.": [
-    "go/build-tag-variables/store/full.go:8 @rename onlySize: expected safe, observed unsafe",
-  ],
   "An embedded field is a declaration of its own, which a selector and a key name. Its type has the other uses.": [
     "go/receiver-guards/embedded-selectors/main.go:16 @goto local_type: expected tests/edge-corpus/go/receiver-guards/embedded-selectors/main.go:9, observed embedded-selectors/main.go:13:22",
     "go/receiver-guards/embedded-selectors/main.go:16 @ref local_type: expected a reference, observed none",
@@ -25,11 +22,13 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
     "go/receiver-guards/embedded-selectors/main.go:79 @ref box_type: expected a reference, observed none",
     "go/receiver-guards/embedded-selectors/main.go:82 @goto box_type: expected tests/edge-corpus/go/receiver-guards/embedded-selectors/store/repo.go:7, observed embedded-selectors/main.go:75:24",
     "go/receiver-guards/embedded-selectors/main.go:82 @ref box_type: expected a reference, observed none",
-    "go/short-declarations/short.go:84 @coverage alias: expected partial, observed complete",
   ],
   "In a case with one type the variable has that type, and the scopes prove its uses.": [
     "go/receiver-guards/embedded-selectors/main.go:53 @coverage case_binding: expected partial, observed complete",
     "go/receiver-guards/embedded-selectors/main.go:53 @rename case_binding: expected unsafe, observed safe",
+  ],
+  "A type switch accounts for the declaration and the uses in its case bodies.": [
+    "go/short-declarations/short.go:84 @coverage alias: expected partial, observed complete",
   ],
   "The engine follows what the corpus lists as a gap.": [
     "go/receiver-guards/embedded-selectors/main.go:86 @goto box_method @known-gap missing_generic_written_receiver: gap disappeared",
@@ -37,6 +36,7 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
     "go/resolution/widget/promoted_literal.go:13 @goto RemoteListenTimeout @known-gap promoted_struct_literal_key: gap disappeared",
     "go/struct-field-indirect-consumer-refs/app/main.go:6 @ref struct_field_indirect_consumer_refs @known-gap missing_struct_field_indirect_consumer_refs_ref: expected observed=none, got struct_field_indirect_consumer_refs",
     "go/struct-field-indirect-consumer-refs/app/main.go:6 @ref struct_field_indirect_consumer_refs @known-gap missing_struct_field_indirect_consumer_refs_ref: gap disappeared",
+    "go/struct-field-indirect-consumer-refs/store/repo.go:3 @rename struct_field_indirect_consumer_refs: expected unsafe, observed safe",
     "go/struct-field-indirect-consumer-refs/store/repo.go:4 @coverage struct_field_indirect_consumer_refs: expected partial, observed complete",
     "typescript/interface-property-mapped-template/line.ts:2 @rename mapped_template_sku @known-gap wrong_interface_property_mapped_template_rename: gap disappeared",
     "typescript/interface-property-structural-class/plain.ts:4 @rename plain_sku @known-gap wrong_class_assigned_to_interface_rename: gap disappeared",

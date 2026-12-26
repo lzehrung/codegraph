@@ -24,7 +24,7 @@ const sources = {
 export const GO_PROMOTION_UNREADABLE_SOURCES = { ...sources, [GENERATED]: UNREADABLE };
 export const GO_PROMOTED_METHOD = { file: "p/core.go", line: 3, token: "Run" };
 export const GO_PROMOTED_CALL = { file: USE, line: 2, token: "Run" };
-const importedCall = { file: CLIENT, line: 3, token: "Run" };
+export const GO_PROMOTED_IMPORT_CALL = { file: CLIENT, line: 3, token: "Run" };
 const decoy = { file: "other/decoy.go", line: 3, token: "Run" };
 
 export async function expectGoPromotionReadabilityTransitions(cache: "memory" | "disk"): Promise<void> {
@@ -43,7 +43,7 @@ export async function expectGoPromotionReadabilityTransitions(cache: "memory" | 
           const warm = await session.loadProject();
           const cold = await coldSnapshot(root);
           const sites = {
-            uses: [GO_PROMOTED_CALL, importedCall],
+            uses: [GO_PROMOTED_CALL, GO_PROMOTED_IMPORT_CALL],
             declarations: [GO_PROMOTED_METHOD, decoy],
             rename: false,
           };

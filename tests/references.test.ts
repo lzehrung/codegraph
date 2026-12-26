@@ -58,7 +58,12 @@ import {
   GO_WRITTEN_RECEIVER_SOURCES,
   expectGoWrittenReceiverReferences,
 } from "./helpers/go-written-receiver-fixture.js";
-import { GO_PROMOTED_METHOD, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
+import {
+  GO_PROMOTED_CALL,
+  GO_PROMOTED_IMPORT_CALL,
+  GO_PROMOTED_METHOD,
+  GO_PROMOTION_UNREADABLE_SOURCES,
+} from "./helpers/go-promotion-readability-fixture.js";
 import {
   expectRustWrittenReceiverReferences,
   withRustWrittenReceiverFixture,
@@ -4542,11 +4547,16 @@ describe("Find References", () => {
     });
 
     it("leaves Go promoted references partial beside an unreadable peer", async () => {
-      await withBatch3Fixture("cg-go-promotion-refs-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) =>
-        eachIndexMode(fixture, (index) =>
-          expectReferences(fixture, index, GO_PROMOTED_METHOD, [GO_PROMOTED_METHOD], "partial"),
-        ),
-      );
+      await withBatch3Fixture("cg-go-promotion-refs-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) => {
+        const sites = byEngine(
+          "a Go package file known only by its words",
+          [GO_PROMOTED_METHOD],
+          [GO_PROMOTED_METHOD, GO_PROMOTED_CALL, GO_PROMOTED_IMPORT_CALL],
+        );
+        return eachIndexMode(fixture, (index) =>
+          expectReferences(fixture, index, GO_PROMOTED_METHOD, sites, "partial"),
+        );
+      });
     });
 
     it("leaves cross-package Go promotion partial without claiming unrelated fields", async () => {
@@ -4556,6 +4566,7 @@ describe("Find References", () => {
     });
 
     it("does not parse Go owner-only importers when the field's references are already partial", async () => {
+      useTypeScriptEngine("resolver reads");
       await expectGoFieldSkipsOwnerOnlyImporters();
     });
 
@@ -4634,9 +4645,15 @@ describe("Find References", () => {
           const lexicalUse = { ...selector, nth: 2 };
           await expectGoto(fixture, index, selector, field);
           await expectGoto(fixture, index, lexicalUse, decoy);
-          await expectGoto(fixture, index, { file, line: 8, token: "Pos" }, "not_found");
+          const ranged = byEngine("a Go method or field reached through a known value", "not_found", {
+            file,
+            line: 7,
+            token: "Pos",
+          });
+          await expectGoto(fixture, index, { file, line: 8, token: "Pos" }, ranged);
           await expectReferences(fixture, index, decoy, [decoy, lexicalUse], "complete");
-          await expectReferences(fixture, index, field, [field, { ...field, nth: 2 }, selector], "partial");
+          const coverage = byEngine("a Go method or field reached through a known value", "partial", "complete");
+          await expectReferences(fixture, index, field, [field, { ...field, nth: 2 }, selector], coverage);
         }),
       );
     });
@@ -4647,7 +4664,7 @@ describe("Find References", () => {
       );
     });
 
-    it("keeps Go counterparts unsafe when their build constraints do not prove an exact pair", async () => {
+    it("separates proven Go build alternatives from overlapping or malformed constraints", async () => {
       await expectUnprovenGoBuildTagCounterparts();
     });
 
@@ -4661,7 +4678,7 @@ describe("Find References", () => {
       await expectUnprovenGoCallableCounterparts();
     });
 
-    it("keeps Go paired methods unsafe when a use has no proven receiver", async () => {
+    it("keeps Go paired methods unsafe even when the factory proves its receiver", async () => {
       await expectGoPairedMethodWithUnprovenUse();
     });
 

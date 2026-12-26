@@ -71,8 +71,8 @@ fn the_build_without_options_comes_first() {
     // Nobody makes a build with two of them, or with none.
     assert_eq!(shown("fast", "slow"), format!("{one} + {other}"));
     assert_eq!(shown("go1.98", "!go1.99"), format!("{other} + {one}"));
-    assert_eq!(shown("fast", "fast"), format!("{one} + {undecided}"));
-    assert_eq!(shown("a b", "!fast"), format!("{one} + {undecided}"));
+    assert_eq!(shown("fast", "fast"), undecided);
+    assert_eq!(shown("a b", "!fast"), undecided);
     // The old form of a constraint counts only where the new one is missing.
     let both = variant("!fast\n// +build !fast");
     let files = [("a.go", &*variant("fast")), ("b.go", &*both), ("use.go", user)];
@@ -211,6 +211,34 @@ fn a_key_of_an_outside_type_is_at_most_the_name_in_scope() {
     assert_eq!(uses_of(&now, "own/own.go", own, "|Label", Purpose::Rename), [""; 0]);
 }
 
+#[test]
+fn literal_keys_do_not_follow_embedded_pointers_or_methods() {
+    let source = "package kit
+
+type Base struct{ Value int }
+func (Base) Run() {}
+type Direct struct{ Base }
+type Pointer struct{ *Base }
+var _ = Direct{Value: 1}
+var _ = Pointer{Value: 2}
+var _ = Pointer{Base: nil}
+var _ = Direct{Run: 4}
+func use(p Pointer) int { p.Run(); return p.Value }
+type Other struct{ Value int }
+type Both struct{ *Base; Other }
+var _ = Both{Value: 5}
+";
+    let now = Fixture::new(&[("kit.go", source)]).now();
+    let at = |quote: &str| ask(&now, "kit.go", source, quote).join(" ");
+    assert_eq!(at("Direct{|Value: 1}"), "kit.go:3:19 Value");
+    assert_eq!(at("Pointer{|Base: nil}"), "kit.go:6:23 Base");
+    assert_eq!(at("p.|Value"), "kit.go:3:19 Value");
+    assert_eq!(at("p.|Run"), "kit.go:4:13 Run");
+    assert_eq!(at("Pointer{|Value: 2}"), "Unresolved(NoSuchMember)");
+    assert_eq!(at("Direct{|Run: 4}"), "Unresolved(NoSuchMember)");
+    assert_eq!(at("Both{|Value: 5}"), "Ambiguous(SeveralMembers)");
+}
+
 /// Every platform that has the use has one of the declarations, and nothing else with their name is one of them.
 #[test]
 fn a_name_for_each_platform_leaves_all_lists_complete() {
@@ -232,6 +260,18 @@ fn a_name_for_each_platform_leaves_all_lists_complete() {
     assert_eq!(own(Purpose::Read), ["use/use.go:5:12 Analyzer"]);
     // A new name for one of them would take it from the other platform.
     assert_eq!(own(Purpose::Rename), ["use/use.go:5:12 Analyzer", "SharedToken use/use.go:5:12 Analyzer"]);
+}
+
+#[test]
+fn a_duplicate_name_does_not_have_a_complete_reference_list() {
+    let first = "package kit\n\nfunc Run() {}\n";
+    let rival = "//go:build extra\n\npackage kit\n\nfunc Run() {}\n";
+    let mut project = Fixture::new(&[("first.go", first), ("rival.go", rival), ("other/decoy.go", first)]);
+    let read = |now: &_| uses_of(now, "first.go", first, "|Run", Purpose::Read);
+    assert_eq!(read(&project.now()), ["Linked rival.go:5:6 Run"]);
+    let repaired = project.edit("rival.go", Some(&rival.replace("Run", "Check")));
+    assert!(read(&repaired).is_empty());
+    assert_eq!(read(&repaired), read(&project.fresh()));
 }
 
 /// What a function does with other declarations: a value of a generic type, a function in a field, a name of a dot import.

@@ -1,0 +1,1 @@
+Keep Go embedded pointer types in the native facts so selectors and literal keys can resolve differently.

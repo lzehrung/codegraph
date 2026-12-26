@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 use tree_sitter::Node;
 
-use super::answers::{Declared, Doubt, DoubtKind, Purpose, Related, Site};
+use super::answers::{Declared, Doubt, DoubtKind, Purpose, Related, Site, Twins};
 use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
@@ -115,8 +115,8 @@ pub(crate) struct Rules {
     pub opaque_package_doubts: bool,
     /// Can linked declarations all take a new name at once without choosing a build?
     pub rename_twins: bool,
-    /// Which other declarations are one thing with this one, although no use connects them?
-    pub twins: fn(&Generation, Declared, Purpose) -> Vec<Declared>,
+    /// Which other declarations name one thing with this one, and which prevent it from being known?
+    pub twins: fn(&Generation, Declared, Purpose) -> Twins,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,

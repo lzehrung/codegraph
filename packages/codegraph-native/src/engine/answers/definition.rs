@@ -30,8 +30,10 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
     let (leads, results) = (generation.imports(file)?, generation.results(file)?);
     let own = facts.text(facts.uses[id].name);
     if let Some(module) = qualifier(facts, results, id) {
-        let Resolution::Module(Module::File(from)) = results.uses[module.index()] else { return None };
-        return Some(Taken { from, name: own });
+        return match results.uses[module.index()] {
+            Resolution::Module(Module::File(from) | Module::Package(_, from)) => Some(Taken { from, name: own }),
+            _ => None,
+        };
     }
     let (target, name) = match facts.uses[id].place {
         Place::ReExport(export) => match &facts.exports[export].target {

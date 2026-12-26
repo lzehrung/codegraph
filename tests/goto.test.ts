@@ -72,7 +72,11 @@ import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers
 import { pythonReboundClosure } from "./helpers/python-rebound-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import { GO_INTERFACE_METHOD_SOURCES, expectGoInterfaceMethodGoto } from "./helpers/go-interface-method-fixture.js";
-import { GO_PROMOTED_CALL, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
+import {
+  GO_PROMOTED_CALL,
+  GO_PROMOTED_METHOD,
+  GO_PROMOTION_UNREADABLE_SOURCES,
+} from "./helpers/go-promotion-readability-fixture.js";
 import {
   expectRustWrittenReceiverGoto,
   withRustWrittenReceiverFixture,
@@ -2529,10 +2533,11 @@ describe("Go to Definition", () => {
       await testGoToDefinition(index, mainFile, 9, 9, utilsFile, 5);
     });
 
-    it("does not navigate to a Go promoted method beside an unreadable peer", async () => {
-      await withBatch3Fixture("cg-go-promotion-goto-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) =>
-        eachIndexMode(fixture, (index) => expectGoto(fixture, index, GO_PROMOTED_CALL, "not_found")),
-      );
+    it("only navigates to a promoted Go method beside a skipped file if the skim rules it out", async () => {
+      await withBatch3Fixture("cg-go-promotion-goto-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) => {
+        const target = byEngine("a Go package file known only by its words", "not_found", GO_PROMOTED_METHOD);
+        return eachIndexMode(fixture, (index) => expectGoto(fixture, index, GO_PROMOTED_CALL, target));
+      });
     });
 
     it("should find definition of imported struct type", async () => {

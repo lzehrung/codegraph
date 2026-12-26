@@ -324,8 +324,8 @@ describe("the Rust engine behind its switch", () => {
     expect(await origin("web/shop.ts", "new |Guest")).toBe("Customer of web/barrel.ts");
     expect(await origin("web/barrel.ts", "{ |Client as Customer")).toBe("Client of web/client.ts");
     expect(await origin("app/dots.go", "= |Open")).toBe("Open of store/a.go");
-    expect(await origin("app/main.go", "store.|Open")).toBe("ok");
-    expect(await origin("web/whole.ts", "kit.|Client")).toBe("ok");
+    expect(await origin("app/main.go", "store.|Open")).toBe("Open of store/a.go");
+    expect(await origin("web/whole.ts", "kit.|Client")).toBe("Client of web/client.ts");
   });
 
   it("lists nothing for blank functions and for type parameters that a receiver repeats", async () => {
@@ -340,25 +340,32 @@ describe("the Rust engine behind its switch", () => {
     expect(await ask(state, "store/gen.go", "Get() |Q")).toBe("store/gen.go:5:14 Q");
     const graph = await buildSymbolGraphDetailed(state.index, { logLevel: "silent" });
     const called = defNodeId(declared(state, "store/gen.go", "load"));
-    expect(graph.callerContextCalls?.filter(({ to }) => to === called)).toHaveLength(1);
+    expect(graph.callerContextCalls?.filter(({ to }) => to === called) ?? []).toEqual([]);
+    expect(graph.edges.filter(({ label, to }) => label === "calls" && to === called)).toEqual([]);
     const isDangling = ({ from, to }: { from: string; to: string }) => !graph.nodes.has(from) || !graph.nodes.has(to);
     expect(graph.edges.filter(isDangling)).toEqual([]);
   });
 
-  it("previews a rename that reaches both builds and leaves decoys alone", async () => {
+  it("shows the edits in both Go builds without calling a build-dependent rename safe", async () => {
     const state = await load();
-    const preview = async (definition: SymbolDef): Promise<{ safe: boolean; edits: string[] }> => {
+    const preview = async (definition: SymbolDef) => {
       const request = { root, handle: defNodeId(definition), newName: "renamed" };
-      const { safe, edits } = await previewRenameInSnapshot(state.snapshot, request);
-      return { safe, edits: edits.map(({ file, range }) => show(path.join(root, file), range)).sort() };
+      const { safe, edits, unsafeSites } = await previewRenameInSnapshot(state.snapshot, request);
+      return {
+        safe,
+        edits: edits.map(({ file, range }) => show(path.join(root, file), range)).sort(),
+        doubts: unsafeSites.map(({ reason, location }) => `${reason} ${location.file}:${location.range.start.line}`),
+      };
     };
     expect(await preview(declared(state, "app/platform_fast.go", "platform"))).toEqual({
-      safe: true,
+      safe: false,
       edits: ["app/main.go:12:21", "app/platform_fast.go:5:6", "app/platform_slow.go:5:6"],
+      doubts: ["ambiguous_target app/platform_slow.go:5"],
     });
     expect(await preview(declared(state, "store/store.go", "first"))).toEqual({
       safe: true,
       edits: ["store/store.go:17:16", "store/store.go:24:6"],
+      doubts: [],
     });
   });
 
@@ -392,16 +399,21 @@ describe("the Rust engine behind its switch", () => {
 
   it("refuses a new name that other packages cannot see", async () => {
     const state = await load();
-    const preview = async (name: string, newName: string): Promise<string[]> => {
+    const preview = async (name: string, newName: string) => {
       const request = { root, handle: defNodeId(declared(state, "store/store.go", name)), newName };
-      const { safe, unsafeSites } = await previewRenameInSnapshot(state.snapshot, request);
-      const sites = unsafeSites.map(({ location }) => `${location.file}:${location.range.start.line}`);
-      return [safe ? "safe" : "unsafe", ...sites];
+      const { safe, conflicts } = await previewRenameInSnapshot(state.snapshot, request);
+      return {
+        safe,
+        conflicts: conflicts.map(({ reason, file, location }) => `${reason} ${file}:${location?.range.start.line}`),
+      };
     };
-    expect(await preview("Open", "Create")).toEqual(["safe"]);
-    expect(await preview("Open", "create")).toEqual(["unsafe", "app/main.go:10"]);
-    // Nothing outside the package uses it.
-    expect(await preview("Store", "holder")).toEqual(["safe"]);
+    expect(await preview("Open", "Create")).toEqual({ safe: true, conflicts: [] });
+    expect(await preview("Open", "create")).toEqual({
+      safe: false,
+      conflicts: ["invalid_identifier app/main.go:10"],
+    });
+    // Nothing outside the package spells its name.
+    expect(await preview("Store", "holder")).toEqual({ safe: true, conflicts: [] });
   });
 
   it("sees that a new name is taken where a file imports the declaration", async () => {
@@ -416,20 +428,29 @@ describe("the Rust engine behind its switch", () => {
     });
   });
 
-  it("refuses to rename a member although all of its uses are known, and says why", async () => {
+  it("renames a member when the source proves all the edits", async () => {
     const state = await load();
-    const preview = async (name: string): Promise<{ safe: boolean; edits: number; reasons: string[] }> => {
+    const preview = async (name: string) => {
       const request = { root, handle: defNodeId(declared(state, "web/client.ts", name)), newName: "Renamed" };
       const { safe, edits, unsafeSites } = await previewRenameInSnapshot(state.snapshot, request);
-      const reasons = unsafeSites.map(
-        ({ location, reason }) => `${reason} ${location.file}:${location.range.start.line}`,
-      );
-      return { safe, edits: edits.length, reasons };
+      return {
+        safe,
+        edits: edits.map(({ file, range }) => show(path.join(root, file), range)).sort(),
+        unsafeSites,
+      };
     };
     const close = await findReferences(state.index, { def: declared(state, "web/client.ts", "close") });
     expect(close).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
-    expect(await preview("close")).toEqual({ safe: false, edits: 2, reasons: ["dynamic_access web/client.ts:2"] });
-    expect(await preview("Client")).toEqual({ safe: true, edits: 3, reasons: [] });
+    expect(await preview("close")).toEqual({
+      safe: true,
+      edits: ["web/client.ts:2:3", "web/page.ts:4:8"],
+      unsafeSites: [],
+    });
+    expect(await preview("Client")).toEqual({
+      safe: true,
+      edits: ["web/client.ts:1:14", "web/page.ts:1:10", "web/page.ts:3:20"],
+      unsafeSites: [],
+    });
   });
 
   it("gives each generation its own answers, and an edited project those of a fresh build", async () => {

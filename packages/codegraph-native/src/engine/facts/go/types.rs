@@ -118,7 +118,15 @@ impl Go<'_, '_> {
         let names = parts_of(node, "name");
         let Some(ty) = node.child_by_field_name("type") else { return };
         if names.is_empty() {
-            let term = self.embedded(ty);
+            let (mut term, field) = self.embedded(ty);
+            // The grammar puts the `*` on the field declaration, not on its type.
+            let mut cursor = node.walk();
+            if node.children(&mut cursor).any(|child| child.kind() == "*") {
+                term = self.b.term(Term::Pointer(term));
+            }
+            if let Some(field) = field {
+                self.b.facts.decls[field].typing = Typing::Written(term);
+            }
             // The arguments of `Box[int]` are no part of the relation.
             let named = ty.child_by_field_name("type").filter(|_| ty.kind() == "generic_type").unwrap_or(ty);
             let at = Some(self.b.span(named));
@@ -136,25 +144,22 @@ impl Go<'_, '_> {
     }
 
     /// An embedded field: one token that uses the type and declares a field of the same name.
-    fn embedded(&mut self, node: Node) -> TermId {
+    fn embedded(&mut self, node: Node) -> (TermId, Option<DeclId>) {
         if node.kind() == "generic_type" {
-            let base = node.child_by_field_name("type").map(|base| self.embedded(base));
-            return self.applied(node.child_by_field_name("type_arguments"), base.unwrap_or(Builder::unknown()));
+            let (base, field) =
+                node.child_by_field_name("type").map_or_else(|| (Builder::unknown(), None), |base| self.embedded(base));
+            return (self.applied(node.child_by_field_name("type_arguments"), base), field);
         }
         // Both roles come from this one rule, so the token cannot be left with half of them.
         let term = match node.kind() {
             "type_identifier" => self.b.name_term(node, Place::Bare, Usage::Type),
             "qualified_type" => self.qualified(node),
-            _ => return self.node(node),
+            _ => return (self.node(node), None),
         };
         let name = node.child_by_field_name("name").unwrap_or(node);
-        if matches!(name.kind(), "type_identifier") {
-            let flags = Flags::MEMBER | Flags::EMBEDDED | Flags::UNLISTED;
-            if let Some(field) = self.declare(name, DeclKind::Variable, flags) {
-                self.b.facts.decls[field].typing = Typing::Written(term);
-            }
-        }
-        term
+        let flags = Flags::MEMBER | Flags::EMBEDDED | Flags::UNLISTED;
+        let field = (name.kind() == "type_identifier").then(|| self.declare(name, DeclKind::Variable, flags)).flatten();
+        (term, field)
     }
 
     /// The types that a constraint allows, or the interface that another one embeds. Code that has any of them converts

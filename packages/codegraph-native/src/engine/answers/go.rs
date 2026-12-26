@@ -1,31 +1,46 @@
 //! What belongs to a Go declaration besides its uses.
 
-use super::{Declared, DoubtKind, Purpose};
-use crate::engine::facts::{Decl, DeclKind, FileFacts, Flags};
+use super::{Declared, DoubtKind, Purpose, Twins};
+use crate::engine::facts::{is_own_file, Decl, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
-use crate::engine::tables::go_condition::{are_opposite, conditions_of};
+use crate::engine::tables::go_condition::{conditions_of, relation, BuildRelation};
 use crate::engine::tables::FileId;
 
-/// The declarations for the builds that exclude this one.
-pub(crate) fn twins(generation: &Generation, target: Declared, _: Purpose) -> Vec<Declared> {
-    let Some(facts) = generation.facts(target.file) else { return Vec::new() };
+/// Declarations are paired where builds select exactly one, but an overlapping declaration makes the name uncertain.
+pub(crate) fn twins(generation: &Generation, target: Declared, _: Purpose) -> Twins {
+    let Some(facts) = generation.facts(target.file) else { return Twins::default() };
     let decl = &facts.decls[target.decl];
+    // Each file may have its own init function; they do not declare a package name.
+    let is_init = decl.kind == DeclKind::Function && !decl.flags.has(Flags::MEMBER) && facts.text(decl.name) == "init";
+    if decl.flags.has(Flags::LOCAL) || decl.kind == DeclKind::Label || is_init {
+        return Twins::default();
+    }
     let conditions =
         |file: FileId, facts: &FileFacts| conditions_of(&generation.file(file).path, facts.build_tag.as_ref());
     let own = conditions(target.file, facts);
-    if own.is_empty() || decl.flags.has(Flags::LOCAL) {
-        return Vec::new();
-    }
     let unit = generation.unit(target.file);
-    let named = generation.mentions().of([About::Name(facts.name(decl.name))]).into_iter();
-    let others = named.filter(|file| *file != target.file && generation.unit(*file) == unit);
-    let twin = others.filter_map(|file| {
-        let other = generation.facts(file)?;
-        let twin = other.decl_with_stable(decl.stable)?;
-        are_opposite(&own, &conditions(file, other)).then_some(Declared { file, decl: twin })
-    });
-    twin.collect()
+    let name = facts.name(decl.name);
+    let mut paired = Vec::new();
+    for file in generation.mentions().of([About::Name(name)]) {
+        if generation.unit(file) != unit || (file != target.file && is_own_file(decl.container)) {
+            continue;
+        }
+        let Some(other) = generation.facts(file) else { continue };
+        let mut peers = other.declared_in(decl.container, name).filter(|&id| Declared { file, decl: id } != target);
+        let Some(first) = peers.next() else { continue };
+        let exact = |id| other.decls[id].stable == decl.stable;
+        match relation(&own, &conditions(file, other)) {
+            BuildRelation::Rival => return Twins { paired: Vec::new(), rival: Some(Declared { file, decl: first }) },
+            BuildRelation::Paired => {
+                if let Some(twin) = std::iter::once(first).chain(peers).find(|&id| exact(id)) {
+                    paired.push(Declared { file, decl: twin });
+                }
+            }
+            BuildRelation::Separate => {}
+        }
+    }
+    Twins { paired, rival: None }
 }
 
 /// No form works out a name, but the language itself starts `main` and `init`. A method can also be there for an
