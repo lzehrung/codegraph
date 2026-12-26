@@ -349,6 +349,16 @@ fn a_name_that_nobody_understands_keeps_lists_open() {
     assert_eq!(ask(&Fixture::new(&options).now(), "b.ts", user, "own.|title"), ["b.ts:4:15 title"]);
 }
 
+/// The key of another literal is a property of its own. The key itself can also be a member of the type that is wanted.
+#[test]
+fn a_key_of_one_literal_is_no_use_of_another() {
+    let kit = "import { take } from 'outside'\nexport const kit = { size: 1 }\ntake({ size: 2 })\n";
+    assert_eq!(used(&[("a.ts", kit)], "{ |size: 1", Purpose::Read), [""; 0]);
+    assert_eq!(used(&[("a.ts", kit)], "{ |size: 2", Purpose::Read), [""; 0]);
+    let typed = [("a.ts", kit), ("b.ts", "export interface Box { size: number }\n")];
+    assert_eq!(used(&typed, "{ |size: 2", Purpose::Read), ["OpenUse(UnknownReceiver) a.ts:3:8 size"]);
+}
+
 /// A module that nobody can name from here is `External` only when the project proves that it is not its own.
 #[test]
 fn a_project_that_imports_itself_by_name_leaves_a_doubt() {
