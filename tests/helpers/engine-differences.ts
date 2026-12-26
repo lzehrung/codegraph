@@ -276,7 +276,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["core.go:5:13"],
       kinds: ["function"],
       references: ["complete core.go:5:13 outer.go:5:23"],
-      safe: [true],
+      safe: [false],
       calls: ["outer.go:use -> core.go:Save @outer.go:5:23"],
     },
   },
@@ -347,7 +347,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["a.go:5:16"],
       kinds: ["function"],
       references: ["complete a.go:5:16 a.go:7:21"],
-      safe: [true],
+      safe: [false],
       calls: [],
     },
   },
@@ -693,7 +693,7 @@ export const ENGINE_DIFFERENCES = table({
       gotos: ["use.go:5:14"],
       kinds: ["function"],
       references: ["complete types.go:5:12", "complete use.go:5:14 use.go:9:6"],
-      safe: [true, true],
+      safe: [false, false],
       calls: ["use.go:Call -> use.go:Run @use.go:9:6"],
     },
   },
@@ -1765,6 +1765,46 @@ export const ENGINE_DIFFERENCES = table({
       references: ["complete lib/util.ts:1:14 main.ts:1:10 main.ts:2:20"],
       safe: [true],
       calls: [],
+    },
+  },
+  "an exported Go method": {
+    why: "An interface of another module can need any exported method, and nothing in the project says which one it is.",
+    files: {
+      "a.go":
+        "package a\n\ntype Suite struct{}\n\nfunc (s *Suite) SetupTest() { s.reset() }\n\nfunc (s *Suite) reset() {}\n\nfunc Use(s *Suite) { s.SetupTest() }\n",
+    },
+    uses: [
+      {
+        file: "a.go",
+        line: 9,
+        token: "SetupTest",
+      },
+    ],
+    declarations: [
+      {
+        file: "a.go",
+        line: 5,
+        token: "SetupTest",
+      },
+      {
+        file: "a.go",
+        line: 7,
+        token: "reset",
+      },
+    ],
+    typescript: {
+      gotos: ["a.go:5:17"],
+      kinds: ["function"],
+      references: ["complete a.go:5:17 a.go:9:24", "complete a.go:5:33 a.go:7:17"],
+      safe: [true, true],
+      calls: ["a.go:SetupTest -> a.go:reset @a.go:5:33", "a.go:Use -> a.go:SetupTest @a.go:9:24"],
+    },
+    rust: {
+      gotos: ["a.go:5:17"],
+      kinds: ["function"],
+      references: ["complete a.go:5:17 a.go:9:24", "complete a.go:5:33 a.go:7:17"],
+      safe: [false, true],
+      calls: ["a.go:SetupTest -> a.go:reset @a.go:5:33", "a.go:Use -> a.go:SetupTest @a.go:9:24"],
     },
   },
 });

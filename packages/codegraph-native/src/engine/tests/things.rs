@@ -24,6 +24,30 @@ fn after_each(project: &mut Fixture, path: &str, texts: &[Option<&str>], mut loo
     }
 }
 
+/// Two blocks can add to one type through different modules. The order of the files decides whether the compiler makes one
+/// type of both, so a reader of one block gets what goes through its module, and a doubt about the other block.
+#[test]
+fn blocks_for_two_modules_leave_a_doubt_for_a_reader() {
+    let context = "export interface Vars { own: 1 }\nexport const all = {} as Vars\n";
+    let index = "export type { Vars } from './context'\n";
+    let user = "import type { Vars } from './index'\nexport const sum = (vars: Vars) => vars.one + vars.two\n";
+    let [one, two] = [("./context", "one"), ("./index", "two")]
+        .map(|(module, name)| format!("declare module '{module}' {{ interface Vars {{ {name}: 1 }} }}\nexport {{}}\n"));
+    let files = [("context.ts", context), ("index.ts", index), ("one.ts", &one), ("two.ts", &two), ("use.ts", user)];
+    let now = Fixture::new(&files).now();
+    let uses = |path: &str, text: &str, purpose| uses_of(&now, path, text, "interface |Vars", purpose);
+    let through_context = ["context.ts:2:26 Vars", "index.ts:1:15 Vars"];
+    let through_index = ["use.ts:1:15 Vars", "use.ts:2:27 Vars"];
+    let all = [through_context, through_index].concat();
+    assert_eq!(uses("one.ts", &one, Purpose::Read), [&through_context[..], &["Linked two.ts:1:38 Vars"]].concat());
+    assert_eq!(uses("two.ts", &two, Purpose::Read), [&through_index[..], &["Linked one.ts:1:40 Vars"]].concat());
+    // The type itself has the uses of both, and an edit has to reach every part.
+    assert_eq!(uses("context.ts", context, Purpose::Read), all);
+    for (path, text) in [("context.ts", context), ("one.ts", &one), ("two.ts", &two)] {
+        assert_eq!(uses(path, text, Purpose::Rename), all, "{path}");
+    }
+}
+
 /// `declare module "./user"` adds to a type of another module. Whoever has a value of the type finds what it adds.
 #[test]
 fn a_block_adds_to_a_type_of_another_module() {

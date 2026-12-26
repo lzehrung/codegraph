@@ -110,8 +110,11 @@ export async function prepareScore(model, probe, counts, renameCounts) {
     if (wrongTarget) claims.wrong.push([decl.at, "target", refs.target]);
     else claims.right.push([decl.at, "target"]);
     for (const [id, p] of actual) {
-      if (want.has(id) || optional?.has(id)) {
+      if (want.has(id)) {
         if (!wrongTarget) claims.right.push([decl.at, "reference", p]);
+      } else if (optional?.has(id)) {
+        // The compiler's own list leaves it out, so an engine loses nothing with it.
+        continue;
       } else if (unknown?.has(id)) {
         refCounts.unknownSites++;
       } else {

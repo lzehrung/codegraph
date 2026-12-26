@@ -11,6 +11,12 @@
 //!
 //! Values of two classes can stand for each other as well, but only if one class has all public members of the other one.
 //! Most classes that share the name of a method have nothing else in common.
+//!
+//! Not seen:
+//! - A value that is returned, assigned or passed where a type from outside is written, such as a `ClientResponse` of the
+//!   project for a `Response`. Only the clauses of a type are looked at.
+//! - A key written by hand in the form that a type gives to other names, such as `$purge` for the method `purge` behind
+//!   `` `$${Method}` ``. The facts do not keep the text around the hole of a template type.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -248,6 +254,7 @@ impl<'g> Kin<'g> {
                 return self.behind(file, base, depth + 1);
             }
             Term::Literal(_) => return Behind::default(),
+            Term::Sequence(_) => return Behind { is_outside: true, ..Behind::default() },
             _ => return open,
         };
         let Some(results) = self.generation.results(file) else { return open };
@@ -371,7 +378,7 @@ impl<'g> Kin<'g> {
 
 /// How a member can stand for one of another type that has the same name.
 #[derive(Clone, Copy, PartialEq)]
-enum Form {
+pub(super) enum Form {
     /// In an interface or an object type, whose place a value of any type can take that has the member.
     Shape,
     /// In a class. A value of another type can take its place, unless the class has members that only its own code sees.
@@ -382,7 +389,7 @@ enum Form {
     Named,
 }
 
-fn form(facts: &FileFacts, decl: &Decl) -> Option<Form> {
+pub(super) fn form(facts: &FileFacts, decl: &Decl) -> Option<Form> {
     let scope = &facts.scopes[decl.scope];
     let owner = scope.decl.map(|owner| &facts.decls[owner]);
     if scope.kind == ScopeKind::Namespace {
@@ -482,15 +489,10 @@ struct Meeting<'g> {
 
 impl<'g> Meeting<'g> {
     fn new(generation: &'g Generation, family: Family, files: impl Iterator<Item = FileId>) -> Self {
-        let mut open: Vec<_> = files.collect();
-        let is_module = |file: &FileId| generation.facts(*file).is_some_and(|facts| facts.is_module);
-        // An import that leads nowhere can lead to every file.
-        let is_known = open.iter().all(is_module) && generation.mentions().of([About::Misses(family)]).is_empty();
-        let mut seeing: HashSet<_> = open.iter().copied().collect();
-        while let Some(file) = open.pop().filter(|_| is_known) {
-            open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));
-        }
-        Self { generation, seeing: is_known.then_some(seeing), apart: HashSet::new() }
+        // An import that leads nowhere can lead to both.
+        let is_known = generation.mentions().of([About::Misses(family)]).is_empty();
+        let seeing = files_that_see(generation, files).filter(|_| is_known);
+        Self { generation, seeing, apart: HashSet::new() }
     }
 
     fn takes_place(&mut self, file: FileId) -> bool {
@@ -509,6 +511,24 @@ impl<'g> Meeting<'g> {
         }
         false
     }
+}
+
+/// The files whose code can get at values of the types of some modules: they themselves, and step by step all that take
+/// something from one of them or pass it on. An import that leads nowhere can lead to any of them. Nothing if every file
+/// sees one of them.
+pub(super) fn files_that_see(
+    generation: &Generation,
+    modules: impl Iterator<Item = FileId>,
+) -> Option<HashSet<FileId>> {
+    let mut open: Vec<_> = modules.collect();
+    let facts = open.iter().map(|file| generation.facts(*file).filter(|facts| facts.is_module));
+    let family = facts.collect::<Option<Vec<_>>>()?.first()?.language.family();
+    open.extend(generation.mentions().of([About::Misses(family)]));
+    let mut seeing: HashSet<_> = open.iter().copied().collect();
+    while let Some(file) = open.pop() {
+        open.extend(importers(generation, file).into_iter().filter(|file| seeing.insert(*file)));
+    }
+    Some(seeing)
 }
 
 /// The files that take something from a module or pass it on.
