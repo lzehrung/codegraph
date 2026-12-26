@@ -94,7 +94,10 @@ fn a_member_that_nothing_else_needs_takes_a_new_name() {
     ] {
         against_run(source);
     }
-    assert_eq!(against(&[("a.ts", "export class Box { #run = 1; get(key: string) { return this[key] } }")], "|#run"), [""; 0]);
+    assert_eq!(
+        against(&[("a.ts", "export class Box { #run = 1; get(key: string) { return this[key] } }")], "|#run"),
+        [""; 0]
+    );
 }
 
 /// The compiler compares types by their members, and code can look for one by a string.
@@ -451,7 +454,8 @@ fn a_signature_cannot_become_the_one_of_a_constructor() {
 #[test]
 fn a_new_name_in_go_hides_nothing() {
     let go = |source: &str, symbol: &str, name: &str| changing_to(&[("a.go", source)], symbol, name);
-    let boxed = "package a\ntype Record struct { ID int }\ntype Box struct { Record; Total string }\nvar Is = Box{}.ID\n";
+    let boxed =
+        "package a\ntype Record struct { ID int }\ntype Box struct { Record; Total string }\nvar Is = Box{}.ID\n";
     for (symbol, name, expected) in [
         ("Total", "ID", Some(DoubtKind::Captured)),
         ("Record", "ID", Some(DoubtKind::Captured)),

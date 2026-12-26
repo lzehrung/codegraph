@@ -417,7 +417,9 @@ fn a_place_that_touches_a_name_means_it() {
 #[test]
 fn only_a_constructor_declares_fields_with_its_parameters() {
     let source = "class Job {\n  constructor(readonly store: Job) {}\n  run() { this.store }\n}\n";
-    for (source, field) in [(source.to_string(), Some("a.ts:2:24 store")), (source.replace("constructor", "load"), None)] {
+    for (source, field) in
+        [(source.to_string(), Some("a.ts:2:24 store")), (source.replace("constructor", "load"), None)]
+    {
         let now = Fixture::new(&[("a.ts", &source)]).now();
         let found = ask(&now, "a.ts", &source, "this.|store");
         assert_eq!(found.iter().any(|line| Some(line.as_str()) == field), field.is_some(), "{found:?}");

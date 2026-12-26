@@ -30,10 +30,9 @@ fn a_name_means_one_declaration_in_each_build() {
     assert_eq!(at("Open().|Name"), ["plain.go:13:19 Name + fast.go:11:19 Name"]);
     assert_eq!(at("|Name: "), ["plain.go:13:19 Name + fast.go:11:19 Name"]);
     // Every use belongs to both, so asking for one name lists the uses in all builds.
-    for (path, text, twin) in [
-        ("fast.go", one, "Linked plain.go:13:19 Name"),
-        ("plain.go", other, "Linked fast.go:11:19 Name"),
-    ] {
+    for (path, text, twin) in
+        [("fast.go", one, "Linked plain.go:13:19 Name"), ("plain.go", other, "Linked fast.go:11:19 Name")]
+    {
         let uses = uses_of(&now, path, text, "|Name string", Purpose::Rename);
         assert_eq!(uses, ["use.go:5:9 Name", "use.go:5:21 Name", "use.go:5:31 Name", twin]);
     }

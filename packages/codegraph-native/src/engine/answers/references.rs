@@ -167,9 +167,8 @@ fn find(
     let one_file = decls.iter().all(|decl| is_inner(decl));
     found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
         // `exports.run = function run() {}`: others find the function under the name of the export.
-        let is_same = |other: &Decl| {
-            own.signature.is_some() && other.signature == own.signature && other.span != own.span
-        };
+        let is_same =
+            |other: &Decl| own.signature.is_some() && other.signature == own.signature && other.span != own.span;
         let export = facts.decls.iter().find(|(_, other)| other.flags.has(Flags::EXPORTED) && is_same(other));
         let at = export.and_then(|(decl, _)| facts.declaring_use(decl));
         let several = DoubtKind::OpenUse(Reason::SeveralMembers);
@@ -244,12 +243,17 @@ fn find(
         found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
         if facts.rules().opaque_package_doubts {
             // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
-            let named: HashSet<_> =
-                found.doubts.iter().filter(|each| each.kind == DoubtKind::UnreadableFile).map(|each| each.file).collect();
+            let named: HashSet<_> = found
+                .doubts
+                .iter()
+                .filter(|each| each.kind == DoubtKind::UnreadableFile)
+                .map(|each| each.file)
+                .collect();
             let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
             let unit = generation.unit(target.file);
             let opaque = generation.mentions().of([About::Opaque(family)]).into_iter();
-            let visible = opaque.filter(|file| !named.contains(file) && (is_exported || generation.unit(*file) == unit));
+            let visible =
+                opaque.filter(|file| !named.contains(file) && (is_exported || generation.unit(*file) == unit));
             found.doubts.extend(visible.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
         }
     }
@@ -419,7 +423,8 @@ fn hands_on_loaded(generation: &Generation, file: FileId, module: FileId) -> boo
             return false;
         }
         let value = if facts.imports[import].by_require { *term } else { Term::Await(load) };
-        let values: HashSet<_> = facts.terms.iter().filter(|(_, term)| **term == value).map(|(id, _)| id.index()).collect();
+        let values: HashSet<_> =
+            facts.terms.iter().filter(|(_, term)| **term == value).map(|(id, _)| id.index()).collect();
         let held = facts.decls.iter().filter(|(_, decl)| match decl.typing {
             Typing::Value(term) => values.contains(&term.index()),
             _ => false,
@@ -713,9 +718,8 @@ impl Search<'_> {
         // `{ name }` for a value of a known type has three roles.
         let first = id.index() - uses[..id.index()].iter().rev().take_while(|each| each.span == span).count();
         let roles = uses[first..].iter().take_while(|each| each.span == span);
-        let is_tied = |each: &Use| {
-            matches!(each.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::EMBEDDED))
-        };
+        let is_tied =
+            |each: &Use| matches!(each.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::EMBEDDED));
         roles.clone().find(is_other)?;
         Some(if roles.into_iter().any(is_tied) { OtherName::Tied } else { OtherName::Shorthand })
     }

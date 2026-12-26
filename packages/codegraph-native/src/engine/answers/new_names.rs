@@ -103,12 +103,7 @@ fn inherited(generation: &Generation, targets: &HashSet<Declared>, name: Name) -
 }
 
 /// A use of a member behind whose dot the new name means another one.
-fn behind_dots(
-    generation: &Generation,
-    own: &[(FileId, &Decl)],
-    sites: &[Site],
-    name: Name,
-) -> Option<Doubt> {
+fn behind_dots(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], name: Name) -> Option<Doubt> {
     let is_member = own.iter().any(|(_, decl)| decl.flags.has(Flags::MEMBER));
     if !is_member || generation.mentions().of([About::Name(name)]).is_empty() {
         return None;
@@ -123,7 +118,11 @@ fn behind_dots(
 /// Whether the scopes around a name say what it means. Those of a private name are the bodies of classes.
 fn is_lexical(facts: &FileFacts, decl: &Decl) -> bool {
     let is_private = || facts.text(decl.name).starts_with('#');
-    if decl.flags.has(Flags::MEMBER) { is_private() } else { decl.kind != DeclKind::Label }
+    if decl.flags.has(Flags::MEMBER) {
+        is_private()
+    } else {
+        decl.kind != DeclKind::Label
+    }
 }
 
 /// The scope and meaning of a name that introduces a lexical binding. A clause of a type switch declares the variable

@@ -219,8 +219,9 @@ impl Ecma<'_, '_> {
         };
         let scope = self.b.scope();
         let source = self.b.term(Term::Unknown);
-        let is_constructor =
-            |id: DeclId| self.b.facts.text(self.b.facts.decls[id].name) == "constructor" && self.receiver.class.is_some();
+        let is_constructor = |id: DeclId| {
+            self.b.facts.text(self.b.facts.decls[id].name) == "constructor" && self.receiver.class.is_some()
+        };
         let is_property = self.b.facts.scopes[scope].decl.is_some_and(is_constructor)
             && ["accessibility_modifier", "override_modifier", "readonly"].iter().any(|kind| has_token(node, kind));
         let class = self.b.facts.scopes[scope].parent.filter(|_| is_property).zip(self.receiver.class);
@@ -459,7 +460,6 @@ impl Ecma<'_, '_> {
         }
     }
 }
-
 
 /// Whether `next` is the rest of the method that `field` names. The parser library ends a member behind a name that stands
 /// alone on its line, although the parameters follow on the next one.

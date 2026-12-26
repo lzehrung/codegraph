@@ -151,7 +151,8 @@ pub(crate) fn related(
 /// What the token of a declaration declares: `constructor(private store: Store)` makes a field and a parameter.
 fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ {
     let near = [id.index().checked_sub(1), Some(id.index()), Some(id.index() + 1)].into_iter().flatten();
-    let is_same = move |at: &usize| facts.decls.as_slice().get(*at).is_some_and(|decl| decl.span == facts.decls[id].span);
+    let is_same =
+        move |at: &usize| facts.decls.as_slice().get(*at).is_some_and(|decl| decl.span == facts.decls[id].span);
     near.filter(is_same).map(DeclId::new)
 }
 
@@ -228,7 +229,8 @@ impl<'g> Kin<'g> {
         let mut given = bases(facts, path).filter(|base| gives(base, self.is_static));
         let is_there = depth >= MAX_DEPTH
             || facts.declared_in(side, name).next().is_some()
-            || given.any(|base| self.behind(file, base.term, 0).types.into_iter().any(|ty| self.has(ty, name, depth + 1)));
+            || given
+                .any(|base| self.behind(file, base.term, 0).types.into_iter().any(|ty| self.has(ty, name, depth + 1)));
         self.having.borrow_mut().insert(asked, is_there);
         is_there
     }

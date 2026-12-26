@@ -94,7 +94,6 @@ fn target(target: ImportTarget) -> [u32; 2] {
     }
 }
 
-
 pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>) -> ModuleColumns {
     let mut strings = Strings::default();
     let mut rows: [Vec<u32>; 5] = Default::default();
@@ -297,7 +296,13 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
 
 /// What `module.exports = { ...value }` exports: all names of a module, the members of an object of the file, or names
 /// that nobody knows.
-fn spread<'g>(facts: &'g FileFacts, leads: &ImportResults, value: TermId, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+fn spread<'g>(
+    facts: &'g FileFacts,
+    leads: &ImportResults,
+    value: TermId,
+    strings: &mut Strings<'g>,
+    rows: &mut Vec<u32>,
+) {
     let named = |id: UseId| (facts.uses[id].place == Place::Bare).then_some(facts.uses[id].lexical);
     let (name, import, object) = match facts.terms[value] {
         Term::Loaded(import) => (None, Some(import), None),

@@ -103,9 +103,8 @@ fn a_second_restore_can_fill_an_earlier_hole() {
     let rows = kept(&project.now());
     let mut next = project.unread();
     let mut started = next.start();
-    let first_pass: Vec<_> = rows.iter().enumerate().map(|(at, row)| {
-        if at % 2 == 0 { None } else { row.as_deref() }
-    }).collect();
+    let first_pass: Vec<_> =
+        rows.iter().enumerate().map(|(at, row)| if at % 2 == 0 { None } else { row.as_deref() }).collect();
     started.update.restore(&first_pass, 1);
     let second_pass: Vec<_> = started.update.stale().iter().map(|at| rows[*at].as_deref()).collect();
     started.update.restore(&second_pass, 1);

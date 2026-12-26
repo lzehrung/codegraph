@@ -463,12 +463,7 @@ impl Generation {
     }
 
     /// The first of some uses in a file that would mean something else behind its dot if it had another name.
-    pub(crate) fn taken_behind_dot(
-        &self,
-        id: FileId,
-        uses: impl Iterator<Item = UseId>,
-        name: Name,
-    ) -> Option<UseId> {
+    pub(crate) fn taken_behind_dot(&self, id: FileId, uses: impl Iterator<Item = UseId>, name: Name) -> Option<UseId> {
         taken_behind_dot(id, self.facts(id)?, Reader::new(&self.tables), self, uses, name)
     }
 
