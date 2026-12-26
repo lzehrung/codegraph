@@ -96,6 +96,7 @@ import { ensurePhpNamespaceSymbolIndex, phpReferenceRoleMatchesKind } from "./ph
 import {
   buildIndexedCandidateCoverage,
   buildPhpQualifiedNames,
+  labelledCallNames,
   markNameEquivalenceGap,
   cppCanonicalStructuralExport,
   describeReferenceStrategies,
@@ -137,6 +138,7 @@ import {
   definitionIdentityKey,
   extractEnclosingBlock,
   extractLineContext,
+  isMemberDefinition,
   listedReferenceTokens,
   rangeContains,
   sameDef,
@@ -1360,16 +1362,17 @@ async function findReferencesInternal(
   const definition = family.definition;
   const referenceDef = family.referenceDef;
   const localBinding = family.localBinding;
-  // Function-scoped names, locals, parameters and type parameters confined to one file keep their existing lexical path.
-  const verifiesProjectOccurrences =
-    !opts?.skipNamedOccurrenceProof &&
-    !referenceRules.scopedStylesheetNames &&
-    !definition.functionScoped &&
-    !definition.typeParameter &&
-    (localBinding?.kind !== "param" || !!definition.isMember);
   const projectConstant = referenceRules.projectConstant?.(definition, parsedContext);
   const referenceDefinitionName =
     projectConstant ?? family.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
+  // Function-scoped names, locals, parameters and type parameters confined to one file keep their existing lexical path.
+  const isLexical = !!definition.functionScoped || (localBinding?.kind === "param" && !definition.isMember);
+  const callNames = labelledCallNames(referenceRules.labelledParameterOwner?.(referenceDefinitionName));
+  const verifiesProjectOccurrences =
+    !opts?.skipNamedOccurrenceProof &&
+    !referenceRules.scopedStylesheetNames &&
+    !definition.typeParameter &&
+    (!isLexical || !!callNames.length || (definition.isMember && collectionMode === "rename"));
   const structuralProperty =
     definition.kind === SymbolKind.Variable &&
     definition.isMember &&
@@ -3084,6 +3087,9 @@ async function findReferencesInternal(
             known,
             (def) => matchesReferenceDefinition(def) || !!editsDeclaration?.(def),
             resolveProofSite,
+            callNames,
+            isLexical,
+            !!hasEdit && isMemberDefinition(candidate) && !origin.sup.identifierValidation?.namesNotReadAtRuntime,
           );
           if (doubt) return doubt;
         }

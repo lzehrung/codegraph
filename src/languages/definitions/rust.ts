@@ -15,7 +15,13 @@ export const RUST_DEF: LanguageDefinition = {
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
   // `r#name` is the raw form of an identifier.
-  identifierValidation: { writtenPattern: /^(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*$/u },
+  identifierValidation: {
+    writtenPattern: /^(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*$/u,
+    reservedNames:
+      /^\.?(?:Self|_|abstract|as|async|await|become|box|break|const|continue|crate|do|dyn|else|enum|extern|false|final|fn|for|if|impl|in|let|loop|macro|match|mod|move|mut|override|priv|pub|ref|return|self|static|struct|super|trait|true|try|type|typeof|unsafe|unsized|use|virtual|where|while|yield)$/,
+    fixedNames: /^main$/,
+    namesNotReadAtRuntime: true,
+  },
   structure: {
     blocks: [
       {

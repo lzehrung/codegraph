@@ -284,9 +284,10 @@ export const javaReferenceHooks: ReferenceHooks = {
 export const kotlinReferenceHooks: ReferenceHooks = {
   occurrenceRole(node, target, declaration) {
     if (node.parent && kotlinArgumentLabel(node.parent)?.id === node.id) {
-      return target.isMember && declaration.parent?.type === "class_parameter" ? "multiple" : "other";
+      return target.isMember && declaration.parent?.type === "class_parameter" ? "multiple" : "label";
     }
   },
+  labelledParameterOwner: kotlinParameterOwner,
   candidateName: normalizeKotlinIdentifier,
   sameFileParameterLabels: kotlinParameterLabels,
   unprobeableNameScan: "always",

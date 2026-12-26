@@ -484,7 +484,7 @@ puts repo.@[u1]log, repo.run, Repo.@[u3]table, Other.new.@[u4]log
     uses: { u2: "st", u1: "mix", u3: "st", u4: "decoy" },
     refs: { mix: ["u1"], st: ["u2", "u3"] },
     renames: [
-      { of: "mix", to: "write", edits: ["mix", "u1"] },
+      { of: "mix", to: "write", unsafe: true, edits: ["mix", "u1"] },
       { of: "st", to: "name_of_table", edits: ["st", "u2", "u3"] },
     ],
   },

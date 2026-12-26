@@ -2,9 +2,26 @@ import { fileIdentityKey } from "../util/paths.js";
 import { bloomFilterMayContainName } from "../util/bloom-filter.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
-import { referenceModuleTable, reverseReachableModules } from "./reference-query-index.js";
+import { referenceModuleTable, reverseReachableModules, type ReferenceModuleEntry } from "./reference-query-index.js";
 import type { FileId } from "../types.js";
 import type { ProjectIndex, ReferenceCoverage, SymbolDef } from "./types.js";
+
+/** Whether the imports of a module reach `definition`. The modules are followed once, when the first one is asked. */
+export function reachesDefinition(
+  index: ProjectIndex,
+  definition: SymbolDef,
+): (entry: Pick<ReferenceModuleEntry, "key" | "module">) => boolean {
+  // An object can bring its members through modules that never name them. Another name needs an export.
+  const throughImports = !!definition.isMember;
+  let reaching: ReadonlySet<string> | undefined;
+  return ({ key, module }) => {
+    const reached = (reaching ??= reverseReachableModules(index, [definition.file], { throughImports }).keys);
+    if (throughImports) return reached.has(key);
+    return module.imports.some(
+      ({ resolved }) => typeof resolved === "string" && reached.has(fileIdentityKey(resolved)),
+    );
+  };
+}
 
 /**
  * A file that can use `definition` in script that no parser reads (`LanguageDefinition.unreadScriptFamily`): it spells
@@ -14,15 +31,11 @@ export function findUnreadScriptUse(index: ProjectIndex, definition: SymbolDef):
   const language = supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id;
   const family = language && dependencyFamilyOfLanguage(language);
   if (!family) return undefined;
-  let reaching: ReadonlySet<string> | undefined;
-  for (const { file, key, module, support } of referenceModuleTable(index).unreadScripts.get(family) ?? []) {
+  const reaches = reachesDefinition(index, definition);
+  for (const entry of referenceModuleTable(index).unreadScripts.get(family) ?? []) {
+    const { file, key, support } = entry;
     if (!support || !bloomFilterMayContainName(index.bloomFilters?.get(key), support, [definition.localName])) continue;
-    // An object can bring its members through modules that never name them. Another name needs an export.
-    const throughImports = !!definition.isMember;
-    reaching ??= reverseReachableModules(index, [definition.file], { throughImports }).keys;
-    const isReached = ({ resolved }: (typeof module.imports)[number]): boolean =>
-      typeof resolved === "string" && !!reaching?.has(fileIdentityKey(resolved));
-    if (throughImports ? reaching.has(key) : module.imports.some(isReached)) return file;
+    if (reaches(entry)) return file;
   }
   return undefined;
 }

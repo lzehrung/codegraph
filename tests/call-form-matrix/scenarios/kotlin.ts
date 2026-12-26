@@ -477,7 +477,7 @@ fun main() {
     uses: { u1: "ext", u2: "st", u3: "mix", u4: "decoy" },
     refs: { ext: ["u1"], st: ["u2"], mix: ["u3"] },
     renames: [
-      { of: "ext", to: "write", edits: ["ext", "u1"] },
+      { of: "ext", to: "write", unsafe: true, edits: ["ext", "u1"] },
       { of: "st", to: "name", edits: ["st", "u2"] },
     ],
   },

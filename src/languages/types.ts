@@ -83,6 +83,12 @@ export type IdentifierValidation = Readonly<{
   writtenPattern?: RegExp;
   /** The spelling of a function or method name where it is wider than `pattern` (Ruby `ready?`, `save!`). */
   callablePattern?: RegExp;
+  /** Words that cannot name a declaration. A member is tested as `.name`, which some languages allow for any word. */
+  reservedNames?: RegExp;
+  /** Names the language calls or reads itself (`main`, `__add__`): a rename to or from one changes the program. */
+  fixedNames?: RegExp;
+  /** No code finds a member by a string here, so a string that equals its name is no use of it. */
+  namesNotReadAtRuntime?: true;
 }>;
 
 /** Syntax shapes that impact analysis can classify as definitions. */

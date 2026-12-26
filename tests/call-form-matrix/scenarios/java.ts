@@ -566,7 +566,7 @@ public class Main {
       { of: "fn", to: "int", unsafe: true },
       { of: "fn", to: "2load", unsafe: true },
       { of: "fn", to: "peek", unsafe: true },
-      { of: "fn", to: "read", edits: ["fn", "u", "u2"] },
+      { of: "fn", to: "read", unsafe: true, edits: ["fn", "u", "u2"] },
     ],
   },
   "static-and-mixin": {
@@ -601,7 +601,7 @@ public class Main {
     uses: { u1: "mix", u2: "st", u3: "st", u4: "decoy" },
     refs: { mix: ["u1"], st: ["u2", "u3"] },
     renames: [
-      { of: "mix", to: "write", edits: ["mix", "u1"] },
+      { of: "mix", to: "write", unsafe: true, edits: ["mix", "u1"] },
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },

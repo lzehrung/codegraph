@@ -2041,7 +2041,8 @@ describe("Python receiver member navigation", () => {
       ]);
       expect(answers.renames).toMatchObject([
         { safe: false, sites: ["models.py:3:30", "use.py:4:38"] },
-        { safe: true, sites: ["decoy.py:2:5"] },
+        // The slot string of the other class could name this member too.
+        { safe: false, sites: ["decoy.py:2:5"] },
       ]);
     });
   });

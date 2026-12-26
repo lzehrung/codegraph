@@ -43,7 +43,7 @@ import { DECLARATION_RESOLVED_IMPORT_LANGUAGES } from "../../src/indexer/import-
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
-import { summarizeAnalysis } from "../../src/analysis-summary.js";
+import { createAgentSession, type AgentProjectSnapshot } from "../../src/agent/session.js";
 import { symbolId } from "../../src/indexer/symbols.js";
 import type { SymbolDef } from "../../src/indexer/types.js";
 import type { Range } from "../../src/types.js";
@@ -781,7 +781,7 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
 
 /** The calls a scenario asks of an engine, so that another engine can answer the same table. */
 export type ScenarioEngine = {
-  buildProjectIndex: typeof buildProjectIndex;
+  createAgentSession: typeof createAgentSession;
   buildSymbolGraphDetailed: typeof buildSymbolGraphDetailed;
   goToDefinition: typeof goToDefinition;
   findReferences: typeof findReferences;
@@ -789,7 +789,7 @@ export type ScenarioEngine = {
 };
 
 export const CURRENT_ENGINE: ScenarioEngine = {
-  buildProjectIndex,
+  createAgentSession,
   buildSymbolGraphDetailed,
   goToDefinition,
   findReferences,
@@ -854,6 +854,7 @@ function mayMeanNothing(meaning: ScenarioMeaning): boolean {
 type ScenarioWorld = {
   root: string;
   engine: ScenarioEngine;
+  snapshot: AgentProjectSnapshot;
   index: ProjectIndex;
   graph: DetailedSymbolGraph;
   sources: Readonly<Record<string, string>>;
@@ -1056,17 +1057,9 @@ async function checkRename(world: ScenarioWorld, rename: ScenarioRename): Promis
   const accepted = [...(rename.unsafe ? (rename.edits ?? []) : []), ...(rename.alternative ?? [])];
   const sameSymbol = accepted.some((edit) => (typeof edit === "string" ? edit : edit[0]) === target);
   if (target !== rename.of && !sameSymbol) return [`wrong: ${label}: renames ${target} instead`];
-  const snapshot = {
-    root: world.root,
-    files: [...world.index.byFile.values()].map((module) => module.file),
-    index: world.index,
-    fileGraph: world.index.graph,
-    symbolGraph: world.graph,
-    analysis: summarizeAnalysis({ index: world.index }),
-  };
   let preview;
   try {
-    preview = await world.engine.previewRenameInSnapshot(snapshot, {
+    preview = await world.engine.previewRenameInSnapshot(world.snapshot, {
       root: world.root,
       handle: symbolId(goto.definition),
       newName: rename.to,
@@ -1110,12 +1103,15 @@ export async function evaluateScenario(
       await fsp.mkdir(path.dirname(target), { recursive: true });
       await fsp.writeFile(target, source, "utf8");
     }
-    const index = await engine.buildProjectIndex(root, { cache: "off" });
+    // A session, as the CLI and MCP use it: it keeps the syntax trees of the build, which a bare index does not.
+    const snapshot = await engine.createAgentSession({ root, buildOptions: { cache: "off" } }).loadProject();
+    const { index } = snapshot;
     const graph = await engine.buildSymbolGraphDetailed(index);
     const declarations = declarationTags(cell, places);
     const world: ScenarioWorld = {
       root,
       engine,
+      snapshot,
       index,
       graph,
       sources,

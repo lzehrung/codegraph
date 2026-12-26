@@ -36,6 +36,8 @@ export const kotlinCells: MatrixCell[] = [
     expected: { file: "Main.kt", line: 29, token: "dest" },
     decoy: { file: "Main.kt", line: 5, token: "dest" },
     decoyKind: "callable",
+    // `g(dest = dest)` passes the decoy by its name, and the label is not listed.
+    decoyOccurrence: "Main.kt:9:7",
   },
   {
     id: "kotlin/annotation-named-argument-label",
