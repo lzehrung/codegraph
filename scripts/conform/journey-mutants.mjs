@@ -94,15 +94,16 @@ const faults = [
     mode: "off",
     signal: "unreadable peer",
     file: "src/indexer/navigation-references.ts",
-    before: '    reasons.push("parser_degraded");\n    for (const file of degraded.files) addAffected(file);',
-    after: "    // Mutant: a refused candidate is treated as if it were never in the listing.",
+    before:
+      '      if (!isQuerySourceUnavailable(error)) throw error;\n      return { scope: "indexed_candidates", state: "partial", reasons: ["parser_degraded"], affectedFiles: [file] };',
+    after: "      if (!isQuerySourceUnavailable(error)) throw error;\n      continue;",
   },
   {
     name: "embedded-script-skipped",
     suite: "ecma",
     mode: "off",
-    signal: "embedded script joins family/library/graph Tile.svelte::fromSvelte",
-    detail: "fromSvelte",
+    signal: 'Symbol path "Tile.svelte::fromSvelte" was not found',
+    detail: "ECMA: ignored package maps, paths, and embedded scripts",
     file: "src/languages/sfc.ts",
     before: '  const scriptBlocks = blocks.filter((b) => b.type === "script");\n  const scriptLangId',
     after: "  const scriptBlocks: SFCBlock[] = [];\n  const scriptLangId",
@@ -203,10 +204,16 @@ const requested = process.argv.slice(2);
 const known = new Set(faults.map(({ name }) => name));
 for (const name of requested) if (!known.has(name)) throw new Error(`Unknown fault: ${name}`);
 const selected = requested.length ? faults.filter(({ name }) => requested.includes(name)) : faults;
-for (const mode of new Set(selected.map((fault) => fault.mode))) {
-  const baseline = run(mode, "session-journey");
-  if (baseline.code !== 0) throw new Error(`${mode} baseline failed:\n${baseline.output}`);
-  console.log(`BASELINE ${mode} ${baseline.seconds}s`);
+const controls = new Map();
+for (const { mode, suite, filter } of selected) {
+  const args = requested.length ? [mode, test(suite), filter, 2] : [mode, "session-journey"];
+  controls.set(JSON.stringify(args), args);
+}
+for (const args of controls.values()) {
+  const baseline = run(...args);
+  const [mode, selection] = args;
+  if (baseline.code !== 0) throw new Error(`${mode}/${selection} baseline failed:\n${baseline.output}`);
+  console.log(`BASELINE ${mode} ${baseline.seconds}s (${selection})`);
 }
 for (const fault of selected) {
   const result = tryFault(fault);

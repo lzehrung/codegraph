@@ -757,7 +757,8 @@ export async function runOverlapJourney(): Promise<void> {
         await fs.writeFile(target, `\n\n\n${source}`);
         live.session.invalidate();
         fail = true;
-        await expect(api.ask(question(4)), `${client} failed update must not be published`).rejects.toThrow(failure);
+        const outcome = await api.ask(question(4)).catch((error: unknown) => String(error));
+        expect(outcome, `${client} failed update must not be published`).toEqual(expect.stringContaining(failure));
         expect((await api.ask(question(4))).facts, `${client} retry after failed update`).toEqual(await cold(4));
       }
     } finally {
