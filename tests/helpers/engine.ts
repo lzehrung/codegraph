@@ -26,6 +26,8 @@ type TypeScriptEnginePart =
   | "file edge collector"
   /** Simulated failures in the JavaScript pipeline for parsing a file and reading its captures. */
   | "parser fault injection"
+  /** Keys, counters and fault injection for TypeScript's detailed graph units. */
+  | "detailed graph units"
   /** Retained syntax trees, spelling tables and handoff between TypeScript index generations. */
   | "query syntax cache";
 
@@ -65,9 +67,21 @@ type DifferenceAfterEdit =
   /** Go can reach a field through a typed receiver or a typed result from another package. */
   | "a field reached through another package"
   /** A Go type parameter can name a method declared by its constraint, but not one on the concrete namesake. */
-  | "a Go constraint method";
+  | "a Go constraint method"
+  | "a Go method or field reached through a known value"
+  | "a Go name selected under different build conditions"
+  | "a Go selector through an external package"
+  | "a Go package file known only by its words"
+  | "Go interface satisfaction without a textual reference"
+  | "a TypeScript member reached through a known value"
+  | "a proven member without a confidence discount";
 
 /** What a test expects of the engine that answers in this run. */
 export function byEngine<T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: T): T {
   return RUST_ENGINE ? rust : typescript;
+}
+
+/** The name of a whole module or package is not yet answered by Rust; see ENGINE_CONTRACT.md. */
+export function moduleNameIsOpen<T>(typescript: T): T | "not_found" {
+  return RUST_ENGINE ? "not_found" : typescript;
 }

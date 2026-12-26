@@ -559,6 +559,7 @@ describe("bounded query syntax retention", () => {
   it.each(["off", "disk"] as const)(
     "rejects changed previously queried source after eviction with %s cache",
     async (cache) => {
+      useTypeScriptEngine("query syntax cache");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-stale-"));
       const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
       const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
@@ -615,6 +616,7 @@ describe("bounded query syntax retention", () => {
   );
 
   it("rejects a deleted previously queried file after eviction", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-deleted-"));
     const file = path.join(root, "main.ts").replace(/\\/g, "/");
     const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";
@@ -775,6 +777,7 @@ describe("bounded query syntax retention", () => {
   });
 
   it("rejects an in-flight parse when the index signature changes", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-pending-signature-"));
     const file = path.join(root, "main.ts").replace(/\\/g, "/");
     const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { buildProjectIndex, findReferences } from "../src/index.js";
 
 function isRetryableRmError(err: unknown): boolean {
@@ -124,6 +125,7 @@ describe("Bloom filter integration", () => {
   });
 
   it("builds bloom filters even when cache is used", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-bloom-cache-");
     const fileA = path.join(root, "a.ts");
     const fileB = path.join(root, "b.ts");

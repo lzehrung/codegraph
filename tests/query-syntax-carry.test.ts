@@ -28,7 +28,7 @@ import {
 import { loadBinding } from "../src/native/runtime.js";
 import { CodeReviewSession } from "../src/session.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 
 type Site = { file: string; line: number; column: number };
@@ -604,7 +604,9 @@ describe("query syntax views across index generations", () => {
     });
     let index = (await session.loadProject({ symbolGraph: "skip" })).index;
     await fsp.writeFile(lib, movedSource, "utf8");
-    await ensureParsedContextForIndex(index, lib);
+    const read = ensureParsedContextForIndex(index, lib);
+    if (RUST_ENGINE) await expect(read).rejects.toMatchObject({ name: "StaleQuerySourceError" });
+    else await read;
     await fsp.writeFile(lib, libSource, "utf8");
     index = await refresh(session);
     const gotos = [siteOf(lib, libSource, 2, "helper("), siteOf(main, mainSource, 2, "helper(")];
@@ -705,7 +707,8 @@ describe("query syntax views across index generations", () => {
     expect(await answers(index, gotos, references)).toEqual(await coldAnswers(root, gotos, references));
     await fsp.writeFile(main, `${mainSource}export const w = 22;\n`, "utf8");
     __setQuerySyntaxCacheLimitsForTests(index, { compactBytes: 0, liveBytes: 0 });
-    await expect(goToDefinition(index, gotos[0]!)).rejects.toMatchObject({ name: "StaleQuerySourceError" });
+    const stale = RUST_ENGINE ? ensureParsedContextForIndex(index, main) : goToDefinition(index, gotos[0]!);
+    await expect(stale).rejects.toMatchObject({ name: "StaleQuerySourceError" });
     await fsp.writeFile(main, mainSource, "utf8");
     index = await refresh(session);
     expect(await answers(index, gotos, references)).toEqual(await coldAnswers(root, gotos, references));

@@ -505,7 +505,7 @@ describe("Go receiver owners", () => {
     );
   });
 
-  it("does not give an unresolved Go field selector to the local it initializes", async () => {
+  it("keeps a Go field selector separate from the local it initializes", async () => {
     const sources = {
       "types.go": [
         "package p",
@@ -544,7 +544,7 @@ describe("Go receiver owners", () => {
         "",
       ].join("\n"),
     };
-    const unproven = [
+    const indirect = [
       { file: "use.go", line: 10, token: "diagnosticsMu" },
       { file: "use.go", line: 11, token: "diagnostics", occurrence: 2 },
       { file: "use.go", line: 12, token: "diagnosticsMu" },
@@ -554,7 +554,7 @@ describe("Go receiver owners", () => {
         const { root } = fixture;
         const { gotos, references, renames } = await probeAnswers(root, await snapshotOf(root, index), {
           uses: [
-            ...unproven,
+            ...indirect,
             { file: "use.go", line: 13, token: "diagnostics" },
             { file: "use.go", line: 16, token: "diagnosticsMu" },
             { file: "use.go", line: 17, token: "diagnostics", occurrence: 2 },
@@ -566,20 +566,34 @@ describe("Go receiver owners", () => {
           ],
           rename: true,
         });
-        expect(gotos).toEqual(["not_found", "not_found", "not_found", "use.go:11:5", "types.go:6:5", "types.go:7:5"]);
-        for (const use of unproven) {
+        const fieldTypes = byEngine("a Go method or field reached through a known value", false, true);
+        expect(gotos).toEqual([
+          ...(fieldTypes ? ["types.go:6:5", "types.go:7:5", "types.go:6:5"] : ["not_found", "not_found", "not_found"]),
+          "use.go:11:5",
+          "types.go:6:5",
+          "types.go:7:5",
+        ]);
+        for (const use of indirect) {
           const request = await requestAt(root, use);
-          expect(await findReferences(index, request)).toMatchObject({ status: "not_found" });
+          expect(await findReferences(index, request)).toMatchObject({ status: fieldTypes ? "ok" : "not_found" });
         }
+        const lockSites = [
+          "types.go:6:5",
+          ...(fieldTypes ? ["use.go:10:10", "use.go:12:10"] : []),
+          "use.go:16:10",
+          "use.go:18:10",
+        ];
+        const diagnosticSites = ["types.go:7:5", ...(fieldTypes ? ["use.go:11:38"] : []), "use.go:17:25"];
+        const localSites = ["use.go:11:5", "use.go:13:12"];
         expect(references).toEqual([
-          { coverage: "partial", sites: ["types.go:6:5", "use.go:16:10", "use.go:18:10"] },
-          { coverage: "partial", sites: ["types.go:7:5", "use.go:17:25"] },
-          { coverage: "complete", sites: ["use.go:11:5", "use.go:13:12"] },
+          { coverage: fieldTypes ? "complete" : "partial", sites: lockSites },
+          { coverage: fieldTypes ? "complete" : "partial", sites: diagnosticSites },
+          { coverage: "complete", sites: localSites },
         ]);
         expect(renames).toEqual([
-          { safe: false, sites: ["types.go:6:5", "use.go:16:10", "use.go:18:10"] },
-          { safe: false, sites: ["types.go:7:5", "use.go:17:25"] },
-          { safe: true, sites: ["use.go:11:5", "use.go:13:12"] },
+          { safe: fieldTypes, sites: lockSites },
+          { safe: fieldTypes, sites: diagnosticSites },
+          { safe: true, sites: localSites },
         ]);
       }),
     );
@@ -901,7 +915,7 @@ describe("Go package with a file over the syntax projection limit", () => {
       "func UseBase(b *Base) int { return b.Inherited() }",
       "",
     ].join("\n"),
-    "p/big.go": `package p\n\nvar Generated = ${nested}\n`,
+    "p/big.go": `package p\n\nvar Generated = ${nested}\nfunc (w *Widget) Inherited() int { return 0 }\n`,
     "q/c.go": [
       "package q",
       "",
@@ -978,7 +992,7 @@ describe("Go package with a file over the syntax projection limit", () => {
   });
 });
 
-it("renames proven Go field uses and keeps cross-package Go promotion unsafe", async () => {
+it("renames proven Go field uses and keeps promoted fields separate from decoys", async () => {
   await withBatch3Fixture("cg-go-key-rename-", GO_LITERAL_KEY_SOURCES, (fixture) =>
     eachIndexMode(fixture, (index) => expectGoLiteralKeyRename(fixture, index)),
   );

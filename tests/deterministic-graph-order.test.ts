@@ -18,6 +18,7 @@ import type { IncrementalBuildOptions } from "../src/indexer/types.js";
 import { normalizePath, sortProjectFiles } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 const diskCaches: Array<{ root: string; cacheDir: string }> = [];
@@ -561,6 +562,7 @@ describe("index order", () => {
     ])(
       "lists the JSON modules in one order across repeated builds with eight threads and $label",
       async ({ workers }) => {
+        if (workers) useTypeScriptEngine("native workers");
         const { files, expectedJsonOrder } = manyImporters(90);
         const project = await createProject("scan", files);
         const seen = new Set<string>();

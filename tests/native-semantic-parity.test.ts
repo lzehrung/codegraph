@@ -1192,13 +1192,11 @@ nativeDescribe("native semantic coverage", () => {
   it.each(["memory", "disk"] as const)(
     "requires proven Go method owners across native %s cache edits",
     async (cache) => {
-      useTypeScriptEngine("a type switch");
       await expectGoReceiverOwnerCacheTransitions(cache);
     },
   );
 
   it("keeps native Go interface declarations, calls, references, and rename separate", async () => {
-    useTypeScriptEngine("a dereferenced method expression");
     await withBatch3Fixture("cg-native-go-interface-method-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {
         await expectGoInterfaceMethodReferences(fixture, index);
@@ -1209,7 +1207,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("retargets native Go interface calls across %s cache edits", async (cache) => {
-    useTypeScriptEngine("an interface method");
     await expectGoInterfaceMethodCacheTransitions(cache);
   });
 
@@ -1226,13 +1223,11 @@ nativeDescribe("native semantic coverage", () => {
   it.each(["memory", "disk"] as const)(
     "does not guess native Go promoted calls across %s cache edits",
     async (cache) => {
-      useTypeScriptEngine("a file with a syntax error");
       await expectGoPromotionReadabilityTransitions(cache);
     },
   );
 
   it("keeps native Go import qualifier answers independent of local decoys", async () => {
-    useTypeScriptEngine("a local name like a package");
     await withBatch3Fixture("cg-native-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {
         await expectGoPackageQualifierGoto(fixture, index);
@@ -1247,22 +1242,18 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("retargets native Go written receivers across %s edits", async (cache) => {
-    useTypeScriptEngine("an embedded field");
     await expectGoWrittenReceiverTransitions(cache);
   });
 
   it.each(["memory", "disk"] as const)("tracks cross-package Go promotion across %s cache edits", async (cache) => {
-    useTypeScriptEngine("a promoted key");
     await expectGoCrossPackagePromotionCacheTransitions(cache);
   });
 
   it.each(["memory", "disk"] as const)("proves Go build-tag counterparts across %s cache edits", async (cache) => {
-    useTypeScriptEngine("builds that can overlap");
     await expectGoBuildTagCacheTransitions(cache);
   });
 
   it.each(["memory", "disk"] as const)("tracks Go callable alternatives across %s cache edits", async (cache) => {
-    useTypeScriptEngine("builds that can overlap");
     await expectGoBuildTagCallableCacheTransitions(cache);
   });
 
@@ -6823,7 +6814,7 @@ nativeDescribe("Type-parameter receiver native parity", () => {
   it.each(TYPE_PARAMETER_RECEIVER_ROWS.map((row, position) => ({ row, position })))(
     "keeps goto, references, and graph edges on the class for $row.language row $position",
     async ({ row }) => {
-      if (["go", "ts", "tsx"].includes(row.language)) useTypeScriptEngine("a type parameter");
+      if (row.language === "ts" || row.language === "tsx") useTypeScriptEngine("a type parameter");
       await expectTypeParameterReceiverRow(row, "off");
     },
   );

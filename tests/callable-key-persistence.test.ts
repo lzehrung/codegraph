@@ -9,6 +9,7 @@ import { writeProjectIndexSnapshot } from "../src/indexer/build-cache/project-sn
 import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 
 const files = {
@@ -40,6 +41,7 @@ function cachedCallables(root: string): Array<{ file: string; key: string }> {
 
 describe("portable callable identities", () => {
   it("stores file-relative, file-distinct callable keys in disk rows and embedded snapshots", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("cg-callable-persist-");
     try {
       await writeFixture(root);

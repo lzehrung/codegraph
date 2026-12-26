@@ -2375,7 +2375,7 @@ describe("PHP trait composition", () => {
       expect(php.status === "ok" ? php.referenceCoverage.reasons : null).toEqual(["unindexed_trait"]);
       const other = await findReferences(index, { file: paths["other.ts"]!, line: 2, column: 3 });
       expect(other.status).toBe("ok");
-      expect(other.status === "ok" ? other.referenceCoverage.reasons : null).not.toContain("unindexed_trait");
+      expect(other.status === "ok" ? (other.referenceCoverage.reasons ?? []) : null).not.toContain("unindexed_trait");
     });
   });
 
