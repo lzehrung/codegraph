@@ -212,7 +212,7 @@ function projectReply(root: string, question: Question, value: unknown, client: 
 function sessionAt(root: string, cache: "off" | "memory", onProgress?: BuildOptions["onProgress"]): AgentSession {
   return createAgentSession({
     root,
-    freshness: { policy: cache === "off" ? "manual" : "auto" },
+    freshness: { policy: "auto" },
     buildOptions: { ...BUILD, cache, onProgress },
   });
 }
