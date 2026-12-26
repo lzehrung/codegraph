@@ -53,7 +53,8 @@ pub(super) static RULES: Rules = Rules {
     has_module_values: false,
     is_shown: Some(go::is_exported),
     twins: answers::go::twins,
-    related: None,
+    related: Some(answers::go::related),
+    asks_for: answers::go::asks_for,
     unproven: answers::go::unproven,
     opaque_package_doubts: true,
     rename_twins: false,
@@ -65,6 +66,7 @@ pub(super) static RULES: Rules = Rules {
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_, _| Vec::new(),
     global_objects: &NO_NAMES,
+    platform_names: &NO_NAMES,
     // No string of Go does.
     spells_name: |_, _| true,
 };

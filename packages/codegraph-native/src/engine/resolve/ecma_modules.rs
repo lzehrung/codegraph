@@ -40,6 +40,13 @@ const DATA: [&str; 40] = [
     ".woff2", ".yaml",
 ];
 
+/// Whether some `package.json` around a file asks for packages, or can.
+pub(crate) fn has_packages_around(reader: &Reader, path: &str) -> bool {
+    let around = reader.rules().upwards(directory_of(path).unwrap_or_default());
+    let mut manifests = around.filter_map(|at| reader.manifest(&format!("{at}/package.json")));
+    manifests.any(|manifest| !matches!(manifest, Manifest::Package(own) if own.dependencies.is_empty()))
+}
+
 /// The modules of Node itself.
 const BUILT_IN: [&str; 42] = [
     "assert",

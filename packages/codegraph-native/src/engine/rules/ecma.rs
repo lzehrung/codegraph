@@ -59,6 +59,7 @@ pub(super) static RULES: Rules = Rules {
     is_shown: None,
     twins: answers::ecma::twins,
     related: Some(answers::members::related),
+    asks_for: answers::ecma::asks_for,
     unproven: answers::ecma::unproven,
     opaque_package_doubts: false,
     rename_twins: true,
@@ -70,6 +71,7 @@ pub(super) static RULES: Rules = Rules {
     frameworks: &["angular"],
     files_behind: resolve::ecma_modules::files_behind,
     global_objects: &resolve::ecma::GLOBAL_OBJECTS,
+    platform_names: &resolve::ecma::PLATFORM_NAMES,
     spells_name: ecma::spells_name,
 };
 

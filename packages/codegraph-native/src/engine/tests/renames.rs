@@ -199,10 +199,70 @@ fn a_name_that_the_language_looks_for_keeps_its_spelling() {
 
 /// `interface Window {}` in a script adds to the one of the platform, and nobody here knows which names that has.
 #[test]
-fn a_global_type_can_be_a_part_of_one_that_the_platform_declares() {
-    assert_eq!(against(&[("a.d.ts", "interface Shape { a: 1 }")], "|Shape"), ["Linked a.d.ts:1:11 Shape"]);
+fn a_global_type_can_be_a_part_of_one_that_is_declared_outside() {
+    let window = "interface Window { a: 1 }";
+    assert_eq!(against(&[("a.d.ts", window)], "|Window"), ["Linked a.d.ts:1:11 Window"]);
     assert_eq!(against(&[("a.d.ts", "type Shape = { a: 1 }")], "|Shape"), [""; 0]);
-    assert_eq!(against(&[("a.ts", "interface Shape { a: 1 }\nexport {}")], "|Shape"), [""; 0]);
+    assert_eq!(against(&[("a.ts", &format!("{window}\nexport {{}}"))], "|Window"), [""; 0]);
+    // Only a package that the project asks for can declare a name that the platform does not have.
+    let shape = ("a.d.ts", "interface Shape { a: 1 }");
+    for quote in ["|Shape", "|a: 1"] {
+        assert_eq!(against(&[shape, ("package.json", r#"{ "name": "kit" }"#)], quote), [""; 0]);
+        let asking = ("package.json", r#"{ "devDependencies": { "@types/kit": "1" } }"#);
+        assert_eq!(against(&[shape, asking], quote).len(), 1, "{quote}");
+    }
+}
+
+/// Scripts share their names with the platform, modules do not.
+#[test]
+fn a_script_cannot_take_a_name_of_the_platform() {
+    let to = |source, name| changing_to(&[("a.ts", source)], "old", name);
+    assert_eq!(to("function old() {}", "name"), Some(DoubtKind::Taken));
+    assert_eq!(to("function old() {}", "other"), None);
+    assert_eq!(to("export function old() {}", "name"), None);
+}
+
+/// Nobody here knows which members a type from outside has, so a value that meets one keeps the names of its own.
+#[test]
+fn a_member_keeps_its_name_where_a_value_meets_a_type_from_outside() {
+    let source = "export interface Box { run: number }\ndeclare const box: Box\n";
+    for text in [
+        "export const all: IteratorResult<number> = |box",
+        "export const all: IteratorResult<number> =\n  |box",
+        "export function give(): IteratorResult<number> {\n  if (box.run) {\n    return |box\n  }\n}",
+        "function take(of: IteratorResult<number>) {}\ntake(|box)",
+        "export function give<T extends Box>(of: T) {\n  take(|of)\n}\nfunction take(of: Response | Promise<Response>) {}",
+        "interface All { last: IteratorResult<number> }\nexport const all: All = { last: |box }",
+        "type Last = IteratorResult<number>\nexport const all: Last[] = [|box]",
+        // Whatever carries values of another type asks for nothing.
+        "console.log(box, JSON.stringify(box))",
+        "export const all: Promise<Box> = Promise.resolve(box)",
+        "export const all: Map<string, Box> = new Map([['a', box]])",
+        "export function keep(of: Box, into: Response): Box {\n  return of\n}",
+    ] {
+        against_run(&format!("{source}{text}"));
+    }
+    let go = |text: &str| {
+        let source = format!("package a\n\nimport \"example.test/codec\"\n\ntype Box struct{{}}\n\nfunc (b Box) Run() {{}}\n\n{text}\n");
+        against(&[("a.go", &source), ("go.mod", "module a\n")], "|Run")
+    };
+    for text in [
+        "func Make() codec.Encoder {\n\treturn Box{}\n}",
+        "var shared = &Box{}\n\nfunc Make() codec.Encoder { return shared }",
+        "var _ codec.Encoder = Box{}",
+        "var _ = []codec.Encoder{Box{}}",
+        "var kit = codec.Kit{Encoder: Box{}}",
+        "type Outer struct{ Box }\n\nvar _ codec.Encoder = Outer{}",
+    ] {
+        assert_eq!(go(text).len(), 1, "{text} {:?}", go(text));
+    }
+    for text in [
+        "func Make() *Box {\n\tcodec.Start()\n\treturn &Box{}\n}",
+        "func Fail() error {\n\tBox{}.Run()\n\treturn nil\n}",
+        "var kit = codec.Kit{}\n\nvar box = Box{}",
+    ] {
+        assert_eq!(go(text), [""; 0], "{text}");
+    }
 }
 
 /// JavaScript has its types in comments, which the compiler reads. In TypeScript a comment is only read by people.

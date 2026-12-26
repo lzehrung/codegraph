@@ -8,6 +8,7 @@ pub(crate) mod go_structs;
 mod graph;
 pub(crate) mod members;
 mod new_names;
+mod outside;
 mod parts;
 mod references;
 mod renames;

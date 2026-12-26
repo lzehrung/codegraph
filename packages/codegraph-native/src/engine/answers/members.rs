@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use super::new_names::uses_of;
+use super::outside::Handing;
 use super::parts::{is_of_outside, parts};
 use super::references::{references, Doubt, DoubtKind, Purpose};
 use super::{is_type, Declared};
@@ -138,7 +139,9 @@ pub(crate) fn related(
                 kin.enter((other.file, other.get(generation).map_or(0, |decl| decl.path)), is_whole);
             }
         }
-        kin.enter_extending(holder, &mut found.doubts);
+        // The class itself is no value of its type, and nobody but the class sees what it guards.
+        let member = (!is_static && !is_guarded).then(|| generation.facts(own.0).map(|own| own.text(decl.name)));
+        kin.enter_extending(holder, member.flatten(), &mut found);
     }
     found.members.sort_unstable_by_key(|each| (each.file, each.decl.index()));
     found.members.dedup();
@@ -284,9 +287,13 @@ impl<'g> Kin<'g> {
         facts.decls.iter().filter(|(_, decl)| is_one(decl)).map(|(decl, _)| Declared { file, decl }).collect()
     }
 
-    /// Goes on to the types that extend, implement or join one, also under another name for it.
-    fn enter_extending(&mut self, holder: Holder, doubts: &mut Vec<Doubt>) {
+    /// Goes on to the types that extend, implement or join one, also under another name for it. With a member comes a doubt
+    /// for the first place where a value of the type meets a type from outside, which can ask for that member.
+    fn enter_extending(&mut self, holder: Holder, member: Option<&str>, found: &mut Related) {
         let mut names = self.declarations(holder);
+        let types: HashSet<_> = names.iter().copied().collect();
+        let handing = member.map(|member| Handing { generation: self.generation, types: &types, member });
+        let mut is_met = found.obstacles.iter().any(|obstacle| obstacle.kind == DoubtKind::Outside);
         let mut known = HashSet::new();
         while let Some(name) = names.pop() {
             if !known.insert(name) {
@@ -294,9 +301,14 @@ impl<'g> Kin<'g> {
             }
             let uses = references(self.generation, name, Purpose::ReadMeaning, self.threads);
             // One of these can extend the type.
-            doubts.extend(uses.doubts);
+            found.doubts.extend(uses.doubts);
             for part in uses.sites.chunk_by(|one, other| one.file == other.file) {
                 let file = part[0].file;
+                if let Some(handing) = handing.as_ref().filter(|_| !is_met) {
+                    let met = handing.find(file);
+                    is_met = met.is_some();
+                    found.obstacles.extend(met);
+                }
                 let Some(facts) = self.generation.facts(file) else { continue };
                 let here: HashSet<_> = part.iter().map(|site| site.at.index()).collect();
                 let is_meant = |term: TermId| named(facts, term).is_some_and(|id| here.contains(&id.index()));

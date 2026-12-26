@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Purpose, Related, Site, Twins};
-use super::facts::{BuildTag, Builder, Decl, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
+use super::facts::{BuildTag, Builder, ExportId, Family, FileFacts, ImportId, Kind, List, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
 use super::resolve::{self, ImportTarget, Lead, Passes, Resolution, Resolver, Ty};
@@ -120,8 +120,10 @@ pub(crate) struct Rules {
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
+    /// Can a type from outside the project, or a function there, ask for a member of this name? The use names it.
+    pub asks_for: fn(&FileFacts, UseId, &str) -> bool,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
-    pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
+    pub unproven: fn(&Generation, Declared) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have?
     pub new_name_obstacle: Option<NewNameObstacle>,
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
@@ -138,6 +140,8 @@ pub(crate) struct Rules {
     pub files_behind: fn(&str, usize) -> Vec<String>,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
+    /// Which names does the platform itself declare for every script?
+    pub platform_names: &'static LazyLock<HashedSet<Name>>,
     /// Does a token, or a string without holes, spell a name where it stands? The nodes around it come from the inside out.
     pub spells_name: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> bool,
 }

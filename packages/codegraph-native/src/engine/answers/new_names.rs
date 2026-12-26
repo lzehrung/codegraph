@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 
 use super::references::{Doubt, DoubtKind, Site};
+use super::renames::is_global;
 use super::Declared;
 use crate::engine::facts::{
     Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place, Scope, ScopeId, ScopeKind, Term,
@@ -206,6 +207,16 @@ fn in_scopes(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], n
         files.extend(others.iter().map(|(other, _)| *other));
         scopes.extend(others);
     }
+    // The platform declares its own names for every script.
+    let shared = own.iter().find(|(file, decl)| {
+        let is_shared = |facts: &FileFacts| is_global(facts, decl) && facts.rules().platform_names.contains(&name);
+        generation.facts(*file).is_some_and(is_shared)
+    });
+    if let Some((file, decl)) = shared {
+        let facts = generation.facts(*file)?;
+        let at = uses_of(facts, facts.name(decl.name)).find(|at| facts.uses[*at].span == decl.span);
+        return Some(Doubt { kind: DoubtKind::Taken, file: *file, at });
+    }
     let declaring = scopes.clone();
     for site in sites {
         let facts = generation.facts(site.file)?;
@@ -302,16 +313,16 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
     let named = generation.mentions().of([About::Name(new)]).into_iter().filter_map(|file| {
         let (facts, results, leads) = (generation.facts(file)?, generation.results(file)?, generation.imports(file)?);
         // `export { old as new }` beside `export * from` the same module gives both names to one thing.
+        let is_meant = |at: UseId| Declared::all(generation, file, results, at).any(|each| targets.contains(&each));
         let is_own = |export: ExportId| {
             let is_clause = |place: Place| place == Place::ReExport(export) || place == Place::ExportAlias(export);
-            let mut named = facts.uses.iter().filter(|(_, each)| is_clause(each.place));
-            named.any(|(at, _)| Declared::all(generation, file, results, at).any(|each| targets.contains(&each)))
+            facts.uses.iter().any(|(at, each)| is_clause(each.place) && is_meant(at))
         };
         let mut public = facts.exports.iter().filter(|(_, each)| each.name.is_some_and(|name| facts.name(name) == new));
         if ways.contains(&file) && public.any(|(export, _)| !is_own(export)) {
             return Some(Doubt { kind: DoubtKind::Exported, file, at: uses_of(facts, new).next() });
         }
-        let found = uses_of(facts, new).find(|at| match facts.uses[*at].place {
+        let found = uses_of(facts, new).filter(|at| !is_meant(*at)).find(|at| match facts.uses[*at].place {
             Place::Import(import) => leads.targets_of(import).any(is_way),
             Place::ReExport(export) => leads.exports_of(export).any(is_way),
             Place::Member(of) => match facts.terms[of] {

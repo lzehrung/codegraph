@@ -122,6 +122,9 @@ pub(crate) struct References {
 #[derive(Default)]
 pub(crate) struct Twins {
     pub paired: Vec<Declared>,
+    /// Declarations with the same name and another meaning, such as `const Shape` beside `type Shape`. Whoever reads about
+    /// one wants the uses of both, but the other one is no use of it.
+    pub beside: Vec<Declared>,
     /// A name declared twice in a build that could contain both declarations.
     pub rival: Option<Declared>,
 }
@@ -172,7 +175,8 @@ fn find(
         }
     }
     // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
-    let mut targets: Vec<_> = std::iter::once(target).chain(found.twins.iter().copied()).collect();
+    let others = found.twins.iter().copied().chain(twins.beside);
+    let mut targets: Vec<_> = std::iter::once(target).chain(others).collect();
     let name = facts.name(facts.decls[target.decl].name);
     let new_name = new_name.filter(|proposed| Name::new(proposed) != name);
     if let (Purpose::Rename, Some(related)) = (purpose, facts.rules().related) {
@@ -231,15 +235,30 @@ fn find(
     }
     let is_global = !facts.is_module && !one_file;
     let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
-    let targets = targets.into_iter().collect();
+    let targets: HashSet<_> = targets.into_iter().collect();
+    let form_of = |each: &Declared| form(generation.facts(each.file)?, each.get(generation)?);
+    let is_in_literal = targets.iter().all(|each| form_of(each) == Some(Form::Object));
     let (seeing, ways) = (OnceCell::new(), OnceCell::new());
-    let search =
-        Search { generation, purpose, targets, unlike, name, known_as, public, target, is_global, way, seeing, ways };
+    let search = Search {
+        generation,
+        purpose,
+        targets,
+        unlike,
+        name,
+        known_as,
+        public,
+        target,
+        is_global,
+        is_in_literal,
+        way,
+        seeing,
+        ways,
+    };
     let mut walk = Walk::default();
     for &file in &files {
         search.collect(file, &mut found, &mut walk);
     }
-    if purpose == Purpose::Rename || walk.is_in_type {
+    if walk.is_in_type {
         found.doubts.extend(walk.own_keys);
     }
     if let Some(way) = way {
@@ -625,6 +644,8 @@ struct Search<'g> {
     target: Declared,
     /// Declared by a script, whose names and types every file sees.
     is_global: bool,
+    /// Whether all of them are properties of object literals.
+    is_in_literal: bool,
     /// See [`own_way`].
     way: Option<FileId>,
     /// The files that can have a value of the types around the targets, or nothing if all can.
@@ -731,23 +752,24 @@ impl Search<'_> {
             if !results.candidates(id).is_none_or(is_candidate) {
                 continue;
             }
+            let is_key = matches!(each.place, Place::Key(_)) && self.is_in_literal;
+            if is_key && self.purpose != Purpose::Rename {
+                // Another literal has a property of its own. The one here can also be a member of the type that is wanted.
+                let is_target = |role: &Use| matches!(role.place, Place::Declaration(decl) if self.targets.contains(&Declared { file, decl }));
+                let is_own = roles(facts, id).iter().any(is_target);
+                walk.own_keys.extend(is_own.then(|| doubt(DoubtKind::OpenUse(reason))));
+                continue;
+            }
             if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
             if reason == Reason::MissingModule && self.is_of_another_module(facts, each) {
                 continue;
             }
-            let found_doubt = doubt(match reason {
+            found.doubts.push(doubt(match reason {
                 Reason::MissingModule => DoubtKind::UnresolvedImport,
                 _ => DoubtKind::OpenUse(reason),
-            });
-            let is_target =
-                |role: &Use| matches!(role.place, Place::Declaration(decl) if self.targets.contains(&Declared { file, decl }));
-            if matches!(each.place, Place::Key(_)) && roles(facts, id).iter().any(is_target) {
-                walk.own_keys.push(found_doubt);
-            } else {
-                found.doubts.push(found_doubt);
-            }
+            }));
         }
     }
 
@@ -841,14 +863,16 @@ impl Search<'_> {
             return true;
         }
         let is_hidden = rules.hides_unexported && !is_member && !decl.flags.has(Flags::EXPORTED);
-        let is_unseen = || is_member && rules.has_module_values && !self.is_seen_from(file, facts);
+        // What a module exports is a member of the module and of no type.
+        let is_of_type = is_member && decl.container != EXPORTS_PATH;
+        let is_unseen = || is_of_type && rules.has_module_values && !self.is_seen_from(file, facts);
         match each.place {
             // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global
             // object.
             Place::Member(_) => {
                 is_hidden && !self.is_global || !self.public.contains(&facts.name(each.name)) || is_unseen()
             }
-            Place::Key(_) => !is_member || is_unseen(),
+            Place::Key(_) => !is_of_type || is_unseen(),
             // An import that finds nothing asked for a name that the module does not export.
             Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => is_hidden,
             Place::Bare if rules.hides_unexported && matches!(each.lexical, Lexical::Import(_)) => is_hidden,
@@ -895,7 +919,7 @@ fn is_property(facts: &FileFacts, place: Place) -> bool {
 }
 
 /// All roles of the token of a use. `{ name }` for a value of a known type has three.
-fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
+pub(super) fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
     let (before, from) = facts.uses.as_slice().split_at(id.index());
     let is_one = |each: &&Use| each.span == from[0].span;
     let first = before.len() - before.iter().rev().take_while(is_one).count();
