@@ -502,11 +502,13 @@ impl Generation {
     /// The paths that decide where imports lead and that nobody lists: where one looks for a file in vain, best first for
     /// each import, and where one leads to a file of [`Self::beside`].
     pub(crate) fn sought(&self) -> Vec<String> {
-        let imports = || self.listed.iter().filter_map(|file| Some((self.facts(*file)?.rules(), self.imports(*file)?)));
-        let mut known = HashedSet::default();
-        let in_vain = imports().flat_map(|(rules, imports)| {
-            imports.sought.iter().flat_map(|(path, count)| (rules.files_behind)(path, *count))
-        });
+        let imports =
+            || self.listed.iter().filter_map(|file| Some((self.facts(*file)?.language.family(), self.imports(*file)?)));
+        let (mut known, mut asked) = (HashedSet::default(), HashedSet::default());
+        let in_vain = imports().flat_map(|(family, imports)| imports.sought.iter().map(move |place| (family, place)));
+        // Many files import the same module.
+        let in_vain = in_vain.filter(|place| asked.insert(*place));
+        let in_vain = in_vain.flat_map(|(family, (path, count))| (family.rules().files_behind)(path, *count));
         let reached = imports().flat_map(|(_, imports)| imports.reached.iter());
         let reached = reached.filter(|file| self.beside.contains(file)).map(|file| self.file(*file).path.to_string());
         in_vain.chain(reached).filter(|path| known.insert(self.rules().key(path))).collect()
