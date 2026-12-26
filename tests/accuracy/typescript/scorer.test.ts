@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { decodeAnswers, encodeAnswers } from "../../../scripts/accuracy/shared/answers.mjs";
 import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
-import { decodeAnswers, encodeAnswers } from "../../../scripts/accuracy/typescript/answers.mjs";
+import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
 import { collect } from "../../../scripts/accuracy/typescript/collect.mjs";
 import { createRenameCheck } from "../../../scripts/accuracy/typescript/rename-check.mjs";
-import { scoreView } from "../../../scripts/accuracy/typescript/scorer.mjs";
 
 type Position = number[];
 type Site = { at: Position; targets: Position[]; alternates: Position[]; reason?: string; role: string };

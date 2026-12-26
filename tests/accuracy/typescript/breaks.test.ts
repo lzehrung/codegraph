@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { findBreaks } from "../../../scripts/accuracy/shared/breaks.mjs";
-import { decodeAnswers, encodeAnswers } from "../../../scripts/accuracy/typescript/answers.mjs";
+import { decodeAnswers, encodeAnswers } from "../../../scripts/accuracy/shared/answers.mjs";
 import { collect } from "../../../scripts/accuracy/typescript/collect.mjs";
 import { createRenameCheck } from "../../../scripts/accuracy/typescript/rename-check.mjs";
-import { scoreView } from "../../../scripts/accuracy/typescript/scorer.mjs";
+import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
 
 type Position = number[];
 type Rename = { at: Position; name: string; next: string };
@@ -46,7 +46,7 @@ describe("renames that break a program", () => {
         return name ? { safe: true, edits: places(name).map((place) => edit(place, name, next)) } : null;
       },
     };
-    const score = await scoreView(data, probe, checker.check, checker.addedErrors);
+    const score = await scoreView(data, probe, checker.check, { addedErrors: checker.addedErrors });
     expect(score.renameCounts).toMatchObject({ exact: 2, falseSafe: 0 });
     expect(score.safe).toBe(2);
     expect(score.breaks).toMatchObject([{ name: "id", at: ["a.ts", 1, 24], errors: [{ file: "a.ts" }] }]);

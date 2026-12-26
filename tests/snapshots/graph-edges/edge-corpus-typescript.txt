@@ -115,6 +115,8 @@ symbol for-loop-scope/use.ts::i@import -[i]-> for-loop-scope/loops.ts::i@1:14
 symbol for-loop-scope/use.ts::sum@import -[sum]-> for-loop-scope/loops.ts::sum@3:17
 symbol grammar-forms/declare.js::awaited@10:23 -[calls]-> grammar-forms/declare.js::connect@3:10 site=11:23
 symbol grammar-forms/declare.js::awaited@10:23 -[calls]-> grammar-forms/declare.js::connect@3:10 site=11:41
+symbol grammar-forms/declare.js::continued@21:17 -[calls]-> grammar-forms/declare.js::connect@3:10 site=22:16
+symbol grammar-forms/declare.js::continued@21:17 -[calls]-> grammar-forms/declare.js::connect@3:10 site=23:12
 symbol grammar-forms/declare.js::single@5:17 -[calls]-> grammar-forms/declare.js::connect@3:10 site=6:16
 symbol grammar-forms/declare.ts::awaited@16:23 -[calls]-> grammar-forms/declare.ts::open@4:18 site=17:21
 symbol grammar-forms/declare.ts::close@1:20 -[member_of]-> grammar-forms/declare.ts::Res@1:14

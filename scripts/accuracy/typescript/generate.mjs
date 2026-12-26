@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import ts from "typescript";
+import { encodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
 import { packText, writeChanged } from "../shared/files.mjs";
 import { inputDigest, inputRevision, textDigest } from "../shared/projects.mjs";
-import { encodeAnswers, FORMAT_VERSION } from "./answers.mjs";
 import { collect } from "./collect.mjs";
 import { ANSWERS, projects, projectTexts } from "./projects.mjs";
 

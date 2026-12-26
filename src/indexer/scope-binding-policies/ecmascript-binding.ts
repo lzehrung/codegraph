@@ -57,11 +57,12 @@ export function ecmaScriptStatementDeclarations(
 
 /**
  * The JavaScript grammar reads `using`, a newline, and `x = v` as a declaration, where the language reads two
- * statements. Such a declarator declares nothing.
+ * statements. Such a declaration declares nothing. A later declarator can stand on a line of its own.
  */
 export function ecmaScriptDeclaratorNames(declarator: SyntaxNodeLike): readonly SyntaxNodeLike[] | undefined {
   const declaration = declarator.parent;
   if (declaration?.type !== "using_declaration") return undefined;
   const keyword = declaration.child(declaration.child(0)?.type === "await" ? 1 : 0);
-  return keyword && keyword.startPosition.row !== declarator.startPosition.row ? [] : undefined;
+  const first = declaration.namedChildren.find((child) => child.type === "variable_declarator");
+  return keyword && first && keyword.startPosition.row !== first.startPosition.row ? [] : undefined;
 }

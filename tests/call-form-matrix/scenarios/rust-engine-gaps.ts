@@ -58,12 +58,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "A new name that differs from the old one only in the size of its letters is refused, because a file system can take both for one.",
     failures: ["cautious: rename file to PORT: says unsafe"],
   },
-  "ts/build-variants": {
-    frequency: "usual",
-    reason:
-      "The build for browsers calls the other file, so the call has an edge to both. The cell asks for the default build only.",
-    failures: ["wrong: graph u: edge to web"],
-  },
   "ts/two-meanings": {
     frequency: "everyday",
     reason: "One token stands for two names here, and no edit takes it apart.",
@@ -126,12 +120,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "A new name that differs from the old one only in the size of its letters is refused, because a file system can take both for one.",
     failures: ["cautious: rename file to PORT: says unsafe"],
   },
-  "tsx/build-variants": {
-    frequency: "usual",
-    reason:
-      "The build for browsers calls the other file, so the call has an edge to both. The cell asks for the default build only.",
-    failures: ["wrong: graph u: edge to web"],
-  },
   "tsx/two-meanings": {
     frequency: "everyday",
     reason: "One token stands for two names here, and no edit takes it apart.",
@@ -177,12 +165,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason:
       "A new name that differs from the old one only in the size of its letters is refused, because a file system can take both for one.",
     failures: ["cautious: rename file to PORT: says unsafe"],
-  },
-  "js/build-variants": {
-    frequency: "usual",
-    reason:
-      "The build for browsers calls the other file, so the call has an edge to both. The cell asks for the default build only.",
-    failures: ["wrong: graph u: edge to web"],
   },
   "js/two-meanings": {
     frequency: "everyday",

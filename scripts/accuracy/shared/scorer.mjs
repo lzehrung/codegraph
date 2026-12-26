@@ -1,4 +1,18 @@
+import { createHash } from "node:crypto";
 import { findBreaks } from "./breaks.mjs";
+
+const MOST_UNSAMPLED = 1000;
+const SAMPLE_SHARE = 11;
+
+/**
+ * Whether the rename of a declaration is in the fixed sample, about one in 11.
+ * Only its own place and name decide, so every engine is asked about the same
+ * declarations, and a new declaration changes nothing for the others.
+ */
+function inSample([file, line, column], name) {
+  const digest = createHash("sha256").update(`${file}:${line}:${column}:${name}`).digest();
+  return digest.readUInt32BE() % SAMPLE_SHARE === 0;
+}
 
 export function positionKey(position) {
   return position.join(":");
@@ -30,7 +44,8 @@ export function freshName(base, spellings) {
  * model.references(decl, key, target)  { want: Map<key, position>, optional?: Set<key> }
  * model.isTarget(decl, key)        whether a reference list's declaration is an accepted one
  * model.newName(decl)              a fresh name, or null when the declaration is not renameable
- * model.checkRename(decl, key, next, preview)  { verdict, record? }
+ * model.checkRename(decl, key, next, preview)  promise of { verdict, record? }
+ * model.sampleRenames              whether more than 1,000 safe previews are checked on the fixed sample only
  * model.addedErrors(group, near)   optional: the new errors of renames that are applied together, see breaks.mjs
  *
  * The probe returns positions in the compiler file table, or file -1 for a
@@ -45,6 +60,7 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
   const renameFailed = [];
   const renamed = new Set();
   const safe = [];
+  const renames = [];
 
   for (const site of model.sites) {
     const actual = await probe.definition(site.at);
@@ -90,12 +106,20 @@ export async function scoreAnswers(model, probe, counts, renameCounts) {
     } else if (!preview.safe) renameCounts.refused++;
     else {
       safe.push({ at: decl.at, name: decl.name, next, edits: preview.edits });
-      const { verdict, record } = await model.checkRename(decl, key, next, preview);
-      renameCounts[verdict]++;
-      if (verdict === "falseSafe") falseSafe.push({ at: show(decl.at), name: decl.name, ...record });
+      const check = async () => ({ decl, ...(await model.checkRename(decl, key, next, preview)) });
+      // A check can take seconds. Those that are due in any case start while the other previews are made.
+      const isDue = !model.sampleRenames || inSample(show(decl.at), decl.name);
+      renames.push({ check, started: isDue ? check() : undefined });
     }
   }
-  const score = { counts, refCounts, renameCounts, wrong, falseComplete, falseSafe, renameFailed };
+  const isSampled = model.sampleRenames && renames.length > MOST_UNSAMPLED;
+  const due = isSampled ? renames.filter(({ started }) => started) : renames;
+  for (const { decl, verdict, record } of await Promise.all(due.map(({ check, started }) => started ?? check()))) {
+    renameCounts[verdict]++;
+    if (verdict === "falseSafe") falseSafe.push({ at: show(decl.at), name: decl.name, ...record });
+  }
+  const renamesChecked = { checked: due.length, of: renames.length };
+  const score = { counts, refCounts, renameCounts, renamesChecked, wrong, falseComplete, falseSafe, renameFailed };
   // Without a compiler nobody knows whether anything breaks, which is not the same as nothing.
   if (!model.addedErrors) return { ...score, safe: safe.length, breaks: undefined };
   // The engine can offer to rename more than the compiler declares. No verdict covers such a preview, but it must not

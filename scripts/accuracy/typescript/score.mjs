@@ -2,14 +2,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { ANSWER_LIMIT, decodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
 import { openEngine, withEngine } from "../shared/engine.mjs";
 import { readPacked, writeReport } from "../shared/files.mjs";
 import { inputDigest, textDigest, withTempTree } from "../shared/projects.mjs";
-import { ANSWER_LIMIT, decodeAnswers, FORMAT_VERSION } from "./answers.mjs";
+import { scoreView } from "../shared/view-scorer.mjs";
 import { collect } from "./collect.mjs";
 import { ANSWERS, indexedFiles, programs, projects, projectTexts } from "./projects.mjs";
 import { createRenameCheck } from "./rename-check.mjs";
-import { scoreView } from "./scorer.mjs";
 
 const PROGRAMS = "programs";
 const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2);
@@ -35,7 +35,7 @@ async function score(project, commit, data) {
   const started = performance.now();
   try {
     const found = await withEngine(engine, project.root, { table: data.files, files: indexed, support }, (probe) =>
-      scoreView(data, probe, checker.check, checker.addedErrors),
+      scoreView(data, probe, checker.check, { addedErrors: checker.addedErrors }),
     );
     reports.push({ project: project.id, commit, ...found });
     const seconds = ((performance.now() - started) / 1000).toFixed(1);

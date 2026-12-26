@@ -308,12 +308,16 @@ console.log(Geometry.@[u4]area(), Geometry.Detail.use(), Geometry.after(), @[u5]
   return "node";
 }
 `,
+      "native.ts": `export function @[native]open(): string {
+  return "native";
+}
+`,
       "main.ts": `import { @[i]open } from "#platform";
 console.log(@[u]open());
 `,
     },
-    // A build without conditions takes `default`, so opening it is defensible.
-    uses: { u: ["node", null] },
+    // No condition selects `native`.
+    uses: { u: { builds: ["node", "web"] } },
     refs: { node: { possible: ["i", "u"], optional: ["web"] }, web: { possible: ["i", "u"], optional: ["node"] } },
     renames: [{ of: "node", to: "connect", unsafe: true, edits: ["web", "node", "i", "u"] }],
   },

@@ -17,3 +17,9 @@ export function split() {
   kept = 3;
   return kept; // @goto kept=kept @ref kept
 }
+
+export function continued() {
+  using head = connect(),
+    conn = connect(); // @def scriptContinued=conn @rename scriptContinued safe
+  return [head, conn]; // @goto scriptContinued=conn @ref scriptContinued @not-ref scriptOuter
+}

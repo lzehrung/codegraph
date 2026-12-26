@@ -1,7 +1,7 @@
 // Turns the compiler's verdicts for one project into an answer document.
 import ts from "typescript";
 import { positionKey } from "../shared/scorer.mjs";
-import { usesByDeclaration } from "./answers.mjs";
+import { usesByDeclaration } from "../shared/answers.mjs";
 import { createJudge, SOURCE_FILE } from "./judge.mjs";
 
 const keyed = (positions) => new Map(positions.map((p) => [positionKey(p), p]));
@@ -50,7 +50,7 @@ export function collect(id, options, texts) {
 
     const declarations = declarationAnswers(judge, declared, usesByDeclaration(sites), sites, at);
     const sourceFiles = files.filter((file) => SOURCE_FILE.test(file)).length;
-    return { typescript: ts.version, files, sites, declarations, diagnostics, sourceFiles, broken };
+    return { tools: { typescript: ts.version }, files, sites, declarations, diagnostics, sourceFiles, broken };
   } finally {
     judge.dispose();
   }

@@ -366,9 +366,16 @@ export type ScenarioRename = {
 /**
  * What a use means: a declaration tag, a list of acceptable answers (`null` for "nothing"
  * among them), `either` where the source proves no single one (graph edges to all are allowed),
- * or `null` where no target is proven.
+ * `builds` where a condition selects another one in each build (a definition opens the first,
+ * which a build without conditions has, or nothing; graph edges to all are allowed), or `null`
+ * where no target is proven.
  */
-export type ScenarioMeaning = string | readonly (string | null)[] | { either: readonly string[] } | null;
+export type ScenarioMeaning =
+  | string
+  | readonly (string | null)[]
+  | { either: readonly string[] }
+  | { builds: readonly string[] }
+  | null;
 
 /**
  * The uses a declaration's references must list: `sites` exactly; `optional` may be listed or
