@@ -30,7 +30,7 @@ impl<'s> Python<'_, 's> {
             "import_from_statement" | "future_import_statement" => self.import_from(node),
             "decorated_definition" => self.decorated(node),
             "function_definition" => self.function(node, &[]),
-            "class_definition" => self.class(node),
+            "class_definition" => self.class(node, &[]),
             "type_alias_statement" => self.type_alias(node),
             _ => return false,
         }
@@ -61,8 +61,9 @@ impl<'s> Python<'_, 's> {
         self.b.facts.terms[source] =
             if left.kind() == "attribute" { self.outward(value, 0) } else { self.b.facts.terms[value] };
         self.b.release(held);
-        if let Some(((decl, _), (_, ty))) = written.zip(ty) {
+        if let Some(((decl, _), (written, ty))) = written.zip(ty) {
             self.typing(decl, Typing::Written(ty));
+            self.field_of_class(decl, (written, ty), right);
         }
         value
     }
@@ -106,9 +107,12 @@ impl<'s> Python<'_, 's> {
                 first_part(node).and_then(|inner| self.target(inner, rest));
             }
             "pattern_list" | "tuple_pattern" | "list_pattern" | "tuple" | "list" | "expression_list" => {
-                let count = parts(node).count() as u32;
+                let mut is_behind = false;
                 for (index, part) in (0..).zip(parts(node)) {
-                    let item = self.b.term(Term::Item { of: source, index, count });
+                    // Nobody counts what `*rest` takes.
+                    let item = Term::Element { of: source, part: Part::Nth(index) };
+                    let item = if is_behind { Builder::unknown() } else { self.b.term(item) };
+                    is_behind |= part.kind().starts_with("list_splat");
                     self.target(part, item);
                 }
             }
@@ -148,6 +152,8 @@ impl<'s> Python<'_, 's> {
             let above = self.super_of(class);
             let above = self.b.term(above);
             self.b.add_use(name, Place::Also(above), Usage::Write);
+        } else {
+            self.b.lacks(name, Roles::KEY);
         }
         Some((decl, true))
     }
@@ -336,7 +342,8 @@ impl<'s> Python<'_, 's> {
         let class = self.node(value);
         let source = match (is_caught, value.kind()) {
             (true, "tuple") => {
-                let Term::Sequence(classes) = self.b.facts.terms[class] else { return };
+                let Term::Applied { base, .. } = self.b.facts.terms[class] else { return };
+                let Term::Sequence(classes) = self.b.facts.terms[base] else { return };
                 self.b.term(Term::Cast(classes))
             }
             (true, _) => self.b.term(Term::Cast(class)),

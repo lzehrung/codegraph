@@ -51,9 +51,16 @@ pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
     (is_whole && end.kind() == "string_end").then(|| start.end_byte()..end.start_byte())
 }
 
+/// A name behind a dot is a member. One that a method gives a class can be one of a class above as well.
+///
 /// A string in a written type is a type itself, an entry of `__all__` names something of the module, and the first argument
 /// in `T = TypeVar("T")` repeats the name of the variable. Everywhere else it is a value.
 pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>, source: &str) -> Option<Roles> {
+    if node.kind() == "identifier" {
+        let of = around.next().filter(|outer| outer.kind() == "attribute");
+        let is_member = of.is_some_and(|of| of.child_by_field_name("attribute") == Some(node));
+        return Some(if is_member { Roles::KEY } else { Roles::ANY });
+    }
     let (mut is_type, mut is_entry, mut is_first) = (true, true, false);
     for outer in around {
         let kind = outer.kind();

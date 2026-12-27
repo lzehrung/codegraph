@@ -657,6 +657,8 @@ pub(crate) enum Part {
     Value,
     /// What a loop over it gives, which are the keys of a map.
     Each,
+    /// What the name at this place takes: `first, second = pair`.
+    Nth(u32),
 }
 
 /// A written type or a value expression, reduced to what decides its members. One form serves both, because in many

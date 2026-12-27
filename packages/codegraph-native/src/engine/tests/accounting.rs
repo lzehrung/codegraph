@@ -200,10 +200,8 @@ fn every_name_in_a_text_is_accounted_for() {
             // So can a type between quotes, of which each word is a name. In `f"\\u{name}"` the walk sees an escape.
             let is_text = |start: usize, end: usize| {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
-                // `_Box__size` is `__size` to the code of its class.
                 leaf.is_some_and(|leaf| {
-                    let is_end = leaf.end_byte() == end && text[start..end].starts_with("__");
-                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && (is_end || leaf.start_byte() == start)
+                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && leaf.byte_range() == (start..end)
                 })
             };
             let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start) || is_text(*start, *end);

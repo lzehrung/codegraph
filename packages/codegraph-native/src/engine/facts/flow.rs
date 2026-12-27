@@ -331,17 +331,19 @@ impl Flow {
         let file = Builder::module_scope();
         self.exit(file);
         for (spot, chain) in bindings {
-            let end = Reaching::join(self.ends.get(spot).into_iter().chain(self.elsewhere.get(spot)));
+            let bound: Vec<_> = self.ends.get(spot).into_iter().chain(self.elsewhere.get(spot)).collect();
+            // `name: Type` says that there is one, and gives it no value.
+            let is_note = bound.is_empty();
+            let end = Reaching::join(bound);
             let is_public = spot.0 == file || facts.scopes[spot.0].kind == ScopeKind::Type;
             for binder in chain.iter().filter(|_| is_public) {
                 // The parts of one thing stand beside each other.
                 let is_part = matches!(binder, Binder::Decl(id) if facts.decls[id].flags.has(Flags::PART));
                 let (standing, flag) = match (end.each.contains(&binder), end.is_open) {
+                    _ if is_note => (Standing::Sole, Flags::default()),
                     (_, true) => (Standing::Shared, Flags::VARIANT | Flags::LOOSE),
                     (is_here, false) if is_here && end.each.len() == 1 || is_part => (Standing::Sole, Flags::default()),
                     (true, false) => (Standing::Shared, Flags::VARIANT),
-                    // `name: Type` says that there is one, and gives it no value.
-                    (false, false) if end.each.is_empty() => (Standing::Sole, Flags::default()),
                     (false, false) => (Standing::Replaced, Flags::REPLACED),
                 };
                 match binder {

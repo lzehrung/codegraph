@@ -21,14 +21,18 @@ pub(super) static RULES: Rules = Rules {
         (Kind::HOLES, &["format_specifier"]),
         (Kind::OF_PARENT, &["identifier"]),
         (Kind::EXPORT, &["decorated_definition"]),
+        (Kind::ROLES, &["attribute"]),
         (Kind::STATEMENT, &["expression_statement"]),
     ],
     quoted: python::quoted,
-    // `\u{fb01}le` is `file`.
-    normal: Some(|name| if name.is_ascii() { name } else { name.nfkc().collect::<String>().into() }),
+    // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
+    normal: Some(|name| match python::behind_class(&name) {
+        Some(at) => name[at..].to_string().into(),
+        None if name.is_ascii() => name,
+        None => name.nfkc().collect::<String>().into(),
+    }),
     has_type_names: false,
-    // What arguments of a type say takes a look at members.
-    applies_types: false,
+    applies_types: true,
     sharing: Sharing::File,
     conditions: |_, _| Vec::new(),
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Separate },

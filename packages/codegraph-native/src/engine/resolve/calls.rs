@@ -64,8 +64,11 @@ impl<'g> Resolver<'g> {
         });
         let others = matches.others.iter().map(|ty| match ty {
             Ty::Outside(_) => Resolution::External,
-            // It can take what the type declares under this name.
-            Ty::TypeName(ty) => self.perhaps(self.member(ty, label, Usage::Read, self.file)),
+            // It can take what the type declares under this name. Without that, something else takes it.
+            Ty::TypeName(ty) => match self.perhaps(self.member(ty, label, Usage::Read, self.file)) {
+                Resolution::Unresolved(Reason::NoSuchMember) => unknown,
+                found => found,
+            },
             _ => unknown,
         });
         self.whichever(named.chain(others)).unwrap_or(Resolution::Unresolved(Reason::NoSuchMember))

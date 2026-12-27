@@ -453,7 +453,7 @@ impl<'s> Builder<'s> {
         self.lacking.insert(range.start, roles);
     }
 
-    pub(super) fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {
+    fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {
         let (scope, lexical, opened) = (self.scope, Lexical::Free, None);
         if self.flow.is_on && matches!(place, Place::Bare | Place::KeyOrName(_)) {
             self.flow.read(span.start, self.facts.name(name), scope, &self.facts);

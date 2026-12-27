@@ -30,7 +30,7 @@ impl<'s> Python<'_, 's> {
         let Some(definition) = node.child_by_field_name("definition") else { return };
         match definition.kind() {
             "function_definition" => self.function(definition, &decorators),
-            _ => drop(self.node(definition)),
+            _ => self.class(definition, &decorators),
         }
     }
 
@@ -93,6 +93,10 @@ impl<'s> Python<'_, 's> {
         let result = result.unwrap_or(Builder::unknown());
         let results = self.b.list(&[result]);
         let signature = self.b.facts.signatures.push(Signature { results, ..signature });
+        if let Some(own) = class.and_then(|(class, _)| self.classes.get_mut(&class)) {
+            own.has_init |= self.b.text(name) == "__init__";
+            own.new = own.new.or(Some(signature).filter(|_| self.b.text(name) == "__new__"));
+        }
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(signature);
             let of_property = accessed.map(|first| self.b.facts.decls[first].typing);
@@ -285,7 +289,7 @@ impl<'s> Python<'_, 's> {
         }
     }
 
-    pub(super) fn class(&mut self, node: Node) {
+    pub(super) fn class(&mut self, node: Node, decorators: &[Node]) {
         let Some(name) = node.child_by_field_name("name") else { return };
         // The name counts only when the body has run.
         let (decl, held) = self.held(|python| python.declare(name, DeclKind::Class, Flags::default()));
@@ -296,7 +300,15 @@ impl<'s> Python<'_, 's> {
             self.type_parameters(node);
         }
         let path = self.b.path_or_unnamed(decl);
-        let own = Class { name: self.b.text(name), bases: Vec::new(), is_enum: false, is_protocol: false };
+        let own = Class {
+            name: self.b.text(name),
+            bases: Vec::new(),
+            is_enum: false,
+            is_protocol: false,
+            fields: Vec::new(),
+            has_init: false,
+            new: None,
+        };
         self.classes.insert(path, own);
         for base in node.child_by_field_name("superclasses").into_iter().flat_map(parts) {
             self.base(base, path);
@@ -312,6 +324,48 @@ impl<'s> Python<'_, 's> {
             self.b.leave();
         }
         self.b.release(held);
+        if let Some(decl) = decl {
+            self.b.facts.decls[decl].signature = self.created(node, decorators, path);
+        }
+    }
+
+    /// What a call of a class takes that has no `__init__`, if the class says that itself.
+    fn created(&mut self, node: Node, decorators: &[Node], path: TypePath) -> Option<SignatureId> {
+        let own = self.classes.get_mut(&path).filter(|own| !own.has_init)?;
+        let fields = std::mem::take(&mut own.fields);
+        let bases: Vec<_> = node.child_by_field_name("superclasses").into_iter().flat_map(parts).collect();
+        let are = |names: &[&str]| bases.iter().all(|base| names.contains(&last_name(self.b, *base)));
+        if own.new.is_some() {
+            return own.new.filter(|_| are(&["bytes", "float", "int", "object", "str", "tuple", "type"]));
+        }
+        let is_data = |by: &Node| first_part(*by).is_some_and(|by| last_name(self.b, by) == "dataclass");
+        let is_made = !bases.is_empty() && are(&["NamedTuple", "TypedDict"]);
+        if !is_made && !(decorators.iter().any(is_data) && are(&["ABC", "Generic", "Protocol", "object"])) {
+            return None;
+        }
+        let least = fields.iter().filter(|(_, tag)| !tag.marks.has(Marks::OPTIONAL)).count();
+        let (params, max_args) = (self.b.tagged(&fields), count(fields.len()));
+        let min_args = count(least).unwrap_or(u16::MAX);
+        let signature = Signature { receiver: None, params, results: List::default(), min_args, max_args };
+        Some(self.b.facts.signatures.push(signature))
+    }
+
+    /// Takes note of `name: Type` in the body of a class, which can be what a call of the class takes.
+    pub(super) fn field_of_class(&mut self, decl: DeclId, (written, ty): (Node, TermId), value: Option<Node>) {
+        let Decl { name, scope, container, .. } = self.b.facts.decls[decl];
+        let is_field = scope == self.b.scope() && self.b.facts.scopes[scope].kind == ScopeKind::Type;
+        let value = value.map(|value| (value, last_name(self.b, value) == "field"));
+        let says = |word: &str| value.is_some_and(|(value, is_field)| is_field && self.b.text(value).contains(word));
+        if !is_field || self.b.text(written).contains("ClassVar") || says("init=False") {
+            return;
+        }
+        // `field()` without a default says nothing about one.
+        let has_default = value.is_some_and(|(_, is_field)| !is_field) || says("default");
+        let marks = if has_default { Marks::OPTIONAL } else { Marks::default() };
+        let own = self.classes.get_mut(&container);
+        own.into_iter().for_each(|own| {
+            own.fields.push((ty, Tag { label: Some(name), parameter: Some(decl), marks }));
+        });
     }
 
     fn base(&mut self, node: Node, class: TypePath) {

@@ -10,12 +10,14 @@
 //! from outside, or one that nobody knows, can have every name, so whatever stands behind it is only a possible answer.
 
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use super::python_modules::PythonTarget;
 use super::python_names::{CLASS_NAMES, FUNCTION_NAMES, OBJECT_NAMES};
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::{DeclKind, List, Part, Typing};
+use crate::engine::name::HashedSet;
 use crate::engine::tables::Found;
 
 /// How many classes one can stand behind.
@@ -27,7 +29,17 @@ pub(super) enum Above {
     Own(ThingKey),
     /// It comes from outside the project.
     Outside,
+    /// The next one stands there on some way only, and one from outside on another: `try: from _fast import Base`.
+    Either,
     Unknown,
+}
+
+/// The class that a value or a name of this type has.
+fn class_of(ty: &Ty) -> Option<ThingKey> {
+    match ty {
+        Ty::Applied(ty, _) => class_of(ty),
+        ty => ty.thing().map(|(key, _)| key),
+    }
 }
 
 /// Generic types from outside that hold what stands between their brackets.
@@ -80,6 +92,15 @@ const AROUND: [&str; 8] =
 /// Functions of the language that give a list, or something like it, of what they are given.
 const LISTING: [&str; 7] = ["frozenset", "iter", "list", "reversed", "set", "sorted", "tuple"];
 
+/// Others of which the arguments say what they give.
+const OF_FIRST: [&str; 8] = ["cast", "copy", "deepcopy", "enumerate", "next", "super", "type", "zip"];
+
+/// Methods of lists and maps that give a part of them.
+const OF_PARTS: [&str; 7] = ["copy", "get", "items", "pop", "popleft", "setdefault", "values"];
+
+static CALLED: LazyLock<HashedSet<Name>> =
+    LazyLock::new(|| [&LISTING[..], &OF_FIRST, &OF_PARTS, &MAKING].concat().into_iter().map(Name::new).collect());
+
 /// Functions and classes that make a type. What code writes with it can have members of the project.
 const MAKING: [&str; 6] = ["NamedTuple", "NewType", "ParamSpec", "TypeVar", "TypeVarTuple", "namedtuple"];
 
@@ -122,9 +143,10 @@ impl<'g> Resolver<'g> {
                 self.whichever(types.iter().map(|ty| self.python_member(ty, name))).unwrap_or(unknown)
             }
             Ty::Named { key, .. } | Ty::Inline(key, _) => self.python_of_class(*key, name, true),
-            Ty::TypeName(ty) => match ty.as_ref() {
-                Ty::Named { key, .. } | Ty::Inline(key, _) => self.python_of_class(*key, name, false),
-                Ty::Outside(Origin::Closed | Origin::Open) => Resolution::External,
+            Ty::Applied(of, _) => self.python_member(of, name),
+            Ty::TypeName(ty) => match (class_of(ty), ty.as_ref()) {
+                (Some(class), _) => self.python_of_class(class, name, false),
+                (_, Ty::Outside(Origin::Closed | Origin::Open)) => Resolution::External,
                 _ => unknown,
             },
             Ty::Function(..) if FUNCTION_NAMES.contains(&name) => Resolution::External,
@@ -146,13 +168,18 @@ impl<'g> Resolver<'g> {
         for base in self.bases(class).into_iter().filter(|base| base.kind == BaseKind::Extends) {
             let written = self.eval_value(base.written);
             let each = if let Ty::PerBuild(types) = &written { &types[..] } else { std::slice::from_ref(&written) };
-            // Of several bases, each is there on some way only.
-            all.extend((each.len() > 1).then_some(Above::Unknown));
-            for ty in each {
-                match ty {
-                    Ty::Named { key, .. } | Ty::Inline(key, _) => all.extend(self.python_order(*key).iter()),
-                    Ty::Outside(_) | Ty::Sequence(_) | Ty::Map(..) => all.push(Above::Outside),
-                    _ => all.push(Above::Unknown),
+            let is_outside = |ty: &&Ty| matches!(ty, Ty::Outside(_) | Ty::Sequence(_) | Ty::Map(..));
+            let own: Vec<_> = each.iter().filter(|ty| !is_outside(ty)).map(class_of).collect();
+            match own[..] {
+                [] => all.push(Above::Outside),
+                [Some(class)] => {
+                    all.extend((each.len() > 1).then_some(Above::Either));
+                    all.extend(self.python_order(class).iter());
+                }
+                // Of several bases, each is there on some way only.
+                _ => {
+                    all.push(Above::Unknown);
+                    own.iter().flatten().for_each(|class| all.extend(self.python_order(*class).iter()));
                 }
             }
         }
@@ -183,11 +210,17 @@ impl<'g> Resolver<'g> {
         // What a class before the one with the name can have, whether some class binds it, and whether one before that is
         // not known, which can also say itself what a value of the name means.
         let (mut before, mut is_bound, mut is_unread) = (None, false, false);
+        // A class from outside has the name where the project's class with it is not the base.
+        let (mut is_either, mut rest) = (false, None);
         for each in order.iter() {
             let key = match each {
                 Above::Own(key) => *key,
                 Above::Outside => {
                     before = before.or(Some(Resolution::External));
+                    continue;
+                }
+                Above::Either => {
+                    is_either |= !is_bound;
                     continue;
                 }
                 Above::Unknown => {
@@ -199,6 +232,9 @@ impl<'g> Resolver<'g> {
             let own = self.reader.members(key, Meaning::VALUE, name);
             let (given, bound): (Vec<_>, Vec<_>) =
                 own.found.iter().copied().partition(|each| each.flags.has(Flags::OPTIONAL));
+            if is_either && !(given.is_empty() && bound.is_empty()) {
+                rest = Some(Resolution::External);
+            }
             if is_value {
                 found.extend(given.iter().map(|each| self.found(each)));
             }
@@ -212,13 +248,14 @@ impl<'g> Resolver<'g> {
             let level = if before.is_some() { self.perhaps(level) } else { level };
             if !is_unread && bound.iter().any(|each| self.is_property(each)) {
                 // It decides itself what a value of its name means.
-                return level;
+                return self.whichever([level].into_iter().chain(rest)).unwrap_or(level);
             }
             found.push(level);
         }
         // The class that nobody knows can be any other one of the project, which has the name as well.
-        let found = self.whichever(found.into_iter()).filter(|_| !is_unread);
-        if let Some(found) = found.or(before) {
+        let rest = rest.filter(|_| !found.is_empty());
+        let found = self.whichever(found.into_iter().chain(rest)).filter(|_| !is_unread);
+        if let Some(found) = found.or(before).or(is_either.then_some(Resolution::External)) {
             return found;
         }
         let of_all = if is_value { &OBJECT_NAMES } else { &CLASS_NAMES };
@@ -257,7 +294,7 @@ impl<'g> Resolver<'g> {
             _ if is(&AROUND) => arg(0).as_written(),
             _ if is(&["Union"]) => self.one_of(args.iter().cloned()).as_written(),
             _ if is(&["Type", "type"]) => arg(0).type_name().as_written(),
-            _ if is(&["Tuple", "tuple"]) => Ty::Sequence(Rc::new(self.one_of(args.iter().cloned()))),
+            _ if args.len() > 1 && is(&["Tuple", "tuple"]) => self.python_tuple(args.to_vec()),
             _ if is(&SEQUENCES) => Ty::Sequence(Rc::new(arg(0))),
             _ if is(&MAPS) => Ty::Map(Rc::new(arg(0)), Rc::new(arg(1))),
             _ if is(&["Awaitable", "Coroutine"]) => arg(args.len() - 1).as_written(),
@@ -265,26 +302,53 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// A list that has one of these types at each place.
+    fn python_tuple(&self, each: Vec<Ty<'g>>) -> Ty<'g> {
+        let any = self.one_of(each.iter().cloned());
+        Ty::Applied(Rc::new(Ty::Sequence(Rc::new(any))), each.into())
+    }
+
     /// What a call of a function of the language gives, where that says something about members.
     pub(crate) fn python_built_in_call(&self, at: Written<'g>, callee: TermId, args: List) -> Option<Ty<'g>> {
         let callee = at.at(callee);
         let Term::Name(id) = callee.term() else { return None };
         let name = callee.name(id);
-        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
-        if !is(&LISTING) && !is(&["cast", "next", "super", "type"]) || self.meaning(callee, id) != Resolution::External
-        {
+        if !CALLED.contains(&name.name) {
             return None;
         }
-        let first = at.list(args).next();
-        let first = || first.map_or(Ty::Unknown, |first| self.eval(first));
+        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
+        if let Some(of) = name.of {
+            match self.eval_value(callee.at(of)).unapplied() {
+                Ty::Map(key, value) if is(&["items"]) => {
+                    let pair = self.python_tuple(vec![key.as_ref().clone(), value.as_ref().clone()]);
+                    return Some(Ty::Sequence(Rc::new(pair)));
+                }
+                Ty::Map(_, value) if is(&["values"]) => return Some(Ty::Sequence(value)),
+                Ty::Map(_, value) if is(&["get", "pop", "setdefault"]) => return Some(value.as_ref().clone()),
+                Ty::Sequence(each) if is(&["pop", "popleft"]) => return Some(each.as_ref().clone()),
+                list @ (Ty::Map(..) | Ty::Sequence(_)) if is(&["copy"]) => return Some(list),
+                _ => {}
+            }
+        }
+        if !is(&LISTING) && !is(&OF_FIRST) && !is(&MAKING) || self.meaning(callee, id) != Resolution::External {
+            return None;
+        }
+        let given = |at_: usize| at.list(args).nth(at_).map_or(Ty::Unknown, |given| self.eval(given));
+        let each = |of| self.element(of, Part::Each);
         Some(match () {
             // The rules for syntax have an answer for every call in a method.
-            _ if is(&["super"]) => Ty::Unknown,
-            _ if is(&["cast"]) => first().value(),
-            _ if is(&["type"]) => first().type_name(),
-            _ if is(&["next"]) => self.element(first(), Part::Each),
+            _ if is(&["super"]) || is(&MAKING) => Ty::Unknown,
+            _ if is(&["cast"]) => given(0).value(),
+            _ if is(&["copy", "deepcopy"]) => given(0),
+            _ if is(&["type"]) => given(0).type_name(),
+            _ if is(&["next"]) => each(given(0)),
+            _ if is(&["enumerate"]) => Ty::Sequence(Rc::new(self.python_tuple(vec![Ty::Plain, each(given(0))]))),
+            _ if is(&["zip"]) => {
+                let all = at.list(args).map(|list| each(self.eval(list)));
+                Ty::Sequence(Rc::new(self.python_tuple(all.collect())))
+            }
             _ if args.range().is_empty() => Ty::Sequence(Rc::new(Ty::Unknown)),
-            _ => Ty::Sequence(Rc::new(self.element(first(), Part::Each))),
+            _ => Ty::Sequence(Rc::new(each(given(0)))),
         })
     }
 }

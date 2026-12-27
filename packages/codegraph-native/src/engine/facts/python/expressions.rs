@@ -88,7 +88,13 @@ impl<'s> Python<'_, 's> {
             }
             "list" | "set" | "tuple" | "expression_list" => {
                 let each: Vec<_> = parts(node).map(|part| self.node(part)).collect();
-                Term::Sequence(self.held_by(&each))
+                let list = Term::Sequence(self.held_by(&each));
+                if each.len() < 2 || matches!(node.kind(), "list" | "set") {
+                    list
+                } else {
+                    // Each place has a value of its own.
+                    Term::Applied { base: self.b.term(list), args: self.b.list(&each) }
+                }
             }
             "dictionary" => {
                 let (mut keys, mut values) = (Vec::new(), Vec::new());
@@ -141,22 +147,22 @@ impl<'s> Python<'_, 's> {
         let object = node.child_by_field_name("object");
         let Some((object, name)) = object.zip(node.child_by_field_name("attribute")) else { return Builder::unknown() };
         let of = self.before_dot(object, name);
-        self.mangled(name);
-        self.b.name_term(name, Place::Member(of), Usage::Read)
-    }
-
-    /// `account._Account__limit` spells what the code of the class calls `__limit`.
-    fn mangled(&mut self, name: Node) {
-        let text = self.b.text(name);
-        let own = text.strip_prefix('_').and_then(|rest| rest.find("__")).filter(|at| *at > 0);
-        let Some(at) = own.map(|at| at + 1).filter(|at| is_private(&text[*at..])) else { return };
-        let (own, span) = (self.b.name(&text[at..]), self.b.byte_span(&(name.start_byte() + at..name.end_byte())));
-        self.b.push_use(own, span, Place::Member(Builder::unknown()), Usage::Read);
+        let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
+        let term = self.b.name_term(name, Place::Member(of), usage);
+        // `typing.Self`
+        match self.class.filter(|_| usage == Usage::Type && self.b.text(name) == "Self") {
+            Some(class) => self.b.term(Term::This { class, instance: true }),
+            None => term,
+        }
     }
 
     /// Reads what stands before the dot of a name.
     pub(super) fn before_dot(&mut self, object: Node, name: Node) -> TermId {
         let of = self.node(object);
+        if behind_class(self.b.text(name)).is_some() {
+            // Whose member it is says the name, and nobody here looks a class up by its text.
+            return Builder::unknown();
+        }
         match self.class.filter(|_| is_private(self.b.text(name))) {
             // Python puts the name of the class around the code into the name.
             Some(class) => self.b.term(Term::This { class, instance: true }),
@@ -282,9 +288,8 @@ impl<'s> Python<'_, 's> {
             self.node(node);
             return;
         }
-        let count = parts(node).count() as u32;
         for (index, part) in (0..).zip(parts(node)) {
-            let item = self.b.term(Term::Item { of: source, index, count });
+            let item = self.b.term(Term::Element { of: source, part: Part::Nth(index) });
             self.comprehended(part, own, item);
         }
     }
@@ -322,8 +327,11 @@ impl<'s> Python<'_, 's> {
             "Annotated" if index > 0 => Strings::Words,
             _ => own,
         };
+        // `tuple[Row, ...]`
+        let source = self.b.source;
+        let args = args.into_iter().filter(|arg| source[arg.byte_range()] != *"...");
         let read = |(index, arg): (usize, Node)| self.within(context(index), |python| python.node(arg));
-        let args: Vec<_> = args.into_iter().enumerate().map(read).collect();
+        let args: Vec<_> = args.enumerate().map(read).collect();
         let args = self.b.list(&args);
         self.b.term(Term::Applied { base, args })
     }

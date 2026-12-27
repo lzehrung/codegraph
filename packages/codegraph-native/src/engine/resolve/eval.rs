@@ -430,12 +430,17 @@ impl<'g> Resolver<'g> {
                 return if matches!(inner, Ty::Sequence(_) | Ty::Map(..)) { self.element(inner, part) } else { of };
             }
         }
+        if let (Ty::Applied(list, args), Part::Nth(at)) = (&of, part) {
+            if matches!(**list, Ty::Sequence(_)) {
+                return args.get(at as usize).cloned().unwrap_or(Ty::Unknown);
+            }
+        }
         match (self.structure(self.structure(of.value()).dereferenced()), part) {
             (Ty::PerBuild(types), _) => self.per_build(types.iter().map(|ty| self.element(ty.clone(), part)).collect()),
             (Ty::Sequence(_), Part::Key) => Ty::Plain,
             (Ty::Sequence(element) | Ty::Channel(element), _) => element.as_ref().clone(),
-            (Ty::Map(key, _), Part::Key | Part::Each) => key.as_ref().clone(),
             (Ty::Map(_, value), Part::Value) => value.as_ref().clone(),
+            (Ty::Map(key, _), _) => key.as_ref().clone(),
             (function @ Ty::Function(..), Part::Value) => function,
             (outside @ Ty::Outside(Origin::Closed | Origin::Open), _) => outside,
             (Ty::Plain, _) => Ty::Plain,

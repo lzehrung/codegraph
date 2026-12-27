@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::members::{self, Related};
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
-    Binder, Builder, Decl, DeclKind, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, UseId,
+    python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -42,7 +42,7 @@ pub(crate) fn related(
     let is_private = |target: &Declared| {
         let facts = generation.facts(target.file)?;
         let name = facts.text(target.get(generation)?.name);
-        Some(name.starts_with("__") && !name.ends_with("__"))
+        Some(python::is_private(name))
     };
     if targets.iter().any(|target| is_private(target) == Some(true)) {
         return Related::default();
@@ -104,14 +104,18 @@ fn mangled(generation: &Generation, target: Declared) -> Option<Doubt> {
     let facts = generation.facts(target.file)?;
     let class = target.get(generation).filter(|decl| decl.kind == DeclKind::Class)?;
     let path = class.path;
-    let is_private = |name: &str| name.starts_with("__") && !name.ends_with("__");
-    let own = facts.decls.iter().filter(|(_, decl)| decl.container == path && is_private(facts.text(decl.name)));
-    let class = facts.text(class.name).trim_start_matches('_');
-    let mut named = own.map(|(_, decl)| Name::new(&format!("_{class}{}", facts.text(decl.name))));
-    let (name, file) = named.find_map(|name| Some((name, *generation.mentions().of([About::Name(name)]).first()?)))?;
-    let there = generation.facts(file)?;
-    let at = there.uses.iter().find(|(_, each)| there.name(each.name) == name).map(|(id, _)| id);
-    Some(Doubt { kind: DoubtKind::SharedToken, file, at })
+    let class = facts.text(class.name).trim_start_matches('_').encode_utf16().count();
+    let own = facts.decls.iter().filter(|(_, decl)| decl.container == path).map(|(_, decl)| decl.name);
+    let mut own = own.filter(|name| python::is_private(facts.text(*name)));
+    own.find_map(|name| {
+        let (length, name) = (class + 1 + facts.text(name).encode_utf16().count(), facts.name(name));
+        generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
+            let there = generation.facts(file)?;
+            let is_one = |each: &Use| (each.span.end - each.span.start) as usize == length;
+            let at = there.uses.iter().find(|(_, each)| there.name(each.name) == name && is_one(each))?.0;
+            Some(Doubt { kind: DoubtKind::SharedToken, file, at: Some(at) })
+        })
+    })
 }
 
 /// `import *` can bring the new name to a file that means something else by it, or leave it out because it is private.

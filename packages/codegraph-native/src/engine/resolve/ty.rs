@@ -68,7 +68,7 @@ pub(crate) enum Ty<'g> {
         index: usize,
         constraint: Rc<Ty<'g>>,
     },
-    /// A generic Go type or function with what its parameters stand for.
+    /// A generic type or function with what its parameters stand for, or a list that has a type at each place.
     Applied(Rc<Ty<'g>>, Rc<[Ty<'g>]>),
 }
 
@@ -173,6 +173,7 @@ impl<'g> Ty<'g> {
                 ty.touches_project()
             }
             Self::Map(key, value) => key.touches_project() || value.touches_project(),
+            Self::Applied(of, args) => of.touches_project() || args.iter().any(Self::touches_project),
             _ => true,
         }
     }

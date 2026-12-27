@@ -126,6 +126,11 @@ struct Class<'s> {
     is_enum: bool,
     /// Whatever has the same members can stand for it.
     is_protocol: bool,
+    /// What a call takes if nothing else creates a value: `name: Type` in the body of a dataclass.
+    fields: Vec<(TermId, Tag)>,
+    /// Whether the class has `__init__`, and what its own `__new__` takes.
+    has_init: bool,
+    new: Option<SignatureId>,
 }
 
 struct Python<'b, 's> {
@@ -302,8 +307,15 @@ impl<'s> Python<'_, 's> {
 }
 
 /// Whether only the class around the code has a name: `__name`.
-fn is_private(name: &str) -> bool {
+pub(crate) fn is_private(name: &str) -> bool {
     name.starts_with("__") && !name.ends_with("__")
+}
+
+/// Where the private name starts in `_Account__limit`, by which code outside of the class `Account` knows it.
+pub(crate) fn behind_class(name: &str) -> Option<usize> {
+    let class = name.strip_prefix('_').filter(|rest| rest.starts_with(char::is_uppercase))?;
+    let at = class.find("__")? + 1;
+    is_private(&name[at..]).then_some(at)
 }
 
 /// The last word of `name`, `module.name` and `module.name(...)`, by which decorators and typing forms are known.

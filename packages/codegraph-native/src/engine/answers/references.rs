@@ -669,8 +669,11 @@ impl Search<'_> {
                     self.generation.facts(each.file).is_some_and(|there| block_name(there, each.decl) == block)
                 };
                 let is_member = facts.decls[part].flags.has(Flags::MEMBER);
-                let can_be = results.open(id).is_some() && (!is_member || self.targets.iter().any(is_held_alike));
-                if is_other || can_be {
+                // `self.name = value` in a class that has the name from another one is a use of that.
+                let is_inherited =
+                    matches!(each.place, Place::Also(of) if matches!(facts.terms[of], Term::This { .. }));
+                let can_be = !is_member || is_inherited || self.targets.iter().any(is_held_alike);
+                if is_other && !is_inherited || can_be && results.open(id).is_some() {
                     found.doubts.push(doubt(DoubtKind::Linked));
                 }
                 if !is_other {
