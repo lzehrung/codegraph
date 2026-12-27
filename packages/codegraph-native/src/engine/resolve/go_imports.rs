@@ -105,7 +105,12 @@ impl<'g> Resolver<'g> {
         self.go_imports_of(self.file).target(import).file()
     }
 
-    pub(crate) fn go_import(&self, import: ImportId) -> Resolution {
+    /// Every import counts for the whole file, and no second one can have its name. So a term from another file never needs
+    /// the import itself.
+    pub(crate) fn go_import(&self, at: Written, import: ImportId) -> Resolution {
+        if !at.is_own() {
+            return Resolution::Unresolved(Reason::Unsupported);
+        }
         self.go_package(self.go_imports_of(self.file).target(import))
     }
 

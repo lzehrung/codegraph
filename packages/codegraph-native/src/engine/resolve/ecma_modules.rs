@@ -271,14 +271,10 @@ pub(crate) struct Memory {
 }
 
 impl<'g> Resolver<'g> {
-    pub(crate) fn ecma_import_target(&self, id: ImportId) -> Lead<ImportTarget> {
-        let Import { from, by_require, .. } = &self.facts.imports[id];
-        let kind = self.facts.imports[id].kind.shared(self.facts);
-        self.ecma_lead(self.file, from, Loading::of(kind, *by_require)).map(EcmaTarget::file)
-    }
-
-    pub(crate) fn ecma_export_target(&self, from: &str) -> Lead<ImportTarget> {
-        self.ecma_lead(self.file, from, Loading::Clause).map(EcmaTarget::file)
+    pub(crate) fn ecma_import_target(&self, import: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
+        let import = import.map(|import| &self.facts.imports[import]);
+        let loading = |own: &Import| Loading::of(own.kind.shared(self.facts), own.by_require);
+        self.ecma_lead(self.file, from, import.map_or(Loading::Clause, loading)).map(EcmaTarget::file)
     }
 
     /// Where a specifier leads that a file writes.

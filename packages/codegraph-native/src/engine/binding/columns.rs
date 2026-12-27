@@ -12,13 +12,13 @@ use crate::engine::facts::{
     BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
     ScopeKind, SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
-use crate::engine::name::{HashedMap, HashedSet};
+use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
 /// `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
-/// for one that names a framework. The note is what TypeScript gave with the script of the file.
+/// for one that spells the given word. The note is what TypeScript gave with the script of the file.
 /// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
 /// other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
 /// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
@@ -104,7 +104,7 @@ fn target(target: ImportTarget) -> [u32; 2] {
     }
 }
 
-pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>) -> ModuleColumns {
+pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>, word: Name) -> ModuleColumns {
     let mut strings = Strings::default();
     let mut rows: [Vec<u32>; 3] = Default::default();
     for file in files {
@@ -164,9 +164,8 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             BuildTag::Other(_) | BuildTag::Test => None,
         });
         heads.extend([file.0, outcome, loads, facts.errors.len() as u32]);
-        let rules = facts.rules();
-        let is_named = |name: &&str| facts.names.iter().any(|(_, text)| *text.text == **name);
-        let marks = u32::from(rules.has_export_clauses) | u32::from(rules.frameworks.iter().any(is_named)) << 1;
+        let is_spelled = facts.names.iter().any(|(_, text)| text.name == word);
+        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
         let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
         heads.extend([tag.map_or(0, |tag| tag + 1), marks, note]);
     }
@@ -236,7 +235,7 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
         let before = exports.len();
         exported(facts, targets, &mut strings, exports);
         let count = ((exports.len() - before) / 8) as u32;
-        heads.extend([file.0, listed, count, u32::from(facts.rules().has_export_clauses)]);
+        heads.extend([file.0, listed, count, u32::from(facts.rules().exported.is_some())]);
     }
     let [files, decls, exports] = rows.map(Uint32Array::from);
     DeclarationColumns { strings: strings.list, files, decls, exports }
@@ -272,7 +271,7 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
 }
 
 fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
-    if !facts.rules().has_export_clauses {
+    if facts.rules().exported.is_none() {
         // Every package-level name and method can be reached from other files of the package.
         let shared = |decl: &Decl| {
             let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);

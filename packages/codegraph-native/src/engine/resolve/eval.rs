@@ -112,7 +112,7 @@ impl<'g> Resolver<'g> {
         }
         let resolution = self.meaning(at, id);
         if resolution == Resolution::External {
-            return (self.rules.outside)(self, at, id, receiver.as_ref());
+            return (self.rules.outside)(self, at, id, receiver.as_ref(), &[]);
         }
         match (receiver, self.item_behind(resolution)) {
             (Some(receiver), Some(item)) => {
@@ -182,7 +182,7 @@ impl<'g> Resolver<'g> {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
             (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
-            (None, Bound::Import(import)) => (self.rules.written_import)(self, at, import, name.usage),
+            (None, Bound::Import(import)) => (self.rules.imported)(self, at, import, name.usage),
             (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
         }
     }
@@ -283,7 +283,8 @@ impl<'g> Resolver<'g> {
             },
             DeclKind::Variable => match item.typing {
                 Typing::Value(_) if flags.has(Flags::LOOSE) && self.reader.is_given(item.name) => Ty::Unknown,
-                Typing::Value(value) if self.rules.holds_types => self.eval(item.written(value)),
+                // `const Alias = Class`
+                Typing::Value(value) => self.eval(item.written(value)),
                 _ => typing(),
             },
             // Its name stands for another value later.
@@ -457,7 +458,9 @@ impl<'g> Resolver<'g> {
         if !outside || !args.iter().any(Ty::touches_project) {
             return ty;
         }
-        (self.rules.outside_applied)(self, at.at(base), &args)
+        let at = at.at(base);
+        let Term::Name(id) = at.term() else { return Ty::Outside(Origin::Carrier) };
+        (self.rules.outside)(self, at, id, None, &args)
     }
 
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {

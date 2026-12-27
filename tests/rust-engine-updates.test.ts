@@ -94,9 +94,9 @@ function breaking(generation: EngineGeneration, step: Step): EngineGeneration {
               broken("files");
               return next.files();
             },
-            modules: (wanted) => {
+            modules: (wanted, word) => {
               broken("modules");
-              return next.modules(wanted, generation);
+              return next.modules(wanted, word, generation);
             },
           });
         },

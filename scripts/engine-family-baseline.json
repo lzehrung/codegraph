@@ -1,4 +1,27 @@
 {
   "schemaVersion": 1,
+  "waiting": {
+    "python": {
+      "quoted": "Names in `__all__`, and written types in quotes.",
+      "constructor": "A call of a type runs `__init__`.",
+      "passes": "`from kit import *`, and every import passes a name on.",
+      "exported": "The entries of `__all__`.",
+      "built_in_call": "`super()`.",
+      "renames_imports": "`import kit as other`.",
+      "related": "A method that a subclass overrides.",
+      "has_overloads": "`@overload`.",
+      "files_behind": "`kit.py` and `kit/__init__.py`.",
+      "global_objects": "`globals()`, and a module as a value.",
+      "given_names": "`__name__` and `__file__`."
+    },
+    "csharp": {
+      "has_type_names": "A place for a type sees only types: `Color Color`.",
+      "applies_types": "`List<Row>` gives rows."
+    },
+    "kotlin": {
+      "conditions": "A source set decides which files a build has.",
+      "calls_fields": "A property with a function type runs when it is called."
+    }
+  },
   "sites": []
 }

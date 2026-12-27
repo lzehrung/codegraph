@@ -9,7 +9,7 @@ import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "
 import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
 import { prepareSourceInput } from "../languages/file-prep.js";
-import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
+import { ANGULAR_JS_GLOBAL, extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { getLanguageById } from "../languages/registry.js";
 import { sfcFrameworkForLanguage } from "../languages/sfc.js";
 import type { LanguageDefinition } from "../languages/types.js";
@@ -396,11 +396,11 @@ function createView(
     return decoded.get(number)!;
   };
   const news = new Map<number, EngineModule>();
-  const columns = generation.modules(Uint32Array.from(numbers.values()), base?.generation);
+  const columns = generation.modules(Uint32Array.from(numbers.values()), ANGULAR_JS_GLOBAL, base?.generation);
   decodeModules(columns, pathOf, (number, module) => news.set(number, module));
   // Where the blocks of a component lead also follows from other files, so its module is a new one each time.
   const noted = Array.from(numbers.values()).filter((number) => !news.has(number) && base!.files.get(number)!.note);
-  const again = generation.modules(Uint32Array.from(noted));
+  const again = generation.modules(Uint32Array.from(noted), ANGULAR_JS_GLOBAL);
   decodeModules(again, pathOf, (number, module) => news.set(number, module));
   const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);
   for (const number of numbers.values()) {

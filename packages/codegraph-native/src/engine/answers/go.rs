@@ -1,7 +1,7 @@
 //! What belongs to a Go declaration besides its uses.
 
-use super::DoubtKind;
-use crate::engine::facts::{Decl, DeclKind, FileFacts, Flags};
+use super::{Declared, Doubt, DoubtKind, Site};
+use crate::engine::facts::{go, Decl, DeclKind, FileFacts, Flags};
 use crate::engine::generation::Generation;
 
 /// No form works out a name, but the language itself starts `main` and `init`. An interface of another module can need an
@@ -15,4 +15,12 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
     let is_main = name == "main" && facts.package.is_some_and(|package| facts.text(package) == "main");
     let is_started = decl.kind == DeclKind::Function && !decl.flags.has(Flags::MEMBER) && (is_main || name == "init");
     is_started.then_some(DoubtKind::Fixed)
+}
+
+/// A use in another package that a name in lower case hides the declaration from.
+pub(crate) fn hidden(generation: &Generation, target: Declared, sites: &[Site], name: &str) -> Option<Doubt> {
+    let is_hidden = target.get(generation)?.flags.has(Flags::EXPORTED) && !go::is_exported(name);
+    let unit = generation.unit(target.file);
+    let site = sites.iter().find(|site| is_hidden && generation.unit(site.file) != unit)?;
+    Some(Doubt { kind: DoubtKind::Hidden, file: site.file, at: Some(site.at) })
 }

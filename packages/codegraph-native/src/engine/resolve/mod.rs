@@ -339,7 +339,7 @@ fn handed_on(facts: &FileFacts, results: &FileResults) -> Vec<(UseId, Module)> {
         }
         found.extend(results.modules(id).filter(|module| matches!(module, Module::File(_))).map(|module| (id, module)));
         let is_outside = each.place == Place::Bare && results.uses[id.index()] == Resolution::External;
-        if is_outside && facts.rules().global_objects.contains(&facts.name(each.name)) {
+        if is_outside && facts.rules().global_objects.is_some_and(|names| names.contains(&facts.name(each.name))) {
             found.push((id, Module::Globals));
         }
     }
@@ -388,8 +388,8 @@ pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: Ty
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {
     let resolver = Resolver::new(file, facts, reader);
     let (mut other_targets, mut other_exports) = (Vec::new(), Vec::new());
-    let targets = facts.imports.ids().map(|id| {
-        let lead = (resolver.rules.import_target)(&resolver, id);
+    let targets = facts.imports.iter().map(|(id, import)| {
+        let lead = (resolver.rules.import_target)(&resolver, Some(id), &import.from);
         other_targets.extend(lead.each().skip(1).map(|other| (id, other)));
         lead.target
     });
@@ -397,7 +397,7 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -
     let exports = facts.exports.iter().map(|(id, export)| match &export.target {
         ExportTarget::Local(_) | ExportTarget::Own(_) | ExportTarget::Open => None,
         ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
-            let lead = (resolver.rules.export_target)(&resolver, from);
+            let lead = (resolver.rules.import_target)(&resolver, None, from);
             other_exports.extend(lead.each().skip(1).map(|other| (id, other)));
             Some(lead.target)
         }
@@ -464,11 +464,12 @@ impl<'g> Resolver<'g> {
             Place::Bare => self.bare(id, name),
             Place::Member(of) => self.behind_dot(each, of, name),
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
-            Place::Import(import) | Place::ImportAlias(import) => (self.rules.imported)(self, import, each.usage),
-            Place::ExportAlias(export) | Place::ReExport(export) => (self.rules.exported)(self, export),
+            Place::Import(import) | Place::ImportAlias(import) => self.bound(Binder::Import(import), each.usage),
+            Place::ExportAlias(export) | Place::ReExport(export) => {
+                self.rules.exported.map_or(Resolution::Unresolved(Reason::Unsupported), |rule| rule(self, export))
+            }
             Place::Address(import) => {
-                let of_export = || (self.rules.export_target)(self, self.facts.text(each.name));
-                let lead = import.map_or_else(of_export, |import| (self.rules.import_target)(self, import));
+                let lead = (self.rules.import_target)(self, import, self.facts.text(each.name));
                 self.each_build(lead.each().map(|target| match target {
                     ImportTarget::File(file) => Resolution::Module(Module::File(file)),
                     ImportTarget::Outside => Resolution::External,
@@ -676,7 +677,7 @@ impl<'g> Resolver<'g> {
         }
         match self.facts.uses[id].lexical {
             Lexical::Local(decl) => self.declared(decl),
-            Lexical::Import(import) => (self.rules.imported)(self, import, usage),
+            Lexical::Import(import) => self.bound(Binder::Import(import), usage),
             Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
             Lexical::Among(id) => self.among(id, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
@@ -686,7 +687,7 @@ impl<'g> Resolver<'g> {
     fn bound(&self, binder: Binder, usage: Usage) -> Resolution {
         match binder {
             Binder::Decl(decl) => self.declared(decl),
-            Binder::Import(import) => (self.rules.imported)(self, import, usage),
+            Binder::Import(import) => (self.rules.imported)(self, self.own(TermId::new(0)), import, usage),
         }
     }
 

@@ -295,15 +295,16 @@ impl EngineGeneration {
     }
 
     /// The contents of the module index of these files, without what their declarations say, and without the files that
-    /// say what they said in `base`.
+    /// say what they said in `base`. Those that spell `word` get a mark.
     #[napi]
-    pub fn modules(&self, files: Uint32Array, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
-        let files = files.iter().map(|file| FileId(*file));
+    pub fn modules(&self, files: Uint32Array, word: String, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
+        let (files, word) = (files.iter().map(|file| FileId(*file)), Name::new(&word));
         guarded(|| match base {
             Some(base) => {
-                columns::modules(&self.generation, self.generation.news_since(&base.generation, files).into_iter())
+                let news = self.generation.news_since(&base.generation, files);
+                columns::modules(&self.generation, news.into_iter(), word)
             }
-            None => columns::modules(&self.generation, files),
+            None => columns::modules(&self.generation, files, word),
         })
     }
 

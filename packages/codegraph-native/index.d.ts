@@ -27,9 +27,9 @@ export declare class EngineGeneration {
   beside(files: Array<string>, closed: Array<string>): EngineGeneration | null
   /**
    * The contents of the module index of these files, without what their declarations say, and without the files that
-   * say what they said in `base`.
+   * say what they said in `base`. Those that spell `word` get a mark.
    */
-  modules(files: Uint32Array, base?: EngineGeneration | undefined | null): ModuleColumns
+  modules(files: Uint32Array, word: string, base?: EngineGeneration | undefined | null): ModuleColumns
   /** The declarations of these files and what they export. */
   declarations(files: Uint32Array): DeclarationColumns
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */
@@ -206,7 +206,7 @@ export interface GraphColumns {
 
 /**
  * `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
- * for one that names a framework. The note is what TypeScript gave with the script of the file.
+ * for one that spells the given word. The note is what TypeScript gave with the script of the file.
  * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
  * other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
  * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that

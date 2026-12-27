@@ -150,9 +150,9 @@ export function decodeModules(
     const file = pathOf(number);
     const code = files[at + 1]!;
     const failure = FAILURES[code];
-    const family = files[at + 5]!;
-    const isEcma = (family & 1) !== 0;
-    const hasAngular = (family & 2) !== 0;
+    const marks = files[at + 5]!;
+    const isEcma = (marks & 1) !== 0;
+    const hasAngular = isEcma && (marks & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
     const tooLarge = code === SOURCE_TOO_LARGE;

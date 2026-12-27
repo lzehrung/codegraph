@@ -356,8 +356,8 @@ fn source_module(generation: &Generation, site: &Site) -> Option<FileId> {
 fn units_that_see(generation: &Generation, file: FileId, decls: &[&Decl]) -> HashSet<Option<UnitId>> {
     let own = generation.unit(file);
     let mut units = HashSet::from([own]);
-    // Where the spelling decides who sees a name, it does so for members as well.
-    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().is_shown.is_some());
+    // In a package every declaration says itself whether others see it, also a member.
+    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().sharing == Sharing::Package);
     let shown = Flags::EXPORTED | Flags::PARAMETER | if hides_members { Flags::default() } else { Flags::MEMBER };
     if !decls.iter().any(|decl| decl.flags.has(shown)) {
         return units;
@@ -637,7 +637,7 @@ impl Search<'_> {
             let lost = if is_unnamed { lost_takers(generation, target.file, HashedSet::default()) } else { Vec::new() };
             found.doubts.extend(lost.into_iter().filter(|doubt| doubt.at.is_some() || !files.contains(&doubt.file)));
             found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
-            if facts.rules().opaque_package_doubts {
+            if facts.rules().sharing == Sharing::Package {
                 // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
                 let named: HashSet<_> = found
                     .doubts
