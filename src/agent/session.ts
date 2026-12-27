@@ -194,7 +194,7 @@ type AgentSessionFilePlan = AgentDiscoverySettings & {
 };
 
 type PreparedRefresh = { plan: AgentSessionFilePlan; discoveryContext: ProjectDiscoveryContext; mark: WatchMark };
-type RefreshListing = { session: AgentSession; take?: (() => PreparedRefresh | undefined) | undefined };
+type RefreshListing = { session?: AgentSession | undefined; take?: (() => PreparedRefresh | undefined) | undefined };
 const refreshListing = new AsyncLocalStorage<RefreshListing>();
 
 /** Share a successful freshness scan only with the load in the same MCP operation. */
@@ -203,7 +203,9 @@ export async function withRefreshListing<T>(session: AgentSession, run: () => Pr
   try {
     return await refreshListing.run(scope, run);
   } finally {
+    // An asynchronous context that outlives the call keeps the scope, so it must not keep the session.
     scope.take = undefined;
+    scope.session = undefined;
   }
 }
 
