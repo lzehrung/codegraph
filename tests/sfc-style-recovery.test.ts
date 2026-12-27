@@ -13,7 +13,7 @@ import * as jsonCandidateCache from "../src/indexer/build-cache/json-candidates.
 import * as parseContext from "../src/indexer/parse-context.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, RUST_ENGINE } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 const modes = (["memory", "disk"] as const).flatMap((cache) =>
@@ -99,6 +99,9 @@ async function buildWithExtractionCount(
   }
 }
 
+/** How often a build extracts a component. The Rust engine reads its script without this extraction. */
+const EXTRACTED = RUST_ENGINE ? 0 : 1;
+
 async function expectAnswersMatchCold(
   warm: ProjectIndex,
   cold: ProjectIndex,
@@ -161,7 +164,7 @@ describe("component stylesheet JSON candidate freshness", () => {
         );
         await fsp.writeFile(json, "{}\n");
         if (styleExists) await fsp.writeFile(style, ".t { color: red; }\n");
-        expect((await buildWithExtractionCount(root, options, component)).componentExtractions).toBe(1);
+        expect((await buildWithExtractionCount(root, options, component)).componentExtractions).toBe(EXTRACTED);
         for (let iteration = 0; iteration < 3; iteration++) {
           expect(await check()).toBe(0);
         }
@@ -223,7 +226,7 @@ describe("component stylesheet JSON candidate freshness", () => {
           'import data from "./tokens.json";\nexport const last = data;\n',
         );
         if (styleExists) await fsp.writeFile(style, ".t { color: red; }\n");
-        expect(await check(false)).toBe(1);
+        expect(await check(false)).toBe(EXTRACTED);
         await fsp.writeFile(json, "{}\n");
         await check(true);
         await fsp.unlink(json);

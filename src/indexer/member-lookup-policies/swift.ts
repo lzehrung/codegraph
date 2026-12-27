@@ -2,6 +2,7 @@
  * Swift additions to member navigation, to the call edges of resolved member calls, and to reference collection. This
  * module imports no navigation module: those import the policy registry, so the helpers it needs arrive as `deps`.
  */
+import { isEngineModule } from "../../engine/modules.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { constructionTypeName, declaresMembers } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
@@ -671,6 +672,7 @@ const swiftKeywordMemberNames = perIndexCache((index) => {
   const names = new Set<string>();
   const types = new Set<string>();
   for (const module of index.byFile.values()) {
+    if (isEngineModule(module)) continue;
     for (const def of module.locals) {
       const name = normalizeSwiftIdentifier(def.localName);
       names.add(name);

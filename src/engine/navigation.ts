@@ -186,7 +186,7 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   if (!owned) return undefined;
   const { view, number } = owned;
   const { packages } = view.files.get(number)!;
-  const { declarations } = view.declarationsOf(number);
+  const all = view.declarationsOf(number);
   const own = (decl: number, definition: SymbolDef): Target => {
     return { owned, file: number, decl, definition, provenance: PROVENANCE[0]! };
   };
@@ -194,8 +194,8 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
     const { localName, range } = request.def;
     const isRequested = (each: SymbolDef | undefined): boolean =>
       each?.localName === localName && each.range.start.index === range.start.index;
-    const decl = declarations.findIndex(isRequested);
-    if (decl >= 0) return own(decl, declarations[decl]!);
+    const decl = all.numberOf(localName, range.start.index);
+    if (decl !== undefined) return own(decl, all.at(decl)!);
     if (request.def.kind !== SymbolKind.Module) return null;
     // Only a whole file has its place at the start of the text.
     const at = range.start.index ? packages.findIndex(isRequested) + 1 : 0;
@@ -204,7 +204,7 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   }
   const answer = view.generation.definition(number, request.line, request.column);
   // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
-  const declared = declarations[answer.declares - 1];
+  const declared = answer.declares ? all.at(answer.declares - 1) : undefined;
   if (declared) return own(answer.declares - 1, declared);
   // No engine lists the uses of data, and the other one says so.
   if (answer.kind === 6) return undefined;

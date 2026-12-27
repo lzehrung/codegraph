@@ -1,3 +1,4 @@
+import { isEngineModule } from "../engine/modules.js";
 import { filterEarlierReplacedMembers, isGeneratedMember } from "../languages/generated-members.js";
 import {
   computeMemoEntryAsync,
@@ -1704,6 +1705,7 @@ async function positionedReceiverName(
 const swiftExternalExtensionNames = perIndexCache((index) => {
   const names = new Set<string>();
   for (const module of index.byFile.values()) {
+    if (isEngineModule(module)) continue;
     for (const definition of module.locals) {
       if (definition.swiftExtensionOwner) names.add(normalizeSwiftIdentifier(definition.localName));
     }
