@@ -15,7 +15,7 @@ import {
   scopeNodesFor,
 } from "../indexer/scope-nodes.js";
 import type { Scope } from "../indexer/scope-types.js";
-import type { ModuleIndex, ProjectIndex, SymbolDef } from "../indexer/types.js";
+import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
@@ -40,6 +40,23 @@ function declaresMember(owner: SyntaxNodeLike, node: SyntaxNodeLike, name: strin
   if (nearestMemberContainer(node)?.id !== owner.id) return false;
   if (node.parent?.childForFieldName("object")?.type === "this") return true;
   return locals.some((def) => def.isMember && def.localName === name && def.range.start.index === node.startIndex);
+}
+
+/** The runner sees prefixes and exact hook names, not references to their declarations. */
+function changesTestDiscovery(sup: LanguageSupport, file: string, target: SymbolDef, newName: string): boolean {
+  const rules = sup.identifierValidation?.discoveredTestNames;
+  if (!rules || target.functionScoped) return false;
+  for (const rule of rules) {
+    if (!rule.files.test(file)) continue;
+    let pattern: RegExp | undefined;
+    if (target.kind === SymbolKind.Class) pattern = rule.classes;
+    if (target.kind === SymbolKind.Function) pattern = isMemberDefinition(target) ? rule.methods : rule.functions;
+    if (!pattern) continue;
+    const before = pattern.exec(sup.normalizeIdentifier(target.localName))?.[0];
+    const after = pattern.exec(sup.normalizeIdentifier(newName))?.[0];
+    if (before !== after) return true;
+  }
+  return false;
 }
 
 /** What the language or a declaration in `module` already means by `newName`; `target` is one of its own. */
@@ -80,6 +97,14 @@ async function* conflictsInFile(
     const kept = reservedNames?.test(dot + newName) ? newName : [newName, target.localName].find(isFixed);
     const message = `The language keeps "${kept}" for itself.`;
     if (kept) yield { file, location: { file, range: target.range }, reason: "invalid_identifier" as const, message };
+    else if (changesTestDiscovery(sup, file, target, newName)) {
+      yield {
+        file,
+        location: { file, range: target.range },
+        reason: "invalid_identifier" as const,
+        message: `Renaming "${target.localName}" to "${newName}" changes test runner discovery.`,
+      };
+    }
   }
   const uses = edits.map((edit) => nodeAt(edit.range));
   const areas = [...new Set(uses.flatMap((use) => holderOf(use) ?? []))];

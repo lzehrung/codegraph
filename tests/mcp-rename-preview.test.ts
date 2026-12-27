@@ -7,6 +7,7 @@ import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import { createCodegraphMcpHandlers, listCodegraphMcpTools } from "../src/mcp/server.js";
 import { isPlainRecord } from "../src/util/guards.js";
 import { countingSession } from "./helpers/agent.js";
+import { mkTmpDir } from "./helpers/filesystem.js";
 
 let root = "";
 let handle = "";
@@ -107,5 +108,28 @@ describe("rename preview MCP tool", () => {
     });
     expect(await fs.readFile(sourceFile, "utf8")).toBe(beforeSource);
     expect(await fs.readFile(consumerFile, "utf8")).toBe(beforeConsumer);
+  });
+
+  it("refuses a new name that hides a test from its runner", async () => {
+    const project = await mkTmpDir("cg-mcp-rename-test-name-");
+    await fs.writeFile(path.join(project, "val_test.go"), "package a\n\nfunc TestVal() {}\n");
+    const session = createAgentSession({
+      root: project,
+      buildOptions: { cache: "off" },
+      freshness: { policy: "check" },
+    });
+    const handlers = createCodegraphMcpHandlers({ root: project, session, readOnly: true });
+    const { symbols } = await workspaceSymbolsWithSession(session, { root: project, query: "TestVal" });
+    const found = symbols.find(({ name }) => name === "TestVal");
+    if (!found) throw new Error("TestVal was not indexed");
+    const target = { handle: found.handle };
+    expect(await handlers.rename_preview({ ...target, newName: "CheckVal" })).toMatchObject({
+      safe: false,
+      conflicts: [{ reason: "invalid_identifier", file: "val_test.go" }],
+    });
+    expect(await handlers.rename_preview({ ...target, newName: "TestValue" })).toMatchObject({
+      safe: true,
+      conflicts: [],
+    });
   });
 });
