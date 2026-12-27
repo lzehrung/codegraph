@@ -589,6 +589,7 @@ describe("certified release workflows", () => {
     const shards = jobBlock(onDemandWorkflow, "coverage-shard");
     const merge = jobBlock(onDemandWorkflow, "build-and-test");
     const checks = jobBlock(onDemandWorkflow, "linux-checks");
+    const otherEngine = jobBlock(onDemandWorkflow, "typescript-engine");
     expect(build).toContain("needs: paths");
     expect(build).toContain("if: needs.paths.outputs.code == 'true'");
     expect(build).toContain("run: npm run test:native:rust");
@@ -596,7 +597,9 @@ describe("certified release workflows", () => {
     const upload = stepBlock(build, "Upload Linux build");
     expect(upload).toContain("name: linux-build");
     expect(upload).toContain("packages/codegraph-native/index.linux-x64-gnu.node");
-    for (const consumer of [shards, checks]) {
+    // Without its receipt no suite accepts the build.
+    expect(upload).toContain("include-hidden-files: true");
+    for (const consumer of [shards, checks, otherEngine]) {
       expect(consumer).toContain("needs: build-linux");
       expect(stepBlock(consumer, "Download Linux build")).toContain("name: linux-build");
       expect(consumer).not.toContain("run: npm run build");
@@ -607,11 +610,11 @@ describe("certified release workflows", () => {
     expect(stepBlock(shards, "Run coverage shard")).toContain(
       "VITEST_MAX_WORKERS: ${{ inputs.coverage_workers || '2' }}",
     );
-    // A failed shard must fail build-and-test, not skip it.
-    expect(merge).toContain("needs: [paths, coverage-shard]");
+    // A failed shard or a failed run with the TypeScript engine must fail build-and-test, not skip it.
+    expect(merge).toContain("needs: [paths, coverage-shard, typescript-engine]");
     expect(merge).toContain("if: ${{ !cancelled() && needs.paths.outputs.code == 'true' }}");
     expect(stepBlock(merge, "Merge coverage and enforce thresholds")).toContain(
-      'if [[ "$SHARDS_RESULT" != success ]]; then',
+      'if [[ "$SHARDS_RESULT" != success || "$ENGINE_RESULT" != success ]]; then',
     );
     expect(merge).toContain("npm run test:coverage:merge");
     expect(merge).toContain("npm run bench:fixtures:check -- --report .vitest/coverage-merged.json");

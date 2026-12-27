@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { hasDiscoveryOptions, loadCodegraphConfig, mergeDiscoveryOptions, mergeGraphOptions } from "../config.js";
-import { rustEngineSelected } from "../engine/selection.js";
+import { engineChoice } from "../engine/choice.js";
 import type { BuildOptions } from "../indexer/types.js";
 import { normalizeLanguageExtensions } from "../languages.js";
 import { currentNativeTargetSuffix, findLocalNativeBinary, readPlatformPackage } from "../native/binding-loader.js";
@@ -138,7 +138,7 @@ export async function getSharedOwnerIdentity(options: ResolvedSharedOwnerOptions
       arch: process.arch,
       compiled: await compiledRuntimeIdentity(packageRoot),
       native: await nativeBinaryIdentity(packageRoot),
-      engine: rustEngineSelected() ? "rust" : "typescript",
+      engine: engineChoice().isRust ? "rust" : "typescript",
     },
   };
   return createHash("sha256").update(stableJson(identity)).digest("hex");

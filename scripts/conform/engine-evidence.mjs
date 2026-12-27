@@ -91,6 +91,13 @@ export async function verifyCheckout(dist) {
   return addon;
 }
 
+/**
+ * The engine that builds of this process ask for. Scripts name it in what they write.
+ *
+ * @returns {"rust" | "typescript"}
+ */
+export const engineMode = () => (process.env.CODEGRAPH_ENGINE?.trim() === "typescript" ? "typescript" : "rust");
+
 /** Require observed ownership, not just an environment switch. Unknown reasons are not fallbacks. */
 export function requireEngineReport(report, addon, mode, context, families = []) {
   const evidence = report?.engine;

@@ -83,7 +83,7 @@ function renderScenarioSection(input: ScenarioReportInput): string[] {
     "Situations that once went wrong in one language, asked of every language. Each cell is a small program with " +
       "marked names. The harness asks `goToDefinition` at each use, `findReferences` of each declaration, the " +
       "detailed call graph at each use, and a rename preview, and compares the answers with what the language says. " +
-      "Today's gaps are listed exactly in `tests/call-form-matrix/scenarios/gaps.ts`.",
+      "Today's gaps are listed exactly in `tests/call-form-matrix/scenarios/gaps.ts` and `rust-engine-gaps.ts` beside it.",
     "",
   );
   lines.push("- right: every answer matches the language; a refusal is right where the source proves nothing.");
@@ -196,6 +196,11 @@ export function renderCallFormReport(
       "cell gives one, moving the declaration moves the answer with it. A language/call-form pair can carry " +
       "more than one cell; the table below shows the worst status among them. " +
       "`docs/plans/2026-09-28-unified-name-resolution.md` Step 1 is the design source.",
+  );
+  lines.push("");
+  lines.push(
+    "The table shows what a user gets: the Rust engine for TypeScript, TSX, JavaScript and Go, and the TypeScript " +
+      "engine for every other language. A run of the tests with the TypeScript engine alone checks its own answers.",
   );
   lines.push("");
   lines.push("Status key:");

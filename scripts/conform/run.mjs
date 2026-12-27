@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { bundle, readBlobs, readManifest, readSuite, size, writeSites } from "./archive.mjs";
+import { engineMode } from "./engine-evidence.mjs";
 import {
   checkBaseline,
   checkPinned,
@@ -166,5 +167,8 @@ const pin = () => writeBaseline(describeRecording(directory));
 
 const actions = { record, sites, replay, mutants, show, check, pin };
 if (!Object.hasOwn(actions, action)) throw new Error(`Unknown action ${action}`);
+// A recording holds what the TypeScript engine answers, and each mutant breaks one answer of that engine.
+if (action !== "replay") process.env.CODEGRAPH_ENGINE = "typescript";
 await actions[action]();
-console.log(`${action} took ${Math.round((performance.now() - start) / 1000)}s`);
+const seconds = Math.round((performance.now() - start) / 1000);
+console.log(`${action} took ${seconds}s${action === "replay" ? ` with the engine ${engineMode()}` : ""}`);

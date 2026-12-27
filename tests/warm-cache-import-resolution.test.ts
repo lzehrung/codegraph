@@ -25,7 +25,7 @@ import {
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   bindings,
   detailedEdges,
@@ -2674,7 +2674,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           const manifest = path.join(directory, "manifest.json");
           if (lostPublication) {
             await fsp.rm(manifest);
@@ -2737,7 +2737,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           await fsp.rm(path.join(directory, "manifest.json"));
           await fsp.rm(path.join(directory, "project-index-snapshot.json"));
         } else {
@@ -2804,7 +2804,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           await fsp.rm(path.join(directory, "manifest.json"));
           await fsp.rm(path.join(directory, "project-index-snapshot.json"));
         } else {
@@ -2891,7 +2891,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           const manifest = path.join(directory, "manifest.json");
           if (trigger === "missing" || trigger === "scoped") {
             await fsp.rm(manifest);

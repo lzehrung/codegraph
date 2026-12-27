@@ -16,7 +16,7 @@ const RESULT_KEYS = [
   "runsPerVariant",
   "runs",
 ];
-const ENVIRONMENT_KEYS = ["nodeVersion", "platform", "arch", "cpuModel", "logicalCpus", "totalMemoryBytes"];
+const ENVIRONMENT_KEYS = ["nodeVersion", "platform", "arch", "engine", "cpuModel", "logicalCpus", "totalMemoryBytes"];
 const RUN_KEYS = ["scenarioId", "variant", "run", "metrics", "checks"];
 const METRIC_KEYS = ["toolCalls", "fileReads", "wallTimeMs"];
 const CHECK_KEYS = ["anchorsExpected", "anchorsFound", "missingAnchors", "completeness"];
@@ -419,7 +419,7 @@ export function validateResults(value, options = {}) {
   requireArray(value.command, "results.command", { nonEmpty: true });
   value.command.forEach((argument, index) => requireSafeCommandArgument(argument, `results.command[${index}]`));
   requireExactKeys(value.environment, ENVIRONMENT_KEYS, "results.environment");
-  for (const key of ["nodeVersion", "platform", "arch", "cpuModel"]) {
+  for (const key of ["nodeVersion", "platform", "arch", "engine", "cpuModel"]) {
     requireNonEmptyString(value.environment[key], `results.environment.${key}`);
   }
   requirePositiveInteger(value.environment.logicalCpus, "results.environment.logicalCpus");

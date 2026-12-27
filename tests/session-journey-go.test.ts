@@ -38,7 +38,7 @@ function entry(provider: string) {
   ];
 }
 
-function goGaps(mode: "off" | "rust"): KnownFinding[] {
+function goGaps(mode: "typescript" | "rust"): KnownFinding[] {
   const initial = "workspace and build variants";
   const retarget = "ignored workspace retarget";
   const reopen = "workspace reopen";

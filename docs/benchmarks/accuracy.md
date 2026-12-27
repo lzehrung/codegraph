@@ -54,7 +54,7 @@ The harness needs its pinned repositories and a network clone, so this sample ru
 ```text
 | Scope | Scored | Correct | Wrong | Missed | External OK | Excluded | Correct rate | Wrong rate | Miss rate | Refs P / R | Overclaims | Edges C / W / M / external | Edge correct / wrong / miss |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | --- |
-| doc-tour | 123 | 103 | 0 | 7 | 13 | 4 | 94.3% | 0.0% | 5.7% | 100.0% / 76.7% | 0 | 0 / 0 / 0 / 0 | n/a / n/a / n/a |
+| doc-tour | 123 | 104 | 0 | 6 | 13 | 4 | 95.1% | 0.0% | 4.9% | 100.0% / 81.1% | 4 | 0 / 0 / 0 / 0 | n/a / n/a / n/a |
 
 ### First 20 wrong answers (source order)
 None in this sample.
@@ -62,7 +62,9 @@ None in this sample.
 
 <!-- example:accuracy-sample:end -->
 
-There are no wrong answers: no definition points at another project target. The misses are `not_found` answers for members of interfaces, such as the property read `line.sku` and the call `this.repository.save(order)`, where Codegraph answers nothing instead of guessing. The same gap lowers reference recall to 58.9%, because references to interface properties are not listed. Precision is 100.0% and `Overclaims` is 0: no answer claimed `complete` coverage while missing references.
+There are no wrong answers: no definition points at another project target. The 6 misses are `not_found` answers for properties of a callback parameter, such as `line.sku` in `order.lines.map((line) => ...)`, where Codegraph does not know what the standard library passes in and answers nothing instead of guessing. These uses are also missing in the reference lists, which say `partial`. Precision is 100.0%.
+
+The 4 `Overclaims` are a difference in what a list holds. The oracle joins an interface method and the method that implements it. Codegraph keeps a list for each: the call `this.repository.save(order)` stands in the list of `OrderRepository.save`, and not in that of `InMemoryOrderRepository.save`. A rename preview edits both.
 
 ## Limits
 

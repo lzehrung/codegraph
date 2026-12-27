@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, vi } from "vitest";
-import { requireEngineReport, verifyCheckout } from "../../scripts/conform/engine-evidence.mjs";
+import { engineMode as mode, requireEngineReport, verifyCheckout } from "../../scripts/conform/engine-evidence.mjs";
 import { denyRead } from "../../scripts/conform/journey-io.mjs";
 import { findCallersWithSession, findCalleesWithSession } from "../../src/agent/call-hierarchy.js";
 import { previewRenameWithSession } from "../../src/agent/rename-preview.js";
@@ -29,7 +29,6 @@ const DIST = fileURLToPath(new URL("../../dist", import.meta.url));
 const IO = new URL("../../scripts/conform/journey-io.mjs", import.meta.url).href;
 const exec = promisify(execFile);
 const BUILD = { threads: 1, useNativeWorkers: false, logLevel: "silent" } satisfies BuildOptions;
-const mode = () => (process.env.CODEGRAPH_ENGINE === "rust" ? "rust" : "off");
 const DEBOUNCE = 120_000; // Keep the burst open: each client checks freshness itself, never after a sleep.
 
 export type Question = {
@@ -100,7 +99,7 @@ type Journey = {
   steps: Step[];
   /** Expected owner and exact initial membership, including deliberate all-family fallback. */
   families: Record<string, { files: number; fallback?: string }>;
-  findings?: (mode: "off" | "rust") => KnownFinding[];
+  findings?: (mode: "typescript" | "rust") => KnownFinding[];
 };
 
 const row = (value: unknown): Record<string, unknown> => {

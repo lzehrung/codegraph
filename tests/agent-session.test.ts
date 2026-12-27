@@ -29,7 +29,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import type { ProgressUpdate } from "../src/types.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit as git } from "./helpers/git.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
@@ -91,7 +91,7 @@ async function createConfigurationFreshnessFixture(): Promise<{
   return { root, main, firstHeader, secondHeader };
 }
 function projectSnapshotPath(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
+  return path.join(cacheFolder(root), "project-index-snapshot.json");
 }
 /** Persisted `file::name` targets of the `calls` edges emitted from the named callable. */
 function detailedCallTargets(graph: SymbolGraph, fromName: string): string[] {
@@ -789,7 +789,7 @@ describe("agent session", () => {
     // Builds the cache this test then rewrites with a stale epoch; the returned project is
     // not needed, only the on-disk state it leaves behind.
     await createAgentSession({ root }).loadProject();
-    const cacheDir = path.join(root, ".codegraph", "cache", "index-v1");
+    const cacheDir = cacheFolder(root);
     const manifestPath = path.join(cacheDir, "manifest.json");
     const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
       buildOptions?: { coreAlgorithmEpoch?: number; implementationFingerprint?: string };

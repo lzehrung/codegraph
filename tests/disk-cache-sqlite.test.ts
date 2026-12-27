@@ -24,11 +24,11 @@ import type { ModuleIndex, ProjectIndex } from "../src/indexer/types.js";
 import { MANIFEST_VERSION, type IndexManifest } from "../src/indexer/build-cache/manifest.js";
 import { SqliteDatabase, SqliteStatement } from "../src/sqlite-driver.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 function cacheDir(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1");
+  return cacheFolder(root);
 }
 
 function moduleCacheDbPath(root: string): string {

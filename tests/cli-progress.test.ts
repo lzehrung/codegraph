@@ -7,6 +7,7 @@ import { createCliProgressDisplay, resolveCliProgressPresentation } from "../src
 import { buildProjectIndex } from "../src/index.js";
 import * as configModule from "../src/config.js";
 import { captureCli } from "./helpers/cli.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 
 describe("CLI index progress", () => {
@@ -730,7 +731,7 @@ describe("CLI index progress", () => {
       "--json",
       ...(progress ? ["--progress"] : []),
     ];
-    const cacheDir = path.join(root, ".codegraph", "cache", "index-v1");
+    const cacheDir = cacheFolder(root);
     const manifestPath = path.join(cacheDir, "manifest.json");
     const readCache = async () =>
       await Promise.all(

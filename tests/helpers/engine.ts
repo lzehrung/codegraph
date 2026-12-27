@@ -1,12 +1,35 @@
 /**
- * The Rust engine answers for Go, JavaScript and TypeScript where `CODEGRAPH_ENGINE=rust` selects it. The same tests run with the switch on
- * and off (`npm run test:engine`), and here stands everything that keeps a test from asking both engines for the same.
+ * The Rust engine answers for Go, JavaScript and TypeScript unless `CODEGRAPH_ENGINE=typescript` asks for the other one. The same tests
+ * run with both (`npm test` and `npm run test:engine:off`), and here stands everything that keeps a test from asking both for the same.
  */
+import path from "node:path";
 import { onTestFinished } from "vitest";
+import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
 /** Whether the Rust engine reads the languages that it owns in this run. */
-export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE === "rust";
+export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE !== "typescript";
+
+/** Where the engine of this run, or of the current test, keeps an index. The TypeScript engine has a folder inside. */
+export function cacheFolder(root: string, ...namespace: string[]): string {
+  const folder = path.join(root, ".codegraph", "cache", "index-v1", ...namespace);
+  return process.env.CODEGRAPH_ENGINE === "typescript" ? path.join(folder, "typescript") : folder;
+}
+
+/** The folder around it, whichever engine answers. A cache of an older version is moved there. */
+export function sharedCacheFolder(folder: string): string {
+  return path.basename(folder) === "typescript" ? path.dirname(folder) : folder;
+}
+
+/** Loads the addon as one with another layout, or from before there was an engine in it. */
+export function loadOtherAddon(layout?: number): void {
+  const state = loadBinding();
+  if (!state.loaded) throw new Error("The addon is not built");
+  const binding = { ...state.binding };
+  if (layout === undefined) delete binding.EngineGeneration;
+  binding.engineLayout = () => layout ?? 0;
+  __setNativeTreeSitterBindingForTests({ ...state, binding });
+}
 
 /** The parts of the TypeScript engine that the Rust engine has nothing like. */
 type TypeScriptEnginePart =
@@ -35,17 +58,22 @@ type TypeScriptEnginePart =
   /** Retained syntax trees, spelling tables and handoff between TypeScript index generations. */
   | "query syntax cache";
 
+/** Asks for the TypeScript engine, and returns what takes that back. */
+function askTypeScriptEngine(): () => void {
+  const selected = process.env.CODEGRAPH_ENGINE;
+  process.env.CODEGRAPH_ENGINE = "typescript";
+  return () => {
+    if (selected === undefined) delete process.env.CODEGRAPH_ENGINE;
+    else process.env.CODEGRAPH_ENGINE = selected;
+  };
+}
+
 /**
  * Lets the TypeScript engine index in the current test. The test looks into a part that only that engine has, or it states answers of
  * that engine step by step where the table of differences says what the Rust engine answers.
  */
 export function useTypeScriptEngine(_why: TypeScriptEnginePart | EngineDifference): void {
-  const selected = process.env.CODEGRAPH_ENGINE;
-  if (selected === undefined) return;
-  delete process.env.CODEGRAPH_ENGINE;
-  onTestFinished(() => {
-    process.env.CODEGRAPH_ENGINE = selected;
-  });
+  onTestFinished(askTypeScriptEngine());
 }
 
 /** Lets the TypeScript engine index for a part of a test, such as the state that all tests of a suite compare with. */
@@ -53,12 +81,11 @@ export async function withTypeScriptEngine<T>(
   _why: TypeScriptEnginePart | EngineDifference,
   run: () => Promise<T>,
 ): Promise<T> {
-  const selected = process.env.CODEGRAPH_ENGINE;
-  delete process.env.CODEGRAPH_ENGINE;
+  const restore = askTypeScriptEngine();
   try {
     return await run();
   } finally {
-    if (selected !== undefined) process.env.CODEGRAPH_ENGINE = selected;
+    restore();
   }
 }
 

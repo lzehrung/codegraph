@@ -1,8 +1,11 @@
 /**
- * Runs Vitest's default discovery with the Rust switch on or off. Only the
- * switched-on run skips the suites below; the off run covers them too.
+ * Runs the tests with one engine for Go, JavaScript and TypeScript. `npm test` has the Rust engine, as users do.
  *
- *   node scripts/test-engine.mjs <rust|off> [vitest options]
+ *   rust   every suite with the Rust engine, also where the shell asks for the other one
+ *   off    the TypeScript engine, without the suites that ask no engine
+ *   guard  the TypeScript engine, only the suites about what it says of these languages (CI)
+ *
+ *   node scripts/test-engine.mjs <rust|off|guard> [vitest options]
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -12,7 +15,7 @@ import path from "node:path";
 import { openEngine } from "./accuracy/shared/engine.mjs";
 
 // Exact names keep a new suite in both runs unless it is explicitly excluded.
-const UNNEEDED_WITH_RUST = [
+const WITHOUT_ENGINE = [
   // These check documentation text, generation helpers, or compilation of examples, not engine answers.
   "doc-examples-tour.test.ts",
   "doc-examples.test.ts",
@@ -36,16 +39,56 @@ const UNNEEDED_WITH_RUST = [
   "release-script.test.ts",
 ];
 
+// That engine still reads these languages beside Vue, Svelte and Astro files and with an older addon. It changes no more,
+// so these suites are enough: definitions, references, renames, calls, imports, and updates of a cache and a session.
+const GUARD = [
+  "angularjs-framework",
+  "call-form-matrix.go",
+  "call-form-matrix.js",
+  "call-form-matrix.ts",
+  "call-form-matrix.tsx",
+  "complete-by-proof",
+  "cross-consumer-agreement",
+  "declared-return-receivers",
+  "declared-type-receivers",
+  "edge-corpus",
+  "function-scoped-locals",
+  "go-blank-identifier",
+  "go-unreadable-package-file",
+  "go-workspace-resolution",
+  "goto",
+  "graph-navigation-parity",
+  "languages/callable-consumer-matrix",
+  "languages/go",
+  "languages/javascript",
+  "languages/tsx",
+  "languages/typescript",
+  "loop-catch-shadow",
+  "module-alias-shadowing",
+  "monorepo-navigation",
+  "receiver-call-edges",
+  "receiver-ownership",
+  "reference-candidates",
+  "references",
+  "rename-preview",
+  "resolution",
+  "session-journey-ecma",
+  "session-journey-go",
+  "shared-wrong-claims",
+  "type-hierarchy-language-parity",
+  "typescript-javascript-navigation",
+  "written-receivers",
+];
+
 const [engine, ...options] = process.argv.slice(2);
-if (engine !== "rust" && engine !== "off") {
-  console.error("usage: node scripts/test-engine.mjs <rust|off> [vitest options]");
+if (!["rust", "off", "guard"].includes(engine)) {
+  console.error("usage: node scripts/test-engine.mjs <rust|off|guard> [vitest options]");
   process.exit(2);
 }
 const root = fileURLToPath(new URL("..", import.meta.url));
 const vitest = fileURLToPath(new URL("../node_modules/vitest/vitest.mjs", import.meta.url));
 // A positive control even when Vitest is filtered: every ported language must answer a real build.
-if (engine === "rust") process.env.CODEGRAPH_ENGINE = "rust";
-else delete process.env.CODEGRAPH_ENGINE;
+process.env.CODEGRAPH_ENGINE = engine === "rust" ? "rust" : "typescript";
 const api = await openEngine(path.join(root, "dist"));
 const probe = fs.mkdtempSync(path.join(os.tmpdir(), "cg-engine-route-"));
 try {
@@ -66,8 +109,17 @@ try {
 } finally {
   fs.rmSync(probe, { recursive: true, force: true });
 }
-const excludes = engine === "rust" ? UNNEEDED_WITH_RUST.flatMap((file) => ["--exclude", `tests/${file}`]) : [];
-const { status } = spawnSync(process.execPath, [vitest, "run", ...excludes, ...options], {
+const selections = {
+  rust: () => [],
+  off: () => WITHOUT_ENGINE.flatMap((file) => ["--exclude", `tests/${file}`]),
+  guard() {
+    const files = GUARD.map((name) => `tests/${name}.test.ts`);
+    // Vitest passes over a name that matches no file.
+    for (const file of files) if (!fs.existsSync(path.join(root, file))) throw new Error(`No suite ${file}`);
+    return files;
+  },
+};
+const { status } = spawnSync(process.execPath, [vitest, "run", ...selections[engine](), ...options], {
   cwd: root,
   stdio: "inherit",
   windowsHide: true,

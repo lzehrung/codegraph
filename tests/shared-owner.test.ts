@@ -245,7 +245,7 @@ describe("shared MCP owner", () => {
     await expect(ensureSharedOwner({ ...options, readOnly: false })).rejects.toThrow("incompatible");
     await expect(ensureSharedOwner({ ...options, watch: true })).rejects.toThrow("incompatible");
     // An owner answers with the engine it was started with, so a client that wants the other one must not reach it.
-    vi.stubEnv("CODEGRAPH_ENGINE", RUST_ENGINE ? "" : "rust");
+    vi.stubEnv("CODEGRAPH_ENGINE", RUST_ENGINE ? "typescript" : "rust");
     await expect(ensureSharedOwner(options)).rejects.toThrow("incompatible");
     vi.unstubAllEnvs();
     await fs.writeFile(

@@ -23,7 +23,7 @@ import {
 } from "../src/indexer/public-surface.js";
 import type { DeclarationNameChanges } from "../src/indexer/public-surface-types.js";
 import * as publicSurface from "../src/indexer/public-surface.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const roots = createTempRootRegistry();
@@ -216,7 +216,7 @@ describe("incremental updates extract importers only for a changed public surfac
   it("falls back to extracting the importers when the manifest has no recorded surface", async () => {
     useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
       files: Record<string, { surface?: string }>;
     };

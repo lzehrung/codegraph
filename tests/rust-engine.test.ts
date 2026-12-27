@@ -771,7 +771,7 @@ describe("the Rust engine behind its switch", () => {
   });
 
   it("stays out of the way when it is not selected", async () => {
-    vi.stubEnv("CODEGRAPH_ENGINE", "");
+    vi.stubEnv("CODEGRAPH_ENGINE", "typescript");
     const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
     expect(engineViewOf(index)).toBeUndefined();
     expect(index.byFile.size).toBe(files.size);

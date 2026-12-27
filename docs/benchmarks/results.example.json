@@ -16,6 +16,7 @@
     "nodeVersion": "v22.16.0",
     "platform": "win32",
     "arch": "x64",
+    "engine": "rust",
     "cpuModel": "Intel(R) Core(TM) i9-14900K",
     "logicalCpus": 32,
     "totalMemoryBytes": 137141977088

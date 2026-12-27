@@ -11,6 +11,7 @@ import {
 } from "../src/indexer/build-cache/manifest.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const roots = createTempRootRegistry();
@@ -21,7 +22,7 @@ afterEach(async () => {
 });
 
 function manifestPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  return path.join(cacheFolder(root), "manifest.json");
 }
 
 function createManifest(root: string): IndexManifest {

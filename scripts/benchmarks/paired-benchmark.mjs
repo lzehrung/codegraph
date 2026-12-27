@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { engineMode } from "../conform/engine-evidence.mjs";
 import { comparePairedSamples } from "./paired-statistics.mjs";
 import {
   assertSameWorkload,
@@ -127,6 +128,7 @@ const report = {
     }).trim(),
     platform: process.platform,
     arch: process.arch,
+    engine: engineMode(),
     cpu: os.cpus()[0]?.model,
     logicalCpus: os.availableParallelism(),
     totalMemory: os.totalmem(),

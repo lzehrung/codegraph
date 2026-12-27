@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import fsp from "node:fs/promises";
+import { cacheFolder } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import {
   buildProjectIndex,
@@ -837,9 +838,9 @@ describe("Review report", () => {
     const coldIndex = await buildProjectIndex(root, { cache: "off" });
     expect([...ordinaryIndex.graph.nodes].sort()).toEqual([...coldIndex.graph.nodes].sort());
     expect(ordinaryIndex.graph.edges).toEqual(coldIndex.graph.edges);
-    const manifest = JSON.parse(
-      await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-    ) as { transientFiles?: string[] };
+    const manifest = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+      transientFiles?: string[];
+    };
     expect(manifest.transientFiles).toEqual([]);
   });
 
@@ -2368,7 +2369,7 @@ describe("Review report", () => {
     await fsp.writeFile(testFile, `import { helper } from '../src/feature';\nhelper();\n`, "utf8");
 
     await buildProjectIndex(root, { cache: "disk" });
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     expect(fs.existsSync(manifestPath)).toBe(true);
 
     await fsp.writeFile(featureFile, `export function helper() { return 2; }\n`, "utf8");

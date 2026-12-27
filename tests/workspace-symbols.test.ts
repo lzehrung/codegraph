@@ -371,6 +371,8 @@ describe("workspace symbol lookup", () => {
         cache: "off",
         keepParsed: true,
       });
+      // The first read of a list looks its file up by the key of the platform that built the index.
+      expect([...built.byFile.values()].map(({ locals, exports }) => [locals.length, exports.length])).toHaveLength(2);
 
       resetFileIdentityCaseSensitivityForTests(true);
       const byFile = new Map(

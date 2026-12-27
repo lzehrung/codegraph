@@ -8,7 +8,7 @@ import { normalizePath, normalizeResolutionHints } from "../../util/paths.js";
 import { getCodegraphVersion } from "../../util/package-info.js";
 import { type ProjectFileDiscoveryOptions } from "../../util/project-files.js";
 import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js";
-import { rustEngineSelected } from "../../engine/selection.js";
+import { engineChoice } from "../../engine/choice.js";
 import type { BuildOptions } from "../types.js";
 import { compareCodeUnits } from "../../util/collections.js";
 import { callableIdentityPolicyFor } from "../callable-identity-policies/index.js";
@@ -183,7 +183,7 @@ export function getImplementationFingerprintForEpoch(languageBehaviorEpoch: numb
 }
 
 export function getImplementationFingerprint(): string {
-  const isRust = rustEngineSelected();
+  const { isRust } = engineChoice();
   let fingerprint = implementationFingerprints.get(isRust);
   if (fingerprint === undefined) {
     fingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);

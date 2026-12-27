@@ -11,6 +11,7 @@ import { Session } from "node:inspector/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
+import { engineMode } from "../conform/engine-evidence.mjs";
 
 const USAGE = `Usage: node scripts/benchmarks/profile-operation.mjs --checkout <codegraph checkout> --root <project>
   --op <operation> --out <output prefix> [--plan <plan.json>] [--cache-dir <dir>] [--workers on|off|auto]
@@ -831,6 +832,7 @@ const result = {
   root,
   checkout,
   node: process.version,
+  engine: engineMode(),
   options: { ...buildOptions, profile: profileMode },
   total,
   phases,

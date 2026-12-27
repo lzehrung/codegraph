@@ -22,16 +22,13 @@ import {
   type SymbolDef,
 } from "../src/index.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
-import {
-  __resetNativeTreeSitterBindingForTests,
-  __setNativeTreeSitterBindingForTests,
-  loadBinding,
-} from "../src/native/runtime.js";
+import { __resetNativeTreeSitterBindingForTests, getCurrentNativeBindingOrigin } from "../src/native/runtime.js";
 import { normalizePath } from "../src/util/paths.js";
+import { loadOtherAddon } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
-const ENGINES = ["", "rust"] as const;
+const ENGINES = ["typescript", "rust"] as const;
 type Engine = (typeof ENGINES)[number];
 
 afterEach(() => {
@@ -44,7 +41,7 @@ const project = async (files: Readonly<Record<string, string>>): Promise<string>
     Object.entries(files).map(([file, contents]) => ({ path: file, contents })),
   );
 
-async function build(root: string, engine: Engine, opts: BuildOptions = BUILD): Promise<ProjectIndex> {
+async function build(root: string, engine: Engine | "", opts: BuildOptions = BUILD): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
   return await buildProjectIndex(root, opts);
 }
@@ -81,7 +78,7 @@ describe("the files of the Rust engine", () => {
     ["App.astro", `---\n${SCRIPT}---\n`],
   ])("do not include one half of a family: %s", async (component, text) => {
     const root = await project({ "api.ts": API, "main.go": GO, [component]: text });
-    const [today, rust] = [await build(root, ""), await build(root, "rust")];
+    const [today, rust] = [await build(root, "typescript"), await build(root, "rust")];
     expect(engineFileOf(rust, at(root, "main.go"))).toBeDefined();
     expect(engineFileOf(rust, at(root, "api.ts"))).toBeUndefined();
     expect(await uses(root, rust, "send")).toEqual(await uses(root, today, "send"));
@@ -144,43 +141,64 @@ describe("the files of the Rust engine", () => {
 describe("a native addon without the engine that this version reads", () => {
   afterEach(() => __resetNativeTreeSitterBindingForTests());
 
-  /** Loads the addon as one with another layout, or from before there was an engine in it. */
-  function loadOther(layout: number | undefined): void {
-    const state = loadBinding();
-    if (!state.loaded) throw new Error("The addon is not built");
-    const binding = { ...state.binding };
-    if (layout === undefined) delete binding.EngineGeneration;
-    binding.engineLayout = () => layout ?? 0;
-    __setNativeTreeSitterBindingForTests({ ...state, binding });
-  }
+  const owned = { engine: "typescript", files: 1 };
+  const left = { ...owned, fallback: { reason: "addon-unavailable", files: 1 } };
+  const unported = { ...owned, fallback: { reason: "unported-family", files: 1 } };
 
-  it.each([1, undefined])("is an error only for whoever has set the switch (layout %s)", async (layout) => {
+  it.each([1, undefined])("is an error only for whoever asks for that engine (layout %s)", async (layout) => {
     const root = await project({ "api.ts": API });
-    loadOther(layout);
+    loadOtherAddon(layout);
     await expect(build(root, "rust")).rejects.toThrow("does not contain the Rust engine");
-    const report: BuildReport = { timings: {} };
-    const index = await build(root, "", { ...BUILD, report });
-    expect(await uses(root, index, "send")).toEqual(["complete", "api.ts:1:17", "api.ts:2:1"]);
-    expect(report.engine).toEqual({ families: { js: { engine: "typescript", files: 1 } } });
+    for (const [engine, js] of [
+      ["typescript", owned],
+      ["", left],
+    ] as const) {
+      const report: BuildReport = { timings: {} };
+      const index = await build(root, engine, { ...BUILD, report });
+      expect(await uses(root, index, "send")).toEqual(["complete", "api.ts:1:17", "api.ts:2:1"]);
+      expect(report.engine).toEqual({ families: { js } });
+    }
   });
 
-  it("leaves the project to the TypeScript engine if nobody has set it, and says why", () => {
+  it("leaves the project to the TypeScript engine, and says why for each family", () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "");
     const files = ["/p/api.ts", "/p/main.go", "/p/notes.py"];
-    const nobody = { isRust: true, isByHand: false };
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
-      const selected = selectEngine(files, BUILD, report, nobody);
+      const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    const unported = { engine: "typescript", files: 1, fallback: { reason: "unported-family", files: 1 } };
-    const owned = { engine: "typescript", files: 1 };
     expect(select()).toEqual([["js", "go"], { js: owned, go: owned, python: unported }]);
-    const left = { ...owned, fallback: { reason: "addon-unavailable", files: 1 } };
     for (const layout of [1, undefined]) {
-      loadOther(layout);
+      loadOtherAddon(layout);
       expect(select()).toEqual([undefined, { js: left, go: left, python: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
+  });
+
+  it("is no reason to load it for a project without these languages", () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "");
+    __resetNativeTreeSitterBindingForTests();
+    const report: BuildReport = { timings: {} };
+    expect(selectEngine(["/p/notes.py"], BUILD, report)).toBeUndefined();
+    expect(report.engine).toEqual({ families: { python: unported } });
+    expect(getCurrentNativeBindingOrigin()).toBeUndefined();
+    expect(selectEngine(["/p/notes.py", "/p/main.go"], BUILD)?.families).toEqual([]);
+    expect(getCurrentNativeBindingOrigin()).toBeDefined();
+  });
+});
+
+describe("the choice of an engine", () => {
+  it.each(["", " rust ", "typescript", " typescript"])("takes '%s'", async (value) => {
+    vi.stubEnv("CODEGRAPH_ENGINE", value);
+    const index = await buildProjectIndex(await project({ "api.ts": API }), BUILD);
+    expect(!!engineViewOf(index)).toBe(!value.includes("typescript"));
+  });
+
+  it.each(["off", "Rust", "true"])("refuses '%s', and names both", async (value) => {
+    vi.stubEnv("CODEGRAPH_ENGINE", value);
+    const building = buildProjectIndex(await project({ "api.ts": API }), BUILD);
+    await expect(building).rejects.toThrow(`must be "rust" or "typescript". Received: "${value}"`);
   });
 });
 
@@ -308,7 +326,7 @@ describe("an index with files of the Rust engine", () => {
       // The nodes of a file and the edges of an import stand in another order.
       return shown(root, [[...nodes.keys()].sort(), edges.map((edge) => JSON.stringify(edge)).sort()]);
     };
-    expect(await draw("rust")).toEqual(await draw(""));
+    expect(await draw("rust")).toEqual(await draw("typescript"));
   });
 
   it("draws a graph of some files, and a bounded one, as parts of the whole", async () => {
@@ -522,7 +540,7 @@ describe("an index with files of the Rust engine", () => {
       return shown(root, [calls, callerContextCalls, locals.map(({ localName, range }) => [localName, range])]);
     };
     const rust = await draw("rust");
-    expect(rust).toEqual(await draw(""));
+    expect(rust).toEqual(await draw("typescript"));
     expect(JSON.stringify(rust)).toContain('"start":{"line":3,"column":22,"index":78},"end":{"line":4,"column":10');
   });
 });

@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 /**
@@ -37,11 +37,11 @@ type WorkerSuccess = { ok: true; role: string; id: number; fileCount: number };
 type WorkerFailure = { ok: false; error: string };
 
 function moduleCacheDbPath(projectRoot: string): string {
-  return path.join(projectRoot, ".codegraph", "cache", "index-v1", "index-cache.sqlite");
+  return path.join(cacheFolder(projectRoot), "index-cache.sqlite");
 }
 
 function snapshotPath(projectRoot: string): string {
-  return path.join(projectRoot, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
+  return path.join(cacheFolder(projectRoot), "project-index-snapshot.json");
 }
 
 function errorMessage(error: unknown): string {

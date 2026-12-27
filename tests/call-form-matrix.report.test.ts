@@ -19,6 +19,7 @@ import { renderCallFormReport, scenarioState, type ScenarioReportInput } from ".
 import { scenarioCells } from "./call-form-matrix/scenarios/cells.js";
 import { SCENARIO_GAPS } from "./call-form-matrix/scenarios/gaps.js";
 import { SCENARIOS } from "./call-form-matrix/scenarios/index.js";
+import { RUST_ENGINE_GAPS, scenarioGaps } from "./call-form-matrix/scenarios/rust-engine-gaps.js";
 import { LANGUAGE_ORDER, type CallForm, type MatrixCell } from "./call-form-matrix/types.js";
 
 const REPORT_PATH = path.resolve(process.cwd(), "docs/coverage/call-forms.md");
@@ -51,7 +52,7 @@ function fakeCell(id: string, knownGap: boolean, callForm: CallForm = "bare-call
 
 describe("call-form coverage report", () => {
   it("matches the generated table", async () => {
-    const scenarios = { table: SCENARIOS, gaps: SCENARIO_GAPS };
+    const scenarios = { table: SCENARIOS, gaps: scenarioGaps(true) };
     const rendered = await formatReportMarkdown(renderCallFormReport(ALL_CELLS, OMISSIONS_BY_LANGUAGE, scenarios));
     if (process.env.UPDATE_CALL_FORM_REPORT === "1") {
       await fsp.writeFile(REPORT_PATH, rendered, "utf8");
@@ -67,7 +68,7 @@ describe("scope and safety table", () => {
 
   it("lists gaps only for cells that exist, each with its failures", () => {
     const ids = new Set(cells.map((cell) => cell.id));
-    for (const [id, gap] of Object.entries(SCENARIO_GAPS)) {
+    for (const [id, gap] of [...Object.entries(SCENARIO_GAPS), ...Object.entries(RUST_ENGINE_GAPS)]) {
       expect(ids.has(id), id).toBe(true);
       expect(gap.failures.length, id).toBeGreaterThan(0);
     }

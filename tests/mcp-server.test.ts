@@ -37,6 +37,7 @@ import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
 import { SQLITE_ARTIFACT_FILE_SIGNATURES_METADATA_KEY } from "../src/sqlite.js";
 import { countingSession } from "./helpers/agent.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import * as handlersModule from "../src/mcp/handlers.js";
 import { createCodegraphMcpResources, type CodegraphMcpResources } from "../src/mcp/handlers.js";
 import {
@@ -4845,11 +4846,16 @@ describe("MCP file watcher", () => {
         // Where the session really writes its cache, so that the test does not rely on what the server resolved.
         const { index } = await resources.session.loadProject({ symbolGraph: "skip" });
         const cacheDirectory = index.cacheRootDir ?? "";
-        expect(path.dirname(cacheDirectory)).toBe(anchor);
+        // The TypeScript engine has a folder of its own in there.
+        const shared = RUST_ENGINE ? cacheDirectory : path.dirname(cacheDirectory);
+        expect(path.dirname(shared)).toBe(anchor);
         const markChanged = vi.spyOn(resources.session, "markChanged");
 
         deliver(path.relative(root, path.join(cacheDirectory, "manifest.json")));
         deliver(path.relative(root, path.join(cacheDirectory, "cache", "index-v1", "search-v1.sqlite")));
+        // A process with the other engine writes to the same project.
+        deliver(path.relative(root, path.join(shared, "manifest.json")));
+        deliver(path.relative(root, path.join(shared, "typescript", "manifest.json")));
         expect(markChanged).not.toHaveBeenCalled();
 
         // The control: an edit to a project file reaches the session through the same watch.
@@ -4873,7 +4879,7 @@ describe("MCP file watcher", () => {
     try {
       const { index } = await resources.session.loadProject({ symbolGraph: "skip" });
       const cacheDirectory = index.cacheRootDir ?? "";
-      expect(path.dirname(cacheDirectory)).toBe(anchor);
+      expect(path.dirname(RUST_ENGINE ? cacheDirectory : path.dirname(cacheDirectory))).toBe(anchor);
       const markChanged = vi.spyOn(resources.session, "markChanged");
 
       // The watch is on the root as it was given, and names the entries below it from there.

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { engineMode } from "../../conform/engine-evidence.mjs";
 
 export function packText(text) {
   return gzipSync(text, { level: 9 });
@@ -25,7 +26,8 @@ export function writeChanged(directory, outputs) {
   return { changed, bytes };
 }
 
+/** Writes what a scorer found, and which engine it asked. */
 export function writeReport(output, report) {
-  const json = `${JSON.stringify(report)}\n`;
+  const json = `${JSON.stringify({ engine: engineMode(), ...report })}\n`;
   fs.writeFileSync(output, output.endsWith(".gz") ? packText(json) : json);
 }
