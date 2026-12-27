@@ -390,6 +390,24 @@ describe("missing or stopped docker", () => {
   });
 });
 
+describe("Go programs of our own", () => {
+  it("runs them in the sealed container only, and prints what they say", async () => {
+    const root = await tree("go");
+    const box = sandbox({ build: { status: 0, stdout: '{"p0":"7 20"}\n' } });
+    let stdout = "";
+    const code = await compileCorpus(["go-run", root], { spawn: box.spawn, out: (text: string) => (stdout += text) });
+    expect(code).toBe(0);
+    expect(stdout).toBe('{"p0":"7 20"}\n');
+    expect(box.calls.every(({ command }) => command === "docker" || command === "tar")).toBe(true);
+    const sealed = runCalls(box.calls).filter((call) => script(call).includes("go run"));
+    expect(sealed).toHaveLength(1);
+    const command = sealed[0].args.join(" ");
+    for (const flag of ["--network none", "--user 1000:1000", "--cap-drop ALL", "--read-only", "--tmpfs /work:"]) {
+      expect(command).toContain(flag);
+    }
+  });
+});
+
 describe("usage", () => {
   it.each([[[]], [["ruby", "."]], [["go"]], [["go", ".", "--network"]], [["go", "this-directory-does-not-exist"]]])(
     "exits 2 without starting anything for %j",

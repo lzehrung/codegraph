@@ -7,10 +7,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ANSWER_LIMIT, ORACLE_FILE, SKIPPED_ROOT, parseAnswer, sourceFiles } from "../accuracy/go/schema.mjs";
 
 // Compiles a third-party corpus tree inside a sealed container. The host never builds, checks or runs the
-// project. Exit codes: 0 compiled, 1 compile failed, 2 bad usage, 3 environment failure.
+// project. `go-run` also runs one, and is only for programs that scripts/accuracy/combos generates.
+// Exit codes: 0 compiled, 1 compile failed, 2 bad usage, 3 environment failure.
 
 export const USAGE =
-  "Usage: npm run corpus:compile -- <go|rust|go-answers> <tree> [comma-separated tags for go-answers]";
+  "Usage: npm run corpus:compile -- <go|rust|go-answers|go-run> <tree> [comma-separated tags for go-answers]";
 export const EXIT = { compiled: 0, failed: 1, usage: 2, environment: 3 };
 
 // Pinned by digest so a moved tag never changes the toolchain that checks a corpus.
@@ -237,7 +238,8 @@ export async function compileCorpus(argv, deps = {}) {
   };
   const [mode, treeArg, tagsArg = "", ...extra] = argv;
   const answers = mode === "go-answers";
-  const kind = answers ? "go" : mode;
+  const runs = mode === "go-run";
+  const kind = answers || runs ? "go" : mode;
   const tags = tagsArg ? tagsArg.split(",") : [];
   const validArgs = answers ? tags.every((tag) => /^[a-zA-Z0-9_.]+$/.test(tag)) : argv.length === 2;
   if (!Object.hasOwn(KINDS, kind ?? "") || !treeArg || extra.length || !validArgs) {
@@ -260,7 +262,7 @@ export async function compileCorpus(argv, deps = {}) {
       return EXIT.usage;
     }
   }
-  const status = answers ? err : out;
+  const status = answers || runs ? err : out;
   const image = IMAGES[kind];
   const spec = KINDS[kind];
   const docker = (args, options) => execute(spawn, "docker", args, options);
@@ -373,18 +375,19 @@ export async function compileCorpus(argv, deps = {}) {
   } else status(`Dependencies: reusing ${volume}\n`);
 
   // No network and no mount except the dependency volume, which the project cannot change.
-  const command = answers
-    ? `${UNPACK} && mv ${ORACLE_FILE} /work/oracle.go &&
+  let command = `${UNPACK} && ${runs ? "go run ./driver" : spec.build}`;
+  if (answers) {
+    command = `${UNPACK} && mv ${ORACLE_FILE} /work/oracle.go &&
        GO111MODULE=off go build -o /work/go-truth /work/oracle.go &&
-       GOPROXY=off /work/go-truth '${tags.join(",")}'`
-    : `${UNPACK} && ${spec.build}`;
+       GOPROXY=off /work/go-truth '${tags.join(",")}'`;
+  }
   const archive = answers ? answerInput.archive : archiveArgs(tree);
   const built = await sealed(
     `${volume}:/deps:ro`,
     ["--network", "none"],
     command,
     archive,
-    answers ? answerLimit : undefined,
+    answers || runs ? answerLimit : undefined,
   );
   const failure = built.archiveFailure || dockerFailure(built);
   if (failure) return environmentFailure(failure);
@@ -397,11 +400,15 @@ export async function compileCorpus(argv, deps = {}) {
     err(`${built.output}\nCompile failed (exit ${built.status}) after ${seconds}s.\n`);
     return EXIT.failed;
   }
+  if (built.overflow) {
+    err("Go answer data exceeded its size limit.\n");
+    return EXIT.failed;
+  }
+  if (runs) {
+    out(built.answer);
+    return EXIT.compiled;
+  }
   if (answers) {
-    if (built.overflow) {
-      err("Go answer data exceeded its size limit.\n");
-      return EXIT.failed;
-    }
     try {
       parseAnswer(built.answer, answerInput.files, tags);
     } catch (error) {
