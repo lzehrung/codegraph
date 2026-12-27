@@ -77,6 +77,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 ## Recovery and exit codes
 
 - MCP startup or transport failure: stop retrying, run `codegraph doctor`, and use the CLI.
+- Doubtful Go, JavaScript, or TypeScript answer: compare it with `CODEGRAPH_ENGINE=typescript codegraph ...`, which uses the older engine. `codegraph doctor` names the engine of each language family.
 - Package changed on disk error: restart the MCP client. `refresh_index` reloads project state only.
 - Unknown root scope error: restart MCP with `--root <project>` or `--workspace <config>`.
 - Exit codes: `0` = success (including empty results); `1` = findings, no target, or failure (read output); `2` = invalid usage.

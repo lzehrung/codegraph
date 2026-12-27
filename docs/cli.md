@@ -214,6 +214,9 @@ Usage: `codegraph doctor [artifact-path] [--root <path>] [--json | --pretty]`
 ```console
 $ codegraph doctor
 ...
+Engine:
+  Rust: js
+  TypeScript (not in the Rust engine): sql
 Native:
   Available: yes
   Native grammar language ids:
@@ -958,7 +961,7 @@ $ codegraph rename-preview src/order-service.ts::createOrder placeOrder
 Safe: no
 ...
 Unsafe sites: 1
-  unresolved_reference src/order-service.ts:15:3 createOrder (not checked: scripts/seed.js)
+  unaccounted_occurrence scripts/seed.js:2:11 createOrder
 ...
 ```
 

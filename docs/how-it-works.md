@@ -12,6 +12,8 @@ This guide gives the user mental model and follows one answer through it. For ca
 4. **Query** one shared model for navigation, search, calls, dependencies, impact, and review.
 5. **Reuse** unchanged results through the disk cache or a running session.
 
+Two engines share steps 2 and 3. The Rust engine in the native addon reads Go, JavaScript, and TypeScript, and the TypeScript engine reads every other language. Both feed the same model, so commands and answers look alike. [Engines](./language-parity.md#engines) lists the cases where the TypeScript engine reads all languages.
+
 The first index-backed command builds the index and reports progress on stderr after one second. Later compatible commands reuse the disk cache.
 
 ## Follow one answer
@@ -150,18 +152,18 @@ $ codegraph refs src/order-service.ts::createOrder
 src/handler.ts:27:25
 src/order-service.ts:15:3
 tests/order-service.spec.ts:8:27
-note: reference coverage partial (strategy_unavailable); skipped scripts/seed.js
+note: reference coverage partial (unaccounted_occurrence); skipped scripts/seed.js; unaccounted at scripts/seed.js:2:11
 ```
 
 <!-- example:how-partial:end -->
 
-`scripts/seed.js` calls `service.createOrder(...)` on a parameter with no declared type, so Codegraph cannot prove which class `service` holds and does not list the call. Pretty output names the reason and the skipped file; `--json` lists every skipped file in `referenceCoverage.affectedFiles`, as the [MCP example](./mcp.md#read-a-partial-answer) shows. Common causes and what to do:
+`scripts/seed.js` calls `service.createOrder(...)` on a parameter with no declared type, so Codegraph cannot prove which class `service` holds and does not list the call. Pretty output names the reason, the skipped file, and the place of the call; `--json` lists every skipped file in `referenceCoverage.affectedFiles`, as the [MCP example](./mcp.md#read-a-partial-answer) shows. Common causes and what to do:
 
 | Cause                                    | What you see                                                                              | What to do                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Parse error or oversized file            | `parse_error`, `parser_degraded`, or `sourceTooLarge` in `analysis` / `referenceCoverage` | Fix syntax errors or inspect the file directly with `codegraph file` or text search. |
 | Unresolved import or missing declaration | `unresolved_import`, `unindexed_trait`, or `not_found`                                    | Check ignored files, missing generated code, or dynamic imports.                     |
-| Unknown receiver type                    | `strategy_unavailable` or missing `obj.method()` hits                                     | Search with `codegraph grep` or text search for the member name.                     |
+| Unknown receiver type                    | `unaccounted_occurrence`, `strategy_unavailable`, or missing `obj.method()` hits          | Read the place that the answer names, or search for the member name.                 |
 | Hit a result cap                         | `truncated: true` or non-zero `omitted` / `omittedCounts`                                 | Narrow the query or raise `--limit` before claiming all matches were found.          |
 | Outside project boundary                 | File omitted or error                                                                     | Confirm `--root`, `.gitignore`, and `codegraph.config.json`.                         |
 

@@ -233,8 +233,12 @@ Some answers are not complete. This call asks for the uses of the `createOrder` 
   "referenceCoverage": {
     "scope": "indexed_candidates",
     "state": "partial",
-    "reasons": ["strategy_unavailable"],
-    "affectedFiles": ["scripts/seed.js"]
+    "reasons": ["unaccounted_occurrence"],
+    "affectedFiles": ["scripts/seed.js"],
+    "unaccountedOccurrence": {
+      "file": "scripts/seed.js",
+      "range": { "start": { "line": 2, "column": 11, "index": 59 }, "end": { "line": 2, "column": 22, "index": 70 } }
+    }
   }
   // ...
 }
@@ -242,7 +246,7 @@ Some answers are not complete. This call asks for the uses of the `createOrder` 
 
 <!-- example:mcp-call-partial:end -->
 
-The three references (two calls and the definition) are proven. `state: "partial"` says that Codegraph could not check everything, and `affectedFiles` names what it skipped: `scripts/seed.js` calls `createOrder` on a parameter with no declared type, so the receiver is unproven. Do not rename or delete the method on this answer alone. Read the skipped file instead; `offset` and `limit` select the lines:
+The three references (two calls and the definition) are proven. `state: "partial"` says that Codegraph could not check everything. `affectedFiles` names the file that it skipped, and `unaccountedOccurrence` the place: `scripts/seed.js` calls `createOrder` on a parameter with no declared type, so the receiver is unproven. Do not rename or delete the method on this answer alone. Read the skipped file instead; `offset` and `limit` select the lines:
 
 <!-- example:mcp-call-read:start -->
 

@@ -27,15 +27,18 @@ These runs use the sample project from the [CLI reference](./cli.md#sample-proje
   },
   "2 no change": {
     "manifest": { "used": true, "reused": true },
-    "files": { "total": 10, "cached": 10, "parsed": 0, "changed": 0 }
+    "files": { "total": 10, "cached": 10, "parsed": 0, "changed": 0 },
+    "cache": { "mode": "disk", "hits": 8, "misses": 0 }
   },
   "3 one file edited": {
     "manifest": { "used": true, "reused": true },
-    "files": { "total": 10, "cached": 9, "parsed": 1, "changed": 1 }
+    "files": { "total": 10, "cached": 9, "parsed": 1, "changed": 1 },
+    "cache": { "mode": "disk", "hits": 7, "misses": 1 }
   },
   "4 one export renamed": {
     "manifest": { "used": true, "reused": true },
-    "files": { "total": 10, "cached": 7, "parsed": 3, "changed": 3 }
+    "files": { "total": 10, "cached": 9, "parsed": 1, "changed": 1 },
+    "cache": { "mode": "disk", "hits": 7, "misses": 1 }
   }
 }
 ```
@@ -43,9 +46,9 @@ These runs use the sample project from the [CLI reference](./cli.md#sample-proje
 <!-- example:caching-reports:end -->
 
 - **First run:** no manifest exists (`reason: "missing"`), so all 10 files are parsed and every cache lookup misses.
-- **No change:** the manifest is reused. All 10 files come from the cache and none is parsed.
+- **No change:** the manifest is reused. All 10 files come from the cache and none is parsed. The Rust engine looks up its 8 files one by one (`hits: 8`).
 - **One file edited:** a comment in `src/pricing.ts` parses that file only (`cached: 9`, `parsed: 1`).
-- **One export renamed:** the two files that import the function parse again with the edited file (`parsed: 3`), because their imports depend on the exported name.
+- **One export renamed:** only the edited file is parsed (`parsed: 1`). The Rust engine keeps what the text of each file says, and only resolves the names again in the two files that import the function. In a language of the TypeScript engine, such importers parse again.
 
 ### Fresh and stale
 
