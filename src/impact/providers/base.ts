@@ -1,9 +1,8 @@
 import type { Diff, DiffProviderOptions } from "../types.js";
-import { spawn } from "node:child_process";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { parseUnifiedDiff, parseUnifiedDiffStreaming } from "../parse.js";
-import { gitDiffArgs } from "../../util/git.js";
+import { gitDiffArgs, REPOSITORY_SCALE_GIT_TIMEOUT_MS, runGit } from "../../util/git.js";
 import { errorMessage } from "../../util/errors.js";
 
 const LARGE_DIFF_LINE_WARNING_THRESHOLD = 50_000;
@@ -72,19 +71,10 @@ class GitDiffProvider implements DiffProvider {
     const args = gitDiffArgs(opts.base, opts.head, ["--no-ext-diff", "--unified=0"]);
 
     try {
-      const child = spawn("git", args, { windowsHide: true, cwd });
-      let stderr = "";
-      child.stderr.on("data", (data) => {
-        stderr += String(data);
+      const { stdout: diff } = await runGit(cwd, args, {
+        timeoutMs: REPOSITORY_SCALE_GIT_TIMEOUT_MS,
+        readStdout: parseUnifiedDiffStreaming,
       });
-      const { promise: completion, resolve, reject } = Promise.withResolvers<number | null>();
-      child.on("error", reject);
-      child.on("close", resolve);
-
-      const [diff, code] = await Promise.all([parseUnifiedDiffStreaming(child.stdout), completion]);
-      if (code !== 0) {
-        throw new Error(`Git diff failed with code ${code}: ${stderr}`);
-      }
       const changedLines = changedDiffLineCount(diff);
       if (changedLines > LARGE_DIFF_LINE_WARNING_THRESHOLD) {
         diff.warning = `Large diff detected (${changedLines.toLocaleString()} lines). Impact analysis may be incomplete or slow.`;

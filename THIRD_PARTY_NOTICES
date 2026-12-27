@@ -4,6 +4,12 @@ Node.js is distributed under the MIT license and includes third-party software u
 
 Production npm package license files and package metadata remain in node_modules inside each standalone archive. codegraph itself is licensed under the repository LICENSE file.
 
+The native stdio connector includes itoa, serde and serde_json (MIT), memchr
+(MIT, Copyright (c) 2015 Andrew Gallant), and on Windows windows-link and
+windows-sys (MIT, Copyright (c) Microsoft Corporation). Linux x64 releases
+include musl libc (MIT, Copyright (c) 2005-2020 Rich Felker, et al.). The MIT
+terms below apply to these libraries. It also includes ryu (Boost Software License 1.0,
+distributed here as compiled object code).
 
 Bundled graph viewer libraries
 

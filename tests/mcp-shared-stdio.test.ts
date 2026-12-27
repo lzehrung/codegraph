@@ -1,9 +1,13 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { createInterface } from "node:readline";
 import fsp from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import type { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, it } from "vitest";
 import { startCodegraphMcpHttpServer, type CodegraphMcpHttpServer } from "../src/mcp/http-transport.js";
 import { qualifyWorkspaceValue } from "../src/mcp/workspace.js";
@@ -13,15 +17,24 @@ import { startLifecycleLeaseHolder } from "./helpers/lifecycle-lease.js";
 import { createStdioTransport } from "./helpers/stdio.js";
 
 const cli = path.resolve("dist/cli.js");
+const binary = path.resolve(
+  "packages/codegraph-native",
+  process.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector",
+);
+const hasConnector = existsSync(binary) && "shouldUpgradeCallback" in createServer();
+const bridges = hasConnector ? ["node", "rust"] : ["node"];
+const bridgeEnv = (bridge: string) => ({ CODEGRAPH_DISABLE_CONNECTOR: bridge === "node" ? "1" : "0" });
 
 function stdioClient(
   root: string,
   mode: "legacy" | "auto" = "legacy",
   workspace?: string,
+  bridge = "auto",
 ): { client: Client; transport: StdioClientTransport } {
   const client = new Client({ name: "shared-index-consumer", version: "1.0.0" }, { versionNegotiation: { mode } });
   const transport = createStdioTransport({
     command: process.execPath,
+    env: bridgeEnv(bridge),
     args: [
       cli,
       "mcp",
@@ -153,36 +166,42 @@ async function startupGatedWorkspace(
 }
 
 describe("shared stdio project ownership", () => {
-  it("shares an owner across clients, preserves edits, and survives one client disconnect", async () => {
-    const root = await mkTmpDir("cg-shared-stdio-");
-    const first = stdioClient(root);
-    const second = stdioClient(root, "auto");
-    try {
-      await fsp.writeFile(path.join(root, "main.ts"), "export function sharedTargetBefore() { return 1; }\n");
-      await Promise.all([first.client.connect(first.transport), second.client.connect(second.transport)]);
-      const firstResult = await names(first.client);
-      expect(firstResult).toContain("sharedTargetBefore");
-      const registry = JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8")) as {
-        pid: number;
-        startedAt: string;
-      };
-      expect(await names(second.client)).toBe(firstResult);
-      expect(registry.pid).not.toBe(first.transport.pid);
-      expect(registry.pid).not.toBe(second.transport.pid);
-      await first.client.close();
-      await fsp.writeFile(path.join(root, "main.ts"), "export function sharedTargetAfter() { return 2; }\n");
-      // Explicit refresh avoids depending on host watcher scheduling or the pull-check interval.
-      await second.client.callTool({ name: "refresh_index", arguments: { warmup: "base" } });
-      const changed = await names(second.client);
-      expect(changed).toContain("sharedTargetAfter");
-      expect(changed).not.toContain("sharedTargetBefore");
-      expect(JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8"))).toMatchObject(registry);
-    } finally {
-      await Promise.allSettled([first.client.close(), second.client.close()]);
-      await runCliOrThrow(["server", "stop", "--root", root]);
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  }, 60_000);
+  it.each(bridges)(
+    "shares an owner across clients, preserves edits, and survives one client disconnect (%s)",
+    async (bridge) => {
+      const root = await mkTmpDir("cg-shared-stdio-");
+      const first = stdioClient(root, "legacy", undefined, bridge);
+      const second = stdioClient(root, "auto", undefined, bridge);
+      try {
+        await fsp.writeFile(path.join(root, "main.ts"), "export function sharedTargetBefore() { return 1; }\n");
+        await Promise.all([first.client.connect(first.transport), second.client.connect(second.transport)]);
+        const firstResult = await names(first.client);
+        expect(firstResult).toContain("sharedTargetBefore");
+        const registry = JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8")) as {
+          pid: number;
+          startedAt: string;
+        };
+        expect(await names(second.client)).toBe(firstResult);
+        expect(registry.pid).not.toBe(first.transport.pid);
+        expect(registry.pid).not.toBe(second.transport.pid);
+        await first.client.close();
+        await fsp.writeFile(path.join(root, "main.ts"), "export function sharedTargetAfter() { return 2; }\n");
+        // Explicit refresh avoids depending on host watcher scheduling or the pull-check interval.
+        await second.client.callTool({ name: "refresh_index", arguments: { warmup: "base" } });
+        const changed = await names(second.client);
+        expect(changed).toContain("sharedTargetAfter");
+        expect(changed).not.toContain("sharedTargetBefore");
+        expect(JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8"))).toMatchObject(
+          registry,
+        );
+      } finally {
+        await Promise.allSettled([first.client.close(), second.client.close()]);
+        await runCliOrThrow(["server", "stop", "--root", root]);
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
 
   it("reclaims a hard-killed local startup lease when a second client connects", { timeout: 60_000 }, async () => {
     const root = await mkTmpDir("cg-shared-stdio-dead-lease-");
@@ -279,78 +298,86 @@ describe("shared stdio project ownership", () => {
     }
   });
 
-  it("preserves modern request logging and progress through the serving boundary", async () => {
-    const root = await mkTmpDir("cg-shared-stdio-notify-");
-    const { client, transport } = stdioClient(root, "auto");
-    const levels: string[] = [];
-    const progress: Array<{ progress: number; total?: number | undefined }> = [];
-    client.setNotificationHandler("notifications/message", (notification) => {
-      if (notification.params.logger === "codegraph") levels.push(notification.params.level);
-    });
-    try {
-      await fsp.writeFile(path.join(root, "main.ts"), "export const notificationTarget = 1;\n");
-      await client.connect(transport);
-      const result = await client.callTool(
-        {
-          name: "get_file",
-          arguments: { file: "main.ts" },
-          _meta: { "io.modelcontextprotocol/logLevel": "info" },
-        },
-        {
-          onprogress: (update) => {
-            progress.push({ progress: update.progress, total: update.total });
+  it.each(bridges)(
+    "preserves modern request logging and progress through the serving boundary (%s)",
+    async (bridge) => {
+      const root = await mkTmpDir("cg-shared-stdio-notify-");
+      const { client, transport } = stdioClient(root, "auto", undefined, bridge);
+      const levels: string[] = [];
+      const progress: Array<{ progress: number; total?: number | undefined }> = [];
+      client.setNotificationHandler("notifications/message", (notification) => {
+        if (notification.params.logger === "codegraph") levels.push(notification.params.level);
+      });
+      try {
+        await fsp.writeFile(path.join(root, "main.ts"), "export const notificationTarget = 1;\n");
+        await client.connect(transport);
+        const result = await client.callTool(
+          {
+            name: "get_file",
+            arguments: { file: "main.ts" },
+            _meta: { "io.modelcontextprotocol/logLevel": "info" },
           },
-        },
-      );
-      expect(result.isError).not.toBe(true);
-      expect(result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n")).toContain(
-        "notificationTarget",
-      );
-      expect(levels).toEqual(["info", "info"]);
-      expect(progress).toEqual([
-        { progress: 0, total: 1 },
-        { progress: 1, total: 1 },
-      ]);
-    } finally {
-      await client.close();
-      await runCliOrThrow(["server", "stop", "--root", root]);
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  }, 60_000);
-  it("shares physical ownership while preserving each client's logical root and source bytes", async () => {
-    const root = await mkTmpDir("cg-shared-stdio-physical-");
-    const parent = await mkTmpDir("cg-shared-stdio-logical-");
-    const alias = path.join(parent, "selected");
-    const physical = stdioClient(root);
-    const logical = stdioClient(alias, "auto");
-    let linked = false;
-    try {
-      linked = await tryCreateDirectorySymlink(root, alias);
-      if (!linked) return;
-      const source = `export function sharedTargetAlias() { return ${JSON.stringify(root.replace(/\\/g, "/"))}; }\n`;
-      await fsp.writeFile(path.join(root, "main.ts"), source);
-      await physical.client.connect(physical.transport);
-      const physicalAnswer: unknown = JSON.parse(await names(physical.client));
-      expect(physicalAnswer).toMatchObject({ root });
-      const registry = JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8")) as unknown;
-      await logical.client.connect(logical.transport);
-      const logicalAnswer: unknown = JSON.parse(await names(logical.client));
-      expect(logicalAnswer).toMatchObject({ root: alias });
-      const file = await logical.client.callTool({ name: "get_file", arguments: { file: "main.ts" } });
-      expect(file.isError).not.toBe(true);
-      const fileAnswer: unknown = JSON.parse(
-        file.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n"),
-      );
-      expect(fileAnswer).toMatchObject({ content: expect.stringContaining(source.trim()) });
-      expect(JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8"))).toEqual(registry);
-    } finally {
-      await Promise.allSettled([physical.client.close(), logical.client.close()]);
-      await runCliOrThrow(["server", "stop", "--root", root]);
-      if (linked) await fsp.unlink(alias);
-      await fsp.rm(parent, { recursive: true, force: true });
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  }, 60_000);
+          {
+            onprogress: (update) => {
+              progress.push({ progress: update.progress, total: update.total });
+            },
+          },
+        );
+        expect(result.isError).not.toBe(true);
+        expect(result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n")).toContain(
+          "notificationTarget",
+        );
+        expect(levels).toEqual(["info", "info"]);
+        expect(progress).toEqual([
+          { progress: 0, total: 1 },
+          { progress: 1, total: 1 },
+        ]);
+      } finally {
+        await client.close();
+        await runCliOrThrow(["server", "stop", "--root", root]);
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
+  it.each(bridges)(
+    "shares physical ownership while preserving each client's logical root and source bytes (%s)",
+    async (bridge) => {
+      const root = await mkTmpDir("cg-shared-stdio-physical-");
+      const parent = await mkTmpDir("cg-shared-stdio-logical-");
+      const alias = path.join(parent, "selected");
+      const physical = stdioClient(root, "legacy", undefined, bridge);
+      const logical = stdioClient(alias, "auto", undefined, bridge);
+      let linked = false;
+      try {
+        linked = await tryCreateDirectorySymlink(root, alias);
+        if (!linked) return;
+        const source = `export function sharedTargetAlias() { return ${JSON.stringify(root.replace(/\\/g, "/"))}; }\n`;
+        await fsp.writeFile(path.join(root, "main.ts"), source);
+        await physical.client.connect(physical.transport);
+        const physicalAnswer: unknown = JSON.parse(await names(physical.client));
+        expect(physicalAnswer).toMatchObject({ root });
+        const registry = JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8")) as unknown;
+        await logical.client.connect(logical.transport);
+        const logicalAnswer: unknown = JSON.parse(await names(logical.client));
+        expect(logicalAnswer).toMatchObject({ root: alias });
+        const file = await logical.client.callTool({ name: "get_file", arguments: { file: "main.ts" } });
+        expect(file.isError).not.toBe(true);
+        const fileAnswer: unknown = JSON.parse(
+          file.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n"),
+        );
+        expect(fileAnswer).toMatchObject({ content: expect.stringContaining(source.trim()) });
+        expect(JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8"))).toEqual(registry);
+      } finally {
+        await Promise.allSettled([physical.client.close(), logical.client.close()]);
+        await runCliOrThrow(["server", "stop", "--root", root]);
+        if (linked) await fsp.unlink(alias);
+        await fsp.rm(parent, { recursive: true, force: true });
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
 
   it("rejects live alias retargeting until the original logical root is restored", async (context) => {
     const root = await mkTmpDir("cg-shared-stdio-bound-root-");
@@ -640,6 +667,10 @@ describe("shared stdio project ownership", () => {
           const rejected = await names(client);
           expect(rejected).toContain("captured shared Codegraph owner");
           expect(rejected).not.toContain("sharedTargetReplacement");
+        } else if (hasConnector) {
+          const recovered = await names(client);
+          expect(recovered).toContain("sharedTargetOriginal");
+          expect(recovered).not.toContain("sharedTargetReplacement");
         } else {
           await expect(names(client)).rejects.toThrow("captured shared Codegraph owner");
         }
@@ -675,4 +706,237 @@ describe("shared stdio project ownership", () => {
     },
     60_000,
   );
+});
+
+describe.each(bridges)("built stdio conversation (%s)", (bridge) => {
+  it.each(["eof", "disconnect", "parent-killed", "idle", "oversize"])(
+    "keeps split UTF-8 intact and handles %s",
+    async (finish) => {
+      const root = await mkTmpDir("cg-stdio-framing-");
+      await fsp.mkdir(path.join(root, "one", ".git"), { recursive: true });
+      await fsp.mkdir(path.join(root, "two", ".git"), { recursive: true });
+      // Keep stdin open after the client dies. On Windows kill the waiting Node
+      // launcher itself to exercise the native process watch, not graceful IPC.
+      const killLauncher = bridge === "rust" && process.platform === "win32";
+      const clientArgs =
+        finish === "parent-killed" && !killLauncher
+          ? [
+              "-e",
+              'require("node:child_process").fork(process.argv[1], process.argv.slice(2), {stdio:"inherit", windowsHide:true})',
+            ]
+          : [];
+      const child = spawn(
+        process.execPath,
+        [
+          ...clientArgs,
+          path.resolve("dist/bin/cli.js"),
+          "mcp",
+          "serve",
+          "--root",
+          root,
+          "--stdio",
+          "--idle-timeout-ms",
+          finish === "idle" ? "500" : "0",
+        ],
+        {
+          env: { ...process.env, ...bridgeEnv(bridge) },
+          windowsHide: true,
+          stdio: ["pipe", "pipe", "pipe", "ipc"],
+        },
+      );
+      const { stdin, stdout, stderr: diagnostics } = child;
+      if (!stdin || !stdout || !diagnostics) throw new Error("Expected piped MCP stdio.");
+      const exited = once(child, "exit");
+      const ended = once(stdout, "end");
+      let stderr = "";
+      diagnostics.setEncoding("utf8").on("data", (text: string) => {
+        stderr += text;
+      });
+      const lines = createInterface({ input: stdout })[Symbol.asyncIterator]();
+      const read = async () => {
+        const next = await lines.next();
+        if (next.done) throw new Error(`Unexpected end of MCP output: ${stderr}`);
+        return JSON.parse(next.value) as Record<string, unknown>;
+      };
+      const write = (message: object) => stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+      try {
+        const id = "\u03bb";
+        const frame = Buffer.from(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-03-26",
+              capabilities: {},
+              clientInfo: { name: "framing", version: "1" },
+            },
+          }) + "\r\n",
+        );
+        const split = frame.indexOf(id) + 1;
+        stdin.write("\n{bad}\n");
+        stdin.write(frame.subarray(0, split));
+        expect(await read()).toMatchObject({ id: null, error: { code: -32700 } });
+        stdin.write(frame.subarray(split));
+        expect(await read()).toMatchObject({ id, result: { protocolVersion: "2025-03-26" } });
+        write({ method: "notifications/initialized" });
+        write({ id: 1, method: "tools/list", params: {} });
+        expect(await read()).toMatchObject({
+          id: 1,
+          result: { tools: expect.arrayContaining([expect.objectContaining({ name: "get_file" })]) },
+        });
+        write({ id: 2, method: "tools/call", params: { name: "get_file", arguments: { file: "missing.ts" } } });
+        expect(await read()).toMatchObject({
+          id: 2,
+          result: { isError: true, content: [{ text: expect.stringContaining("MCP project selection required") }] },
+        });
+        expect(existsSync(path.join(root, ".codegraph/server.json"))).toBe(false);
+        if (finish === "disconnect") child.disconnect();
+        if (finish === "parent-killed") child.kill("SIGKILL");
+        if (finish === "eof") stdin.end();
+        if (finish === "oversize") {
+          stdin.write(Buffer.alloc(10 * 1024 * 1024 + 1, 32));
+          await expect.poll(() => stderr, { timeout: 10_000 }).toContain("MCP stdio frame exceeded 10 MiB");
+          stdin.end();
+        }
+        const [[code]] = await Promise.all([exited, ended]);
+        if (finish !== "disconnect" && finish !== "parent-killed") {
+          expect(code).toBe(finish === "oversize" && bridge === "rust" ? 1 : 0);
+        }
+      } finally {
+        child.kill();
+        await fsp.rm(root, { force: true, recursive: true });
+      }
+    },
+    20_000,
+  );
+
+  it("cancels only one of four calls, refuses the fifth, and never replays an interrupted read", async () => {
+    const root = await mkTmpDir("cg-stdio-loss-");
+    const scratch = await mkTmpDir("cg-stdio-gate-");
+    const hold = new Set<ServerResponse>();
+    const reads: string[] = [];
+    let paused: string | undefined;
+    const gate = createServer((req, res) => {
+      if (req.url === "/read") reads.push(req.url);
+      if (req.url === paused) hold.add(res);
+      else res.end();
+    });
+    const release = () => {
+      paused = undefined;
+      for (const res of hold) res.end();
+      hold.clear();
+    };
+    gate.listen(0, "127.0.0.1");
+    await once(gate, "listening");
+    const address = gate.address();
+    if (!address || typeof address === "string") throw new Error("Gate did not bind");
+    const preload = path.join(scratch, "gate.mjs");
+    // Hold real registry verification before dispatch, or a single file open in the owner.
+    await fsp.writeFile(
+      preload,
+      [
+        'import fs from "node:fs/promises";',
+        'import path from "node:path";',
+        `const gate = async route => (await fetch("http://127.0.0.1:${address.port}/" + route)).arrayBuffer();`,
+        "const { open, readFile } = fs;",
+        "fs.readFile = async (file, ...rest) => {",
+        '  if (path.basename(String(file)) === "server.json") await gate("check");',
+        "  return readFile(file, ...rest);",
+        "};",
+        "fs.open = async (file, ...rest) => {",
+        '  if (path.basename(String(file)) === "held.txt") await gate("read");',
+        "  return open(file, ...rest);",
+        "};",
+      ].join("\n"),
+    );
+    const transport = createStdioTransport({
+      command: process.execPath,
+      args: [cli, "mcp", "serve", "--stdio", "--root", root, "--no-warmup", "--no-watch", "--allow-build"],
+      env: { ...bridgeEnv(bridge), NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
+      stderr: "pipe",
+    });
+    const replies = new Map<number, PromiseWithResolvers<unknown>>();
+    const logs: unknown[] = [];
+    transport.onmessage = (message) => {
+      if ("method" in message && message.method === "notifications/message") logs.push(message);
+      if ("id" in message && typeof message.id === "number") replies.get(message.id)?.resolve(message);
+    };
+    const ask = (id: number, method: string, params: Record<string, unknown>) => {
+      const reply = Promise.withResolvers<unknown>();
+      replies.set(id, reply);
+      void transport.send({ jsonrpc: "2.0", id, method, params }).catch(reply.reject);
+      return reply.promise;
+    };
+    const file = (id: number, name = "main.ts") =>
+      ask(id, "tools/call", { name: "get_file", arguments: { file: name } });
+    const killOwner = async () => {
+      const { pid } = JSON.parse(await fsp.readFile(path.join(root, ".codegraph/server.json"), "utf8")) as {
+        pid: number;
+      };
+      process.kill(pid, "SIGKILL");
+      await expect
+        .poll(
+          () => {
+            try {
+              process.kill(pid, 0);
+              return false;
+            } catch (error) {
+              return error instanceof Error && "code" in error && error.code === "ESRCH";
+            }
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(true);
+    };
+    const successful = { result: { content: [{ text: expect.stringContaining("sharedTarget") }] } };
+    try {
+      await fsp.writeFile(path.join(root, "main.ts"), "export const sharedTarget = 1;\n");
+      await fsp.writeFile(path.join(root, "held.txt"), "never replay this read\n");
+      await transport.start();
+      await ask(10, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "dispatch", version: "1" },
+      });
+      await transport.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      expect(await file(11)).toMatchObject(successful);
+      expect(await ask(12, "logging/setLevel", { level: "error" })).toMatchObject({ result: {} });
+      logs.length = 0;
+      paused = "/check";
+      const outDir = path.join(root, "cancelled-out");
+      void ask(0, "tools/call", { name: "artifact_build", arguments: { outDir, graphJson: true } });
+      const siblings = [file(1), file(2), file(3)];
+      await expect.poll(() => hold.size, { timeout: 10_000 }).toBe(4);
+      expect(await file(4)).toMatchObject({ error: { message: expect.stringContaining("busy") } });
+      await transport.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 0 } });
+      await ask(13, "ping", {});
+      release();
+      for (const reply of await Promise.all(siblings)) expect(reply).toMatchObject(successful);
+      expect(existsSync(outDir)).toBe(false);
+      paused = "/read";
+      const interrupted = file(14, "held.txt");
+      await expect.poll(() => hold.size, { timeout: 10_000 }).toBe(1);
+      await killOwner();
+      release();
+      const lost = await interrupted;
+      expect(lost).toHaveProperty("error");
+      if (bridge === "rust")
+        expect(lost).toMatchObject({ error: { message: expect.stringContaining("not replayed") } });
+      expect(await file(15)).toMatchObject(successful);
+      expect(reads).toEqual(["/read"]);
+      await killOwner();
+      if (bridge === "node") expect(await file(16)).toHaveProperty("error");
+      expect(await file(17)).toMatchObject(successful);
+      expect(logs).toEqual([]);
+    } finally {
+      release();
+      await transport.close();
+      gate.closeAllConnections();
+      gate.close();
+      await runCliOrThrow(["server", "stop", "--root", root]);
+      await fsp.rm(root, { recursive: true, force: true });
+      await fsp.rm(scratch, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

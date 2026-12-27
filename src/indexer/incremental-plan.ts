@@ -15,8 +15,8 @@ import {
 import { computeConfigHash } from "./build-cache/manifest.js";
 import type { BuildOptions, IncrementalBuildOptions } from "./types.js";
 import {
+  getGitRepositoryRoot,
   isGitProjectRootIgnored,
-  isGitRepo,
   listChangedFileEntries,
   listGitIndexedBlobs,
   listGitSubmoduleDirectories,
@@ -880,10 +880,15 @@ export async function startWorktreeDiff(
 ): Promise<void> {
   const { git, paths } = context;
   if (!manifest.lastCommit) return;
+  // The worktree diff is also membership evidence and must not precede the publication baseline.
   try {
-    if (!(await pathExists(path.join(projectRoot, ".git")))) {
-      if (!(await isGitRepo(projectRoot, git))) return;
-      if (await isGitProjectRootIgnored(await paths.physical(projectRoot), git)) return;
+    const worktree = await getGitRepositoryRoot(projectRoot, git);
+    if (!worktree) return;
+    if (fileIdentityKey(worktree) !== fileIdentityKey(projectRoot)) {
+      const physical = await paths.physical(projectRoot);
+      if (fileIdentityKey(worktree) !== fileIdentityKey(physical) && (await isGitProjectRootIgnored(physical, git))) {
+        return;
+      }
     }
     await listWorktreeChanges(projectRoot, manifest.lastCommit, context);
   } catch {
@@ -1213,8 +1218,8 @@ export type GitWorktreeSignals = {
   listedFiles: () => Iterable<string>;
 };
 
-function* listedPaths(tracked: ReadonlySet<string> | undefined, untracked: ReadonlySet<string>): Generator<string> {
-  if (tracked) yield* tracked;
+function* listedPaths(tracked: ReadonlySet<string>, untracked: ReadonlySet<string>): Generator<string> {
+  yield* tracked;
   yield* untracked;
 }
 
@@ -1234,10 +1239,14 @@ export async function listGitWorktreeSignals(
   });
   const untracked = new Set(listing.untracked);
   return {
-    flaggedFiles: () => listing.flaggedFiles?.() ?? [],
+    flaggedFiles: listing.flaggedFiles,
     isUntracked: (file) => untracked.has(file),
-    isCurrentSpelling: (file) => !!listing.trackedPaths?.().has(file) || untracked.has(file),
-    listedFiles: () => listedPaths(listing.trackedPaths?.(), untracked),
+    isCurrentSpelling: (file) =>
+      // path-identity: spelling -- The worktree listing intentionally distinguishes paths renamed only in case.
+      listing.trackedPaths().has(file) ||
+      // path-identity: spelling -- An untracked path must also have the same spelling.
+      untracked.has(file),
+    listedFiles: () => listedPaths(listing.trackedPaths(), untracked),
   };
 }
 

@@ -68,13 +68,17 @@ function createAssemblyCheckout(): {
 
   for (const target of nativeTargetMetadata) {
     const targetDirectory = path.join(nativeRoot, "npm", target.suffix);
+    const program = target.suffix.startsWith("win32-") ? "codegraph-connector.exe" : "codegraph-connector";
+    const bundled = ["win32-x64-msvc", "linux-x64-gnu", "linux-x64-musl", "darwin-arm64"].includes(target.suffix);
     writeJson(path.join(targetDirectory, "package.json"), {
       name: `@lzehrung/codegraph-native-${target.suffix}`,
       version: "3.0.0",
       main: `index.${target.suffix}.node`,
-      files: [`index.${target.suffix}.node`],
+      files: [`index.${target.suffix}.node`, ...(bundled ? [program] : [])],
+      ...(bundled ? { connectorWire: 1 } : {}),
     });
     fs.writeFileSync(path.join(targetDirectory, `index.${target.suffix}.node`), target.suffix, "utf8");
+    if (bundled) fs.writeFileSync(path.join(targetDirectory, program), target.suffix, { mode: 0o755 });
   }
   return {
     root,
@@ -92,6 +96,27 @@ afterEach(() => {
 });
 
 describe("release candidate assembly", () => {
+  it.each(["win32-x64-msvc", "linux-x64-gnu", "linux-x64-musl", "darwin-arm64"])(
+    "refuses to assemble %s without its stdio program",
+    async (suffix) => {
+      const fixture = createAssemblyCheckout();
+      const program = suffix.startsWith("win32-") ? "codegraph-connector.exe" : "codegraph-connector";
+      fs.unlinkSync(path.join(fixture.root, "packages/codegraph-native/npm", suffix, program));
+      await expect(
+        assembleReleaseCandidates({
+          rootDirectory: fixture.root,
+          outputDirectory: fixture.output,
+          sourceRevision: "a".repeat(40),
+          rootVersion: "2.0.0",
+          nativeVersion: "3.0.0",
+          packPackage: () => {
+            throw new Error("packing started");
+          },
+        }),
+      ).rejects.toThrow(/missing staged native|connector/i);
+    },
+  );
+
   it("packs each target, native meta, core, and root exactly once and restores source manifests", async () => {
     const fixture = createAssemblyCheckout();
     const packedNames: string[] = [];

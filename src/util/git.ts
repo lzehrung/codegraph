@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { Readable } from "node:stream";
 import fs from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import fsp from "node:fs/promises";
@@ -11,8 +12,10 @@ import {
   isCanonicalRelativePath,
   isOutsideRelativePath,
   normalizePath,
+  type PathContext,
 } from "./paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
+import { findGitLocation } from "./repository-anchor.js";
 
 /**
  * Default wall-clock budget for a single Git child.
@@ -21,19 +24,20 @@ import { logWithLevel, type LogLevel } from "../logging.js";
  */
 export const DEFAULT_GIT_TIMEOUT_MS = 30_000;
 
+/** Budget for Git commands that can materialize or stream repository-scale content. */
+export const REPOSITORY_SCALE_GIT_TIMEOUT_MS = 5 * 60_000;
+
 type GitExcludeFile = { file: string; baseDir: string; priority: number };
 
 /**
- * One `git ls-files` listing of a repository. A listing that asked for tracked entries too also records the tracked
- * paths Git cannot compare with the worktree, and every tracked spelling. Both are read on first use: an update with
- * no flagged file resolves no flagged path, and one that never compares spellings resolves no tracked path.
+ * One combined listing of tracked and untracked paths, including the modes Git records in the index.
+ * Resolve tracked paths on first use: a sparse checkout can flag most of a large repository.
  */
 export type GitWorktreeListing = {
   untracked: string[];
-  /** Tracked files flagged assume-unchanged or skip-worktree. Undefined when the listing did not read tracked entries. */
-  flaggedFiles: (() => readonly string[]) | undefined;
-  /** Tracked path spellings as Git records them. Undefined when the listing did not read tracked entries. */
-  trackedPaths: (() => ReadonlySet<string>) | undefined;
+  flaggedFiles: () => readonly string[];
+  trackedPaths: () => ReadonlySet<string>;
+  stageSpecial: () => GitStageSpecialPaths;
 };
 
 /**
@@ -48,11 +52,8 @@ export type GitChangedEntries = {
 
 /** Git facts shared only by callers in the same discovery operation. */
 export type GitDiscoveryCache = {
-  repositories: Map<string, Promise<boolean>>;
-  /** Resolved work tree root for a directory already checked in this operation. */
-  repositoryRoots: Map<string, Promise<string | null>>;
-  /** `rev-parse HEAD` for a directory, reused when this operation asks twice. */
-  heads: Map<string, Promise<string | null>>;
+  paths?: PathContext | undefined;
+  repositories: Map<string, Promise<GitRepositoryFacts>>;
   ignoredRoots: Map<string, Promise<boolean>>;
   excludeFiles: Map<string, Promise<GitExcludeFile[]>>;
   untrackedFiles: Map<string, Promise<GitWorktreeListing>>;
@@ -60,12 +61,11 @@ export type GitDiscoveryCache = {
   workingTreeDiffs: Map<string, Promise<GitChangedEntries>>;
 };
 
-export function createGitDiscoveryCache(): GitDiscoveryCache {
+export function createGitDiscoveryCache(paths?: PathContext): GitDiscoveryCache {
   return {
+    paths,
     repositories: new Map(),
     ignoredRoots: new Map(),
-    repositoryRoots: new Map(),
-    heads: new Map(),
     excludeFiles: new Map(),
     untrackedFiles: new Map(),
     indexedBlobs: new Map(),
@@ -77,6 +77,7 @@ const MAX_GIT_HASH_OBJECT_ARGUMENT_BYTES = 24 * 1024;
 
 let gitExecutableForTests: string | null = null;
 let gitExecutablePrefixArgsForTests: string[] = [];
+let gitTimeoutScaleForTests = 1;
 
 /** Git's C-style path quoting single-character escapes for otherwise-unrepresentable control bytes. */
 const GIT_QUOTED_PATH_SINGLE_BYTE_ESCAPES: Record<string, number> = {
@@ -134,15 +135,22 @@ export function decodeGitPath(rawPath: string): string {
  * `prefixArgs` are prepended so tests can run `node fake-git.cjs <git-args>` on Windows,
  * where spawning a `.cmd` wrapper is EINVAL.
  */
-export function setGitExecutableForTests(executable: string | null, prefixArgs: readonly string[] = []): void {
+export function setGitExecutableForTests(
+  executable: string | null,
+  prefixArgs: readonly string[] = [],
+  timeoutScale = 1,
+): void {
   gitExecutableForTests = executable;
   gitExecutablePrefixArgsForTests = executable ? [...prefixArgs] : [];
+  gitTimeoutScaleForTests = executable ? timeoutScale : 1;
 }
 
 export type RunGitOptions = {
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
   maxBuffer?: number | undefined;
+  /** Keep a bounded stderr tail without failing a successful command for prolific warnings. */
+  truncateStderr?: boolean;
   input?: string | undefined;
   /** Test hook: observe the spawned child (e.g. to assert timeout kill). */
   onSpawn?: ((child: { pid?: number }) => void) | undefined;
@@ -196,7 +204,7 @@ function killGitChild(child: ChildProcess): void {
   }
   // Escalate if the child ignores SIGTERM (common on Windows for hung helpers).
   setTimeout(() => {
-    if (child.killed || child.exitCode !== null) return;
+    if (child.exitCode !== null || child.signalCode !== null) return;
     try {
       child.kill("SIGKILL");
     } catch {
@@ -205,16 +213,24 @@ function killGitChild(child: ChildProcess): void {
   }, 1_000).unref?.();
 }
 
+type GitOutput<T> = { stdout: T; stderr: string };
+
 /**
  * Central bounded Git execution: timeout + optional AbortSignal, always kills the child.
  * Preserves stderr/stdout in rejection messages for diagnosis.
  */
-export async function runGit(
+export function runGit<T>(
   projectRoot: string,
   args: string[],
-  options?: RunGitOptions,
-): Promise<{ stdout: string; stderr: string }> {
-  const timeoutMs = resolveGitTimeoutMs(options?.timeoutMs);
+  options: RunGitOptions & { readStdout: (stream: Readable) => Promise<T> },
+): Promise<GitOutput<T>>;
+export function runGit(projectRoot: string, args: string[], options?: RunGitOptions): Promise<GitOutput<string>>;
+export async function runGit<T>(
+  projectRoot: string,
+  args: string[],
+  options?: RunGitOptions & { readStdout?: (stream: Readable) => Promise<T> },
+): Promise<GitOutput<T | string>> {
+  const timeoutMs = Math.max(1, Math.floor(resolveGitTimeoutMs(options?.timeoutMs) * gitTimeoutScaleForTests));
   const maxBuffer = options?.maxBuffer ?? 64 * 1024 * 1024;
   const executable = gitExecutableForTests ?? "git";
   const childArgs = gitExecutablePrefixArgsForTests.length ? [...gitExecutablePrefixArgsForTests, ...args] : args;
@@ -224,7 +240,7 @@ export async function runGit(
     throw createGitError(projectRoot, args, new Error("aborted before start"));
   }
 
-  return await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
+  return await new Promise<GitOutput<T | string>>((resolve, reject) => {
     const child = spawn(executable, childArgs, {
       cwd: projectRoot,
       env: process.env,
@@ -250,15 +266,23 @@ export async function runGit(
       fn();
     };
 
+    const stop = () => {
+      killGitChild(child);
+      // A helper can outlive Git; close inherited pipes so it cannot keep the request open.
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+
     const timer = setTimeout(() => {
       timedOut = true;
-      killGitChild(child);
+      stop();
     }, timeoutMs);
     timer.unref?.();
 
     const onAbort = () => {
       aborted = true;
-      killGitChild(child);
+      stop();
     };
     if (signal) signal.addEventListener("abort", onAbort, { once: true });
 
@@ -274,28 +298,36 @@ export async function runGit(
     // Buffer can split a multibyte UTF-8 sequence across chunk boundaries, replacing both
     // halves with U+FFFD. StringDecoder buffers a dangling partial sequence until the next
     // chunk completes it.
-    const stdoutDecoder = new StringDecoder("utf8");
+    const readStdout = options?.readStdout;
+    const output = readStdout ? Promise.resolve().then(() => readStdout(stdoutStream)) : undefined;
+    const stdoutDecoder = output ? undefined : new StringDecoder("utf8");
     const stderrDecoder = new StringDecoder("utf8");
 
-    stdoutStream.on("data", (chunk: Buffer | string) => {
-      const chunkBytes = typeof chunk === "string" ? Buffer.byteLength(chunk, "utf8") : chunk.length;
-      totalBytes += chunkBytes;
-      if (totalBytes > maxBuffer) {
-        killGitChild(child);
-        settle(() =>
-          reject(createGitError(projectRoot, args, new Error(`stdout exceeded maxBuffer (${maxBuffer} bytes)`))),
-        );
-        return;
-      }
-      stdout += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
+    output?.catch((error: unknown) => {
+      if (timedOut || aborted) return;
+      stop();
+      settle(() => reject(createGitError(projectRoot, args, error)));
     });
+    if (stdoutDecoder)
+      stdoutStream.on("data", (chunk: Buffer | string) => {
+        const chunkBytes = typeof chunk === "string" ? Buffer.byteLength(chunk, "utf8") : chunk.length;
+        totalBytes += chunkBytes;
+        if (totalBytes > maxBuffer) {
+          killGitChild(child);
+          settle(() =>
+            reject(createGitError(projectRoot, args, new Error(`stdout exceeded maxBuffer (${maxBuffer} bytes)`))),
+          );
+          return;
+        }
+        stdout += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
+      });
     stderrStream.on("data", (chunk: Buffer | string) => {
       if (stderrOverflowed) return;
       const chunkBytes = typeof chunk === "string" ? Buffer.byteLength(chunk, "utf8") : chunk.length;
       stderrBytes += chunkBytes;
       const decoded = typeof chunk === "string" ? chunk : stderrDecoder.write(chunk);
       stderr = appendBoundedTail(stderr, decoded, maxBuffer);
-      if (stderrBytes > maxBuffer) {
+      if (!options?.truncateStderr && stderrBytes > maxBuffer) {
         stderrOverflowed = true;
         killGitChild(child);
         settle(() =>
@@ -313,7 +345,7 @@ export async function runGit(
       settle(() => reject(createGitError(projectRoot, args, error)));
     });
     child.on("close", (code, signalName) => {
-      stdout += stdoutDecoder.end();
+      if (stdoutDecoder) stdout += stdoutDecoder.end();
       stderr = appendBoundedTail(stderr, stderrDecoder.end(), maxBuffer);
       settle(() => {
         if (timedOut) {
@@ -338,7 +370,14 @@ export async function runGit(
           );
           return;
         }
-        resolve({ stdout, stderr });
+        if (output) {
+          void output.then(
+            (value) => resolve({ stdout: value, stderr }),
+            (error: unknown) => reject(createGitError(projectRoot, args, error)),
+          );
+        } else {
+          resolve({ stdout, stderr });
+        }
       });
     });
 
@@ -348,8 +387,9 @@ export async function runGit(
         settle(() => reject(createGitError(projectRoot, args, new Error("git child missing stdin pipe"))));
         return;
       }
-      child.stdin.write(options.input);
-      child.stdin.end();
+      // Git can reject the request without reading stdin. Its exit and stderr carry the actual error.
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(options.input);
     }
   });
 }
@@ -401,42 +441,71 @@ export function gitDiffArgs(base: string, head: string, extraArgs: string[] = []
   return ["diff", ...diffSafetyArgs, ...renameArgs, ...extraArgs, "--end-of-options", `${safeBase}..${safeHead}`];
 }
 
-type GitRepositoryFacts = { inside: boolean; root: string | null };
+type GitRepositoryFacts = { inside: boolean; root: string | null; excludes?: string; head?: string | null };
 
-function rememberGitRepositoryFacts(
-  cache: GitDiscoveryCache,
+function gitRepositoryFacts(
   resolvedRoot: string,
-  facts: Promise<GitRepositoryFacts>,
-): void {
-  if (!cache.repositories.has(resolvedRoot)) {
-    cache.repositories.set(
-      resolvedRoot,
-      facts.then((entry) => entry.inside),
-    );
-  }
-  if (!cache.repositoryRoots.has(resolvedRoot)) {
-    cache.repositoryRoots.set(
-      resolvedRoot,
-      facts.then((entry) => entry.root),
-    );
-  }
+  cache?: GitDiscoveryCache,
+  knownWorktree?: boolean,
+): Promise<GitRepositoryFacts> {
+  const cached = cache?.repositories.get(resolvedRoot);
+  if (cached) return cached;
+  const facts = readGitRepositoryFacts(resolvedRoot, cache?.paths, knownWorktree);
+  cache?.repositories.set(resolvedRoot, facts);
+  return facts;
 }
 
-/** Reuse the worktree root Git already reported when the requested directory is its alias. */
-export function rememberGitWorktreeRoot(cache: GitDiscoveryCache, worktreeRoot: string): void {
+/** Reuse Git's answers when its original cwd and the worktree root are aliases of the same directory. */
+export function rememberGitWorktreeRoot(cache: GitDiscoveryCache, worktreeRoot: string, reportedFrom: string): void {
   const resolvedRoot = path.resolve(worktreeRoot);
-  if (cache.repositoryRoots.has(resolvedRoot)) return;
-  rememberGitRepositoryFacts(cache, resolvedRoot, Promise.resolve({ inside: true, root: worktreeRoot }));
+  if (cache.repositories.has(resolvedRoot)) return;
+  const from = gitRepositoryFacts(path.resolve(reportedFrom), cache);
+  cache.repositories.set(
+    resolvedRoot,
+    from.then((facts) => ({ ...facts, root: worktreeRoot })),
+  );
 }
 
-function readGitRepositoryFacts(resolvedRoot: string): Promise<GitRepositoryFacts> {
+async function mayDiscoverGitRepository(projectRoot: string, paths?: PathContext): Promise<boolean> {
+  if (process.env.GIT_DIR !== undefined || process.env.GIT_WORK_TREE !== undefined) return true;
+  let physicalRoot: string;
+  try {
+    // path-identity: physical -- Git discovers the repository through the physical ancestors of its cwd.
+    physicalRoot = paths ? await paths.physical(projectRoot) : fs.realpathSync.native(projectRoot);
+  } catch {
+    return true;
+  }
+  return findGitLocation(physicalRoot) !== null;
+}
+
+function readGitRepositoryFacts(
+  resolvedRoot: string,
+  paths: PathContext | undefined,
+  knownWorktree?: boolean,
+): Promise<GitRepositoryFacts> {
   return (async () => {
+    if (!knownWorktree && !(await mayDiscoverGitRepository(resolvedRoot, paths))) return { inside: false, root: null };
     try {
-      const { stdout } = await runGit(resolvedRoot, ["rev-parse", "--is-inside-work-tree", "--show-toplevel"]);
+      // `--git-path` also handles linked worktrees and absorbed submodules.
+      const { stdout } = await runGit(resolvedRoot, [
+        "rev-parse",
+        "--is-inside-work-tree",
+        "--show-toplevel",
+        "--git-path",
+        "info/exclude",
+        "--default",
+        "HEAD",
+      ]);
       const lines = stdout.split(/\r?\n/);
       const inside = lines[0]?.trim() === "true";
       const rootText = lines[1]?.trim() ?? "";
-      const root = inside && rootText ? normalizePath(rootText) : null;
+      const root = rootText ? normalizePath(rootText) : null;
+      // An unborn HEAD has no output. Ambiguous paths with line breaks must not supply a baseline.
+      if (lines.length === 4) return { inside, root, excludes: lines[2]?.trim() ?? "", head: null };
+      const head = lines[3]?.trim() ?? "";
+      if (lines.length === 5 && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(head)) {
+        return { inside, root, excludes: lines[2]?.trim() ?? "", head };
+      }
       return { inside, root };
     } catch {
       return { inside: false, root: null };
@@ -444,65 +513,38 @@ function readGitRepositoryFacts(resolvedRoot: string): Promise<GitRepositoryFact
   })();
 }
 
-export async function getGitHead(projectRoot: string, cache?: GitDiscoveryCache): Promise<string | null> {
-  const resolvedRoot = path.resolve(projectRoot);
-  const cached = cache?.heads.get(resolvedRoot);
-  if (cached) return await cached;
-  const check = (async () => {
-    try {
-      const { stdout } = await runGit(resolvedRoot, ["rev-parse", "HEAD"]);
-      const hash = stdout.trim();
-      return hash || null;
-    } catch {
-      return null;
-    }
-  })();
-  cache?.heads.set(resolvedRoot, check);
-  return await check;
+export async function getGitHead(projectRoot: string): Promise<string | null> {
+  return (await readGitAnswer(projectRoot, ["rev-parse", "HEAD"])) || null;
 }
 
-/** Git's empty tree is the comparison base before the first commit, in the repository's object format. */
-export async function getGitHeadOrEmptyTree(projectRoot: string, cache?: GitDiscoveryCache): Promise<string | null> {
-  const head = await getGitHead(projectRoot, cache);
-  if (head) return head;
-  if (!(await isGitRepo(projectRoot, cache))) return null;
+/** Use only HEAD captured before discovery. A fresh read here could hide newly committed paths from the next update. */
+export async function getListedGitHead(
+  projectRoot: string,
+  cache: GitDiscoveryCache | undefined,
+): Promise<string | null> {
+  const facts = await cache?.repositories.get(path.resolve(projectRoot));
+  if (!facts?.inside || facts.head === undefined) return null;
+  if (facts.head !== null) return facts.head;
+  // Git computes the empty tree in this repository's object format.
   const { stdout } = await runGit(projectRoot, ["hash-object", "-t", "tree", "--stdin"], { input: "" });
   return stdout.trim() || null;
 }
 
 export async function isGitRepo(projectRoot: string, cache?: GitDiscoveryCache): Promise<boolean> {
   const resolvedRoot = path.resolve(projectRoot);
-  const cached = cache?.repositories.get(resolvedRoot);
-  if (cached) return await cached;
-  if (!cache) {
-    try {
-      const { stdout } = await runGit(resolvedRoot, ["rev-parse", "--is-inside-work-tree"]);
-      return stdout.trim() === "true";
-    } catch {
-      return false;
-    }
-  }
-  const facts = readGitRepositoryFacts(resolvedRoot);
-  rememberGitRepositoryFacts(cache, resolvedRoot, facts);
-  return (await facts).inside;
+  if (cache) return (await gitRepositoryFacts(resolvedRoot, cache)).inside;
+  if (!(await mayDiscoverGitRepository(resolvedRoot))) return false;
+  return (await readGitAnswer(resolvedRoot, ["rev-parse", "--is-inside-work-tree"])) === "true";
 }
 
 export async function getGitRepositoryRoot(projectRoot: string, cache?: GitDiscoveryCache): Promise<string | null> {
   const resolvedRoot = path.resolve(projectRoot);
-  const cached = cache?.repositoryRoots.get(resolvedRoot);
-  if (cached) return await cached;
   if (!cache) {
-    try {
-      const { stdout } = await runGit(resolvedRoot, ["rev-parse", "--show-toplevel"]);
-      const root = normalizePath(stdout.trim());
-      return root || null;
-    } catch {
-      return null;
-    }
+    if (!(await mayDiscoverGitRepository(resolvedRoot))) return null;
+    return normalizePath(await readGitAnswer(resolvedRoot, ["rev-parse", "--show-toplevel"])) || null;
   }
-  const facts = readGitRepositoryFacts(resolvedRoot);
-  rememberGitRepositoryFacts(cache, resolvedRoot, facts);
-  return (await facts).root;
+  const facts = await gitRepositoryFacts(resolvedRoot, cache);
+  return facts.inside ? facts.root : null;
 }
 
 export async function isGitPathTracked(projectRoot: string, file: string): Promise<boolean> {
@@ -993,18 +1035,19 @@ type GitStageSpecialPaths = {
   symlinks: string[];
 };
 
-function parseGitStageSpecialPaths(projectRoot: string, stdout: string): GitStageSpecialPaths {
+function parseGitStageSpecialPaths(projectRoot: string, records: string[], modeAt = 0): GitStageSpecialPaths {
   const gitlinks: string[] = [];
   const symlinks: string[] = [];
   const toAbsolute = createGitListedPathResolver(projectRoot);
-  for (const record of stdout.split("\0").filter(Boolean)) {
-    // Each record is `<mode> <object> <stage>\t<path>`.
+  for (const record of records) {
+    if (record.startsWith("?")) continue;
+    const gitlink = record.startsWith(`${GIT_GITLINK_MODE} `, modeAt);
+    if (!gitlink && !record.startsWith(`${GIT_SYMLINK_MODE} `, modeAt)) continue;
     const tabIndex = record.indexOf("\t");
     if (tabIndex < 0) continue;
-    const rel = record.slice(tabIndex + 1);
-    if (!rel) continue;
-    if (record.startsWith("160000 ")) gitlinks.push(toAbsolute(rel));
-    else if (record.startsWith("120000 ")) symlinks.push(toAbsolute(rel));
+    const listed = record.slice(tabIndex + 1);
+    // In a submodule that is not checked out, Git answers for the superproject: the folder is its own gitlink.
+    if (listed !== "./") (gitlink ? gitlinks : symlinks).push(toAbsolute(listed));
   }
   return { gitlinks, symlinks };
 }
@@ -1018,12 +1061,12 @@ function parseGitStageSpecialPaths(projectRoot: string, stdout: string): GitStag
 export async function listGitStageSpecialPaths(
   projectRoot: string,
   opts?: { gitAvailable?: boolean; recurse?: boolean },
+  direct?: GitStageSpecialPaths,
 ): Promise<GitStageSpecialPaths> {
   if (!(opts?.gitAvailable ?? true)) return { gitlinks: [], symlinks: [] };
   const args = ["ls-files", "--stage", "-z"];
   try {
-    const { stdout } = await runGit(projectRoot, args, { maxBuffer: 64 * 1024 * 1024 });
-    const direct = parseGitStageSpecialPaths(projectRoot, stdout);
+    direct ??= parseGitStageSpecialPaths(projectRoot, (await runGitCollectStdout(projectRoot, args)).split("\0"));
     if (!opts?.recurse || !direct.gitlinks.length) {
       return {
         gitlinks: Array.from(new Set(direct.gitlinks)),
@@ -1074,13 +1117,13 @@ export async function listGitSubmoduleDirectories(
  */
 export async function listGitExcludeFiles(
   projectRoot: string,
-  opts?: { gitAvailable?: boolean; discoveryCache?: GitDiscoveryCache },
+  opts?: { gitAvailable?: boolean; discoveryCache?: GitDiscoveryCache | undefined; knownWorktree?: boolean },
 ): Promise<GitExcludeFile[]> {
   if (!(opts?.gitAvailable ?? true)) return [];
   const resolvedRoot = path.resolve(projectRoot);
   const cached = opts?.discoveryCache?.excludeFiles.get(resolvedRoot);
   if (cached) return await cached;
-  const check = listGitExcludeFilesUncached(resolvedRoot, opts?.discoveryCache);
+  const check = listGitExcludeFilesUncached(resolvedRoot, opts?.discoveryCache, opts?.knownWorktree);
   opts?.discoveryCache?.excludeFiles.set(resolvedRoot, check);
   return await check;
 }
@@ -1094,15 +1137,21 @@ async function readGitAnswer(projectRoot: string, args: string[]): Promise<strin
   }
 }
 
-async function listGitExcludeFilesUncached(projectRoot: string, cache?: GitDiscoveryCache): Promise<GitExcludeFile[]> {
-  const [baseDir, repositoryExcludes, configured] = await Promise.all([
-    getGitRepositoryRoot(projectRoot, cache),
-    // `--git-path` resolves `info/exclude` correctly when `.git` is a file, as it is in
-    // linked worktrees and submodules, where guessing `<root>/.git/info` would miss it.
-    readGitAnswer(projectRoot, ["rev-parse", "--git-path", "info/exclude"]),
+async function listGitExcludeFilesUncached(
+  projectRoot: string,
+  cache: GitDiscoveryCache | undefined,
+  knownWorktree: boolean | undefined,
+): Promise<GitExcludeFile[]> {
+  const [facts, configured] = await Promise.all([
+    gitRepositoryFacts(projectRoot, cache, knownWorktree),
     readGitAnswer(projectRoot, ["config", "--get", "core.excludesFile"]),
   ]);
+  let baseDir = !cache || facts.inside ? facts.root : null;
+  if (!cache && baseDir && facts.excludes === undefined) baseDir = await getGitRepositoryRoot(projectRoot);
   if (!baseDir) return [];
+  // An ambiguous line-oriented response falls back to the standalone exclude query.
+  const repositoryExcludes =
+    facts.excludes ?? (await readGitAnswer(projectRoot, ["rev-parse", "--git-path", "info/exclude"]));
   const candidates: Array<{ file: string; priority: number }> = [];
   if (repositoryExcludes) {
     candidates.push({ file: normalizePath(path.resolve(projectRoot, repositoryExcludes)), priority: 1 });
@@ -1147,9 +1196,16 @@ export async function listUntrackedFiles(
   opts?: { gitAvailable?: boolean; respectGitignore?: boolean; discoveryCache?: GitDiscoveryCache },
 ): Promise<string[]> {
   if (!(opts?.gitAvailable ?? true)) return [];
-  // With a shared cache the child also reads the tracked entries, so `listUntrackedAndFlaggedFiles` later in the same
-  // operation reuses it instead of spawning another child (a config hash or discovery pass usually lists first).
-  return (await listWorktreeListing(projectRoot, opts, !!opts?.discoveryCache)).untracked;
+  if (opts?.discoveryCache) return (await listUntrackedAndFlaggedFiles(projectRoot, opts)).untracked;
+  const records = await readWorktreeRecords(
+    projectRoot,
+    ["ls-files", "--others", "-z"],
+    opts?.respectGitignore ?? true,
+  );
+  const absolute = createGitListedPathResolver(projectRoot);
+  const untracked = new Set<string>();
+  for (const record of records) if (record) untracked.add(absolute(record));
+  return Array.from(untracked);
 }
 
 /**
@@ -1164,26 +1220,30 @@ export async function listUntrackedAndFlaggedFiles(
   projectRoot: string,
   opts?: { respectGitignore?: boolean; discoveryCache?: GitDiscoveryCache },
 ): Promise<GitWorktreeListing> {
-  return await listWorktreeListing(projectRoot, opts, true);
-}
-
-async function listWorktreeListing(
-  projectRoot: string,
-  opts: { respectGitignore?: boolean; discoveryCache?: GitDiscoveryCache } | undefined,
-  includeTracked: boolean,
-): Promise<GitWorktreeListing> {
   const respectGitignore = opts?.respectGitignore ?? true;
   const cache = opts?.discoveryCache?.untrackedFiles;
-  const cacheKey = worktreeListingCacheKey(projectRoot, respectGitignore);
-  const cached = cache?.get(cacheKey);
-  if (cached) {
-    if (!includeTracked) return await cached;
-    const listing = await cached;
-    if (listing.flaggedFiles) return listing;
-  }
-  const pending = listWorktreeListingUncached(projectRoot, respectGitignore, includeTracked);
-  cache?.set(cacheKey, pending);
+  const key = worktreeListingCacheKey(projectRoot, respectGitignore);
+  const cached = cache?.get(key);
+  if (cached) return await cached;
+  const pending = listWorktreeListingUncached(projectRoot, respectGitignore);
+  cache?.set(key, pending);
   return await pending;
+}
+
+/** List all candidates, using Git's own recursion only when the index actually holds a submodule. */
+export async function listGitWorktreeCandidates(
+  projectRoot: string,
+  opts?: { discoveryCache?: GitDiscoveryCache },
+): Promise<{ tracked: Iterable<string>; untracked: string[]; stageSpecial: GitStageSpecialPaths }> {
+  const listing = await listUntrackedAndFlaggedFiles(projectRoot, opts);
+  const direct = listing.stageSpecial();
+  const { untracked } = listing;
+  if (!direct.gitlinks.length) return { tracked: listing.trackedPaths(), untracked, stageSpecial: direct };
+  const [tracked, stageSpecial] = await Promise.all([
+    listTrackedFiles(projectRoot, { recurseSubmodules: true }),
+    listGitStageSpecialPaths(projectRoot, { recurse: true }, direct),
+  ]);
+  return { tracked, untracked, stageSpecial };
 }
 
 function worktreeListingCacheKey(projectRoot: string, respectGitignore: boolean): string {
@@ -1196,54 +1256,48 @@ function isFlaggedTag(tag: string): boolean {
   return tag === "S" || isAssumeUnchanged;
 }
 
-async function listWorktreeListingUncached(
-  projectRoot: string,
-  respectGitignore: boolean,
-  includeTracked: boolean,
-): Promise<GitWorktreeListing> {
-  const args = includeTracked ? ["ls-files", "--cached", "--others", "-v", "-z"] : ["ls-files", "--others", "-z"];
+async function readWorktreeRecords(projectRoot: string, args: string[], respectGitignore: boolean): Promise<string[]> {
   if (respectGitignore) args.push("--exclude-standard");
   try {
-    const stdout = await runGitCollectStdout(projectRoot, args);
-    // git ls-files -z NUL-delimits entries; the trailing split segment is always an
-    // empty string, not a filename, so filter it out without trimming (a leading or
-    // trailing whitespace character can be a legitimate part of a real filename).
-    const records = stdout.split("\0");
-    const toAbsolute = createGitListedPathResolver(projectRoot);
-    const untracked = new Set<string>();
-    if (!includeTracked) {
-      for (const rel of records) {
-        if (rel) untracked.add(toAbsolute(rel));
-      }
-      return { untracked: Array.from(untracked), flaggedFiles: undefined, trackedPaths: undefined };
-    }
-    // `-v` prefixes each record with `<tag> `: `?` for an untracked path, otherwise the tracked entry's state. A
-    // lowercase tag marks an assume-unchanged entry and `S` a skip-worktree entry. Flagged paths stay as Git lists
-    // them until a caller asks: a sparse checkout flags most of a large repository.
-    const flaggedListed: string[] = [];
-    for (const record of records) {
-      const tag = record.charAt(0);
-      if (!tag || tag === "H") continue;
-      if (tag === "?") untracked.add(toAbsolute(record.slice(2)));
-      else if (isFlaggedTag(tag)) flaggedListed.push(record.slice(2));
-    }
-    let flaggedFiles: readonly string[] | undefined;
-    let trackedPaths: Set<string> | undefined;
-    return {
-      untracked: Array.from(untracked),
-      flaggedFiles: () => (flaggedFiles ??= flaggedListed.map(toAbsolute)),
-      trackedPaths: () => {
-        if (trackedPaths) return trackedPaths;
-        trackedPaths = new Set<string>();
-        for (const record of records) {
-          if (record && !record.startsWith("?")) trackedPaths.add(toAbsolute(record.slice(2)));
-        }
-        return trackedPaths;
-      },
-    };
+    const { stdout } = await runGit(projectRoot, args, { maxBuffer: 2 * GIT_LISTING_MAX_BUFFER });
+    return stdout.split("\0");
   } catch (error) {
     throw createGitError(projectRoot, args, error);
   }
+}
+
+async function listWorktreeListingUncached(
+  projectRoot: string,
+  respectGitignore: boolean,
+): Promise<GitWorktreeListing> {
+  const args = ["ls-files", "--cached", "--others", "-v", "-z", "--stage"];
+  const records = await readWorktreeRecords(projectRoot, args, respectGitignore);
+  const toAbsolute = createGitListedPathResolver(projectRoot);
+  const untracked = new Set<string>();
+  // Others: `? <path>`. Tracked: `<tag> <mode> <blob> <stage>\t<path>`.
+  // An untracked path itself may contain a tab. Parse its tag first and never trim names.
+  const flaggedListed: string[] = [];
+  for (const record of records) {
+    const tag = record.charAt(0);
+    if (!tag || tag === "H") continue;
+    if (tag === "?") untracked.add(toAbsolute(record.slice(2)));
+    else if (isFlaggedTag(tag)) flaggedListed.push(record.slice(record.indexOf("\t") + 1));
+  }
+  let flaggedFiles: readonly string[] | undefined;
+  let trackedPaths: Set<string> | undefined;
+  return {
+    untracked: Array.from(untracked),
+    flaggedFiles: () => (flaggedFiles ??= flaggedListed.map(toAbsolute)),
+    stageSpecial: () => parseGitStageSpecialPaths(projectRoot, records, 2),
+    trackedPaths: () => {
+      if (trackedPaths) return trackedPaths;
+      trackedPaths = new Set<string>();
+      for (const record of records) {
+        if (record && !record.startsWith("?")) trackedPaths.add(toAbsolute(record.slice(record.indexOf("\t") + 1)));
+      }
+      return trackedPaths;
+    },
+  };
 }
 
 /**

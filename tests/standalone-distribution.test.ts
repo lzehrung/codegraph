@@ -159,6 +159,10 @@ async function createFakePackageRoot(root: string, target: string): Promise<{ pa
     '{"name":"@lzehrung/codegraph-native","version":"9.8.7"}\n',
   );
   await fsp.writeFile(path.join(nativeRoot, `index.${definition.nativeSuffix}.node`), "native");
+  if (["win32-x64", "linux-x64", "darwin-arm64"].includes(target)) {
+    const name = definition.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector";
+    await fsp.writeFile(path.join(nativeRoot, name), "stdio", { mode: 0o755 });
+  }
   const unrelatedNativeRoot = path.join(packageRoot, "node_modules", "@lzehrung", "codegraph-native-unused");
   await fsp.mkdir(unrelatedNativeRoot, { recursive: true });
   await fsp.writeFile(
@@ -304,6 +308,15 @@ describe("standalone distribution", () => {
     expect(entries).toContain(
       `codegraph-${target}/node_modules/@lzehrung/codegraph-native-${result.manifest.nativeSuffix}/`,
     );
+    const connectorFiles = result.manifest.files.filter((file: { path: string }) =>
+      file.path.includes("codegraph-connector"),
+    );
+    if (["win32-x64", "linux-x64", "darwin-arm64"].includes(target)) {
+      const name = process.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector";
+      const relative = `node_modules/@lzehrung/codegraph-native-${result.manifest.nativeSuffix}/${name}`;
+      expect(entries).toContain(`codegraph-${target}/${relative}`);
+      expect(connectorFiles).toEqual([expect.objectContaining({ path: relative, size: 5 })]);
+    } else expect(connectorFiles).toEqual([]);
     expect(entries).not.toContain(`codegraph-${target}/node_modules/@lzehrung/codegraph-native-unused/`);
   });
 

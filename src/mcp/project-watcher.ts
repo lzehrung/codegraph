@@ -2,7 +2,12 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import picomatch from "picomatch";
-import { AGENT_FRESHNESS_CHECK_INTERVAL_MS, type AgentFreshnessResult, type AgentSession } from "../agent/session.js";
+import {
+  AGENT_FRESHNESS_CHECK_INTERVAL_MS,
+  withRefreshListing,
+  type AgentFreshnessResult,
+  type AgentSession,
+} from "../agent/session.js";
 import { attachSessionChangeWatch, verifyWatchedFileEvent } from "../agent/watched-freshness.js";
 import { PROJECT_CACHE_DIRECTORY } from "../indexer/build-cache/location.js";
 import { isRelativePathInside } from "../util/discovery-path.js";
@@ -828,7 +833,7 @@ export function createWatchController(session: AgentSession, options: WatchContr
         // this refresh started reopened its burst, and a pause or a close ended the watching, so it is not due now.
         if (token !== turnToken) return;
         tookTurn = true;
-        await checkAndRebuild(token);
+        await withRefreshListing(session, () => checkAndRebuild(token));
       });
       // After every refresh, so a directory that a query already rebuilt around still gets its watch.
       if (tookTurn) await current?.refreshDirectories();

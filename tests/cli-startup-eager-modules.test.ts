@@ -161,7 +161,10 @@ describe("CLI startup eager module loading", () => {
     // The new marker probe is a lightweight path lookup, not the installer or its parsers.
     const markerProbe = doctor.modules.filter((url) => modulePathEndsWith(url, "/installer/skill-paths.js"));
     expect(markerProbe).toHaveLength(1);
-    expect(doctor.count - markerProbe.length).toBeLessThan(33);
+    // Looking for `.git` on disk spares projects outside Git a process.
+    const gitMarkers = doctor.modules.filter((url) => modulePathEndsWith(url, "/util/repository-anchor.js"));
+    expect(gitMarkers).toHaveLength(1);
+    expect(doctor.count - markerProbe.length - gitMarkers.length).toBeLessThan(33);
     expect(doctor.modules.some((url) => modulePathEndsWith(url, "/installer/registry.js"))).toBe(false);
     expect(doctor.modules.some((url) => modulePathEndsWith(url, "/installer/refresh-config.js"))).toBe(false);
     // Shared scalar string helpers must not pull AST or collection utilities into doctor startup.

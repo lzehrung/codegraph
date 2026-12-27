@@ -146,7 +146,7 @@
     "graph:mermaid": "node ./dist/cli.js graph --mermaid --progress --symbols-detailed --output graph.mermaid.mmd",
     "graph:dot": "node ./dist/cli.js graph --dot --progress --symbols-detailed --output graph.dot",
     "visualizer:start": "http-server ./src/viewer -p 4173 -c-1",
-    "build:native": "npm run build --workspace=@lzehrung/codegraph-native",
+    "build:native": "npm run build --workspace=@lzehrung/codegraph-native && node ./scripts/build-connector.mjs",
     "native:create-npm-dirs": "npm run create-npm-dirs --workspace=@lzehrung/codegraph-native",
     "native:artifacts": "npm run artifacts --workspace=@lzehrung/codegraph-native",
     "native:check-artifacts": "node ./scripts/check-native-artifacts.mjs",

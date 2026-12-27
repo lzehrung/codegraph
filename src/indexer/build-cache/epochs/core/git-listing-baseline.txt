@@ -1,0 +1,1 @@
+Reconcile tracked membership from the Git revision observed before discovery.

@@ -8,7 +8,11 @@ export function createParseErrorReportingStdin(input: Readable, output: Writable
   let pending = Buffer.alloc(0);
   const processFrame = (rawFrame: Buffer, stream: Transform): Error | undefined => {
     const frame = rawFrame.at(-1) === 13 ? rawFrame.subarray(0, -1) : rawFrame;
-    if (!frame.length) return;
+    if (!frame.length) {
+      // Only the private duplex owner stream uses blank frames as liveness probes.
+      if (Object.is(input, output) && rawFrame.length === 0) output.write("\n");
+      return;
+    }
     if (frame.length > MAX_MCP_STDIO_FRAME_BYTES) {
       return new Error("MCP stdio frame exceeded 10 MiB.");
     }

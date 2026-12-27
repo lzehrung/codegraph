@@ -6,11 +6,11 @@ import { clearMemoryCache, computeConfigHash, configHashChanged } from "../src/i
 import { buildProjectIndexIncremental } from "../src/indexer/build-index.js";
 import { resolveIncrementalFilePlan, type IncrementalFilePlan } from "../src/indexer/incremental-plan.js";
 import type { BuildOptions } from "../src/indexer/types.js";
-import * as gitModule from "../src/util/git.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { gitCommandsOf } from "./helpers/git-trace.js";
 import { MAPPED_EDITS, MAPPED_EXTENSIONS, writeMappedFile } from "./helpers/mapped-file-edits.js";
 import {
   WARM_BUILDS,
@@ -315,10 +315,11 @@ describe("an update that lists Git's candidates", () => {
       await buildProjectIndexIncremental(root, { ...SETTINGS, cache: "disk" });
       await writeFiles(root, { "tracked.ts": "export const tracked = 2;\n" });
 
-      const trackedSpy = vi.spyOn(gitModule, "listTrackedFiles");
-      await buildProjectIndexIncremental(root, { ...SETTINGS, cache: "disk" });
-      listings.push(trackedSpy.mock.calls.length);
-      trackedSpy.mockRestore();
+      const commands = await gitCommandsOf(
+        () => buildProjectIndexIncremental(root, { ...SETTINGS, cache: "disk" }),
+        "--others",
+      );
+      listings.push(commands.length);
     }
 
     expect(listings).toEqual([1, 1]);

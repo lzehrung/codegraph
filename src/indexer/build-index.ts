@@ -192,7 +192,8 @@ import {
   type ScopeInputs,
 } from "./build-cache/scope-manifests.js";
 import { moduleSignatureEnvironment, moduleSignatureFor } from "./build-cache/module-signature.js";
-import { cacheRoot, repositoryAnchorMemoActive, runWithRepositoryAnchorMemo } from "./build-cache/location.js";
+import { cacheRoot } from "./build-cache/location.js";
+import { repositoryAnchorMemoActive, runWithRepositoryAnchorMemo } from "../util/repository-anchor.js";
 import {
   type BuildOptions,
   type BuildReport,
@@ -4077,6 +4078,14 @@ export async function discoverIndexSources(
   let missingLinks: readonly string[] = [];
   let watchedLinks: readonly string[] = [];
   let gitCandidates: GitCandidateSet | null | undefined;
+  // A disk build that opts out of Git listing still needs a baseline from before its filesystem scan.
+  if (
+    discoveryContext &&
+    opts?.cache === "disk" &&
+    (opts.discovery?.useGitignore === false || opts.discovery?.gitignoreRoot)
+  ) {
+    await isGitRepo(projectRoot, discoveryContext.git);
+  }
   const files = await listProjectFilesWithGitCandidates(projectRoot, projectPatternsForLanguageExtensions(opts), {
     ...opts?.discovery,
     ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),

@@ -360,7 +360,9 @@ describe("a Git that reports the spelling of the alias", () => {
     "  stdout = Buffer.from(answer);",
     "};",
     'if (fake.toplevel && args[0] === "rev-parse" && args.includes("--show-toplevel") && startedAt()) {',
-    '  rewrite((args.includes("--is-inside-work-tree") ? "true\\n" : "") + fake.toplevel + "\\n");',
+    '  const lines = stdout.toString("utf8").split("\\n");',
+    '  lines[args.includes("--is-inside-work-tree") ? 1 : 0] = fake.toplevel;',
+    '  rewrite(lines.join("\\n"));',
     '} else if (fake.absolute && args[0] === "ls-files" && args[1] === "-z" && startedAt()) {',
     '  const records = stdout.toString("utf8").split("\\0").filter(Boolean);',
     '  rewrite(records.map((record) => path.join(fake.absolute, record) + "\\0").join(""));',
@@ -384,7 +386,7 @@ describe("a Git that reports the spelling of the alias", () => {
     return async () => (await fsp.readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean);
   }
 
-  const TOPLEVEL_QUESTION = "rev-parse --is-inside-work-tree --show-toplevel";
+  const TOPLEVEL_QUESTION = "rev-parse --is-inside-work-tree --show-toplevel --git-path info/exclude --default HEAD";
 
   it.for(ALIAS_KINDS)("lists from Git when it reports the root as a %s spells it", async (kind, context) => {
     const { root } = await createProject("repository");

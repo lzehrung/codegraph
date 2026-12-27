@@ -4,7 +4,7 @@ import {
   searchUsesQueryIndex,
   type AgentSearchMode,
 } from "../agent/search.js";
-import { checkSessionFreshness, type AgentSession } from "../agent/session.js";
+import { checkSessionFreshness, withRefreshListing, type AgentSession } from "../agent/session.js";
 import { registerSessionInvalidationHook } from "../agent/session-lifecycle.js";
 import type { ProgressUpdate } from "../types.js";
 import { mcpCancellationError } from "./cancellation.js";
@@ -341,7 +341,7 @@ export function createMcpIndexReadiness(session: AgentSession, options: McpIndex
     // build it again outside the budget. So the loads run again, and the target-dependent follow-up with them, inside
     // the same wait. Each round ends with the check that starts the next one.
     const ready = track(
-      (async (): Promise<void> => {
+      withRefreshListing(session, async (): Promise<void> => {
         await checkSessionFreshness(session);
         for (let round = 0; round < MAX_READINESS_ROUNDS; round += 1) {
           const loadedAt = invalidations;
@@ -356,7 +356,7 @@ export function createMcpIndexReadiness(session: AgentSession, options: McpIndex
           await checkSessionFreshness(session);
           if (invalidations === loadedAt) return;
         }
-      })(),
+      }),
     );
     if ((await settleWithinBudget(ready, options.waitMs, signal)) === "ready") return;
     const waitedMs = Math.round(performance.now() - startedAt);

@@ -1130,6 +1130,37 @@ describe("git-native project file discovery", () => {
     expect(files.some((file) => file.endsWith("/plugins/example/plugin.ts"))).toBe(true);
   });
 
+  it("finishes in a clone whose submodules are not checked out", async () => {
+    // In the empty folder of such a submodule, Git answers for the superproject.
+    const allow = ["-c", "protocol.file.allow=always"];
+    const plugin = await makeRepo("codegraph-discovery-missing-submodule-src-");
+    await createFile(path.join(plugin, "plugin.ts"), "export const plugin = 1;\n");
+    git(plugin, ["add", "."]);
+    git(plugin, ["commit", "-m", "plugin"]);
+    const app = await makeRepo("codegraph-discovery-missing-submodule-app-");
+    await createFile(path.join(app, "app.ts"), "export const app = 1;\n");
+    git(app, ["add", "."]);
+    git(app, [...allow, "submodule", "add", normalize(plugin), "plugins/example"]);
+    git(app, ["commit", "-m", "app"]);
+
+    const clone = await makeRepo("codegraph-discovery-missing-submodule-clone-");
+    git(clone, ["clone", "-q", normalize(app), "direct"]);
+    // The checked-out submodule `app` has a submodule of its own that is not.
+    await createFile(path.join(clone, "outer.ts"), "export const outer = 1;\n");
+    git(clone, [...allow, "submodule", "add", normalize(app), "nested"]);
+
+    const listed = async (root: string) =>
+      (await listProjectFiles(root))
+        .map((file) => normalize(path.relative(root, file)))
+        .filter((file) => file.endsWith(".ts"));
+    const direct = path.join(clone, "direct");
+    expect(await listed(direct)).toEqual(["app.ts"]);
+    expect(await listGitSubmoduleDirectories(path.join(direct, "plugins/example"), { recurse: true })).toEqual([]);
+    expect(await listed(clone)).toEqual(expect.arrayContaining(["nested/app.ts", "outer.ts"]));
+    git(direct, [...allow, "submodule", "--quiet", "update", "--init"]);
+    expect((await listed(direct)).sort()).toEqual(["app.ts", "plugins/example/plugin.ts"]);
+  }, 60_000);
+
   it("screens Git candidates for safe symlink directories without a second tree walk", async () => {
     const root = await makeRepo("codegraph-discovery-git-symlink-");
     const packageDir = path.join(root, "packages", "core");
@@ -1598,6 +1629,43 @@ describe("git-native project file discovery", () => {
     }
   });
 
+  it("falls back to the complete source list when only recursive submodule listing fails", async () => {
+    const root = await makeRepo("codegraph-discovery-submodule-listing-failure-");
+    const submodule = await makeRepo("codegraph-discovery-submodule-listing-source-");
+    await createFile(path.join(root, "main.ts"), "export const main = 1;\n");
+    await createFile(path.join(submodule, "library.ts"), "export const library = 1;\n");
+    git(submodule, ["add", "."]);
+    git(submodule, ["commit", "-m", "library"]);
+    git(root, ["-c", "protocol.file.allow=always", "submodule", "add", normalize(submodule), "plugins/library"]);
+    git(root, ["add", "."]);
+    git(root, ["commit", "-m", "initial"]);
+    await createFile(path.join(root, "scratch.ts"), "export const scratch = 1;\n");
+    await createFile(path.join(root, ".gitignore"), "ignored.ts\n");
+    await createFile(path.join(root, "ignored.ts"), "export const ignored = 1;\n");
+    const script = path.join(root, "fake-git.cjs");
+    await fs.writeFile(
+      script,
+      [
+        'const { spawnSync } = require("node:child_process");',
+        "const args = process.argv.slice(2);",
+        'if (args[0] === "ls-files" && args.includes("--recurse-submodules")) process.exit(128);',
+        'process.exitCode = spawnSync("git", args, { stdio: "inherit", windowsHide: true }).status ?? 1;',
+      ].join("\n"),
+    );
+    setGitExecutableForTests(process.execPath, [script]);
+    const steps: string[] = [];
+    const files = await listProjectFilesWithGitCandidates(root, ["**/*.ts"], {
+      onDiscoveryTiming: ({ name }) => steps.push(name),
+      logLevel: "silent",
+    });
+    expect(files.map((file) => normalize(path.relative(root, file))).sort()).toEqual([
+      "main.ts",
+      "plugins/library/library.ts",
+      "scratch.ts",
+    ]);
+    expect(steps).toContain("filesystem-scan");
+  });
+
   it("does not walk gitignored trees to collect .gitignore files", async () => {
     const root = await makeRepo("codegraph-discovery-ignored-tree-gitignore-");
     await createFile(path.join(root, ".gitignore"), "data/\n");
@@ -1646,7 +1714,8 @@ describe("git-native project file discovery", () => {
   });
 
   it("does not record git-list timing when a Git probe times out before listing", async () => {
-    const root = await makeRepo("codegraph-discovery-git-probe-timeout-timing-");
+    const repository = await makeRepo("codegraph-discovery-git-probe-timeout-timing-");
+    const root = path.join(repository, "scope");
     await createFile(path.join(root, "main.ts"), "export const value = 1;\n");
     git(root, ["add", "main.ts"]);
     git(root, ["commit", "-m", "source"]);
@@ -1883,24 +1952,28 @@ describe("git-native project file discovery", () => {
     expect(paths.has(normalize(path.join(alias, "vendor", "package.json")))).toBe(false);
   });
 
-  it("honors initialized submodule exclude sources for metadata", async () => {
+  it.each(["absorbed", "standalone"] as const)("honors %s submodule exclude sources for metadata", async (kind) => {
     const submodule = await makeRepo("codegraph-discovery-meta-submodule-exclude-src-");
     const packageJson = path.join(submodule, "package.json");
     await createFile(packageJson, JSON.stringify({ name: "ignored-submodule-pkg" }, null, 2));
-    git(submodule, ["add", "-f", "package.json"]);
+    await createFile(path.join(submodule, "tsconfig.json"), "{}\n");
+    git(submodule, ["add", "-f", "package.json", "tsconfig.json"]);
     git(submodule, ["commit", "-m", "package"]);
 
     const root = await makeRepo("codegraph-discovery-meta-submodule-exclude-super-");
     await createFile(path.join(root, "src", "app.ts"), "export const app = 1;\n");
     git(root, ["add", "."]);
     git(root, ["commit", "-m", "app"]);
-    git(root, ["-c", "protocol.file.allow=always", "submodule", "add", normalize(submodule), "plugins/example"]);
     const initializedSubmodule = path.join(root, "plugins", "example");
+    if (kind === "standalone") git(root, ["clone", normalize(submodule), "plugins/example"]);
+    git(root, ["-c", "protocol.file.allow=always", "submodule", "add", normalize(submodule), "plugins/example"]);
+    expect((await fs.lstat(path.join(initializedSubmodule, ".git"))).isDirectory()).toBe(kind === "standalone");
     const excludePath = git(initializedSubmodule, ["rev-parse", "--git-path", "info/exclude"]);
     await fs.writeFile(path.resolve(initializedSubmodule, excludePath), "package.json\n", "utf8");
 
     const paths = new Set((await discoverProjectFiles(root)).map((item) => normalize(item.path)));
     expect(paths.has(normalize(path.join(root, "plugins", "example", "package.json")))).toBe(false);
+    expect(paths.has(normalize(path.join(initializedSubmodule, "tsconfig.json")))).toBe(true);
   });
 
   it("honors physical submodule exclude sources through a repository symlink", async () => {

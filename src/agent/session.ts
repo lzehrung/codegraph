@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { boundList } from "../presentation/bounds.js";
@@ -17,6 +18,7 @@ import {
 import { createInputCheck, type InputChange, type InputCheck } from "../indexer/index-inputs.js";
 import { resolveIncrementalFilePlan, type IncrementalFilePlan, type PathStats } from "../indexer/incremental-plan.js";
 import { computeConfigHash } from "../indexer/build-cache/manifest.js";
+import { runWithRepositoryAnchorMemo } from "../util/repository-anchor.js";
 import type { BuildOptions, BuildReport, IncrementalBuildOptions, ProjectIndex } from "../indexer/types.js";
 import {
   memoryEngineHistory,
@@ -190,6 +192,20 @@ type AgentSessionFilePlan = AgentDiscoverySettings & {
    */
   reachesLinkedFiles: boolean;
 };
+
+type PreparedRefresh = { plan: AgentSessionFilePlan; discoveryContext: ProjectDiscoveryContext; mark: WatchMark };
+type RefreshListing = { session: AgentSession; take?: (() => PreparedRefresh | undefined) | undefined };
+const refreshListing = new AsyncLocalStorage<RefreshListing>();
+
+/** Share a successful freshness scan only with the load in the same MCP operation. */
+export async function withRefreshListing<T>(session: AgentSession, run: () => Promise<T>): Promise<T> {
+  const scope: RefreshListing = { session };
+  try {
+    return await refreshListing.run(scope, run);
+  } finally {
+    scope.take = undefined;
+  }
+}
 
 type AgentFreshnessDiff = {
   changedFiles: string[];
@@ -731,22 +747,29 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
 
   const loadBase = async (): Promise<AgentProjectBaseSnapshot> => {
     if (cachedBase) return cachedBase;
-    const loadPromise = (async () => {
+    const refresh = refreshListing.getStore();
+    const take = refresh?.session === session ? refresh.take : undefined;
+    if (take && refresh) refresh.take = undefined;
+    const prepared = take?.();
+    const loadPromise = runWithRepositoryAnchorMemo(async () => {
       const buildMark = markWatch();
       const buildStartedAt = Date.now();
       const invalidationsAtStart = invalidations;
-      const discoveryContext = createProjectDiscoveryContext(options.root);
+      const discoveryContext = prepared?.discoveryContext ?? createProjectDiscoveryContext(options.root);
       // A previous listing already paid for planning. Let the build revalidate membership directly instead of
       // making another listing first: a new file or a self-hiding ignore rule can leave the manifest generation intact.
       const hasListing = cachedFilePlan !== undefined;
-      const filePlan: AgentSessionFilePlan = hasListing
-        ? {
-            ...(await resolveAgentDiscoverySettings(options, discoveryContext)),
-            files: [],
-            startedAt: buildMark.startedAt,
-            reachesLinkedFiles: false,
-          }
-        : await loadFilePlan(discoveryContext);
+      let filePlan = prepared?.plan;
+      if (!filePlan) {
+        filePlan = hasListing
+          ? {
+              ...(await resolveAgentDiscoverySettings(options, discoveryContext)),
+              files: [],
+              startedAt: buildMark.startedAt,
+              reachesLinkedFiles: false,
+            }
+          : await loadFilePlan(discoveryContext);
+      }
       // The plan hashed the configuration before it listed any file, and the context shares that hash. A session that
       // reuses an earlier listing hashes it here, before the build. A manual one checks nothing later, so it keeps none.
       const configurationIdentity =
@@ -762,7 +785,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const { incrementalPlan, sourceListing, ...filePlanSettings } = filePlan;
       const { discoveryOptions, graphOptions, languageExtensions, cacheLocation, startedAt } = filePlanSettings;
       let files = filePlan.files;
-      const planMark = hasListing ? buildMark : cachedFilePlanMark;
+      const planMark = prepared?.mark ?? (hasListing ? buildMark : cachedFilePlanMark);
       let reachesLinkedFiles = filePlan.reachesLinkedFiles;
       const buildOptions: IncrementalBuildOptions = {
         ...options.buildOptions,
@@ -833,7 +856,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         buildReport,
         analysis: summarizeAnalysis({ index, report: buildReport }),
       };
-    })();
+    });
     cachedBase = loadPromise;
     loadPromise.catch(() => {
       if (cachedBase === loadPromise) cachedBase = undefined;
@@ -1090,7 +1113,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     }
 
     const scanMark = markWatch();
-    const scan: Promise<AgentFreshnessResult> = (async (): Promise<AgentFreshnessResult> => {
+    const scan = runWithRepositoryAnchorMemo(async (): Promise<AgentFreshnessResult> => {
       if (cachedBase) await cachedBase;
       else if (cachedFilePlan) await cachedFilePlan;
       // The baseline that this scan checks, read before any file is: the stats below cannot be older than it.
@@ -1116,7 +1139,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
           options,
           discoveryContext,
           scanMark.coverage !== undefined,
-          indexedConfiguration ? undefined : "path-poll",
+          indexedConfiguration ? "load" : "path-poll",
         ),
       ]);
       const [currentSignatures, inputChanges] = await Promise.all([
@@ -1188,6 +1211,15 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
             // The stats were compared with the baseline that is still the session's, so the change is real even when
             // markChanged detached this scan. Holding the refresh back would starve it while events keep arriving.
             invalidate();
+            const scope = refreshListing.getStore();
+            if (scope?.session === session && indexedConfiguration) {
+              const revision = invalidations;
+              scope.take = () => {
+                if (revision !== invalidations || scanMark.generation !== changeGeneration) return undefined;
+                if (scanMark.coverage !== changeWatch?.coverage()) return undefined;
+                return { plan: currentFilePlan, discoveryContext, mark: scanMark };
+              };
+            }
             result = { state: "refreshed", changedFiles };
           }
         }
@@ -1195,12 +1227,12 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       if (scanMark.generation === changeGeneration) {
         lastFreshnessCheckedAt = Date.now();
         lastFreshnessResult = result;
-        // A scan that found changes leaves no baseline: the snapshot is stale, or `invalidate` dropped it for a rebuild.
+        // A scan reporting staleness cannot vouch for the old snapshot. A refresh already cleared its old baseline.
         if (result.state === "fresh") recordWatchedBaseline(signatures, scanMark, currentFilePlan);
-        else watchedBaseline = undefined;
+        else if (result.state === "stale") watchedBaseline = undefined;
       }
       return result;
-    })().finally(() => {
+    }).finally(() => {
       // `markChanged` and `invalidate` detach a running scan, and a newer one may hold the slot by the time this one
       // ends. That scan is not this one's to clear.
       if (freshnessInFlight === scan) freshnessInFlight = undefined;

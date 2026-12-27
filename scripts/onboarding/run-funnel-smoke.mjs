@@ -22,7 +22,8 @@ import {
   readReleaseCandidateManifest,
   selectReleaseCandidatePackages,
 } from "../certification/package-contract-lib.mjs";
-import { currentNativeTargetSuffix } from "../certification/package-smoke-lib.mjs";
+import { currentNativeTargetSuffix, stopSmokeOwner } from "../certification/package-smoke-lib.mjs";
+import { getNativeTargetMetadata } from "../native-targets-lib.mjs";
 
 export const DEFAULT_FUNNEL_TIMEOUT_MS = 120_000;
 export const FUNNEL_DOCTOR_INSTALL_BUDGET_MS = 120_000;
@@ -584,13 +585,18 @@ async function runProductChecks(context, runtime) {
   });
   await runManualCheck(context, "mcp-handshake", "mcp-handshake-failed", async () => {
     if (!context.result.version) throw new Error("MCP handshake requires a verified package version.");
+    const target = context.channel !== "source" && runtime.expectedNative?.target;
+    const required = target && getNativeTargetMetadata(target).connector;
     await context.mcpRunner({
       // Cursor expands `${workspaceFolder}` to the open workspace before it starts the server.
       args: configuredMcp.args.map((argument) => (argument === CURSOR_WORKSPACE_ROOT ? fixtureRoot : argument)),
       command: configuredMcp.command,
-      env: context.isolation.env,
+      env: required
+        ? { ...context.isolation.env, CODEGRAPH_DISABLE_CONNECTOR: "0", CODEGRAPH_REQUIRE_CONNECTOR: "1" }
+        : context.isolation.env,
       fixtureDirectory: fixtureRoot,
       rootVersion: context.result.version,
+      runtime,
       timeoutMs: context.timeoutMs,
     });
   });
@@ -973,6 +979,7 @@ async function runConfiguredMcpExchange({
   command,
   fixtureDirectory,
   rootVersion,
+  runtime,
   env = process.env,
   timeoutMs = DEFAULT_FUNNEL_TIMEOUT_MS,
 }) {
@@ -1007,6 +1014,7 @@ async function runConfiguredMcpExchange({
     return { exitCode: 0, tools: toolNames };
   } finally {
     await stopConfiguredMcpProcess(child);
+    stopSmokeOwner(runtime, fixtureDirectory, env);
   }
 }
 

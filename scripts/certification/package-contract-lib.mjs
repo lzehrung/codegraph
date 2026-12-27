@@ -490,6 +490,15 @@ export function validatePackageSmokeReportSet({ manifest, manifestSha256, report
       missingRows.push(expected);
       continue;
     }
+    if (expected.mode === "runtime" && report.status === "pass") {
+      const passed = (name) =>
+        Array.isArray(report.checks) &&
+        report.checks.some((check) => check?.name === name && check.status === "pass" && check.exitCode === 0);
+      const required = getNativeTargetMetadata(expected.target).connector;
+      if (!passed("mcp-stdio") || (required && !passed("mcp-connector"))) {
+        fail("report-incomplete", `Missing required stdio smoke evidence for ${expected.target}.`);
+      }
+    }
     if (report.status !== "pass") failedRows.push({ target: expected.target, mode: expected.mode });
   }
   const expectedKeys = new Set(expectedRows.map((entry) => `${entry.target}\0${entry.mode}`));

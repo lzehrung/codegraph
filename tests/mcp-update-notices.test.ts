@@ -106,8 +106,6 @@ globalThis.fetch = (input, init) => {
   const transport = createStdioTransport({
     command: process.execPath,
     args: [
-      "--import",
-      pathToFileURL(preload).href,
       path.resolve("dist", "cli.js"),
       "mcp",
       "serve",
@@ -119,7 +117,12 @@ globalThis.fetch = (input, init) => {
       "--cache",
       "off",
     ],
-    env: { LOCALAPPDATA: userCache, XDG_CACHE_HOME: userCache, XDG_STATE_HOME: userCache },
+    env: {
+      LOCALAPPDATA: userCache,
+      XDG_CACHE_HOME: userCache,
+      XDG_STATE_HOME: userCache,
+      NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+    },
     stderr: "pipe",
   });
   try {

@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { CandidateTestFile } from "../impact/context.js";
@@ -24,12 +23,12 @@ import {
   normalizeResolutionHints,
 } from "../util/paths.js";
 import type { CFamilyIncludeForm } from "../util/specifiers.js";
-import { assertSafeRevision } from "../util/git.js";
+import { assertSafeRevision, isGitTimeoutError, REPOSITORY_SCALE_GIT_TIMEOUT_MS, runGit } from "../util/git.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 const UNSAFE_BATCH_REQUEST_CHARACTERS = /[\0\r\n]/;
 const MAX_GIT_BATCH_OUTPUT_BYTES_PER_FILE = 16 * 1024 * 1024;
 const MAX_GIT_BATCH_OUTPUT_BYTES = 64 * 1024 * 1024;
-const MAX_GIT_BATCH_STDERR_CHARACTERS = 64 * 1024;
+const MAX_GIT_BATCH_STDERR_BYTES = 64 * 1024;
 
 export type DeletedFileSnapshot = {
   source: string;
@@ -285,44 +284,24 @@ async function readGitFilesAtRevision(
   if (!requests.length) return new Map();
   const maxOutputBytes = Math.min(MAX_GIT_BATCH_OUTPUT_BYTES_PER_FILE * requests.length, MAX_GIT_BATCH_OUTPUT_BYTES);
   try {
-    const child = spawn("git", ["cat-file", "--batch"], { windowsHide: true, cwd: projectRoot });
-    const stdoutChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stderr = "";
-    const { promise, resolve, reject } = Promise.withResolvers<Buffer>();
-    let settled = false;
-    const fail = (error: Error): void => {
-      if (settled) return;
-      settled = true;
-      child.kill();
-      reject(error);
-    };
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (settled) return;
-      stdoutBytes += chunk.length;
-      if (stdoutBytes > maxOutputBytes) {
-        fail(new Error(`git cat-file output exceeded ${maxOutputBytes} bytes`));
-        return;
-      }
-      stdoutChunks.push(chunk);
+    const { stdout: output } = await runGit(projectRoot, ["cat-file", "--batch"], {
+      // The byte cap does not bound the cost of finding many objects in the repository.
+      timeoutMs: REPOSITORY_SCALE_GIT_TIMEOUT_MS,
+      input: `${requests.map((request) => request.object).join("\n")}\n`,
+      maxBuffer: MAX_GIT_BATCH_STDERR_BYTES,
+      truncateStderr: true,
+      readStdout: async (stream): Promise<Buffer> => {
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        for await (const part of stream) {
+          const chunk = Buffer.isBuffer(part) ? part : Buffer.from(String(part));
+          bytes += chunk.length;
+          if (bytes > maxOutputBytes) throw new Error(`git cat-file output exceeded ${maxOutputBytes} bytes`);
+          chunks.push(chunk);
+        }
+        return Buffer.concat(chunks, bytes);
+      },
     });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      const remaining = MAX_GIT_BATCH_STDERR_CHARACTERS - stderr.length;
-      if (remaining > 0) stderr += chunk.slice(0, remaining);
-    });
-    child.on("error", fail);
-    child.on("close", (code) => {
-      if (settled) return;
-      if (code !== 0) {
-        fail(new Error(`git cat-file failed with code ${code}: ${stderr}`));
-        return;
-      }
-      settled = true;
-      resolve(Buffer.concat(stdoutChunks, stdoutBytes));
-    });
-    child.stdin.end(`${requests.map((request) => request.object).join("\n")}\n`);
-    const output = await promise;
 
     const sources = new Map<string, string>();
     let cursor = 0;
@@ -345,7 +324,8 @@ async function readGitFilesAtRevision(
       if (output[cursor] === 0x0a) cursor++;
     }
     return sources;
-  } catch {
+  } catch (error) {
+    if (isGitTimeoutError(error)) throw error;
     return new Map();
   }
 }

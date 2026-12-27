@@ -418,22 +418,6 @@
       "count": 1
     },
     {
-      "file": "src/indexer/build-cache/location.ts",
-      "rule": "raw-path-key",
-      "symbol": "findRepositoryAnchor",
-      "fingerprint": "9a12dd2f9db7d22f0e104ba62d4b80f5f810f04d1486bdca4ccf5857966cce83",
-      "expression": "memo ?. get ( start )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/location.ts",
-      "rule": "raw-path-key",
-      "symbol": "findRepositoryAnchor",
-      "fingerprint": "c3af60e330afb3f003ebd922e3b72c81b43ce1fc8a8ba2b41621954fda248ad1",
-      "expression": "memo ?. set ( start , resolution )",
-      "count": 1
-    },
-    {
       "file": "src/indexer/build-cache/manifest.ts",
       "rule": "path-case",
       "symbol": "hashConfigInputs",
@@ -2196,14 +2180,6 @@
     {
       "file": "src/indexer/incremental-plan.ts",
       "rule": "raw-path-key",
-      "symbol": "listGitWorktreeSignals::isCurrentSpelling",
-      "fingerprint": "3239a2542caff465f8e68080a99c601e747feeaecd56f0dac7e744b7ca2eb47b",
-      "expression": "listing . trackedPaths ?. ( ) . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
       "symbol": "findExistingFiles::directoryExists",
       "fingerprint": "38da6f92a10bc4627f0eb13538d68b33372be0da18180e966731e785fa71fa0d",
       "expression": "directoryProbes . set ( directory , probe )",
@@ -2319,14 +2295,6 @@
       "symbol": "collectGitManifestChangeCandidates",
       "fingerprint": "99bdcc1b11c379bed70ac3e8abd33f29b807d885158a65cfc0687b84d048e9c5",
       "expression": "trackedEntries [ file ]",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
-      "symbol": "listGitWorktreeSignals::isCurrentSpelling",
-      "fingerprint": "9ddefe658dc70347d87f067a2dada0847a37a8bdff23d295f961ab3edeb6e4c8",
-      "expression": "untracked . has ( file )",
       "count": 1
     },
     {

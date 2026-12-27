@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { getNativeTargetMetadata, hasExpectedConnector, stageConnector } from "../native-targets-lib.mjs";
 
 export const STANDALONE_TARGETS = {
   "win32-x64": { platform: "win32", arch: "x64", nativeSuffix: "win32-x64-msvc", archive: "zip" },
@@ -228,7 +229,9 @@ async function copyPublishedPackageFiles(packageRoot, destinationRoot, npmCli) {
   }
   const packageJson = JSON.parse(await fsp.readFile(path.join(packageRoot, "package.json"), "utf8"));
   if (packageJson.name === "@lzehrung/codegraph-native") {
-    const nativeArtifacts = (await fsp.readdir(packageRoot)).filter((entry) => /^index\..+\.node$/u.test(entry));
+    const nativeArtifacts = (await fsp.readdir(packageRoot)).filter((entry) =>
+      /^(index\..+\.node|codegraph-connector(\.exe)?)$/u.test(entry),
+    );
     for (const artifact of nativeArtifacts) {
       await fsp.copyFile(path.join(packageRoot, artifact), path.join(destinationRoot, artifact));
     }
@@ -250,7 +253,11 @@ async function ensureMatchingNativeRuntime(bundleRoot, target) {
   const binaryName = `index.${suffix}.node`;
   const localBinary = path.join(metaRoot, binaryName);
   const targetRoot = path.join(scopeRoot, `codegraph-native-${suffix}`);
-  if (fs.existsSync(targetRoot)) return;
+  if (fs.existsSync(targetRoot)) {
+    const manifest = JSON.parse(await fsp.readFile(path.join(targetRoot, "package.json"), "utf8"));
+    if (!hasExpectedConnector(suffix, targetRoot, manifest)) throw new Error(`Invalid stdio connector for ${suffix}.`);
+    return;
+  }
   if (!fs.existsSync(localBinary)) throw new Error(`Standalone archive is missing matching native runtime ${suffix}.`);
   await fsp.mkdir(targetRoot, { recursive: true });
   await fsp.copyFile(localBinary, path.join(targetRoot, binaryName));
@@ -269,6 +276,12 @@ async function ensureMatchingNativeRuntime(bundleRoot, target) {
     )}\n`,
     "utf8",
   );
+  const { connector } = getNativeTargetMetadata(suffix);
+  if (connector) {
+    const source = path.join(metaRoot, connector);
+    stageConnector(suffix, source, targetRoot);
+    await fsp.unlink(source);
+  }
 }
 
 async function writeStandalonePackageJson(source, version, bundleRoot) {
