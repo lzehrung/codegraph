@@ -31,3 +31,18 @@ fn frame_limit_counts_bytes_not_characters_or_crlf() {
     frame.insert(0, b' ');
     assert!(read_frame(&mut &frame[..], || {}).is_err());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_owner_that_nobody_collects_has_exited() {
+    let mut running = Command::new("sleep").arg("30").spawn().unwrap();
+    assert!(!owner_exited(running.id()));
+    running.kill().unwrap();
+    // Without `wait` the child stays a zombie of this process.
+    while !is_zombie(running.id()) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(owner_exited(running.id()));
+    running.wait().unwrap();
+    assert!(owner_exited(running.id()));
+}

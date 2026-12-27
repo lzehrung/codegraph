@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isPlainRecord } from "../util/guards.js";
@@ -167,11 +168,29 @@ export function isMissingFileError(error: unknown): boolean {
 export function getServerProcessState(pid: number): ServerProcessState {
   try {
     process.kill(pid, 0);
-    return "running";
+    return isZombie(pid) ? "missing" : "running";
   } catch (error) {
     if (isMissingProcessError(error)) return "missing";
     if (isPermissionProcessError(error)) return "unknown";
     throw error;
+  }
+}
+
+/**
+ * Whether the process has ended and only waits for its parent to collect it. In a container without an init process
+ * nobody does, so an exited server would look alive for as long as the container runs.
+ */
+function isZombie(pid: number): boolean {
+  if (process.platform !== "linux") return false;
+  try {
+    // The name in parentheses can hold any character, so the state is what follows the last one.
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat
+      .slice(stat.lastIndexOf(")") + 1)
+      .trimStart()
+      .startsWith("Z");
+  } catch {
+    return false;
   }
 }
 

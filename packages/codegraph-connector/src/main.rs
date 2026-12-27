@@ -546,7 +546,14 @@ fn owner_exited(pid: u32) -> bool {
     }
     const ESRCH: i32 = 3;
     // SAFETY: POSIX signal zero checks existence without delivering a signal.
-    unsafe { kill(pid as i32, 0) < 0 && io::Error::last_os_error().raw_os_error() == Some(ESRCH) }
+    let is_missing = unsafe { kill(pid as i32, 0) < 0 && io::Error::last_os_error().raw_os_error() == Some(ESRCH) };
+    is_missing || is_zombie(pid)
+}
+/// In a Linux container without an init process nobody collects an owner that ended. Other systems have no such file.
+#[cfg(unix)]
+fn is_zombie(pid: u32) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    stat.rsplit(')').next().is_some_and(|state| state.trim_start().starts_with('Z'))
 }
 
 #[cfg(unix)]
