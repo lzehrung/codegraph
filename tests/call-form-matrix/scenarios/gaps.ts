@@ -349,6 +349,11 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename field to title: says unsafe",
     ],
   },
+  "python/unread-text": {
+    frequency: "everyday",
+    reason: "A word in a comment inside a function opens that function.",
+    failures: ["wrong: definition c: opens caller"],
+  },
   "php/header-bindings": {
     frequency: "everyday",
     reason: "A loop variable inside a function is bound to the global of the same name, which the function cannot see.",
@@ -824,8 +829,9 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "kotlin/override-rename": {
     frequency: "everyday",
-    reason: "Renaming a method with implementations in the project is refused instead of renaming the family.",
-    failures: ["cautious: rename impl to size: says unsafe"],
+    reason:
+      "Renaming a method with implementations in the project is refused instead of renaming the family. Renaming an `operator` function is called safe although `a + b` calls it by its name.",
+    failures: ["cautious: rename impl to size: says unsafe", "wrong: rename op to join: says safe"],
   },
   "kotlin/redeclared-member": {
     frequency: "rare",
@@ -890,6 +896,11 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
     frequency: "rare",
     reason: "A backquoted spelling makes the rename refused.",
     failures: ["cautious: rename fn to read: says unsafe"],
+  },
+  "kotlin/unread-text": {
+    frequency: "everyday",
+    reason: "A word in a comment inside a function opens that function.",
+    failures: ["wrong: definition c: opens fn"],
   },
   "ruby/header-bindings": {
     frequency: "everyday",

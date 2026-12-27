@@ -191,18 +191,31 @@ class Task : Runnable {
     }
 }
 
+class Money(val cents: Int) {
+    operator fun @[op]plus(other: Money) = Money(cents + other.cents)
+}
+
+class Tally(val count: Int) {
+    fun @[named]plus(other: Tally) = Tally(count + other.count)
+}
+
 fun total(shape: Shape) = shape.@[u1]area()
 
 fun main() {
     println(total(Square()))
     Thread(Task()).run()
+    println((Money(1) + Money(2)).cents)
+    println(Tally(1).@[u2]plus(Tally(2)).count)
 }
 `,
     },
-    uses: { u1: "iface" },
+    uses: { u1: "iface", u2: "named" },
     renames: [
       { of: "impl", to: "size", edits: ["iface", "impl", "u1"] },
       { of: "ext", to: "execute", unsafe: true },
+      // `a + b` calls `plus` by its name: no other name keeps the program.
+      { of: "op", to: "join", unsafe: true },
+      { of: "named", to: "join", edits: ["named", "u2"] },
     ],
   },
   "redeclared-member": {
@@ -395,7 +408,10 @@ fun main() {
     proof: "rule",
     files: {
       "Main.kt": `class Store {
-    fun @[fn]save() = "saved"
+    fun @[fn]save(): String {
+        // plain @[c]words here
+        return "saved"
+    }
 }
 
 fun main() {
@@ -405,7 +421,7 @@ fun main() {
 }
 `,
     },
-    uses: { u: "fn" },
+    uses: { u: "fn", c: null },
     refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },

@@ -171,7 +171,7 @@ export type MatrixEdge = {
 
 /** An additional detailed-graph edge (present or absent) checked alongside `edge`. */
 export type MatrixExtraEdge = {
-  label: "calls" | "instantiates" | "uses";
+  label: "calls" | "instantiates" | "uses" | "member_of" | "overrides";
   fromFile: string;
   fromName: string;
   /** Optional node kind to disambiguate a declaration node from a same-named import node. */

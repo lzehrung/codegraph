@@ -434,14 +434,15 @@ print(user.@[u]name)
         return "saved"
 
 
-def run(store):
+def @[caller]run(store):
+    # plain @[c]words here
     return getattr(store, "@[s]save")()
 
 
 print(Store().@[u]save(), run(Store()))
 `,
     },
-    uses: { u: "fn" },
+    uses: { u: "fn", c: null },
     refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },

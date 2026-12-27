@@ -16,6 +16,9 @@ file header-receivers/prototype/use.cpp -> header-receivers/prototype/element.hp
 file header-receivers/using/a.cpp -> header-receivers/using/a.h include=literal raw=a.h
 file macro-classes/use.cpp -> macro-classes/api.hpp include=literal raw=api.hpp
 file macro-classes/use.cpp -> macro-classes/decoy.hpp include=literal raw=decoy.hpp
+file namespace-macro/box.hpp -> namespace-macro/config.hpp include=literal raw=config.hpp
+file namespace-macro/use.cpp -> namespace-macro/box.hpp include=literal raw=box.hpp
+file namespace-macro/use.cpp -> namespace-macro/other.hpp include=literal raw=other.hpp
 file namespaced-bases/imported.cpp -> namespaced-bases/base.hpp include=literal raw=base.hpp
 file namespaced-bases/middle.hpp -> namespaced-bases/base.hpp include=literal raw=base.hpp
 file namespaced-bases/unproven.cpp -> external:<external_base.hpp> include=angle raw=<external_base.hpp>
@@ -173,6 +176,11 @@ symbol macro-classes/use.cpp::other::TrailingWidget@import -[other::TrailingWidg
 symbol macro-classes/use.cpp::other::Widget@import -[other::Widget]-> macro-classes/decoy.hpp::Widget@4:7
 symbol macro-classes/use.cpp::other@import -[other]-> macro-classes/decoy.hpp::other@2:11
 symbol macro-classes/use.cpp::trailing@import -[trailing]-> macro-classes/api.hpp::trailing@35:11
+symbol namespace-macro/box.hpp::LIB_NAMESPACE_BEGIN@import -[LIB_NAMESPACE_BEGIN]-> namespace-macro/config.hpp::LIB_NAMESPACE_BEGIN@2:9
+symbol namespace-macro/box.hpp::LIB_NAMESPACE_END@import -[LIB_NAMESPACE_END]-> namespace-macro/config.hpp::LIB_NAMESPACE_END@3:9
+symbol namespace-macro/other.hpp::size@6:7 -[member_of]-> namespace-macro/other.hpp::Box@4:7
+symbol namespace-macro/use.cpp::other::Box@import -[other::Box]-> namespace-macro/other.hpp::Box@4:7
+symbol namespace-macro/use.cpp::other@import -[other]-> namespace-macro/other.hpp::other@3:11
 symbol namespaced-bases/base.hpp::measure@10:7 -[member_of]-> namespaced-bases/base.hpp::Generic@9:26
 symbol namespaced-bases/base.hpp::measure@23:40 -[member_of]-> namespaced-bases/base.hpp::Generic@23:26
 symbol namespaced-bases/base.hpp::nested@24:21 -[member_of]-> namespaced-bases/base.hpp::Inside@24:8
