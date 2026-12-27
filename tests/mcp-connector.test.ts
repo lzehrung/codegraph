@@ -9,11 +9,15 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { currentNativeTargetSuffix } from "../src/native/binding-loader.js";
 
 const cli = path.resolve("dist/bin/cli.js");
 const executable = process.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector";
 const binary = path.resolve("packages/codegraph-native", executable);
 const bridges = existsSync(binary) && "shouldUpgradeCallback" in createServer() ? ["node", "rust"] : ["node"];
+if (process.env.CODEGRAPH_TEST_CONNECTOR === "1" && !bridges.includes("rust")) {
+  throw new Error("The connector test lane requires a built program and a compatible Node runtime.");
+}
 const init = { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "pipe", version: "1" } };
 const revision = "io.modelcontextprotocol/protocolVersion";
 const meta = { [revision]: "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
@@ -339,6 +343,20 @@ describe.each(bridges)("connector boundary (%s)", (bridge) => {
     }
   }, 40_000);
 
+  it.skipIf(bridge !== "rust")(
+    "starts a tool when the startup health socket expires before ticket delivery",
+    async () => {
+      // Block immediately after owner registration, before the first ticket can be read.
+      await preload(`if (process.argv.includes('--codegraph-shared-owner')) process.once('disconnect', () => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 7000);
+    });`);
+      const a = start();
+      await a.initialize();
+      expect(await a.ask(1, "tools/call", read)).toMatchObject(success);
+    },
+    35_000,
+  );
+
   it("can start its first tool when the owner is busy longer than five seconds", async () => {
     const trigger = path.join(state, "pause");
     const seen = path.join(state, "seen");
@@ -419,6 +437,75 @@ sys.exit(p.returncode)`;
       expect((await a.ask(3, "resources/list")).error?.code).toBe(-32601);
     },
     15_000,
+  );
+
+  it.skipIf(bridge !== "rust")(
+    "uses only a matching program next to the installed addon before reading stdin",
+    async () => {
+      const copy = await mkTmpDir("cg-installed-connector-", process.cwd());
+      const entry = path.join(copy, "dist/bin/cli.js");
+      await fs.copyFile("package.json", path.join(copy, "package.json"));
+      await fs.cp("dist", path.join(copy, "dist"), {
+        recursive: true,
+        filter: (file) => !file.endsWith(".map") && !file.endsWith(".ts"),
+      });
+      await fs.mkdir(path.join(root, "one/.git"), { recursive: true });
+      await fs.mkdir(path.join(root, "two/.git"), { recursive: true });
+      const name = "@lzehrung/codegraph-native";
+      const suffix = currentNativeTargetSuffix()!;
+      const platform = `${name}-${suffix}`;
+      const metaDir = path.join(copy, "node_modules", name);
+      const dir = path.join(metaDir, "node_modules", platform);
+      const main = `index.${suffix}.node`;
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(metaDir, "index.js"), "");
+      await fs.writeFile(
+        path.join(metaDir, "package.json"),
+        JSON.stringify({
+          name,
+          version: "2.0.0",
+          main: "index.js",
+          optionalDependencies: { [platform]: "2.0.0" },
+        }),
+      );
+      await fs.writeFile(path.join(dir, main), "unused for unscoped startup");
+      const version = async (v: string, wire: number) =>
+        fs.writeFile(
+          path.join(dir, "package.json"),
+          JSON.stringify({ name: platform, main, version: v, connectorWire: wire }),
+        );
+      const program = path.join(dir, executable);
+      const pipe = async (required: boolean, accepted: boolean) => {
+        env.CODEGRAPH_REQUIRE_CONNECTOR = required ? "1" : "0";
+        const session = start([], entry);
+        session.child.stdin.end(line(1, "initialize", init) + line(2, "ping"));
+        expect((await session.exited)[0], session.diagnostic()).toBe(accepted ? 0 : 1);
+        if (accepted) expect(session.replies).toContainEqual(expect.objectContaining({ id: 2, result: {} }));
+        else expect(session.diagnostic()).toContain("required");
+      };
+      await version("2.0.0", 1);
+      await fs.copyFile(binary, path.join(root, executable));
+      env.PATH = `${root}${path.delimiter}${env.PATH}`;
+      await pipe(true, false);
+      await fs.copyFile(binary, program);
+      await pipe(true, true);
+      await version("2.0.1", 1);
+      await pipe(true, false);
+      await version("2.0.0", 2);
+      await pipe(true, false);
+      await pipe(false, true);
+      await version("2.0.0", 1);
+      if (process.platform !== "win32") {
+        await fs.chmod(program, 0o644);
+        await pipe(true, false);
+        await pipe(false, true);
+      }
+      await fs.writeFile(program, "not an executable");
+      await fs.chmod(program, 0o755);
+      await pipe(true, false);
+      await pipe(false, true);
+    },
+    30_000,
   );
 
   it("falls back without consuming the first line when the executable cannot run", async () => {

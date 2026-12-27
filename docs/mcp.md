@@ -272,6 +272,8 @@ codegraph mcp serve --root . --stdio
 
 Each stdio client runs a thin bridge that connects to one shared background process per repository. Compatible clients share one index and file watcher; separate Git worktrees stay separate. Disconnecting a client leaves the background process running, and it exits after 30 minutes idle.
 
+For single-project stdio, Codegraph uses a smaller native connector on Windows x64, Linux x64 (glibc and musl) and macOS ARM64 when Node.js supports private HTTP upgrades (Node.js 22.21 or 24.9 and later in those release lines). On Windows the Node.js launcher stays open and runs a cached copy so that npm can replace the installed program during an update. Other targets, older runtimes and installations without a compatible executable use the Node.js bridge. Both routes still require the native analysis addon.
+
 If the shared process stops during a call, Codegraph does not replay the request. Check for output before retrying a write such as `artifact_build`. A later call can reconnect to the same repository. If the configuration or installed version changed, stop the old server and restart the client.
 
 **Managed HTTP server:** Use `codegraph server` for one shared local URL (`http://127.0.0.1:7331/mcp`):

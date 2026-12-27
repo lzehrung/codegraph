@@ -483,6 +483,10 @@ describe("release script helpers", () => {
     const scriptPath = path.resolve(process.cwd(), "scripts/stage-native-package.mjs");
     fs.mkdirSync(targetDir, { recursive: true });
     fs.writeFileSync(targetFile, "stale downloaded artifact");
+    const program = process.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector";
+    const bundled = ["win32-x64-msvc", "linux-x64-gnu", "linux-x64-musl", "darwin-arm64"].includes(String(suffix));
+    fs.writeFileSync(path.join(targetDir, "package.json"), JSON.stringify({ files: [path.basename(targetFile)] }));
+    fs.writeFileSync(path.join(nativeRoot, program), "fresh connector", { mode: 0o755 });
     fs.writeFileSync(sourceFile, "freshly built artifact bytes");
 
     try {
@@ -495,6 +499,15 @@ describe("release script helpers", () => {
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
       expect(result.stdout).toContain("Replacing stale staged native artifact with freshly built bytes");
       expect(fs.readFileSync(targetFile, "utf8")).toBe("freshly built artifact bytes");
+      const manifest = readJsonFile(path.join(targetDir, "package.json"));
+      if (bundled) {
+        expect(manifest.files).toContain(program);
+        expect(manifest.connectorWire).toBe(1);
+        expect(fs.readFileSync(path.join(targetDir, program), "utf8")).toBe("fresh connector");
+      } else {
+        expect(manifest.files).not.toContain(program);
+        expect(fs.existsSync(path.join(targetDir, program))).toBe(false);
+      }
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
@@ -584,6 +597,10 @@ describe("release script helpers", () => {
         "docs/scenario-catalog.md",
       ]),
     ).toEqual(["root", "core", "native"]);
+  });
+
+  it("includes the native packages when the shipped stdio program changes", () => {
+    expect(detectChangedReleasePackages(["packages/codegraph-connector/src/main.rs"])).toContain("native");
   });
 
   it("treats published MCP documentation as a root package change", () => {

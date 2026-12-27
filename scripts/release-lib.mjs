@@ -58,8 +58,8 @@ export const releasePackages = [
     name: "@lzehrung/codegraph-native",
     manifestPath: "packages/codegraph-native/package.json",
     publishWorkspace: "@lzehrung/codegraph-native",
-    ownedFiles: new Set([]),
-    ownedPrefixes: ["packages/codegraph-native/"],
+    ownedFiles: new Set(["scripts/build-connector.mjs"]),
+    ownedPrefixes: ["packages/codegraph-native/", "packages/codegraph-connector/"],
   },
 ];
 

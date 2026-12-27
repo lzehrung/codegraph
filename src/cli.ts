@@ -104,18 +104,21 @@ function isDirectCliExecution(importMetaUrl: string, argv: string[] = process.ar
 }
 
 async function launchConnector(parsed: ParsedCliArgs, rawArgs: string[]): Promise<boolean> {
-  if (process.argv[2] === "--codegraph-stdio-helper" || process.env.CODEGRAPH_DISABLE_CONNECTOR === "1") return false;
+  if (process.env.CODEGRAPH_DISABLE_CONNECTOR === "1") return false;
   if (process.execArgv.length) return false; // Preserve explicit Node preloads and runtime flags.
   if (parsed.positionals[0] && parsed.positionals[0] !== "serve") return false;
   if (["--workspace", "--port", "--host"].some((key) => parsed.options.has(key))) return false;
   const { packageRoot, version } = getCodegraphPackageIdentity();
-  const name = process.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector";
-  const binary = path.join(packageRoot, "packages", "codegraph-native", name);
-  if (!fs.existsSync(binary)) return false;
   // Older HTTP servers cannot accept a private upgrade without also claiming h2c.
   if (!("shouldUpgradeCallback" in (await import("node:http")).createServer())) return false;
+  const data = path.join(packageRoot, "dist", "mcp", "stdio-startup.json");
+  let binary: string | undefined;
   let root: string;
   try {
+    const url = pathToFileURL(path.join(packageRoot, "dist", "native", "connector.js"));
+    const { resolveConnector }: typeof import("./native/connector.js") = await import(url.href);
+    binary = resolveConnector(packageRoot, data);
+    if (!binary) return false;
     // path-identity: physical -- Pin the alias before answering without starting a thread pool in the launcher.
     root = fs.realpathSync.native(parsed.options.get("--root")?.at(-1) ?? ".");
   } catch {
@@ -123,7 +126,6 @@ async function launchConnector(parsed: ParsedCliArgs, rawArgs: string[]): Promis
   }
   const idle = parsed.options.get("--idle-timeout-ms")?.at(-1) ?? "1800000";
   if (!Number.isSafeInteger(Number(idle)) || Number(idle) < 0 || Number(idle) > 86400000) return false;
-  const data = path.join(packageRoot, "dist", "mcp", "stdio-startup.json");
   // Keep the update cache's crypto dependency out of help and version startup.
   const metadata = pathToFileURL(path.join(packageRoot, "dist", "mcp", "server-info.js"));
   const { readMcpServerInfo }: typeof import("./mcp/server-info.js") = await import(metadata.href);
@@ -138,11 +140,8 @@ async function launchConnector(parsed: ParsedCliArgs, rawArgs: string[]): Promis
     info,
     ...rawArgs,
   ];
-  const { spawn, spawnSync } = await import("node:child_process");
+  const { spawn } = await import("node:child_process");
   if (process.platform !== "win32" && process.execve && !process.connected) {
-    // A failed execve aborts Node. Probe this executable without inheriting stdin.
-    if (spawnSync(binary, ["--probe"], { stdio: "ignore", timeout: 5000, windowsHide: true }).status !== 0)
-      return false;
     process.execve(binary, [binary, ...args], process.env);
   }
   let child;
@@ -241,7 +240,11 @@ async function runCliWithActiveRuntime(rawArgs: string[], ownsProcess = false) {
     return;
   }
 
-  if (ownsProcess && cmd === "mcp" && (await launchConnector(parsed, rawArgs))) return;
+  if (ownsProcess && cmd === "mcp" && process.argv[2] !== "--codegraph-stdio-helper") {
+    if (await launchConnector(parsed, rawArgs)) return;
+    if (process.env.CODEGRAPH_REQUIRE_CONNECTOR === "1")
+      throw new Error("The required stdio connector is unavailable.");
+  }
   // A static import would load every command's code for version, help and usage errors: the published CLI bundles it
   // in a file of its own.
   const { runCliCommand } = await import("./cli/command-table.js");

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { nativeTargetSuffixForPlatform } from "../packages/codegraph-native/platform.js";
+import { getNativeTargetMetadata, stageConnector } from "./native-targets-lib.mjs";
 
 const rootDir = process.cwd();
 const nativeRoot = path.join(rootDir, "packages", "codegraph-native");
@@ -37,6 +38,10 @@ if (!fs.existsSync(targetDir)) {
 
 const targetFile = path.join(targetDir, `index.${suffix}.node`);
 const sourceFile = path.join(nativeRoot, `index.${suffix}.node`);
+const { connector } = getNativeTargetMetadata(suffix);
+if (connector && fs.existsSync(path.join(nativeRoot, connector))) {
+  stageConnector(suffix, path.join(nativeRoot, connector), targetDir);
+}
 
 if (shouldSkipExistingTarget && fs.existsSync(targetFile)) {
   if (!fs.existsSync(sourceFile)) {

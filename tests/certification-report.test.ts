@@ -31,7 +31,7 @@ function sha256(filePath: string): string {
 }
 
 async function certificationFixture(
-  options: { securityStatus?: "pass" | "fail"; omitRuntime?: boolean } = {},
+  options: { securityStatus?: "pass" | "fail"; omitRuntime?: boolean; omitRoute?: string } = {},
 ): Promise<CertificationFixture> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-certification-report-"));
   temporaryDirectories.push(root);
@@ -78,7 +78,9 @@ async function certificationFixture(
     nativeVersion: "3.0.0",
     certificationClass: "runtime",
     status: "pass",
-    checks: [],
+    checks: ["mcp-connector", "mcp-stdio"]
+      .filter((name) => name !== options.omitRoute)
+      .map((name) => ({ name, status: "pass", exitCode: 0 })),
     packageIdentities: [],
   };
   if (!options.omitRuntime) {
@@ -140,6 +142,13 @@ afterEach(() => {
 });
 
 describe("CertificationReportV1 assembly", () => {
+  it.each(["mcp-connector", "mcp-stdio"])("rejects a pass without %s evidence", async (omitRoute) => {
+    const fixture = await certificationFixture({ omitRoute });
+    const report = await assembleCertificationReport(fixture.assemblyOptions);
+    expect(report.summary.status).toBe("incomplete");
+    expect(report.summary.failures).toContainEqual(expect.objectContaining({ code: "report-incomplete" }));
+  });
+
   it("merges all required passing sections into the plan envelope", async () => {
     const fixture = await certificationFixture();
     const report = await assembleCertificationReport(fixture.assemblyOptions);
