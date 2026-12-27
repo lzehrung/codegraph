@@ -96,9 +96,9 @@ const listsOf = new WeakMap<ModuleIndex, () => Pick<ModuleIndex, ModuleList>>();
 
 /** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
 function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
-  const settle = (module: ModuleIndex, value: unknown): void => {
-    Object.defineProperty(module, name, { value, writable: true, enumerable: true, configurable: true });
-  };
+  // False for a frozen or sealed module. That one keeps the accessor, which finds the same list each time.
+  const settle = (module: ModuleIndex, value: unknown): boolean =>
+    Reflect.defineProperty(module, name, { value, writable: true, enumerable: true, configurable: true });
   return {
     enumerable: true,
     configurable: true,
@@ -108,7 +108,7 @@ function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex>
       return list;
     },
     set(list: unknown) {
-      settle(this, list);
+      if (!settle(this, list)) throw new TypeError(`Nobody can change the ${name} of this module any more.`);
     },
   };
 }
