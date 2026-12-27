@@ -467,6 +467,18 @@ impl Generation {
         (file, rows)
     }
 
+    /// The files among these whose modules say something else than in `base`: another text, or imports that lead
+    /// elsewhere. Another spelling of a path is news for whoever names it, so then all of them do.
+    pub(crate) fn news_since(&self, base: &Self, files: impl Iterator<Item = FileId>) -> Vec<FileId> {
+        let is_respelled = self.files.iter().zip(&base.files).any(|(file, old)| file.path != old.path);
+        let is_same = |id: &FileId| {
+            let has_code = |old: &SourceFile| old.code() == self.file(*id).code();
+            // Where the imports lead is only taken over together with the text.
+            base.files.get(id.index()).is_some_and(has_code) && is_kept(&base.imports, &self.imports, id.index())
+        };
+        files.filter(|id| is_respelled || !is_same(id)).collect()
+    }
+
     /// Whether a text is the one that the facts of the file were read from.
     pub(crate) fn holds(&self, id: FileId, text: &str) -> bool {
         self.file(id).facts.is_some() && self.file(id).text == hash_of(text)

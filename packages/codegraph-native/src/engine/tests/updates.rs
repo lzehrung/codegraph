@@ -1,5 +1,7 @@
 //! An update must give what a fresh build gives, redo little, and leave older generations alone.
 
+use std::sync::Arc;
+
 use super::support::{ask, everything, Fixture};
 use crate::engine::generation::Generation;
 use crate::engine::update::{Listing, Reading, Update, UpdateError};
@@ -100,6 +102,30 @@ fn an_edit_inside_a_large_table_changes_nothing_for_others() {
     let mut project = Fixture::new(&[("table.ts", &table("1")), ("user.ts", user)]);
     project.edit("table.ts", Some(&table("'one'")));
     assert_eq!((project.last.lowered, project.last.changed_keys), (1, 0));
+}
+
+/// A module shows its own text and the paths that its imports lead to, as they are spelled.
+#[test]
+fn a_module_is_news_if_its_text_or_the_way_of_an_import_changed() {
+    let user = "import { b } from './b'\nimport { late } from './late'\n";
+    let files = [("a.ts", user), ("b.ts", "export const b = 1\n"), ("c.ts", "const c = 1\n")];
+    let mut project = Fixture::on_disk(&files, true);
+    let mut last = project.now();
+    let mut news = |now: Arc<Generation>| {
+        // Whoever shows a module follows its imports.
+        for file in now.listed() {
+            now.imports(*file);
+        }
+        let changed = now.news_since(&last, now.listed().iter().copied());
+        last = now;
+        changed.iter().map(|file| last.file(*file).path["/p/".len()..].to_string()).collect::<Vec<_>>()
+    };
+    assert!(news(project.now()).is_empty());
+    assert_eq!(news(project.edit("c.ts", Some("const c = 2\n"))), ["c.ts"]);
+    assert_eq!(news(project.edit("late.ts", Some("export const late = 1\n"))), ["a.ts", "late.ts"]);
+    assert_eq!(news(project.edit("b.ts", Some("export const b = 2\n"))), ["b.ts"]);
+    assert_eq!(news(project.rename("b.ts", "B.ts")), ["B.ts", "a.ts", "c.ts", "late.ts"]);
+    assert_eq!(news(project.edit("late.ts", None)), ["a.ts"]);
 }
 
 #[test]

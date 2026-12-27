@@ -242,10 +242,17 @@ impl EngineGeneration {
         }))
     }
 
-    /// The contents of the module index of these files, without what their declarations say.
+    /// The contents of the module index of these files, without what their declarations say, and without the files that
+    /// say what they said in `base`.
     #[napi]
-    pub fn modules(&self, files: Uint32Array) -> Result<ModuleColumns> {
-        guarded(|| columns::modules(&self.generation, files.iter().map(|file| FileId(*file))))
+    pub fn modules(&self, files: Uint32Array, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
+        let files = files.iter().map(|file| FileId(*file));
+        guarded(|| match base {
+            Some(base) => {
+                columns::modules(&self.generation, self.generation.news_since(&base.generation, files).into_iter())
+            }
+            None => columns::modules(&self.generation, files),
+        })
     }
 
     /// The declarations of these files and what they export.
