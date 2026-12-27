@@ -292,12 +292,14 @@ impl<'s> Builder<'s> {
         container: TypePath,
     ) -> DeclId {
         let span = self.spelled_range(node);
-        if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
-            flags |= Flags::LOCAL;
-        }
         if self.facts.scopes[scope].kind == ScopeKind::Namespace {
             // Whoever reaches the namespace can go on to the name.
             flags |= Flags::EXPORTED;
+        }
+        if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
+            // Only something that exports it from there can give it to others.
+            let shown = if flags.has(Flags::MEMBER) { 0 } else { Flags::EXPORTED.0 };
+            flags = Flags(flags.0 & !shown) | Flags::LOCAL;
         }
         let has_values = matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type);
         let side = if has_values { of_values } else { of_name };
@@ -517,8 +519,8 @@ impl<'s> Builder<'s> {
         let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
         let named: HashSet<_> = in_sets.chain(in_calls).collect();
         let in_tables = |id: DeclId, decl: &Decl| {
-            let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
-            !(variable && decl.flags.has(Flags::LOCAL)) || named.contains(&Binder::Decl(id))
+            let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label);
+            !(variable && is_inner(decl)) || named.contains(&Binder::Decl(id))
         };
         let nameable = self.facts.decls.iter().filter(|(id, decl)| in_tables(*id, decl) && decl.narrows.is_none());
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();

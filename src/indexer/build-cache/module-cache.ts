@@ -1166,8 +1166,8 @@ export type EngineFactsStore = {
     exact: (Uint8Array | undefined)[];
     unsigned?: ReadonlyMap<string, RawEngineFacts>;
   };
-  /** Keeps the facts of files in place of what was kept of them before. */
-  keep(files: readonly (EngineFactsFile & { facts: Uint8Array })[]): void;
+  /** Keeps the facts of files in place of what was kept of them before. Each is written before it asks for the next. */
+  keep(files: Iterable<EngineFactsFile & { facts: Uint8Array }>): void;
 };
 
 /**
@@ -1222,7 +1222,6 @@ export function engineFactsStore(
       return { exact, ...(unsigned ? { unsigned } : {}) };
     },
     keep: (files) => {
-      if (!files.length) return;
       attempt(() => {
         const cache = getDiskModuleCache(projectRoot, opts);
         const now = Date.now();

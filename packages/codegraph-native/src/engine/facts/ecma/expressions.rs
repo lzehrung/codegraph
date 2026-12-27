@@ -206,8 +206,10 @@ impl Ecma<'_, '_> {
         let term = if quoted(index).is_some() {
             self.b.name_term(index, Place::Member(of), Usage::Read)
         } else {
+            // `value[is_on ? "on" : "off"]` only takes names, so the element belongs to a term of its own.
+            let all = self.b.term(self.b.facts.terms[of]);
             self.naming(Some(Place::Member(of)), |ecma| ecma.node(index));
-            self.b.term(Term::Element { of, part: Part::Value })
+            self.b.term(Term::Element { of: all, part: Part::Value })
         };
         self.prefix = prefix;
         term
@@ -218,8 +220,12 @@ impl Ecma<'_, '_> {
         let (callee, prefix) = function.map_or((Builder::unknown(), None), |function| self.callee(function));
         let applied = self.applied(node.child_by_field_name("type_arguments"), callee);
         let loaded = self.load_of(node);
-        // `define((require, exports) => …)` is how a module for the loader of a browser gets its own `require`.
-        if function.is_some_and(|function| self.b.text(function) == "define") {
+        self.handed = self.handed_module(node, callee);
+        // `define((require, exports) => …)` is how a module for the loader of a browser gets its own `require`. One for
+        // several loaders is `(function (factory) { … })(function (require, exports) { … })`.
+        let is_wrapped = |function: &Node| function.kind() == "parenthesized_expression";
+        let called = function.filter(is_wrapped).and_then(first_part).or(function);
+        if called.is_some_and(|it| FUNCTIONS.contains(&it.kind()) || self.b.text(it) == "define") {
             self.factory =
                 node.child_by_field_name("arguments").and_then(|all| parts(all).last()).map(|last| last.id());
         }
@@ -242,6 +248,19 @@ impl Ecma<'_, '_> {
             Some(_) => self.b.term(Term::Await(term)),
             None => term,
         }
+    }
+
+    /// The function that gets what `await` would give, by the id of its node, with that value:
+    /// `import("./other").then((kit) => …)`. One that reads `arguments` has it without a name.
+    fn handed_module(&mut self, node: Node, callee: TermId) -> Option<(usize, TermId)> {
+        let facts = &self.b.facts;
+        let Term::Name(then) = facts.terms[callee] else { return None };
+        let Place::Member(of) = facts.uses[then].place else { return None };
+        let is_load = matches!(facts.terms[of], Term::Loaded(import) if !facts.imports[import].by_require);
+        let is_then = is_load && facts.text(facts.uses[then].name) == "then";
+        let function = node.child_by_field_name("arguments").filter(|_| is_then).and_then(first_part)?;
+        let is_named = !self.b.text(function).contains("arguments");
+        is_named.then(|| (function.id(), self.b.term(Term::Await(of))))
     }
 
     /// Reads what a call stands behind, and the operator in front of the whole expression.

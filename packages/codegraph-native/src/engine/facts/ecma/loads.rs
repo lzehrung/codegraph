@@ -74,14 +74,16 @@ impl Ecma<'_, '_> {
         (by_require && name.is_none_or(|name| name.kind() == "property_identifier")).then_some((from, call, name))
     }
 
-    /// The module that a call loads, for its term.
+    /// The module that a call loads, for its term. Nobody has it if that is all that a statement does.
     pub(super) fn load_of(&mut self, node: Node) -> Option<ImportId> {
         let (from, by_require) = self.loaded(node)?;
         self.note_module(by_require);
         let form = Form { by_require, ..Form::clause(false) };
         let import = self.load(from, ImportKind::Dynamic, form);
         self.address(node.child_by_field_name("arguments").and_then(first_part), Some(import));
-        Some(import)
+        let around = std::iter::successors(node.parent(), Node::parent);
+        let mut around = around.filter(|each| !matches!(each.kind(), "await_expression" | "unary_expression"));
+        around.next().is_none_or(|each| each.kind() != "expression_statement").then_some(import)
     }
 
     /// Whether a name behind the node is a type: `import("./other").Name` in a written type.
@@ -139,7 +141,7 @@ impl Ecma<'_, '_> {
             }
             ("object_pattern", None) => {
                 let source = self.b.term(Term::Unknown);
-                let mut known = None;
+                let (mut known, mut is_whole) = (None, false);
                 for part in parts(pattern) {
                     let taken = match part.kind() {
                         "shorthand_property_identifier_pattern" => Some((part, part)),
@@ -153,9 +155,11 @@ impl Ecma<'_, '_> {
                         let kind = ImportKind::Named(self.b.spelled(name).1);
                         known = Some(self.bind(&from, kind, Some(name), local, form));
                     } else {
+                        is_whole = true;
                         self.pattern(part, source, Some(Binding { flags: Flags::default(), scope }));
                     }
                 }
+                let known = known.filter(|_| !is_whole);
                 let import = known.unwrap_or_else(|| self.load(from, ImportKind::Dynamic, form));
                 self.b.facts.terms[source] = Term::Loaded(import);
                 import
@@ -175,8 +179,11 @@ impl Ecma<'_, '_> {
         if !self.b.text(node).ends_with("exports") {
             return false;
         }
+        // The function that holds a module for several loaders gets both from the code around it.
+        let is_given = |scope| scope != Builder::module_scope() && self.loaders.contains(&scope);
         let is_free = |node: Node, name: &str| {
-            node.kind() == "identifier" && self.b.text(node) == name && self.b.declaring_scope(name).is_none()
+            let is_named = node.kind() == "identifier" && self.b.text(node) == name;
+            is_named && self.b.declaring_scope(name).is_none_or(is_given)
         };
         let object = node.child_by_field_name("object").filter(|_| node.kind() == "member_expression");
         match object.zip(node.child_by_field_name("property")) {
@@ -405,7 +412,7 @@ impl Ecma<'_, '_> {
                 ExportTarget::Own(decl) => (Some(decl), false),
                 _ => (None, false),
             };
-            let is_open = is_inner || self.wholes > 1 && *name == Some(whole);
+            let is_open = is_inner && decl.is_none() || self.wholes > 1 && *name == Some(whole);
             // Whoever asks for a name gets the first value that the file gives it.
             let first = *firsts.entry(*name).or_insert(decl);
             if is_open || decl != first {
@@ -413,12 +420,16 @@ impl Ecma<'_, '_> {
             }
             if is_open {
                 self.b.facts.exports[export].target = ExportTarget::Open;
+            } else if let Some(own) = decl.filter(|_| is_inner) {
+                // A function hides its names from other files, so the export leads to the declaration itself.
+                self.b.facts.exports[export].target = ExportTarget::Own(own);
+                self.b.facts.decls[own].flags |= Flags::EXPORTED;
             }
         }
         // Whoever loads `module.exports = new Widget()` gets what became of a name that nobody else can see.
         for (name, scope, is_passed_on) in std::mem::take(&mut self.exported_names) {
-            let (decl, is_inner) = self.b.meant(scope, name);
-            if is_inner || is_passed_on {
+            let decl = self.b.meant(scope, name).0;
+            if is_passed_on || decl.is_some_and(|decl| !is_reachable(&self.b.facts.decls[decl])) {
                 self.hand_out(decl);
             }
         }

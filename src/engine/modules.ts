@@ -4,6 +4,7 @@ import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { NativeFallbackReason } from "../native/contracts.js";
 import type { Edge, Range } from "../types.js";
+import { appendToArrayMap } from "../util/collections.js";
 import type { EngineDeclarationColumns, EngineModuleColumns } from "./contracts.js";
 
 /** One file of a generation. */
@@ -25,17 +26,14 @@ export type EngineModule = {
   note?: string;
 };
 
-/** What the declarations of a file say, and the two lists of its module that show them. */
-export type EngineDeclarations = {
-  /** All of them by the engine's numbers. */
-  declarations: (SymbolDef | undefined)[];
-  /** Those that hold a function although the index lists them as variables. */
-  callables: SymbolDef[];
-  /** The abstract classes. */
-  abstracts: SymbolDef[];
-  locals: SymbolDef[];
-  exports: ExportEntry[];
-};
+/** What a symbol graph shows of a declaration. */
+export type DeclarationOutline = Pick<
+  SymbolDef,
+  "file" | "localName" | "kind" | "docstring" | "lineSpan" | "complexity"
+> & { range: { start: { index?: number } } };
+
+/** Which rules of its own the index has for the family of a file. */
+type FamilyMarks = { isEcma: boolean; isPython: boolean };
 
 /** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
 export const FAILURES: Readonly<Record<number, string>> = {
@@ -63,7 +61,7 @@ const DECL_WORDS = 14;
 const EXPORT_WORDS = 8;
 
 /** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
-const FLAG = {
+export const FLAG = {
   member: 1 << 1,
   method: 1 << 2,
   typeParameter: 1 << 4,
@@ -100,7 +98,7 @@ export function readRange(words: Uint32Array, at: number): Range {
 
 type ModuleList = "exports" | "locals";
 
-type ReadLists = (module: ModuleIndex) => Pick<ModuleIndex, ModuleList>;
+type ReadLists = (module: ModuleIndex) => EngineDeclarations;
 
 /** Who says what the lists of a module hold that nobody has read yet. */
 const listsOf = new WeakMap<ModuleIndex, ReadLists>();
@@ -227,34 +225,171 @@ export function decodeModules(
   }
 }
 
-/** Decodes the declarations of the files of `columns`, calling `add` once per file in their order. */
+/**
+ * What the declarations of a file say, and the two lists of its module that show them. All of it stays in the columns of
+ * the engine, which take a tenth of the room, until somebody asks for a declaration. That one is the same object from
+ * then on.
+ */
+export class EngineDeclarations {
+  readonly length: number;
+  private readonly made: SymbolDef[] = [];
+  private listed: SymbolDef[] | undefined;
+  private given: ExportEntry[] | undefined;
+
+  constructor(
+    readonly file: string,
+    private readonly family: FamilyMarks,
+    private readonly strings: readonly string[],
+    private readonly decls: Uint32Array,
+    private readonly exported: Uint32Array,
+    private readonly pathOf: (file: number) => string,
+  ) {
+    this.length = decls.length / DECL_WORDS;
+  }
+
+  /** The declaration with this number of the engine. */
+  at(number: number): SymbolDef | undefined {
+    const place = this.placeOf(number);
+    return place === undefined ? undefined : this.make(place);
+  }
+
+  /** The number of the declaration with this name at this start of the text. */
+  numberOf(name: string, start: number | undefined): number | undefined {
+    for (let place = 0; place < this.length; place += 1) {
+      if (this.word(place, 6) === start && this.nameAt(place) === name) return this.word(place, 0);
+    }
+    return undefined;
+  }
+
+  /** The place of a declaration in the list. They stand in the order of their numbers, of which some are left out. */
+  placeOf(number: number): number | undefined {
+    let low = 0;
+    let high = this.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.word(middle, 0) < number) low = middle + 1;
+      else high = middle;
+    }
+    return low < this.length && this.word(low, 0) === number ? low : undefined;
+  }
+
+  nameAt(place: number): string {
+    return this.strings[this.word(place, 1)]!;
+  }
+
+  has(place: number, flag: number): boolean {
+    return (this.word(place, 3) & flag) !== 0;
+  }
+
+  /** Whether the declaration with this number can be called. */
+  isCallable(number: number): boolean {
+    const place = this.placeOf(number);
+    if (place === undefined) return false;
+    return KINDS[this.word(place, 2)] === SymbolKind.Function || this.has(place, FLAG.callable);
+  }
+
+  get locals(): SymbolDef[] {
+    if (!this.listed) {
+      const listed: SymbolDef[] = [];
+      for (let place = 0; place < this.length; place += 1) {
+        if (!this.has(place, FLAG.unlisted)) listed.push(this.make(place));
+      }
+      this.listed = listed;
+    }
+    return this.listed;
+  }
+
+  get exports(): ExportEntry[] {
+    if (!this.given) {
+      this.given = [];
+      for (let at = 0; at < this.exported.length; at += EXPORT_WORDS) {
+        const entry = decodeExport(this.exported, at, this.strings, this, this.pathOf);
+        if (entry) this.given.push(entry);
+      }
+    }
+    return this.given;
+  }
+
+  /** The declaration at a place in the list, the same object each time. */
+  make(place: number): SymbolDef {
+    return (this.made[place] ??= this.decode(place));
+  }
+
+  /** What the function or method with this number can be called with, for somebody who does not keep it. */
+  callable(number: number): CallableIdentity | undefined {
+    const place = this.placeOf(number);
+    return place === undefined ? undefined : (this.made[place] ?? this.decode(place)).callable;
+  }
+
+  /** What a symbol graph shows of the declaration, for somebody who does not keep it. */
+  outline(place: number): DeclarationOutline {
+    const kind = KINDS[this.word(place, 2)]!;
+    const range = { start: { index: this.word(place, 6) } };
+    const outline: DeclarationOutline = { file: this.file, localName: this.nameAt(place), kind, range, lineSpan: 1 };
+    if (kind === SymbolKind.Function || kind === SymbolKind.Class) outline.complexity = 1;
+    const doc = this.word(place, 13);
+    if (doc) outline.docstring = this.strings[doc - 1]!;
+    return outline;
+  }
+
+  private decode(place: number): SymbolDef {
+    return decodeDeclaration(this.decls, place * DECL_WORDS, this.strings, this.file, this.family);
+  }
+
+  private word(place: number, at: number): number {
+    return this.decls[place * DECL_WORDS + at]!;
+  }
+}
+
+/** Whether the Rust engine reads the file. Nothing in it answers a question about a language that it does not read. */
+export function isEngineModule(module: ModuleIndex): boolean {
+  return listsOf.has(module);
+}
+
+/** Shows what a module declares to somebody who keeps none of it, and makes no lasting object for it. */
+export function visitLocals(module: ModuleIndex, show: (local: DeclarationOutline) => void): void {
+  const unread = unreadDeclarations(module);
+  if (!unread) return module.locals.forEach((local) => show(local));
+  for (let place = 0; place < unread.length; place += 1) {
+    if (!unread.has(place, FLAG.unlisted)) show(unread.outline(place));
+  }
+}
+
+/** Finds the locals of a module by name, in a form that both names get, and makes an object only for those it finds. */
+export function localsNamed(module: ModuleIndex, normalize: (name: string) => string): (name: string) => SymbolDef[] {
+  const places = new Map<string, number[]>();
+  const unread = unreadDeclarations(module);
+  if (unread) {
+    for (let place = 0; place < unread.length; place += 1) {
+      if (!unread.has(place, FLAG.unlisted)) appendToArrayMap(places, normalize(unread.nameAt(place)), place);
+    }
+    return (name) => (places.get(name) ?? []).map((place) => unread.make(place));
+  }
+  const { locals } = module;
+  locals.forEach(({ localName }, at) => appendToArrayMap(places, normalize(localName), at));
+  return (name) => (places.get(name) ?? []).map((at) => locals[at]!);
+}
+
+/** The columns behind the lists of a module, unless somebody has read or set the lists. */
+function unreadDeclarations(module: ModuleIndex): EngineDeclarations | undefined {
+  const isUnread = !!Object.getOwnPropertyDescriptor(module, "locals")?.get;
+  return isUnread ? listsOf.get(module)?.(module) : undefined;
+}
+
+/** Reads the declarations of the files of `columns`, calling `add` once per file in their order. */
 export function decodeDeclarations(
-  columns: EngineDeclarationColumns,
+  { strings, files, decls, exports }: EngineDeclarationColumns,
   pathOf: (file: number) => string,
-  add: (file: number, decoded: EngineDeclarations) => void,
+  add: (file: number, declared: EngineDeclarations) => void,
 ): void {
-  const { strings, files, decls } = columns;
   let declAt = 0;
   let exportAt = 0;
   for (let at = 0; at < files.length; at += DECLARED_WORDS) {
-    const file = pathOf(files[at]!);
-    const isEcma = (files[at + 3]! & 1) !== 0;
-    const isPython = files[at + 3] === 2;
-    const decoded: EngineDeclarations = { declarations: [], callables: [], abstracts: [], locals: [], exports: [] };
-    for (const end = declAt + files[at + 1]! * DECL_WORDS; declAt < end; declAt += DECL_WORDS) {
-      const flags = decls[declAt + 3]!;
-      const def = decodeDeclaration(decls, declAt, strings, file, { isEcma, isPython });
-      decoded.declarations[decls[declAt]!] = def;
-      if (flags & FLAG.unlisted) continue;
-      decoded.locals.push(def);
-      if (flags & FLAG.callable) decoded.callables.push(def);
-      if (flags & FLAG.overridable && def.kind === SymbolKind.Class) decoded.abstracts.push(def);
-    }
-    for (const end = exportAt + files[at + 2]! * EXPORT_WORDS; exportAt < end; exportAt += EXPORT_WORDS) {
-      const entry = decodeExport(columns.exports, exportAt, strings, decoded.declarations, pathOf);
-      if (entry) decoded.exports.push(entry);
-    }
-    add(files[at]!, decoded);
+    const own = decls.subarray(declAt, (declAt += files[at + 1]! * DECL_WORDS));
+    const exported = exports.subarray(exportAt, (exportAt += files[at + 2]! * EXPORT_WORDS));
+    // The marks of a file with export clauses, and of one whose imports can give a name.
+    const family = { isEcma: (files[at + 3]! & 1) !== 0, isPython: files[at + 3] === 2 };
+    add(files[at]!, new EngineDeclarations(pathOf(files[at]!), family, strings, own, exported, pathOf));
   }
 }
 
@@ -263,7 +398,7 @@ function decodeDeclaration(
   at: number,
   strings: readonly string[],
   file: string,
-  { isEcma, isPython }: { isEcma: boolean; isPython: boolean },
+  { isEcma, isPython }: FamilyMarks,
 ): SymbolDef {
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
@@ -423,12 +558,12 @@ function decodeExport(
   words: Uint32Array,
   at: number,
   strings: readonly string[],
-  declarations: readonly (SymbolDef | undefined)[],
+  declarations: EngineDeclarations,
   pathOf: (file: number) => string,
 ): ExportEntry | null {
   const exportedAs = strings[words[at + 1]! - 1] ?? "";
   if (words[at] === 0) {
-    const target = declarations[words[at + 2]! - 1];
+    const target = declarations.at(words[at + 2]! - 1);
     if (!target || !exportedAs) return null;
     const isWhole = !!(words[at + 7]! & WHOLE_VALUE);
     return { type: "local", exportedAs, target, ...(isWhole ? { mechanism: "cjs-module-value" } : {}) };

@@ -10,7 +10,7 @@ import type { LogLevel } from "../../logging.js";
 import { logWithLevel } from "../../logging.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { detachedString, toRange } from "../../util/ast.js";
-import { replaceContents } from "../../util/collections.js";
+import { pushAll, replaceContents } from "../../util/collections.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import {
@@ -76,6 +76,8 @@ export type FileUnit = {
   hasDistinctEdges?: true;
   /** Syntax-only scopes keyed by file identity and span; the corresponding calls use the ordinary edge log. */
   callerContexts?: Map<string, CallerContextOrigin>;
+  /** Calls outside any symbol that nothing behind the passes can change. */
+  outerCalls?: CallerContextCall[];
   receiverCalls?: ReceiverCallCandidate[];
   receiverMemberScopes?: Map<string, ReceiverMemberScope>;
   receiverMemberArities?: Map<string, MemberArityRange>;
@@ -172,13 +174,15 @@ export class DetailedGraphAssembly {
   readonly nodes = new Map<string, SymbolNode>();
   readonly edges: SymbolEdge[] = [];
   /**
-   * Keys {@link recordEdge} dedups against: each edge it recorded (base edges are not among them), until
-   * {@link replaceEdges} keys every edge.
+   * Keys {@link recordEdge} dedups against, by label: each edge it recorded (base edges are not among them). After
+   * {@link replaceEdges} every edge counts, and the first one with a label brings the keys of the others.
    */
-  private readonly added = new Set<string>();
+  private readonly added = new Map<string | undefined, Set<string>>();
+  private everyEdgeCounts = false;
   private edgeCount = 0;
   omittedEdges = 0;
   private callerContexts: Map<string, CallerContextOrigin> | undefined;
+  private readonly outerCalls: CallerContextCall[] = [];
   /** Nodes that replayed units added; every other node is the base graph's. */
   private readonly unitNodeIds = new Set<string>();
   /** Receiver calls whose target needs the completed graph; resolved after every module. */
@@ -238,10 +242,21 @@ export class DetailedGraphAssembly {
   readonly recordEdge = (fromId: string, toId: string, label?: string, site?: EdgeSite): boolean => {
     if (isCallerContextId(fromId) && (label !== "calls" || !site)) return false;
     const key = detailedEdgeKey(fromId, toId, label, site);
-    if (this.added.has(key)) return true;
-    this.added.add(key);
+    const added = this.addedWith(label || undefined);
+    if (added.has(key)) return true;
+    added.add(key);
     return this.appendEdge(fromId, toId, label, site);
   };
+
+  private addedWith(label: string | undefined): Set<string> {
+    let keys = this.added.get(label);
+    if (!keys) {
+      const others = this.everyEdgeCounts ? this.edges.filter((edge) => edge.label === label) : [];
+      keys = new Set(others.map((edge) => detailedEdgeKey(edge.from, edge.to, edge.label, edge.site)));
+      this.added.set(label, keys);
+    }
+    return keys;
+  }
 
   /** {@link recordEdge} for an edge that nobody recorded before. */
   private readonly appendEdge = (fromId: string, toId: string, label?: string, site?: EdgeSite): boolean => {
@@ -264,7 +279,7 @@ export class DetailedGraphAssembly {
   forgetRemovedEdges(removed: readonly SymbolEdge[]): void {
     for (const edge of removed) {
       if (!isCallerContextId(edge.from)) this.edgeCount -= 1;
-      this.added.delete(detailedEdgeKey(edge.from, edge.to, edge.label, edge.site));
+      this.added.get(edge.label)?.delete(detailedEdgeKey(edge.from, edge.to, edge.label, edge.site));
     }
   }
 
@@ -272,11 +287,8 @@ export class DetailedGraphAssembly {
   replaceEdges(replacement: SymbolEdge[]): void {
     replaceContents(this.edges, replacement);
     this.added.clear();
-    this.edgeCount = 0;
-    for (const edge of this.edges) {
-      this.added.add(detailedEdgeKey(edge.from, edge.to, edge.label, edge.site));
-      if (!isCallerContextId(edge.from)) this.edgeCount += 1;
-    }
+    this.everyEdgeCounts = true;
+    this.edgeCount = this.edges.filter((edge) => !isCallerContextId(edge.from)).length;
   }
 
   /**
@@ -284,9 +296,9 @@ export class DetailedGraphAssembly {
    * reconciliation. Contexts neither consume the symbol edge budget nor introduce synthetic graph nodes.
    */
   takeCallerContextCalls(): CallerContextCall[] | undefined {
+    const calls = this.outerCalls;
     const scopes = this.callerContexts;
-    if (!scopes) return undefined;
-    let calls: CallerContextCall[] | undefined;
+    if (!scopes) return calls.length ? calls : undefined;
     let write = 0;
     for (const edge of this.edges) {
       let origin = scopes.get(edge.from);
@@ -305,11 +317,11 @@ export class DetailedGraphAssembly {
             scopes.set(edge.from, origin);
           }
         }
-        (calls ??= []).push({ origin, to: edge.to, range: edge.site.range });
+        calls.push({ origin, to: edge.to, range: edge.site.range });
       }
     }
     this.edges.length = write;
-    return calls;
+    return calls.length ? calls : undefined;
   }
 
   /** Whether the base graph holds node `id`. */
@@ -349,6 +361,7 @@ export class DetailedGraphAssembly {
       }
     }
     if (unit.callerContexts) mergeMap((this.callerContexts ??= new Map()), unit.callerContexts);
+    if (unit.outerCalls) pushAll(this.outerCalls, unit.outerCalls);
     const { edgeFrom, edgeTo, edgeLabel, edgeSite } = unit;
     const record = unit.hasDistinctEdges ? this.appendEdge : this.recordEdge;
     for (let position = 0; position < edgeFrom.length; position += 1) {

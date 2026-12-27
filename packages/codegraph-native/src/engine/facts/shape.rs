@@ -114,7 +114,7 @@ impl FileFacts {
         let bound = match (each.place, each.lexical) {
             (Place::Member(_) | Place::Also(_), _) => Bound::Outer,
             (Place::Bare, Lexical::Local(decl)) if self.is_placeholder(decl) => Bound::Parameter(self.position(decl)),
-            (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
+            (Place::Bare, Lexical::Local(decl)) if is_reachable(&self.decls[decl]) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)
             }
             (Place::Bare, Lexical::Import(import)) if is_told() && !self.is_found_by_name(import) => {

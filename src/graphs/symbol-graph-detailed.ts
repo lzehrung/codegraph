@@ -98,7 +98,7 @@ import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
 import { isQualifiedTypeSuffix } from "../util/member-access.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
-import { assembleBaseGraph, defNodeId, type SymbolGraph } from "./symbol-graph.js";
+import { assembleBaseGraph, defNodeId, type SymbolEdge, type SymbolGraph } from "./symbol-graph.js";
 import { collectDetailedDeclarations, type CallerContextSyntaxRules } from "./symbol-graph-detailed/ast.js";
 import {
   emitClassInheritanceEdges,
@@ -129,6 +129,7 @@ import {
 } from "./symbol-graph-detailed/receiver-calls.js";
 import { startDetailedGraphDebug, type DetailedGraphBuildDebug } from "./detailed-graph-debug.js";
 import { engineGraphUnits } from "../engine/graph.js";
+import { isEngineModule } from "../engine/modules.js";
 
 export type BuildDetailedSymbolGraphOptions = {
   scope?: "all" | "imported";
@@ -263,13 +264,14 @@ function indexedSymbolFor(index: ProjectIndex, def: SymbolDef): SymbolDef | null
   );
 }
 
-/** The names of every indexed function, in each form a receiver call compares them in. */
+/** The names of the functions that a receiver call can mean, in each form in which one compares them. */
 function scanCallableNames(
   index: ProjectIndex,
   supportForIndexedFile: (file: string) => LanguageSupport | undefined,
 ): CallableNames {
   const names: CallableNames = { exact: new Set(), free: new Set() };
   for (const entry of index.byFile.values()) {
+    if (isEngineModule(entry)) continue;
     const support = supportForIndexedFile(entry.file);
     const callableNameForm = support ? graphRulesFor(support.id).callableNameForm : undefined;
     const normalizeCallableName = callableNameForm === "normalized" ? support?.normalizeIdentifier : undefined;
@@ -792,6 +794,7 @@ async function buildDetailedGraph(
       if (support) (swiftNames ??= new Set()).add(support.normalizeIdentifier(candidate.memberName));
     }
     for (const mod of index.byFile.values()) {
+      if (isEngineModule(mod)) continue;
       const modulePolicy = swiftNames ? memberPoliciesByFile.get(fileIdentityKey(mod.file)) : undefined;
       const normalizeSwiftName =
         modulePolicy?.graph?.callableNameForm === "normalized"
@@ -814,10 +817,15 @@ async function buildDetailedGraph(
       }
     }
   }
+  // The Rust engine has settled the calls of its files, and no type there is one of a receiver elsewhere.
+  const engineFiles = new Set(engineUnits && Array.from(engineUnits.values(), ({ file }) => file));
+  const isOpen = ({ from, site }: SymbolEdge): boolean =>
+    !engineFiles.has(site?.file ?? from.slice(0, from.indexOf("::")));
+  const openEdges = engineFiles.size && callableReceiverCalls.length ? edges.filter(isOpen) : edges;
   debug?.enterStage("inheritedSignatures");
   const overridingSignatures = receiverMemberDefinitions
     ? await inheritedReceiverMemberSignatures(
-        { nodes, edges },
+        { nodes, edges: openEdges },
         callableReceiverCalls,
         receiverMemberDefinitions,
         sharedOwnerAnchors,
@@ -908,6 +916,7 @@ async function buildDetailedGraph(
           return allowed;
         }
       : undefined,
+    openEdges,
   );
   assembly.forgetRemovedEdges(removedReceiverEdges);
   debug?.enterStage("aliasReconciliation");
@@ -939,9 +948,15 @@ async function buildDetailedGraph(
     nodes.delete(aliasId);
   }
   if (nodeAliases.size) {
+    // Only edges at one of the joined nodes can have become equal. All others stay the objects that they are.
+    const joined = new Set([...nodeAliases.keys(), ...nodeAliases.values()]);
     const reconciledEdges: SymbolGraph["edges"] = [];
     const reconciledEdgeKeys = new Set<string>();
     for (const edge of edges) {
+      if (!joined.has(edge.from) && !joined.has(edge.to)) {
+        reconciledEdges.push(edge);
+        continue;
+      }
       const reconciled = {
         ...edge,
         from: canonicalNodeId(edge.from),
@@ -1092,13 +1107,11 @@ async function buildFileUnit(
 }
 
 /** A graph of imported code covers the files that declare a function or class and import something or are imported. */
-function isInGraphScope(
-  { scopeMode, importedByOthers }: FileUnitInputs,
-  { file, locals, imports }: ModuleIndex,
-): boolean {
+function isInGraphScope({ scopeMode, importedByOthers }: FileUnitInputs, module: ModuleIndex): boolean {
   if (scopeMode !== "imported") return true;
-  const hasFuncOrClass = locals.some((local) => local.kind === SymbolKind.Function || local.kind === SymbolKind.Class);
-  return hasFuncOrClass && (importedByOthers.has(fileIdentityKey(file)) || !!imports.length);
+  const isFuncOrClass = ({ kind }: SymbolDef): boolean => kind === SymbolKind.Function || kind === SymbolKind.Class;
+  const isImported = importedByOthers.has(fileIdentityKey(module.file)) || !!module.imports.length;
+  return isImported && module.locals.some(isFuncOrClass);
 }
 
 async function runFileUnit(

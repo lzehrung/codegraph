@@ -304,34 +304,37 @@ describe("shared stdio project ownership", () => {
       const root = await mkTmpDir("cg-shared-stdio-notify-");
       const { client, transport } = stdioClient(root, "auto", undefined, bridge);
       const levels: string[] = [];
-      const progress: Array<{ progress: number; total?: number | undefined }> = [];
+      const received: unknown[] = [];
       client.setNotificationHandler("notifications/message", (notification) => {
         if (notification.params.logger === "codegraph") levels.push(notification.params.level);
       });
       try {
         await fsp.writeFile(path.join(root, "main.ts"), "export const notificationTarget = 1;\n");
         await client.connect(transport);
+        // The client drops a progress message that it reads together with the answer, so `onprogress` can miss the last.
+        const { onmessage } = transport;
+        transport.onmessage = (message) => {
+          if ("method" in message && message.method === "notifications/progress") {
+            received.push({ progress: message.params?.progress, total: message.params?.total });
+          }
+          if ("result" in message) received.push("answer");
+          onmessage?.(message);
+        };
         const result = await client.callTool(
           {
             name: "get_file",
             arguments: { file: "main.ts" },
             _meta: { "io.modelcontextprotocol/logLevel": "info" },
           },
-          {
-            onprogress: (update) => {
-              progress.push({ progress: update.progress, total: update.total });
-            },
-          },
+          // Asking for progress is what makes the server send it.
+          { onprogress: () => {} },
         );
         expect(result.isError).not.toBe(true);
         expect(result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n")).toContain(
           "notificationTarget",
         );
         expect(levels).toEqual(["info", "info"]);
-        expect(progress).toEqual([
-          { progress: 0, total: 1 },
-          { progress: 1, total: 1 },
-        ]);
+        expect(received).toEqual([{ progress: 0, total: 1 }, { progress: 1, total: 1 }, "answer"]);
       } finally {
         await client.close();
         await runCliOrThrow(["server", "stop", "--root", root]);
