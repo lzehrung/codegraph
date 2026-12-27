@@ -9,6 +9,25 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.12.1] - 2026-12-26
+
+### Fixed
+
+- References of a parameter are no longer called complete when a call of its function passes it by name (`area(width=2)` in Python, PHP, Ruby, Swift and Kotlin) and that label is not listed. They report partial coverage and point at the label.
+- A name that a Vue or Svelte file uses in its markup or styles no longer has complete references or a safe rename. Codegraph does not read that code, so it now reports partial coverage and points at the use.
+- Python rename previews no longer call a rename safe when it leaves a project override, a related class's attribute declaration, or a literal `__all__` entry behind. References to attributes shared by related classes report partial coverage without losing their proven sites.
+- A rename preview is no longer safe when the new name is a reserved word, a name the language calls itself (`main`, `__init__`), an unexported Go name that another package reads, or a name that already has a meaning where the renamed one is visible: a local around an edited use, a use the renamed declaration would take over, a field of the same type, or a declaration in another file of the package, namespace or module. The preview lists the place as a conflict.
+- Outside C, C++ and Rust, renaming a member is no longer safe when a string equals its name, such as `getattr(x, "save")`, `obj["save"]` or a Go template field `{{.Title}}`. A rename does not edit strings, so the preview lists the string as an `unaccounted_occurrence`.
+- Rename previews of functions, classes and values are no longer safe when a file that passes the name on with `export *` or a Python star import already exports the new name.
+- TypeScript and TSX now parse four forms that were syntax errors: `using` as an ordinary name (and `for (using x of xs)`), `typeof import("x")` or `import("x").T[]` as a type argument, `export type * from "x"` and `export type * as ns from "x"`, and `in`/`out` variance modifiers. Go to definition, references, and rename now work in files that had these errors, and `f<typeof import("x")>(arg)` reads as a call instead of a comparison. `using x = v` and `await using x = v` now declare `x`, so navigation and rename no longer treat it as an outer name. Go to definition on a type-literal property or predefined type in a declaration header (`x` in `function pick(p: { x: number })`) now finds nothing instead of the function, so a rename from there no longer edits it.
+- A JavaScript or TypeScript name that is used in the script of an Astro, MDX, HTML or Handlebars file no longer has complete references or a safe rename. Codegraph does not read that script, so it now reports partial coverage and names the file.
+- A JavaScript `using a = one(),` declaration that continues on the next line now declares the names on that line too. Their uses no longer open an outer name of the same spelling.
+
+### Internal
+
+- The call-form matrix now asks nineteen scope and safety situations, each once a mistake in one language, of all fifteen languages: definition, references, call edges and rename, against answers that follow the language. Today's wrong and cautious answers are listed exactly, and the coverage report shows them.
+- Python navigation is now scored against answers that do not come from Codegraph: Python's own scope rules and mypy say what each name in Flask, a part of the Python standard library and 42 small projects refers to, and every rename that Codegraph calls safe is applied to a copy and checked.
+
 ## [3.12.0] - 2026-12-25
 
 ### Changed
@@ -1433,7 +1452,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.12.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.12.1...HEAD
+[3.12.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.1
 [3.12.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.0
 [3.11.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.11.0
 [3.10.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.1

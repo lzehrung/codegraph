@@ -40,7 +40,12 @@ import {
   typescriptPropertyReferences,
 } from "./typescript-owner.js";
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
-import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-owner.js";
+import {
+  pythonAllRename,
+  pythonAttributeFamilyUnproven,
+  pythonAttributePartner,
+  pythonQualifiedOwner,
+} from "./python-owner.js";
 import { pythonWrittenAttribute } from "./python-attribute-receivers.js";
 import { kotlinOwnerSyntax } from "./kotlin-owner.js";
 import {
@@ -237,7 +242,8 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     },
     ownerResolution: { qualified: pythonQualifiedOwner, scopedBaseNames: true },
     referenceFamilyUnproven: pythonAttributeFamilyUnproven,
-    renameCompanions: externalSupertypeRenames.python,
+    findUnprovenReferenceFile: pythonAttributePartner,
+    renameCompanions: (args) => (args.target.isMember ? externalSupertypeRenames.python(args) : pythonAllRename(args)),
   },
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
   rust: {

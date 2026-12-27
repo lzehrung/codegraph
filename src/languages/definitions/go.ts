@@ -39,6 +39,9 @@ export const GO_DEF: LanguageDefinition = {
     reservedNames:
       /^\.?(?:_|break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var)$/,
     fixedNames: /^(?:init|main)$/,
+    discoveredTestNames: [
+      { files: /_test\.go$/, functions: /^(?:TestMain$|(?:Test|Benchmark|Fuzz|Example)(?!\p{Ll}))/u },
+    ],
   },
   structure: {
     blocks: [

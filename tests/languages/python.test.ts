@@ -1947,6 +1947,78 @@ describe("Python receiver member navigation", () => {
     expectPythonAttributeConsumers,
   );
 
+  it("keeps each proven attribute use but points partial coverage at a related class's write", async () => {
+    const files = {
+      "reader.py":
+        "class Reader:\n    def __init__(self): self.stream = 0\n    def current(self): return self.stream\n",
+      "child.py":
+        "from reader import Reader as Base\nclass FileReader(Base):\n    def __init__(self): self.stream = 1\n    def fetch(self): return self.stream\n",
+      "decoy.py": "class Other:\n    def __init__(self): self.stream = 2\n    def value(self): return self.stream\n",
+    };
+    await withBatch3Fixture("cg-python-related-attributes-", files, async ({ root }) => {
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [
+          { file: "reader.py", line: 3, token: "stream" },
+          { file: "child.py", line: 4, token: "stream" },
+          { file: "decoy.py", line: 3, token: "stream" },
+        ],
+        declarations: [
+          { file: "reader.py", line: 2, token: "stream" },
+          { file: "child.py", line: 3, token: "stream" },
+          { file: "decoy.py", line: 2, token: "stream" },
+        ],
+        rename: true,
+        detail: true,
+      });
+      expect(answers.gotos).toEqual(["reader.py:2:30", "child.py:3:30", "decoy.py:2:30"]);
+      expect(answers.references).toEqual([
+        { coverage: "partial", sites: ["reader.py:2:30", "reader.py:3:36"], unaccountedOccurrence: "child.py:3:30" },
+        { coverage: "partial", sites: ["child.py:3:30", "child.py:4:34"], unaccountedOccurrence: "reader.py:2:30" },
+        { coverage: "complete", sites: ["decoy.py:2:30", "decoy.py:3:34"] },
+      ]);
+      expect(answers.renames).toEqual([
+        {
+          safe: false,
+          sites: ["reader.py:2:30", "reader.py:3:36"],
+          warnings: ["unaccounted_occurrence:child.py:3:30"],
+        },
+        { safe: false, sites: ["child.py:3:30", "child.py:4:34"], warnings: ["unaccounted_occurrence:reader.py:2:30"] },
+        { safe: true, sites: ["decoy.py:2:30", "decoy.py:3:34"], warnings: [] },
+      ]);
+    });
+  });
+
+  it("reports a possible partner when a qualified base is outside the star export list", async () => {
+    const files = {
+      "events.py":
+        '__all__ = ["other"]\nclass Policy:\n    factory = 0\n    def make(self): return self.factory\ndef other(): pass\n',
+      "unix.py": "import events\nclass UnixPolicy(events.Policy):\n    factory = 1\n    def make(self): return 2\n",
+    };
+    await withBatch3Fixture("cg-python-unlisted-partner-", files, async ({ root }) => {
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [{ file: "unix.py", line: 2, token: "Policy", occurrence: 2 }],
+        declarations: [
+          { file: "events.py", line: 3, token: "factory" },
+          { file: "events.py", line: 4, token: "make" },
+        ],
+        rename: true,
+        detail: true,
+      });
+      expect(answers.gotos).toEqual(["not_found"]);
+      expect(answers.references[0]).toEqual({
+        coverage: "partial",
+        sites: ["events.py:3:5", "events.py:4:33"],
+        unaccountedOccurrence: "unix.py:3:5",
+      });
+      expect(answers.renames).toMatchObject([
+        { safe: false, sites: ["events.py:3:5", "events.py:4:33"], warnings: ["unaccounted_occurrence:unix.py:3:5"] },
+        { safe: false, sites: ["events.py:4:9"], warnings: ["ambiguous_target:unix.py:4:9"] },
+      ]);
+    });
+  });
+
   it("keeps chained reads and writes partial when instance declarations share a slot", async () => {
     const files = {
       "owners.py": [

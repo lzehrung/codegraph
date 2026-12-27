@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -241,10 +240,11 @@ async function hashFilesConcurrently(files: readonly string[]): Promise<string[]
   const hashes = new Array<string>(files.length);
   let next = 0;
   const worker = async (): Promise<void> => {
+    const buffer = Buffer.allocUnsafe(128 * 1024);
     while (next < files.length) {
       const index = next;
       next += 1;
-      hashes[index] = await hashFile(files[index]!);
+      hashes[index] = await hashFile(files[index]!, buffer);
     }
   };
   await Promise.all(Array.from({ length: Math.min(RUNTIME_HASH_CONCURRENCY, files.length) }, worker));
@@ -307,11 +307,19 @@ async function nativeBinaryIdentity(packageRoot: string): Promise<object> {
   };
 }
 
-async function hashFile(file: string): Promise<string> {
+// Use larger reads for the native addon; the compiled tree passes one smaller buffer per worker.
+async function hashFile(file: string, buffer = Buffer.allocUnsafe(1024 * 1024)): Promise<string> {
   const hash = createHash("sha256");
-  // Large chunks keep the number of event-loop turns small for the native addon and the bundled entry points.
-  for await (const chunk of createReadStream(file, { highWaterMark: 1024 * 1024 })) hash.update(chunk);
-  return hash.digest("hex");
+  const handle = await fs.open(file, "r");
+  try {
+    while (true) {
+      const { bytesRead } = await handle.read(buffer);
+      if (!bytesRead) return hash.digest("hex");
+      hash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    await handle.close();
+  }
 }
 
 async function readOptionalFile(file: string): Promise<string | null> {

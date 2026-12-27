@@ -86,6 +86,15 @@ export const PYTHON_DEF: LanguageDefinition = {
     reservedNames:
       /^\.?(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)$/,
     fixedNames: /^\.?__\w+__$/,
+    discoveredTestNames: [
+      { files: /(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/, functions: /^test/, classes: /^Test/ },
+      // Both runners collect `test` methods, and pytest also runs unittest fixtures.
+      {
+        files: /(?:^|\/)(?:test[^/]*|[^/]*_test)\.py$/,
+        functions: /^(?:setUpModule|tearDownModule)$/,
+        methods: /^(?:(?:setUp|tearDown)(?:Class)?$|asyncSetUp$|asyncTearDown$|runTest$|test)/,
+      },
+    ],
   },
   structure: {
     blocks: [

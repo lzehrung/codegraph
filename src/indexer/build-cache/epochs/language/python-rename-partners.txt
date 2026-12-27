@@ -1,0 +1,1 @@
+Check Python project member partners and literal export names when proving reference coverage or rename safety.

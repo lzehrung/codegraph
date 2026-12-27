@@ -27,6 +27,7 @@ export const PHP_DEF: LanguageDefinition = {
     reservedNames:
       /^(?:\$this|__halt_compiler|abstract|and|array|as|bool|break|callable|case|catch|class|clone|const|continue|declare|default|die|do|echo|else|elseif|empty|enddeclare|endfor|endforeach|endif|endswitch|endwhile|eval|exit|extends|false|final|finally|float|fn|for|foreach|function|global|goto|if|implements|include|include_once|instanceof|insteadof|int|interface|isset|iterable|list|match|mixed|namespace|never|new|null|object|or|parent|print|private|protected|public|require|require_once|return|self|static|string|switch|throw|trait|true|try|unset|use|var|void|while|xor|yield)$/i,
     fixedNames: /^\.__/,
+    discoveredTestNames: [{ files: /Test\.php$/, methods: /^test/ }],
   },
   structure: {
     blocks: [

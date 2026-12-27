@@ -8,9 +8,9 @@ import { isPrivateDeclaration, isSwiftFileHiddenSharedOwnerMember } from "../dec
 import { canonicalPhpReferenceNames } from "../navigation-php.js";
 import { moduleLocalDefinitionsNamed } from "../navigation-resolve.js";
 import { ignoreQueryParseFailure } from "../parsed-cache.js";
-import { referenceModuleTable } from "../reference-query-index.js";
-import { SymbolKind } from "../types.js";
-import type { MemberLookupPolicy, MemberOwnerRef } from "./types.js";
+import { referenceModuleTable, reverseReachableModules } from "../reference-query-index.js";
+import { SymbolKind, type ProjectIndex, type SymbolDef } from "../types.js";
+import type { MemberLookupDeps, MemberLookupPolicy, MemberOwnerRef } from "./types.js";
 
 type RenameHook = NonNullable<MemberLookupPolicy["renameCompanions"]>;
 type Rules = {
@@ -24,6 +24,7 @@ type Rules = {
   marked?: (name: SyntaxNodeLike) => boolean | undefined;
   virtualMember?: (name: SyntaxNodeLike) => boolean;
   indexedOverrideRequiresFamilyRename?: true;
+  projectMethodNames?: true;
   hidden?: (name: SyntaxNodeLike, owner: MemberOwnerRef) => boolean;
   unmarked?: false | ((base: string, owner: MemberOwnerRef, member: string) => boolean);
 };
@@ -82,8 +83,64 @@ const outsideContract = (spelling: string) =>
   `Renaming this member may break its contract with the outside supertype ${spelling}.`;
 const PROJECT_OVERRIDE = "Rename the overriding member and its project base member together.";
 const projectContract = (name: string) => `The override link to the project type ${name} could not be proven.`;
+type ProjectPartner = SymbolDef & { unprovenReason?: string };
 
-async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rules): Promise<string | undefined> {
+/** A written ancestor or descendant, not an unrelated owner declaring the same spelling. */
+export async function projectMemberPartner(
+  index: ProjectIndex,
+  target: SymbolDef,
+  owner: MemberOwnerRef,
+  deps: MemberLookupDeps,
+  memberOf: (part: MemberOwnerRef) => SymbolDef | undefined,
+): Promise<ProjectPartner | undefined> {
+  const key = (part: MemberOwnerRef) => `${fileIdentityKey(part.file)}:${part.container.startIndex}`;
+  const origin = key(owner);
+  const normalize = owner.context.sup.normalizeIdentifier;
+  const ownerName = normalize(owner.container.childForFieldName("name")?.text ?? "");
+  async function ancestor(start: MemberOwnerRef, match: typeof memberOf, seen: Set<string>, unproven?: SymbolDef) {
+    const startKey = key(start);
+    if (seen.has(startKey)) return;
+    seen.add(startKey);
+    const work = [start];
+    for (const part of work) {
+      let uncertain = false;
+      const bases = await deps.baseOwnersOf(index, part, {
+        classOnly: false,
+        lexical: true,
+        unresolved(spelling, simpleName) {
+          if (unproven && simpleName && spelling.includes(".") && normalize(simpleName) === ownerName) uncertain = true;
+        },
+      });
+      if (uncertain && unproven) return { ...unproven, unprovenReason: projectContract(ownerName) };
+      for (const base of bases) {
+        const id = key(base);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const member = match(base);
+        if (member) return member;
+        work.push(base);
+      }
+    }
+  }
+  const inherited = await ancestor(owner, memberOf, new Set());
+  if (inherited) return inherited;
+  const checked = new Set([origin]);
+  const unrelated = new Set<string>();
+  for (const { file } of reverseReachableModules(index, [owner.file], { throughImports: true }).modules) {
+    for (const candidate of moduleLocalDefinitionsNamed(index, file, target.localName)) {
+      if (candidate.kind !== target.kind || !candidate.isMember) continue;
+      const part = await deps.keywordClassRefFromDef(index, candidate).catch(ignoreQueryParseFailure);
+      if (!part || part.context.sup.id !== owner.context.sup.id || checked.has(key(part))) continue;
+      checked.add(key(part));
+      const member = memberOf(part);
+      if (!member) continue;
+      const found = await ancestor(part, (base) => (key(base) === origin ? member : undefined), unrelated, member);
+      if (found) return found;
+    }
+  }
+}
+
+async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rules) {
   const { index, deps, target } = args;
   if (!target.isMember && !rules.methodsWithoutMemberFlag) return undefined;
   const property = rules.properties && target.kind === SymbolKind.Variable;
@@ -108,7 +165,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
   let possibleProjectType: string | undefined;
   let indexedMatch = false;
   const arity = target.callable?.arity?.maxArgs;
-  const declaresMember = (part: MemberOwnerRef, match: "signature" | "virtual" | "name" = "signature") => {
+  const matchingMember = (part: MemberOwnerRef, match: "signature" | "virtual" | "name" = "signature") => {
     const { module, container, context } = part;
     const candidates = deps.findDirectLocalsWithinNode(
       module.locals,
@@ -117,7 +174,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       context,
       context.sup.normalizeIdentifier,
     );
-    return candidates.some((candidate) => {
+    return candidates.find((candidate) => {
       const other = candidate.callable?.arity?.maxArgs;
       if (candidate.kind !== target.kind) return false;
       if (match !== "name" && arity !== undefined && other !== undefined && arity !== other) return false;
@@ -128,15 +185,19 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       return !!token && !rules.hidden?.(token, part) && !isPrivateDeclaration(context.sup.id, token);
     });
   };
+  if (rules.projectMethodNames && target.kind === SymbolKind.Function) {
+    const partner = await projectMemberPartner(index, target, owner, deps, (part) => matchingMember(part, "name"));
+    if (partner) return partner;
+  }
   const todo = [{ owner, ancestor: false }];
   const seen = new Set<string>();
   for (const { owner: part, ancestor } of todo) {
     const key = `${fileIdentityKey(part.file)}:${part.container.startIndex}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (marked && ancestor) indexedMatch ||= declaresMember(part);
+    if (marked && ancestor) indexedMatch ||= !!matchingMember(part);
     // The base member alone makes this an override, with or without the keyword.
-    if (ancestor && rules.virtualMember && !marked && declaresMember(part, "virtual")) return PROJECT_OVERRIDE;
+    if (ancestor && rules.virtualMember && !marked && matchingMember(part, "virtual")) return PROJECT_OVERRIDE;
     if (rules.sharedParts) {
       const peers = await deps.resolveSharedOwnerContainers({
         index,
@@ -169,7 +230,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
             const offset = candidate.range.start.index;
             const isOwnDeclaration =
               name && offset !== undefined && offset >= name.startIndex && offset < name.endIndex;
-            if (ref && isOwnDeclaration && declaresMember(ref)) return projectContract(candidate.localName);
+            if (ref && isOwnDeclaration && matchingMember(ref)) return projectContract(candidate.localName);
           }
         }
       }
@@ -191,7 +252,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
     if (!descendants?.complete) return reason;
     for (const subtype of descendants.definitions) {
       const part = await deps.keywordClassRefFromDef(index, subtype).catch(ignoreQueryParseFailure);
-      if (!part || declaresMember(part, "name")) return reason;
+      if (!part || matchingMember(part, "name")) return reason;
     }
   }
   if (!marked) return undefined;
@@ -204,9 +265,12 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
 function withOutsideSupertype(rules: Rules, existing?: RenameHook): RenameHook {
   return async (args) => {
     const companions = existing ? await existing(args) : undefined;
-    const supertypeReason = await supertypeRenameReason(args, rules);
-    if (!supertypeReason) return companions;
-    return { ...companions, definitions: companions?.definitions ?? [], supertypeReason };
+    const reason = await supertypeRenameReason(args, rules);
+    if (!reason) return companions;
+    const result = { ...companions, definitions: companions?.definitions ?? [] };
+    return typeof reason === "string"
+      ? { ...result, supertypeReason: reason }
+      : { ...result, supertypeReason: reason.unprovenReason ?? PROJECT_OVERRIDE, unprovenSite: reason };
   };
 }
 
@@ -273,6 +337,7 @@ export const externalSupertypeRenames = {
   }),
   python: withOutsideSupertype({
     properties: true,
+    projectMethodNames: true,
     constructorName: "__init__",
     implicitBase: "object",
     marked: (name) =>

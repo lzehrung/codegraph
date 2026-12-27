@@ -7,6 +7,7 @@ import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import { isPlainRecord } from "../src/util/guards.js";
 import { captureCli, stripCliProgressLines } from "./helpers/cli.js";
 import { byEngine } from "./helpers/engine.js";
+import { mkTmpDir } from "./helpers/filesystem.js";
 
 let root = "";
 let handle = "";
@@ -172,6 +173,31 @@ describe("rename preview CLI", () => {
       safe: false,
       conflicts: [expect.objectContaining({ reason: "invalid_identifier" })],
     });
+  });
+
+  it("says that a new name hides a test from its runner, in JSON and pretty output", async () => {
+    const project = await mkTmpDir("cg-cli-rename-test-name-");
+    await fs.writeFile(path.join(project, "val_test.go"), "package a\n\nfunc TestVal() {}\n");
+    const preview = async (newName: string, format: string): Promise<string> => {
+      const { stdout } = await captureCli([
+        "rename-preview",
+        "val_test.go:3:6",
+        newName,
+        "--root",
+        project,
+        "--cache",
+        "off",
+        format,
+      ]);
+      return stdout;
+    };
+    const refused: unknown = JSON.parse(await preview("CheckVal", "--json"));
+    expect(refused).toMatchObject({ safe: false, conflicts: [{ reason: "invalid_identifier", file: "val_test.go" }] });
+    const pretty = await preview("CheckVal", "--pretty");
+    expect(pretty).toContain("Safe: no");
+    expect(pretty).toContain('Renaming "TestVal" to "CheckVal" changes test runner discovery.');
+    const allowed: unknown = JSON.parse(await preview("TestValue", "--json"));
+    expect(allowed).toMatchObject({ safe: true, conflicts: [] });
   });
 
   it("validates boolean flags, the public max-edits bound, and positional arity before indexing", async () => {
