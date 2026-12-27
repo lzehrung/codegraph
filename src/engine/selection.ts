@@ -1,7 +1,8 @@
 import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
 import type { BuildOptions, BuildReport, EngineBuildReport } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { loadBinding } from "../native/runtime.js";
+import { getCurrentNativeBindingOrigin, loadBinding } from "../native/runtime.js";
+import { engineChoice, type EngineChoice } from "./choice.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
@@ -32,19 +33,6 @@ export function loadedEngineAddon(): EngineBuildReport["addon"] {
   return { layout: ENGINE_LAYOUT, digest };
 }
 
-/** Which engine a build wants, and whether somebody has set that by hand. */
-export type EngineChoice = { isRust: boolean; isByHand: boolean };
-
-/** The switch is internal, off by default, and read only here. */
-function engineChoice(): EngineChoice {
-  const value = process.env.CODEGRAPH_ENGINE;
-  return { isRust: value === "rust", isByHand: !!value };
-}
-
-export function rustEngineSelected(): boolean {
-  return engineChoice().isRust;
-}
-
 /**
  * The Rust engine of the loaded addon, if the build wants it. An addon without the one that this version reads is an error
  * for whoever has set the switch. For everybody else the TypeScript engine reads the project, and the report says why.
@@ -70,9 +58,8 @@ export function selectEngine(
   files: readonly string[],
   opts: BuildOptions | undefined,
   report?: BuildReport,
-  choice = engineChoice(),
 ): EngineSelection | undefined {
-  const engine = selectedEngine(choice);
+  const choice = engineChoice();
   const redirects = redirectsImports(opts);
   const languages = new Map<string, string>();
   const ownedFamilies = new Map<string, { files: number; eligible: number }>();
@@ -85,15 +72,17 @@ export function selectEngine(
     counts.files++;
     if (!support.rustEngineManifests) continue;
     counts.eligible++;
-    if (engine && !redirects) languages.set(file, support.id);
+    if (choice.isRust && !redirects) languages.set(file, support.id);
   }
   for (const [file, id] of languages) {
     const counts = ownedFamilies.get(dependencyFamilyOfLanguage(id))!;
     if (counts.files !== counts.eligible) languages.delete(file);
   }
+  // Only a project with files for the engine needs the addon. A warm index of other languages is read without it.
+  const engine = languages.size ? selectedEngine(choice) : undefined;
   const rustFamilies: string[] = [];
   if (report) {
-    const addon = loadedEngineAddon();
+    const addon = getCurrentNativeBindingOrigin() && loadedEngineAddon();
     const families: EngineBuildReport["families"] = Object.fromEntries(
       Array.from(ownedFamilies, ([family, { files, eligible }]) => {
         let reason: NonNullable<EngineBuildReport["families"][string]["fallback"]>["reason"] | undefined;

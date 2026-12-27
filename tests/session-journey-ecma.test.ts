@@ -64,10 +64,10 @@ function page(alias: string, manifest: string, changed: string[], embedded = fal
   ];
 }
 
-function ecmaGaps(mode: "off" | "rust"): KnownFinding[] {
+function ecmaGaps(mode: "typescript" | "rust"): KnownFinding[] {
   const embedded = "embedded script joins family";
   const lostMaps = new Map([[embedded, "second"]]);
-  if (mode === "off") {
+  if (mode === "typescript") {
     lostMaps.set("initial package maps", "first");
     lostMaps.set("ignored package retarget", "first");
     lostMaps.set("watch reports package change", "first");

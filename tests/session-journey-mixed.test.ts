@@ -46,7 +46,7 @@ function joined(
   ];
 }
 
-function mixedGaps(mode: "off" | "rust"): KnownFinding[] {
+function mixedGaps(mode: "typescript" | "rust"): KnownFinding[] {
   const step = "edit behind old stamp";
   const cli = {
     step,

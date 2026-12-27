@@ -23,8 +23,10 @@ import {
   type SymbolGraph,
 } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
+import { __resetNativeTreeSitterBindingForTests } from "../src/native/runtime.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { cacheFolder, loadOtherAddon } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -58,6 +60,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  __resetNativeTreeSitterBindingForTests();
 });
 
 const at = (file: string): string => normalizePath(path.join(root, file));
@@ -136,7 +139,7 @@ type Row = { file: string; sig: string; payload: Uint8Array };
 
 /** Runs `change` on the rows that the engine has in the store. */
 function withRows<T>(run: (rows: Row[], database: SqliteDatabase) => T): T {
-  const database = new SqliteDatabase(path.join(root, ".codegraph/cache/index-v1/index-cache.sqlite"));
+  const database = new SqliteDatabase(path.join(cacheFolder(root), "index-cache.sqlite"));
   try {
     const rows = database.prepare("SELECT file, sig, payload FROM module_cache WHERE version = -1 ORDER BY file").all();
     return run(rows as Row[], database);
@@ -392,16 +395,81 @@ describe("a project that the Rust engine opens again", () => {
       expect((await open()).said).toEqual(expected);
     }
   });
+});
 
-  it("leaves the other engine what it had, and takes nothing of it", async () => {
+describe("one cache that both engines open", () => {
+  /** What a new process runs: Rust unless its addon has no such engine, or somebody asks for the other one. */
+  const start = {
+    rust: () => vi.stubEnv("CODEGRAPH_ENGINE", ""),
+    older: () => {
+      vi.stubEnv("CODEGRAPH_ENGINE", "");
+      loadOtherAddon();
+    },
+    typescript: () => vi.stubEnv("CODEGRAPH_ENGINE", "typescript"),
+  };
+
+  it("gives each the answers of a new index, whoever opened it before", async () => {
     commit();
-    const rust = await open();
-    vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const today = await open();
-    expect(today).toMatchObject({ said: await fresh(), isBuilt: true });
-    expect(storedFiles()).toEqual([]);
-    expect(await open()).toEqual({ ...today, read: [], isBuilt: false });
-    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    expect(await open()).toEqual(rust);
+    const turns = ["rust", "older", "typescript", "rust", "typescript", "older", "rust"] as const;
+    for (const [at, engine] of turns.entries()) {
+      start[engine]();
+      expect((await open()).said, `turn ${at}: ${engine}`).toEqual(await fresh());
+      await write("web/api.ts", `${FILES["web/api.ts"]}export function turn${at}(): void {}\n`);
+      await write("store/store.go", `${FILES["store/store.go"]}\nfunc turn${at}() {}\n`);
+      const { said } = await open();
+      expect(said, `turn ${at}: ${engine}, after an edit`).toEqual(await fresh());
+      expect(said.filter((line) => line.startsWith(`uses of turn${at}`))).toHaveLength(2);
+      __resetNativeTreeSitterBindingForTests();
+    }
+  });
+
+  it("keeps what each has stored, so that neither builds again after the other", async () => {
+    commit();
+    await open();
+    start.typescript();
+    expect(await open()).toMatchObject({ said: await fresh(), isBuilt: true });
+    const take = async (engine: keyof typeof start) => {
+      start[engine]();
+      const { said, ...work } = await open();
+      expect(said, engine).toEqual(await fresh());
+      return work;
+    };
+    const none = { read: [], isBuilt: false };
+    for (const engine of ["rust", "typescript", "rust"] as const) expect(await take(engine), engine).toEqual(none);
+    await write("kit/kit.go", `${FILES["kit/kit.go"]}\nfunc Walk() {}\n`);
+    // The TypeScript engine also reads again whoever takes all names of the edited package.
+    const reads = { typescript: ["kit/kit.go", "store/all.go"], rust: ["kit/kit.go"] };
+    for (const engine of ["typescript", "rust"] as const) {
+      expect((await take(engine)).read, engine).toEqual(reads[engine]);
+    }
+    for (const engine of ["typescript", "rust"] as const) expect(await take(engine), engine).toEqual(none);
+  });
+
+  it("lets two processes with different engines work at the same time", async () => {
+    commit();
+    const code = `
+      const { buildProjectIndexIncremental } = await import(process.argv[1]);
+      const report = { timings: {} };
+      const options = { cache: "disk", cacheStrict: false, threads: 1, logLevel: "silent", report };
+      const index = await buildProjectIndexIncremental(process.argv[2], options);
+      const names = [...index.byFile.values()].flatMap(({ locals }) => locals.map(({ localName }) => localName));
+      console.log(JSON.stringify({ engine: report.engine.families.go.engine, parsed: report.files.parsed, names }));`;
+    const dist = pathToFileURL(path.resolve("dist", "index.js")).href;
+    const run = async (engine: string): Promise<{ engine: string; parsed: number; names: string[] }> => {
+      const args = ["--input-type=module", "--eval", code, dist, root];
+      const env = { ...process.env, CODEGRAPH_ENGINE: engine };
+      const { stdout } = await promisify(execFile)(process.execPath, args, { env, windowsHide: true });
+      return JSON.parse(stdout) as { engine: string; parsed: number; names: string[] };
+    };
+    for (const round of [0, 1, 2, 3]) {
+      await write("web/api.ts", `export function send(): void {}\nexport function round${round}(): void {}\n`);
+      const both = await Promise.all(["rust", "typescript"].map(run));
+      expect(both.map(({ engine }) => engine)).toEqual(["rust", "typescript"]);
+      for (const { engine, parsed, names } of both) {
+        expect(names.filter((name) => name.startsWith("round"))).toEqual([`round${round}`]);
+        // The edited file, and at most the one that imports it.
+        if (round) expect(parsed, engine).toBeLessThanOrEqual(2);
+      }
+    }
   });
 });

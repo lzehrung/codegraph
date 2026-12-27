@@ -148,7 +148,7 @@ const CHANGES: readonly Change[] = [
 ];
 
 const RUNS = CHANGES.flatMap((change) =>
-  (change.today ? (["", "rust"] as const) : (["rust"] as const)).map((engine) => ({ ...change, engine })),
+  (change.today ? (["typescript", "rust"] as const) : (["rust"] as const)).map((engine) => ({ ...change, engine })),
 );
 
 describe("an index that follows files beside its listing", () => {
@@ -176,7 +176,7 @@ describe("an index that follows files beside its listing", () => {
     reopened.invalidate();
   });
 
-  it.each(["", "rust"])(
+  it.each(["typescript", "rust"])(
     "does not open the graph of another data file beside a component (engine '%s')",
     async (engine) => {
       vi.stubEnv("CODEGRAPH_ENGINE", engine);
@@ -265,14 +265,14 @@ describe("an index that follows files beside its listing", () => {
   const TRICKS: readonly Trick[] = [
     {
       name: "a link that led out of the project and leads into it",
-      engines: ["", "rust"],
+      engines: ["typescript", "rust"],
       files: { "main.ts": DATA, ...TARGETS },
       start: retargets("../out", "real"),
       leads: ["nowhere", "gen/data.json"],
     },
     {
       name: "a link that led into the project and leads out of it",
-      engines: ["", "rust"],
+      engines: ["typescript", "rust"],
       files: { "main.ts": DATA, ...TARGETS },
       start: retargets("real", "../out"),
       leads: ["gen/data.json", "nowhere"],
@@ -311,7 +311,7 @@ describe("an index that follows files beside its listing", () => {
     },
     {
       name: "a tracked folder that a junction led out of the project",
-      engines: ["", "rust"],
+      engines: ["typescript", "rust"],
       files: { "main.ts": LOADS, "gen/lib.ts": load(1) },
       isRepository: true,
       // The texts are the same, so Git reports neither the junction nor its end.
@@ -320,7 +320,7 @@ describe("an index that follows files beside its listing", () => {
     },
     {
       name: "a junction that takes a tracked folder out of the project",
-      engines: ["", "rust"],
+      engines: ["typescript", "rust"],
       files: { "main.ts": LOADS, "gen/lib.ts": load(1) },
       isRepository: true,
       start: (root) => Promise.resolve(async () => void (await junctionOut(root))),
@@ -396,7 +396,9 @@ describe("an index that follows files beside its listing", () => {
       expect(await target(live)).toBe(leads[1]);
       const cold = await answers(root, await open(root, { cache: "off" }).loadProject(), AT);
       expect(await answers(root, live, AT)).toEqual(cold);
-      if (engine) expect(engineViewOf(live.index)!.generation.work().keptResults).toBeGreaterThanOrEqual(kept);
+      if (engine === "rust") {
+        expect(engineViewOf(live.index)!.generation.work().keptResults).toBeGreaterThanOrEqual(kept);
+      }
       session.invalidate();
       const reopened = open(root, { cache: "disk" });
       expect(await answers(root, await reopened.loadProject(), AT)).toEqual(cold);
