@@ -1,7 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
 import { getCodegraphVersion } from "../src/util/package-info.js";
@@ -9,6 +8,7 @@ import { startCodegraphMcpHttpServer, type CodegraphMcpHttpServer } from "../src
 import { countingSession } from "./helpers/agent.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { runCliOrThrow } from "./helpers/cli.js";
+import { createStdioTransport } from "./helpers/stdio.js";
 
 const OPERATION_TIMEOUT_MS = 15_000;
 const CLEANUP_TIMEOUT_MS = 5_000;
@@ -148,7 +148,7 @@ describe("MCP protocol v2 interoperability", () => {
       { name: "codegraph-mcp-protocol-v2-stdio-test", version: "1.0.0" },
       { versionNegotiation: { mode: "auto" } },
     );
-    const transport = new StdioClientTransport({
+    const transport = createStdioTransport({
       command: process.execPath,
       args: [path.resolve("dist", "cli.js"), "mcp", "serve", "--root", root, "--stdio", "--cache", "off"],
       cwd: process.cwd(),

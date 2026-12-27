@@ -5,9 +5,9 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { mkTmpDirSync } from "./helpers/filesystem.js";
 import { useTypeScriptEngine } from "./helpers/engine.js";
+import { createStdioTransport } from "./helpers/stdio.js";
 import { NATIVE_WORKER_AUTO_FILE_THRESHOLD } from "../src/indexer/build-workers.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 
@@ -108,7 +108,7 @@ describe("bundled CLI entry", () => {
         { name: "bundle-consumer", version: "1.0.0" },
         { versionNegotiation: { mode: "legacy" } },
       );
-      const transport = new StdioClientTransport({
+      const transport = createStdioTransport({
         command: process.execPath,
         args: [entry, "mcp", "serve", "--stdio", "--root", root, "--no-warmup", "--no-watch"],
         stderr: "pipe",

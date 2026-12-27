@@ -19,17 +19,26 @@ describe("per-run temporary directory", () => {
     expect(childTemp).toBe(os.tmpdir());
   });
 
+  it("points the user state and cache folders below the run root", () => {
+    for (const name of ["LOCALAPPDATA", "XDG_STATE_HOME", "XDG_CACHE_HOME"]) {
+      expect(path.dirname(process.env[name] ?? "")).toBe(os.tmpdir());
+    }
+  });
+
   it("deletes everything a run left behind and restores the variables", async () => {
     const outer = os.tmpdir();
+    const outerLocalAppData = process.env.LOCALAPPDATA;
     const teardown = setupTempRoot();
     const runRoot = os.tmpdir();
     const leftover = await mkTmpDir("leftover-");
     await fsp.writeFile(path.join(leftover, "file.txt"), "content");
     expect(path.dirname(leftover)).toBe(runRoot);
+    expect(path.dirname(process.env.LOCALAPPDATA ?? "")).toBe(runRoot);
 
     teardown();
 
     expect(os.tmpdir()).toBe(outer);
+    expect(process.env.LOCALAPPDATA).toBe(outerLocalAppData);
     await expect(fsp.access(runRoot)).rejects.toThrow();
   });
 
