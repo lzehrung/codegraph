@@ -9,6 +9,7 @@ import {
   withCsharpGlobalUsings,
 } from "./csharp-global-usings.js";
 import path from "node:path";
+import { localsNamed as localsNamedIn } from "../engine/modules.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import { isJvmPackageSymbolVisible, languageHasDeclarationVisibility } from "./declaration-visibility.js";
@@ -97,8 +98,8 @@ type ModuleNameLookup = {
   /** The module has an `export *`, whose targets are searched for every name. */
   hasExportStar: boolean;
   module: ModuleIndex;
-  /** What {@link localsByName} has sorted. */
-  locals?: Map<string, SymbolDef[]>;
+  /** What {@link localsNamed} asks. */
+  locals?: (name: string) => SymbolDef[];
 };
 
 type ModuleNameLookups = {
@@ -188,15 +189,10 @@ function moduleNameLookup(index: ProjectIndex, file: FileId): ModuleNameLookup |
   return moduleNameLookupsFor(index).byFile.get(fileKey);
 }
 
-/** The declarations of a module by name. Few lookups get here, because most names that others ask for are exported. */
-function localsByName(names: ModuleNameLookup): Map<string, SymbolDef[]> {
-  if (!names.locals) {
-    names.locals = new Map();
-    for (const local of names.module.locals) {
-      appendToArrayMap(names.locals, names.normalizeIdentifier(local.localName), local);
-    }
-  }
-  return names.locals;
+/** The declarations of a module with a name. Few lookups get here, because most that others ask for are exported. */
+function localsNamed(names: ModuleNameLookup, name: string): SymbolDef[] {
+  names.locals ??= localsNamedIn(names.module, names.normalizeIdentifier);
+  return names.locals(name);
 }
 
 const NO_LOCAL_DEFINITIONS: readonly SymbolDef[] = [];
@@ -205,7 +201,7 @@ const NO_LOCAL_DEFINITIONS: readonly SymbolDef[] = [];
 export function moduleLocalDefinitionsNamed(index: ProjectIndex, file: FileId, name: string): readonly SymbolDef[] {
   const names = moduleNameLookup(index, file);
   if (!names) return NO_LOCAL_DEFINITIONS;
-  return localsByName(names).get(names.normalizeIdentifier(name)) ?? NO_LOCAL_DEFINITIONS;
+  return localsNamed(names, names.normalizeIdentifier(name));
 }
 
 /** Whether any module has `export * as name from`: one key, which any such re-export added or removed changes. */
@@ -564,7 +560,7 @@ export function resolveExport(
       !names.localExports.has(canonicalName) &&
       !names.namespaceReexports.has(canonicalName) &&
       !names.reexports.has(canonicalName) &&
-      !(allowCurrentLocalFallback && localsByName(names).has(canonicalName))
+      !(allowCurrentLocalFallback && localsNamed(names, canonicalName).length)
     ) {
       return null;
     }
@@ -721,12 +717,10 @@ export function resolveExport(
         const end = referenceIndex ?? Infinity;
         const laterLocal =
           positioned &&
-          localsByName(names)
-            .get(canonicalName)
-            ?.some((local) => {
-              const write = local.range.start.index ?? -1;
-              return write > start && write < end && isModuleNameCandidate(local, languageId);
-            });
+          localsNamed(names, canonicalName).some((local) => {
+            const write = local.range.start.index ?? -1;
+            return write > start && write < end && isModuleNameCandidate(local, languageId);
+          });
         if (laterLocal) return remember("ambiguous");
         if (positioned && importRules.childMayBeReplaced?.(moduleEntry.imports, positioned, end))
           return remember("ambiguous");
@@ -822,7 +816,7 @@ export function resolveExport(
     const canUseLocalFallback =
       allowCurrentLocalFallback && (filtersUseNamespace || !shouldSkipVisibilityLocalFallback(index, moduleEntry));
     if (canUseLocalFallback) {
-      for (const local of localsByName(names).get(canonicalName) ?? []) {
+      for (const local of localsNamed(names, canonicalName)) {
         // A declaration inside a function, lambda or comprehension is no name of the module, nor is a class member
         // where the language says so.
         if (!isModuleNameCandidate(local, languageId)) continue;
