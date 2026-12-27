@@ -14,6 +14,7 @@ import { isJsTsLanguage } from "../languages/js-family.js";
 import { isJvmPackageSymbolVisible, languageHasDeclarationVisibility } from "./declaration-visibility.js";
 import { isJvmStaticWildcardMember, isJvmTypeWildcardMember, jvmWildcardTypeOwner } from "./expand-star-imports.js";
 import type { FileId } from "../types.js";
+import { appendToArrayMap } from "../util/collections.js";
 import { foldPhpIdentifierCase, normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import {
@@ -152,31 +153,17 @@ function moduleNameLookupsFor(index: ProjectIndex): ModuleNameLookups {
       let hasExportStar = false;
       for (const entry of moduleEntry.exports) {
         if (entry.type === "local") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = localExports.get(canonicalName) ?? [];
-          entries.push(entry.target);
-          localExports.set(canonicalName, entries);
+          appendToArrayMap(localExports, normalizeIdentifier(entry.exportedAs), entry.target);
         } else if (entry.type === "namespaceReexport") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = namespaceReexports.get(canonicalName) ?? [];
-          entries.push(entry);
-          namespaceReexports.set(canonicalName, entries);
+          appendToArrayMap(namespaceReexports, normalizeIdentifier(entry.exportedAs), entry);
           lookups.hasNamespaceReexport = true;
         } else if (entry.type === "reexport") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = reexports.get(canonicalName) ?? [];
-          entries.push(entry);
-          reexports.set(canonicalName, entries);
+          appendToArrayMap(reexports, normalizeIdentifier(entry.exportedAs), entry);
         } else {
           hasExportStar = true;
         }
       }
-      for (const local of moduleEntry.locals) {
-        const canonicalName = normalizeIdentifier(local.localName);
-        const entries = locals.get(canonicalName) ?? [];
-        entries.push(local);
-        locals.set(canonicalName, entries);
-      }
+      for (const local of moduleEntry.locals) appendToArrayMap(locals, normalizeIdentifier(local.localName), local);
       lookups.byFile.set(fileIdentityKey(moduleEntry.file), {
         id: nextModuleNameLookupId++,
         file,
