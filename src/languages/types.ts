@@ -87,6 +87,13 @@ export type IdentifierValidation = Readonly<{
   reservedNames?: RegExp;
   /** Names the language calls or reads itself (`main`, `__add__`): a rename to or from one changes the program. */
   fixedNames?: RegExp;
+  /** Default test discovery on project-relative paths. The matched prefix or exact name identifies the role. */
+  discoveredTestNames?: readonly Readonly<{
+    files: RegExp;
+    functions?: RegExp;
+    methods?: RegExp;
+    classes?: RegExp;
+  }>[];
   /** No code finds a member by a string here, so a string that equals its name is no use of it. */
   namesNotReadAtRuntime?: true;
 }>;

@@ -973,10 +973,12 @@ Private JS/TS members must keep `#`. A PHP variable accepts the new name with or
 
 A `conflicts` entry says why the new name does not fit, and where:
 
-- `invalid_identifier`: a reserved word, a name that the language calls itself (`main`, `__init__`), or an unexported Go name that another package reads.
+- `invalid_identifier`: a reserved word, a name that the language calls itself (`main`, `__init__`), a rename that changes default name-based test discovery in conventional Go, Python, Ruby, PHP, or Swift test files, or an unexported Go name that another package reads.
 - `name_collision`: the scope, the type, or another file of the same package, namespace or module already declares it.
 - `duplicate_export`: the file already exports it, or a file that passes the old name on with `export *` or a Python star import does. Behind a star, TypeScript types and names that a file re-exports one by one are not checked.
 - `shadowing`: a declaration nearer to an edited use would take that use over, or the renamed declaration would take over a use of the new name.
+
+This test-name check does not read runner configuration or class hierarchies. It does not cover the markers, declarations, or registration calls used by modern JUnit, NUnit, xUnit, Kotlin, Rust, Zig, or JavaScript tests.
 
 The preview does not look for the new name in base or derived types, among PHP built-in functions, or behind a Go dot import, and it does not refuse a lower-case name for a JSX component.
 

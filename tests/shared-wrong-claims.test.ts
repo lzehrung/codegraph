@@ -1,8 +1,16 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
-import { buildProjectIndex, findReferences, goToDefinition, symbolId, type ProjectIndex } from "../src/index.js";
+import {
+  buildProjectIndex,
+  findReferences,
+  goToDefinition,
+  symbolId,
+  type ProjectIndex,
+  type SymbolDef,
+} from "../src/index.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { fileIdentityKey } from "../src/util/paths.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
@@ -22,10 +30,14 @@ async function renaming(files: Record<string, string>, site: Site, names: readon
   const { root, index } = await project(files);
   const found = await goToDefinition(index, await requestAt(root, site));
   if (found.status !== "ok") throw new Error(found.reason);
+  return verdictsOf(root, index, found.definition, names);
+}
+
+async function verdictsOf(root: string, index: ProjectIndex, definition: SymbolDef, names: readonly string[]) {
   const snapshot = await snapshotOf(root, index);
   const answers: Record<string, string> = {};
   for (const newName of names) {
-    const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(found.definition), newName });
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(definition), newName });
     const reasons = [...preview.conflicts, ...preview.unsafeSites].map((entry) => entry.reason);
     answers[newName] = preview.safe ? "safe" : [...new Set(reasons)].sort().join();
   }
@@ -122,6 +134,216 @@ describe("a new name that the language keeps or another declaration takes", () =
       print: "shadowing",
       read: "safe",
     });
+  });
+
+  it.each([
+    [
+      "Go",
+      "val_test.go",
+      "val.go",
+      'package demo\nimport "testing"\nfunc OLD(t *testing.T) { LOCAL := 1; _ = LOCAL }\nfunc HELPER(t *testing.T) {}\n',
+      "TestVal",
+      "TestValue",
+      "TestLocal",
+    ],
+    [
+      "pytest function",
+      "val_test.py",
+      "val.py",
+      "def OLD():\n    LOCAL = 1\n    assert LOCAL\n\ndef HELPER():\n    pass\n",
+      "testVal",
+      "testValue",
+      "testLocal",
+    ],
+    [
+      "pytest class",
+      "test_val.py",
+      "val.py",
+      "class OLD:\n    def test_val(self):\n        LOCAL = 1\n        assert LOCAL\n\nclass HELPER:\n    pass\n",
+      "TestVal",
+      "TestValue",
+      "TestLocal",
+    ],
+    [
+      "unittest method",
+      "testval.py",
+      "val.py",
+      "class ValTests:\n    def OLD(self):\n        LOCAL = 1\n        assert LOCAL\n\n    def HELPER(self):\n        pass\n",
+      "test_val",
+      "test_value",
+      "test_local",
+    ],
+    [
+      "Minitest",
+      "test/val_test.rb",
+      "val.rb",
+      "class ValTest\n  def OLD\n    LOCAL = 1\n    raise unless LOCAL\n  end\n  def HELPER; end\nend\n",
+      "test_val",
+      "test_value",
+      "test_local",
+    ],
+    [
+      "test-unit",
+      "test_val.rb",
+      "test-val.rb",
+      "class ValTest\n  def OLD\n    LOCAL = 1\n    raise unless LOCAL\n  end\n  def HELPER; end\nend\n",
+      "testVal",
+      "testValue",
+      "testLocal",
+    ],
+    [
+      "PHPUnit",
+      "tests/ValTest.php",
+      "Val.php",
+      "<?php\nclass ValTest extends \\PHPUnit\\Framework\\TestCase {\n  public function OLD(): void {}\n  public function HELPER(): void {}\n}\n",
+      "testVal",
+      "testValue",
+      "$testLocal",
+      "<?php\n$run = function () {\n  LOCAL = 1;\n  LOCAL += 2;\n  echo LOCAL;\n};\n",
+    ],
+    [
+      "XCTest",
+      "Tests/Val.swift",
+      "Val.swift",
+      "class ValTests {\n    func OLD() { let LOCAL = 1; _ = LOCAL }\n    func HELPER() {}\n}\n",
+      "testVal",
+      "testValue",
+      "testLocal",
+    ],
+  ])(
+    "keeps %s declaration renames on the same side of test discovery",
+    async (_runner, file, ordinary, template, old, inside, local, localTemplate?: string) => {
+      const lineOf = (marker: string, text = template) =>
+        text.split("\n").findIndex((line) => line.includes(marker)) + 1;
+      const source = template
+        .replaceAll("OLD", old)
+        .replaceAll("HELPER", "helper")
+        .replaceAll("LOCAL", () => local);
+      const files = { [file]: source };
+      const target = { file, line: lineOf("OLD"), token: old };
+      expect(await renaming(files, target, ["other", inside])).toEqual({
+        other: "invalid_identifier",
+        [inside]: "safe",
+      });
+      expect(await renaming(files, { file, line: lineOf("HELPER"), token: "helper" }, [inside])).toEqual({
+        [inside]: "invalid_identifier",
+      });
+      expect(await renaming({ [ordinary]: source }, { ...target, file: ordinary }, ["other"])).toEqual({
+        other: "safe",
+      });
+      const localSource = localTemplate?.replaceAll("LOCAL", () => local) ?? source;
+      expect(
+        await renaming({ [file]: localSource }, { file, line: lineOf("LOCAL", localTemplate), token: local }, [
+          "other",
+        ]),
+      ).toEqual({ other: "safe" });
+    },
+  );
+
+  it.each([
+    ["Test", "t *testing.T", "TestValue", "Testé"],
+    ["BenchmarkCount", "b *testing.B", "BenchmarkValue", "Benchmarkmore"],
+    ["Fuzz_Value", "f *testing.F", "FuzzValue", "Fuzzmore"],
+    ["Example", "", "ExampleValue", "Examplemore"],
+    ["TestMain", "m *testing.M", "TestMainOther", "MainTest"],
+  ])("distinguishes Go's discovery role for %s", async (name, parameter, neighbor, outside) => {
+    const file = "a_test.go";
+    const body = name === "Example" ? " {\n\t// Output:\n}" : " {}";
+    const imports = parameter ? 'import "testing"\n' : "\n";
+    const files = { [file]: `package a\n${imports}func ${name}(${parameter})${body}\n` };
+    expect(await renaming(files, { file, line: 3, token: name }, [neighbor, outside])).toEqual({
+      [neighbor]: name === "TestMain" ? "invalid_identifier" : "safe",
+      [outside]: "invalid_identifier",
+    });
+  });
+
+  it("leaves Go methods and variables of a test file out of test discovery", async () => {
+    const file = "a_test.go";
+    const source = [
+      "package a",
+      "",
+      "type Suite struct{}",
+      "",
+      "func (Suite) TestMethod() {}",
+      "",
+      "var TestCount = 1",
+      "",
+      "func Test\u00c9clair() {}",
+      "",
+    ].join("\n");
+    const go = { "go.mod": "module example.test/a\n\ngo 1.22\n", [file]: source };
+    expect(await renaming(go, { file, line: 7, token: "TestCount" }, ["Count"])).toEqual({ Count: "safe" });
+    // An upper-case letter outside ASCII also ends the prefix.
+    expect(await renaming(go, { file, line: 9, token: "Test\u00c9clair" }, ["CheckEclair", "TestEclair"])).toEqual({
+      CheckEclair: "invalid_identifier",
+      TestEclair: "safe",
+    });
+    const { root, index } = await project(go);
+    const method = index.byFile
+      .get(fileIdentityKey(path.join(root, file)))
+      ?.locals.find(({ localName }) => localName === "TestMethod");
+    if (!method) throw new Error("missing method");
+    const [verdict] = Object.values(await verdictsOf(root, index, method, ["checkMethod"]));
+    expect(verdict).not.toContain("invalid_identifier");
+  });
+
+  it.each(warmBuildsWith(options))("follows a test name through edits like a cold build: $name", async (warm) => {
+    const root = await roots.create("cg-shared-claims-tests-");
+    const site = { file: "a_test.go", line: 5 };
+    const answersOf = async (index: ProjectIndex, token: string) => {
+      const found = await goToDefinition(index, await requestAt(root, { ...site, token }));
+      if (found.status !== "ok") throw new Error(found.reason);
+      return verdictsOf(root, index, found.definition, ["CheckVal", "TestValue"]);
+    };
+    const inTest = { CheckVal: "invalid_identifier", TestValue: "safe" };
+    const inHelper = { CheckVal: "safe", TestValue: "invalid_identifier" };
+    for (const [name, expected] of [
+      ["TestVal", inTest],
+      ["Testval", inHelper],
+      ["TestVal", inTest],
+    ] as const) {
+      const source = `package a\n\nimport "testing"\n\nfunc ${name}(t *testing.T) {}\n`;
+      await writeFiles(root, { "go.mod": "module example.test/a\n\ngo 1.22\n", [site.file]: source });
+      expect(await answersOf(await buildProjectIndex(root, options), name)).toEqual(expected);
+      expect(await answersOf(await warm.build(root, { timings: {} }), name)).toEqual(expected);
+      // Reopened without an edit, the answers come from the cache alone.
+      expect(await answersOf(await warm.build(root, { timings: {} }), name)).toEqual(expected);
+    }
+  });
+
+  it.each(["setUp", "tearDown", "runTest", "tearDownClass", "asyncSetUp", "asyncTearDown"])(
+    "preserves unittest's %s hook",
+    async (name) => {
+      const file = "test_val.py";
+      const files = { [file]: `class ValTests:\n    def ${name}(self): pass\n    def helper(self): pass\n` };
+      expect(await renaming(files, { file, line: 2, token: name }, ["prepare"])).toEqual({
+        prepare: "invalid_identifier",
+      });
+      expect(await renaming(files, { file, line: 3, token: "helper" }, ["setUpClass"])).toEqual({
+        setUpClass: "invalid_identifier",
+      });
+    },
+  );
+
+  it("leaves a nested Python helper and module variable out of test discovery", async () => {
+    const file = "test_val.py";
+    const files = { [file]: "test_count = 1\n\ndef wrapper():\n    def test_helper(): pass\n    test_helper()\n" };
+    expect(await renaming(files, { file, line: 1, token: "test_count" }, ["count"])).toEqual({ count: "safe" });
+    expect(await renaming(files, { file, line: 4, token: "test_helper" }, ["nested"])).toEqual({ nested: "safe" });
+  });
+
+  it("preserves module-level unittest fixtures in test modules only", async () => {
+    const file = "testval.py";
+    const files = { [file]: "def setUpModule(): pass\n\ndef prepare(): pass\n" };
+    expect(await renaming(files, { file, line: 1, token: "setUpModule" }, ["tearDownModule"])).toEqual({
+      tearDownModule: "invalid_identifier",
+    });
+    expect(await renaming(files, { file, line: 3, token: "prepare" }, ["tearDownModule"])).toEqual({
+      tearDownModule: "invalid_identifier",
+    });
+    expect(
+      await renaming({ "val.py": files[file] }, { file: "val.py", line: 1, token: "setUpModule" }, ["prepareModule"]),
+    ).toEqual({ prepareModule: "safe" });
   });
 
   it("refuses an unexported Go name that another package reads", async () => {
