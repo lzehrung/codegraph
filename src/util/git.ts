@@ -1002,7 +1002,8 @@ function parseGitStageSpecialPaths(projectRoot: string, stdout: string): GitStag
     const tabIndex = record.indexOf("\t");
     if (tabIndex < 0) continue;
     const rel = record.slice(tabIndex + 1);
-    if (!rel) continue;
+    // In a submodule that is not checked out, Git answers for the superproject: the folder is its own gitlink.
+    if (!rel || rel === "./") continue;
     if (record.startsWith("160000 ")) gitlinks.push(toAbsolute(rel));
     else if (record.startsWith("120000 ")) symlinks.push(toAbsolute(rel));
   }

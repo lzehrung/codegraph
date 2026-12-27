@@ -1130,6 +1130,37 @@ describe("git-native project file discovery", () => {
     expect(files.some((file) => file.endsWith("/plugins/example/plugin.ts"))).toBe(true);
   });
 
+  it("finishes in a clone whose submodules are not checked out", async () => {
+    // In the empty folder of such a submodule, Git answers for the superproject.
+    const allow = ["-c", "protocol.file.allow=always"];
+    const plugin = await makeRepo("codegraph-discovery-missing-submodule-src-");
+    await createFile(path.join(plugin, "plugin.ts"), "export const plugin = 1;\n");
+    git(plugin, ["add", "."]);
+    git(plugin, ["commit", "-m", "plugin"]);
+    const app = await makeRepo("codegraph-discovery-missing-submodule-app-");
+    await createFile(path.join(app, "app.ts"), "export const app = 1;\n");
+    git(app, ["add", "."]);
+    git(app, [...allow, "submodule", "add", normalize(plugin), "plugins/example"]);
+    git(app, ["commit", "-m", "app"]);
+
+    const clone = await makeRepo("codegraph-discovery-missing-submodule-clone-");
+    git(clone, ["clone", "-q", normalize(app), "direct"]);
+    // The checked-out submodule `app` has a submodule of its own that is not.
+    await createFile(path.join(clone, "outer.ts"), "export const outer = 1;\n");
+    git(clone, [...allow, "submodule", "add", normalize(app), "nested"]);
+
+    const listed = async (root: string) =>
+      (await listProjectFiles(root))
+        .map((file) => normalize(path.relative(root, file)))
+        .filter((file) => file.endsWith(".ts"));
+    const direct = path.join(clone, "direct");
+    expect(await listed(direct)).toEqual(["app.ts"]);
+    expect(await listGitSubmoduleDirectories(path.join(direct, "plugins/example"), { recurse: true })).toEqual([]);
+    expect(await listed(clone)).toEqual(expect.arrayContaining(["nested/app.ts", "outer.ts"]));
+    git(direct, [...allow, "submodule", "--quiet", "update", "--init"]);
+    expect((await listed(direct)).sort()).toEqual(["app.ts", "plugins/example/plugin.ts"]);
+  }, 60_000);
+
   it("screens Git candidates for safe symlink directories without a second tree walk", async () => {
     const root = await makeRepo("codegraph-discovery-git-symlink-");
     const packageDir = path.join(root, "packages", "core");
