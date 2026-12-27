@@ -13,6 +13,7 @@ import * as jsonCandidateCache from "../src/indexer/build-cache/json-candidates.
 import * as parseContext from "../src/indexer/parse-context.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 const modes = (["memory", "disk"] as const).flatMap((cache) =>
@@ -52,7 +53,7 @@ describe("component stylesheet imports survive candidate record recovery", () =>
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           await fsp.rm(path.join(directory, "manifest.json"));
           await fsp.rm(path.join(directory, "project-index-snapshot.json"));
         } else {

@@ -15,6 +15,7 @@ import { resolveIncrementalFilePlan } from "../src/indexer/incremental-plan.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { initCodegraphLifecycle } from "../src/lifecycle/manifest.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -205,9 +206,9 @@ describe("getGitBlobHashes", () => {
       await buildProjectIndex(root, options);
       runGit(root, ["mv", "clean.ts", "renamed.ts"]);
       await buildProjectIndexIncremental(root, options);
-      const stored = JSON.parse(
-        await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-      ) as { gitDirtyFiles: string[] };
+      const stored = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+        gitDirtyFiles: string[];
+      };
       expect(stored.gitDirtyFiles.sort()).toEqual(["clean.ts", "renamed.ts"]);
       runGit(root, ["reset", "-q", "HEAD", "--", "clean.ts", "renamed.ts"]);
       runGit(root, ["checkout", "--", "clean.ts"]);
@@ -273,9 +274,9 @@ describe("getGitBlobHashes", () => {
       expect(calls.filter((args) => args[0] === "diff")).toHaveLength(2);
       expect(calls.filter((args) => args[0] === "ls-files" && args.includes("-s"))).toHaveLength(1);
       expect(calls.filter((args) => args[0] === "ls-files" && args.includes("-m"))).toHaveLength(1);
-      const stored = JSON.parse(
-        await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-      ) as { gitDirtyFiles: string[] };
+      const stored = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+        gitDirtyFiles: string[];
+      };
       expect(stored.gitDirtyFiles).toEqual(["clean.ts"]);
       runGit(root, ["checkout", "--", "clean.ts"]);
       await fsp.writeFile(log, "");
@@ -300,9 +301,10 @@ describe("getGitBlobHashes", () => {
       await fsp.writeFile(path.join(root, "value.ts"), "export const value = 1;\n");
       await fsp.writeFile(path.join(root, "main.ts"), 'import { value } from "./value";\nexport const use = value;\n');
       await buildProjectIndex(root, options);
-      const stored = JSON.parse(
-        await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-      ) as { lastCommit?: string; gitDirtyFiles?: string[] };
+      const stored = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+        lastCommit?: string;
+        gitDirtyFiles?: string[];
+      };
       expect(stored.lastCommit).toBeTruthy();
       expect(stored.gitDirtyFiles).toEqual([]);
       const log = await recordGitCalls();
@@ -345,9 +347,9 @@ describe("getGitBlobHashes", () => {
       await fsp.writeFile(path.join(root, "excluded/other.ts"), "export const other = 2;\n");
       await fsp.writeFile(path.join(root, "clean.ts"), "export const clean = 2;\n");
       const updated = await buildProjectIndexIncremental(root, options);
-      const stored = JSON.parse(
-        await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-      ) as { gitDirtyFiles?: string[] };
+      const stored = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+        gitDirtyFiles?: string[];
+      };
       expect(stored.gitDirtyFiles).toEqual(["clean.ts"]);
       const cold = await buildProjectIndex(root, { ...options, cache: "off" });
       expect([...updated.byFile.keys()].sort()).toEqual([...cold.byFile.keys()].sort());

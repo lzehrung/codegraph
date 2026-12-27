@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { brotliDecompressSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
@@ -11,8 +11,7 @@ import { fileIdentityKey } from "../src/util/paths.js";
 
 describe("Incremental cache modes", () => {
   const normalize = (p: string) => p.replace(/\\/g, "/");
-  const diskCacheDbPathFor = (projectRoot: string): string =>
-    path.join(projectRoot, ".codegraph", "cache", "index-v1", "index-cache.sqlite");
+  const diskCacheDbPathFor = (projectRoot: string): string => path.join(cacheFolder(projectRoot), "index-cache.sqlite");
 
   const readDiskCacheRow = (
     projectRoot: string,

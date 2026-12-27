@@ -25,6 +25,7 @@ import type { Edge } from "../src/types.js";
 import { resolveSpecifierTargets } from "../src/util/resolution/specifier-targets.js";
 import { listResolutionCandidates } from "../src/util/resolution-candidates.js";
 import * as projectFilesModule from "../src/util/project-files.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 
@@ -44,7 +45,7 @@ function entry(edges: Edge[]): ManifestFileEntry {
 }
 
 function manifestPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  return path.join(cacheFolder(root), "manifest.json");
 }
 
 describe("incremental-plan dependents", () => {

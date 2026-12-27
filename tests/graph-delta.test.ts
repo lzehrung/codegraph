@@ -27,7 +27,7 @@ import type { Edge } from "../src/types.js";
 import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
 import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   createTempProjectRoot,
   createTempRootRegistry,
@@ -61,7 +61,7 @@ function hasFileEdge(
 }
 
 function manifestPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  return path.join(cacheFolder(root), "manifest.json");
 }
 
 /** A Windows sharing mode that denies all reads, or allows reads but denies replacement. */

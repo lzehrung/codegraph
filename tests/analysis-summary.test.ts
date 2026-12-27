@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import * as nativeCaptures from "../src/indexer/imports/native-captures.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   failNativeBlockQueriesFor,
@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 function cacheDir(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1");
+  return cacheFolder(root);
 }
 
 async function createProject(prefix: string, files: Record<string, string>): Promise<string> {

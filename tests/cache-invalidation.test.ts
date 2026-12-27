@@ -62,7 +62,7 @@ import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
 import * as resolverEnvironment from "../src/indexer/build-cache/resolver-environment.js";
 
 vi.mock("node:zlib", { spy: true });
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
 import { createTempProjectRoot, createTempRootRegistry, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
@@ -103,13 +103,13 @@ async function renameProjectTree(sourceRoot: string, movedRoot: string): Promise
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "EPERM") throw error;
   }
-  const cachePath = path.join(sourceRoot, ".codegraph", "cache", "index-v1");
+  const cachePath = cacheFolder(sourceRoot);
   const detachedCachePath = `${sourceRoot}-index-v1-detached`;
   await fsp.rename(cachePath, detachedCachePath);
   try {
     await fsp.rename(sourceRoot, movedRoot);
     await fsp.mkdir(path.join(movedRoot, ".codegraph", "cache"), { recursive: true });
-    await fsp.rename(detachedCachePath, path.join(movedRoot, ".codegraph", "cache", "index-v1"));
+    await fsp.rename(detachedCachePath, cacheFolder(movedRoot));
   } catch (error) {
     let detachedCacheExists = true;
     try {
@@ -126,7 +126,7 @@ async function renameProjectTree(sourceRoot: string, movedRoot: string): Promise
 }
 
 function diskCacheDbPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "index-cache.sqlite");
+  return path.join(cacheFolder(root), "index-cache.sqlite");
 }
 
 function cacheFile(root: string, file: string): string {
@@ -210,7 +210,7 @@ function valueAnswers(consumer: string, declarations: readonly string[], bound: 
 }
 
 function manifestPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  return path.join(cacheFolder(root), "manifest.json");
 }
 
 describe("navigation package cache invalidation", () => {
@@ -328,7 +328,7 @@ describe("navigation package cache invalidation", () => {
 });
 
 function projectSnapshotPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
+  return path.join(cacheFolder(root), "project-index-snapshot.json");
 }
 
 function embedSqliteModulesInSnapshot(root: string, snapshot: { modules?: Array<Record<string, unknown>> }): void {
@@ -402,7 +402,7 @@ async function rewriteProjectSnapshot(root: string, index: ProjectIndex): Promis
 }
 
 async function readManifest(root: string): Promise<IndexManifest> {
-  const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  const manifestPath = path.join(cacheFolder(root), "manifest.json");
   const raw = await fsp.readFile(manifestPath, "utf8");
   const manifest = JSON.parse(raw) as IndexManifest;
   const files: Record<string, (typeof manifest.files)[string]> = {};
@@ -1108,7 +1108,7 @@ describe("Cache invalidation and strict hashing", () => {
       encoding: "utf8",
     });
     expect(bundled.status, bundled.stderr).toBe(0);
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const bundledManifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as IndexManifest;
     const unbundled = spawnSync(
       process.execPath,
@@ -1945,13 +1945,9 @@ describe("Cache invalidation and strict hashing", () => {
     const root = await mkTmpDir("dg-ignore-codegraph-cache-");
     await fsp.mkdir(path.join(root, "src"), { recursive: true });
     await fsp.mkdir(path.join(root, ".codegraph-cache", "index-v1"), { recursive: true });
-    await fsp.mkdir(path.join(root, ".codegraph", "cache", "index-v1"), { recursive: true });
+    await fsp.mkdir(cacheFolder(root), { recursive: true });
     await fsp.writeFile(path.join(root, "src", "app.ts"), "export const app = 1;\n", "utf8");
-    await fsp.writeFile(
-      path.join(root, ".codegraph", "cache", "index-v1", "stale.ts"),
-      "export const stale = 1;\n",
-      "utf8",
-    );
+    await fsp.writeFile(path.join(cacheFolder(root), "stale.ts"), "export const stale = 1;\n", "utf8");
     await fsp.writeFile(path.join(root, ".codegraph", "note.md"), "# note\n", "utf8");
 
     const discovered = await listProjectFiles(root, ["**/*.{ts,md}"], { ignoreGlobs: [] });
@@ -1967,7 +1963,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(filePath, `export const a = 1;\n`, "utf8");
 
     await buildProjectIndex(root, { threads: 2, cache: "disk" });
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = await readManifest(root);
     manifest.files[normalize(filePath)].sig = "bad-signature";
     await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
@@ -2379,10 +2375,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(path.join(root, "entry.ts"), "export const bloomSnapshot = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1, useBloomFilters: true });
 
-    await writeProjectSnapshot(
-      path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json"),
-      corruptedPayload,
-    );
+    await writeProjectSnapshot(path.join(cacheFolder(root), "bloom-filters.json"), corruptedPayload);
     const report: BuildReport = { timings: {} };
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
@@ -2401,7 +2394,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(path.join(root, "entry.ts"), "export const bloomSnapshot = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1, useBloomFilters: true });
 
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     const sidecar = await readProjectSnapshot(sidecarPath);
     sidecar.implementationFingerprint = "0".repeat(64);
     await writeProjectSnapshot(sidecarPath, sidecar);
@@ -3326,11 +3319,7 @@ describe("Cache invalidation and strict hashing", () => {
       sig: "synthetic",
       edges: [],
     };
-    await fsp.writeFile(
-      path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"),
-      JSON.stringify(manifest, null, 2),
-      "utf8",
-    );
+    await fsp.writeFile(path.join(cacheFolder(root), "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
 
     try {
       const incremental = await buildProjectIndexIncremental(root, {
@@ -3928,7 +3917,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(gammaPath, "export const gammaValue = 3;\n", "utf8");
 
     await buildProjectIndex(root, { threads: 2, cache: "disk", useBloomFilters: true });
-    const bloomSidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const bloomSidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     expect(await fsp.stat(bloomSidecarPath)).toBeTruthy();
     await fsp.rm(bloomSidecarPath);
 
@@ -3969,7 +3958,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(triggerPath, "export const triggerValue = 1;\n", "utf8");
     await buildProjectIndex(root, { threads: 1, cache: "disk", useBloomFilters: true });
 
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     const staleSidecar = await readProjectSnapshot(sidecarPath);
     staleSidecar.version = 3;
     await writeProjectSnapshot(sidecarPath, staleSidecar);
@@ -4019,7 +4008,7 @@ describe("Cache invalidation and strict hashing", () => {
       artifact.bloomFilters = { ...filters, [key]: previousRecord };
       await writeProjectSnapshot(artifactPath, artifact);
     };
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     await persistPreviousRelease(projectSnapshotPathFor(root), 13);
     await persistPreviousRelease(sidecarPath, 4);
 
@@ -4069,7 +4058,7 @@ describe("Cache invalidation and strict hashing", () => {
     await buildProjectIndex(root, { threads: 1, cache: "disk", useBloomFilters: true });
 
     const snapshotPath = projectSnapshotPathFor(root);
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     const staleSnapshot = await fsp.readFile(snapshotPath);
     const staleSidecar = await fsp.readFile(sidecarPath);
     await fsp.writeFile(definitionPath, "export class Worker { currentBloomMethod() {} }\n", "utf8");
@@ -4360,7 +4349,7 @@ describe("Cache invalidation and strict hashing", () => {
 
     await buildProjectIndexIncremental(root, { cache: "disk" });
 
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as { configHash?: unknown };
     expect(typeof manifest.configHash).toBe("string");
 
@@ -4386,7 +4375,7 @@ describe("Cache invalidation and strict hashing", () => {
 
     await buildProjectIndex(root, { cache: "disk" });
 
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifestBefore = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as { configHash?: unknown };
     expect(typeof manifestBefore.configHash).toBe("string");
 
@@ -4899,7 +4888,7 @@ describe("Cache invalidation and strict hashing", () => {
   it("rebuilds successfully from a pre-existing manifest that predates the symlinks field", async () => {
     const root = await mkTmpDir("dg-manifest-symlink-migration-");
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
-    await fsp.mkdir(path.join(root, ".codegraph", "cache", "index-v1"), { recursive: true });
+    await fsp.mkdir(cacheFolder(root), { recursive: true });
     const oldSchemaManifest = createManifest(root);
     expect("symlinks" in oldSchemaManifest).toBe(false);
     expect("transientFiles" in oldSchemaManifest).toBe(false);
@@ -5080,7 +5069,7 @@ describe("Cache invalidation and strict hashing", () => {
     const siblingRoot = path.join(repoRoot, "packages", "other");
     await fsp.mkdir(siblingRoot, { recursive: true });
     const siblingCachePath = buildCache.cacheRoot(siblingRoot, { cache: "disk" });
-    expect(cachePath).not.toBe(path.join(projectRoot, ".codegraph", "cache", "index-v1"));
+    expect(cachePath).not.toBe(cacheFolder(projectRoot));
     expect(cachePath).not.toBe(siblingCachePath);
   });
 
@@ -5093,10 +5082,9 @@ describe("Cache invalidation and strict hashing", () => {
 
     const resolution = buildCache.resolveCacheLocation(root, { cache: "disk" });
 
-    expect(resolution.path).toBe(path.join(root, ".codegraph", "cache", "index-v1"));
-    await expect(fsp.readFile(path.join(resolution.path, "manifest.json"), "utf8")).resolves.toBe(
-      '{"schemaVersion":1}\n',
-    );
+    expect(resolution.path).toBe(cacheFolder(root));
+    const migrated = path.join(sharedCacheFolder(resolution.path), "manifest.json");
+    await expect(fsp.readFile(migrated, "utf8")).resolves.toBe('{"schemaVersion":1}\n');
     await expect(fsp.stat(path.join(root, ".codegraph-cache"))).rejects.toMatchObject({ code: "ENOENT" });
   });
   it("keeps the legacy cache when migration rename fails and logs only at debug level", async () => {
@@ -5110,7 +5098,7 @@ describe("Cache invalidation and strict hashing", () => {
       const root = await mkTmpDir(`dg-cache-legacy-migration-failure-${testCase.logLevel ?? "default"}-`);
       const legacyCachePath = path.join(root, ".codegraph-cache", "index-v1");
       const legacyArtifactPath = path.join(legacyCachePath, "manifest.json");
-      const expectedCachePath = path.join(root, ".codegraph", "cache", "index-v1");
+      const expectedCachePath = cacheFolder(root);
       const renameError = Object.assign(new Error("cross-device migration failure"), { code: "EXDEV" });
       await fsp.mkdir(legacyCachePath, { recursive: true });
       await fsp.writeFile(legacyArtifactPath, '{"schemaVersion":1}\n', "utf8");
@@ -5145,7 +5133,8 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.mkdir(projectRoot, { recursive: true });
     await fsp.writeFile(path.join(repoRoot, ".git"), "gitdir: external\n", "utf8");
     const candidate = buildCache.cacheRoot(projectRoot, { cache: "disk" });
-    const namespace = path.basename(candidate);
+    const shared = sharedCacheFolder(candidate);
+    const namespace = path.basename(shared);
     const legacyIndexRoot = path.join(repoRoot, ".codegraph-cache", "index-v1");
     const legacyNamespace = path.join(legacyIndexRoot, namespace);
     const siblingNamespace = path.join(legacyIndexRoot, "project-sibling");
@@ -5157,7 +5146,7 @@ describe("Cache invalidation and strict hashing", () => {
     const resolution = buildCache.resolveCacheLocation(projectRoot, { cache: "disk" });
 
     expect(resolution.path).toBe(candidate);
-    await expect(fsp.readFile(path.join(candidate, "manifest.json"), "utf8")).resolves.toBe("matching\n");
+    await expect(fsp.readFile(path.join(shared, "manifest.json"), "utf8")).resolves.toBe("matching\n");
     await expect(fsp.stat(legacyNamespace)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(fsp.readFile(path.join(siblingNamespace, "manifest.json"), "utf8")).resolves.toBe("sibling\n");
   });
@@ -5172,7 +5161,8 @@ describe("Cache invalidation and strict hashing", () => {
 
     const resolution = buildCache.resolveCacheLocation(projectRoot, { cache: "disk" });
 
-    await expect(fsp.readFile(path.join(resolution.path, "manifest.json"), "utf8")).resolves.toBe("fallback\n");
+    const migrated = path.join(sharedCacheFolder(resolution.path), "manifest.json");
+    await expect(fsp.readFile(migrated, "utf8")).resolves.toBe("fallback\n");
     await expect(fsp.stat(path.join(projectRoot, ".codegraph-cache"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 

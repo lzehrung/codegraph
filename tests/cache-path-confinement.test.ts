@@ -22,7 +22,7 @@ import {
 } from "../src/indexer/build-cache/project-snapshot.js";
 import { cacheRoot, resolveCacheLocation } from "../src/indexer/build-cache/location.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
 import { SymbolKind } from "../src/indexer/types.js";
@@ -47,7 +47,7 @@ function moduleFor(file: string): ModuleIndex {
 }
 
 function snapshotPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
+  return path.join(cacheFolder(root), "project-index-snapshot.json");
 }
 
 const storedRange = { start: { line: 1, column: 0 }, end: { line: 1, column: 1 } };
@@ -343,7 +343,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
     const payload = JSON.parse(brotliDecompressSync(raw).toString("utf8")) as {
       modules?: Array<{ file?: string; exports?: Array<Record<string, unknown>> }>;
     };
-    const db = new DatabaseSync(path.join(root, ".codegraph", "cache", "index-v1", "index-cache.sqlite"));
+    const db = new DatabaseSync(path.join(cacheFolder(root), "index-cache.sqlite"));
     try {
       const rows = db.prepare("SELECT payload FROM module_cache").all() as Array<{ payload: Uint8Array }>;
       const byFile = new Map<string, { file?: string; exports?: Array<Record<string, unknown>> }>();
@@ -402,7 +402,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
 
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as { files?: Record<string, unknown> };
     manifest.files = { "../../outside.ts": { sig: "tampered", edges: [] } };
     await fsp.writeFile(manifestPath, JSON.stringify(manifest), "utf8");
@@ -416,7 +416,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
     await fsp.writeFile(path.join(root, "a.ts"), 'import { lib } from "./lib";\nexport const a = lib;\n', "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
 
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
       files: Record<string, { edges: Array<{ from: string; to: { type: string; path?: string } }> }>;
     };
@@ -625,7 +625,7 @@ describe("cache anchor discovery walks ancestor .codegraph manifests", () => {
       expect(resolved.layer).toBe("manifest");
       expect(resolved.anchor).toBe(path.resolve(ancestor));
       expect(resolved.path.startsWith(path.resolve(ancestor))).toBe(true);
-      expect(path.basename(resolved.path)).toMatch(/^project-[0-9a-f]{64}$/);
+      expect(path.basename(sharedCacheFolder(resolved.path))).toMatch(/^project-[0-9a-f]{64}$/);
     } finally {
       await fsp.rm(ancestor, { recursive: true, force: true });
     }

@@ -15,7 +15,7 @@ import {
   type CodegraphLifecycleSyncResult,
 } from "../src/lifecycle/manifest.js";
 import { resolveNativeWorkerPath } from "../src/worker/native-worker-pool.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const execFileAsync = promisify(execFile);
@@ -96,7 +96,7 @@ describe("lifecycle cache anchoring", () => {
         command === "init"
           ? await initCodegraphLifecycle(root, options)
           : await syncCodegraphLifecycle(root, { ...options, init: true });
-      const cachePath = path.join(root, ".codegraph", "cache", "index-v1");
+      const cachePath = cacheFolder(root);
 
       expect(initialReport.files).toMatchObject({ total: 1, parsed: 1, cached: 0 });
       expect(initialized.manifest.files).toEqual(["src/a.ts"]);
@@ -189,7 +189,7 @@ describe("lifecycle cache anchoring", () => {
       } else {
         await fsp.writeFile(path.join(root, CODEGRAPH_CONFIG_FILE), JSON.stringify({ cache: { location: "repo" } }));
       }
-      const expected = path.join(root, ".codegraph", "cache", "index-v1", projectCacheNamespace(root, root));
+      const expected = cacheFolder(root, projectCacheNamespace(root, root));
       await initCodegraphLifecycle(root, { buildOptions });
 
       expect(resolveCacheLocation(root, { cacheLocation: "repo" }).path).toBe(expected);
@@ -237,7 +237,7 @@ describe("lifecycle cache anchoring", () => {
     const initialized = await initCodegraphLifecycle(root);
 
     expect(initialized.manifest.files).toEqual(["src/a.ts"]);
-    expect(resolveCacheLocation(root).path).toBe(path.join(root, ".codegraph", "cache", "index-v1"));
+    expect(resolveCacheLocation(root).path).toBe(cacheFolder(root));
     expect(await fsp.readFile(parentManifestPath)).toEqual(parentManifest);
     expect((await fsp.readdir(parentCache, { recursive: true })).sort()).toEqual(parentEntries);
     for (const [file, contents] of parentArtifacts) {
@@ -261,7 +261,7 @@ describe("lifecycle cache anchoring", () => {
     ) as CodegraphLifecycleSyncResult;
 
     expect(initialized.manifest.files).toEqual(["src/a.ts"]);
-    const cachePath = path.join(root, ".codegraph", "cache", "index-v1");
+    const cachePath = cacheFolder(root);
     expect(resolveCacheLocation(root).path).toBe(cachePath);
     expect((await fsp.readdir(cachePath)).length).toBeGreaterThan(0);
     const report: BuildReport = { timings: {} };
@@ -288,7 +288,7 @@ describe("lifecycle cache anchoring", () => {
       tasksFailed: 0,
     });
     expect(initialReport.files).toMatchObject({ total: 1, parsed: 1, cached: 0 });
-    const cachePath = path.join(root, ".codegraph", "cache", "index-v1");
+    const cachePath = cacheFolder(root);
     expect(resolveCacheLocation(root).path).toBe(cachePath);
     expect((await fsp.readdir(cachePath)).length).toBeGreaterThan(0);
     const report: BuildReport = { timings: {} };
@@ -304,9 +304,7 @@ describe("lifecycle cache anchoring", () => {
   it("leaves existing repository caches in place and keeps non-lifecycle anchor selection", async () => {
     const { repository, root } = await createGitProject();
     const previous = resolveCacheLocation(root).path;
-    expect(previous).toBe(
-      path.join(repository, ".codegraph", "cache", "index-v1", projectCacheNamespace(root, repository)),
-    );
+    expect(previous).toBe(cacheFolder(repository, projectCacheNamespace(root, repository)));
     const snapshot = await loadProject(root);
     expect(path.resolve(snapshot.index.cacheRootDir ?? "")).toBe(previous);
     const sentinel = path.join(previous, "keep.txt");
@@ -317,7 +315,7 @@ describe("lifecycle cache anchoring", () => {
 
     expect(await fsp.readdir(previous)).toEqual(entries);
     expect(await fsp.readFile(sentinel, "utf8")).toBe("existing cache\n");
-    expect(resolveCacheLocation(root).path).toBe(path.join(root, ".codegraph", "cache", "index-v1"));
+    expect(resolveCacheLocation(root).path).toBe(cacheFolder(root));
     const report: BuildReport = { timings: {} };
     await loadProject(root, { report });
     expectWarmBuild(report);
@@ -333,7 +331,7 @@ describe("lifecycle cache anchoring", () => {
         await runCli(repository, [...initializeArgs, "--json", "--no-progress"]),
       ) as CodegraphLifecycleSyncResult;
       expect(initialized.manifest.files).toEqual(["src/a.ts"]);
-      expect((await fsp.readdir(path.join(root, ".codegraph", "cache", "index-v1"))).length).toBeGreaterThan(0);
+      expect((await fsp.readdir(cacheFolder(root))).length).toBeGreaterThan(0);
       await expectNoParentCache(repository);
 
       const reportPath = path.join(repository, "query-report.json");

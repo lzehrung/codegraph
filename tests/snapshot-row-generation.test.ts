@@ -28,7 +28,7 @@ import { edgeKey, toRelativeEdge } from "../src/util/graph-edges.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -68,7 +68,7 @@ const OTHER = "export const other = 1;\n";
 const STAMP = new Date("2025-01-01T00:00:00Z");
 
 function cacheDir(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1");
+  return cacheFolder(root);
 }
 
 function rowSignature(root: string, file: string): string | undefined {

@@ -156,6 +156,7 @@ The first matching setting selects the cache directory for `<root>` (`--root`):
 - `<id>` is a SHA-256 hash of the root path (relative to the anchor for `repo`, absolute otherwise).
 - `<user cache>` is `%LOCALAPPDATA%` on Windows and `$XDG_CACHE_HOME` or `~/.cache` elsewhere.
 - Anchors pointing to the home directory or a filesystem root are rejected. An unwritable `repo` anchor falls back to `<root>`.
+- With `CODEGRAPH_ENGINE=typescript`, the files lie in a folder `typescript` inside the cache directory. Each engine keeps its own index, so you can switch between them without a rebuild.
 - Cached files store project-relative paths, so a cache moves with its project. A legacy `.codegraph-cache/index-v1` folder migrates automatically on first use.
 
 ## What makes the cache stale

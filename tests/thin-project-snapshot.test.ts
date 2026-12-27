@@ -16,7 +16,7 @@ import { expandStarImports } from "../src/indexer/expand-star-imports.js";
 import { SymbolKind, type ModuleIndex } from "../src/indexer/types.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
 
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 function cacheDir(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1");
+  return cacheFolder(root);
 }
 
 function snapshotPath(root: string): string {
