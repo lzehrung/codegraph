@@ -82,6 +82,19 @@ describe("analyzeTransitiveImpact order independence", () => {
     expect(impacted.get(leaf)?.severity).toBeGreaterThan(0.14);
   });
 
+  it("counts a file that depends on another one in several ways once", () => {
+    const mid = "/proj/mid.ts";
+    const from = (file: string, typeOnly = false): Edge => ({
+      from: file,
+      to: { type: "file", path: mid },
+      raw: "./mid",
+      typeOnly,
+    });
+    const impacted = runDiamondAnalysis([from("/proj/leaf.ts"), from("/proj/leaf.ts", true), from("/proj/other.ts")]);
+
+    expect(impacted.get(mid)?.explain?.fanIn).toBe(2);
+  });
+
   it("does not mutate shared reasons arrays across updates", () => {
     const root = "/proj/root.ts";
     const child = "/proj/child.ts";

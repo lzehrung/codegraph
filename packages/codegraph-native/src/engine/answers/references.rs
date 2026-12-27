@@ -5,12 +5,12 @@ use std::cell::OnceCell;
 use std::collections::HashSet;
 
 use super::members::{are_wanted, files_that_see, form, Form};
-use super::renames::{is_public, new_name_obstacles, obstacles};
+use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId, Typing,
-    Use, UseId, EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Use, UseId,
+    EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
@@ -219,11 +219,7 @@ fn find(
             spellings(generation, name, modules, &mut known_as, &mut public);
             let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
             if is_exported {
-                found.doubts.extend(unfollowed(generation, target.file, false));
-            }
-            // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
-            if purpose == Purpose::Rename && targets.iter().any(|each| is_public(generation, *each)) {
-                found.obstacles.extend(unfollowed(generation, target.file, true));
+                found.doubts.extend(unfollowed(generation, target.file));
             }
         }
         (targets, decls, one_file, known_as, public, way, Ways)
@@ -409,17 +405,11 @@ fn declared_beside(facts: &FileFacts, id: UseId) -> Option<DeclId> {
     (facts.decls[decl].flags.has(Flags::EMBEDDED) || before.is_some_and(is_key)).then_some(decl)
 }
 
-/// Files that can lead to what a module exports on a way that nobody follows: those that load it as a value, or all
-/// others.
-pub(super) fn unfollowed(generation: &Generation, module: FileId, as_value: bool) -> Vec<Doubt> {
+/// Files that can lead to what a module exports on a way that nobody follows.
+pub(super) fn unfollowed(generation: &Generation, module: FileId) -> Vec<Doubt> {
     let Some(own) = generation.facts(module) else { return Vec::new() };
     let mentions = generation.mentions();
     let mut files = Vec::new();
-    if as_value {
-        let files = mentions.of([About::Loads(module)]).into_iter();
-        let handed_on = files.filter(|file| hands_on_loaded(generation, *file, module));
-        return handed_on.map(|file| Doubt { kind: DoubtKind::HandedOn, file, at: None }).collect();
-    }
     // What `export = value` gives to `import * as value from` depends on the compiler's options.
     if own.exports.iter().any(|(_, export)| export.name.is_some_and(|name| own.text(name) == WHOLE)) {
         files = mentions.of([About::Holds(module)]);
@@ -430,47 +420,6 @@ pub(super) fn unfollowed(generation: &Generation, module: FileId, as_value: bool
     files.extend(starred.into_iter().filter(|file| passes_on_the_unknown(generation, *file)));
     mentions.sort(&mut files);
     files.into_iter().map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }).collect()
-}
-
-/// Whether a file does more with a module that it loads as a value than to take names from it, as in
-/// `const { name } = await import("./module")`.
-fn hands_on_loaded(generation: &Generation, file: FileId, module: FileId) -> bool {
-    let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return true };
-    count(Work::PartsCompared, facts.terms.len() + facts.decls.len());
-    count(Work::UsesSeen, facts.uses.len());
-    let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
-        Place::Member(of) => Some(of),
-        _ => None,
-    });
-    let before_dot: HashSet<_> = before_dot.map(|term| term.index()).collect();
-    let opened = before_dot.iter().filter_map(|term| match facts.terms[TermId::new(*term)] {
-        Term::Name(id) => Some(id.index()),
-        _ => None,
-    });
-    let opened: HashSet<_> = opened.collect();
-    // Whether the variable only stands before dots.
-    let is_only_opened = |decl: DeclId| {
-        let mut uses = facts.uses.iter().filter(|(_, each)| each.lexical == Lexical::Local(decl));
-        !facts.decls[decl].flags.has(Flags::EXPORTED) && uses.all(|(id, _)| opened.contains(&id.index()))
-    };
-    facts.terms.iter().any(|(load, term)| {
-        let Term::Loaded(import) = *term else { return false };
-        // `const { name } = require("./module")` takes names and no module.
-        let is_whole = facts.imports[import].kind == ImportKind::Dynamic;
-        if !is_whole || !leads.targets_of(import).any(|target| target == ImportTarget::File(module)) {
-            return false;
-        }
-        let value = if facts.imports[import].by_require { *term } else { Term::Await(load) };
-        let values: HashSet<_> =
-            facts.terms.iter().filter(|(_, term)| **term == value).map(|(id, _)| id.index()).collect();
-        let held = facts.decls.iter().filter(|(_, decl)| match decl.typing {
-            Typing::Value(term) => values.contains(&term.index()),
-            _ => false,
-        });
-        let mut held = held.map(|(decl, _)| decl).peekable();
-        let is_taken_apart = values.iter().any(|value| before_dot.contains(value));
-        !is_taken_apart && held.peek().is_none() || !held.all(is_only_opened)
-    })
 }
 
 /// Whether a file has `import * as name from` a module.

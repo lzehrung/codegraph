@@ -1464,41 +1464,6 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
-  "an export inside a function": {
-    why: "Nobody proves that the function runs, so the answer is cautious.",
-    files: {
-      "lib.js": "(function () {\n  function Box() {}\n  module.exports = Box;\n})();\n",
-      "use.js": 'const Box = require("./lib");\nnew Box();\n',
-    },
-    uses: [
-      {
-        file: "use.js",
-        line: 2,
-        token: "Box",
-      },
-    ],
-    declarations: [
-      {
-        file: "lib.js",
-        line: 2,
-        token: "Box",
-      },
-    ],
-    typescript: {
-      gotos: ["lib.js:2:12"],
-      kinds: ["default"],
-      references: ["complete lib.js:2:12 lib.js:3:20 use.js:1:7 use.js:2:5"],
-      safe: [true],
-      calls: [],
-    },
-    rust: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial lib.js:2:12 lib.js:3:20"],
-      safe: [false],
-      calls: [],
-    },
-  },
   "a key of a nested type": {
     why: "A key of a type inside another one is a declaration, which the uses lead to.",
     files: {

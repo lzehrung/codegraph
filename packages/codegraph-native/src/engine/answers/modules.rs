@@ -127,7 +127,7 @@ fn ways_to_file(
             names.insert(name);
             public.insert(name);
             spellings(generation, name, vec![file], &mut names, &mut public);
-            doubts.extend(unfollowed(generation, file, false));
+            doubts.extend(unfollowed(generation, file));
         }
         held.extend(here.into_iter().map(|name| facts.name(name)));
     }

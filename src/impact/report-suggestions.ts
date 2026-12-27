@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { SymbolKind, type ProjectIndex } from "../indexer/types.js";
 import { findReferences } from "../indexer/navigation.js";
+import { countNeighbors } from "../util/graph-edges.js";
 import { fileIdentityKey, resolveFilePathFromRoot, toProjectDisplayPath } from "../util/paths.js";
 import { mapLimit } from "../util/concurrency.js";
 import { maskJsLikeCommentsAndStrings } from "../util/comments.js";
@@ -333,15 +334,7 @@ async function collectUntestedChangeSuggestions(
     }
   }
 
-  const fanInByFile = fanInByFileInput ?? new Map<string, number>();
-  if (!fanInByFileInput) {
-    for (const edge of index.graph.edges) {
-      if (edge.to.type !== "file") continue;
-      const key = fileIdentityKey(edge.to.path);
-      const current = fanInByFile.get(key) ?? 0;
-      fanInByFile.set(key, current + 1);
-    }
-  }
+  const fanInByFile = fanInByFileInput ?? countNeighbors(index.graph.edges, fileIdentityKey).fanIn;
 
   const candidateTestsByFile = new Map<string, ReturnType<typeof listCandidateTestFiles>>();
   const changedSymbolIdsByFile = new Map<string, string[]>();

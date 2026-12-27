@@ -105,6 +105,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         holder: None,
         loaders: Vec::new(),
         factory: None,
+        handed: None,
         has_documented_types: false,
         keys: Vec::new(),
         key_owner: None,
@@ -319,6 +320,8 @@ struct Ecma<'b, 's> {
     loaders: Vec<ScopeId>,
     /// The last argument of a `define` that is being read, by the id of its node.
     factory: Option<usize>,
+    /// The next function that gets a known value for its first parameter, by the id of its node, with the value.
+    handed: Option<(usize, TermId)>,
     /// Whether some comment of the file gives a type.
     has_documented_types: bool,
     /// The type parameters that stand for the keys of a type, by their names.

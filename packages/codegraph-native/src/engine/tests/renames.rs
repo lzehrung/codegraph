@@ -146,13 +146,64 @@ fn a_module_that_is_used_as_a_value_holds_the_names_of_its_values() {
     let script = |text: &str| against(&[("kit.ts", kit), ("user.js", text)], "|run");
     assert_eq!(script("const all = require('./kit')\nuse(all)"), ["HandedOn user.js:2:5 all"]);
     assert_eq!(script("const all = require('./kit')\nall.run()"), [""; 0]);
-    assert_eq!(script("import('./kit').then(use)"), ["HandedOn user.js"]);
     // The properties that a CommonJS module publishes are its names as well.
     let same = "function run() {}\nmodule.exports = { |run: run }";
     for lib in ["exports.|run = 1", "module.exports = { |run() {} }", "module.exports = { |run: fs }", same] {
         let user = |text: &str| against(&[("kit.js", &lib.replace('|', "")), ("user.js", text)], lib);
         assert_eq!(user("const all = require('./kit')\nuse(all)"), ["HandedOn user.js:2:5 all"], "{lib}");
         assert_eq!(user("const all = require('./kit')\nall.run()"), [""; 0], "{lib}");
+    }
+}
+
+/// Whoever takes names from a module that is loaded spells them. Whoever has the module can take any.
+#[test]
+fn a_loaded_module_holds_its_names_as_soon_as_code_has_it() {
+    let kit = "export function run() {}\nexport const size = 1, name = 2\n";
+    let user = |text: &str| against(&[("kit.ts", kit), ("user.js", text)], "|run");
+    for free in [
+        "const { size = 2 } = await import('./kit')",
+        "import('./kit').then(({ size }) => use(size), use)",
+        "import('./kit').then(async function ({ size: other }) { use(other) })",
+        "import('./kit').then(kit => use(kit.size))",
+        "const { size, ...rest } = require('./kit')\nrest.run()",
+        "const kit = await import('./kit')\nuse(kit[on ? 'size' : 'name'])",
+        // Nothing has this name, which is undefined and no module.
+        "const kit = await import('./kit')\nkit.other?.()",
+        "import * as kit from './kit'\nkit.other?.()",
+        "await import('./kit')",
+        "require('./kit')",
+    ] {
+        assert_eq!(user(free), [""; 0], "{free}");
+    }
+    for held in [
+        "import('|./kit').then(use)",
+        "import('|./kit').then((kit) => use(kit))",
+        "import('|./kit').then(({ size, ...rest }) => use(rest))",
+        "import('|./kit').then(({ size, [key]: other }) => use(size))",
+        "import('|./kit').then(function ({ size }) { use(arguments) })",
+        "const { size, [key]: other } = await import('|./kit')",
+        "const { size, ...rest } = require('|./kit')\nuse(rest)",
+        // It has no such export, so nobody knows what this is.
+        "const { size, default: all } = await import('|./kit')",
+        "import * as kit from './kit'\nconst { size, [key]: other } = |kit",
+    ] {
+        let (before, after) = held.split_once('|').unwrap();
+        let (line, column) = (before.lines().count(), before.lines().last().unwrap().len() + 1);
+        let place = format!("HandedOn user.js:{line}:{column} {}", after.split('\'').next().unwrap());
+        assert_eq!(user(&held.replace('|', "")), [place], "{held}");
+    }
+    // Another module can give the names on, and a clause of it can keep the name.
+    for (index, is_given) in [
+        ("export * from './kit'\n", true),
+        ("export { run } from './kit'\n", true),
+        ("import { run } from './kit'\nexport { run }\n", true),
+        ("export { run as go } from './kit'\n", false),
+        ("export { size } from './kit'\n", false),
+    ] {
+        for text in ["import('./index').then(use)\n", "import * as all from './index'\nuse(all)\n"] {
+            let found = against(&[("kit.ts", kit), ("index.ts", index), ("user.js", text)], "|run");
+            assert_eq!(found.iter().any(|line| line.starts_with("HandedOn")), is_given, "{index}{text}{found:?}");
+        }
     }
 }
 

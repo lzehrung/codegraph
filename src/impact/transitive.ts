@@ -190,8 +190,8 @@ export function analyzeTransitiveImpact(
       }
       const reasons = [...(existing?.reasons ?? [])];
       if (addsReason) reasons.push(reason);
-      const incoming = reverseDeps.get(dependentKey) ?? [];
-      const fanIn = incoming.length - (incoming.some((incomingEdge) => incomingEdge.from === dependentFile) ? 1 : 0);
+      const incoming = new Set(reverseDeps.get(dependentKey)?.map((incomingEdge) => incomingEdge.from));
+      const fanIn = incoming.size - (incoming.has(dependentFile) ? 1 : 0);
       const resolvedDepth = improvesDepth ? nextDepth : Math.min(existing?.depth ?? nextDepth, nextDepth);
 
       const bestReason = selectStrongerImpactReason(existing?.explain?.reason, reason);

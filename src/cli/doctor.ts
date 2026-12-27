@@ -24,7 +24,7 @@ import { isPlainRecord } from "../util/guards.js";
 import type { NativeBindingOrigin } from "../native/contracts.js";
 import { captureCodegraphRuntimeIdentity, createInstalledVersionChecker } from "../runtime-identity.js";
 import { directoryListingPath, isOutsideRelativePath } from "../util/paths.js";
-import { findRepositoryAnchor } from "../util/repository-anchor.js";
+import { findRepositoryAnchor, hasProjectManifest } from "../util/repository-anchor.js";
 import { compareStrings } from "../util/strings.js";
 import type { DoctorEngineReport, EngineReason } from "./doctor-engine.js";
 import type { RegisteredMcpVersionDrift } from "./server-registry.js";
@@ -465,8 +465,9 @@ export async function buildDoctorCommandReport(root: string, indexPath?: string)
           ...new Set(changes.filter((change) => change.action === "update").map(({ target }) => target)),
         ])
     : undefined;
+  const hasIndex = pathExists(path.join(report.cache.path, "manifest.json"));
   const engineCheck =
-    pathExists(path.join(report.cache.path, "manifest.json")) || findRepositoryAnchor(root).layer !== "project"
+    hasIndex || findRepositoryAnchor(root).layer !== "project" || hasProjectManifest(root)
       ? import("./doctor-engine.js").then(({ readProjectEngines }) => readProjectEngines(root))
       : undefined;
   const [updateNotice, mcpVersionDrift, refreshTargets, engine] = await Promise.all([

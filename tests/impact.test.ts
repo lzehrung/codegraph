@@ -12,6 +12,7 @@ import { buildImpactReport } from "../src/impact/report.js";
 import { type CompactImpactReport, type ChangedSymbol, type FileChange, type ImpactItem } from "../src/impact/types.js";
 import type { BuildReport, SymbolHandle } from "../src/indexer/types.js";
 import type { Range } from "../src/types.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { createTestIndex } from "./test-utils.js";
 import { buildProjectIndexFromFiles } from "../src/index.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
@@ -703,6 +704,29 @@ index 1234567..abcdef0 100644
       for (const file of report.surfaceArea.topFanOut) {
         expect(report.surfaceArea.files.some((entry) => entry.file === file)).toBe(true);
       }
+    });
+
+    it("counts each neighbor of a file once in the surface area", async () => {
+      const root = await createTempProjectRoot("cg-impact-neighbors-", [
+        { path: "lib.ts", contents: "export type Row = { id: number };\nexport const row: Row = { id: 1 };\n" },
+        {
+          path: "user.ts",
+          contents:
+            'import type { Row } from "./lib";\nimport { row } from "./lib";\nexport const rows: Row[] = [row];\n',
+        },
+      ]);
+      const files = ["lib.ts", "user.ts"].map((file) => path.join(root, file));
+      const index = await buildProjectIndexFromFiles(root, files, { cache: "off" });
+      const diffText =
+        "diff --git a/lib.ts b/lib.ts\n--- a/lib.ts\n+++ b/lib.ts\n@@ -2 +2 @@\n" +
+        "-export const row: Row = { id: 0 };\n+export const row: Row = { id: 1 };\n";
+
+      const { surfaceArea } = await analyzeImpactFromDiff(root, index, { provider: "raw", diffText });
+
+      expect(Object.fromEntries(surfaceArea.files.map(({ file, fanIn, fanOut }) => [file, [fanIn, fanOut]]))).toEqual({
+        "lib.ts": [1, 0],
+        "user.ts": [0, 1],
+      });
     });
 
     it("rejects Windows-style absolute changed paths outside the project root", async () => {

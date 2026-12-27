@@ -1,4 +1,5 @@
 /** What `codegraph doctor` says about the engine of each language family. */
+import os from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDoctorCommandReport, formatDoctorSummary } from "../src/cli/doctor.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/runtime.js";
@@ -36,6 +37,7 @@ async function section(root: string): Promise<string[]> {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   __resetNativeTreeSitterBindingForTests();
 });
 
@@ -86,7 +88,25 @@ describe("the engine in codegraph doctor", () => {
         python: { engine: "typescript", files: 1, reason: "unported-family" },
       },
     });
-    // Whatever lies in a folder like this one, a health check does not walk through it.
-    expect(await json(await createTempProjectRoot("cg-doctor-folder-", []))).toBeUndefined();
+  });
+
+  it("needs no Git in a folder with a manifest, and leaves other folders alone", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "");
+    const folder = async (files: Readonly<Record<string, string>>): Promise<string> =>
+      await createTempProjectRoot(
+        "cg-doctor-folder-",
+        Object.entries(files).map(([file, contents]) => ({ path: file, contents })),
+      );
+    const { "go.mod": manifest, ...sources } = FILES;
+    for (const name of ["go.mod", "package.json", "App.csproj"]) {
+      expect(await section(await folder({ ...sources, [name]: name === "go.mod" ? manifest : "{}" })), name).toEqual(
+        expect.arrayContaining([expect.stringMatching(/^Rust: /)]),
+      );
+    }
+    // Whatever lies in a folder like these, a health check does not walk through it.
+    expect(await section(await folder(sources))).toEqual([]);
+    const home = await folder(FILES);
+    vi.spyOn(os, "homedir").mockReturnValue(home);
+    expect(await section(home)).toEqual([]);
   });
 });
