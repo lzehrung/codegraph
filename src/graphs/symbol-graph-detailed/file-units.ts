@@ -72,6 +72,8 @@ export type FileUnit = {
   edgeTo: string[];
   edgeLabel: Array<string | undefined>;
   edgeSite: Array<EdgeSite | undefined>;
+  /** No edge of the unit repeats another one, so that nobody has to remember them for it. */
+  hasDistinctEdges?: true;
   /** Syntax-only scopes keyed by file identity and span; the corresponding calls use the ordinary edge log. */
   callerContexts?: Map<string, CallerContextOrigin>;
   receiverCalls?: ReceiverCallCandidate[];
@@ -234,11 +236,16 @@ export class DetailedGraphAssembly {
    * limit, where the edge counts as omitted.
    */
   readonly recordEdge = (fromId: string, toId: string, label?: string, site?: EdgeSite): boolean => {
-    const callerContext = isCallerContextId(fromId);
-    if (callerContext && (label !== "calls" || !site)) return false;
+    if (isCallerContextId(fromId) && (label !== "calls" || !site)) return false;
     const key = detailedEdgeKey(fromId, toId, label, site);
     if (this.added.has(key)) return true;
     this.added.add(key);
+    return this.appendEdge(fromId, toId, label, site);
+  };
+
+  /** {@link recordEdge} for an edge that nobody recorded before. */
+  private readonly appendEdge = (fromId: string, toId: string, label?: string, site?: EdgeSite): boolean => {
+    const callerContext = isCallerContextId(fromId);
     if (!callerContext && this.edgeCount >= this.maxEdges) {
       this.omittedEdges += 1;
       return false;
@@ -343,8 +350,9 @@ export class DetailedGraphAssembly {
     }
     if (unit.callerContexts) mergeMap((this.callerContexts ??= new Map()), unit.callerContexts);
     const { edgeFrom, edgeTo, edgeLabel, edgeSite } = unit;
+    const record = unit.hasDistinctEdges ? this.appendEdge : this.recordEdge;
     for (let position = 0; position < edgeFrom.length; position += 1) {
-      this.recordEdge(edgeFrom[position]!, edgeTo[position]!, edgeLabel[position], edgeSite[position]);
+      record(edgeFrom[position]!, edgeTo[position]!, edgeLabel[position], edgeSite[position]);
     }
     if (unit.receiverCalls) for (const candidate of unit.receiverCalls) this.receiverCalls.push(candidate);
     mergeMap(this.receiverMemberScopes, unit.receiverMemberScopes);

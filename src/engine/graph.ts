@@ -24,14 +24,15 @@ export function engineGraphUnits(
     if (fileKeys && !fileKeys.has(fileKey)) continue;
     const { module } = view.files.get(number)!;
     const { callables, abstracts } = view.declarationsOf(number);
-    const unit: FileUnit = { file: module.file, fileKey, edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [] };
+    const edges = { edgeFrom: [], edgeTo: [], edgeLabel: [], edgeSite: [], hasDistinctEdges: true as const };
+    const unit: FileUnit = { file: module.file, fileKey, ...edges };
     for (const def of callables) patchNode(unit, defNodeId(def), { callable: true });
     for (const def of abstracts) patchNode(unit, defNodeId(def), { implementationTarget: true });
     units.set(fileKey, unit);
     byNumber.set(number, unit);
   }
   const columns = view.generation.graph(Uint32Array.from(byNumber.keys()), membersOnly);
-  const idOf = nodeIds(view);
+  const idOf = nodeIds(view, baseNodes);
   const requireTarget = fileKeys
     ? (unit: FileUnit, file: number, decl: number, id: string): void => {
         if (baseNodes.has(id) || unit.newNodes?.has(id)) return;
@@ -54,15 +55,20 @@ function patchNode(unit: FileUnit, id: string, patch: NodePatch): void {
   patches.set(id, { ...patches.get(id), ...patch });
 }
 
-/** Node ids of declarations, each built once. */
-function nodeIds(view: EngineView): (file: number, decl: number) => string | undefined {
+/** Node ids of declarations, each built once. A node that is there already lends its own, so that no edge has a copy. */
+function nodeIds(
+  view: EngineView,
+  nodes: ReadonlyMap<string, SymbolNode>,
+): (file: number, decl: number) => string | undefined {
   const known = new Map<number, (string | undefined)[]>();
   return (file, decl) => {
     let ids = known.get(file);
     if (!ids) known.set(file, (ids = []));
     if (ids[decl] !== undefined) return ids[decl];
     const def = declarationAt(view, file, decl);
-    return def ? (ids[decl] = defNodeId(def)) : undefined;
+    if (!def) return undefined;
+    const id = defNodeId(def);
+    return (ids[decl] = nodes.get(id)?.id ?? id);
   };
 }
 
