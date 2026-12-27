@@ -1381,6 +1381,15 @@ describe("stale holder takeover", () => {
     expect(inspectLock(lock).holders).toMatchObject([{ pid: RUNNER - 3 }]);
   });
 
+  it("takes over from a holder whose PID went to another process after a restart", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeHolder(lock);
+    const restarted = table({ [process.pid]: 0, [RUNNER]: spawned + 60_000 });
+    const { run, notes } = await acquire(lock, restarted);
+    await expect(run).resolves.toBe("ran");
+    expect(notes).toEqual([expect.stringContaining(`"pid":${RUNNER}`)]);
+  });
+
   describe("--clear-stale", () => {
     it("clears a holder whose recorded child is gone", () => {
       const lock = path.join(tempDir(), "heavy.lock");
@@ -1393,6 +1402,26 @@ describe("stale holder takeover", () => {
       const lock = path.join(tempDir(), "heavy.lock");
       writeHolder(lock);
       expect(clearStaleLock(lock, table({ [CHILD]: spawned + 60_000 })).cleared).toBe(true);
+    });
+
+    it("clears a record whose runner PID and child PID belong to processes that started later", () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      writeHolder(lock);
+      const restarted = table({ [RUNNER]: spawned + 60_000, [CHILD]: spawned + 60_000 });
+      const reports: string[] = [];
+      expect(reportLock(lock, (text: string) => reports.push(text), restarted)).toBe(1);
+      expect(JSON.parse(reports[0])).toMatchObject({ state: "stale", holders: [{ pid: RUNNER, state: "stale" }] });
+      expect(clearStaleLock(lock, restarted).cleared).toBe(true);
+      expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
+    });
+
+    it("keeps a record whose runner PID was reused while its child still runs", () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      const { record } = writeHolder(lock);
+      const result = clearStaleLock(lock, table({ [RUNNER]: spawned + 60_000, [CHILD]: spawned }));
+      expect(result.cleared).toBe(false);
+      expect(result.reason).toMatch(new RegExp(`child PID ${CHILD} is still running`));
+      untouched(lock, record);
     });
 
     it("refuses a record whose child is still running", () => {

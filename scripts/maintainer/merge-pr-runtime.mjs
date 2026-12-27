@@ -158,30 +158,31 @@ function legacyMessage(lock, { file, holder, kind, state }) {
   return `${description} is stale; ${remedy}. The current runner will not change old records.`;
 }
 
-function inspectHolders(entries, alive) {
+function inspectHolders(entries, isGone) {
   const host = os.hostname();
   const holders = entries
     .filter((row) => row.state === "running")
-    .map((row) => ({ ...jobRecord(row), state: describeHolder(row, host, alive) }));
+    .map((row) => ({ ...jobRecord(row), state: describeHolder(row, host, () => !isGone(row)) }));
   const state = holders.some((holder) => holder.state === "stale") ? "stale" : "held";
   return { state: holders.length ? state : "free", holders };
 }
 
 export function inspectLock(lock, alive = isAlive) {
-  return inspectHolders(withExistingLock(lock, rows) ?? [], alive);
+  return inspectHolders(withExistingLock(lock, rows) ?? [], (row) => !alive(row.pid));
 }
 
 // Prints all holders and the queue (first in line first). A stale holder gives --who-holds exit code 1.
-export function reportLock(lock, write = console.log) {
+export function reportLock(lock, write = console.log, probes = {}) {
   const entries = withExistingLock(lock, rows) ?? [];
-  const active = inspectHolders(entries, isAlive);
-  const legacy = legacyBlocker(lock);
   const host = os.hostname();
+  const isGone = (row) => runnerGone(row, host, new Set(), probes);
+  const active = inspectHolders(entries, isGone);
+  const legacy = legacyBlocker(lock);
   const queue = entries
     .filter((row) => row.state === "waiting")
     .map((row) => ({
       ...jobRecord(row),
-      state: describeHolder(row, host, isAlive) === "stale" ? "stale" : "waiting",
+      state: isGone(row) ? "stale" : "waiting",
     }));
   let state = active.state;
   if (legacy?.state === "stale") state = "stale";
@@ -237,12 +238,15 @@ function childProblem({ childPid, childStartTime }, { alive = isAlive, startTime
   return `its child PID ${childPid} is still running`;
 }
 
-function probeHolder(row, host, probes) {
-  if (row.state !== "running" || describeHolder(row, host, probes?.alive ?? isAlive) !== "stale") return;
+function probeHolder(row, host, verified, probes) {
+  if (row.state !== "running") return;
+  if (describeHolder(row, host, () => !runnerGone(row, host, verified, probes)) !== "stale") return;
   return childProblem(row, probes);
 }
 
-function waiterGone(row, host, verified, { alive = isAlive, startTime = processStartTime } = {}) {
+// A PID alone proves nothing after a restart: another process may have it now. The process that wrote the row started
+// before the row did.
+function runnerGone(row, host, verified, { alive = isAlive, startTime = processStartTime } = {}) {
   if (row.host !== host) return false;
   try {
     if (!alive(row.pid)) return true;
@@ -251,7 +255,7 @@ function waiterGone(row, host, verified, { alive = isAlive, startTime = processS
       verified.add(row.id);
     }
   } catch {
-    // A waiter whose process cannot be verified remains in the queue.
+    // A runner whose process cannot be verified keeps its row.
   }
   return false;
 }
@@ -288,10 +292,11 @@ function pruneJobs(db, probe, action) {
 
 export function clearStaleLock(lock, probes = {}) {
   const host = os.hostname();
+  const verified = new Set();
   const current = withExistingLock(lock, (db) =>
     pruneJobs(
       db,
-      (row) => probeHolder(row, host, probes),
+      (row) => probeHolder(row, host, verified, probes),
       (remaining, removed) => ({ remaining, removed }),
     ),
   );
@@ -339,8 +344,8 @@ function hasSlot(running, mode, slots) {
 
 function tryAdmit(db, id, mode, slots, { host, verified, probes }) {
   const probe = (row) => {
-    if (row.state === "running") return probeHolder(row, host, probes);
-    if (row.id < id && waiterGone(row, host, verified, probes)) return null;
+    if (row.state === "running") return probeHolder(row, host, verified, probes);
+    if (row.id < id && runnerGone(row, host, verified, probes)) return null;
   };
   return pruneJobs(db, probe, (remaining, removed) => {
     const running = remaining.filter((row) => row.state === "running");
