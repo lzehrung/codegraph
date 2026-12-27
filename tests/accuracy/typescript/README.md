@@ -4,7 +4,7 @@ The TypeScript compiler gives every identifier in these projects a verdict, and 
 
 ## How to compare runs
 
-Use the same project selection and answer files on both engines. Keep the first compressed score as the baseline. `small` selects the fixtures and the short programs; `hono`, `zod` and `programs` are separate selections.
+Use the same project selection and answer files on both engines. Keep the first compressed score as the baseline. `small` selects the fixtures and the short programs; `hono`, `zod`, `semver` and `programs` are separate selections.
 
 ```sh
 node scripts/accuracy/typescript/score.mjs <base-dist> <pinned-corpora> base.json.gz small
@@ -123,14 +123,16 @@ A random sample of 30 sites and up to three sites of every cause were read again
 
 ## Inputs and files
 
-- `answers/`: the verdicts, 66 gzip files and `manifest.json`, 1.76 MB. Two regenerations are byte-identical. `manifest.json` records each input's commit and digest, and the compiler diagnostics of each project.
+- `answers/`: the verdicts, 69 gzip files and `manifest.json`, 1.79 MB. Two regenerations are byte-identical. `manifest.json` records each input's commit and digest, and the compiler diagnostics of each project.
 - `programs.json`: 61 programs of a few lines, one for each way to depend on a name. Their verdicts are not stored. The project-id `programs` scores only these.
 - `main-828.json.gz` (127 kB): the baseline report, with every failure record under `reports`, the grouping by cause under `causes`, and the run without the limit under `renameWithoutTestCap`.
-- Projects: every TypeScript, TSX and JavaScript scenario under `tests/edge-corpus/typescript` and `tests/samples` (two files with syntax errors are left out), the scorer's own `cases/navigation`, and hono `f6fbaf0299c48eea9e656e03e2ffe7ac755e8823` and zod `19c40d2072288b4cafec851e9d056a72a88e5973` from `scripts/accuracy/corpus.json`.
+- Projects: every TypeScript, TSX and JavaScript scenario under `tests/edge-corpus/typescript` and `tests/samples` (two files with syntax errors are left out), the scorer's own `cases/navigation`, and hono `f6fbaf0299c48eea9e656e03e2ffe7ac755e8823` and zod `19c40d2072288b4cafec851e9d056a72a88e5973` from `scripts/accuracy/corpus.json`. [semver](https://github.com/npm/node-semver) `a25789b09b1192fa8414c35f2cd679ae2e1d5192` without its tests is the CommonJS project (`projects.mjs`).
 
 ## Commands
 
-`<pinned-corpora>` holds clean checkouts of `hono` and `zod` at those commits.
+`<pinned-corpora>` holds clean checkouts of `hono`, `zod` and `semver` at those commits. Scoring one project needs only its own.
+
+`node scripts/accuracy/combos/combos.mjs` judges renames in generated programs by running them ([how](../../../CONTRIBUTING.md#combine-the-forms-of-a-name)).
 
 ```sh
 node scripts/accuracy/typescript/generate.mjs <pinned-corpora>

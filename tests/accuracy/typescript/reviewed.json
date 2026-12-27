@@ -1493,5 +1493,221 @@
     "question": "partialSite",
     "site": ["packages/zod/src/v4/classic/tests/redos.test.ts", 5, 9],
     "reason": "The pattern `{ regexes } = z.core` reads this name of the module, and go-to-definition of the compiler says so too. The engine has one list for all names of a module, the compiler one for each."
+  },
+  {
+    "kind": "lostRight",
+    "project": "semver",
+    "at": ["bin/semver.js", 16, 7],
+    "question": "reference",
+    "site": ["bin/semver.js", 140, 11],
+    "reason": "The constant gets its value from package.json, which is data. So the engine says that the name comes from outside."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 30, 7],
+    "question": "definition",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 106, 22],
+    "question": "definition",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 108, 12],
+    "question": "definition",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 119, 14],
+    "question": "definition",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 126, 21],
+    "question": "definition",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 127, 15],
+    "question": "definition",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 128, 21],
+    "question": "definition",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 5, 7],
+    "question": "definition",
+    "site": ["internal/constants.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 87, 24],
+    "question": "definition",
+    "site": ["internal/constants.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 88, 18],
+    "question": "definition",
+    "site": ["internal/constants.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 30, 7],
+    "question": "target",
+    "site": ["index.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 30, 7],
+    "question": "completeSite",
+    "site": ["bin/semver.js", 30, 25],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["bin/semver.js", 30, 7],
+    "question": "completeSite",
+    "site": ["preload.js", 4, 27],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 5, 7],
+    "question": "target",
+    "site": ["internal/constants.js", 1, 1],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 5, 7],
+    "question": "completeSite",
+    "site": ["classes/range.js", 231, 58],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 5, 7],
+    "question": "completeSite",
+    "site": ["classes/semver.js", 4, 51],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 5, 7],
+    "question": "completeSite",
+    "site": ["index.js", 5, 28],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["index.js", 5, 7],
+    "question": "completeSite",
+    "site": ["internal/re.js", 7, 14],
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "at": ["internal/constants.js", 8, 7],
+    "question": "completeSite",
+    "site": ["classes/semver.js", 4, 21],
+    "reason": "module.exports = { MAX_SAFE_INTEGER } publishes this constant, and the pattern reads it from there. The compiler stops at the key."
+  },
+  {
+    "kind": "lostRight",
+    "project": "semver",
+    "question": "definition",
+    "places": {
+      "bin/semver.js": "16:7 140:11"
+    },
+    "reason": "The constant gets its value from package.json, which is data. So the engine says that the name comes from outside."
+  },
+  {
+    "kind": "lostRight",
+    "project": "semver",
+    "question": "target",
+    "places": {
+      "bin/semver.js": "16:7"
+    },
+    "reason": "The constant gets its value from package.json, which is data. So the engine says that the name comes from outside."
+  },
+  {
+    "kind": "lostRight",
+    "project": "semver",
+    "question": "complete",
+    "places": {
+      "functions/rcompare.js": "4:7",
+      "index.js": "18:7"
+    },
+    "reason": "bin/semver.js calls it as semver[reverse ? 'rcompare' : 'compare'](a, b). The compiler's own list does not have this use."
+  },
+  {
+    "kind": "lostRight",
+    "project": "semver",
+    "question": "rename",
+    "places": {
+      "functions/rcompare.js": "4:7"
+    },
+    "reason": "bin/semver.js calls it as semver[reverse ? 'rcompare' : 'compare'](a, b). The compiler's own list does not have this use."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "question": "complete",
+    "places": {
+      "bin/semver.js": "30:7"
+    },
+    "reason": "The name stands for a whole module, which opens at the start of its file. Its list has every name and path that stands for the module."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "semver",
+    "question": "complete",
+    "places": {
+      "classes/semver.js": "4:21",
+      "internal/constants.js": "8:7"
+    },
+    "reason": "module.exports = { MAX_SAFE_INTEGER } publishes this constant, and the pattern reads it from there. The compiler stops at the key."
   }
 ]
