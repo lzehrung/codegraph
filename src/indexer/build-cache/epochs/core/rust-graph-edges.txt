@@ -1,0 +1,1 @@
+Record the files that comments refer to, the data that functions read, and what published properties repeat.

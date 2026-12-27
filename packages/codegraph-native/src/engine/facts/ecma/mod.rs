@@ -116,6 +116,14 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     if !ecma.b.facts.is_module && !ecma.b.facts.is_untyped {
         ecma.b.enter_value(GLOBAL_PATH);
     }
+    // Such a comment only counts above the first statement. It says of a script which others belong to it.
+    let is_head = |node: &Node| matches!(node.kind(), "comment" | "hash_bang_line");
+    for head in root.children(&mut root.walk()).take_while(is_head) {
+        if let Some(path) = comments::referenced(ecma.b.text(head)) {
+            let from = if path.starts_with(['.', '/']) { path.into() } else { format!("./{path}").into() };
+            ecma.load(from, ImportKind::Effect, Form::clause(true));
+        }
+    }
     for statement in parts(root) {
         let content = if statement.kind() == "expression_statement" { first_part(statement) } else { Some(statement) };
         const DIRECT: [&str; 4] =
