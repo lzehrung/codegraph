@@ -102,6 +102,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         prefix: None,
         import_type: None,
         given: Vec::new(),
+        holder: None,
         loaders: Vec::new(),
         factory: None,
         has_documented_types: false,
@@ -282,6 +283,9 @@ pub(crate) fn skim(source: &str, builder: &mut Builder) {
 /// The member of some type.
 const MEMBER: Option<Place> = Some(Place::Key(Builder::unknown()));
 
+/// The functions that are values.
+const FUNCTIONS: [&str; 3] = ["arrow_function", "function_expression", "generator_function"];
+
 struct Ecma<'b, 's> {
     b: &'b mut Builder<'s>,
     receiver: Receiver,
@@ -309,6 +313,8 @@ struct Ecma<'b, 's> {
     import_type: Option<TermId>,
     /// The names that code gives a value, with the value.
     given: Vec<(UseId, TermId)>,
+    /// What holds the next function: the `run` in `const run = function go() {}`. Only the function itself knows `go`.
+    holder: Option<DeclId>,
     /// The scopes that declare a `require` of their own which loads what the one of the platform does.
     loaders: Vec<ScopeId>,
     /// The last argument of a `define` that is being read, by the id of its node.

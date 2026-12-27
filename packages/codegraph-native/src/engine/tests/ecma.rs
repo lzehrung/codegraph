@@ -816,6 +816,35 @@ fn a_variable_can_hold_what_code_makes_or_calls() {
     }
 }
 
+/// Only a function expression itself knows its name. Everybody else calls it by the name of what holds it.
+#[test]
+fn a_function_goes_by_the_name_of_what_holds_it() {
+    for (path, body, caller) in [
+        ("a.ts", "const run = function go() { help() }", "2:7 run"),
+        ("a.ts", "const run = async function* go() { help() }", "2:7 run"),
+        ("a.ts", "class Box { run = function go() { help() } }", "2:13 run"),
+        ("a.js", "exports.run = function go() { help() }", "2:9 run"),
+        ("a.js", "module.exports = { run: function go() { help() } }", "2:20 run"),
+        ("a.js", "module.exports = function go() { help() }", "2:1 exports"),
+        // A name can get its function later.
+        ("a.ts", "let run: () => void\nrun = () => help()", "2:5 run"),
+        ("a.js", "var run = null\nfunction set() { run = function go() { help() } }", "2:5 run"),
+        // These functions are no value of the name.
+        ("a.ts", "const run = wrap(function go() { help() })", "2:27 go"),
+        ("a.ts", "let run\nrun = [1].map(function go() { help() })", "3:24 go"),
+        ("a.ts", "const run = () => function go() { help() }", "2:28 go"),
+        ("a.ts", "function run() {}\nbox.run = function go() { help() }", "3:20 go"),
+    ] {
+        let source = format!("function help() {{}}\n{body}\n");
+        assert_eq!(drawn(&[(path, &source)], path), [format!("{path}:{caller} Calls {path}:1:10 help")], "{body}");
+    }
+    // Both names keep their uses.
+    let source = "const run = function go(n) { n && go(n) }\nrun(1)\n";
+    let now = Fixture::new(&[("a.ts", source)]).now();
+    assert_eq!(uses_of(&now, "a.ts", source, "const |run", Purpose::Read), ["a.ts:2:1 run"]);
+    assert_eq!(uses_of(&now, "a.ts", source, "function |go", Purpose::Read), ["a.ts:1:35 go"]);
+}
+
 /// A file without code holds one value, and a function that reads it depends on it.
 #[test]
 fn a_function_uses_the_data_that_it_reads() {

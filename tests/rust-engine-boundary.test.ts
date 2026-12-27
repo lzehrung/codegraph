@@ -5,6 +5,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { findCallersWithSession } from "../src/agent/call-hierarchy.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { selectEngine } from "../src/engine/selection.js";
@@ -415,6 +416,46 @@ describe("an index with files of the Rust engine", () => {
     const drawn = await draw("rust");
     expect(drawn).toEqual([...expected].sort());
     expect(drawn).toEqual(await draw("typescript"));
+  });
+
+  it.each<[string, Record<string, string>]>([
+    [
+      "lib.js::help",
+      {
+        "lib.js":
+          "function help() {}\nexports.first = function own() {\n  help();\n};\nvar later;\nlater = function () {\n  help();\n};\nexports.second = later;\n",
+        "user.js":
+          'const { first, second } = require("./lib");\nfunction main() {\n  first();\n  second();\n}\nmodule.exports = main;\n',
+      },
+    ],
+    [
+      "lib.ts::help",
+      {
+        "lib.ts":
+          "function help(): void {}\nexport const first = function own(): void {\n  help();\n};\nexport let later: () => void;\nlater = () => {\n  help();\n};\n",
+        "user.ts": 'import { first, later } from "./lib";\nexport function main(): void {\n  first();\n  later();\n}\n',
+      },
+    ],
+    // Whoever is asked about has to count as a function too.
+    [
+      "lib.ts::later",
+      {
+        "lib.ts": "export let later: () => void;\nlater = () => {};\n",
+        "user.ts": 'import { later } from "./lib";\nexport function main(): void {\n  later();\n}\n',
+      },
+    ],
+  ])("finds the callers of callers of %s behind a function expression as today", async (handle, files) => {
+    const root = await project(files);
+    const found = [];
+    for (const engine of ENGINES) {
+      vi.stubEnv("CODEGRAPH_ENGINE", engine);
+      const session = createAgentSession({ root, buildOptions: BUILD });
+      const { entries } = await findCallersWithSession(session, { root, handle, depth: 3 });
+      found.push(entries.map(({ symbol, depth }) => `${depth} ${symbol.name}`).sort());
+      session.invalidate();
+    }
+    expect(found[1]).toEqual(found[0]);
+    expect(found[1]).toContain(handle.endsWith("later") ? "1 main" : "2 main");
   });
 
   it("knows the module behind a variable that loads it", async () => {

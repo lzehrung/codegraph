@@ -221,26 +221,16 @@ impl Ecma<'_, '_> {
         }
     }
 
-    /// Reads the value that a declaration starts with. A function without a name goes by the name of the declaration.
+    /// Reads the value that a declaration starts with.
     fn first_value(&mut self, node: Node, decl: Option<DeclId>, written: Option<TermId>) -> Option<TermId> {
         node.child_by_field_name("value").map(|value| self.value_of(value, decl, written))
     }
 
     /// Reads the value that a declaration holds from the start.
     pub(super) fn value_of(&mut self, value: Node, decl: Option<DeclId>, written: Option<TermId>) -> TermId {
-        let receiver = match value.kind() {
-            "arrow_function" => Some(self.receiver),
-            "function_expression" | "generator_function" => Some(Receiver::default()),
-            _ => None,
-        };
-        if let (Some(receiver), Some(decl)) = (receiver, decl) {
-            if self.b.facts.decls[decl].kind == DeclKind::Variable {
-                self.b.facts.decls[decl].flags |= Flags::CALLABLE;
-            }
-            if value.child_by_field_name("name").is_none() {
-                let signature = self.callable(value, Some(decl), receiver);
-                return self.b.term(Term::Function(signature));
-            }
+        if decl.is_some() && FUNCTIONS.contains(&value.kind()) {
+            self.holder = decl;
+            return self.node(value);
         }
         // Without a written type nothing asks for the keys of a literal, so they only name its own properties.
         let expected = written.unwrap_or_else(|| self.b.term(Term::Literal(Literal::Nothing)));
@@ -267,14 +257,19 @@ impl Ecma<'_, '_> {
         self.callable(node, Some(decl), Receiver::default());
     }
 
-    /// Reads type parameters, parameters, return type and body of anything that can be called.
+    /// Reads type parameters, parameters, return type and body of anything that can be called. Its holder names it.
     pub(super) fn callable(&mut self, node: Node, decl: Option<DeclId>, receiver: Receiver) -> SignatureId {
+        let holder = self.holder.take();
+        if let Some(holder) = holder.filter(|holder| self.b.facts.decls[*holder].kind == DeclKind::Variable) {
+            self.b.facts.decls[holder].flags |= Flags::CALLABLE;
+        }
+        let decl = decl.or(holder);
         let outer = std::mem::replace(&mut self.receiver, receiver);
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
         if self.factory == Some(node.id()) {
             self.loaders.push(scope);
         }
-        self.b.facts.scopes[scope].decl = decl;
+        self.b.facts.scopes[scope].decl = holder.or(decl);
         self.b.facts.scopes[scope].is_arrow = node.kind() == "arrow_function";
         self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
         self.type_parameters(node);
@@ -306,7 +301,7 @@ impl Ecma<'_, '_> {
         self.receiver = outer;
         let id = self.b.facts.signatures.push(signature);
         if let Some(decl) = decl {
-            self.b.facts.decls[decl].signature = Some(id);
+            self.b.facts.decls[decl].signature.get_or_insert(id);
         }
         id
     }

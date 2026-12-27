@@ -231,6 +231,8 @@ impl Ecma<'_, '_> {
                 // The pattern stands in front of what it takes apart.
                 let source = self.b.term(Term::Unknown);
                 self.pattern(left, source, None);
+                let holder = self.b.known(self.b.text(left)).filter(|_| FUNCTIONS.contains(&right.kind()));
+                self.holder = holder.and_then(|name| self.b.meant(self.b.scope(), name).0);
                 let value = self.node(right);
                 self.b.facts.terms[source] = self.b.facts.terms[self.documented(node).unwrap_or(value)];
                 return value;
@@ -339,7 +341,7 @@ impl Ecma<'_, '_> {
     /// export.
     fn declare_exported(&mut self, at: Node, name: &str, export: ExportId, value: Node) -> DeclId {
         let kind = match value.kind() {
-            "function_expression" | "generator_function" | "arrow_function" => DeclKind::Function,
+            kind if FUNCTIONS.contains(&kind) => DeclKind::Function,
             "class" => DeclKind::Class,
             _ => DeclKind::Variable,
         };
