@@ -221,8 +221,11 @@ impl Ecma<'_, '_> {
         let applied = self.applied(node.child_by_field_name("type_arguments"), callee);
         let loaded = self.load_of(node);
         self.handed = self.handed_module(node, callee);
-        // `define((require, exports) => …)` is how a module for the loader of a browser gets its own `require`.
-        if function.is_some_and(|function| self.b.text(function) == "define") {
+        // `define((require, exports) => …)` is how a module for the loader of a browser gets its own `require`. One for
+        // several loaders is `(function (factory) { … })(function (require, exports) { … })`.
+        let is_wrapped = |function: &Node| function.kind() == "parenthesized_expression";
+        let called = function.filter(is_wrapped).and_then(first_part).or(function);
+        if called.is_some_and(|it| FUNCTIONS.contains(&it.kind()) || self.b.text(it) == "define") {
             self.factory =
                 node.child_by_field_name("arguments").and_then(|all| parts(all).last()).map(|last| last.id());
         }

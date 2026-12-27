@@ -179,8 +179,11 @@ impl Ecma<'_, '_> {
         if !self.b.text(node).ends_with("exports") {
             return false;
         }
+        // The function that holds a module for several loaders gets both from the code around it.
+        let is_given = |scope| scope != Builder::module_scope() && self.loaders.contains(&scope);
         let is_free = |node: Node, name: &str| {
-            node.kind() == "identifier" && self.b.text(node) == name && self.b.declaring_scope(name).is_none()
+            let is_named = node.kind() == "identifier" && self.b.text(node) == name;
+            is_named && self.b.declaring_scope(name).is_none_or(is_given)
         };
         let object = node.child_by_field_name("object").filter(|_| node.kind() == "member_expression");
         match object.zip(node.child_by_field_name("property")) {
@@ -409,7 +412,7 @@ impl Ecma<'_, '_> {
                 ExportTarget::Own(decl) => (Some(decl), false),
                 _ => (None, false),
             };
-            let is_open = is_inner || self.wholes > 1 && *name == Some(whole);
+            let is_open = is_inner && decl.is_none() || self.wholes > 1 && *name == Some(whole);
             // Whoever asks for a name gets the first value that the file gives it.
             let first = *firsts.entry(*name).or_insert(decl);
             if is_open || decl != first {
@@ -417,12 +420,16 @@ impl Ecma<'_, '_> {
             }
             if is_open {
                 self.b.facts.exports[export].target = ExportTarget::Open;
+            } else if let Some(own) = decl.filter(|_| is_inner) {
+                // A function hides its names from other files, so the export leads to the declaration itself.
+                self.b.facts.exports[export].target = ExportTarget::Own(own);
+                self.b.facts.decls[own].flags |= Flags::EXPORTED;
             }
         }
         // Whoever loads `module.exports = new Widget()` gets what became of a name that nobody else can see.
         for (name, scope, is_passed_on) in std::mem::take(&mut self.exported_names) {
-            let (decl, is_inner) = self.b.meant(scope, name);
-            if is_inner || is_passed_on {
+            let decl = self.b.meant(scope, name).0;
+            if is_passed_on || decl.is_some_and(|decl| !is_reachable(&self.b.facts.decls[decl])) {
                 self.hand_out(decl);
             }
         }

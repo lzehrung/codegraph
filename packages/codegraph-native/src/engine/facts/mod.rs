@@ -950,9 +950,14 @@ impl DerefMut for FileFacts {
 }
 
 /// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in
-/// its signature is used wherever the function is.
+/// its signature is used wherever the function is, and code in a function can export a name of it.
 pub(crate) fn is_inner(decl: &Decl) -> bool {
-    decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
+    decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER | Flags::EXPORTED)
+}
+
+/// Whether anything can lead other files to the declaration. An object can come from a class inside a function.
+pub(crate) fn is_reachable(decl: &Decl) -> bool {
+    !is_inner(decl) || decl.kind == DeclKind::Class
 }
 
 /// What a text between quotes says.

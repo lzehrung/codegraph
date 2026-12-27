@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, Language,
-    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
+    has_parts, is_reachable, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape,
+    Language, Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -246,14 +246,14 @@ impl Rows<'_> {
         let mut counts = HashedMap::<KeyHash, usize>::default();
         let conditional = if self.conditions.is_empty() { Flags::default() } else { Flags::CONDITIONAL };
         for (id, decl) in facts.decls.iter() {
-            let local = decl.flags.has(Flags::LOCAL);
             let member = decl.flags.has(Flags::MEMBER);
-            if decl.narrows.is_some() || decl.kind == DeclKind::Label || (local && !member) {
+            if decl.narrows.is_some() || decl.kind == DeclKind::Label || !is_reachable(decl) {
                 continue;
             }
             let name = facts.name(decl.name);
-            // Nobody finds a replaced declaration by its name, but a term that was written before can mean it.
-            let is_replaced = decl.flags.has(Flags::REPLACED);
+            // Nobody finds a declaration by its name that is replaced or inside a function, but an export can mean it, or a
+            // term that was written before.
+            let is_replaced = decl.flags.has(Flags::REPLACED) || decl.flags.has(Flags::LOCAL) && !member;
             // A Go method stands at the top of its file and still belongs to its type.
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             let is_private = scope == ScopeKind::Namespace && !decl.flags.has(Flags::EXPORTED);

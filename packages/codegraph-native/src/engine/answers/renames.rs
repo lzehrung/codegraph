@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use super::new_names::conflicts;
 use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
-use crate::engine::facts::{Builder, Decl, FileFacts, Flags, Meaning, EXPORTS_PATH};
+use crate::engine::facts::{Builder, Decl, FileFacts, Flags, Meaning, ScopeKind, EXPORTS_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -71,7 +71,8 @@ pub(super) fn is_public(generation: &Generation, target: Declared) -> bool {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return false };
     let (passes, name) = (generation.passes(target.file), facts.name(decl.name));
     // Whoever has a namespace goes on to its names without a clause.
-    let is_given = || decl.scope != Builder::module_scope() || passes.clause(name).is_some() && !passes.keeps(name);
+    let is_in_namespace = facts.scopes[decl.scope].kind == ScopeKind::Namespace;
+    let is_given = || is_in_namespace || passes.clause(name).is_some() && !passes.keeps(name);
     decl.flags.has(Flags::EXPORTED) && is_given()
 }
 
