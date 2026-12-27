@@ -79,6 +79,12 @@ describe("a new name that the language keeps or another declaration takes", () =
       delete: "safe",
       then: "invalid_identifier",
     });
+    // Every class has a static `prototype` already.
+    const cart = { "main.ts": "export class Cart { static cost = 3; static read() { return this.cost; } }\n" };
+    expect(await renaming(cart, { file: "main.ts", line: 1, token: "cost" }, ["prototype", "price"])).toEqual({
+      prototype: "invalid_identifier",
+      price: "safe",
+    });
     // A function may take the name of a local in its own body, unless it calls itself there.
     const own = {
       "main.ts":
