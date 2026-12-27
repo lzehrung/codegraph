@@ -101,6 +101,8 @@ pub(crate) enum Key {
     Replaced(PathKey),
     /// Whether any manifest lets a build take another file for a path: a browser replacement or `moduleSuffixes`.
     Replacing,
+    /// Whether a config lets elements call what has this name, and whether it writes the name behind a dot.
+    Factory(Name, bool),
     /// The written constraint of a parameter of this type, by its position.
     Constraint(Symbol, u32),
 }

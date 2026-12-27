@@ -168,7 +168,7 @@ pub(crate) struct Rules {
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
-    pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
+    pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have?
     pub new_name_obstacle: Option<NewNameObstacle>,
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as

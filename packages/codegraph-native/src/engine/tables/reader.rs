@@ -282,6 +282,12 @@ impl<'g> Reader<'g> {
         self.rows(Key::Linked(self.rules().key(directory))).next().is_some()
     }
 
+    /// Whether some config lets elements call what has this name: `"jsxFactory": "h"`, or `"dom.h"` for a member.
+    pub(crate) fn is_factory(&self, name: Name, is_member: bool) -> bool {
+        let is_named = |is_behind_dot| self.rows(Key::Factory(name, is_behind_dot)).next().is_some();
+        !is_member && is_named(false) || is_named(true)
+    }
+
     /// Whether a build can take another file for any path. Remember a miss: the first manifest that says so invalidates
     /// skipped lookups. On a hit, the individual reads already track the relevant edits.
     pub(crate) fn has_replaced(&self) -> bool {

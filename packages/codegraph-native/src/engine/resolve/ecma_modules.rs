@@ -6,9 +6,8 @@ use super::ty::Module;
 use super::*;
 use crate::engine::facts::{Family, Import, ImportKind, Language};
 use crate::engine::name::hash_of;
-use crate::engine::tables::{
-    best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package, Standing, DATA,
-};
+use crate::engine::tables::ecma_manifest::{best_match, mapped_places, Condition, Mappings};
+use crate::engine::tables::{directory_of, join, Config, Json, Manifest, Package, Standing, DATA};
 
 /// What an import may leave out, in the order TypeScript code tries it (`JS_RESOLUTION_EXTENSIONS`).
 const EXTENSIONS: [&str; 18] = [

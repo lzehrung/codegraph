@@ -1,7 +1,8 @@
 //! Manifests that decide which files see each other. They are table entries like any other, so an edited one reaches
 //! exactly the files whose imports asked for it. This is the one list of their kinds.
 
-use super::{directory_of, go_manifest, Config, Package};
+pub(crate) use super::ecma_manifest::{Config, Package};
+use super::{directory_of, go_manifest};
 use crate::engine::name::Name;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +38,14 @@ impl Manifest {
     pub(super) fn replaced(&self) -> &[(Box<str>, Box<str>)] {
         match self {
             Self::Package(package) => &package.replaced,
+            _ => &[],
+        }
+    }
+
+    /// What a config lets elements call.
+    pub(super) fn factories(&self) -> &[Box<str>] {
+        match self {
+            Self::Config(config) => &config.factories,
             _ => &[],
         }
     }

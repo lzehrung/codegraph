@@ -181,6 +181,36 @@ fn a_name_that_elements_call_is_no_use_and_still_needed() {
     assert_eq!(against(&[("a.ts", react)], "const |React = 1"), [""; 0]);
 }
 
+/// Elements call what a config names, and nothing spells it there. A file without elements only counts for what others see.
+#[test]
+fn a_function_that_elements_call_keeps_its_name() {
+    let config = |option: &str| format!("{{ \"compilerOptions\": {{ {option} }} }}");
+    let factory = config(r#""jsxFactory": "h", "jsxFragmentFactory": "Frag""#);
+    let dotted = config(r#""jsxFactory": "dom.make""#);
+    let from = |config: &str, path: &str, text: &str, quote: &str| {
+        !against(&[(path, text), ("app/tsconfig.json", config)], quote).is_empty()
+    };
+    for (path, text, quote, is_called) in [
+        ("dom.ts", "export function h() {}\nexport const Frag = 1\n", "function |h", true),
+        ("dom.ts", "export function h() {}\nexport const Frag = 1\n", "|Frag", true),
+        ("view.tsx", "export function view(h) { return h }\n", "(|h", true),
+        ("size.ts", "export function area(h) { return h }\n", "(|h", false),
+        ("size.ts", "class Box { h = 1; make() {} }\nexport {}\n", "|h = 1", false),
+        ("dom.ts", "export function make() {}\n", "|make", false),
+    ] {
+        assert_eq!(from(&factory, path, text, quote), is_called, "{text} {quote}");
+        assert!(!from("{}", path, text, quote), "{text} {quote}");
+    }
+    for (text, quote) in [
+        ("export function make() {}\n", "|make"),
+        ("class dom { static make() {} }\nexport {}\n", "|make"),
+        ("class dom { static make() {} }\nexport {}\n", "class |dom"),
+    ] {
+        assert!(from(&dotted, "dom.ts", text, quote), "{text} {quote}");
+    }
+    assert!(from(&config(r#""reactNamespace": "dom""#), "dom.ts", "export const dom = 1\n", "|dom"));
+}
+
 #[test]
 fn a_name_that_the_language_looks_for_keeps_its_spelling() {
     let jsx = "declare namespace JSX { interface IntrinsicElements { a: string } }\nexport {}\n";
