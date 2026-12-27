@@ -3,6 +3,7 @@
 use super::support::{ask, everything, Fixture};
 use crate::engine::generation::Generation;
 use crate::engine::update::{Listing, Reading, Update, UpdateError};
+use crate::engine::work::{counted, Work};
 
 const WORK: &str = "go 1.22\n\nuse ./app\nuse ./lib\n";
 const APP: &str =
@@ -44,6 +45,32 @@ fn a_body_edit_moves_targets_without_redoing_their_readers() {
     assert_eq!(everything(&old), before);
 }
 
+/// Another file reads what a class from outside was given, so it has to learn when that changes.
+#[test]
+fn an_edit_of_what_a_constructor_is_given_reaches_the_readers() {
+    let user = "import { held } from './kit'\nexport const it = held.get('a').size\n";
+    let kit = |given: &str| format!("export class Box {{ size = 1 }}\nexport const held = new Map([['a', {given}]])\n");
+    let (one, other) = (kit("1"), kit("new Box()"));
+    let mut project = Fixture::new(&[("kit.ts", &one), ("user.ts", user)]);
+    for text in [&other, &one] {
+        let before = ask(&project.now(), "user.ts", user, "|size");
+        let now = project.edit("kit.ts", Some(text));
+        assert_ne!(ask(&now, "user.ts", user, "|size"), before);
+        assert_eq!(everything(&now), everything(&project.fresh()));
+    }
+}
+
+/// Every update brings the texts of all manifests.
+#[test]
+fn a_manifest_is_read_again_only_when_it_says_something_else() {
+    let mut project = workspace();
+    for (path, text) in [("app/helpers.go", "package main\n"), ("other/go.mod", "module example.com/other\n")] {
+        let (now, work) = counted(|| project.edit(path, Some(text)));
+        assert_eq!(work.get(&Work::FactsBuilt), Some(&1), "{path}");
+        assert_eq!(everything(&now), everything(&project.fresh()), "{path}");
+    }
+}
+
 /// Threads take the largest text first, and nobody can tell from what comes of it: not in a first build, and not in an
 /// update of many files.
 #[test]
@@ -63,6 +90,16 @@ fn several_threads_give_what_one_gives() {
         assert_eq!(paths(&several), paths(&one));
         assert_eq!(everything(&several), everything(&one));
     }
+}
+
+/// The type of a large table counts as unknown, so what it holds is no news to anybody.
+#[test]
+fn an_edit_inside_a_large_table_changes_nothing_for_others() {
+    let table = |last: &str| format!("export const table = [{}{last}]\n", "1, ".repeat(1 << 14));
+    let user = "import { table } from './table'\ntable.length\n";
+    let mut project = Fixture::new(&[("table.ts", &table("1")), ("user.ts", user)]);
+    project.edit("table.ts", Some(&table("'one'")));
+    assert_eq!((project.last.lowered, project.last.changed_keys), (1, 0));
 }
 
 #[test]

@@ -6,6 +6,7 @@ use super::support::{ask, everything, file_id, uses_of, Fixture};
 use super::updates::{texts, try_edits};
 use crate::engine::answers::{definition, references, Answer, Declared, DoubtKind, ModuleName, Purpose};
 use crate::engine::arena::Id;
+use crate::engine::facts::FileFacts;
 use crate::engine::generation::Generation;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::tables::{Clause, FileId, Given, Modules, News, Passed, Passes, PathRules, Reader, Stars, Tables};
@@ -581,6 +582,10 @@ fn an_edit_is_heard_that_only_changes_what_a_star_takes() {
 
         fn passed(&self) -> &Passed {
             &self.1
+        }
+
+        fn facts(&self, _: FileId) -> Option<&FileFacts> {
+            None
         }
     }
     let state = |kept: &'static HashedSet<Name>| {

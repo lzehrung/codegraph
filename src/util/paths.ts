@@ -311,7 +311,7 @@ const PLAIN_ABSOLUTE_ROOT = /^(?:[A-Za-z]:)?\/[^/\\](?:[^\\]*[^/\\])?$/u;
  * and undefined for any other spelling. Listings, manifests and cache rows spell their files this way, so the checks of
  * a whole project skip the full comparison, which costs a few microseconds for each file.
  */
-function relativeAsSpelled(projectRoot: string, filePath: string): string | undefined {
+export function relativeAsSpelled(projectRoot: string, filePath: string): string | undefined {
   if (!filePath.startsWith(projectRoot) || filePath[projectRoot.length] !== "/") return undefined;
   const relativePath = filePath.slice(projectRoot.length + 1);
   return isCanonicalRelativePath(relativePath) && PLAIN_ABSOLUTE_ROOT.test(projectRoot) ? relativePath : undefined;

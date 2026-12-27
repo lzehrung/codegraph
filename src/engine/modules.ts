@@ -4,26 +4,33 @@ import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { NativeFallbackReason } from "../native/contracts.js";
 import type { Edge, Range } from "../types.js";
-import type { EngineModuleColumns } from "./contracts.js";
+import type { EngineDeclarationColumns, EngineModuleColumns } from "./contracts.js";
 
-/** One file of a generation: its module, and its declarations by the engine's numbers. */
+/** One file of a generation. */
 export type EngineModule = {
   module: ModuleIndex;
-  declarations: (SymbolDef | undefined)[];
   /** Its imports by the engine's numbers, without those that bind nothing. */
   imports: (ImportBinding | undefined)[];
   /** What the names of packages of several files open, by the numbers of the imports. */
   packages: SymbolDef[];
-  /** The declarations that hold a function although the index lists them as variables. */
-  callables: SymbolDef[];
-  /** Its abstract classes. */
-  abstracts: SymbolDef[];
   edges: Edge[];
   /** Why the file has no symbols. */
   failure?: string;
   fallbackReason?: NativeFallbackReason;
   /** Whether the file spells `angular`, the global object of AngularJS. */
   hasAngular: boolean;
+};
+
+/** What the declarations of a file say, and the two lists of its module that show them. */
+export type EngineDeclarations = {
+  /** All of them by the engine's numbers. */
+  declarations: (SymbolDef | undefined)[];
+  /** Those that hold a function although the index lists them as variables. */
+  callables: SymbolDef[];
+  /** The abstract classes. */
+  abstracts: SymbolDef[];
+  locals: SymbolDef[];
+  exports: ExportEntry[];
 };
 
 /** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
@@ -41,9 +48,10 @@ const NO_TEXT = 2;
 /** The code of a file that was read although its bytes are not UTF-8 (`SourceFile::code`): its lists are partial. */
 const REPLACED_BYTES = 7;
 
-const FILE_WORDS = 8;
-const DECL_WORDS = 14;
+const FILE_WORDS = 6;
 const IMPORT_WORDS = 19;
+const DECLARED_WORDS = 4;
+const DECL_WORDS = 14;
 const EXPORT_WORDS = 8;
 
 /** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
@@ -81,26 +89,57 @@ export function readRange(words: Uint32Array, at: number): Range {
   };
 }
 
-/** Decodes the files of `columns`, calling `add` once per file in their order. */
+type ModuleList = "exports" | "locals";
+
+/** Who says what the lists of a module hold that nobody has read yet. */
+const listsOf = new WeakMap<ModuleIndex, () => Pick<ModuleIndex, ModuleList>>();
+
+/** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
+function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
+  const settle = (module: ModuleIndex, value: unknown): void => {
+    Object.defineProperty(module, name, { value, writable: true, enumerable: true, configurable: true });
+  };
+  return {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const list = listsOf.get(this)!()[name];
+      settle(this, list);
+      return list;
+    },
+    set(list: unknown) {
+      settle(this, list);
+    },
+  };
+}
+
+/** One pair for all modules, because V8 only keeps objects small whose accessors are the same. */
+const LISTS = { exports: readLater("exports"), locals: readLater("locals") };
+
+/**
+ * Decodes the files of `columns`, calling `add` once per file in their order. The declarations, which are most of a
+ * project, wait until somebody reads a list of the module.
+ */
 export function decodeModules(
   columns: EngineModuleColumns,
   pathOf: (file: number) => string,
+  declarationsOf: (file: number) => EngineDeclarations,
   add: (file: number, decoded: EngineModule) => void,
 ): void {
   const { strings, files } = columns;
-  let declAt = 0;
   let importAt = 0;
-  let exportAt = 0;
   let errorAt = 0;
   for (let at = 0; at < files.length; at += FILE_WORDS) {
     const number = files[at]!;
     const file = pathOf(number);
     const code = files[at + 1]!;
     const failure = FAILURES[code];
-    const family = files[at + 7]!;
+    const family = files[at + 5]!;
     const isEcma = (family & 1) !== 0;
     const hasAngular = (family & 2) !== 0;
-    const module: ModuleIndex = { file, exports: [], imports: [], locals: [], parseErrorRanges: [] };
+    const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
+    const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
+    listsOf.set(module, () => declarationsOf(number));
     const tooLarge = code === SOURCE_TOO_LARGE;
     if ((failure && !tooLarge) || code === REPLACED_BYTES) module.parserDegraded = true;
     const fallbackReason = tooLarge ? "sourceTooLarge" : failure && code !== NO_TEXT && "queryFailure";
@@ -108,18 +147,6 @@ export function decodeModules(
     if (!failure) {
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
-    }
-    const declarations: (SymbolDef | undefined)[] = [];
-    const callables: SymbolDef[] = [];
-    const abstracts: SymbolDef[] = [];
-    for (const end = declAt + files[at + 2]! * DECL_WORDS; declAt < end; declAt += DECL_WORDS) {
-      const flags = columns.decls[declAt + 3]!;
-      const def = decodeDeclaration(columns.decls, declAt, strings, file, isEcma);
-      declarations[columns.decls[declAt]!] = def;
-      if (flags & FLAG.unlisted) continue;
-      module.locals.push(def);
-      if (flags & FLAG.callable) callables.push(def);
-      if (flags & FLAG.overridable && def.kind === SymbolKind.Class) abstracts.push(def);
     }
     const imports: (ImportBinding | undefined)[] = [];
     const packages: SymbolDef[] = [];
@@ -131,7 +158,7 @@ export function decodeModules(
       if (isEcma && loaded.size === loaded.add(key).size) return;
       edges.push(importEdge(file, raw, target, typeOnly));
     };
-    for (const end = importAt + files[at + 3]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
+    for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const from = strings[columns.imports[importAt + 1]!]!;
       const target = decodeTarget(columns.imports, importAt + 4, from, pathOf);
       const binding = isEcma
@@ -151,32 +178,51 @@ export function decodeModules(
       if (binding) module.imports.push(binding);
       addEdge(from, target, columns.imports[importAt + 6] === 1);
     }
-    for (const end = exportAt + files[at + 4]! * EXPORT_WORDS; exportAt < end; exportAt += EXPORT_WORDS) {
-      const entry = decodeExport(columns.exports, exportAt, strings, declarations, pathOf);
-      if (entry) module.exports.push(entry);
-      const from = columns.exports[exportAt + 3]!;
-      if (!from || columns.exports[exportAt + 2]) continue;
-      const raw = strings[from - 1]!;
-      addEdge(raw, decodeTarget(columns.exports, exportAt + 5, raw, pathOf), columns.exports[exportAt + 7] === 1);
-    }
-    for (const end = errorAt + files[at + 5]! * 2; errorAt < end; errorAt += 2) {
+    for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
       module.parseErrorRanges!.push({ startIndex, endIndex });
     }
-    const tag = files[at + 6]!;
+    const tag = files[at + 4]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
     add(number, {
       module,
-      declarations,
       imports,
       packages,
-      callables,
-      abstracts,
       edges,
       hasAngular,
       ...(failure ? { failure } : {}),
       ...(fallbackReason ? { fallbackReason } : {}),
     });
+  }
+}
+
+/** Decodes the declarations of the files of `columns`, calling `add` once per file in their order. */
+export function decodeDeclarations(
+  columns: EngineDeclarationColumns,
+  pathOf: (file: number) => string,
+  add: (file: number, decoded: EngineDeclarations) => void,
+): void {
+  const { strings, files, decls } = columns;
+  let declAt = 0;
+  let exportAt = 0;
+  for (let at = 0; at < files.length; at += DECLARED_WORDS) {
+    const file = pathOf(files[at]!);
+    const isEcma = files[at + 3] === 1;
+    const decoded: EngineDeclarations = { declarations: [], callables: [], abstracts: [], locals: [], exports: [] };
+    for (const end = declAt + files[at + 1]! * DECL_WORDS; declAt < end; declAt += DECL_WORDS) {
+      const flags = decls[declAt + 3]!;
+      const def = decodeDeclaration(decls, declAt, strings, file, isEcma);
+      decoded.declarations[decls[declAt]!] = def;
+      if (flags & FLAG.unlisted) continue;
+      decoded.locals.push(def);
+      if (flags & FLAG.callable) decoded.callables.push(def);
+      if (flags & FLAG.overridable && def.kind === SymbolKind.Class) decoded.abstracts.push(def);
+    }
+    for (const end = exportAt + files[at + 2]! * EXPORT_WORDS; exportAt < end; exportAt += EXPORT_WORDS) {
+      const entry = decodeExport(columns.exports, exportAt, strings, decoded.declarations, pathOf);
+      if (entry) decoded.exports.push(entry);
+    }
+    add(files[at]!, decoded);
   }
 }
 

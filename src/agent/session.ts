@@ -8,7 +8,6 @@ import {
   emitIndexCheckStart,
   type IndexSourceListing,
 } from "../indexer/build-index.js";
-import type { EngineHistory } from "../engine/view.js";
 import {
   attachQuerySyntaxViews,
   detachQuerySyntaxViews,
@@ -19,7 +18,11 @@ import { createInputCheck, type InputChange, type InputCheck } from "../indexer/
 import { resolveIncrementalFilePlan, type IncrementalFilePlan, type PathStats } from "../indexer/incremental-plan.js";
 import { computeConfigHash } from "../indexer/build-cache/manifest.js";
 import type { BuildOptions, BuildReport, IncrementalBuildOptions, ProjectIndex } from "../indexer/types.js";
-import { tryLoadDetailedSymbolGraphSnapshot, writeDetailedSymbolGraphSnapshot } from "../indexer/build-cache.js";
+import {
+  memoryEngineHistory,
+  tryLoadDetailedSymbolGraphSnapshot,
+  writeDetailedSymbolGraphSnapshot,
+} from "../indexer/build-cache.js";
 import { buildSymbolGraphDetailed } from "../graphs/symbol-graph-detailed.js";
 import { detailedGraphShadowCompareEnabled } from "../graphs/detailed-graph-shadow.js";
 import {
@@ -603,9 +606,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   const shadowDetailedGraph = keepsDetailedGraphUnits && detailedGraphShadowCompareEnabled();
   let detailedGraphState: DetailedGraphState | undefined;
   let detailedGraphReuseOff = false;
-  // What the Rust engine updates from. Like the units above it stays across `invalidate` and ends with the session.
-  const engineHistory: EngineHistory | undefined =
-    options.buildOptions?.cache === "off" ? undefined : { newest: undefined };
+  // What the Rust engine updates from. Like the units above it stays across `invalidate`.
+  const engineHistory = options.buildOptions?.cache === "off" ? undefined : memoryEngineHistory(options.root, true);
   const recordsDetailedGraphUnits = (index: ProjectIndex): boolean => {
     if (!keepsDetailedGraphUnits || detailedGraphReuseOff || requestSessions.has(session)) return false;
     return shadowDetailedGraph || indexServesIncrementalDetailedGraph(index);

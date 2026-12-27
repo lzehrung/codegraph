@@ -19,7 +19,8 @@ mod stored;
 mod tokens;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, LazyLock};
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
@@ -28,8 +29,8 @@ use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lower::{lower, words_of, LowerError};
-pub(crate) use shape::{BaseShape, Bound, ImportShape, ItemShape, NameShape, TermShape, Words};
-pub(crate) use stored::Stored;
+pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
+pub(crate) use stored::{Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
@@ -476,7 +477,7 @@ pub(crate) enum Exclusion {
 }
 
 /// What an identifier is used for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Usage {
     Read,
     Write,
@@ -566,7 +567,7 @@ impl List {
 }
 
 /// What an item of a list says besides its term: an argument to the call, or a parameter to its callers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Tag<N = NameId, D = DeclId> {
     /// The name that a call can write in front of the value.
     pub label: Option<N>,
@@ -591,7 +592,7 @@ impl Tag {
 }
 
 /// How a value gets from a call to a parameter, combined with `|`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Marks(u8);
 
 #[allow(dead_code, reason = "neither language of this phase needs one to tell what a call means")]
@@ -759,7 +760,7 @@ pub(crate) struct Base {
 }
 
 /// What an import takes from the module, with a name by its number in the file or as every file knows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ImportKind<N = NameId> {
     Namespace,
     Named(N),
@@ -869,31 +870,17 @@ pub(crate) enum BuildTag {
     Test,
 }
 
+/// What one text says. Here is what places the file among others and what an index shows of its imports.
 #[derive(Debug)]
 pub(crate) struct FileFacts {
     pub language: Language,
     pub lines: LineStarts,
     pub names: Arena<NameText>,
-    pub scopes: Arena<Scope>,
-    pub decls: Arena<Decl>,
-    /// Every name in the file, in source order.
-    pub uses: Arena<Use>,
-    pub terms: Arena<Term>,
-    pub lists: Vec<TermId>,
-    /// What an item of the lists says besides its term, by its place. Most say nothing.
-    pub tags: Vec<(u32, Tag)>,
-    pub among: Arena<Among>,
-    pub signatures: Arena<Signature>,
     pub bases: Vec<Base>,
-    pub constraints: Vec<Constraint>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
-    /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
-    pub documented: Vec<(NameId, bool)>,
-    /// The names that strings spell, by which code can look for a member.
-    pub quotes: Vec<(NameId, Span)>,
     /// The name in the package clause.
     pub package: Option<NameId>,
     pub build_tag: Option<BuildTag>,
@@ -907,6 +894,31 @@ pub(crate) struct FileFacts {
     pub shares: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
+    /// Facts from a store leave these there until somebody asks for one of them.
+    pub(super) details: Later<Details>,
+}
+
+/// A value that its first use works out.
+pub(crate) type Later<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
+
+/// The rest of the facts, and most of them: what only questions about the code of the file need.
+#[derive(Debug, Default)]
+pub(crate) struct Details {
+    pub scopes: Arena<Scope>,
+    pub decls: Arena<Decl>,
+    /// Every name in the file, in source order.
+    pub uses: Arena<Use>,
+    pub terms: Arena<Term>,
+    pub lists: Vec<TermId>,
+    /// What an item of the lists says besides its term, by its place. Most say nothing.
+    pub tags: Vec<(u32, Tag)>,
+    pub among: Arena<Among>,
+    pub signatures: Arena<Signature>,
+    pub constraints: Vec<Constraint>,
+    /// Names in comments that the compiler reads as code, and whether each can only be the name of a parameter.
+    pub documented: Vec<(NameId, bool)>,
+    /// The names that strings spell, by which code can look for a member.
+    pub quotes: Vec<(NameId, Span)>,
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,
@@ -914,6 +926,21 @@ pub(crate) struct FileFacts {
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
+}
+
+/// They are read like any other field of the facts.
+impl Deref for FileFacts {
+    type Target = Details;
+
+    fn deref(&self) -> &Details {
+        &self.details
+    }
+}
+
+impl DerefMut for FileFacts {
+    fn deref_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
 }
 
 /// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in

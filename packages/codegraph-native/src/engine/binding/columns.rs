@@ -9,32 +9,42 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, SignatureId, Term,
-    TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind,
+    SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
-/// `files`: [file, outcome, declarations, imports, exports, errors, build tag, marks]. The marks are 1 for a file with
-/// export clauses, and 2 for one that names a framework.
-/// `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
-/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range].
-/// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
-/// the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
-/// 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
-/// types only, plus 2 for the one value of a module.
-/// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that of
-/// [`GraphColumns`], with a line of 0 when the name is missing.
+/// `files`: [file, outcome, imports, errors, build tag, marks]. The marks are 1 for a file with export clauses, and 2
+/// for one that names a framework.
+/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
+/// other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
+/// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
+/// of [`GraphColumns`], with a line of 0 when the name is missing.
 #[napi(object)]
 pub struct ModuleColumns {
     pub strings: Vec<String>,
     pub files: Uint32Array,
-    pub decls: Uint32Array,
     pub imports: Uint32Array,
-    pub exports: Uint32Array,
     pub errors: Uint32Array,
+}
+
+/// What the declarations of files say, which is most of all that there is to say about them.
+///
+/// `files`: [file, declarations, exports, whether it has export clauses].
+/// `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
+/// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
+/// the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
+/// 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
+/// types only, plus 2 for the one value of a module.
+#[napi(object)]
+pub struct DeclarationColumns {
+    pub strings: Vec<String>,
+    pub files: Uint32Array,
+    pub decls: Uint32Array,
+    pub exports: Uint32Array,
 }
 
 /// `edges`: [from file, from declaration, to file, to declaration, label, overridable, range of the site], with a line of
@@ -96,12 +106,75 @@ fn target(target: ImportTarget) -> [u32; 2] {
 
 pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>) -> ModuleColumns {
     let mut strings = Strings::default();
-    let mut rows: [Vec<u32>; 5] = Default::default();
+    let mut rows: [Vec<u32>; 3] = Default::default();
     for file in files {
-        let [heads, decls, imports, exports, errors] = &mut rows;
+        let [heads, imports, errors] = &mut rows;
         let outcome = generation.file(file).code();
         let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
-            heads.extend([file.0, outcome, 0, 0, 0, 0, 0, 0]);
+            heads.extend([file.0, outcome, 0, 0, 0, 0]);
+            continue;
+        };
+        for (id, import) in facts.imports.iter() {
+            let (kind, imported) = match import.kind {
+                // The index has no word of its own for a module that is loaded as a whole.
+                ImportKind::Namespace | ImportKind::Whole => (0, None),
+                ImportKind::Named(name) => (1, Some(name)),
+                ImportKind::Default => (2, None),
+                ImportKind::Star => (3, None),
+                ImportKind::Effect | ImportKind::Dynamic => (4, None),
+            };
+            let local = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            imports.extend([kind, strings.add(&import.from), local, imported]);
+            imports.extend(target(targets.targets[id.index()]));
+            imports.push(u32::from(import.type_only));
+            imports.extend(optional_range(facts, import.local_span));
+            imports.extend(optional_range(facts, import.imported_span));
+        }
+        // Other builds take the same names from other files, on which the file depends as well.
+        let named = |id: ExportId| match &facts.exports[id].target {
+            ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
+                Some(from)
+            }
+            _ => None,
+        };
+        let others = targets.other_targets.iter().map(|(id, other)| (&facts.imports[*id].from, *other, false));
+        let passed_on = targets.other_exports.iter().filter_map(|(id, other)| Some((named(*id)?, *other, false)));
+        let exported = facts.exports.iter().filter_map(|(id, export)| {
+            Some((named(id)?, targets.exports[id.index()].unwrap_or(ImportTarget::Missing), export.type_only))
+        });
+        let mut loads = facts.imports.len() as u32;
+        for (from, other, type_only) in others.chain(passed_on).chain(exported) {
+            loads += 1;
+            imports.extend([4, strings.add(from), 0, 0]);
+            imports.extend(target(other));
+            imports.push(u32::from(type_only));
+            imports.extend([0; 12]);
+        }
+        errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
+        let tag = facts.build_tag.as_ref().and_then(|tag| match tag {
+            BuildTag::Is(tag) => Some(strings.add(tag)),
+            // The mark is part of the name on the other side, so it needs a string of its own.
+            BuildTag::Not(tag) => Some(strings.add_owned(format!("!{tag}"))),
+            BuildTag::Other(_) | BuildTag::Test => None,
+        });
+        heads.extend([file.0, outcome, loads, facts.errors.len() as u32]);
+        let rules = facts.rules();
+        let is_named = |name: &&str| facts.names.iter().any(|(_, text)| *text.text == **name);
+        let marks = u32::from(rules.has_export_clauses) | u32::from(rules.frameworks.iter().any(is_named)) << 1;
+        heads.extend([tag.map_or(0, |tag| tag + 1), marks]);
+    }
+    let [files, imports, errors] = rows.map(Uint32Array::from);
+    ModuleColumns { strings: strings.list, files, imports, errors }
+}
+
+pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = FileId>) -> DeclarationColumns {
+    let mut strings = Strings::default();
+    let mut rows: [Vec<u32>; 3] = Default::default();
+    for file in files {
+        let [heads, decls, exports] = &mut rows;
+        let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
+            heads.extend([file.0, 0, 0, 0]);
             continue;
         };
         let receivers: HashedMap<u32, &str> = receivers(facts).collect();
@@ -124,7 +197,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let flags = decl.flags.0 | if is_inside { IN_FUNCTION } else { 0 };
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
-            // The implementation answers for its overloads, which stand before it, also with what stands above the first.
+            // The implementation answers for its overloads, which stand before it, also with the words above the first.
             let mut doc = decl.doc.as_deref();
             if decl.kind == DeclKind::Function && facts.rules().has_overloads {
                 let place = (decl.scope, decl.container, decl.name);
@@ -139,56 +212,13 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let doc = doc.map_or(0, |doc| strings.add_owned(doc.to_string()) + 1);
             decls.extend([least, most, owner, doc]);
         }
-        for (id, import) in facts.imports.iter() {
-            let (kind, imported) = match import.kind {
-                // The index has no word of its own for a module that is loaded as a whole.
-                ImportKind::Namespace | ImportKind::Whole => (0, None),
-                ImportKind::Named(name) => (1, Some(name)),
-                ImportKind::Default => (2, None),
-                ImportKind::Star => (3, None),
-                ImportKind::Effect | ImportKind::Dynamic => (4, None),
-            };
-            let local = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
-            let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
-            imports.extend([kind, strings.add(&import.from), local, imported]);
-            imports.extend(target(targets.targets[id.index()]));
-            imports.push(u32::from(import.type_only));
-            imports.extend(optional_range(facts, import.local_span));
-            imports.extend(optional_range(facts, import.imported_span));
-        }
-        // Other builds take the same names from other files, on which the file depends as well.
-        let others = targets.other_targets.iter().map(|(id, other)| (&facts.imports[*id].from, *other));
-        let passed_on = targets.other_exports.iter().filter_map(|(id, other)| match &facts.exports[*id].target {
-            ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
-                Some((from, *other))
-            }
-            _ => None,
-        });
-        let mut loads = facts.imports.len() as u32;
-        for (from, other) in others.chain(passed_on) {
-            loads += 1;
-            imports.extend([4, strings.add(from), 0, 0]);
-            imports.extend(target(other));
-            imports.extend([0; 13]);
-        }
         let before = exports.len();
         exported(facts, targets, &mut strings, exports);
-        errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
-        let tag = facts.build_tag.as_ref().and_then(|tag| match tag {
-            BuildTag::Is(tag) => Some(strings.add(tag)),
-            // The mark is part of the name on the other side, so it needs a string of its own.
-            BuildTag::Not(tag) => Some(strings.add_owned(format!("!{tag}"))),
-            BuildTag::Other(_) | BuildTag::Test => None,
-        });
         let count = ((exports.len() - before) / 8) as u32;
-        heads.extend([file.0, outcome, listed, loads, count, facts.errors.len() as u32]);
-        let rules = facts.rules();
-        let is_named = |name: &&str| facts.names.iter().any(|(_, text)| *text.text == **name);
-        let marks = u32::from(rules.has_export_clauses) | u32::from(rules.frameworks.iter().any(is_named)) << 1;
-        heads.extend([tag.map_or(0, |tag| tag + 1), marks]);
+        heads.extend([file.0, listed, count, u32::from(facts.rules().has_export_clauses)]);
     }
-    let [files, decls, imports, exports, errors] = rows.map(Uint32Array::from);
-    ModuleColumns { strings: strings.list, files, decls, imports, exports, errors }
+    let [files, decls, exports] = rows.map(Uint32Array::from);
+    DeclarationColumns { strings: strings.list, files, decls, exports }
 }
 
 /// The place whose functions of one name are overloads of each other, as the TypeScript side spells it.
@@ -421,7 +451,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    13
+    14
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

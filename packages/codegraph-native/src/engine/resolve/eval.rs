@@ -269,7 +269,7 @@ impl<'g> Resolver<'g> {
             DeclKind::Label => Ty::Unknown,
             // An accessor has the type of a field. Any other function has only its signature.
             DeclKind::Function => match (item.typing, item.signature) {
-                (Typing::Unknown, Some(id)) => Ty::Function(item.place(), id, Some(path)),
+                (Typing::Unknown, Some(id)) => Ty::Function(item.place, id, Some(path)),
                 _ => typing(),
             },
             DeclKind::Variable => match item.typing {

@@ -54,14 +54,15 @@ impl Ecma<'_, '_> {
         for import in facts.imports.as_mut_slice() {
             import.is_rebound |= import.by_require;
         }
-        for term in facts.terms.as_mut_slice() {
-            if matches!(term, Term::Loaded(import) if facts.imports[*import].by_require) {
+        let (imports, Details { terms, uses, .. }) = (&facts.imports, &mut *facts.details);
+        for term in terms.as_mut_slice() {
+            if matches!(term, Term::Loaded(import) if imports[*import].by_require) {
                 *term = Term::Unknown;
             }
         }
         let is_lost =
-            |each: &&mut Use| matches!(each.place, Place::Address(Some(import)) if facts.imports[import].by_require);
-        facts.uses.as_mut_slice().iter_mut().filter(is_lost).for_each(|each| each.place = Place::Unplaced);
+            |each: &&mut Use| matches!(each.place, Place::Address(Some(import)) if imports[import].by_require);
+        uses.as_mut_slice().iter_mut().filter(is_lost).for_each(|each| each.place = Place::Unplaced);
     }
 
     /// `require("./other")` and `require("./other").name`: the specifier, the call, and the name.

@@ -54,17 +54,14 @@ impl Tables {
                 }
                 old = Contribution::default();
             }
-            let mut new = state.rows.clone();
-            compare(&old, &new, |key, was, is| {
+            // They are kept even if they say the same, because they lead into the facts that they were made from.
+            compare(&old, &state.rows, |key, was, is| {
                 changed.insert(key);
                 if was != is {
                     next.index.turn(key, file, is, &mut moves);
                 }
             });
-            if old == new {
-                new = old;
-            }
-            next.files[file.index()] = FileState { rows: new, ..state };
+            next.files[file.index()] = state;
         }
         let Self { index, files, .. } = &mut next;
         index.finish(moves, |file| &*files[file.index()].path);
@@ -78,6 +75,11 @@ impl Tables {
         let rows =
             files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)));
         rows.inspect(|_| count(Work::RowsSeen, 1))
+    }
+
+    /// All that a file says to others.
+    pub(crate) fn rows_of(&self, file: FileId) -> Contribution {
+        self.files[file.index()].rows.clone()
     }
 
     /// The unit of a file, for answers. A resolver asks its reader instead.

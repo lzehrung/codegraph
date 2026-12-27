@@ -4,11 +4,26 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    BaseKind, BaseShape, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, ItemShape,
-    Language, Meaning, Place, Scope, ScopeKind, Standing, Term, TermShape, TypePath, Usage, GLOBAL_PATH,
+    BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, Language, Meaning, Place,
+    Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
+
+/// Something in the facts of the file that others read there: a declaration, a base or a constraint.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Told {
+    /// Its number among those of the file.
+    pub at: u32,
+    pub print: Print,
+}
+
+/// An edit can move it without changing anything for others.
+impl PartialEq for Told {
+    fn eq(&self, other: &Self) -> bool {
+        self.print == other.print
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
@@ -20,11 +35,11 @@ pub(crate) enum Row {
     },
     /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
-    Item(Arc<ItemShape>),
-    Base(Arc<BaseShape>),
+    Item(Told),
+    Base(Told),
     /// A block that adds to something elsewhere, and how it writes that.
-    Adds(ThingKey, Arc<BaseShape>),
-    Constraint(Arc<TermShape>),
+    Adds(ThingKey, Told),
+    Constraint(Told),
     Import(Arc<ImportShape>),
     Export(Arc<ExportRow>),
     Unit {
@@ -255,27 +270,27 @@ impl Rows<'_> {
                 }
             }
             let symbol = Symbol { file: self.file, stable: decl.stable };
-            self.push(Key::Item(symbol), Row::Item(Arc::new(facts.item_shape(id))));
+            self.push(Key::Item(symbol), Row::Item(Told { at: id.index() as u32, print: facts.item_print(id) }));
         }
     }
 
     fn bases(&mut self) {
         let facts = self.facts;
-        for base in &facts.bases {
-            let (of, shape) = (self.type_key(base.of), Arc::new(facts.base_shape(base)));
-            if let (BaseKind::Adds, Term::Name(at)) = (base.kind, facts.terms[base.term]) {
-                self.push(Key::Adding(facts.name(facts.uses[at].name)), Row::Adds(of, shape.clone()));
+        for (at, base) in facts.bases.iter().enumerate() {
+            let (of, told) = (self.type_key(base.of), Told { at: at as u32, print: facts.base_print(base) });
+            if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
+                self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
             }
-            self.push(Key::Bases(of), Row::Base(shape));
+            self.push(Key::Bases(of), Row::Base(told));
         }
     }
 
     fn constraints(&mut self) {
-        for bound in &self.facts.constraints {
+        for (at, bound) in self.facts.constraints.iter().enumerate() {
             let symbol = Symbol { file: self.file, stable: self.facts.decls[bound.decl].stable };
-            let term = Arc::new(self.facts.term_shape(bound.term));
+            let told = Told { at: at as u32, print: self.facts.term_print((), bound.term) };
             for index in bound.first..bound.end {
-                self.push(Key::Constraint(symbol, index), Row::Constraint(Arc::clone(&term)));
+                self.push(Key::Constraint(symbol, index), Row::Constraint(told));
             }
         }
     }

@@ -6,7 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use super::facts::{lower, words_of, FileFacts, Language, LowerError, Stored, TypePath, UseId};
+use super::facts::{lower, words_of, Bytes, FileFacts, Language, LowerError, Stored, TypePath, UseId};
 use super::mentions::{Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
@@ -84,30 +84,13 @@ impl SourceFile {
         }
         self.outcome.code()
     }
-}
 
-/// What is left of a text once it is read. It depends on the text, the language and this engine alone, so a store can
-/// keep it for the next process.
-#[derive(Clone, Debug)]
-pub(crate) struct Kept {
-    outcome: Outcome,
-    is_utf8: bool,
-    text: u64,
-    facts: Arc<FileFacts>,
-}
-
-impl Kept {
-    /// Nothing for a file that has to be read again.
-    pub(crate) fn of(file: &SourceFile) -> Option<Self> {
+    /// What a store keeps of the file, in the order of [`Kept::from_bytes`] and behind its sum. Nothing for one that
+    /// has to be read again.
+    pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
         // Written out, so that somebody has to say of a new field whether it is a part of what is kept.
-        let SourceFile { path: _, language: _, signature: _, outcome, facts, is_utf8, text } = file;
-        let facts = facts.clone().filter(|_| outcome.is_reusable())?;
-        Some(Self { outcome: *outcome, is_utf8: *is_utf8, text: *text, facts })
-    }
-
-    /// The bytes in the order of `from_bytes`, behind their sum.
-    pub(crate) fn to_bytes(&self) -> Vec<u8> {
-        let Self { outcome, is_utf8, text, facts } = self;
+        let Self { path: _, language: _, signature: _, outcome, facts, is_utf8, text } = self;
+        let facts = facts.as_ref().filter(|_| outcome.is_reusable())?;
         let mut bytes = vec![0; size_of::<u64>()];
         (outcome.code() as u8).put(&mut bytes);
         is_utf8.put(&mut bytes);
@@ -115,24 +98,38 @@ impl Kept {
         facts.put(&mut bytes);
         let (sum, rest) = bytes.split_at_mut(size_of::<u64>());
         sum.copy_from_slice(&hash_of(&*rest).to_le_bytes());
-        bytes
+        Some(bytes)
     }
+}
 
+/// What a store kept of a text for this process. It depends on the text, the language and this engine alone.
+#[derive(Clone)]
+pub(crate) struct Kept {
+    outcome: Outcome,
+    is_utf8: bool,
+    text: u64,
+    bytes: Bytes,
+    /// Where the facts start in them.
+    at: usize,
+}
+
+impl Kept {
     /// Nothing for bytes that are damaged.
-    pub(crate) fn from_bytes(mut bytes: &[u8]) -> Option<Self> {
-        if u64::take(&mut bytes)? != hash_of(bytes) {
+    pub(crate) fn from_bytes(bytes: &Bytes) -> Option<Self> {
+        let all = (**bytes).as_ref();
+        let mut rest = all;
+        if u64::take(&mut rest)? != hash_of(rest) {
             return None;
         }
-        let code = u8::take(&mut bytes)?.into();
+        let code = u8::take(&mut rest)?.into();
         let reusable = [Outcome::Read, Outcome::Failed(LowerError::TooDeep), Outcome::Failed(LowerError::TooLarge)];
         let outcome = reusable.into_iter().find(|outcome| outcome.code() == code)?;
-        let (is_utf8, text) = Stored::take(&mut bytes)?;
-        Some(Self { outcome, is_utf8, text, facts: Arc::new(FileFacts::take(&mut bytes)?) })
+        let (is_utf8, text) = Stored::take(&mut rest)?;
+        Some(Self { outcome, is_utf8, text, bytes: bytes.clone(), at: all.len() - rest.len() })
     }
 }
 
 /// A file to put into the next generation. One without a language is a manifest, unless it is foreign or gone.
-#[derive(Debug)]
 pub(crate) struct Change {
     pub file: FileId,
     pub path: Arc<str>,
@@ -142,7 +139,6 @@ pub(crate) struct Change {
     pub is_utf8: bool,
 }
 
-#[derive(Debug)]
 pub(crate) enum ChangeKind {
     Text(String),
     /// From a store, in place of the text.
@@ -408,9 +404,13 @@ impl Generation {
         };
         let text = match &change.kind {
             ChangeKind::Text(text) => Some(text.as_str()),
-            ChangeKind::Kept(Kept { outcome, is_utf8, text, facts }) => {
-                let rows = Row::of_file(rules, change.file, &change.path, change.language, Some(facts));
-                let (outcome, is_utf8, text, facts) = (*outcome, *is_utf8, *text, Some(facts.clone()));
+            ChangeKind::Kept(Kept { outcome, is_utf8, text, bytes, at }) => {
+                let stored = &mut &(**bytes).as_ref()[*at..];
+                let mut facts = FileFacts::take(stored).expect("the sum says that this engine wrote them");
+                let rows = Row::of_file(rules, change.file, &change.path, change.language, Some(&facts));
+                // Others find in the rows what they need of the file, and nobody asks most files for more.
+                facts.leave_details(bytes.clone(), *at);
+                let (outcome, is_utf8, text, facts) = (*outcome, *is_utf8, *text, Some(Arc::new(facts)));
                 return (SourceFile { outcome, is_utf8, text, facts, ..file }, rows);
             }
             ChangeKind::NoText => None,
@@ -425,8 +425,14 @@ impl Generation {
             }
         };
         file.text = text.map_or(0, hash_of);
+        let old = self.files.get(change.file.index());
         let Some(language) = change.language else {
             file.outcome = Outcome::Manifest;
+            // Every update brings all of them, and most say what they said before.
+            if old.is_some_and(|old| old.outcome == Outcome::Manifest && old.text == file.text) {
+                return (file, self.tables.rows_of(change.file));
+            }
+            count(Work::FactsBuilt, 1);
             return (file, Row::of_manifest(rules, &change.path, text));
         };
         let rows_of = |facts: Option<&FileFacts>| Row::of_file(rules, change.file, &change.path, Some(language), facts);
@@ -434,7 +440,6 @@ impl Generation {
             file.outcome = Outcome::NoText;
             return (file, rows_of(None));
         };
-        let old = self.files.get(change.file.index());
         let is_same =
             |old: &&SourceFile| old.outcome.is_reusable() && old.text == file.text && old.language == file.language;
         if let Some(same) = old.filter(is_same) {
@@ -595,6 +600,10 @@ impl Modules for Generation {
 
     fn passed(&self) -> &Passed {
         &self.passed
+    }
+
+    fn facts(&self, file: FileId) -> Option<&FileFacts> {
+        self.facts(file)
     }
 }
 

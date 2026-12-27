@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use super::facts::Language;
+use super::facts::{Bytes, Language};
 use super::generation::{Change, ChangeKind, Generation, Kept, Outcome, UpdateStats};
 use super::name::HashedSet;
 use super::parallel;
@@ -69,9 +69,9 @@ impl Update {
 
     /// Takes what a store has for the stale files, in their order, or nothing for one. A file whose facts came through is
     /// not stale any more.
-    pub(crate) fn restore(&mut self, found: &[Option<&[u8]>], threads: usize) {
+    pub(crate) fn restore(&mut self, found: &[Option<Bytes>], threads: usize) {
         let threads = parallel::threads_for(found.len(), threads);
-        let found = parallel::map(found, threads, |bytes| bytes.and_then(Kept::from_bytes));
+        let found = parallel::map(found, threads, |bytes| bytes.as_ref().and_then(Kept::from_bytes));
         let previously_kept = self.kept.len();
         for (at, kept) in std::mem::take(&mut self.stale).into_iter().zip(found) {
             match kept {

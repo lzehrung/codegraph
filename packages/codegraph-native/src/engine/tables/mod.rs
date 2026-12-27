@@ -27,5 +27,5 @@ pub(crate) use node_manifest::{best_match, mapped_places, Condition, Config, Map
 pub(crate) use passed::{Clause, End, Ends, Given, Modules, News, Passed, Passes, Rest, Stars};
 pub(crate) use paths::{directory_of, join, PathKey, PathRules, DATA};
 pub(crate) use reader::{Candidates, Found, FoundBase, Item, Reader, Reads, Standing, Written};
-pub(crate) use row::{Contribution, ExportRow, Row};
+pub(crate) use row::{Contribution, ExportRow, Row, Told};
 pub(crate) use store::{ChangedKeys, FileState, Tables};

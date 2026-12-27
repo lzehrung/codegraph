@@ -4,12 +4,12 @@ use std::cell::RefCell;
 
 use super::{
     Clause, Contribution, Ends, ExportRow, FileId, Given, Key, KeyHash, Manifest, ManifestName, Modules, Package,
-    PathRules, Row, Symbol, Tables, ThingKey, UnitId,
+    PathRules, Row, Symbol, Tables, ThingKey, Told, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
     tags_in, BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List,
-    Meaning, NameShape, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId, Words,
+    Meaning, NameShape, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -131,26 +131,35 @@ impl<'g> Reader<'g> {
         self.rows(Key::Member(ty, meaning, name)).collect()
     }
 
+    /// The facts of a file whose rows lead into them. Whatever others can learn there is part of the print of the row.
+    fn told(modules: &'g dyn Modules, file: FileId, told: &Told, term: impl Fn(&FileFacts) -> TermId) -> Written<'g> {
+        let facts = modules.facts(file).expect("only a file with facts has such rows");
+        let term = if told.print.is_whole() { term(facts) } else { Id::new(0) };
+        Written { file, facts, term, is_own: false }
+    }
+
     pub(crate) fn bases(&self, ty: ThingKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
+        let modules = self.modules;
         self.rows(Key::Bases(ty)).filter_map(move |(file, row)| {
-            let Row::Base(base) = row else { return None };
-            let source = Source::Carried(&base.ty.words);
-            Some(FoundBase { kind: base.kind, written: Written { file, source, term: base.ty.term } })
+            let Row::Base(told) = row else { return None };
+            let written = Self::told(modules, file, told, |facts| facts.bases[told.at as usize].term);
+            Some(FoundBase { kind: written.facts.bases[told.at as usize].kind, written })
         })
     }
 
     /// The blocks that add to something of this name, each with what it adds to as it is written there.
     pub(crate) fn adding(&self, name: Name) -> impl Iterator<Item = (ThingKey, Written<'g>)> + use<'g> {
-        self.rows(Key::Adding(name)).filter_map(|(file, row)| {
-            let Row::Adds(block, base) = row else { return None };
-            Some((*block, Written { file, source: Source::Carried(&base.ty.words), term: base.ty.term }))
+        let modules = self.modules;
+        self.rows(Key::Adding(name)).filter_map(move |(file, row)| {
+            let Row::Adds(block, told) = row else { return None };
+            Some((*block, Self::told(modules, file, told, |facts| facts.bases[told.at as usize].term)))
         })
     }
 
     pub(crate) fn constraint(&self, owner: Symbol, index: u32) -> Option<Written<'g>> {
         self.rows(Key::Constraint(owner, index)).find_map(|(file, row)| {
-            let Row::Constraint(bound) = row else { return None };
-            Some(Written { file, source: Source::Carried(&bound.words), term: bound.term })
+            let Row::Constraint(told) = row else { return None };
+            Some(Self::told(self.modules, file, told, |facts| facts.constraints[told.at as usize].term))
         })
     }
 
@@ -160,19 +169,14 @@ impl<'g> Reader<'g> {
     }
 
     pub(crate) fn item(&self, symbol: Symbol) -> Option<Item<'g>> {
-        self.rows(Key::Item(symbol)).find_map(|(_, row)| {
-            let Row::Item(shape) = row else { return None };
-            let source = Source::Carried(&shape.words);
-            Some(Item {
-                symbol,
-                name: shape.name,
-                kind: shape.kind,
-                flags: shape.flags,
-                path: shape.path,
-                typing: shape.typing,
-                signature: shape.signature,
-                source,
-            })
+        self.rows(Key::Item(symbol)).find_map(|(file, row)| {
+            let Row::Item(told) = row else { return None };
+            let place = Self::told(self.modules, file, told, |_| Id::new(0));
+            let mut item = Item { place, ..Item::own(file, place.facts, Id::new(told.at as usize)) };
+            if !told.print.is_whole() {
+                (item.typing, item.signature) = (Typing::Unknown, None);
+            }
+            Some(item)
         })
     }
 
@@ -305,14 +309,6 @@ impl<'g> Reader<'g> {
     }
 }
 
-/// Where the terms of a declaration are read: in the facts of the file that is being resolved, or in what another file
-/// lets out.
-#[derive(Clone, Copy)]
-enum Source<'g> {
-    Own(&'g FileFacts),
-    Carried(&'g Words),
-}
-
 /// What a declaration says about itself.
 #[derive(Clone, Copy)]
 pub(crate) struct Item<'g> {
@@ -323,7 +319,8 @@ pub(crate) struct Item<'g> {
     pub path: TypePath,
     pub typing: Typing,
     pub signature: Option<SignatureId>,
-    source: Source<'g>,
+    /// Any term of the declaration, as the place from which its signature is read.
+    pub place: Written<'g>,
 }
 
 impl<'g> Item<'g> {
@@ -338,17 +335,12 @@ impl<'g> Item<'g> {
             path: decl.path,
             typing: decl.typing,
             signature: decl.signature,
-            source: Source::Own(facts),
+            place: Written::own(file, facts, Id::new(0)),
         }
     }
 
     pub(crate) fn written(&self, term: TermId) -> Written<'g> {
-        Written { file: self.symbol.file, source: self.source, term }
-    }
-
-    /// Any term of the declaration, as the place from which its signature is read.
-    pub(crate) fn place(&self) -> Written<'g> {
-        self.written(Id::new(0))
+        self.place.at(term)
     }
 }
 
@@ -356,38 +348,32 @@ impl<'g> Item<'g> {
 #[derive(Clone, Copy)]
 pub(crate) struct Written<'g> {
     file: FileId,
-    source: Source<'g>,
+    facts: &'g FileFacts,
     term: TermId,
+    /// Whether the file is the one that is being resolved. Of any other one only what its rows tell counts.
+    is_own: bool,
 }
 
 impl<'g> Written<'g> {
     pub(crate) fn own(file: FileId, facts: &'g FileFacts, term: TermId) -> Self {
-        Self { file, source: Source::Own(facts), term }
+        Self { file, facts, term, is_own: true }
     }
 
     pub(crate) fn file(&self) -> FileId {
         self.file
     }
 
-    /// Whether it is read in the facts of the file that is being resolved.
     pub(crate) fn is_own(&self) -> bool {
-        matches!(self.source, Source::Own(_))
+        self.is_own
     }
 
     /// What tells the term from every other term of the generation.
-    pub(crate) fn id(&self) -> (usize, TermId) {
-        let source = match self.source {
-            Source::Own(facts) => std::ptr::from_ref(facts).addr(),
-            Source::Carried(words) => std::ptr::from_ref(words).addr(),
-        };
-        (source, self.term)
+    pub(crate) fn id(&self) -> (FileId, bool, TermId) {
+        (self.file, self.is_own, self.term)
     }
 
     pub(crate) fn term(&self) -> Term {
-        match self.source {
-            Source::Own(facts) => facts.terms[self.term],
-            Source::Carried(words) => words.terms[self.term],
-        }
+        self.facts.terms[self.term]
     }
 
     pub(crate) fn at(&self, term: TermId) -> Self {
@@ -396,49 +382,29 @@ impl<'g> Written<'g> {
 
     pub(crate) fn list(&self, list: List) -> impl Iterator<Item = Self> + use<'g> {
         let place = *self;
-        let lists: &[_] = match self.source {
-            Source::Own(facts) => &facts.lists,
-            Source::Carried(words) => &words.lists,
-        };
-        lists[list.range()].iter().map(move |&term| place.at(term))
+        self.facts.list(list).iter().map(move |&term| place.at(term))
     }
 
     /// What items of a list say besides their term, by their place in it.
     pub(crate) fn tags(&self, list: List) -> Vec<(usize, Tag<Name, u64>)> {
         let at = |item: &u32| *item as usize - list.range().start;
-        match self.source {
-            Source::Own(facts) => {
-                tags_in(&facts.tags, list).iter().map(|(item, tag)| (at(item), tag.shared(facts))).collect()
-            }
-            Source::Carried(words) => tags_in(&words.tags, list).iter().map(|(item, tag)| (at(item), *tag)).collect(),
-        }
+        tags_in(&self.facts.tags, list).iter().map(|(item, tag)| (at(item), tag.shared(self.facts))).collect()
     }
 
     pub(crate) fn signature(&self, id: SignatureId) -> &'g Signature {
-        match self.source {
-            Source::Own(facts) => &facts.signatures[id],
-            Source::Carried(words) => &words.signatures[id],
-        }
+        &self.facts.signatures[id]
     }
 
     /// The specifier of an import, what it takes, and whether it is a `require`.
     pub(crate) fn import(&self, id: ImportId) -> (&'g str, ImportKind<Name>, bool) {
-        match self.source {
-            Source::Own(facts) => {
-                let import = &facts.imports[id];
-                (&import.from, import.kind.shared(facts), import.by_require)
-            }
-            Source::Carried(words) => {
-                let import = &words.imports[Id::new(id.index())];
-                (&import.from, import.kind, import.by_require)
-            }
-        }
+        let import = &self.facts.imports[id];
+        // What the name stands for later, only the file itself follows.
+        let is_unknown = import.is_rebound && !self.is_own;
+        let kind = if is_unknown { ImportKind::Dynamic } else { import.kind.shared(self.facts) };
+        (&import.from, kind, import.by_require)
     }
 
     pub(crate) fn name(&self, id: UseId) -> NameShape {
-        match self.source {
-            Source::Own(facts) => facts.name_shape(id),
-            Source::Carried(words) => words.names[Id::new(id.index())],
-        }
+        self.facts.name_shape(id)
     }
 }

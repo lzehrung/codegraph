@@ -5,6 +5,9 @@
 
 use super::*;
 
+/// Bytes that a store owns.
+pub(crate) type Bytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
+
 pub(crate) trait Stored: Sized {
     fn put(&self, out: &mut Vec<u8>);
     /// Nothing if the bytes end too early or mean no such value.
@@ -148,6 +151,29 @@ impl<A: Stored, B: Stored> Stored for (A, B) {
     }
 }
 
+impl<T: Stored> Stored for Later<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (**self).put(out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        T::take(from).map(Self::from)
+    }
+}
+
+impl FileFacts {
+    /// Leaves the details where these facts start in the bytes of a store, until somebody asks for them.
+    pub(crate) fn leave_details(&mut self, bytes: Bytes, at: usize) {
+        let read = move || Details::take(&mut &(*bytes).as_ref()[at..]).expect("they were read there before");
+        self.details = Later::new(Box::new(read));
+    }
+
+    /// Works out the details now.
+    pub(crate) fn read_details(&self) {
+        Later::force(&self.details);
+    }
+}
+
 fn put_all<T: Stored>(items: &[T], out: &mut Vec<u8>) {
     (items.len() as u32).put(out);
     items.iter().for_each(|item| item.put(out));
@@ -241,10 +267,14 @@ stored_fields! {
     Among { each, is_open }
     Tag { label, parameter, marks }
     Export { name, target, type_only }
+    // The details come first, so that everybody knows where they start.
     FileFacts {
-        language, lines, names, scopes, decls, uses, terms, lists, tags, among, signatures, bases, constraints, imports,
-        exports, errors, documented, quotes, package, build_tag, is_module, is_opaque, passes_on, is_untyped,
-        shares, given, derived, by_stable
+        details, language, lines, names, bases, imports, exports, errors, package, build_tag, is_module, is_opaque,
+        passes_on, is_untyped, shares
+    }
+    Details {
+        scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, given, derived,
+        by_stable
     }
 }
 

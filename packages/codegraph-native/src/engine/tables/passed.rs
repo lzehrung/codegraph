@@ -17,6 +17,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use super::{FileId, Reads};
+use crate::engine::facts::FileFacts;
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::work::{count, Work};
 
@@ -93,6 +94,8 @@ impl Passes {
 pub(crate) trait Modules {
     fn passes(&self, module: FileId) -> &Passes;
     fn passed(&self) -> &Passed;
+    /// What a file says itself. A reader notes a key before it looks here ([`Told`]).
+    fn facts(&self, file: FileId) -> Option<&FileFacts>;
 }
 
 /// All places where a name can come from. There are none for one that goes in a circle. Both parts follow from the clauses

@@ -179,15 +179,16 @@ impl Ecma<'_, '_> {
         let terms = &self.b.facts.terms;
         let is_value = |value: &&TermId| terms[**value] != Term::Literal(Literal::Nothing);
         let is_checked = !is_untyped || is_empty && values.iter().filter(is_value).count() <= 1;
-        if values.iter().any(|value| matches!(terms[*value], Term::Function(_))) {
-            self.b.facts.decls[id].flags |= Flags::CALLABLE;
-        }
+        let is_callable = values.iter().any(|value| matches!(terms[*value], Term::Function(_)));
         let (literals, mut all): (Vec<_>, Vec<_>) =
             values.into_iter().partition(|value| matches!(terms[*value], Term::Literal(_)));
         if all.is_empty() {
             all.extend(literals.first());
         }
         let is_known = is_checked && all.len() <= MAX_VALUES && all.iter().all(|value| terms[*value] != Term::Unknown);
+        if is_callable {
+            self.b.facts.decls[id].flags |= Flags::CALLABLE;
+        }
         self.b.facts.decls[id].typing = if is_known {
             let all = self.b.list(&all);
             Typing::Value(self.b.term(Term::OneOf(all)))

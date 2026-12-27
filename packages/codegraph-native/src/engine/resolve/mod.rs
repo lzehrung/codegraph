@@ -280,7 +280,7 @@ pub(crate) struct Resolver<'g> {
     reader: Reader<'g>,
     uses: RefCell<Vec<Option<Resolution>>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
-    terms: RefCell<HashedMap<(usize, TermId), Option<Ty<'g>>>>,
+    terms: RefCell<HashedMap<(FileId, bool, TermId), Option<Ty<'g>>>>,
     /// What each call with labels or function literals can mean.
     calls: RefCell<HashedMap<TermId, Rc<calls::Matches<'g>>>>,
     memory: Memory,
@@ -415,7 +415,7 @@ impl<'g> Resolver<'g> {
             set_numbers: RefCell::default(),
             imports: RefCell::default(),
             reader,
-            uses: RefCell::new(vec![None; facts.uses.len()]),
+            uses: RefCell::default(),
             terms: RefCell::default(),
             calls: RefCell::default(),
             memory: Memory::default(),
@@ -427,10 +427,11 @@ impl<'g> Resolver<'g> {
     }
 
     fn resolve(&self, id: UseId) -> Resolution {
-        if let Some(known) = self.uses.borrow()[id.index()] {
-            return known;
+        if let Some(Some(known)) = self.uses.borrow().get(id.index()) {
+            return *known;
         }
         // Whoever comes back here while the answer is being worked out must not run in a circle.
+        self.uses.borrow_mut().resize(self.facts.uses.len(), None);
         self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::TooFar));
         let resolution = self.look_up(id);
         self.uses.borrow_mut()[id.index()] = Some(resolution);

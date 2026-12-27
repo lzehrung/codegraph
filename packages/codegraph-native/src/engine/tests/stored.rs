@@ -7,7 +7,8 @@ use super::support::{ask, everything, file_id, language_of, on_deep_stack, Fixtu
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::{with_broken_rule, ROOT_PATH};
 use crate::engine::facts::{
-    lower, Among, Base, BaseKind, Binder, Language, Lexical, Marks, Opening, Place, ScopeKind, Standing, Stored, Tag,
+    lower, Among, Base, BaseKind, Binder, Bytes, Language, Lexical, Marks, Opening, Place, ScopeKind, Standing, Stored,
+    Tag,
 };
 use crate::engine::generation::{Generation, Kept};
 
@@ -15,15 +16,24 @@ const MAIL: &str = "export interface Mail { to: string }\n";
 
 /// The bytes that a store would have for each listed file, in the order of the listing.
 pub(super) fn kept(generation: &Generation) -> Vec<Option<Vec<u8>>> {
-    generation.listed().iter().map(|id| Kept::of(generation.file(*id)).map(|kept| kept.to_bytes())).collect()
+    generation.listed().iter().map(|id| generation.file(*id).to_bytes()).collect()
+}
+
+/// The same as a store hands them out.
+fn stored(bytes: &[Option<Vec<u8>>]) -> Vec<Option<Bytes>> {
+    bytes.iter().map(|each| each.clone().map(|each| Arc::new(each) as Bytes)).collect()
 }
 
 /// The next process: it gets `bytes` in place of the texts, and reads what they leave open.
 pub(super) fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Generation>, Vec<usize>) {
+    reopen_stored(project, &stored(bytes))
+}
+
+fn reopen_stored(project: &Fixture, bytes: &[Option<Bytes>]) -> (Arc<Generation>, Vec<usize>) {
     let mut next = project.unread();
     let mut started = next.start();
     assert_eq!(started.update.stale().len(), bytes.len());
-    started.update.restore(&bytes.iter().map(Option::as_deref).collect::<Vec<_>>(), 2);
+    started.update.restore(bytes, 2);
     let stale = started.update.stale().to_vec();
     started.texts = stale.iter().map(|at| started.texts[*at].clone()).collect();
     let (generation, stats) = next.take_over(&started);
@@ -141,16 +151,37 @@ fn a_project_from_a_store_is_the_one_that_was_read() {
     assert_eq!(everything(&reopened), everything(&project.fresh()));
 }
 
+/// Whoever opens a project asks about few of its files. The details of all others stay in the store.
+#[test]
+fn a_file_from_a_store_is_opened_by_the_first_question_that_needs_it() {
+    let files = [
+        ("box.ts", "export interface Box { size: number }\n"),
+        ("lib.ts", "import { Box } from './box'\nexport declare function open(): Box\n"),
+        ("other.ts", "import { open } from './lib'\nopen().size\n"),
+        ("user.ts", "import { open } from './lib'\nopen().size\n"),
+    ];
+    let project = Fixture::new(&files);
+    let bytes = stored(&kept(&project.now()));
+    let (reopened, _) = reopen_stored(&project, &bytes);
+    // The details that somebody has read need their bytes no more.
+    let is_open = |bytes: &Option<Bytes>| Arc::strong_count(bytes.as_ref().unwrap()) == 1;
+    let opened = || files.iter().zip(&bytes).filter(|(_, bytes)| is_open(bytes)).map(|((path, _), _)| *path);
+    assert_eq!(opened().count(), 0);
+    reopened.imports(file_id(&reopened, "other.ts")).unwrap();
+    assert_eq!(opened().count(), 0);
+    assert_eq!(ask(&reopened, "user.ts", files[3].1, "open().|size"), ["box.ts:1:24 size"]);
+    assert_eq!(opened().collect::<Vec<_>>(), ["box.ts", "lib.ts", "user.ts"]);
+}
+
 #[test]
 fn a_second_restore_can_fill_an_earlier_hole() {
     let project = project();
-    let rows = kept(&project.now());
+    let rows = stored(&kept(&project.now()));
     let mut next = project.unread();
     let mut started = next.start();
-    let first_pass: Vec<_> =
-        rows.iter().enumerate().map(|(at, row)| if at % 2 == 0 { None } else { row.as_deref() }).collect();
+    let first_pass: Vec<_> = rows.iter().enumerate().map(|(at, row)| row.clone().filter(|_| at % 2 != 0)).collect();
     started.update.restore(&first_pass, 1);
-    let second_pass: Vec<_> = started.update.stale().iter().map(|at| rows[*at].as_deref()).collect();
+    let second_pass: Vec<_> = started.update.stale().iter().map(|at| rows[*at].clone()).collect();
     started.update.restore(&second_pass, 1);
     started.texts.clear();
     let (restored, _) = next.take_over(&started);
@@ -213,12 +244,13 @@ fn damaged_bytes_leave_their_file_to_be_read() {
     let project = project();
     let whole = kept(&project.now());
     let first = whole[0].as_ref().unwrap();
-    assert!(Kept::from_bytes(first).is_some());
+    let is_read = |bytes: &[u8]| Kept::from_bytes(&(Arc::new(bytes.to_vec()) as Bytes)).is_some();
+    assert!(is_read(first));
     for cut in 0..first.len() {
-        assert!(Kept::from_bytes(&first[..cut]).is_none(), "cut at {cut}");
+        assert!(!is_read(&first[..cut]), "cut at {cut}");
         let mut other = first.clone();
         other[cut] ^= 4;
-        assert!(Kept::from_bytes(&other).is_none(), "changed at {cut}");
+        assert!(!is_read(&other), "changed at {cut}");
     }
     let mut damaged = whole.clone();
     damaged[0].as_mut().unwrap().truncate(40);

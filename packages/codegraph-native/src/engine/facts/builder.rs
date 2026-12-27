@@ -79,21 +79,10 @@ impl<'s> Builder<'s> {
                 language,
                 lines,
                 names: Arena::default(),
-                scopes,
-                decls: Arena::default(),
-                uses: Arena::default(),
-                terms,
-                lists: Vec::new(),
-                tags: Vec::new(),
-                among: Arena::default(),
-                signatures: Arena::default(),
                 bases: Vec::new(),
-                constraints: Vec::new(),
                 imports: Arena::default(),
                 exports: Arena::default(),
                 errors: Vec::new(),
-                documented: Vec::new(),
-                quotes: Vec::new(),
                 package: None,
                 build_tag: None,
                 is_module: language.rules().sharing != Sharing::Scripts,
@@ -101,9 +90,7 @@ impl<'s> Builder<'s> {
                 passes_on: false,
                 shares: false,
                 is_untyped: false,
-                given: Vec::new(),
-                derived: Vec::new(),
-                by_stable: Vec::new(),
+                details: Later::from(Details { scopes, terms, ..Details::default() }),
             },
             names: HashedMap::default(),
             docs: Docs::default(),
@@ -300,12 +287,13 @@ impl<'s> Builder<'s> {
         // Names inside code are counted apart, so that no body changes the identity of what others can name.
         let is_inner = flags.has(Flags::LOCAL) && !flags.has(Flags::MEMBER);
         let stable = self.numbered(if is_inner { hash_of((path, "inner")) } else { path });
+        let meaning = kind.meaning(self.facts.rules());
         let decl = self.facts.decls.push(Decl {
             name,
             span,
             doc: self.docs.text(node.start_byte(), self.source),
             kind,
-            meaning: kind.meaning(self.facts.rules()),
+            meaning,
             flags,
             scope,
             container,
@@ -535,11 +523,11 @@ impl<'s> Builder<'s> {
 /// Gives each parameter that a call can name an identity that hangs on its function alone. Other code of the file can declare
 /// the same name before it.
 fn own_parameters(facts: &mut FileFacts) {
-    for function in facts.decls.ids() {
-        let Decl { signature: Some(signature), stable, .. } = facts.decls[function] else { continue };
-        let params = tags_in(&facts.tags, facts.signatures[signature].params);
-        for parameter in params.iter().filter_map(|(_, tag)| tag.parameter) {
-            facts.decls[parameter].stable = hash_of((stable, facts.name(facts.decls[parameter].name)));
+    let (names, Details { decls, tags, signatures, .. }) = (&facts.names, &mut *facts.details);
+    for function in decls.ids() {
+        let Decl { signature: Some(signature), stable, .. } = decls[function] else { continue };
+        for parameter in tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter) {
+            decls[parameter].stable = hash_of((stable, names[decls[parameter].name].name));
         }
     }
 }

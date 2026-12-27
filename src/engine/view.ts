@@ -9,7 +9,7 @@ import type { ModuleIndex, ProjectIndex, SymbolDef } from "../indexer/types.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineBinding, EngineGeneration } from "./contracts.js";
-import type { EngineModule } from "./modules.js";
+import type { EngineDeclarations, EngineModule } from "./modules.js";
 
 export type EngineView = {
   binding: EngineBinding;
@@ -18,6 +18,8 @@ export type EngineView = {
   files: ReadonlyMap<number, EngineModule>;
   /** The engine numbers of the owned files by file key. */
   numbers: ReadonlyMap<string, number>;
+  /** The declarations of an owned file, which the first question about them decodes. */
+  declarationsOf(file: number): EngineDeclarations;
 };
 
 /** The newest finished state of one owner, such as an agent session. It lives as long as the owner keeps it. */
@@ -104,5 +106,5 @@ export function engineHoldsSource(index: ProjectIndex, file: string, source: str
 }
 
 export function declarationAt(view: EngineView, file: number, decl: number): SymbolDef | undefined {
-  return view.files.get(file)?.declarations[decl];
+  return view.files.has(file) ? view.declarationsOf(file).declarations[decl] : undefined;
 }
