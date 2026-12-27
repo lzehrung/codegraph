@@ -3096,6 +3096,7 @@ async function findReferencesInternal(
             resolveProofSite,
             callNames,
             isLexical,
+            !!hasEdit,
             !!hasEdit && isMemberDefinition(candidate) && !origin.sup.identifierValidation?.namesNotReadAtRuntime,
           );
           if (doubt) return doubt;

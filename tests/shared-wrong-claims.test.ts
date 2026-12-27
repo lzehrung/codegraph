@@ -629,6 +629,16 @@ describe("a component's markup", () => {
     expect(await coverageOf(files, target)).toBe("complete");
   });
 
+  it("reads the directive that Vue names after a variable", async () => {
+    const script = "<script setup>\nconst vFocus = {};\nconst vIdle = {};\nconst focusTrap = {};\n</script>\n";
+    const files = { "App.vue": `${script}<template>\n  <input v-focus />v-idle <p title="v-idle" />\n</template>\n` };
+    expect(await coverageOf(files, { file: "App.vue", line: 2, token: "vFocus" })).toBe("partial");
+    expect(await coverageOf(files, { file: "App.vue", line: 3, token: "vIdle" })).toBe("complete");
+    expect(await coverageOf(files, { file: "App.vue", line: 4, token: "focusTrap" })).toBe("complete");
+    const names = await renaming(files, { file: "App.vue", line: 2, token: "vFocus" }, ["vCaret"]);
+    expect(names).toEqual({ vCaret: "unaccounted_occurrence" });
+  });
+
   it("reads a component tag in either spelling", async () => {
     const files = {
       "card.ts": "export const MyCard = { name: 'card' };\n",
@@ -636,6 +646,44 @@ describe("a component's markup", () => {
         '<script setup>\nimport { MyCard } from "./card";\n</script>\n<template>\n  <my-card />\n</template>\n',
     };
     expect(await coverageOf(files, { file: "card.ts", line: 1, token: "MyCard" })).toBe("partial");
+  });
+});
+
+describe("a page that takes a name from a module on the way", () => {
+  const data = "export const name = 1;\nexport const other = 2;\n";
+  const site = { file: "data.ts", line: 1, token: "name" };
+
+  it.each([
+    ["the name itself", "{ name }", 'export * from "./data";\n', "partial"],
+    ["its alias", "{ title }", 'export { name as title } from "./data";\n', "partial"],
+    [
+      "the alias of an alias",
+      "{ head }",
+      'export { name as title } from "./data";\nexport { title as head } from "./index";\n',
+      "partial",
+    ],
+    ["a default", "it", 'export { name as default } from "./data";\n', "partial"],
+    ["the alias of another name", "{ title }", 'export { name, other as title } from "./data";\n', "complete"],
+    ["another name", "{ other }", 'export { name as title, other } from "./data";\n', "complete"],
+  ])("leaves its list open only for %s", async (_label, taken, index, expected) => {
+    const files = {
+      "data.ts": data,
+      "index.ts": index,
+      "Page.astro": `---\nimport ${taken} from "./index";\n---\n<h1>Home</h1>\n`,
+    };
+    expect(await coverageOf(files, site)).toBe(expected);
+  });
+
+  it("lets a rename keep the name that a clause gives", async () => {
+    const files = (index: string, taken: string) => ({
+      "data.ts": data,
+      "index.ts": index,
+      "Page.astro": `---\nimport { ${taken} } from "./index";\n---\n<h1>Home</h1>\n`,
+    });
+    const alias = files('export { name as title } from "./data";\n', "title");
+    expect(await renaming(alias, site, ["fresh"])).toEqual({ fresh: "safe" });
+    const direct = files('export * from "./data";\n', "name");
+    expect(await renaming(direct, site, ["fresh"])).toEqual({ fresh: "unresolved_reference" });
   });
 });
 

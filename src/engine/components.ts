@@ -19,6 +19,9 @@ const NAMES = /(?<=<\/?)\p{ID_Start}[\p{ID_Continue}-]*|(?<![\p{ID_Continue}$])[
 const STORE =
   /(?<=(?<![\p{ID_Continue}$])\$)(?!(?:bindable|derived|effect|host|inspect|props|state)(?:\.(?:by|id|pre|raw|root|snapshot))?(?:<[^]*?>)?\()[\p{ID_Start}_][\p{ID_Continue}$]*/gu;
 
+/** `v-focus` uses the variable `vFocus` in Vue. */
+const DIRECTIVE = /(?<=\s)v-[\p{ID_Continue}-]+/gu;
+
 /** What a name can be, as `EngineScript.places` says it: what the script binds to it, and a member of some object. */
 const UNKNOWN = 0;
 const BARE = 1;
@@ -44,19 +47,19 @@ export function scriptOf(file: string, language: string, source: string): Engine
     names.push(name);
     places.push(start, start + length, roles);
   };
+  const join = (name: string): string => name.replace(/-+(.?)/gu, (_, first: string) => first.toUpperCase());
   for (const { text: name, start, isTag, isMember } of templateUses(embeddedBlocks, NAMES)) {
     const roles = isMember ? MEMBER : BARE | MEMBER;
     // `<my-card>` can stand for `MyCard` and `myCard`.
-    const joined = isTag ? name.replace(/-+(.?)/gu, (_, first: string) => first.toUpperCase()) : name;
+    const joined = isTag ? join(name) : name;
     add(joined, start, name.length, roles);
     if (isTag && /^\p{Ll}/u.test(joined)) add(joined[0]!.toUpperCase() + joined.slice(1), start, name.length, roles);
   }
-  if (framework === "svelte") {
-    const inScript = Array.from(text.matchAll(STORE), ({ 0: name, index }) => ({ text: name, start: index }));
-    for (const { text: name, start } of [...inScript, ...templateUses(embeddedBlocks, STORE)]) {
-      add(name, start, name.length, BARE);
-    }
+  const isSvelte = framework === "svelte";
+  for (const { text: name, start } of templateUses(embeddedBlocks, isSvelte ? STORE : DIRECTIVE)) {
+    add(join(name), start, name.length, BARE);
   }
+  for (const { 0: name, index } of isSvelte ? text.matchAll(STORE) : []) add(name, index, name.length, BARE);
   for (const { 0: name, index } of source.slice(unclosedAt).matchAll(NAMES)) {
     add(name, unclosedAt + index, name.length, UNKNOWN);
   }

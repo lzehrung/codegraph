@@ -25,20 +25,29 @@ export function reachesDefinition(
 
 /**
  * A file that can use `definition` in script that no parser reads (`LanguageDefinition.unreadScriptFamily`): it spells
- * the name, and its imports reach the declaration. No list of references to the definition is complete then.
+ * a name of it, and its imports reach the declaration. No list of references to the definition is complete then.
  */
-export function findUnreadScriptUse(index: ProjectIndex, definition: SymbolDef): FileId | undefined {
+export function findUnreadScriptUse(index: ProjectIndex, definition: SymbolDef, isRename = false): FileId | undefined {
   const language = supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id;
   const family = language && dependencyFamilyOfLanguage(language);
-  if (!family) return undefined;
+  const scripts = family && referenceModuleTable(index).unreadScripts.get(family);
+  if (!scripts) return undefined;
   const reaches = reachesDefinition(index, definition);
-  // The address of a module need not spell its name.
-  const isUnspelled = definition.kind === SymbolKind.Module;
-  for (const entry of referenceModuleTable(index).unreadScripts.get(family) ?? []) {
+  // A clause can give it another name on the way, which a rename leaves alone. The loop also reaches what it adds.
+  const names = new Set([definition.localName]);
+  const modules = isRename ? [] : reverseReachableModules(index, [definition.file]).modules;
+  for (const name of names) {
+    for (const entry of modules.flatMap(({ exports }) => exports)) {
+      const isOwn = entry.type === "local" && entry.target.localName === name;
+      if (isOwn || (entry.type === "reexport" && entry.sourceSpecifier === name)) names.add(entry.exportedAs);
+    }
+  }
+  // The address of a module need not spell its name, and neither does the import of a default.
+  const isUnspelled = definition.kind === SymbolKind.Module || names.has("default");
+  for (const entry of scripts) {
     const { file, key, support } = entry;
     if (!support) continue;
-    const mayUse =
-      isUnspelled || bloomFilterMayContainName(index.bloomFilters?.get(key), support, [definition.localName]);
+    const mayUse = isUnspelled || bloomFilterMayContainName(index.bloomFilters?.get(key), support, names);
     if (mayUse && reaches(entry)) return file;
   }
   return undefined;
