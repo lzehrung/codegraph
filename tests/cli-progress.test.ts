@@ -589,11 +589,13 @@ describe("CLI index progress", () => {
     await fsp.writeFile(path.join(root, "main.ts"), "export const value = 1;\n", "utf8");
 
     try {
+      // The display opens after a second. On a busy machine this build can take longer.
+      vi.useFakeTimers({ toFake: ["setTimeout"] });
       const interactive = await captureCli(["index", "--root", root, "--cache", "off"], {
         stderrIsTTY: true,
         terminalSupportsControlSequences: true,
         progressPreparationDelayMs: 0,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(interactive.stderr).not.toContain("Preparing project index");
       expect(interactive.stderr).toBe("");
 

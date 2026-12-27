@@ -63,6 +63,9 @@ function renameFamily(model, root, next) {
   return { edits, linked, external };
 }
 
+/** What makes `go test` find a function. Under a name without it, a test compiles and never runs. */
+const TEST_PREFIX = /^(?:Test|Benchmark|Fuzz|Example)(?!\p{Ll})/u;
+
 /** The compiler checks actual edits. Without a live checker, edit agreement alone cannot earn a pass. */
 export async function prepareView(data, view, probe, judge = {}) {
   const show = (pos) => describePosition(data.files, pos);
@@ -86,7 +89,7 @@ export async function prepareView(data, view, probe, judge = {}) {
       // A path literal is an implicit import, not an editable name.
       newName({ name }, suffix) {
         if (!name) return null;
-        const base = /^\p{Lu}/u.test(name) ? exported : unexported;
+        const base = (TEST_PREFIX.exec(name)?.[0] ?? "") + (/^\p{Lu}/u.test(name) ? exported : unexported);
         return freshName(base + suffix, model.spellings);
       },
       inspect(_decl, key, next, changes) {

@@ -181,6 +181,7 @@ export function createRenameCheck(project) {
 
 /** A new name that stays private, mangled or public like the old one. */
 export function renamed(name, pick) {
-  const [, before, bare, after] = /^(_*)(.*?)(_*)$/u.exec(name);
+  // A test keeps the prefix by which pytest and unittest find it.
+  const [, before, bare, after] = /^(_*(?:test_(?!_)|Test(?=\p{Lu}))?)(.*?)(_*)$/u.exec(name);
   return before + pick(bare) + after;
 }

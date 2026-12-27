@@ -215,6 +215,11 @@ describe("Python answer scorer", () => {
     ["_box", "_fresh"],
     ["__box", "__fresh"],
     ["__box__", "__fresh__"],
+    ["__test__", "__fresh__"],
+    ["test_box", "test_fresh"],
+    ["TestBox", "TestFresh"],
+    ["Tester", "Fresh"],
+    ["testing", "fresh"],
   ])("renames %s to a name of the same kind", (name, expected) => {
     expect(renamed(name, (bare: string) => (/^\p{Lu}/u.test(bare) ? "Fresh" : "fresh"))).toBe(expected);
   });

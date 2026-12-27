@@ -34,6 +34,27 @@ describe("Go compiler answer scorer", () => {
     expect(() => readAnswer(other, files, variant)).toThrow(/manifest/);
     expect(readAnswer(original, files, variant).production.files).toEqual([0, 2]);
   });
+  it.each([
+    ["TestValue", "TestCodegraphTruthName"],
+    ["Benchmark", "BenchmarkCodegraphTruthName"],
+    ["Testify", "CodegraphTruthName"],
+    ["value", "codegraphTruthName"],
+  ])("proposes a name for %s that the test runner treats alike", async (name, expected) => {
+    const site = at(1);
+    const view = { files: [0], sites: [{ p: site, n: name, r: "def", t: site }], imports: [], implements: [] };
+    const proposed: string[] = [];
+    const observed = {
+      definition: () => site,
+      references: (p: Position) => ({ target: p, complete: true, sites: [] }),
+      rename(p: Position, next: string) {
+        proposed.push(next);
+        return { safe: true, edits: [edit(p, name, next)] };
+      },
+    };
+    await prepareView({ files: ["fixture_test.go"] }, view, observed);
+    expect(proposed[0]).toMatch(new RegExp(`^${expected}(?:_[\\d_]+)?$`));
+  });
+
   it("distinguishes shared wrong answers from exact answers and detects incomplete claims and extra edits", async () => {
     const value = at(1, 6);
     const decoy = at(2, 6);
