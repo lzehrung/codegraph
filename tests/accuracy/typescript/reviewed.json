@@ -1775,6 +1775,15 @@
   {
     "kind": "lostRight",
     "project": "vitepress",
+    "question": "complete",
+    "places": {
+      "src/node/build/bundle.ts": "151:17"
+    },
+    "reason": "build.ts names the type `ReturnType<typeof bundle>`, and a literal inside of that function can be part of it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
     "question": "rename",
     "places": {
       "docs/.vitepress/config.ts": "53:9",

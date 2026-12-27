@@ -649,6 +649,10 @@ fn a_literal_whose_type_is_wanted_shares_its_keys() {
         "export const options = create({ size: 1 })\n",
         "export const options = one ? { size: 1 } : [{ size: 1 }]\n",
         "export function make() {\n  const made = { size: 1 }\n  return made\n}\n",
+        "export const options = { outer: { inner: { size: 1 } } }\n",
+        "export const options = { make() {\n  return { size: 1 }\n} }\n",
+        "export const options = { outer: { ...(one ? { size: 1 } : {}) } }\n",
+        "export const options = { made: run(() => {\n  const made = { size: 1 }\n  return made\n}) }\n",
     ];
     let rows = [
         (kits[0], typed("Partial<typeof options>"), true),
@@ -662,6 +666,12 @@ fn a_literal_whose_type_is_wanted_shares_its_keys() {
         (kits[3], typed("typeof options"), true),
         (kits[4], typed("ReturnType<typeof make>"), true),
         (kits[4], typed("object") + "make()\n", false),
+        (kits[5], typed("typeof options"), true),
+        (kits[5], typed("typeof make"), false),
+        (kits[6], typed("typeof options"), true),
+        (kits[7], typed("typeof options"), true),
+        (kits[7], typed("object"), false),
+        (kits[8], typed("typeof options"), true),
         ("let options = { size: 1 }\noptions = { size: 2 }\n", String::new(), true),
         ("let options = { size: 1 }\nother = { size: 2 }\n", String::new(), false),
         ("function take(options = { size: 1 }) {}\ntake({ size: 2 })\n", String::new(), true),

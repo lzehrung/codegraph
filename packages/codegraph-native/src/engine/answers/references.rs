@@ -152,11 +152,16 @@ pub(crate) enum Purpose {
 }
 
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
-    find(generation, target, purpose, threads, None)
+    find(generation, target, purpose, threads, None, OnceCell::new())
+}
+
+/// The places alone. Whether they are all is left open, so that this asks nothing about other declarations.
+pub(super) fn places(generation: &Generation, target: Declared) -> Vec<Site> {
+    find(generation, target, Purpose::Read, 1, None, OnceCell::from(false)).sites
 }
 
 pub(crate) fn rename_references(generation: &Generation, target: Declared, name: &str, threads: usize) -> References {
-    find(generation, target, Purpose::Rename, threads, Some(name))
+    find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new())
 }
 
 fn find(
@@ -165,6 +170,7 @@ fn find(
     purpose: Purpose,
     threads: usize,
     new_name: Option<&str>,
+    wanted: OnceCell<bool>,
 ) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
@@ -265,7 +271,7 @@ fn find(
         is_in_type,
         way,
         seeing: OnceCell::new(),
-        wanted: OnceCell::new(),
+        wanted,
     };
     let walked = search.walk(&files, &mut found);
     if purpose == Purpose::Rename {
