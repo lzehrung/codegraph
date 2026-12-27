@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use super::facts::{
     Among, AmongId, Base, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning,
-    Opening, Place, ScopeId, Term, TermId, TypePath, Usage, UseId,
+    Opening, Place, ScopeId, Term, TermId, TypePath, Usage, Use, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
@@ -355,20 +355,26 @@ fn handed_on(facts: &FileFacts, results: &FileResults) -> Vec<(UseId, Module)> {
     found
 }
 
-/// The first of some uses that would mean something else behind its dot if it had another name.
-pub(crate) fn taken_behind_dot(
+/// The first of some names behind a dot that means something else as soon as it is spelled `name`, and some members are,
+/// which only `then` knows.
+pub(crate) fn changed_behind_dot(
     file: FileId,
     facts: &FileFacts,
-    reader: Reader,
-    mut uses: impl Iterator<Item = UseId>,
+    (now, then): (Reader, Reader),
     name: Name,
+    mut uses: impl Iterator<Item = UseId>,
 ) -> Option<UseId> {
-    let resolver = Resolver::new(file, facts, reader);
+    let (now, then) = (Resolver::new(file, facts, now), Resolver::new(file, facts, then));
+    let parted = |resolver: &Resolver, found| resolver.parted(std::iter::once(found));
     uses.find(|id| {
         let each = &facts.uses[*id];
         let Place::Member(of) = each.place else { return false };
-        let receiver = resolver.seen_from(each.scope, resolver.eval(resolver.own(of)));
-        resolver.member(&receiver, name, each.usage, file).is_found()
+        let found = then.behind_dot(each, of, name);
+        // What a module exports is no member, so nothing finds it here.
+        let is_known = found.is_found() || matches!(found, Resolution::Ambiguous(_));
+        // A value that nobody follows can be of a type that gets both, unless the family has compared the types.
+        let is_unseen = facts.rules().related.is_none() && matches!(found, Resolution::Unresolved(_));
+        is_unseen && !found.is_missing() || is_known && parted(&now, now.resolve(*id)) != parted(&then, found)
     })
 }
 
@@ -455,15 +461,7 @@ impl<'g> Resolver<'g> {
             // An export clause passes on everything that has the name.
             Place::Bare if each.usage == Usage::Either => (self.rules.outer)(self, self.file, name, each.usage),
             Place::Bare => self.bare(id, name),
-            Place::Member(of) => {
-                let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
-                let found = self.member(&receiver, name, each.usage, self.file);
-                if each.usage == Usage::Perhaps {
-                    self.perhaps(found)
-                } else {
-                    found
-                }
-            }
+            Place::Member(of) => self.behind_dot(each, of, name),
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => (self.rules.imported)(self, import, each.usage),
             Place::ExportAlias(export) | Place::ReExport(export) => (self.rules.exported)(self, export),
@@ -476,6 +474,17 @@ impl<'g> Resolver<'g> {
                     ImportTarget::Missing => Resolution::Unresolved(Reason::MissingModule),
                 }))
             }
+        }
+    }
+
+    /// What a use behind a dot means if it has this name.
+    fn behind_dot(&self, each: &Use, of: TermId, name: Name) -> Resolution {
+        let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
+        let found = self.member(&receiver, name, each.usage, self.file);
+        if each.usage == Usage::Perhaps {
+            self.perhaps(found)
+        } else {
+            found
         }
     }
 

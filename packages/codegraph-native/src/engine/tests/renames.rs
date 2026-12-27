@@ -603,6 +603,55 @@ fn a_new_name_in_go_hides_nothing() {
     assert_eq!(go(switch, "err", "failure"), None);
 }
 
+/// A type has the members of what it embeds, and the nearest one of a name counts. So a new name can take over a selector
+/// that never meant the member, or leave it without a meaning.
+#[test]
+fn a_new_name_in_go_leaves_the_selectors_of_its_spelling() {
+    let types = "package a\ntype Order struct{ price int }\ntype Product struct{ amount int }\n";
+    let methods = "package a\ntype Order struct{}\nfunc (Order) price() int { return 1 }\ntype Product struct{}\nfunc (Product) amount() int { return 2 }\n";
+    let asked = "package a\ntype Order interface{ price() int }\ntype Product interface{ amount() int }\n";
+    let far = "type Details struct{ Product }\ntype Cart struct{ Order; Details }\n";
+    let near = "type Cart struct{ Order; Product }\n";
+    let read = "func sum(c Cart) int { return c.amount }\n";
+    let value = "func sum(c Cart) func() int { return c.amount }\n";
+    let asks = "type Summer interface{ amount() int }\nvar all Summer = Cart{}\n";
+    let inferred = "func first[T any](all ...T) T { return all[0] }\nfunc sum(c Cart) int { return first(c).amount }\n";
+    let captured = Some(DoubtKind::Captured);
+    for (base, rest, expected) in [
+        (types, [far, read], captured),
+        (types, [near, read], captured),
+        (types, [far, inferred], captured),
+        (types, ["type Details struct{ *Product }\ntype Cart struct{ *Order; *Details }\n", read], captured),
+        (
+            types,
+            ["type Same = Order\ntype Details struct{ Product }\ntype Cart struct{ Same; Details }\n", read],
+            captured,
+        ),
+        (types, ["type Cart struct{ Order; *Cart; Product }\n", read], captured),
+        (methods, [far, value], captured),
+        (methods, [near, value], captured),
+        (methods, [far, "var sum = Cart.amount\n"], captured),
+        (methods, [far, asks], captured),
+        (asked, ["type Cart interface{ Order; Product }\n", value], captured),
+        // The selector names the way to its member, or one that is nearer still.
+        (
+            types,
+            [far, "func sum(c Cart) int { return c.Details.amount + c.Product.amount + Product{amount: 1}.amount }\n"],
+            None,
+        ),
+        (types, ["type Cart struct{ Order; Product; amount int }\n", read], None),
+        (types, ["type Details struct{ Order }\ntype Cart struct{ Details; Product }\n", read], None),
+        (types, [near, ""], None),
+        // Nothing embeds the type of the member, or nothing else has the method that the interface asks for.
+        (methods, ["type Cart struct{ Product }\n", asks], None),
+        (methods, ["type Cart struct{ Order }\n", "type Summer interface{ total() int }\n"], None),
+    ] {
+        let source = format!("{base}{}{}", rest[0], rest[1]);
+        assert_eq!(changing_to(&[("a.go", &source)], "price", "amount"), expected, "{source}");
+        assert_eq!(changing_to(&[("a.go", &source)], "price", "cost"), None, "{source}");
+    }
+}
+
 #[test]
 fn a_rename_checks_the_names_in_force_at_each_go_use() {
     let go = |source: &str, symbol: &str, name: &str| changing_to(&[("a.go", source)], symbol, name);

@@ -6,7 +6,7 @@
 //! | at the top of a file whose names others share | one of these files has it |
 //! | in an enum or a namespace | another part of it has the name, or a use there would find the other declaration |
 //! | of a property that an import binds: `const { name } = require("./module")` | the scope of that variable has it, as above |
-//! | of a member | its type has it or gets it from another one, or the type behind the dot of a use does |
+//! | of a member | its type has it or gets it from another one, or a type that gets both from others does |
 //! | of an export | a file takes it from the module, or from one that passes on what the module has |
 //!
 //! The words that a language keeps for itself are listed on the other side of the boundary, for every language in one
@@ -17,15 +17,15 @@ use std::collections::HashSet;
 use super::references::{is_exported_key, Doubt, DoubtKind, Site};
 use super::{share_names, Declared};
 use crate::engine::facts::{
-    has_parts, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place,
-    ScopeId, ScopeKind, Term, UseId, EXPORTS_PATH,
+    has_parts, path_of, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning,
+    Place, ScopeId, ScopeKind, Term, UseId, EXPORTS_PATH, ROOT_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
-use crate::engine::resolve::{ImportTarget, Module};
+use crate::engine::resolve::{changed_behind_dot, ImportTarget, Module};
 use crate::engine::rules::Relation;
-use crate::engine::tables::{FileId, Modules, ThingKey};
+use crate::engine::tables::{FileId, Modules, Renamed, Symbol, ThingKey};
 use crate::engine::work::{count, Work};
 
 /// `is_taken` says that a type around the members has the name.
@@ -43,7 +43,8 @@ pub(super) fn conflicts(
     let mut found = in_types(generation, &own, new);
     if found.is_empty() && !is_taken {
         found.extend(inherited(generation, &each, new));
-        found.extend(behind_dots(generation, &own, sites, new));
+        found.extend(behind_dots(generation, &own, sites, (old, new)));
+        found.extend(behind_interfaces(generation, &own, new));
     }
     found.extend(in_scopes(generation, &each, sites, new));
     found.extend(in_modules(generation, targets, (old, new)));
@@ -58,35 +59,41 @@ pub(super) fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = Use
     uses.filter(move |(_, each)| Some(each.name) == id).map(|(id, _)| id)
 }
 
-/// Other members of the same types, and their type parameters, which stand in one table with the members. The methods of
-/// a Go type stand in any file of its package, and only collide with what some build has as well.
+/// The members with a name, and the type parameters, which stand in one table with them: those in some files, and all that
+/// other files can see.
+fn members_of<'g>(generation: &'g Generation, name: Name, mut files: Vec<FileId>) -> Vec<(FileId, UseId, &'g Decl)> {
+    files.extend(generation.mentions().of([About::Name(name)]));
+    generation.mentions().sort(&mut files);
+    let known = files.into_iter().filter_map(|file| Some((file, generation.facts(file)?)));
+    let found = known.flat_map(|(file, facts)| {
+        uses_of(facts, name).filter_map(move |at| match facts.uses[at].place {
+            Place::Declaration(id) => Some((file, at, &facts.decls[id])),
+            _ => None,
+        })
+    });
+    found.filter(|(.., decl)| decl.flags.has(Flags::MEMBER) || decl.flags.has(Flags::TYPE_PARAMETER)).collect()
+}
+
+/// Other members of the same types. The methods of a Go type stand in any file of its package, and only collide with what
+/// some build has as well.
 fn in_types(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Vec<Doubt> {
     let key = |file: FileId, decl: &Decl| Some(ThingKey::new(generation.unit(file)?, file, decl.container));
     let members = own.iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER));
     let types: Vec<_> = members.map(|(file, decl)| (*file, key(*file, decl))).collect();
-    let mut files: Vec<_> = types.iter().map(|(file, _)| *file).collect();
-    if files.is_empty() {
+    if types.is_empty() {
         return Vec::new();
     }
-    files.extend(generation.mentions().of([About::Name(name)]));
-    generation.mentions().sort(&mut files);
     let reader = generation.reader();
-    let meet = |own: FileId, facts: &FileFacts, file: FileId| {
-        matches!((facts.rules().relation)(&reader, own, file), Relation::Together | Relation::Unknown)
+    let meet = |own: FileId, file: FileId| {
+        let relation = generation.facts(file).map(|facts| (facts.rules().relation)(&reader, own, file));
+        matches!(relation, Some(Relation::Together | Relation::Unknown))
     };
-    let mut found = Vec::new();
-    for file in files {
-        let Some(facts) = generation.facts(file) else { continue };
-        found.extend(uses_of(facts, name).filter_map(|at| {
-            let Place::Declaration(id) = facts.uses[at].place else { return None };
-            let is_in_type = |decl: &&Decl| decl.flags.has(Flags::MEMBER) || decl.flags.has(Flags::TYPE_PARAMETER);
-            let decl = Some(&facts.decls[id]).filter(is_in_type)?;
-            let ty = key(file, decl);
-            let is_same = |(own, known): &(FileId, Option<ThingKey>)| *known == ty && meet(*own, facts, file);
-            types.iter().any(is_same).then_some(Doubt { kind: DoubtKind::Taken, file, at: Some(at) })
-        }));
-    }
-    found
+    let files = types.iter().map(|(file, _)| *file).collect();
+    let others = members_of(generation, name, files).into_iter().filter(|(file, _, decl)| {
+        let ty = key(*file, decl);
+        types.iter().any(|(own, known)| *known == ty && meet(*own, *file))
+    });
+    others.map(|(file, at, _)| Doubt { kind: DoubtKind::Taken, file, at: Some(at) }).collect()
 }
 
 /// A member that would hide one of the new name, which its type gets from another type.
@@ -102,17 +109,46 @@ fn inherited(generation: &Generation, targets: &[Declared], name: Name) -> Optio
     })
 }
 
-/// A use of a member behind whose dot the new name means another one.
-fn behind_dots(generation: &Generation, own: &[(FileId, &Decl)], sites: &[Site], name: Name) -> Option<Doubt> {
-    let is_member = own.iter().any(|(_, decl)| decl.flags.has(Flags::MEMBER));
-    if !is_member || generation.mentions().of([About::Name(name)]).is_empty() {
+/// A name behind a dot that would not mean what it means now: a use of the member that finds another one by the new name, or
+/// a use of that name that finds the member, because the type before the dot gets both from other types.
+fn behind_dots(
+    generation: &Generation,
+    own: &[(FileId, &Decl)],
+    sites: &[Site],
+    (old, new): (Name, Name),
+) -> Option<Doubt> {
+    let members = own.iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER));
+    let members: HashSet<_> = members.map(|(file, decl)| Symbol { file: *file, stable: decl.stable }).collect();
+    let files = generation.mentions().of([About::Name(new)]);
+    if members.is_empty() || files.is_empty() {
         return None;
     }
-    sites.chunk_by(|one, other| one.file == other.file).find_map(|part| {
-        let file = part[0].file;
-        let at = generation.taken_behind_dot(file, part.iter().map(|site| site.at), name)?;
+    let renamed = Renamed { members, old, new };
+    let changed = |(file, uses): (FileId, Vec<UseId>)| {
+        let (now, mut then) = (generation.reader(), generation.reader());
+        then.renamed = Some(&renamed);
+        let at = changed_behind_dot(file, generation.facts(file)?, (now, then), new, uses.into_iter())?;
         Some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) })
-    })
+    };
+    let own = sites.chunk_by(|one, other| one.file == other.file);
+    let own = own.map(|part| (part[0].file, part.iter().map(|site| site.at).collect()));
+    let others = files.into_iter().filter_map(|file| Some((file, uses_of(generation.facts(file)?, new).collect())));
+    own.chain(others).find_map(changed)
+}
+
+/// An interface that asks for the new name. As soon as some type embeds the one around the member, it can have that method
+/// from elsewhere as well, and no dot says that the member hides or meets it.
+fn behind_interfaces(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Option<Doubt> {
+    let mut named = members_of(generation, name, Vec::new()).into_iter();
+    let (file, at, _) = named.find(|(.., decl)| decl.flags.has(Flags::SIGNATURE))?;
+    let is_embedded = |(file, decl): &(FileId, &Decl)| {
+        let names = generation.facts(*file).into_iter().flat_map(|facts| facts.names.iter());
+        let mut around = names.filter(|(_, text)| decl.container == path_of(ROOT_PATH, text.name));
+        around.any(|(_, text)| {
+            members_of(generation, text.name, Vec::new()).iter().any(|(.., decl)| decl.flags.has(Flags::EMBEDDED))
+        })
+    };
+    own.iter().any(is_embedded).then_some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) })
 }
 
 /// Whether the scopes around a name say what it means. Those of a private name are the bodies of classes, and an enum
