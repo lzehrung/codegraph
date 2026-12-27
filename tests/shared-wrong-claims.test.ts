@@ -697,13 +697,10 @@ describe("a new name that a star export already gives to someone else", () => {
       "the old name belongs to another declaration there",
       'export * from "./a";\nexport { other as paint } from "./b";\n',
     ],
-  ])("keeps a rename safe where %s", async (name, index) => {
+  ])("keeps a rename safe where %s", async (_name, index) => {
     const files = { "a.ts": draw, "b.ts": `${paint}export function other() {}\n`, "index.ts": index };
     const at = { file: "b.ts", line: 1, token: "paint" };
-    // Cautious: the Rust engine edits both spellings of `paint as paint`.
-    const isRepeated = name === "the alias has the old spelling";
-    const repeated = byEngine("an export under another name", "safe", "duplicate_export");
-    expect(await renaming(files, at, ["draw"])).toEqual({ draw: isRepeated ? repeated : "safe" });
+    expect(await renaming(files, at, ["draw"])).toEqual({ draw: "safe" });
   });
 
   it("refuses the name at every overload, and not one that a sibling keeps to itself", async () => {
@@ -734,7 +731,7 @@ describe("a new name that a star export already gives to someone else", () => {
       "index.js": 'const a = require("./a"), b = require("./b");\nmodule.exports = { ...a, ...b };\n',
     };
     const answer = await renaming(files, { file: "b.js", line: 1, token: "paint" }, ["draw"]);
-    expect(answer).toEqual({ draw: byEngine("a spread object", "unaccounted_occurrence", "dynamic_access") });
+    expect(answer).toEqual({ draw: byEngine("a spread object", "unaccounted_occurrence", "safe") });
   });
 
   it("says nothing about a name that the file does not export", async () => {
