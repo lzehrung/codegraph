@@ -49,6 +49,7 @@ import {
 import type { CodegraphRuntimeIdentity, InstalledVersionChecker } from "../src/runtime-identity.js";
 import { getCodegraphVersion } from "../src/util/package-info.js";
 import { fileIdentityKey } from "../src/util/paths.js";
+import { setGitExecutableForTests } from "../src/util/git.js";
 import { runGit } from "./helpers/git.js";
 
 // What `createWarmedCodegraphMcpResources` returned before the startup warmup moved to the background: resources
@@ -717,6 +718,64 @@ describe("codegraph MCP handlers", () => {
       expect(missingFileError).not.toMatch(/[A-Za-z]:[\\/]/);
     } finally {
       await httpServer.close();
+    }
+  });
+
+  it("serves the Git review timeout reason without local paths", async () => {
+    const prefix = process.platform === "win32" ? "codegraph-mcp-git-timeout-" : "codegraph: private-directory-";
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+    runGit(root, ["init"]);
+    await fs.writeFile(path.join(root, "before.ts"), "export const value = 1;\n");
+    runGit(root, ["add", "before.ts"]);
+    runGit(root, ["commit", "-m", "initial"]);
+    runGit(root, ["mv", "before.ts", "after.ts"]);
+    runGit(root, ["commit", "-m", "rename source"]);
+    const script = path.join(root, "git.cjs");
+    await fs.writeFile(
+      script,
+      [
+        'const { spawnSync } = require("node:child_process");',
+        "const args = process.argv.slice(2);",
+        'if (args[0] === "cat-file") {',
+        '  process.stderr.write("waiting for blob data\\n");',
+        "  setInterval(() => {}, 1000);",
+        "} else {",
+        '  process.exitCode = spawnSync("git", args, { stdio: "inherit", windowsHide: true }).status ?? 1;',
+        "}",
+      ].join("\n"),
+    );
+    const server = await startCodegraphMcpHttpServer({ root, port: 0, warmup: "off", watch: false });
+    try {
+      const init = await postMcpJson(server.url, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "codegraph-test", version: "1.0.0" },
+        },
+      });
+      const sessionId = init.response.headers.get("mcp-session-id");
+      expect(sessionId).toBeTruthy();
+      setGitExecutableForTests(process.execPath, [script], 0.015);
+      const { payload } = await postMcpJson(
+        server.url,
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "review", arguments: { base: "HEAD~1", head: "HEAD" } },
+        },
+        sessionId ?? undefined,
+      );
+      const error = readToolExecutionError(payload);
+      expect(error).toContain("git cat-file --batch failed in <path>: timed out after 4500ms: waiting for blob data");
+      expect(error).not.toContain(path.basename(root).split(": ").at(-1));
+    } finally {
+      setGitExecutableForTests(null);
+      await server.close();
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
   it("advertises logging and emits first-call cold-start notifications once", async () => {

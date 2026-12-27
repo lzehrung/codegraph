@@ -1,0 +1,1 @@
+Use Git's actual root ignore decision before accepting a Git file listing.

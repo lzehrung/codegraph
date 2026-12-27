@@ -47,6 +47,7 @@ import {
   checkSessionFreshness,
   createAgentSession,
   listAgentSessionFiles,
+  withRefreshListing,
 } from "../agent/session.js";
 import { mapLimit } from "../util/concurrency.js";
 import { assertRealPathCandidateWithinRoot, resolveProjectFile } from "../util/confined-file.js";
@@ -713,9 +714,11 @@ function createCodegraphMcpHandlersForSession(
     for (let attempt = 0; attempt < MAX_MCP_FRESHNESS_RETRIES; attempt += 1) {
       if (refreshPromise) await refreshPromise;
       const epoch = refreshEpoch;
-      const freshness = await checkSessionFreshness(session);
-      const result = await run();
-      if (epoch === refreshEpoch && !refreshPromise) return { ...result, freshness };
+      const result = await withRefreshListing(session, async () => {
+        const freshness = await checkSessionFreshness(session);
+        return { ...(await run()), freshness };
+      });
+      if (epoch === refreshEpoch && !refreshPromise) return result;
     }
     throw new Error("Workspace refresh changed repeatedly while serving the request; retry after refresh completes.");
   };

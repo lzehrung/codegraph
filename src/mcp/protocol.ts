@@ -534,7 +534,7 @@ function firstDuplicateFile(arguments_: Record<string, unknown>): string {
 
 function toToolErrorResult(error: unknown): CallToolResult {
   const message = describeMcpRuntimeError(error).replace(
-    /(?:[A-Za-z]:)?[/\\][^'"\n]*?(?=(?:[/\\][^'"\n]*)?['"]|$)/g,
+    /(?:[A-Za-z]:)?[/\\][^'"\r\n]*?(?=(?:[/\\][^'"\r\n]*)?['"]|: timed out after \d+ms\b|$)/gm,
     "<path>",
   );
   return { isError: true, content: [{ type: "text", text: message }] };

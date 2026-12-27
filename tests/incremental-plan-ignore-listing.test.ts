@@ -56,16 +56,7 @@ afterEach(async () => {
 
 const SETTINGS = { threads: 1, logLevel: "silent" } as const;
 const OPTIONS: BuildOptions = { ...SETTINGS, cache: "disk" };
-const TRACKED_RECONCILIATION_COMMANDS = [
-  "check-ignore",
-  "config",
-  "diff",
-  "ls-files",
-  "ls-files",
-  "ls-files",
-  "rev-parse",
-  "rev-parse",
-];
+const TRACKED_RECONCILIATION_COMMANDS = ["check-ignore", "config", "diff", "ls-files", "rev-parse"];
 
 /** A committed Git project: files written after it are the ones Git lists as untracked. */
 async function committedProject(files: Record<string, string>): Promise<string> {
@@ -341,21 +332,11 @@ describe("a scan root that Git ignores", () => {
     // What an unchanged update of the ignored root starts is what base starts: the discovery decision is read, not asked.
     {
       ignored: true,
-      commands: ["check-ignore", "config", "diff", "ls-files", "ls-files", "rev-parse", "rev-parse", "rev-parse"],
+      commands: ["check-ignore", "config", "diff", "ls-files", "ls-files", "rev-parse", "rev-parse"],
     },
     {
       ignored: false,
-      commands: [
-        "check-ignore",
-        "config",
-        "diff",
-        "ls-files",
-        "ls-files",
-        "ls-files",
-        "rev-parse",
-        "rev-parse",
-        "rev-parse",
-      ],
+      commands: ["check-ignore", "config", "diff", "ls-files", "rev-parse", "rev-parse"],
     },
   ])(
     "keeps an unchanged update on the manifest, with the Git children of one update (ignored: $ignored)",
@@ -381,20 +362,10 @@ describe("a scan root that Git ignores", () => {
     // The visible root's bare listing reads a full listing of the project, as it does on base.
     {
       ignored: false,
-      commands: [
-        "check-ignore",
-        "config",
-        "diff",
-        "ls-files",
-        "ls-files",
-        "ls-files",
-        "rev-parse",
-        "rev-parse",
-        "rev-parse",
-      ],
+      commands: ["check-ignore", "config", "diff", "ls-files", "rev-parse", "rev-parse"],
     },
     // Git cannot list this scan root. The one config check and one filesystem listing replace the untrusted diff.
-    { ignored: true, commands: ["check-ignore", "config", "ls-files", "rev-parse", "rev-parse", "rev-parse"] },
+    { ignored: true, commands: ["check-ignore", "config", "ls-files", "rev-parse", "rev-parse"] },
   ])(
     "lists the files with the Git children of a bare listing (ignored: $ignored)",
     async ({ ignored, commands: expected }) => {
@@ -1024,16 +995,7 @@ describe("a file that a caller named and discovery did not list", () => {
     });
 
     expect(askedAbout(root, filter.mock.calls)).toEqual([TARGET]);
-    expect(commands).toEqual([
-      "check-ignore",
-      "config",
-      "diff",
-      "ls-files",
-      "ls-files",
-      "ls-files",
-      "rev-parse",
-      "rev-parse",
-    ]);
+    expect(commands).toEqual(TRACKED_RECONCILIATION_COMMANDS);
   });
 
   it("does not check individual overrides when the manifest records none", async () => {

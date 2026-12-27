@@ -234,27 +234,6 @@
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
-      "file": "src/indexer/build-cache/location.ts",
-      "kind": "file-system",
-      "site": "if (fs.existsSync(gitPath) && isWritableDirectory(current) && !isForbiddenAnchor(current)) {",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-cache/location.ts",
-      "kind": "file-system",
-      "site": "if (fs.existsSync(manifest) && isWritableDirectory(current) && !isForbiddenAnchor(current)) {",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-cache/location.ts",
-      "kind": "file-system",
-      "site": "return fs.statSync(candidate).isDirectory() && fs.accessSync(candidate, fs.constants.W_OK) === undefined;",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
       "file": "src/indexer/build-cache/manifest.ts",
       "kind": "file-system",
       "site": "const existingFiles = files.filter((file) => fs.existsSync(file));",
