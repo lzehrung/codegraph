@@ -343,8 +343,15 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
     assert_eq!(at("exports.run = void 0\nfunction run() {}\nexports.run = run\n", "run"), "app/lib.js:2:10 run");
     assert_eq!(at("exports['run'] = 1\n", "run"), "app/lib.js:1:10 run");
     assert_eq!(at("exports.run = class Job {}\n", "run"), "app/lib.js:1:21 Job");
-    assert_eq!(at("exports.run = require('./other').run\n", "run"), "app/other.js:1:17 run");
+    assert_eq!(at("exports.run = require('./other').run\n", "run"), "app/lib.js:1:9 run");
     assert_eq!(at("module.exports = require('./other')\n", "run"), "app/other.js:1:17 run");
+    // A copy is a property of its own, and what stands behind it is still known.
+    for copy in ["exports.Job = require('./job').Job", "module.exports = { Job: require('./job').Job }"] {
+        let files = [("app/lib.js", copy), ("app/job.js", "exports.Job = class Job { run() {} }\n")];
+        let user = "const { Job } = require('./lib')\nnew Job().run()\n";
+        assert_eq!(meant(&files, user, "new |Job"), format!("app/lib.js:1:{} Job", copy.find("Job").unwrap() + 1));
+        assert_eq!(meant(&files, user, ".|run()"), "app/job.js:1:27 run", "{copy}");
+    }
     // A function that is the module has the names that are added to it.
     let both = "function go() {}\nmodule.exports = go\nmodule.exports.run = 1\n";
     assert_eq!(at(both, "run"), "app/lib.js:3:16 run");
