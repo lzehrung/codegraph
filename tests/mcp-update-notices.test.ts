@@ -2,13 +2,13 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { startCodegraphMcpHttpServer } from "../src/mcp/server.js";
 import { checkForUpdate } from "../src/update-notice.js";
 import { getCodegraphPackageIdentity } from "../src/util/package-info.js";
 import { runCliOrThrow } from "./helpers/cli.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { createStdioTransport } from "./helpers/stdio.js";
 
 const identity = getCodegraphPackageIdentity();
 const latestVersion = `3.${Number(identity.version.split(".")[1]) + 1}.0`;
@@ -103,7 +103,7 @@ globalThis.fetch = (input, init) => {
 `,
   );
   const client = new Client({ name: "update-stdio-test", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
-  const transport = new StdioClientTransport({
+  const transport = createStdioTransport({
     command: process.execPath,
     args: [
       "--import",
