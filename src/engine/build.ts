@@ -395,20 +395,35 @@ function createView(
     decodeDeclarations(generation.declarations(Uint32Array.from(wanted)), pathOf, (at, each) => decoded.set(at, each));
     return decoded.get(number)!;
   };
-  const news = new Map<number, EngineModule>();
-  const columns = generation.modules(Uint32Array.from(numbers.values()), ANGULAR_JS_GLOBAL, base?.generation);
-  decodeModules(columns, pathOf, (number, module) => news.set(number, module));
-  // Where the blocks of a component lead also follows from other files, so its module is a new one each time.
-  const noted = Array.from(numbers.values()).filter((number) => !news.has(number) && base!.files.get(number)!.note);
-  const again = generation.modules(Uint32Array.from(noted), ANGULAR_JS_GLOBAL);
-  decodeModules(again, pathOf, (number, module) => news.set(number, module));
   const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);
-  for (const number of numbers.values()) {
-    const row = news.get(number) ?? base!.files.get(number)!;
+  for (const [number, row] of modulesOf(generation, numbers, pathOf, base)) {
     readListsFrom(row.module, lists);
     files.set(number, row);
   }
   return { binding, generation, files, numbers, declarationsOf };
+}
+
+/**
+ * The owned files, of which those that say what they said in `base` keep their row. This is no part of `createView`,
+ * because whatever a view keeps of that function would keep `base` as well, and through it every state before.
+ */
+function modulesOf(
+  generation: EngineGeneration,
+  numbers: ReadonlyMap<string, number>,
+  pathOf: (number: number) => string,
+  base: EngineView | undefined,
+): Map<number, EngineModule> {
+  const rows = new Map<number, EngineModule>();
+  const news = new Map<number, EngineModule>();
+  const decode = (files: Iterable<number>, before?: EngineGeneration): void => {
+    const columns = generation.modules(Uint32Array.from(files), ANGULAR_JS_GLOBAL, before);
+    decodeModules(columns, pathOf, (number, module) => news.set(number, module));
+  };
+  decode(numbers.values(), base?.generation);
+  // Where the blocks of a component lead also follows from other files, so its module is a new one each time.
+  decode([...numbers.values()].filter((number) => !news.has(number) && base!.files.get(number)!.note));
+  for (const number of numbers.values()) rows.set(number, news.get(number) ?? base!.files.get(number)!);
+  return rows;
 }
 
 /**
