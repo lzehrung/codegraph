@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
+import { selectEngine } from "../src/engine/selection.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import {
   buildGraphDelta,
@@ -21,6 +22,11 @@ import {
   type SymbolDef,
 } from "../src/index.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
+import {
+  __resetNativeTreeSitterBindingForTests,
+  __setNativeTreeSitterBindingForTests,
+  loadBinding,
+} from "../src/native/runtime.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -132,6 +138,49 @@ describe("the files of the Rust engine", () => {
     const root = await project({ "api.ts": API });
     const index = await build(root, "rust", { ...BUILD, graph: { resolutionHints: ["."] } });
     expect(engineViewOf(index)).toBeUndefined();
+  });
+});
+
+describe("a native addon without the engine that this version reads", () => {
+  afterEach(() => __resetNativeTreeSitterBindingForTests());
+
+  /** Loads the addon as one with another layout, or from before there was an engine in it. */
+  function loadOther(layout: number | undefined): void {
+    const state = loadBinding();
+    if (!state.loaded) throw new Error("The addon is not built");
+    const binding = { ...state.binding };
+    if (layout === undefined) delete binding.EngineGeneration;
+    binding.engineLayout = () => layout ?? 0;
+    __setNativeTreeSitterBindingForTests({ ...state, binding });
+  }
+
+  it.each([1, undefined])("is an error only for whoever has set the switch (layout %s)", async (layout) => {
+    const root = await project({ "api.ts": API });
+    loadOther(layout);
+    await expect(build(root, "rust")).rejects.toThrow("does not contain the Rust engine");
+    const report: BuildReport = { timings: {} };
+    const index = await build(root, "", { ...BUILD, report });
+    expect(await uses(root, index, "send")).toEqual(["complete", "api.ts:1:17", "api.ts:2:1"]);
+    expect(report.engine).toEqual({ families: { js: { engine: "typescript", files: 1 } } });
+  });
+
+  it("leaves the project to the TypeScript engine if nobody has set it, and says why", () => {
+    const files = ["/p/api.ts", "/p/main.go", "/p/notes.py"];
+    const nobody = { isRust: true, isByHand: false };
+    const select = (): [readonly string[] | undefined, unknown] => {
+      const report: BuildReport = { timings: {} };
+      const selected = selectEngine(files, BUILD, report, nobody);
+      return [selected?.families, report.engine?.families];
+    };
+    const unported = { engine: "typescript", files: 1, fallback: { reason: "unported-family", files: 1 } };
+    const owned = { engine: "typescript", files: 1 };
+    expect(select()).toEqual([["js", "go"], { js: owned, go: owned, python: unported }]);
+    const left = { ...owned, fallback: { reason: "addon-unavailable", files: 1 } };
+    for (const layout of [1, undefined]) {
+      loadOther(layout);
+      expect(select()).toEqual([undefined, { js: left, go: left, python: unported }]);
+      __resetNativeTreeSitterBindingForTests();
+    }
   });
 });
 
