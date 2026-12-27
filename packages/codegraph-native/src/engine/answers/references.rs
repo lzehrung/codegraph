@@ -778,7 +778,9 @@ impl Search<'_> {
                 gathered.own_keys.extend(is_own.then(|| doubt(DoubtKind::OpenUse(reason))));
                 continue;
             }
-            if is_broken || self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
+            // A bare name can be a member after all, if an enum has parts in several files.
+            let is_part = each.place == Place::Bare && results.candidates(id).is_some();
+            if is_broken || !is_part && self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
             found.doubts.push(doubt(DoubtKind::of(reason)));

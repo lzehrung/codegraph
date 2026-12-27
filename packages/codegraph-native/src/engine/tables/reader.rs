@@ -10,7 +10,7 @@ use super::{
 use crate::engine::arena::Id;
 use crate::engine::facts::{
     tags_in, BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List,
-    Meaning, NameShape, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
+    Meaning, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -428,5 +428,10 @@ impl<'g> Written<'g> {
 
     pub(crate) fn name(&self, id: UseId) -> NameShape {
         self.facts.name_shape(id)
+    }
+
+    /// See [`FileFacts::openings`].
+    pub(crate) fn openings(&self, id: UseId) -> impl Iterator<Item = (ScopeKind, Opening)> + use<'g> {
+        self.facts.openings(id)
     }
 }

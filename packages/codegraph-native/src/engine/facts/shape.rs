@@ -107,16 +107,17 @@ impl FileFacts {
     pub(crate) fn name_shape(&self, id: UseId) -> NameShape {
         let each = &self.uses[id];
         let of = if let Place::Member(of) | Place::Also(of) = each.place { Some(of) } else { None };
+        let is_told = || self.openings(id).all(|(_, opening)| matches!(opening, Opening::MembersOf(_)));
         let bound = match (each.place, each.lexical) {
             (Place::Member(_) | Place::Also(_), _) => Bound::Outer,
             (Place::Bare, Lexical::Local(decl)) if self.is_placeholder(decl) => Bound::Parameter(self.position(decl)),
             (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)
             }
-            (Place::Bare, Lexical::Import(import)) if each.opened.is_none() && !self.is_found_by_name(import) => {
+            (Place::Bare, Lexical::Import(import)) if is_told() && !self.is_found_by_name(import) => {
                 Bound::Import(import)
             }
-            (Place::Bare, Lexical::Free | Lexical::Import(_)) if each.opened.is_none() => Bound::Outer,
+            (Place::Bare, Lexical::Free | Lexical::Import(_)) if is_told() => Bound::Outer,
             _ => Bound::Inside,
         };
         NameShape { name: self.name(each.name), of, usage: each.usage, bound }
@@ -186,7 +187,11 @@ impl<'f> Printer<'f> {
             Bound::Import(import) => self.add(self.facts.import_shape(import)),
             _ => self.add(bound),
         }
-        of.into_iter().for_each(|of| self.term(of));
+        let openings = self.facts.openings(id).map(|(_, opening)| opening);
+        let opened = openings.filter_map(|opening| if let Opening::MembersOf(of) = opening { Some(of) } else { None });
+        let opened: Vec<_> = opened.collect();
+        self.add(opened.len());
+        of.into_iter().chain(opened).for_each(|of| self.term(of));
     }
 
     fn term(&mut self, id: TermId) {

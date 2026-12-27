@@ -18,8 +18,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::facts::{
-    Among, AmongId, Base, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical, Meaning,
-    Opening, Place, ScopeId, Term, TermId, TypePath, Usage, Use, UseId,
+    Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical,
+    Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Term, TermId, TypePath, Usage, Use, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
@@ -666,7 +666,7 @@ impl<'g> Resolver<'g> {
 
     fn bare(&self, id: UseId, name: Name) -> Resolution {
         let usage = self.facts.uses[id].usage;
-        if let Some(found) = self.opened(id, name) {
+        if let Some(found) = self.opened(self.own(TermId::new(0)), id) {
             return found;
         }
         match self.facts.uses[id].lexical {
@@ -709,23 +709,31 @@ impl<'g> Resolver<'g> {
         self.several(symbols.into_iter(), rest).or(rest)
     }
 
-    /// What the open scopes between a use and its lexical answer say about the name, from the inside out. Nothing if
-    /// certainly none of them has it.
-    fn opened(&self, id: UseId, name: Name) -> Option<Resolution> {
-        let each = &self.facts.uses[id];
-        let bound = match each.lexical {
-            Lexical::Local(decl) => Some(self.facts.decls[decl].scope),
-            _ => None,
-        };
-        let between = self.facts.scopes_from(each.opened?).take_while(|(scope, _)| Some(*scope) != bound);
-        between.filter_map(|(_, scope)| scope.opening).find_map(|opening| {
+    /// What the open scopes around a name in any file say about it, before anything that the file itself binds further
+    /// out. Nothing if certainly none of them has it.
+    fn opened(&self, at: Written<'g>, id: UseId) -> Option<Resolution> {
+        at.openings(id).find_map(|(kind, opening)| {
             let ty = match opening {
-                Opening::MembersOf(term) => self.eval(self.own(term)),
+                Opening::MembersOf(term) => self.eval(at.at(term)),
                 Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
                 Opening::Unsaid => Ty::Unknown,
             };
-            let found = self.member(&ty, name, each.usage, self.file);
-            (!found.is_missing()).then_some(found)
+            let NameShape { name, usage, .. } = at.name(id);
+            let found = self.member(&ty, name, usage, at.file());
+            // A namespace can have the name of a class or an enum, and sees no members. The body of an enum sees nothing else.
+            let is_space = kind == ScopeKind::Namespace;
+            let is_name = |flags: Flags| kind == ScopeKind::Function || flags.has(Flags::MEMBER) != is_space;
+            if !found.is_missing() && self.item_behind(found).is_none_or(|item| is_name(item.flags)) {
+                return Some(found);
+            }
+            // Other files can have parts of the same body, and nothing says which of them run in one program.
+            let Opening::MembersOf(term) = opening else { return None };
+            let Term::This { class, .. } = at.at(term).term() else { return None };
+            let all = ThingKey::new(UnitId::global(), at.file(), class);
+            let parts = usage.meaning(self.rules).each().flat_map(|one| self.reader.members(all, one, name).found);
+            let mut parts = parts.filter(|part| is_name(part.flags)).peekable();
+            parts.peek()?;
+            Some(self.at_most(parts.map(|part| part.symbol), Reason::SeveralMembers))
         })
     }
 

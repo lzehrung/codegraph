@@ -140,7 +140,7 @@ impl<'g> Resolver<'g> {
         (is_own && self.unit_of(member.symbol.file) == self.unit_of(symbol.file)).then_some(args)
     }
 
-    fn item_behind(&self, resolution: Resolution) -> Option<Item<'g>> {
+    pub(super) fn item_behind(&self, resolution: Resolution) -> Option<Item<'g>> {
         match resolution {
             Resolution::Local(decl) => Some(Item::own(self.file, self.facts, decl)),
             Resolution::Target(symbol) => self.item_of(symbol),
@@ -175,6 +175,9 @@ impl<'g> Resolver<'g> {
             return self.resolve(id);
         }
         let name = at.name(id);
+        if let (Bound::Here(_) | Bound::Import(_) | Bound::Outer, Some(found)) = (name.bound, self.opened(at, id)) {
+            return found;
+        }
         match (name.of, name.bound) {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
@@ -241,7 +244,13 @@ impl<'g> Resolver<'g> {
             }
             own.next().map(|base| FoundBase { kind: base.kind, written: self.own(base.term) })
         };
-        self.reader.bases(ty).filter_map(known).collect()
+        let mut found: Vec<_> = self.reader.bases(ty).filter_map(known).collect();
+        // A namespace in a block has what one of the project has to which it adds, and nothing that a class extends.
+        if ty == ty.of_name() {
+            let of_type = self.bases(ThingKey(ty.0 & !1)).into_iter().filter(|base| base.kind == BaseKind::Adds);
+            found.extend(of_type.filter(|base| self.eval_value(base.written).thing().is_some()));
+        }
+        found
     }
 
     fn bases_by_type(&self) -> HashedMap<ThingKey, Vec<&'g Base>> {

@@ -50,8 +50,8 @@ pub(super) fn link(facts: &mut FileFacts, mut bindings: Bindings, flow: Option<&
     for chain in bindings.values_mut().filter(|chain| flow.is_none() && !chain.others.is_empty()) {
         shorten(facts, chain);
     }
-    let (open, labels, parts) = (open_names(facts), labels(facts), parts(facts));
-    let linker = Linker { facts, bindings, flow, sets: RefCell::default(), open, labels, parts };
+    let (open, labels) = (open_names(facts), labels(facts));
+    let linker = Linker { facts, bindings, flow, sets: RefCell::default(), open, labels };
     let found: Vec<_> = facts.uses.iter().map(|(_, each)| linker.answer(each)).collect();
     facts.among = linker.sets.into_inner();
     let (imports, details) = (&mut facts.imports, &mut *facts.details);
@@ -99,8 +99,6 @@ struct Linker<'f> {
     open: HashSet<(ScopeId, Name)>,
     /// Labels have a namespace of their own that spans the whole function, also before the label.
     labels: HashMap<(ScopeId, NameId), DeclId>,
-    /// What a bare name in any block of an enum or a namespace can reach, by the path of both and the name.
-    parts: HashMap<(TypePath, Name), Vec<DeclId>>,
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
@@ -116,16 +114,6 @@ fn labels(facts: &FileFacts) -> HashMap<(ScopeId, NameId), DeclId> {
         labels.entry((function_scope(facts, decl.scope), decl.name)).or_insert(id);
     }
     labels
-}
-
-fn parts(facts: &FileFacts) -> HashMap<(TypePath, Name), Vec<DeclId>> {
-    let mut parts = HashMap::<_, Vec<_>>::new();
-    for (id, decl) in facts.decls.iter() {
-        if has_parts(facts, &facts.scopes[decl.scope]) {
-            parts.entry((decl.container, facts.name(decl.name))).or_default().push(id);
-        }
-    }
-    parts
 }
 
 /// Whether all parts of a body see each other's names: an enum or a namespace.
@@ -181,8 +169,7 @@ impl Linker<'_> {
                 }
                 found = found.or(Some(id));
             }
-            let elsewhere = || self.in_other_part(&facts.scopes[scope], name, wanted, meaning);
-            if let Some(id) = found.or_else(elsewhere) {
+            if let Some(id) = found {
                 return (Lexical::Local(id), opened);
             }
             if facts.scopes[scope].opening.is_some() {
@@ -237,14 +224,6 @@ impl Linker<'_> {
             [] => Lexical::Unsure,
             _ => Lexical::Among(self.sets.borrow_mut().push(Among { each: each.to_vec(), is_open })),
         }
-    }
-
-    fn in_other_part(&self, scope: &Scope, name: Name, wanted: &Use, meaning: Meaning) -> Option<DeclId> {
-        if self.parts.is_empty() || !has_parts(self.facts, scope) {
-            return None;
-        }
-        let candidates = self.parts.get(&(scope.container, name)).into_iter().flatten().copied();
-        candidates.map(|id| self.facts.meant(id)).find(|id| binds(&self.facts.decls[*id], wanted, meaning))
     }
 }
 

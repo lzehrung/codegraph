@@ -160,6 +160,22 @@ async function use(near: Near) {
     assert_eq!(at("near.later()).|kind"), ["Unresolved(UnknownReceiver)"]);
 }
 
+/// What one part of a namespace exports comes before a name around the namespace. What it keeps for itself does not, unless
+/// the namespace only describes code from elsewhere.
+#[test]
+fn a_part_of_a_namespace_shows_the_others_what_it_exports() {
+    for (first, shown) in [
+        ("namespace Kit { export const one = 1 }", "main.ts:2:30 one"),
+        ("namespace Kit { const one = 1 }", "main.ts:1:7 one"),
+        ("declare namespace Kit { const one: 1 }", "main.ts:2:31 one"),
+        ("export namespace Kit { const one: 1 }", "main.ts:2:30 one"),
+    ] {
+        let source = format!("const one = 5\n{first}\nnamespace Kit {{ export const two = one }}\n");
+        let now = Fixture::new(&[("main.ts", &source)]).now();
+        assert_eq!(ask(&now, "main.ts", &source, "two = |one"), [shown], "{first}");
+    }
+}
+
 /// A bare name reaches what other parts of the same enum or namespace declare.
 #[test]
 fn a_bare_name_sees_every_part_of_its_enum_or_namespace() {
@@ -176,6 +192,21 @@ use(size)
     assert_eq!(at("Both = |Heavy"), ["main.ts:1:20 Heavy"]);
     assert_eq!(at("twice = |size"), ["main.ts:3:30 size"]);
     assert_eq!(at("use(|size"), ["main.ts:5:7 size"]);
+    // A namespace shares its name with a class or an enum, but sees no member of either, and an enum only sees its own.
+    let merged = "const size = 1
+class Box { static size = 2 }
+namespace Box { export const twice = size * 2 }
+class Far extends Box {}
+namespace Far { export const half = size / 2 }
+enum Kit { one = size }
+namespace Kit { export const size = 3; export const two = one }
+const one = 4
+";
+    let now = Fixture::new(&[("main.ts", merged), ("other.ts", "export {}\n")]).now();
+    for quote in ["twice = |size", "half = |size", "one = |size"] {
+        assert_eq!(ask(&now, "main.ts", merged, quote), ["main.ts:1:7 size"], "{quote}");
+    }
+    assert_eq!(ask(&now, "main.ts", merged, "two = |one"), ["main.ts:8:7 one"]);
 }
 
 /// Only a type of the platform proves that a member is declared outside.
