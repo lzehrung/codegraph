@@ -12,12 +12,12 @@
 use std::collections::HashSet;
 
 use super::new_names::conflicts;
-use super::references::{ways_out, Doubt, DoubtKind, Site};
+use super::references::{spellings, ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
 use crate::engine::facts::{Builder, Decl, Family, FileFacts, Flags, Meaning, EXPORTS_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
-use crate::engine::name::Name;
+use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::Module;
 use crate::engine::tables::Modules;
 
@@ -39,7 +39,17 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
     };
     own.or_else(|| {
         let (holder, family) = named.find_map(holder)?;
-        handed_on(generation, holder, family, threads)
+        match holder {
+            Module::File(file) if family.rules().held.is_some() => {
+                let own = targets.iter().filter_map(known).map(|(_, facts, decl)| facts.name(decl.name));
+                let (mut names, mut public) = (own.collect::<HashedSet<_>>(), HashedSet::default());
+                for name in names.clone() {
+                    spellings(generation, name, vec![file], &mut names, &mut public);
+                }
+                (family.rules().held?)(generation, &[file], &names)
+            }
+            _ => handed_on(generation, holder, family, threads),
+        }
     })
 }
 
@@ -66,7 +76,10 @@ pub(super) fn is_public(generation: &Generation, target: Declared) -> bool {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return false };
     let (passes, name) = (generation.passes(target.file), facts.name(decl.name));
     // Whoever has a namespace goes on to its names without a clause.
-    let is_given = || decl.scope != Builder::module_scope() || passes.clause(name).is_some() && !passes.keeps(name);
+    let has_clauses = facts.rules().exported.is_some();
+    let is_given = || {
+        decl.scope != Builder::module_scope() || !has_clauses || passes.clause(name).is_some() && !passes.keeps(name)
+    };
     decl.flags.has(Flags::EXPORTED) && is_given()
 }
 

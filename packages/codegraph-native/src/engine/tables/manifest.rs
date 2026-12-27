@@ -2,7 +2,7 @@
 //! exactly the files whose imports asked for it. This is the one list of their kinds.
 
 pub(crate) use super::ecma_manifest::{Config, Package};
-use super::{directory_of, go_manifest};
+use super::{directory_of, go_manifest, join};
 use crate::engine::name::Name;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +14,8 @@ pub(crate) enum Manifest {
     /// The directories of the packages that the others can import by name, one per line. TypeScript has found them the
     /// way a package manager links them into `node_modules`, which is the path of this manifest.
     Linked(Vec<Box<str>>),
+    /// The directories from which imports count, one per line, as TypeScript has read them from the manifest.
+    Roots(Vec<Box<str>>),
     /// There is a manifest, and nobody knows what it says.
     Unread,
 }
@@ -30,6 +32,7 @@ impl Manifest {
             // The package manager takes nothing from a broken `package.json`. A config still tells that there is one.
             "package.json" => Package::parse(directory, text).map(Self::Package),
             "node_modules" => Some(Self::Linked(text.lines().map(Into::into).collect())),
+            "pyproject.toml" => Some(Self::Roots(text.lines().map(|root| join(directory, root).into()).collect())),
             _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),
         }
     }

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use crate::engine::facts::{DeclKind, SignatureId, TypePath};
-use crate::engine::tables::{FileId, Symbol, ThingKey, UnitId, Written};
+use crate::engine::tables::{FileId, PathKey, Symbol, ThingKey, UnitId, Written};
 
 /// Something an import can bind as a whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -11,6 +11,8 @@ pub(crate) enum Module {
     /// A Go package and one of its files.
     Package(UnitId, FileId),
     File(FileId),
+    /// A directory that imports go on from, and that has no file of its own.
+    Directory(PathKey),
     /// The object whose members are the names that every ECMAScript file sees.
     Globals,
 }

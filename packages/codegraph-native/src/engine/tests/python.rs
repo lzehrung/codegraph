@@ -4,7 +4,7 @@
 use tree_sitter::Node;
 
 use super::fit::lower_with;
-use crate::engine::facts::testing::{parts, Builder, Exit, ROOT_PATH};
+use crate::engine::facts::testing::{parts, Builder, Exit, Held, ROOT_PATH};
 use crate::engine::facts::{
     BaseKind, Decl, DeclId, DeclKind, Exclusion, Export, ExportTarget, FileFacts, Flags, Import, ImportKind, Language,
     Lexical, List, Literal, Marks, NameId, Place, ScopeId, ScopeKind, Signature, Tag, Term, TermId, TypePath, Typing,
@@ -70,7 +70,7 @@ fn read(node: Node, b: &mut Builder) {
     match node.kind() {
         "import_statement" | "import_from_statement" => import(node, b),
         "class_definition" => {
-            let (decl, held) = b.hold(|b| declare(field(node, "name"), DeclKind::Class, b));
+            let (decl, held) = held(b, |b| declare(field(node, "name"), DeclKind::Class, b));
             for base in node.child_by_field_name("superclasses").map(parts).unwrap_or_default() {
                 let term = value(base, b);
                 b.base(b.facts.decls[decl].path, BaseKind::Extends, term, Some(b.span(base)));
@@ -116,7 +116,7 @@ fn read(node: Node, b: &mut Builder) {
             }
         }
         "assignment" => {
-            let (decl, held) = b.hold(|b| write(field(node, "left"), b));
+            let (decl, held) = held(b, |b| write(field(node, "left"), b));
             let typing = value(field(node, "right"), b);
             b.release(held);
             // A variable with several values has none that this knows.
@@ -149,16 +149,16 @@ fn read(node: Node, b: &mut Builder) {
         "while_statement" => {
             let test = field(node, "condition");
             let body = |b: &mut Builder| read_all(vec![test, field(node, "body")], b);
-            b.repeat(b.text(test) == "True", body, |b| otherwise(node, b));
+            repeat(b, b.text(test) == "True", body, |b| otherwise(node, b));
         }
         "for_statement" => {
-            let held = b.hold(|b| write(field(node, "left"), b)).1;
+            let held = held(b, |b| write(field(node, "left"), b)).1;
             read(field(node, "right"), b);
             let body = |b: &mut Builder| {
                 b.release(held);
                 read(field(node, "body"), b);
             };
-            b.repeat(false, body, |b| otherwise(node, b));
+            repeat(b, false, body, |b| otherwise(node, b));
         }
         // It gives each value in a scope of its own, in front of the loop that makes them.
         "list_comprehension" => {
@@ -197,6 +197,21 @@ fn read(node: Node, b: &mut Builder) {
         "call" | "attribute" | "identifier" | "string" | "integer" => drop(value(node, b)),
         _ => read_all(parts(node), b),
     }
+}
+
+/// Keeps back what the rules bind.
+fn held<T>(b: &mut Builder, rules: impl FnOnce(&mut Builder) -> T) -> (T, Held) {
+    let outer = b.hold();
+    let result = rules(b);
+    (result, b.held(outer))
+}
+
+fn repeat(b: &mut Builder, is_endless: bool, body: impl FnOnce(&mut Builder), after: impl FnOnce(&mut Builder)) {
+    b.start_loop();
+    body(b);
+    let branch = b.end_loop(is_endless);
+    after(b);
+    b.leave_loop(branch);
 }
 
 fn otherwise(node: Node, b: &mut Builder) {

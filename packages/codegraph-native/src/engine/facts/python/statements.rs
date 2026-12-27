@@ -1,0 +1,390 @@
+//! Python statements: what they bind, and in which order their parts run.
+
+use super::*;
+
+impl Python<'_, '_> {
+    /// Reads a statement that needs its own rule, or returns false.
+    pub(super) fn statement(&mut self, node: Node) -> bool {
+        match node.kind() {
+            "assignment" => {
+                self.assignment(node);
+            }
+            "augmented_assignment" => self.augmented(node),
+            "if_statement" => self.condition(node),
+            "while_statement" => self.repetition(node),
+            "for_statement" => self.iteration(node),
+            "try_statement" => self.attempt(node),
+            "with_statement" => self.managed(node),
+            "match_statement" => self.selection(node),
+            "as_pattern" => self.binding(node),
+            "break_statement" => self.b.flow.leave(Exit::Loop),
+            "continue_statement" => self.b.flow.leave(Exit::Round),
+            "return_statement" | "raise_statement" => {
+                self.children(node);
+                self.b.flow.leave(Exit::Function);
+            }
+            "delete_statement" => parts(node).for_each(|target| self.delete(target)),
+            "global_statement" => parts(node).for_each(|name| self.global(name)),
+            "nonlocal_statement" => parts(node).for_each(|name| self.nonlocal(name)),
+            "import_statement" => parts(node).for_each(|clause| self.import(clause)),
+            "import_from_statement" | "future_import_statement" => self.import_from(node),
+            "decorated_definition" => self.decorated(node),
+            "function_definition" => self.function(node, &[]),
+            "class_definition" => self.class(node),
+            "type_alias_statement" => self.type_alias(node),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `left: type = right`, whose right side can be another assignment. Gives the value.
+    fn assignment(&mut self, node: Node) -> TermId {
+        let [left, ty, right] = ["left", "type", "right"].map(|field| node.child_by_field_name(field));
+        let Some(left) = left else { return Builder::unknown() };
+        let is_name = left.kind() == "identifier";
+        // Several names take their parts from a value that the text writes behind them.
+        let source = if is_name { Builder::unknown() } else { self.b.term(Term::Unknown) };
+        let (written, held) = match right {
+            None if is_name => (self.note(left), Held::default()),
+            _ => self.held(|python| python.target(left, source)),
+        };
+        self.repeated = written.zip(right).and_then(|((decl, _), right)| self.repeating(left, right, decl));
+        let ty = ty.map(|ty| (ty, self.annotation(ty)));
+        let is_alias = ty.is_some_and(|(ty, _)| self.b.text(ty).ends_with("TypeAlias"));
+        let value = match right {
+            Some(right) if right.kind() == "assignment" => self.assignment(right),
+            Some(right) if is_name && self.is_list(left) => self.list(right),
+            Some(right) if is_alias => self.within(Strings::Types, |python| python.node(right)),
+            Some(right) => self.node(right),
+            None => Builder::unknown(),
+        };
+        if !is_name {
+            self.b.facts.terms[source] = self.b.facts.terms[value];
+        }
+        self.b.release(held);
+        if let Some((decl, is_first)) = written {
+            let known = self.b.facts.decls[decl].typing;
+            self.typing(
+                decl,
+                match (ty, known) {
+                    (Some((_, ty)), _) => Typing::Written(ty),
+                    (None, Typing::Written(_)) => known,
+                    (None, _) if is_first => Typing::Value(value),
+                    // A variable with several values has none that this knows.
+                    _ => Typing::Unknown,
+                },
+            );
+        }
+        value
+    }
+
+    fn augmented(&mut self, node: Node) {
+        let [left, right] = ["left", "right"].map(|field| node.child_by_field_name(field));
+        let Some((left, right)) = left.zip(right) else { return };
+        if left.kind() != "identifier" {
+            let target = self.node(left);
+            self.b.set_usage(target, Usage::Write);
+            self.node(right);
+            return;
+        }
+        let (_, held) = self.held(|python| python.target(left, Builder::unknown()));
+        if self.is_list(left) {
+            self.list(right);
+        } else {
+            self.node(right);
+        }
+        self.b.release(held);
+    }
+
+    /// Reads what a value goes to. This says which variable a single name is, and whether it is declared here.
+    pub(super) fn target(&mut self, node: Node, source: TermId) -> Option<(DeclId, bool)> {
+        self.b.arrive(node);
+        match node.kind() {
+            "identifier" => {
+                let written = self.write(node);
+                if let Some((decl, is_first)) = written {
+                    self.typing(decl, if is_first { Typing::Value(source) } else { Typing::Unknown });
+                }
+                return written;
+            }
+            "attribute" => return self.attribute_target(node, source),
+            "as_pattern_target" | "parenthesized_expression" => {
+                return first_part(node).and_then(|inner| self.target(inner, source));
+            }
+            "list_splat_pattern" | "list_splat" => {
+                let rest = self.b.term(Term::Sequence(Builder::unknown()));
+                first_part(node).and_then(|inner| self.target(inner, rest));
+            }
+            "pattern_list" | "tuple_pattern" | "list_pattern" | "tuple" | "list" | "expression_list" => {
+                let count = parts(node).count() as u32;
+                for (index, part) in (0..).zip(parts(node)) {
+                    let item = self.b.term(Term::Item { of: source, index, count });
+                    self.target(part, item);
+                }
+            }
+            _ => {
+                self.node(node);
+            }
+        }
+        None
+    }
+
+    /// `self.name = value` in a method declares an attribute of the class, unless the class has it already.
+    fn attribute_target(&mut self, node: Node, source: TermId) -> Option<(DeclId, bool)> {
+        let (object, name) = node.child_by_field_name("object").zip(node.child_by_field_name("attribute"))?;
+        let of = self.node(object);
+        let spelled = self.b.spelled(name).1;
+        let is_receiver = |receiver: &Receiver| {
+            object.kind() == "identifier" && self.b.known(self.b.text(object)) == Some(receiver.name)
+        };
+        let Some(Receiver { class, body, .. }) = self.receiver.filter(is_receiver) else {
+            self.b.add_use(name, Place::Member(of), Usage::Write);
+            return None;
+        };
+        let spot = (body, self.b.facts.name(spelled));
+        if self.attributes.contains_key(&spot) || self.b.binds(body, spot.1) {
+            self.b.add_use(name, Place::Member(of), Usage::Write);
+            return None;
+        }
+        let decl = self.b.declare_in(name, DeclKind::Variable, Flags::MEMBER, body, class);
+        self.attributes.insert(spot, decl);
+        self.typing(decl, Typing::Value(source));
+        Some((decl, true))
+    }
+
+    fn delete(&mut self, node: Node) {
+        match node.kind() {
+            "identifier" => {
+                let id = self.b.add_use(node, Place::Bare, Usage::Read);
+                let name = self.b.facts.uses[id].name;
+                if let Some(Home { scope, .. }) = self.home(name) {
+                    self.b.flow.delete(scope, self.b.facts.name(name));
+                }
+            }
+            "expression_list" | "tuple" | "list" | "parenthesized_expression" => {
+                parts(node).for_each(|part| self.delete(part));
+            }
+            _ => {
+                self.node(node);
+            }
+        }
+    }
+
+    fn global(&mut self, node: Node) {
+        let name = self.name_at(node);
+        self.b.flow.globals.insert((self.b.scope(), name));
+        self.b.add_use(node, Place::Bare, Usage::Read);
+    }
+
+    fn nonlocal(&mut self, node: Node) {
+        let (own, name) = (self.b.scope(), self.name_at(node));
+        let around = self.b.facts.scopes_from(own).skip(1);
+        let functions: Vec<_> =
+            around.filter(|(_, scope)| scope.kind == ScopeKind::Function).map(|(id, _)| id).collect();
+        let bound = functions.iter().find(|scope| self.b.binds(**scope, name)).copied();
+        // The only one around has the name, also if it binds it later in the text.
+        let home = bound.or(functions.first().copied().filter(|_| functions.len() == 1));
+        self.outer.insert((own, name), home);
+        if home.is_some() {
+            self.b.add_use(node, Place::Bare, Usage::Read);
+        }
+    }
+
+    fn condition(&mut self, node: Node) {
+        let Some(test) = node.child_by_field_name("condition") else { return };
+        self.node(test);
+        let mut branch = self.b.flow.branch();
+        let is_for_types = self.is_for_types || last_name(self.b, test) == "TYPE_CHECKING";
+        let around = std::mem::replace(&mut self.is_for_types, is_for_types);
+        self.field(node, "consequence");
+        self.is_for_types = around;
+        self.b.flow.end_way(&mut branch);
+        let mut has_rest = false;
+        for clause in parts_of(node, "alternative") {
+            has_rest |= clause.kind() == "else_clause";
+            self.node(clause);
+            self.b.flow.end_way(&mut branch);
+        }
+        self.b.flow.join(branch, has_rest);
+    }
+
+    fn repetition(&mut self, node: Node) {
+        self.b.start_loop();
+        let test = node.child_by_field_name("condition");
+        let is_endless = test.is_some_and(|test| matches!(self.b.text(test), "True" | "1"));
+        self.field(node, "condition");
+        self.field(node, "body");
+        let branch = self.b.end_loop(is_endless);
+        self.field(node, "alternative");
+        self.b.leave_loop(branch);
+    }
+
+    fn iteration(&mut self, node: Node) {
+        let Some((left, right)) = node.child_by_field_name("left").zip(node.child_by_field_name("right")) else {
+            return;
+        };
+        let source = self.b.term(Term::Unknown);
+        let (_, held) = self.held(|python| python.target(left, source));
+        let of = self.node(right);
+        self.b.facts.terms[source] = Term::Element { of, part: Part::Value };
+        self.b.start_loop();
+        self.b.release(held);
+        self.field(node, "body");
+        let branch = self.b.end_loop(false);
+        self.field(node, "alternative");
+        self.b.leave_loop(branch);
+    }
+
+    fn attempt(&mut self, node: Node) {
+        let whole = self.b.flow.branch();
+        let mut branch = self.b.flow.branch();
+        self.field(node, "body");
+        let way = self.b.flow.take_back(&branch);
+        let clauses = |kind: &'static str| parts(node).filter(move |part| part.kind() == kind);
+        self.b.flow.stop_anywhere(&branch, false);
+        let mut handlers = self.b.flow.branch();
+        for handler in clauses("except_clause") {
+            self.handler(handler);
+            self.b.flow.end_way(&mut handlers);
+        }
+        self.b.flow.join(handlers, true);
+        let caught = self.b.flow.take_back(&branch);
+        // The text puts it behind the handlers, but it goes on where the body has ended.
+        self.b.flow.resume(way);
+        self.each(clauses("else_clause"));
+        self.b.flow.end_way(&mut branch);
+        // The first way is the one that a reader is shown.
+        self.b.flow.resume(caught);
+        self.b.flow.end_way(&mut branch);
+        self.b.flow.join(branch, true);
+        for last in clauses("finally_clause") {
+            let never_gets_here = self.b.flow.stop_anywhere(&whole, true);
+            self.children(last);
+            if never_gets_here {
+                self.b.flow.leave(Exit::Function);
+            }
+        }
+    }
+
+    /// `except Error as name:`, whose name is gone behind it.
+    fn handler(&mut self, node: Node) {
+        self.children(node);
+        let caught = parts(node).find(|part| part.kind() == "as_pattern");
+        let alias = caught.and_then(|caught| first_part(caught.child_by_field_name("alias")?));
+        if let Some(alias) = alias.filter(|alias| alias.kind() == "identifier") {
+            let name = self.b.spelled(alias).1;
+            if let Some(Home { scope, .. }) = self.home(name) {
+                self.b.flow.delete(scope, self.b.facts.name(name));
+            }
+        }
+    }
+
+    fn managed(&mut self, node: Node) {
+        let mut goes_on = false;
+        for clause in parts(node).filter(|part| part.kind() == "with_clause") {
+            self.node(clause);
+            let values = parts(clause).filter_map(|item| item.child_by_field_name("value"));
+            let values = values.map(|value| if value.kind() == "as_pattern" { first_part(value) } else { Some(value) });
+            // The one common context manager that goes on after a mistake.
+            goes_on |= values.flatten().any(|value| last_name(self.b, value) == "suppress");
+        }
+        if !goes_on {
+            self.field(node, "body");
+            return;
+        }
+        let mut branch = self.b.flow.branch();
+        self.field(node, "body");
+        self.b.flow.end_way(&mut branch);
+        self.b.flow.stop_anywhere(&branch, false);
+        self.b.flow.end_way(&mut branch);
+        self.b.flow.join(branch, true);
+    }
+
+    /// `value as name`
+    fn binding(&mut self, node: Node) {
+        let Some(value) = first_part(node) else { return };
+        self.node(value);
+        // What a context manager gives and what a handler catches takes a look at a member or a class.
+        if let Some(alias) = node.child_by_field_name("alias") {
+            self.target(alias, Builder::unknown());
+        }
+    }
+
+    fn selection(&mut self, node: Node) {
+        self.each(parts_of(node, "subject"));
+        let mut branch = self.b.flow.branch();
+        let mut has_rest = false;
+        for case in node.child_by_field_name("body").into_iter().flat_map(parts) {
+            let patterns: Vec<_> = parts(case).filter(|part| part.kind() == "case_pattern").collect();
+            patterns.iter().for_each(|pattern| self.pattern(*pattern));
+            let guard = self.field(case, "guard");
+            self.field(case, "consequence");
+            self.b.flow.end_way(&mut branch);
+            let takes_all = |text: &str| text.chars().all(|each| each.is_alphanumeric() || each == '_');
+            let is_any = |pattern: &Node| is_capture(*pattern) && takes_all(self.b.text(*pattern));
+            has_rest |= guard.is_none() && patterns.len() == 1 && patterns.iter().all(is_any);
+        }
+        self.b.flow.join(branch, has_rest);
+    }
+
+    /// Reads what a value is compared with. A single name in it takes the value.
+    fn pattern(&mut self, node: Node) {
+        self.b.arrive(node);
+        match node.kind() {
+            "identifier" => self.capture(node),
+            "dotted_name" if node.named_child_count() == 1 => self.pattern_parts(node),
+            "dotted_name" => {
+                self.dotted(node);
+            }
+            "class_pattern" => {
+                let mut inside = parts(node);
+                let class = inside.next().map_or(Builder::unknown(), |class| self.dotted(class));
+                let value = self.b.term(Term::Cast(class));
+                inside.for_each(|part| self.class_part(part, value));
+            }
+            "dict_pattern" => {
+                for part in parts(node) {
+                    let is_key = !matches!(part.kind(), "case_pattern" | "splat_pattern");
+                    if is_key {
+                        self.node(part);
+                    } else {
+                        self.pattern(part);
+                    }
+                }
+            }
+            "string" | "concatenated_string" => {
+                self.node(node);
+            }
+            _ => self.pattern_parts(node),
+        }
+    }
+
+    fn pattern_parts(&mut self, node: Node) {
+        parts(node).for_each(|part| self.pattern(part));
+    }
+
+    /// `name=pattern` in the pattern of a class, where the name is an attribute of the value.
+    fn class_part(&mut self, node: Node, value: TermId) {
+        let keyword = first_part(node).filter(|part| part.kind() == "keyword_pattern");
+        let Some(keyword) = keyword else { return self.pattern(node) };
+        for (index, part) in parts(keyword).enumerate() {
+            if index == 0 {
+                self.b.add_use(part, Place::Member(value), Usage::Read);
+            } else {
+                self.pattern(part);
+            }
+        }
+    }
+
+    fn capture(&mut self, node: Node) {
+        if self.b.text(node) == "_" {
+            return self.exclude(node, Exclusion::Blank);
+        }
+        self.target(node, Builder::unknown());
+    }
+}
+
+/// Whether a case has nothing but one name.
+fn is_capture(pattern: Node) -> bool {
+    first_part(pattern).is_none_or(|part| part.kind() == "dotted_name" && part.named_child_count() == 1)
+}

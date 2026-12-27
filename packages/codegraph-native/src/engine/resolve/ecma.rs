@@ -105,7 +105,7 @@ impl<'g> Resolver<'g> {
             },
             // Code gives the name another value as well.
             ImportKind::Dynamic => Resolution::Ambiguous(Reason::SeveralMembers),
-            ImportKind::Star | ImportKind::Effect => Resolution::NotAReference,
+            ImportKind::Star | ImportKind::Effect | ImportKind::Around => Resolution::NotAReference,
         }
     }
 
@@ -366,7 +366,7 @@ impl<'g> Resolver<'g> {
             if let Some(found) = self.thing(&own.found, Reason::SeveralMembers) {
                 return found;
             }
-            if let Some(import) = self.reader.binding(unit, name) {
+            if let Some(import) = self.reader.bindings(unit, name).next() {
                 let loading = Loading::of(import.kind, import.by_require);
                 return self.imported(file, &import.from, loading, import.kind, meaning, seen);
             }
@@ -591,7 +591,7 @@ impl<'g> Resolver<'g> {
 
     /// Whether an import can bind a bare name, so that the platform does not have to declare it.
     fn is_imported(&self, file: FileId, name: NameShape) -> bool {
-        let has_binding = |unit| self.reader.binding(unit, name.name).is_some();
+        let has_binding = |unit| self.reader.bindings(unit, name.name).next().is_some();
         matches!(name.bound, Bound::Import(_)) || self.unit_of(file).is_none_or(has_binding)
     }
 

@@ -3,7 +3,7 @@ use napi::bindgen_prelude::Result;
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use tree_sitter::{Language, Parser, Tree};
+use tree_sitter::{Language, Parser, Point, Range, Tree};
 
 struct ParserPool {
     parsers: HashMap<String, Parser>,
@@ -47,6 +47,37 @@ pub(crate) fn parse_source(source: &str, language_id: &str, language: &Language)
         parser
             .parse(source, None)
             .ok_or_else(|| napi::Error::from_reason("Failed to parse source".to_string()))
+    })
+}
+
+/// Parses a part of one line, as if nothing stood around it. Every place in the tree is the one in the whole text.
+pub(crate) fn parse_range(
+    source: &str,
+    range: std::ops::Range<usize>,
+    start: Point,
+    language_id: &str,
+    language: &Language,
+) -> Result<Tree> {
+    let end_point = Point {
+        column: start.column + range.len(),
+        ..start
+    };
+    let part = Range {
+        start_byte: range.start,
+        end_byte: range.end,
+        start_point: start,
+        end_point,
+    };
+    PARSER_POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        let parser = pool.get_or_create(language_id, language)?;
+        let tree = parser
+            .set_included_ranges(&[part])
+            .ok()
+            .and_then(|()| parser.parse(source, None));
+        // Without any, the parser reads all of a text again.
+        let _ = parser.set_included_ranges(&[]);
+        tree.ok_or_else(|| napi::Error::from_reason("Failed to parse source".to_string()))
     })
 }
 

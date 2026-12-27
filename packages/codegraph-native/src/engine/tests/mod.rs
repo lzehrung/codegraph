@@ -12,6 +12,7 @@ mod modules;
 mod order;
 mod passed;
 mod python;
+mod python_names;
 mod renames;
 mod scripts;
 mod sizes;

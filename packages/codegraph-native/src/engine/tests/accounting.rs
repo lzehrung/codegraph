@@ -48,15 +48,18 @@ const RESERVED: [&str; 26] = [
 ];
 
 /// Tokens whose text is no code.
-const TEXT: [&str; 21] = [
+const TEXT: [&str; 26] = [
     "comment",
     "escape_sequence",
+    "float",
     "float_literal",
+    "format_specifier",
     "hash_bang_line",
     "html_character_reference",
     "html_comment",
     "imaginary_literal",
     "int_literal",
+    "integer",
     "interpreted_string_literal",
     "interpreted_string_literal_content",
     "jsx_text",
@@ -67,7 +70,9 @@ const TEXT: [&str; 21] = [
     "regex_pattern",
     "rune_literal",
     "string",
+    "string_content",
     "string_fragment",
+    "string_start",
     "template_literal_type",
     "template_string",
 ];
@@ -81,7 +86,8 @@ fn words(text: &str) -> Vec<Range<usize>> {
         let escapes = joins && text[..at].ends_with("\\u") && each == '{';
         in_escape = escapes || in_escape && each != '}' && joins;
         let closes = joins && each == '}' && text[..at].rfind("\\u{").is_some_and(|open| !text[open..at].contains('}'));
-        let is_part = each.is_alphanumeric() || matches!(each, '_' | '$' | '#' | '\\' | '\u{200c}' | '\u{200d}');
+        let is_word = each.is_alphanumeric() || unicode_ident::is_xid_continue(each);
+        let is_part = is_word || matches!(each, '_' | '$' | '#' | '\\' | '\u{200c}' | '\u{200d}');
         if joins && (is_part || escapes || closes) {
             found.last_mut().unwrap().end = at + each.len_utf8();
         } else if is_part {
@@ -98,6 +104,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
+        Family::Python => !is_name,
     }
 }
 
@@ -190,7 +197,14 @@ fn every_name_in_a_text_is_accounted_for() {
             // expect, and the parser makes up a name without text where one is missing.
             let is_quoted =
                 |start: usize| [start.wrapping_sub(1), start].iter().any(|at| b"\"'`".contains(&text.as_bytes()[*at]));
-            let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start);
+            // So can a type between quotes, of which each word is a name. In `f"\\u{name}"` the walk sees an escape.
+            let is_text = |start: usize, end: usize| {
+                let leaf = tree.root_node().descendant_for_byte_range(start, end);
+                leaf.is_some_and(|leaf| {
+                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && leaf.byte_range() == (start..end)
+                })
+            };
+            let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start) || is_text(*start, *end);
             let invented = accounted.difference(&expected).filter(|at| !is_known(at));
             assert_eq!((show(expected.difference(&accounted).collect()), show(invented.collect())), (vec![], vec![]));
         }
@@ -225,7 +239,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         }
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
-            Family::Ecma => vec![None],
+            Family::Ecma | Family::Python => vec![None],
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -330,6 +344,12 @@ impl Whole {
             let is_same = |meant: &String| meant.contains(&target) || !is_module && list(meant) == list(&target);
             // `:=` assigns to a name of the same block, and nobody knows of one in a statement that is not read.
             let is_reused = what == "receive_statement" && at.starts_with("short.go:7");
+            // The first write that is read declares a variable, wherever the text says that it has one already.
+            let is_write = ["assignment", "function_definition", "global_statement", "nonlocal_statement"]
+                .contains(&what)
+                && at.contains(".py:");
+            let is_reused =
+                is_reused || is_write && target.starts_with(at.rsplit_once(':').unwrap().0.split_once(':').unwrap().0);
             if !is_reused && !(is_module && hides_values) && !meant.any(is_same) {
                 wrong.push(format!("without {what}, {at} in {root} leads to {target}"));
             }

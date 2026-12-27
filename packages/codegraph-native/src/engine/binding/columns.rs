@@ -9,8 +9,8 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
-    ScopeKind, SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    BuildTag, Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
+    ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
@@ -19,7 +19,8 @@ use crate::engine::text::Span;
 
 /// `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
 /// for one that spells the given word. The note is what TypeScript gave with the script of the file.
-/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
+/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. The kind 5
+/// is a package around another import, on which the file does not depend by itself. What
 /// other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
 /// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
 /// of [`GraphColumns`], with a line of 0 when the name is missing.
@@ -125,6 +126,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
                 ImportKind::Default => (2, None),
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
+                ImportKind::Around => (5, None),
             };
             let local = import.local.or(name.map(|decl| decl.name)).map_or(0, |name| strings.add(facts.text(name)) + 1);
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
@@ -166,6 +168,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         heads.extend([file.0, outcome, loads, facts.errors.len() as u32]);
         let is_spelled = facts.names.iter().any(|(_, text)| text.name == word);
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
+        let marks = marks | u32::from(facts.rules().renames_imports) << 2;
         let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
         heads.extend([tag.map_or(0, |tag| tag + 1), marks, note]);
     }
@@ -235,7 +238,8 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
         let before = exports.len();
         exported(facts, targets, &mut strings, exports);
         let count = ((exports.len() - before) / 8) as u32;
-        heads.extend([file.0, listed, count, u32::from(facts.rules().exported.is_some())]);
+        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(facts.rules().renames_imports) << 1;
+        heads.extend([file.0, listed, count, marks]);
     }
     let [files, decls, exports] = rows.map(Uint32Array::from);
     DeclarationColumns { strings: strings.list, files, decls, exports }
@@ -271,6 +275,9 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
 }
 
 fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+    if facts.rules().exported.is_none() && facts.rules().renames_imports {
+        return given_away(facts, leads, strings, rows);
+    }
     if facts.rules().exported.is_none() {
         // Every package-level name and method can be reached from other files of the package.
         let shared = |decl: &Decl| {
@@ -344,6 +351,34 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
     }
     for base in facts.bases.iter().filter(|base| base.of == EXPORTS_PATH) {
         spread(facts, leads, base.term, strings, rows);
+    }
+}
+
+/// All names at the top of a file that others can take from it without a clause: what it declares and what it imports.
+fn given_away<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+    let is_top = |scope: Id<_>| scope == Builder::module_scope();
+    let is_given = |decl: &Decl| {
+        is_top(decl.scope)
+            && !decl.flags.has(Flags::MEMBER | Flags::REPLACED | Flags::SIGNATURE)
+            && decl.narrows.is_none()
+    };
+    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_given(decl)) {
+        rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+    }
+    for (id, import) in facts.imports.iter().filter(|(_, import)| is_top(import.scope)) {
+        let lead = leads.targets[id.index()];
+        let is_module = || leads.holds.iter().any(|(own, module)| *own == id && ImportTarget::File(*module) == lead);
+        let (kind, imported) = match import.kind {
+            _ if import.standing == Standing::Replaced => continue,
+            ImportKind::Named(name) if !is_module() => (2, strings.add(facts.text(name)) + 1),
+            ImportKind::Named(_) | ImportKind::Namespace => (3, 0),
+            ImportKind::Star => (4, 0),
+            _ => continue,
+        };
+        let name = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+        rows.extend([kind, name, 0, strings.add(&import.from) + 1, imported]);
+        rows.extend(target(lead));
+        rows.push(u32::from(import.type_only));
     }
 }
 
@@ -474,7 +509,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    15
+    16
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

@@ -18,6 +18,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     // No string is a name.
     quoted: |_| None,
+    normal: None,
     has_type_names: false,
     applies_types: true,
     sharing: Sharing::Package,
@@ -30,6 +31,10 @@ pub(super) static RULES: Rules = Rules {
         Lead::only(import.map_or(ImportTarget::Missing, |import| resolver.go_import_target(import)))
     },
     imported: |resolver, at, import, _| resolver.go_import(at, import),
+    // No order decides between the file and a dot import, so nobody asks.
+    brought: |_, _, _| None,
+    module_name: |_| None,
+    holds: None,
     // A package gives away nothing but its own declarations.
     passes: |_| Passes::NOTHING,
     exported: None,
@@ -56,7 +61,8 @@ pub(super) static RULES: Rules = Rules {
     has_overloads: false,
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_, _, _| Vec::new(),
+    held: None,
     global_objects: None,
     given_names: |_| &[],
-    roles: go::roles,
+    roles: |node, around, _| go::roles(node, around),
 };

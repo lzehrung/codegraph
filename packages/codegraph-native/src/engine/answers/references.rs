@@ -10,7 +10,7 @@ use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId, Typing,
-    Use, UseId, EXPORTS_PATH, WHOLE,
+    Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
@@ -271,6 +271,7 @@ fn find(
         is_in_type,
         way,
         seeing: OnceCell::new(),
+        held: OnceCell::new(),
         wanted,
     };
     let walked = search.walk(&files, &mut found);
@@ -583,6 +584,8 @@ struct Search<'g> {
     seeing: OnceCell<Option<HashSet<FileId>>>,
     /// Whether a key in another literal can mean a target that stands in one.
     wanted: OnceCell<bool>,
+    /// Whether code uses a module as a value that gives the targets to others.
+    held: OnceCell<bool>,
 }
 
 /// What only all files together decide.
@@ -699,7 +702,7 @@ impl Search<'_> {
         }
         let is_rename = self.purpose == Purpose::Rename;
         let is_keeping = is_rename && self.generation.passes(file).keeps(self.name);
-        for (id, each) in named {
+        for (id, each) in named.filter(|(_, each)| is_rename || each.usage != Usage::Listed) {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
                 let is_member = matches!(form(facts, &facts.decls[decl]), Some(Form::Shape | Form::Class { .. }));
@@ -853,7 +856,31 @@ impl Search<'_> {
             Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
             _ => return false,
         };
-        !rules.reaches(at, own) || self.is_in_type && matches!(at, At::Dot | At::Key) && !self.is_seen_from(file, facts)
+        // A name that only modules have can stand behind any value once some value is a module.
+        let is_held = || {
+            let held = rules.held.filter(|_| (own, at) == (Reach::Shown, At::Dot));
+            let own = || self.targets.iter().map(|each| each.file).collect::<Vec<_>>();
+            held.is_some_and(|held| {
+                let is_held = || held(self.generation, &own(), &self.known_as).is_some();
+                self.is_behind_unknown(file, facts, each) || *self.held.get_or_init(is_held)
+            })
+        };
+        !rules.reaches(at, own) && !is_held()
+            || self.is_in_type && matches!(at, At::Dot | At::Key) && !self.is_seen_from(file, facts)
+    }
+
+    /// Whether what stands before the dot starts with a name that no rule understands, which can be the one of a module.
+    fn is_behind_unknown(&self, file: FileId, facts: &FileFacts, each: &Use) -> bool {
+        let Some(results) = self.generation.results(file) else { return true };
+        let mut at = each.place;
+        while let Place::Member(of) = at {
+            let Term::Name(before) = facts.terms[of] else { return facts.terms[of] == Term::Unknown };
+            at = facts.uses[before].place;
+            if results.uses[before.index()] == Resolution::Unresolved(Reason::Unsupported) {
+                return true;
+            }
+        }
+        false
     }
 
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {

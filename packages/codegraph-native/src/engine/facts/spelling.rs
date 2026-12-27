@@ -60,11 +60,13 @@ fn escaped(rest: &mut std::str::Chars) -> Option<u32> {
 /// The words in text that has no syntax, as byte ranges. A word is whatever some language could read as a name.
 pub(super) fn words(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + use<'_> {
     let mut at = 0;
-    std::iter::from_fn(move || {
+    let each = std::iter::from_fn(move || {
         let start = at + text[at..].find(starts_word)?;
         at = start + word_length(&text[start..]);
         Some(start..at)
-    })
+    });
+    // A backslash alone only joins two lines.
+    each.filter(|word| text[word.clone()] != *"\\")
 }
 
 /// The length of the word at the start of a text. The braces of `\u{75}` belong to it.

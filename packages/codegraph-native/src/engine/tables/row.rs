@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
+use super::{directory_of, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, Language,
-    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
+    has_parts, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, Language, Meaning, Place,
+    Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{ModuleName, Sharing};
 
 /// Something in the facts of the file that others read there: a declaration, a base or a constraint.
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +27,12 @@ impl PartialEq for Told {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Row {
+    /// A file as imports know it. Of several with one name the least rank counts. `inside` is the directory of a package.
+    Module {
+        rank: u8,
+        inside: Option<PathKey>,
+    },
+    Space(PathKey),
     Decl {
         stable: u64,
         kind: DeclKind,
@@ -109,6 +115,21 @@ struct Rows<'a> {
     rows: Vec<(KeyHash, Row)>,
 }
 
+/// Under which name the directories around a file give it to imports, and those around them the directories.
+fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
+    let ModuleName { directory, name, rank } = module;
+    let inside = directory_of(path).filter(|own| *own != directory).map(|own| rules.key(own));
+    let name = Name::new(name);
+    rows.push((Key::Module(rules.key(directory), name).into(), Row::Module { rank, inside }));
+    rows.push((Key::AnyModule(name).into(), Row::Open));
+    for each in rules.upwards(directory_of(path).unwrap_or_default()).filter(|each| each.len() > rules.root.len()) {
+        let (Some(around), own) = (directory_of(each), rules.key(each)) else { continue };
+        let name = Name::new(&each[around.len() + 1..]);
+        rows.push((Key::Space(rules.key(around), name).into(), Row::Space(own)));
+        rows.push((Key::AnyModule(name).into(), Row::Open));
+    }
+}
+
 impl Row {
     /// What a listed file contributes. `facts` is nothing for a file of another engine and for one without a text.
     pub(crate) fn of_file(
@@ -122,12 +143,16 @@ impl Row {
             (Key::Path(rules.key(path)).into(), Row::File { language }),
             (Key::Location(file).into(), Row::Location(path.into())),
         ];
+        if let Some(module) = language.and_then(|language| (language.rules().module_name)(path)) {
+            module_rows(path, module, rules, &mut rows);
+        }
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let Some(facts) = facts else {
             // It could belong to any package of its directory, or be a script whose names are global.
-            let place = language.map(|language| match language.rules().sharing {
-                Sharing::Package => directory,
-                Sharing::Scripts => rules.key(&rules.root),
+            let place = language.and_then(|language| match language.rules().sharing {
+                Sharing::Package => Some(directory),
+                Sharing::Scripts => Some(rules.key(&rules.root)),
+                Sharing::File => None,
             });
             rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
             return Contribution::new(rows);
@@ -135,7 +160,7 @@ impl Row {
         let package = facts.package.map(|name| facts.name(name));
         let unit = match facts.rules().sharing {
             Sharing::Package => UnitId::package(directory, package.unwrap_or(Name::new(""))),
-            Sharing::Scripts => UnitId::file(file),
+            Sharing::Scripts | Sharing::File => UnitId::file(file),
         };
         let conditions = (facts.rules().conditions)(path, facts.build_tag.as_ref());
         let mut contribution = Rows { file, facts, unit, conditions, rows };
@@ -259,8 +284,8 @@ impl Rows<'_> {
             let is_private = scope == ScopeKind::Namespace && !decl.flags.has(Flags::EXPORTED);
             for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private) {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
-                if decl.flags.has(Flags::VARIANT) {
-                    // No row can say yet that others find one of several.
+                if decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::LOOSE) {
+                    // Nobody knows what has the name in the end.
                     self.rows.push((key, Row::Open));
                     continue;
                 }
@@ -313,10 +338,7 @@ impl Rows<'_> {
     fn imports_and_exports(&mut self) {
         let facts = self.facts;
         for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
-            let mut shape = facts.import_shape(id);
-            if import.standing == Standing::Shared {
-                shape.kind = ImportKind::Dynamic;
-            }
+            let shape = facts.import_shape(id);
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
             // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
             let is_own_unit = self.unit == UnitId::file(self.file);

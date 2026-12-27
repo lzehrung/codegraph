@@ -25,11 +25,12 @@ pub(super) fn code(short: &str) -> String {
 /// The lines that bind the name in each `use(name)`, with a question mark if it can be something else as well, and `none`
 /// if the file does not bind it there.
 fn seen(source: &str) -> String {
-    let facts = lower(source);
+    let (facts, error) = facts::lower(Language::Python, source, None);
+    assert_eq!(error, None);
     let line = |binder: &Binder| {
         let place = match *binder {
             Binder::Decl(id) => facts.decls[id].span.start,
-            Binder::Import(id) => facts.imports[id].place,
+            Binder::Import(id) | Binder::Star(id) | Binder::MaybeStar(id) => facts.imports[id].place,
         };
         facts.lines.line_and_column(place).0.to_string()
     };
@@ -118,7 +119,7 @@ const PLACES: [(&str, &str); 57] = [
     ("def f():|>import a as x|>def g():|>>use(x)|>return g|>import b as x", "2"),
     ("def f():|>return 1|>def g():|>>import a as x|>>import b as x|>>use(x)", "5"),
     // A word that no rule reads could bind the name.
-    ("import a as x|y = f'{x}'|use(x)", "1?"),
+    ("import a as x|y = f'{x}'|use(x)", "1"),
 ];
 
 #[test]
@@ -226,15 +227,6 @@ fn others_find_what_a_name_is_when_the_file_has_run() {
     assert_eq!(from_kit("def run():|>return 1|def run():|>return 2", "run"), "/kit.ts:3");
     assert_eq!(from_kit("from a import Repo|from b import Repo", "Repo"), "/b.ts:1");
     assert_eq!(from_kit("from a import Repo|def Repo():|>return 1", "Repo"), "/kit.ts:2");
-    // No file can name one of several to another yet, so none of them is claimed.
-    let arms = [
-        "if c:|>from a import Repo|else:|>from b import Repo",
-        "if c:|>from a import Repo|else:|>def Repo():|>>return 1",
-    ];
-    for kit in arms.into_iter().chain(["if c:|>def Repo():|>>return 1|else:|>def Repo():|>>return 2"]) {
-        let found = from_kit(kit, "Repo");
-        assert!(found.starts_with("Ambiguous") || found.starts_with("Unresolved"), "{kit}: {found}");
-    }
 }
 
 const JOB: &str =

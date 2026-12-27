@@ -1,0 +1,116 @@
+/**
+ * Python in the Rust engine, which only tests and the judge of the answers can turn on. The rules for names have their tests in
+ * `engine/tests/python_names.rs`. Here stands what a build does with them: the switch, the manifests, and what is kept.
+ */
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { engineViewOf, type EngineHistory } from "../src/engine/view.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexIncremental,
+  buildSymbolGraphDetailed,
+  findReferences,
+  goToDefinition,
+  type BuildOptions,
+  type ProjectIndex,
+} from "../src/index.js";
+import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { everything } from "./helpers/engine-answers.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
+
+const BUILD: BuildOptions = { cacheStrict: false, threads: 2, useNativeWorkers: false, logLevel: "silent" };
+const FIND = (where: string): string => `[tool.setuptools.packages.find]\nwhere = ["${where}"]\n`;
+const FILES: Readonly<Record<string, string>> = {
+  "pyproject.toml": FIND("python"),
+  "python/kit/__init__.py": "from .tools import run\nfrom .tools import *\n",
+  "python/kit/tools.py": '__all__ = ["stop"]\ndef run(): pass\ndef stop(): pass\n',
+  "app/main.py": "from kit import run, stop\nimport kit.tools as tools\nrun(); stop()\ntools.run()\n",
+};
+
+let root: string;
+
+beforeEach(async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_PYTHON", "1");
+  const files = Object.entries(FILES).map(([file, contents]) => ({ path: file, contents }));
+  root = await createTempProjectRoot("cg-rust-python-", files);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const at = (file: string): string => normalizePath(path.join(root, file));
+
+async function target(index: ProjectIndex, line: number, column: number): Promise<string> {
+  const found = await goToDefinition(index, { file: at("app/main.py"), line, column });
+  if (found.status !== "ok") return found.status;
+  const { file, range } = found.definition;
+  return `${path.posix.relative(normalizePath(root), file)}:${range.start.line}`;
+}
+
+describe("Python in the Rust engine", () => {
+  it("stays with the TypeScript engine until somebody turns it on", async () => {
+    const isRead = async (): Promise<boolean> =>
+      !!engineViewOf(await buildProjectIndex(root, { ...BUILD, cache: "off" }))?.numbers.size;
+    expect(await isRead()).toBe(true);
+    vi.stubEnv("CODEGRAPH_RUST_PYTHON", "");
+    expect(await isRead()).toBe(false);
+  });
+
+  it("starts the imports of a project where its manifest says", async () => {
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+    expect(await target(index, 3, 1)).toBe("python/kit/tools.py:2");
+    expect(await target(index, 3, 8)).toBe("python/kit/tools.py:3");
+    expect(await target(index, 4, 7)).toBe("python/kit/tools.py:2");
+    const def = index.byFile
+      .get(fileIdentityKey(at("python/kit/tools.py")))!
+      .locals.find(({ localName }) => localName === "stop")!;
+    const uses = await findReferences(index, { def });
+    expect(uses.status).toBe("ok");
+    const lines =
+      uses.status === "ok" ? uses.references.map((use) => `${path.basename(use.file)}:${use.range.start.line}`) : [];
+    expect(lines.sort()).toEqual(["main.py:1", "main.py:3", "tools.py:3"]);
+  });
+
+  it("gives after each change what a build without a memory gives", async () => {
+    const engineHistory: EngineHistory = { newest: undefined };
+    const said = async (index: ProjectIndex): Promise<string[]> =>
+      await everything(root, index, await buildSymbolGraphDetailed(index, { logLevel: "silent" }));
+    const write = async (file: string, text: string): Promise<void> => {
+      await fsp.mkdir(path.dirname(at(file)), { recursive: true });
+      await fsp.writeFile(at(file), text);
+    };
+    const move = async (from: string, to: string): Promise<void> => {
+      await fsp.mkdir(path.dirname(at(to)), { recursive: true });
+      await fsp.rename(at(from), at(to));
+    };
+    const steps: [string, () => Promise<void>][] = [
+      ["nothing", async () => {}],
+      ["an edit", async () => await write("python/kit/tools.py", "# moved\ndef run(): pass\ndef stop(): pass\n")],
+      ["a new module", async () => await write("python/kit/stop.py", "def stop(): pass\n")],
+      ["a package without a file", async () => await fsp.rm(at("python/kit/__init__.py"))],
+      ["another file for it", async () => await write("python/kit/__init__.py", "from .stop import stop as run\n")],
+      ["a module with another name", async () => await move("python/kit/tools.py", "python/kit/tool.py")],
+      ["another manifest", async () => await write("pyproject.toml", FIND("lib"))],
+      ["a package where it says", async () => await move("python/kit", "lib/kit")],
+      ["no manifest", async () => await fsp.rm(at("pyproject.toml"))],
+    ];
+    let last: string[] = [];
+    for (const [name, change] of steps) {
+      await change();
+      const fresh = await said(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
+      expect(await said(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory })), `memory, ${name}`).toEqual(
+        fresh,
+      );
+      for (const visit of ["disk", "opened again"]) {
+        const index = await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" });
+        expect(await said(index), `${visit}, ${name}`).toEqual(fresh);
+      }
+      expect(fresh, name).not.toEqual(last);
+      last = fresh;
+    }
+  });
+});

@@ -58,7 +58,12 @@ pub(super) fn same(generation: &Generation, target: Declared) -> Related {
 fn beside(generation: &Generation, target: Declared, found: &mut Related) {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return };
     let (rules, reader, name) = (facts.rules(), generation.reader(), facts.name(decl.name));
-    let is_shared = !is_own_file(decl.container) && (rules.sharing != Sharing::Scripts || !facts.is_module);
+    let is_shared = !is_own_file(decl.container)
+        && match rules.sharing {
+            Sharing::Package => true,
+            Sharing::Scripts => !facts.is_module,
+            Sharing::File => false,
+        };
     let files = if is_shared { generation.mentions().of([About::Name(name)]) } else { vec![target.file] };
     let mut variants = Vec::new();
     for file in files {
@@ -66,7 +71,10 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
             continue;
         }
         let Some(them) = generation.facts(file) else { continue };
-        for other in them.declared_in(decl.container, name).filter(|id| Declared { file, decl: *id } != target) {
+        // What another one certainly replaces is none of them.
+        let is_other =
+            |id: &DeclId| Declared { file, decl: *id } != target && !them.decls[*id].flags.has(Flags::REPLACED);
+        for other in them.declared_in(decl.container, name).filter(is_other) {
             let (at, own) = (Declared { file, decl: other }, &them.decls[other]);
             match Tie::of(rules, &reader, (target.file, decl.flags), (file, own.flags)) {
                 Tie::Part => found.members.push(at),

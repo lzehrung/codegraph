@@ -341,7 +341,7 @@ fn every_word_of_a_quoted_type_is_a_name() {
     let table = Rules {
         kinds: &[(Kind::STRING, &["string"]), (Kind::TEXT, &["string_content"])],
         quoted: |node| (node.kind() == "string").then(|| node.start_byte() + 1..node.end_byte() - 1),
-        roles: |node, around| match around.next().map(|parent| parent.kind()) {
+        roles: |node, around, _| match around.next().map(|parent| parent.kind()) {
             Some("type") => Some(Roles::WORDS),
             _ => (node.kind() != "string").then_some(Roles::ANY),
         },
