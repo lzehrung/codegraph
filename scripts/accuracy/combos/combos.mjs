@@ -15,13 +15,15 @@ import { javascriptPrograms } from "./javascript.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
+/** The two sides of a run. Each program is asked with one of them by name, never with the default. */
+const ENGINES = ["rust", "typescript"];
 /** Each process needs about 400 MB. */
 const JOBS = 12;
 const PER_PROCESS = 100;
 const SHOWN = 20;
 
 /** Hands the items to processes that run a script of this directory, and gives all of their answers in order. */
-async function inProcesses(script, args, items, engine = "rust") {
+async function inProcesses(script, args, items, engine = ENGINES[0]) {
   const answers = [];
   const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine };
   let next = 0;
@@ -112,7 +114,8 @@ async function main() {
   const options = { language: text, engine: text, every: text, sample: { type: "boolean" } };
   const { values, positionals } = parseArgs({ allowPositionals: true, options });
   const [dist, output, ...extra] = positionals;
-  if (!dist || !output || extra.length) {
+  const engines = ENGINES.filter((each) => (values.engine ?? each) === each);
+  if (!dist || !output || extra.length || !engines.length) {
     throw new Error(
       "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample]\n" +
@@ -127,7 +130,7 @@ async function main() {
     const isWanted = ({ id }) =>
       values.sample ? sample[language].includes(id) : turn++ % Number(values.every ?? 1) === 0;
     const running = await runningPrograms({ programs, run }, isWanted);
-    for (const engine of ["rust", "typescript"].filter((each) => (values.engine ?? each) === each)) {
+    for (const engine of engines) {
       const ask = (all) => inProcesses("ask.mjs", [path.resolve(dist)], all, engine);
       const { asked, right, wrong } = await judge(ask, running, run);
       reports.push({ language, engine, programs: running.length, asked, safe: right.length + wrong.length, wrong });
@@ -147,7 +150,7 @@ async function main() {
       }
     }
   }
-  writeReport(output, { version: 1, reports });
+  writeReport(output, { version: 1, engine: engines.join(" and "), reports });
   process.exitCode = reports.some(({ engine, wrong }) => engine === "rust" && wrong.length) ? 1 : 0;
 }
 
