@@ -116,3 +116,80 @@ export function findRepositoryAnchor(projectRoot: string): ImplicitCacheAnchor {
   }
   return (start.cacheAnchor = { anchor: start.path, layer: "project" });
 }
+
+/** The files that package managers and build tools keep at the top of a project. */
+export const DEFAULT_PROJECT_MANIFESTS = [
+  "package.json",
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lockb",
+  "pnpm-workspace.yaml",
+  "lerna.json",
+  "nx.json",
+  "turbo.json",
+  "tsconfig.json",
+  "jsconfig.json",
+  "requirements.txt",
+  "requirements.in",
+  "pyproject.toml",
+  "Pipfile",
+  "Pipfile.lock",
+  "poetry.lock",
+  "setup.py",
+  "setup.cfg",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain",
+  "rust-toolchain.toml",
+  "go.mod",
+  "go.sum",
+  "go.work",
+  "Gemfile",
+  "Gemfile.lock",
+  "*.gemspec",
+  "pom.xml",
+  "mvnw",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "gradle.properties",
+  "gradlew",
+  "*.csproj",
+  "*.fsproj",
+  "*.vbproj",
+  "*.sln",
+  "Directory.Build.props",
+  "Directory.Build.targets",
+  "global.json",
+  "composer.json",
+  "composer.lock",
+  "Package.swift",
+  "Package.resolved",
+  "CMakeLists.txt",
+  "CMakePresets.json",
+  "CMakeUserPresets.json",
+  "Makefile",
+  "makefile",
+  "GNUmakefile",
+  "configure.ac",
+  "configure.in",
+  "meson.build",
+  "meson_options.txt",
+  "conanfile.txt",
+  "conanfile.py",
+  "vcpkg.json",
+];
+
+/** Tells a project without Git and without an index from any other folder, which nobody should walk through. */
+export function hasProjectManifest(root: string): boolean {
+  if (isForbiddenAnchor(root)) return false;
+  const isNamed = (file: string, name: string): boolean =>
+    name.startsWith("*") ? file.endsWith(name.slice(1)) : file === name;
+  try {
+    return fs.readdirSync(root).some((file) => DEFAULT_PROJECT_MANIFESTS.some((name) => isNamed(file, name)));
+  } catch {
+    return false;
+  }
+}

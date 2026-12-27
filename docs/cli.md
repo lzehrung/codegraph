@@ -237,7 +237,7 @@ Key JSON fields:
 - `native.supportedLanguageIds` lists loaded native grammars; `native.graphOnlyLanguageIds` lists document formats that need no native grammar.
 - `native.origin` is `workspace`, `package`, or `cache` (with `cacheError` if a package fallback happened).
 - `native.update` reports `staleRetirementPaths`, `runningVersion`, `installedVersion`, and `restartRequired`. Doctor never deletes files or stops processes.
-- `engine.families` maps each language family to its `engine` (`rust` or `typescript`), its number of `files`, and the `reason` when the TypeScript engine reads it: `unported-family`, `shared-family` (Vue, Svelte, or Astro files in the project), `resolver-options`, or `addon-unavailable`. Without a `reason`, `CODEGRAPH_ENGINE` asks for that engine. The field is absent outside a project.
+- `engine.families` maps each language family to its `engine` (`rust` or `typescript`), its number of `files`, and the `reason` when the TypeScript engine reads it: `unported-family`, `shared-family` (Vue, Svelte, or Astro files in the project), `resolver-options`, or `addon-unavailable`. Without a `reason`, `CODEGRAPH_ENGINE` asks for that engine. The field is absent in a folder with no Git repository, no index, and no manifest such as `package.json` or `go.mod`, because `doctor` does not walk through such a folder.
 - `mcpVersionDrift` reports `cliVersion`, `serverVersion`, and `kind` (`shared-owner` or `server`) when the registry in `--root` differs.
 - `updateNotice` (also in `status`) caches a 24-hour check for newer 3.x releases (1.5s timeout). Set `CODEGRAPH_NO_UPDATE_CHECK=1` to disable. Off in CI, tests, and `mcp serve`.
 
