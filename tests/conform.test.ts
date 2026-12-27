@@ -14,11 +14,13 @@ import { resolveIncrementalFilePlan } from "../src/indexer/incremental-plan.js";
 import { isFileIdentityCaseInsensitive, resetFileIdentityCaseSensitivityForTests } from "../src/util/paths.js";
 import { parseNavigationContext } from "../src/indexer/parse-context.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import { apply, journal, putBlob } from "../scripts/conform/fixture.mjs";
 import { createCapture } from "../scripts/conform/capture.mjs";
 import { compareQuestion, labelKnownGaps } from "../scripts/conform/gaps.mjs";
 import { decode, encode, compare, digest, Ineligible } from "../scripts/conform/format.mjs";
+import { judged } from "../scripts/conform/contract.mjs";
 import { replayCase } from "../scripts/conform/replay.mjs";
 
 async function recording() {
@@ -87,6 +89,28 @@ describe("engine conformance", () => {
     await expect(replayCase(entry, blobs, other)).rejects.toThrow(/goToDefinition.*status/);
     q.judged.reason = "";
     await expect(replayCase(entry, blobs, other)).rejects.toThrow(/judgment.*reason/);
+  });
+
+  it("by the contract, keeps what must be equal and lists each other difference under a key of its own", async () => {
+    const { entry, questions } = await recording();
+    const [question] = questions;
+    const actual = structuredClone(question.observed);
+    actual.value.definition.lineSpan = 1;
+    actual.value.definition.file.separator = "\\";
+    delete actual.value.via;
+    expect(() => compareQuestion(question, actual, entry.steps)).toThrow(/goToDefinition|answer\.value/);
+    expect(compareQuestion(question, actual, entry.steps, "c1")).toEqual([]);
+
+    actual.value.definition.range.start.column += 1;
+    const [moved] = compareQuestion(question, actual, entry.steps, "c1");
+    expect(moved).toMatchObject({ differs: expect.stringContaining("range.start.column") });
+    const list = path.join(await mkTmpDir("cg-judged-"), "judged.json");
+    const causes = { moved: { reason: "a test", cases: { "suite.test.ts": [moved.key] } } };
+    fs.writeFileSync(list, JSON.stringify({ causes }));
+    expect(judged(list).has(`suite.test.ts ${moved.key}`)).toBe(true);
+    actual.value.definition.range.start.column += 1;
+    const [again] = compareQuestion(question, actual, entry.steps, "c1");
+    expect(judged(list).has(`suite.test.ts ${again.key}`)).toBe(false);
   });
 
   it("flags only the documented cold answer for judgment without accepting unrelated changes", async () => {
@@ -184,6 +208,7 @@ describe("engine conformance", () => {
   });
 
   it("hydrates a closed disk generation from its own manifest before querying it", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("cg-record-reopen-");
     const file = path.join(root, "lib.ts");
     fs.writeFileSync(file, "export const value = 42;\n");

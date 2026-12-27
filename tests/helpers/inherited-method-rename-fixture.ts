@@ -4,6 +4,7 @@ import type { AgentProjectSnapshot } from "../../src/agent/session.js";
 import { findReferences, symbolId, type ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { expectGoto, placeOf, type Batch3Fixture, type Place, type Sources } from "./csharp-java-batch3-fixture.js";
+import { RUST_ENGINE } from "./engine.js";
 
 const sources = {
   java: {
@@ -280,12 +281,65 @@ export async function expectInheritedMethodGoto(
   }
 }
 
+/** The methods that the declarations tie together, and whether nothing else keeps their name. */
+const TIED_METHODS: [files: string[], token: string, safe: boolean][] = [
+  [["Contract", "Use"], "anonymous", true],
+  [["Contract", "Implementation"], "direct", true],
+  [["Contract", "Base"], "inherited", true],
+  [["bound/Anchor", "Aliased"], "viaAlias", true],
+  [["bound/Anchor", "FromBarrel"], "viaBarrel", true],
+  [["bound/Anchor", "ClassValue"], "viaExpression", true],
+  [["DefaultClass", "DefaultUser"], "viaDefaultClass", true],
+  [["DefaultAlias", "DefaultUser"], "viaDefaultAlias", true],
+  [["MixedBase", "MixedChild"], "acrossLanguages", true],
+  [["Base", "Caller"], "unique", true],
+  [["decoy/DefaultClass"], "viaDefaultClass", true],
+  // Another type has the same members, so its values can stand for theirs.
+  [["Base", "Child"], "same", false],
+  [["bound/Anchor", "Named", "Qualified"], "linked", false],
+  [["DefaultInterface", "DefaultUser"], "viaDefaultInterface", false],
+  // The base is not there.
+  [["MissingDefault"], "unknown", false],
+];
+
+/** The Rust engine lists every use, and a rename reaches all methods that the declarations tie together. */
+async function expectTiedMethodSafety(
+  fixture: Batch3Fixture,
+  index: ProjectIndex,
+  language: "ts" | "tsx",
+  snapshot: AgentProjectSnapshot | undefined,
+): Promise<void> {
+  const fileOf = (name: string) =>
+    [`${name}.${language}`, `${name}.tsx`, `${name}.js`].find((file) => file in fixture.sources)!;
+  for (const [names, token, safe] of TIED_METHODS) {
+    const family = names.map((name) => {
+      const place = { file: fileOf(name), token };
+      return { ...place, ...placeOf(fixture.sources, place) };
+    });
+    const [target] = family;
+    const label = `${target!.file}::${token}`;
+    const result = await findReferences(index, { ...target!, file: fixture.files[target!.file]! });
+    expect(result.status, label).toBe("ok");
+    if (result.status !== "ok") continue;
+    expect(result.referenceCoverage, label).toEqual({ scope: "indexed_candidates", state: "complete" });
+    if (!snapshot) continue;
+    const handle = symbolId(result.definition);
+    const rename = await previewRenameInSnapshot(snapshot, { root: fixture.root, handle, newName: "renamedMethod" });
+    expect(rename.safe, label).toBe(safe);
+    const edits = rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`);
+    expect(edits.sort(), label).toEqual(family.map(({ file, line, column }) => `${file}:${line}:${column}`).sort());
+  }
+}
+
 export async function expectInheritedMethodSafety(
   fixture: Batch3Fixture,
   index: ProjectIndex,
   language: InheritedMethodLanguage,
   snapshot?: AgentProjectSnapshot,
 ): Promise<void> {
+  if ((language === "ts" || language === "tsx") && RUST_ENGINE) {
+    return expectTiedMethodSafety(fixture, index, language, snapshot);
+  }
   const { unsafe, unchanged, linked } = methodSites(language);
   const cases = [
     ...unsafe.map((site) => [site, undefined, false, undefined] as const),

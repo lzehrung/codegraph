@@ -311,7 +311,7 @@ const PLAIN_ABSOLUTE_ROOT = /^(?:[A-Za-z]:)?\/[^/\\](?:[^\\]*[^/\\])?$/u;
  * and undefined for any other spelling. Listings, manifests and cache rows spell their files this way, so the checks of
  * a whole project skip the full comparison, which costs a few microseconds for each file.
  */
-function relativeAsSpelled(projectRoot: string, filePath: string): string | undefined {
+export function relativeAsSpelled(projectRoot: string, filePath: string): string | undefined {
   if (!filePath.startsWith(projectRoot) || filePath[projectRoot.length] !== "/") return undefined;
   const relativePath = filePath.slice(projectRoot.length + 1);
   return isCanonicalRelativePath(relativePath) && PLAIN_ABSOLUTE_ROOT.test(projectRoot) ? relativePath : undefined;
@@ -520,6 +520,18 @@ export type RootPathMapper = {
   toRelative: (absolutePath: string) => string;
 };
 
+const IS_WINDOWS = process.platform === "win32";
+
+/**
+ * `normalizePath(path.resolve(file))`. A path that is spelled like that already, as listings spell theirs, comes back
+ * as it is, so that a question about each file of a project makes no copy of its path.
+ */
+export function resolvedPath(file: string): string {
+  const isAbsolute = IS_WINDOWS ? /^[A-Za-z]:\//u.test(file) : file.startsWith("/");
+  if (isAbsolute && isCanonicalRelativePath(file.slice(IS_WINDOWS ? 3 : 1))) return file;
+  return normalizePath(path.resolve(file));
+}
+
 /**
  * Converts many paths under one root, which `path.resolve` and `path.relative` do at about a microsecond each: a list
  * of every flagged file in a sparse checkout is large enough for that to show. A canonical relative path joins the
@@ -593,6 +605,19 @@ export async function isPhysicalPathWithinRoot(projectRoot: string, filePath: st
   } catch {
     return false;
   }
+}
+
+/** The directories of some files and those around them, up to `root`. All of them are normalized absolute paths. */
+export function directoriesAround(root: string, files: Iterable<string>): Set<string> {
+  const directories = new Set<string>();
+  for (const file of files) {
+    let directory = path.posix.dirname(file);
+    while (directory.length >= root.length && !directories.has(directory)) {
+      directories.add(directory);
+      directory = path.posix.dirname(directory);
+    }
+  }
+  return directories;
 }
 
 export async function confineResolvedPath(

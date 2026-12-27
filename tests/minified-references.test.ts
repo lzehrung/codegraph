@@ -7,6 +7,7 @@ import { findRenameReferences, findUsageReferences } from "../src/indexer/naviga
 import * as navigationReferences from "../src/indexer/navigation-references.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 type Route = "definition" | "usages" | "rename";
 
@@ -24,6 +25,7 @@ async function scannedNamesByFile(
   name: string,
   route: Route,
 ): Promise<Map<string, string[]>> {
+  useTypeScriptEngine("reference collector");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-minified-key-"));
   try {
     const written = await writeFixtureFiles(root, files);
@@ -96,12 +98,14 @@ describe("minified script references through document imports", () => {
             else result = await findRenameReferences(index, definition);
             expect(result.status).toBe("ok");
             if (result.status !== "ok") throw new Error("Expected script references");
-            expect(result.referenceCoverage).toEqual({
-              scope: "indexed_candidates",
+            // A page sees no parameter of the scripts that it loads.
+            const doubt = {
               state: "partial",
               reasons: ["unresolved_import"],
               affectedFiles: [files["page.html"]],
-            });
+            };
+            const coverage = byEngine("a local value", doubt, { state: "complete" });
+            expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
             const includesDeclaration = route === "definition" || route === "position";
             const firstUse = source(asset.slice(0, -3)).indexOf("return a") + "return ".length;
             const expectedOffsets = includesDeclaration ? [definition.range.start.index, firstUse] : [firstUse];
@@ -110,8 +114,8 @@ describe("minified script references through document imports", () => {
             );
             expect(result.references.every((reference) => !reference.via)).toBe(true);
             const pageScans = scans.mock.calls.filter(([, candidate]) => candidate === files["page.html"]);
-            expect(pageScans).toHaveLength(route === "rename" ? 2 : 1);
-            expect(pageScans[0]?.[2]).toBe("a");
+            const names = route === "rename" ? ["a", expect.anything()] : ["a"];
+            expect(pageScans.map(([, , name]) => name)).toEqual(byEngine("a local value", names, []));
           }
         } finally {
           scans.mockRestore();

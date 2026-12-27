@@ -330,7 +330,9 @@ class Project:
         late = [binding for binding in bindings if binding.floating and binding not in site.reach]
         found.add(self.settle(analysis, late, site.name))
         if not found.targets and not found.outside and not found.unknown:
-            if site.name == "__class__" or (owner.kind == "module" and self.is_builtin(site.name)):
+            # An eager class-body read falls through to globals and builtins.
+            # A later method of that name cannot capture it retroactively.
+            if site.name == "__class__" or (owner.kind in {"module", "class"} and self.is_builtin(site.name)):
                 return outside("builtin")
             # The scope is certain even if the binding comes later, as in an annotation above its class.
             found = self.settle(analysis, bindings, site.name)
@@ -338,7 +340,7 @@ class Project:
                 found = self.settle(analysis, owner.exit.get(site.name, owner.exit[None]), site.name)
             if not found.targets and not found.outside:
                 return unknown("unresolved")
-        elif found.unbound and owner.kind == "module" and self.is_builtin(site.name):
+        elif found.unbound and owner.kind in {"module", "class"} and self.is_builtin(site.name):
             found.outside = "builtin"
         found.possible.update((place, None) for place in self.replaced(site, bindings) if place not in found.targets)
         return found

@@ -16,7 +16,7 @@ if (!pinned || extra.length) {
 const output = new Map();
 const sets = [];
 const excluded = [];
-const selected = projects(pinned).filter(({ id }) => !only || id === only);
+const selected = projects(pinned, only).filter(({ id }) => !only || id === only);
 if (!selected.length) throw new Error("No matching TypeScript projects.");
 for (const project of selected) {
   const started = performance.now();

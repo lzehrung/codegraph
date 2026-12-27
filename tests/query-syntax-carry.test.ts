@@ -28,6 +28,7 @@ import {
 import { loadBinding } from "../src/native/runtime.js";
 import { CodeReviewSession } from "../src/session.js";
 import { fileIdentityKey } from "../src/util/paths.js";
+import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 
 type Site = { file: string; line: number; column: number };
@@ -338,6 +339,7 @@ describe("query syntax views across index generations", () => {
   });
 
   it("keeps rejecting changed source that a carried fingerprint already covers", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-stale-");
     const cacheDir = await tempDir("cg-carry-stale-cache-");
     const lib = slash(path.join(root, "lib.ts"));
@@ -452,6 +454,7 @@ describe("query syntax views across index generations", () => {
   });
 
   it("keeps the views taken at invalidate, build-time trees included, within the old index's budgets", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-detach-budget-");
     const cacheDir = await tempDir("cg-carry-detach-budget-cache-");
     const files = ["first", "second", "third"].map((name) => slash(path.join(root, `${name}.ts`)));
@@ -601,7 +604,9 @@ describe("query syntax views across index generations", () => {
     });
     let index = (await session.loadProject({ symbolGraph: "skip" })).index;
     await fsp.writeFile(lib, movedSource, "utf8");
-    await ensureParsedContextForIndex(index, lib);
+    const read = ensureParsedContextForIndex(index, lib);
+    if (RUST_ENGINE) await expect(read).rejects.toMatchObject({ name: "StaleQuerySourceError" });
+    else await read;
     await fsp.writeFile(lib, libSource, "utf8");
     index = await refresh(session);
     const gotos = [siteOf(lib, libSource, 2, "helper("), siteOf(main, mainSource, 2, "helper(")];
@@ -702,7 +707,8 @@ describe("query syntax views across index generations", () => {
     expect(await answers(index, gotos, references)).toEqual(await coldAnswers(root, gotos, references));
     await fsp.writeFile(main, `${mainSource}export const w = 22;\n`, "utf8");
     __setQuerySyntaxCacheLimitsForTests(index, { compactBytes: 0, liveBytes: 0 });
-    await expect(goToDefinition(index, gotos[0]!)).rejects.toMatchObject({ name: "StaleQuerySourceError" });
+    const stale = RUST_ENGINE ? ensureParsedContextForIndex(index, main) : goToDefinition(index, gotos[0]!);
+    await expect(stale).rejects.toMatchObject({ name: "StaleQuerySourceError" });
     await fsp.writeFile(main, mainSource, "utf8");
     index = await refresh(session);
     expect(await answers(index, gotos, references)).toEqual(await coldAnswers(root, gotos, references));
@@ -814,6 +820,7 @@ describe("query syntax views across index generations", () => {
   });
 
   it("builds the next index and carries nothing when the view handoff fails", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-guard-");
     const cacheDir = await tempDir("cg-carry-guard-cache-");
     const lib = slash(path.join(root, "lib.ts"));
@@ -868,6 +875,7 @@ describe("query syntax views across index generations", () => {
   });
 
   it("serves the refreshed index of a library session when the view handoff fails", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-guard-review-");
     const lib = slash(path.join(root, "lib.ts"));
     const main = slash(path.join(root, "main.ts"));

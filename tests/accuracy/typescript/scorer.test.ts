@@ -71,6 +71,33 @@ describe("TypeScript compiler answer scorer", () => {
     expect(interfaceMember.optional).not.toContainEqual(fieldArea);
   });
 
+  it("compares the list of a whole module with every name for it, and leaves its paths open", async () => {
+    const texts = new Map([
+      ["lib.ts", "export const one = 1;\n"],
+      ["use.ts", 'import * as lib from "./lib";\nlib.one;\n'],
+    ]);
+    const names = decodeAnswers(encodeAnswers(collect("names", {}, texts)));
+    const [alias, use, member, address] = [
+      [1, 1, 13],
+      [1, 2, 1],
+      [1, 2, 5],
+      [1, 1, 23],
+    ];
+    const score = async (listed: Position[]) => {
+      const probe = {
+        definition: async () => null,
+        references: async (asked: Position) =>
+          positionKey(asked) === positionKey(alias) ? { target: [0, 1, 1], complete: true, sites: listed } : null,
+        rename: async () => null,
+      };
+      const verdict = async () => ({ verdict: "unknown", why: "not asked" });
+      return (await scoreView(names, probe, verdict, { renamed: () => null })).refCounts;
+    };
+    expect(await score([alias, address, use])).toMatchObject({ complete: 1, falseComplete: 0, unknownSites: 1 });
+    expect(await score([alias, address])).toMatchObject({ complete: 1, falseComplete: 1 });
+    expect(await score([alias, use, member])).toMatchObject({ complete: 1, falseComplete: 1 });
+  });
+
   it("judges a differing rename by its effect", () => {
     const next = "Renamed";
     const specifier = at("index.ts", "format }", "format");
@@ -154,8 +181,9 @@ describe("TypeScript compiler answer scorer", () => {
         extra: [["use.ts", fieldCall[1], fieldCall[2]]],
       },
     ]);
-    // Field.area's rename is exact; Circle.area's misses the interface and both calls.
-    expect(score.renameCounts).toMatchObject({ exact: 1, falseSafe: 1 });
+    // A byte-exact rename is not proof for the untyped missing.area() call.
+    expect(score.renameCounts).toMatchObject({ unknown: 1, falseSafe: 1 });
+    expect(score.unknownReasons).toMatchObject({ "any-receiver": 1 });
     // The interface goes unimplemented and the typed call breaks.
     expect(score.falseSafe).toMatchObject([{ name: "area", errorCount: 2 }]);
   });

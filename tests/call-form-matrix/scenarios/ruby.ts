@@ -488,4 +488,80 @@ puts repo.@[u1]log, repo.run, Repo.@[u3]table, Other.new.@[u4]log
       { of: "st", to: "name_of_table", edits: ["st", "u2", "u3"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "main.rb": `module Order
+  def @[fn]price
+    1
+  end
+end
+
+module Product
+  def @[other]amount
+    2
+  end
+end
+
+class Cart
+  include Order
+  include Product
+end
+
+cart = Cart.new
+puts cart.@[u1]price, cart.@[u2]amount
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "run",
+    files: {
+      "price.rb": `class Cart
+  def @[fn]price
+    1
+  end
+end
+
+class Other
+  def @[decoy]price
+    2
+  end
+end
+`,
+      "main.rb": `require_relative "price"
+
+class Cart
+  def total
+    @[u]price + 1
+  end
+end
+
+puts Cart.new.total
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"], decoy: [] },
+    renames: [{ of: "fn", to: "cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": {
+    proof: "run",
+    files: {
+      "main.rb": `@[fn]rate = 2
+puts([1, 2].map { _1 * @[u]rate })
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "_1", unsafe: true },
+      { of: "fn", to: "factor", edits: ["fn", "u"] },
+    ],
+  },
 };

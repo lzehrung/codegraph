@@ -153,7 +153,9 @@ describe("CLI startup eager module loading", () => {
     expect(help.count).toBeLessThan(30);
     assertNoHeavyCommandModulesLoaded(help.modules);
 
-    const doctor = countDistModulesLoaded(["doctor", "--json"]);
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-doctor-folder-"));
+    const doctor = countDistModulesLoaded(["doctor", "--json", "--root", folder]);
+    fs.rmSync(folder, { recursive: true, force: true });
     expect(doctor.status).toBe(0);
     expect(doctor.stdout).toContain('"package"');
     // Doctor inspects the native addon, which legitimately registers the Windows teardown drain,
@@ -164,7 +166,10 @@ describe("CLI startup eager module loading", () => {
     // Looking for `.git` on disk spares projects outside Git a process.
     const gitMarkers = doctor.modules.filter((url) => modulePathEndsWith(url, "/util/repository-anchor.js"));
     expect(gitMarkers).toHaveLength(1);
-    expect(doctor.count - markerProbe.length - gitMarkers.length).toBeLessThan(33);
+    // The choice of the engine decides which cache folder it names.
+    const engineChoices = doctor.modules.filter((url) => modulePathEndsWith(url, "/engine/choice.js"));
+    expect(engineChoices).toHaveLength(1);
+    expect(doctor.count - markerProbe.length - gitMarkers.length - engineChoices.length).toBeLessThan(33);
     expect(doctor.modules.some((url) => modulePathEndsWith(url, "/installer/registry.js"))).toBe(false);
     expect(doctor.modules.some((url) => modulePathEndsWith(url, "/installer/refresh-config.js"))).toBe(false);
     // Shared scalar string helpers must not pull AST or collection utilities into doctor startup.
@@ -175,6 +180,13 @@ describe("CLI startup eager module loading", () => {
     // Doctor is expected to load its own command module; every other heavy command module must not.
     expect(doctor.modules.some((url) => modulePathEndsWith(url, "/doctor.js"))).toBe(true);
     assertNoHeavyCommandModulesLoaded(doctor.modules, ["doctor.js", "windows-process-drain.js"]);
+
+    // In a project it reads the settings and asks Git for the files, to say which engine reads them. It builds nothing.
+    const inProject = countDistModulesLoaded(["doctor", "--json"]);
+    expect(inProject.stdout).toContain('"engine"');
+    expect(inProject.modules.some((url) => modulePathEndsWith(url, "/indexer/build-index.js"))).toBe(false);
+    const listing = ["config.js", "git.js", "project-files.js", "sql.js"];
+    assertNoHeavyCommandModulesLoaded(inProject.modules, [...listing, "doctor.js", "windows-process-drain.js"]);
   });
   it("keeps no-argument eager module count within a small factor of --version", () => {
     const noArgs = countDistModulesLoaded([]);

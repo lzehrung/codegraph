@@ -187,7 +187,7 @@ export async function writeIndexManifestSnapshot(args: {
   };
   recordManifestTimingStep(args.timings, "manifest-transform", transformStartedAt);
   const manifestWriteStartedAt = performance.now();
-  const manifestWritten = await writeManifest(args.projectRoot, args.opts, manifestData);
+  const manifestWritten = await writeManifest(args.projectRoot, args.opts, manifestData, files);
   recordManifestTimingStep(args.timings, "manifest-write", manifestWriteStartedAt);
   if (manifestWritten) {
     // Time this only when pruning actually runs. A failed manifest write skips it, and a

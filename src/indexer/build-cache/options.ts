@@ -8,6 +8,7 @@ import { normalizePath, normalizeResolutionHints } from "../../util/paths.js";
 import { getCodegraphVersion } from "../../util/package-info.js";
 import { type ProjectFileDiscoveryOptions } from "../../util/project-files.js";
 import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js";
+import { engineChoice } from "../../engine/choice.js";
 import type { BuildOptions } from "../types.js";
 import { compareCodeUnits } from "../../util/collections.js";
 import { callableIdentityPolicyFor } from "../callable-identity-policies/index.js";
@@ -58,7 +59,8 @@ type LanguageDefinitionFingerprintDescriptor = {
   };
 };
 
-let cachedImplementationFingerprint: string | undefined;
+/** By whether the Rust engine is selected, because what one engine stored is no state of the other one. */
+const implementationFingerprints = new Map<boolean, string>();
 
 function languageDefinitionFingerprintDescriptor(
   definition: LanguageDefinition,
@@ -149,6 +151,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   referenceRange: true, // Function-valued reference edit ranges are covered by the language behavior epoch.
   bloomProbeName: true,
   unreadScriptFamily: true, // Query-only reference coverage.
+  rustEngineManifests: true, // Which engine indexes a file is a part of the engine selection.
   bloomUnprobeableIdentifiers: true,
   alternateUseNames: true,
 };
@@ -180,13 +183,18 @@ export function getImplementationFingerprintForEpoch(languageBehaviorEpoch: numb
 }
 
 export function getImplementationFingerprint(): string {
-  if (cachedImplementationFingerprint) return cachedImplementationFingerprint;
-  cachedImplementationFingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
-  return cachedImplementationFingerprint;
+  const { isRust } = engineChoice();
+  let fingerprint = implementationFingerprints.get(isRust);
+  if (fingerprint === undefined) {
+    fingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
+    if (isRust) fingerprint = crypto.createHash("sha256").update(`rust\0${fingerprint}`).digest("hex");
+    implementationFingerprints.set(isRust, fingerprint);
+  }
+  return fingerprint;
 }
 
 export function clearImplementationFingerprintCache(): void {
-  cachedImplementationFingerprint = undefined;
+  implementationFingerprints.clear();
 }
 
 function normalizeManifestBuildOptions(opts?: ManifestBuildOptions): ManifestBuildOptions {

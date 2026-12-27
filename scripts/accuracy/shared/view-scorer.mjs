@@ -1,7 +1,7 @@
 // Verdicts over the scoring core for judges that store the answers of
 // answers.mjs: several acceptable targets, unknown where the judge cannot see a
 // type or a package, and renames judged by their effect.
-import { describePosition, editKey, freshName, positionKey, scoreAnswers } from "./scorer.mjs";
+import { describePosition, editKey, freshName, positionKey, prepareScore } from "./scorer.mjs";
 import { usesByDeclaration } from "./answers.mjs";
 
 const includes = (positions, key) => positions.some((p) => positionKey(p) === key);
@@ -45,32 +45,37 @@ function freshLike(name, pick) {
   return name.startsWith("#") ? `#${pick(name.slice(1))}` : pick(name);
 }
 
-/**
- * Scores one project. `check(declarationPosition, name, next, edits)` judges a
- * rename whose edits differ from the judge's, or every safe one with `checkAll`.
- * `renamed(name, pick)` gives a new name of the same kind. `sampleRenames` checks a large project on a fixed sample.
- */
+/** Compare every safe preview with the program, including exact compiler edits. */
 export async function scoreView(data, probe, check, options = {}) {
-  const { checkAll = false, renamed = freshLike, sampleRenames = false } = options;
+  const { renamed = freshLike } = options;
   const show = (p) => describePosition(data.files, p);
   const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
   const uses = usesByDeclaration(data.sites);
   const records = new Map(data.declarations.map((record) => [positionKey(record.at), record]));
   // A receiver the compiler cannot type may or may not be a use.
-  const unknownByName = group(data.sites.filter((s) => s.unknown).map((s) => [s.name, s.at]));
-  const exported = freshName("CodegraphTruthName", new Set(data.sites.map((s) => s.name)));
-  const unexported = freshName("codegraphTruthName", new Set(data.sites.map((s) => s.name)));
+  const unknownByName = new Map(
+    [...group(data.sites.filter((s) => s.unknown).map((s) => [s.name, positionKey(s.at)]))].map(([name, ids]) => [
+      name,
+      new Set(ids),
+    ]),
+  );
+  const spellings = new Set(data.sites.map((s) => s.name));
+  const exported = freshName("CodegraphTruthName", spellings);
+  const unexported = freshName("codegraphTruthName", spellings);
   const pick = (name) => (/^\p{Lu}/u.test(name) ? exported : unexported);
   const conventions = { original: 0, binding: 0, self: 0 };
   const missingByRole = {};
   const unknownClaims = [];
-  const equivalent = [];
 
   const accepted = (site, key) =>
     key === positionKey(site.at) || includes(site.targets, key) || includes(site.alternates, key);
 
   const model = {
-    sampleRenames,
+    judge: {
+      ...options,
+      check,
+      candidates: options.candidates && ((decl, key) => options.candidates(decl, key, uses.get(key) ?? [])),
+    },
     files: data.files,
     sites: data.sites,
     definition(site, actual) {
@@ -123,33 +128,34 @@ export async function scoreView(data, probe, check, options = {}) {
         // Go-to-definition and find-all-references disagree on some CommonJS
         // uses: listing them is accepted but not required.
         ...(base?.dropped ?? []).map(positionKey),
-        ...(unknownByName.get(site.name) ?? []).map(positionKey),
       ]);
       want.delete(key);
       want.delete(targetKey);
-      return { want, optional };
+      const unknown = unknownByName.get(site.name);
+      if (!followed || base) return { want, optional, unknown };
+      // No declaration stands there, so it is a whole module. Paths name one as well, and no string is stored.
+      return { want, optional, unknown: { has: (id) => !sites.has(id) || !!unknown?.has(id) } };
     },
     isTarget: ({ site }, key) => accepted(site, key),
-    newName: ({ name }) => renamed(name, pick),
-    async checkRename({ name, record }, key, next, preview) {
-      if (!checkAll && record.rename === "external") return { verdict: "falseSafe", record: { external: true } };
-      if (!checkAll && record.rename) return { verdict: "unknown" };
+    newName: ({ name }, suffix) =>
+      freshName(
+        renamed(name, (bare) => pick(bare) + suffix),
+        spellings,
+      ),
+    inspect({ name, record }, key, next, edits) {
+      if (record.rename === "external") return { violation: "external" };
+      if (record.rename) return { doubt: `compiler ${record.rename}` };
       const expected = expectedEdits(uses, record, name, next);
       const extra = [];
-      for (const { start, end, before, after } of preview.edits) {
+      for (const { start, end, before, after } of edits) {
         if (!expected.delete(editKey(start, end, before, after))) extra.push(show(start));
       }
       const exact = !expected.size && !extra.length;
-      if (exact && !checkAll) return { verdict: "exact" };
-      const difference = { missing: [...expected.values()].map(show), extra };
-      const { verdict, ...detail } = await check(record.at, name, next, preview.edits);
-      if (exact && verdict === "equivalent") return { verdict: "exact" };
-      if (verdict === "falseSafe") return { verdict, record: { ...difference, ...detail } };
-      if (verdict === "equivalent") equivalent.push({ at: show(record.at), name, ...difference });
-      return { verdict };
+      if (exact) return { exact };
+      return { exact, difference: { missing: [...expected.values()].map(show), extra } };
     },
   };
-  const score = await scoreAnswers(
+  const finish = await prepareScore(
     model,
     probe,
     {
@@ -163,5 +169,5 @@ export async function scoreView(data, probe, check, options = {}) {
     },
     { exact: 0, equivalent: 0, refused: 0, unavailable: 0, unknown: 0, falseSafe: 0, failed: 0 },
   );
-  return { ...score, conventions, missingByRole, equivalent, unknownClaims };
+  return { ...(await finish()), conventions, missingByRole, unknownClaims };
 }

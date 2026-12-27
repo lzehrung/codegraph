@@ -9,6 +9,7 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "./helpers/consumer-agreement.js";
+import { byEngine } from "./helpers/engine.js";
 
 /**
  * `super`, `this`, and bare member calls inside an unnamed type body (Java `new Base() { ... }`, Kotlin
@@ -622,6 +623,37 @@ nativeDescribe("anonymous class and object bodies own super and this", () => {
     }
   });
 
+  type NamedSite = { file: string; line: number; token: string };
+
+  /** The base is a parameter with a written type: a call of `super` is one of that type and never one of an import. */
+  async function expectParameterBase(
+    fixture: ConsumerAgreementFixture,
+    site: NamedSite,
+    imported: NamedSite,
+  ): Promise<void> {
+    const from = { file: site.file, name: "exercise" };
+    const written = { file: site.file, line: 3 };
+    await assertConsumerAgreement(
+      fixture,
+      byEngine<ConsumerAgreementSite>(
+        "a member behind a known type",
+        {
+          ...site,
+          expected: "not_found",
+          sameNameDeclaration: imported,
+          edges: [{ label: "calls", from, absent: true }],
+        },
+        { ...site, expected: written, edges: [{ label: "calls", from }] },
+      ),
+    );
+    await assertConsumerAgreement(fixture, {
+      ...site,
+      mustNotMatch: imported,
+      absentEdge: { label: "calls", from },
+      ...byEngine("a member behind a known type", {}, { provablyNotAReference: true }),
+    });
+  }
+
   it("leaves a qualified base unproven when its qualifier is a parameter, beside the import-bound form", async () => {
     const files: Record<string, string> = {
       "other.ts": ["export class Base {", "  run(): number {", "    return 1;", "  }", "}", ""].join("\n"),
@@ -646,14 +678,8 @@ nativeDescribe("anonymous class and object bodies own super and this", () => {
     const fixture = await fixtureFor("cg-anon-owner-ts-qualifier-", files);
     const run = { file: "other.ts", line: lineOf(files, "other.ts", "run(): number"), token: "run" };
     // `ns` in the mixin is its parameter, so the namespace import of the same name does not qualify the base.
-    await assertConsumerAgreement(fixture, {
-      file: "mixin.ts",
-      line: lineOf(files, "mixin.ts", "super.run() + 1"),
-      token: "run",
-      expected: "not_found",
-      sameNameDeclaration: run,
-      edges: [{ label: "calls", from: { file: "mixin.ts", name: "exercise" }, absent: true }],
-    });
+    const inMixin = { file: "mixin.ts", line: lineOf(files, "mixin.ts", "super.run() + 1"), token: "run" };
+    await expectParameterBase(fixture, inMixin, run);
     // Outside the mixin `ns` is the namespace import, so the same qualifier resolves.
     await assertConsumerAgreement(fixture, {
       file: "mixin.ts",
@@ -662,7 +688,6 @@ nativeDescribe("anonymous class and object bodies own super and this", () => {
       expected: { file: run.file, line: run.line },
       edges: [{ label: "calls", from: { file: "mixin.ts", name: "perform" } }],
     });
-    expect(callTargets(fixture, "mixin.ts", "exercise")).toEqual([]);
     expect(callTargets(fixture, "mixin.ts", "perform")).toEqual(["run"]);
   });
 
@@ -928,15 +953,9 @@ nativeDescribe("anonymous class and object bodies own super and this", () => {
     };
     const fixture = await fixtureFor("cg-anon-owner-ts-mixin-", files);
     // `Base` in `extends Base` is the parameter, so the imported class is not the base.
-    await assertConsumerAgreement(fixture, {
-      file: "mixin.ts",
-      line: lineOf(files, "mixin.ts", "super.run()"),
-      token: "run",
-      expected: "not_found",
-      sameNameDeclaration: { file: "base.ts", line: lineOf(files, "base.ts", "run(): number"), token: "run" },
-      edges: [{ label: "calls", from: { file: "mixin.ts", name: "exercise" }, absent: true }],
-    });
-    expect(callTargets(fixture, "mixin.ts", "exercise")).toEqual([]);
+    const inMixin = { file: "mixin.ts", line: lineOf(files, "mixin.ts", "super.run()"), token: "run" };
+    const run = { file: "base.ts", line: lineOf(files, "base.ts", "run(): number"), token: "run" };
+    await expectParameterBase(fixture, inMixin, run);
   });
 
   it("binds a call to the method that shares its name with a field or property, anonymous and named", async () => {

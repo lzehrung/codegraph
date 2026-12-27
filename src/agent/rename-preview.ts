@@ -1,6 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isAnalysisComplete } from "../analysis-summary.js";
+import type { NewNameConflict, RenameObstacle } from "../engine/navigation.js";
+import { engineFileOf, engineHoldsSource } from "../engine/view.js";
+import type { FileStamp } from "../util/observation.js";
 import { boundList } from "../presentation/bounds.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { shapeCandidateTests, type RenameCandidateTest } from "./candidate-tests.js";
@@ -12,6 +15,7 @@ import {
 } from "../indexer/navigation.js";
 import { resolveExport } from "../indexer/navigation-resolve.js";
 import { listedReferenceTokens } from "../indexer/reference-context.js";
+import { modulesExporting } from "../indexer/reference-query-index.js";
 import { memberLookupPolicyFor } from "../indexer/member-lookup-policies/index.js";
 import { memberLookupDeps } from "../indexer/navigation-goto.js";
 import { getCachedScope, rangesEqual } from "../indexer/navigation-references.js";
@@ -20,6 +24,7 @@ import { ecmaPrivateNameKey } from "../util/identifiers.js";
 import {
   findImplementations as queryImplementations,
   findTypeHierarchy as queryTypeHierarchy,
+  type ImplementationsResult,
 } from "../indexer/type-hierarchy.js";
 import {
   SymbolKind,
@@ -168,8 +173,7 @@ type LoadedRenameFile = {
   displayPath: string;
   realPath: string;
   source: string;
-  beforeSize: number;
-  beforeMtimeMs: number;
+  before: FileStamp;
 };
 type TextualRenameScanInput = {
   snapshot: AgentProjectSnapshot;
@@ -238,9 +242,13 @@ export async function previewRenameInSnapshot(
     resolved.def,
     resolved.id,
   );
-  const implementationResult = unprovenLinkage
-    ? { status: "unsupported_target" as const, reason: unprovenLinkage.unsupportedReason }
-    : queryImplementations(snapshot.index, snapshot.symbolGraph, resolved.id, { limit: 500 });
+  // The Rust engine finds the members of related types itself and hands them out with the references.
+  const findsRelatives = isJsTsLanguage(targetLanguage) && !!engineFileOf(snapshot.index, resolved.def.file);
+  let implementationResult: ImplementationsResult = { status: "unsupported_target", reason: "" };
+  if (unprovenLinkage) implementationResult = { ...implementationResult, reason: unprovenLinkage.unsupportedReason };
+  else if (!findsRelatives) {
+    implementationResult = queryImplementations(snapshot.index, snapshot.symbolGraph, resolved.id, { limit: 500 });
+  }
   let omittedImplementations = implementationResult.status === "ok" ? implementationResult.omitted : 0;
   let missingImplementationDefinitions = 0;
   let implementationAmbiguityReason: string | undefined = unprovenLinkage?.ambiguityReason;
@@ -310,15 +318,36 @@ export async function previewRenameInSnapshot(
   const occurrenceProofs: NamedOccurrenceProof[] = [];
   let referenceCounterparts: SymbolDef[] | undefined;
   let declaration: SymbolDef | undefined;
-  let referenceFailureSite: ReferenceCoverage["unaccountedOccurrence"];
+  const obstacles = new Map<string, RenameObstacle>();
+  const shorthands = new Map<string, boolean>();
+  let isVariable = false;
   const referenceOptions = {
     maxReferences: maxEdits + 1,
+    newName,
     deferNamedOccurrenceProof(proof: NamedOccurrenceProof) {
       occurrenceProofs.push(proof);
     },
     includeCounterpart(definition: SymbolDef, origin: SymbolDef) {
       if (origin === resolved.def) declaration = definition;
       (referenceCounterparts ??= []).push(definition);
+    },
+    refuseRename(obstacle: RenameObstacle) {
+      const { file, range, message } = obstacle;
+      obstacles.set(`${file}:${range?.start.index ?? ""}:${message}`, obstacle);
+    },
+    refuseNewName({ file, range, reason, message }: NewNameConflict) {
+      const shown = normalizeAgentFilePath(snapshot.root, file);
+      const at = range?.start.index;
+      const isKnown = ({ file, message: known, location }: RenameConflict): boolean =>
+        file === shown && known === message && location?.range.start.index === at;
+      if (conflicts.some(isKnown)) return;
+      conflicts.push({ file: shown, ...(range ? { location: { file: shown, range } } : {}), reason, message });
+    },
+    noteShorthand(file: string, start: number, renamesKey: boolean) {
+      shorthands.set(shorthandKey(file, start), renamesKey);
+    },
+    noteVariable() {
+      isVariable = true;
     },
     // A rename can cover more declarations than a reference walk of one method can.
     ...(semanticDefinitions.size > 1
@@ -331,9 +360,14 @@ export async function previewRenameInSnapshot(
       if (memberReferences.status === "ok") {
         semanticReferences.push(...memberReferences.references);
         const incompleteReason = incompleteReferenceCoverageReason(memberReferences.referenceCoverage);
-        referenceFailure ??= incompleteReason;
+        const occurrence = memberReferences.referenceCoverage.unaccountedOccurrence;
+        if (incompleteReason && occurrence) {
+          // The doubt is about one token, so that token is what needs checking, and not the definition.
+          referenceOptions.refuseRename({ ...occurrence, reason: "unaccounted_occurrence", message: incompleteReason });
+        } else {
+          referenceFailure ??= incompleteReason;
+        }
         if (incompleteReason) {
-          referenceFailureSite ??= memberReferences.referenceCoverage.unaccountedOccurrence;
           for (const file of memberReferences.referenceCoverage.affectedFiles ?? []) uncheckedFiles.add(file);
         }
       } else {
@@ -411,11 +445,11 @@ export async function previewRenameInSnapshot(
   if (referenceFailure) {
     unsafeSites.push({
       location: {
-        file: normalizeAgentFilePath(snapshot.root, referenceFailureSite?.file ?? resolved.def.file),
-        range: referenceFailureSite?.range ?? resolved.def.range,
+        file: normalizeAgentFilePath(snapshot.root, resolved.def.file),
+        range: resolved.def.range,
       },
       text: resolved.def.localName,
-      reason: referenceFailureSite ? "unaccounted_occurrence" : "unresolved_reference",
+      reason: "unresolved_reference",
       provenance: { ...provenance, confidence: "low", reason: referenceFailure },
       ...(uncheckedFiles.size
         ? {
@@ -424,6 +458,14 @@ export async function previewRenameInSnapshot(
             ),
           }
         : {}),
+    });
+  }
+  for (const { file, range, reason, message } of obstacles.values()) {
+    unsafeSites.push({
+      location: { file: normalizeAgentFilePath(snapshot.root, file), range: range ?? zeroRange() },
+      text: resolved.def.localName,
+      reason,
+      provenance: { ...provenance, confidence: "low", reason: message },
     });
   }
   if (implementationAmbiguityReason) {
@@ -451,17 +493,28 @@ export async function previewRenameInSnapshot(
   const boundedSemanticReferences = boundList(semanticReferences, maxEdits);
   const referenceLimitExceeded = boundedSemanticReferences.omitted > 0;
   const selectedReferences = boundedSemanticReferences.items;
-  const importDeclarations = await collectImportDeclarationCandidates(
-    selectedReferences,
-    resolved.def.localName,
-    loadSource,
-  );
+  // The Rust engine lists each name in an import or export clause that changes, and leaves out those that stay.
+  const listsClauses = !!engineFileOf(snapshot.index, resolved.def.file);
+  const importDeclarations: ImportDeclarationScan = listsClauses
+    ? { candidates: [], missing: [] }
+    : await collectImportDeclarationCandidates(selectedReferences, resolved.def.localName, loadSource);
   // Terraform exports are its `variable` and `output` declarations, which the definition and
   // reference edits already cover; the ECMAScript export-text scan would match comments.
-  const exportDeclarations: ExportDeclarationScan =
-    isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file)
-      ? { candidates: [], missingFiles: [] }
-      : await collectExportDeclarationCandidates(snapshot, resolved.def, loadSource);
+  const hasOwnExports =
+    isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file);
+  const scannedExports: ExportDeclarationScan = hasOwnExports
+    ? { candidates: [], missingFiles: [] }
+    : await collectExportDeclarationCandidates(snapshot, resolved.def, loadSource);
+  // There the scan only tells which of the listed names stand in an export clause.
+  const listed = new Set(selectedReferences.map(({ file, range }) => shorthandKey(file, range.start.index)));
+  const exportDeclarations: ExportDeclarationScan = listsClauses
+    ? {
+        candidates: scannedExports.candidates.filter(({ file, range }) =>
+          listed.has(shorthandKey(file, range.start.index)),
+        ),
+        missingFiles: [],
+      }
+    : scannedExports;
   const allCandidates: CandidateEdit[] = [
     ...definitionCandidates,
     ...importDeclarations.candidates,
@@ -478,10 +531,19 @@ export async function previewRenameInSnapshot(
   const boundedCandidates = boundList(allCandidates, maxEdits);
   const candidateLimitExceeded = boundedCandidates.omitted > 0;
   const candidates = boundedCandidates.items;
-  await addScopeConflicts(snapshot, resolved.def, newName, selectedReferences, conflicts, unsafeSites, provenance);
+  await addScopeConflicts(
+    snapshot,
+    resolved.def,
+    newName,
+    selectedReferences,
+    conflicts,
+    unsafeSites,
+    provenance,
+    loadSource,
+  );
   for (const definition of semanticDefinitions.values()) {
     if (defNodeId(definition) === resolved.id) continue;
-    await addScopeConflicts(snapshot, definition, newName, [], conflicts, unsafeSites, provenance);
+    await addScopeConflicts(snapshot, definition, newName, [], conflicts, unsafeSites, provenance, loadSource);
   }
   // Terraform exports inputs and outputs in separate namespaces; addTerraformConflicts checks them.
   if (!isTerraformFile(snapshot.index, resolved.def.file) && !isScssFile(snapshot.index, resolved.def.file)) {
@@ -566,9 +628,14 @@ export async function previewRenameInSnapshot(
       });
       continue;
     }
-    // `{ X }` reads the variable X and names the property X at once: keep the key and rename the variable.
-    if (!isScssFile(snapshot.index, resolved.def.file) && (await isShorthandPropertySite(snapshot, candidate))) {
-      newText = `${oldText}: ${newText}`;
+    // A shorthand names both a key and a binding. Keep whichever side is not being renamed.
+    if (
+      !isScssFile(snapshot.index, resolved.def.file) &&
+      (await isShorthandPropertySite(snapshot, candidate, shorthands))
+    ) {
+      const noted = shorthands.get(shorthandKey(candidate.file, candidate.range.start.index));
+      const renamesKey = noted ?? reference?.provenance?.resolution === "member-access";
+      newText = renamesKey ? `${newText}: ${oldText}` : `${oldText}: ${newText}`;
     }
     edits.push({
       file: loaded.displayPath,
@@ -620,7 +687,8 @@ export async function previewRenameInSnapshot(
   const ownRules = isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file);
   if (!ownRules && !sigilProperty && !conflicts.length) {
     const code = normalizedEdits.filter((edit) => edit.kind !== "comment" && edit.kind !== "string");
-    for await (const conflict of newNameConflicts(snapshot, resolved.def, newName, code)) conflicts.push(conflict);
+    const found = newNameConflicts(snapshot, resolved.def, newName, code, isVariable);
+    for await (const conflict of found) conflicts.push(conflict);
   }
   let limitReason = "Textual candidate scan exceeded the requested edit limit.";
   if (omittedImplementations) limitReason = "Implementation lookup exceeded its response limit.";
@@ -746,11 +814,23 @@ async function callsMemberPair(snapshot: AgentProjectSnapshot, site: Reference):
   return support.siteCallsMemberPair(parsed.tree.rootNode.descendantForIndex(start, site.range.end.index ?? start));
 }
 
-/** Whether a candidate is a shorthand property or destructuring name, which stands for a property and a variable. */
-async function isShorthandPropertySite(snapshot: AgentProjectSnapshot, candidate: CandidateEdit): Promise<boolean> {
+function shorthandKey(file: string, start: number | undefined): string {
+  return `${fileIdentityKey(file)}:${start}`;
+}
+
+/**
+ * Whether a candidate is a shorthand property or destructuring name, which stands for a property and a variable. The Rust
+ * engine says so for its files.
+ */
+async function isShorthandPropertySite(
+  snapshot: AgentProjectSnapshot,
+  candidate: CandidateEdit,
+  known: ReadonlyMap<string, boolean>,
+): Promise<boolean> {
   const start = candidate.range.start.index;
   const end = candidate.range.end.index;
   if (start === undefined || end === undefined) return false;
+  if (engineFileOf(snapshot.index, candidate.file)) return known.has(shorthandKey(candidate.file, start));
   try {
     const parsed = await ensureParsedContextForIndex(snapshot.index, candidate.file);
     const { identifier, shorthandPropertyIdentifier, shorthandPropertyParent } = parsed.sup.nodeTypes;
@@ -770,7 +850,9 @@ function addExportDeclarationConflicts(
   newName: string,
   conflicts: RenameConflict[],
 ): void {
-  for (const moduleIndex of snapshot.index.byFile.values()) {
+  for (const moduleIndex of modulesExporting(snapshot.index, newName)) {
+    // The Rust engine has looked at the exports of its files.
+    if (engineFileOf(snapshot.index, moduleIndex.file)) continue;
     const editedExport = moduleIndex.exports.some((entry) => {
       if (entry.type === "local") {
         return definitions.has(defNodeId(entry.target)) && entry.exportedAs === entry.target.localName;
@@ -1068,7 +1150,13 @@ async function addScopeConflicts(
   conflicts: RenameConflict[],
   unsafeSites: RenameUnsafeSite[],
   provenance: SemanticProvenance,
+  loadSource: RenameSourceLoader,
 ): Promise<void> {
+  // Scope checks parse indexed source. A failed verified load already reports
+  // an unsafe site and must not be followed by parsing the replaced text.
+  if ((await loadSource(target.file)) === null) return;
+  // The Rust engine has looked at the new name where it found the uses.
+  if (engineFileOf(snapshot.index, target.file)) return;
   const support = supportForFileWithoutHeaderSample(target.file, snapshot.index.languageExtensions);
   const ecmaScriptLanguage = !!support && isJsTsLanguage(support.id);
   const privateMember = target.isMember && target.localName.startsWith("#");
@@ -1249,7 +1337,7 @@ async function addScopeConflicts(
     if (!activeImport || !localImportWillChange || seenImportFiles.has(fileIdentityKey(reference.file))) continue;
     seenImportFiles.add(fileIdentityKey(reference.file));
     const consumer = snapshot.index.byFile.get(fileIdentityKey(reference.file));
-    if (!consumer) continue;
+    if (!consumer || (await loadSource(reference.file)) === null) continue;
     let collides = false;
     try {
       const parsed = await ensureParsedContextForIndex(snapshot.index, reference.file);
@@ -1325,10 +1413,12 @@ async function loadRenameFile(
         }
         const before = await opened.handle.stat();
         const indexedSignature = snapshot.fileSignatures?.get(file) ?? snapshot.fileSignatures?.get(opened.realPath);
-        if (
-          indexedSignature &&
-          (indexedSignature.size !== before.size || indexedSignature.mtimeMs !== before.mtimeMs)
-        ) {
+        const bytes = await opened.handle.readFile();
+        const isIndexed =
+          (!indexedSignature ||
+            (indexedSignature.size === before.size && indexedSignature.mtimeMs === before.mtimeMs)) &&
+          engineHoldsSource(snapshot.index, file, bytes.toString("utf8")) !== false;
+        if (!isIndexed) {
           unsafeSites.push({
             location: { file: opened.displayPath, range: zeroRange() },
             text: "",
@@ -1337,7 +1427,6 @@ async function loadRenameFile(
           });
           return null;
         }
-        const bytes = await opened.handle.readFile();
         if (bytes.includes(0)) throw new Error("Binary source contains NUL bytes.");
         let source: string;
         try {
@@ -1345,13 +1434,7 @@ async function loadRenameFile(
         } catch {
           throw new Error("Malformed UTF-8 source cannot be renamed safely.");
         }
-        return {
-          displayPath: opened.displayPath,
-          realPath: opened.realPath,
-          source,
-          beforeSize: before.size,
-          beforeMtimeMs: before.mtimeMs,
-        };
+        return { displayPath: opened.displayPath, realPath: opened.realPath, source, before };
       } finally {
         await opened.handle.close();
       }
@@ -1392,7 +1475,9 @@ async function verifyFilesUnchanged(
     }
     try {
       const after = await fs.stat(file.realPath);
-      if (after.size === file.beforeSize && after.mtimeMs === file.beforeMtimeMs) continue;
+      const { before } = file;
+      const isSame = after.size === before.size && after.mtimeMs === before.mtimeMs && after.ctimeMs === before.ctimeMs;
+      if (isSame) continue;
       unchanged = false;
       unsafeSites.push({
         location: { file: file.displayPath, range: zeroRange() },

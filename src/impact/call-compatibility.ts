@@ -1,4 +1,5 @@
 import path from "node:path";
+import { engineViewOf } from "../engine/view.js";
 import { findUsageReferences, getCppEquivalentCallableDefinitions, goToDefinition } from "../indexer/navigation.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
 import type { ParsedFileContext } from "../indexer/parse-context.js";
@@ -614,6 +615,8 @@ async function collectVerifiedCallsiteReferences(
 ): Promise<Map<VerifiedCallsiteSweep, Reference[]>> {
   const states = sweeps.map((sweep) => startVerifiedSweep(index, sweep));
   const digests = new Map<string, Buffer>();
+  const engine = index.bloomFilters ? engineViewOf(index) : undefined;
+  const written = new Map<string, Set<number>>();
   let open = states;
 
   for (const module of index.byFile.values()) {
@@ -632,15 +635,26 @@ async function collectVerifiedCallsiteReferences(
     }
     // A filter is built from the file's identifiers, normalized as its own language normalizes them.
     const filter = index.bloomFilters?.get(file);
-    const searching = filter
-      ? wanting.filter(
-          (state) =>
-            !state.filterable ||
-            filter.mightContainDigest(
-              probeDigest(digests, support.normalizeIdentifier(state.sweep.changedSymbol.name)),
-            ),
-        )
-      : wanting;
+    const number = engine?.numbers.get(fileKey);
+    let searching = wanting;
+    if (engine && number !== undefined && module.nativeOutcome) {
+      searching = wanting.filter((state) => {
+        if (fileKey === fileIdentityKey(state.def.file)) return true;
+        const name = support.normalizeIdentifier(state.sweep.changedSymbol.name);
+        let candidates = written.get(name);
+        if (!candidates) {
+          candidates = new Set(engine.generation.spellingCandidates(name));
+          written.set(name, candidates);
+        }
+        return candidates.has(number);
+      });
+    } else if (filter) {
+      searching = wanting.filter(
+        (state) =>
+          !state.filterable ||
+          filter.mightContainDigest(probeDigest(digests, support.normalizeIdentifier(state.sweep.changedSymbol.name))),
+      );
+    }
     if (!searching.length) {
       continue;
     }

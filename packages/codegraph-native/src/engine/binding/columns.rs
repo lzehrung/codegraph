@@ -1,0 +1,490 @@
+//! Tables as they cross into JavaScript: rows of 32-bit words and one list of strings, so that a project takes a
+//! handful of calls instead of one per object. The files in `src/engine` read the same layout.
+
+use std::collections::HashMap;
+
+use napi::bindgen_prelude::Uint32Array;
+use napi_derive::napi;
+
+use super::{EngineReferences, Generation, Id};
+use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
+use crate::engine::facts::{
+    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
+    ScopeKind, SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+};
+use crate::engine::name::{HashedMap, HashedSet};
+use crate::engine::resolve::{ImportResults, ImportTarget};
+use crate::engine::tables::FileId;
+use crate::engine::text::Span;
+
+/// `files`: [file, outcome, imports, errors, build tag, marks]. The marks are 1 for a file with export clauses, and 2
+/// for one that names a framework.
+/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
+/// other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
+/// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
+/// of [`GraphColumns`], with a line of 0 when the name is missing.
+#[napi(object)]
+pub struct ModuleColumns {
+    pub strings: Vec<String>,
+    pub files: Uint32Array,
+    pub imports: Uint32Array,
+    pub errors: Uint32Array,
+}
+
+/// What the declarations of files say, which is most of all that there is to say about them.
+///
+/// `files`: [file, declarations, exports, whether it has export clauses].
+/// `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
+/// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
+/// the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
+/// 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
+/// types only, plus 2 for the one value of a module.
+#[napi(object)]
+pub struct DeclarationColumns {
+    pub strings: Vec<String>,
+    pub files: Uint32Array,
+    pub decls: Uint32Array,
+    pub exports: Uint32Array,
+}
+
+/// `edges`: [from file, from declaration, to file, to declaration, label, overridable, range of the site], with a line of
+/// 0 when the edge has no site. A 1 for overridable marks a method that others stand behind.
+/// `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
+/// function. The origin is the module, a function or an arrow function.
+///
+/// A range is [line, column, index] of its start and then of its end.
+#[napi(object)]
+pub struct GraphColumns {
+    pub edges: Uint32Array,
+    pub calls: Uint32Array,
+}
+
+/// Set beside the bits of [`Flags`] for what stands inside a function. That is narrower than a local declaration, which
+/// can also belong to a block or to the head of a type.
+const IN_FUNCTION: u32 = 1 << 30;
+
+/// Each distinct string once.
+#[derive(Default)]
+struct Strings<'g> {
+    list: Vec<String>,
+    known: HashMap<&'g str, u32>,
+}
+
+impl<'g> Strings<'g> {
+    fn add(&mut self, text: &'g str) -> u32 {
+        if let Some(known) = self.known.get(text) {
+            return *known;
+        }
+        let index = self.add_owned(text.to_string());
+        self.known.insert(text, index);
+        index
+    }
+
+    fn add_owned(&mut self, text: String) -> u32 {
+        self.list.push(text);
+        self.list.len() as u32 - 1
+    }
+}
+
+/// Both ends, because `module.\n name` spans lines, and so does a quoted name that continues on the next one.
+fn range(facts: &FileFacts, span: Span) -> [u32; 6] {
+    let [(line, column), (end_line, end_column)] = [span.start, span.end].map(|at| facts.lines.line_and_column(at));
+    [line, column, span.start, end_line, end_column, span.end]
+}
+
+fn optional_range(facts: &FileFacts, span: Option<Span>) -> [u32; 6] {
+    span.map_or([0; 6], |span| range(facts, span))
+}
+
+fn target(target: ImportTarget) -> [u32; 2] {
+    match target {
+        ImportTarget::Missing => [0, 0],
+        ImportTarget::File(file) => [1, file.0],
+        ImportTarget::Outside => [2, 0],
+    }
+}
+
+pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>) -> ModuleColumns {
+    let mut strings = Strings::default();
+    let mut rows: [Vec<u32>; 3] = Default::default();
+    for file in files {
+        let [heads, imports, errors] = &mut rows;
+        let outcome = generation.file(file).code();
+        let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
+            heads.extend([file.0, outcome, 0, 0, 0, 0]);
+            continue;
+        };
+        let loaded = loaded_names(facts);
+        for (id, import) in facts.imports.iter() {
+            let name = loaded.get(&id);
+            let (kind, imported) = match import.kind {
+                _ if name.is_some() => (0, None),
+                // The index has no word of its own for a module that is loaded as a whole.
+                ImportKind::Namespace | ImportKind::Whole => (0, None),
+                ImportKind::Named(name) => (1, Some(name)),
+                ImportKind::Default => (2, None),
+                ImportKind::Star => (3, None),
+                ImportKind::Effect | ImportKind::Dynamic => (4, None),
+            };
+            let local = import.local.or(name.map(|decl| decl.name)).map_or(0, |name| strings.add(facts.text(name)) + 1);
+            let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            imports.extend([kind, strings.add(&import.from), local, imported]);
+            imports.extend(target(targets.targets[id.index()]));
+            imports.push(u32::from(import.type_only));
+            imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
+            imports.extend(optional_range(facts, import.imported_span));
+        }
+        // Other builds take the same names from other files, on which the file depends as well.
+        let named = |id: ExportId| match &facts.exports[id].target {
+            ExportTarget::From { from, .. } | ExportTarget::Namespace { from } | ExportTarget::Star { from } => {
+                Some(from)
+            }
+            _ => None,
+        };
+        let others = targets.other_targets.iter().map(|(id, other)| (&facts.imports[*id].from, *other, false));
+        let passed_on = targets.other_exports.iter().filter_map(|(id, other)| Some((named(*id)?, *other, false)));
+        let exported = facts.exports.iter().filter_map(|(id, export)| {
+            Some((named(id)?, targets.exports[id.index()].unwrap_or(ImportTarget::Missing), export.type_only))
+        });
+        let mut loads = facts.imports.len() as u32;
+        for (from, other, type_only) in others.chain(passed_on).chain(exported) {
+            loads += 1;
+            imports.extend([4, strings.add(from), 0, 0]);
+            imports.extend(target(other));
+            imports.push(u32::from(type_only));
+            imports.extend([0; 12]);
+        }
+        errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
+        let tag = facts.build_tag.as_ref().and_then(|tag| match tag {
+            BuildTag::Is(tag) => Some(strings.add(tag)),
+            // The mark is part of the name on the other side, so it needs a string of its own.
+            BuildTag::Not(tag) => Some(strings.add_owned(format!("!{tag}"))),
+            BuildTag::Other(_) | BuildTag::Test => None,
+        });
+        heads.extend([file.0, outcome, loads, facts.errors.len() as u32]);
+        let rules = facts.rules();
+        let is_named = |name: &&str| facts.names.iter().any(|(_, text)| *text.text == **name);
+        let marks = u32::from(rules.has_export_clauses) | u32::from(rules.frameworks.iter().any(is_named)) << 1;
+        heads.extend([tag.map_or(0, |tag| tag + 1), marks]);
+    }
+    let [files, imports, errors] = rows.map(Uint32Array::from);
+    ModuleColumns { strings: strings.list, files, imports, errors }
+}
+
+/// The variables that `const kit = await import("./kit")` makes a name of a whole module, like `import * as kit`.
+fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
+    // Few files load anything, and the others need not read their terms again.
+    let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
+    let named = facts.decls.iter().filter(|_| is_loading).filter_map(|(_, decl)| {
+        let Typing::Value(value) = decl.typing else { return None };
+        let Term::Await(loaded) = facts.terms[value] else { return None };
+        let Term::Loaded(import) = facts.terms[loaded] else { return None };
+        Some((import, decl))
+    });
+    named.collect()
+}
+
+pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = FileId>) -> DeclarationColumns {
+    let mut strings = Strings::default();
+    let mut rows: [Vec<u32>; 3] = Default::default();
+    for file in files {
+        let [heads, decls, exports] = &mut rows;
+        let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
+            heads.extend([file.0, 0, 0, 0]);
+            continue;
+        };
+        let receivers: HashedMap<u32, &str> = receivers(facts).collect();
+        let mut above_overloads = HashMap::new();
+        let mut listed = 0;
+        for (id, decl) in facts.decls.iter() {
+            if decl.narrows.is_some() || decl.kind == DeclKind::Label {
+                continue;
+            }
+            listed += 1;
+            let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
+            let owner = match receivers.get(&(id.index() as u32)) {
+                Some(receiver) => strings.add(receiver) + 1,
+                None if decl.kind == DeclKind::Function && facts.rules().has_overloads => {
+                    strings.add_owned(container(facts, decl)) + 1
+                }
+                None => 0,
+            };
+            let is_inside = facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
+            // No import finds a member, so what a TypeScript module exports without a declaration is none.
+            let published = u32::from(decl.container == EXPORTS_PATH && !facts.is_untyped) * Flags::MEMBER.0;
+            let flags = decl.flags.0 & !published | if is_inside { IN_FUNCTION } else { 0 };
+            decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
+            decls.extend(range(facts, decl.span));
+            // The implementation answers for its overloads, which stand before it, also with the words above the first.
+            let mut doc = decl.doc.as_deref();
+            if decl.kind == DeclKind::Function && facts.rules().has_overloads {
+                let place = (decl.scope, decl.container, decl.name);
+                if decl.flags.has(Flags::SIGNATURE) {
+                    if let Some(doc) = doc {
+                        above_overloads.entry(place).or_insert(doc);
+                    }
+                } else {
+                    doc = doc.or_else(|| above_overloads.get(&place).copied());
+                }
+            }
+            let doc = doc.map_or(0, |doc| strings.add_owned(doc.to_string()) + 1);
+            decls.extend([least, most, owner, doc]);
+        }
+        let before = exports.len();
+        exported(facts, targets, &mut strings, exports);
+        let count = ((exports.len() - before) / 8) as u32;
+        heads.extend([file.0, listed, count, u32::from(facts.rules().has_export_clauses)]);
+    }
+    let [files, decls, exports] = rows.map(Uint32Array::from);
+    DeclarationColumns { strings: strings.list, files, decls, exports }
+}
+
+/// The place whose functions of one name are overloads of each other, as the TypeScript side spells it.
+fn container(facts: &FileFacts, decl: &Decl) -> String {
+    let scope = &facts.scopes[decl.scope];
+    match scope.kind {
+        ScopeKind::Module => "module".into(),
+        ScopeKind::Namespace => format!("namespace:{}", scope.span.start),
+        ScopeKind::Type => format!("type:{}", scope.span.start),
+        ScopeKind::Block | ScopeKind::Head | ScopeKind::Function => format!("block:{}", scope.span.start),
+    }
+}
+
+/// The written receiver type of each Go method.
+fn receivers(facts: &FileFacts) -> impl Iterator<Item = (u32, &str)> {
+    facts.decls.iter().filter_map(|(id, decl)| {
+        let receiver = facts.signatures[decl.signature?].receiver?;
+        let crate::engine::facts::Term::Name(name) = facts.terms[receiver] else { return None };
+        Some((id.index() as u32, facts.text(facts.uses[name].name)))
+    })
+}
+
+fn is_type_only(decl: &Decl) -> bool {
+    matches!(decl.kind, DeclKind::Interface | DeclKind::Type)
+}
+
+fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
+    let signature = &facts.signatures[id];
+    [u32::from(signature.min_args) + 1, signature.max_args.map_or(0, |most| u32::from(most) + 1)]
+}
+
+fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+    if !facts.rules().has_export_clauses {
+        // Every package-level name and method can be reached from other files of the package.
+        let shared = |decl: &Decl| {
+            let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);
+            let field = decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::METHOD);
+            !hidden && !field && !decl.flags.has(Flags::SIGNATURE) && decl.narrows.is_none()
+        };
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| shared(decl)) {
+            rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+        }
+        return;
+    }
+    let mut declared: HashedMap<_, u32> = HashedMap::default();
+    let is_own = |decl: &Decl| decl.scope.index() == 0 && !decl.flags.has(Flags::MEMBER);
+    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_own(decl)) {
+        let known = declared.entry(facts.name(decl.name)).or_insert(id.index() as u32);
+        let other = &facts.decls[Id::new(*known as usize)];
+        // The implementation stands after its overloads, and a value comes before a type of the same name.
+        let is_implementation = !decl.flags.has(Flags::SIGNATURE) && other.flags.has(Flags::SIGNATURE);
+        if is_implementation || is_type_only(other) && !is_type_only(decl) {
+            *known = id.index() as u32;
+        }
+    }
+    let in_clauses = facts.uses.iter().filter(|(_, each)| each.usage == Usage::Either);
+    let in_clauses: HashedSet<_> = in_clauses.map(|(_, each)| facts.name(each.name)).collect();
+    for (id, export) in facts.exports.iter() {
+        // To other files the one value of a module is its default, however the module hands it out.
+        let shown = |name| if facts.text(name) == WHOLE { "default" } else { facts.text(name) };
+        let name = export.name.map_or(0, |name| strings.add(shown(name)) + 1);
+        let (mut lead, mut type_only) = (leads.exports[id.index()], export.type_only);
+        let (kind, decl, from, imported) = match &export.target {
+            ExportTarget::Open => continue,
+            ExportTarget::Own(decl) => (0, decl.index() as u32 + 1, 0, 0),
+            ExportTarget::Local(own) => match declared.get(&facts.name(*own)) {
+                // The index finds a type by its name where that is what others see and no clause exports it.
+                Some(decl)
+                    if is_type_only(&facts.decls[Id::new(*decl as usize)])
+                        && export.name.is_some_and(|name| facts.name(name) == facts.name(*own))
+                        && !in_clauses.contains(&facts.name(*own)) =>
+                {
+                    continue;
+                }
+                Some(decl) => (0, decl + 1, 0, 0),
+                None => {
+                    // An import that the module passes on. A name that is neither has no entry.
+                    let Some((id, import)) = facts.imports.iter().find(|(_, import)| import.local == Some(*own)) else {
+                        continue;
+                    };
+                    lead = Some(leads.targets[id.index()]);
+                    type_only |= import.type_only;
+                    let imported = match import.kind {
+                        ImportKind::Named(name) => facts.text(name),
+                        _ => "default",
+                    };
+                    let kind = if import.kind == ImportKind::Namespace { 3 } else { 2 };
+                    (kind, 1, strings.add(&import.from) + 1, strings.add(imported) + 1)
+                }
+            },
+            ExportTarget::From { from, imported } => {
+                (2, 0, strings.add(from) + 1, strings.add(facts.text(*imported)) + 1)
+            }
+            ExportTarget::Namespace { from } => (3, 0, strings.add(from) + 1, 0),
+            ExportTarget::Star { from } => (4, 0, strings.add(from) + 1, 0),
+        };
+        rows.extend([kind, name, decl, from, imported]);
+        rows.extend(target(lead.unwrap_or(ImportTarget::Missing)));
+        let is_whole = export.name.is_some_and(|name| facts.text(name) == WHOLE);
+        rows.push(u32::from(type_only) | u32::from(is_whole) << 1);
+    }
+    for base in facts.bases.iter().filter(|base| base.of == EXPORTS_PATH) {
+        spread(facts, leads, base.term, strings, rows);
+    }
+}
+
+/// What `module.exports = { ...value }` exports: all names of a module, the members of an object of the file, or names
+/// that nobody knows.
+fn spread<'g>(
+    facts: &'g FileFacts,
+    leads: &ImportResults,
+    value: TermId,
+    strings: &mut Strings<'g>,
+    rows: &mut Vec<u32>,
+) {
+    let named = |id: UseId| (facts.uses[id].place == Place::Bare).then_some(facts.uses[id].lexical);
+    let (name, import, object) = match facts.terms[value] {
+        Term::Loaded(import) => (None, Some(import), None),
+        Term::Name(id) => {
+            let name = Some(facts.text(facts.uses[id].name));
+            match named(id) {
+                Some(Lexical::Import(import)) => (name, Some(import), None),
+                Some(Lexical::Local(decl)) => (name, None, Some(facts.decls[decl].typing)),
+                _ => (name, None, None),
+            }
+        }
+        _ => (None, None, None),
+    };
+    if let Some(import) = import {
+        rows.extend([4, 0, 0, strings.add(&facts.imports[import].from) + 1, 0]);
+        rows.extend(target(leads.targets[import.index()]));
+        rows.push(0);
+        return;
+    }
+    let path = object.and_then(|typing| match typing {
+        Typing::Value(term) => Some(facts.terms[term]),
+        _ => None,
+    });
+    if let Some(Term::Inline(path)) = path {
+        let members = facts.decls.iter().filter(|(_, decl)| decl.container == path && decl.flags.has(Flags::MEMBER));
+        for (id, decl) in members {
+            // The token of `{ name }` is a use of what the name stands for as well.
+            let mut roles = facts.uses_at(decl.span.start).filter(|id| facts.uses[*id].span == decl.span);
+            let own = if let Some(Lexical::Local(other)) = roles.find_map(named) { other } else { id };
+            rows.extend([0, strings.add(facts.text(decl.name)) + 1, own.index() as u32 + 1, 0, 0]);
+            rows.extend(target(ImportTarget::Missing));
+            rows.push(0);
+        }
+    } else if let Some(name) = name {
+        rows.extend([5, strings.add(name) + 1, 0, 0, 0]);
+        rows.extend(target(ImportTarget::Missing));
+        rows.push(0);
+    }
+}
+
+pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
+    let mut edges = Vec::with_capacity(graph.edges.len() * 12);
+    for edge in &graph.edges {
+        edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
+        let is_overridable = edge.from.get(generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
+        edges.extend([edge.label as u32, u32::from(is_overridable)]);
+        let site = edge.site.zip(generation.facts(edge.from.file)).map(|(span, facts)| range(facts, span));
+        edges.extend(site.unwrap_or_default());
+    }
+    let mut calls = Vec::with_capacity(graph.outer_calls.len() * 16);
+    for call in &graph.outer_calls {
+        let Some(facts) = generation.facts(call.file) else { continue };
+        let (span, origin) = match call.origin {
+            Origin::Module => (Span { start: 0, end: facts.lines.len() }, 0),
+            Origin::Anonymous(span, is_arrow) => (span, 1 + u32::from(is_arrow)),
+        };
+        calls.push(call.file.0);
+        calls.extend(range(facts, span));
+        calls.extend([origin, call.to.file.0, call.to.decl.index() as u32]);
+        calls.extend(range(facts, call.at));
+    }
+    GraphColumns { edges: edges.into(), calls: calls.into() }
+}
+
+pub(super) fn references(generation: &Generation, found: &References) -> EngineReferences {
+    let mut names = Strings::default();
+    let mut sites = Vec::with_capacity(found.sites.len() * 11);
+    for site in &found.sites {
+        let Some(facts) = generation.facts(site.file) else { continue };
+        let each = &facts.uses[site.at];
+        sites.push(site.file.0);
+        sites.extend(range(facts, each.span));
+        let import = site.through.map_or(0, |through| through.import.index() as u32 + 1);
+        let member = site.through.filter(|through| through.is_member);
+        let member = member.map_or(0, |_| names.add(facts.text(each.name)) + 1);
+        sites.extend([site.how as u32, place(each.place), import, member]);
+    }
+    let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
+    let shorthands = found.shorthands.iter().flat_map(|(file, start, is_key)| [file.0, *start, u32::from(*is_key)]);
+    let shorthands: Vec<_> = shorthands.collect();
+    EngineReferences {
+        names: names.list,
+        sites: sites.into(),
+        doubts: doubt_rows(generation, &found.doubts).into(),
+        complete: found.is_complete(),
+        obstacles: doubt_rows(generation, &found.obstacles).into(),
+        twins: twins.into(),
+        shorthands: shorthands.into(),
+        is_variable: found.is_variable,
+    }
+}
+
+/// [kind, file, range] of each doubt, with a range of zeros for one that has no place.
+fn doubt_rows(generation: &Generation, doubts: &[Doubt]) -> Vec<u32> {
+    let mut rows = Vec::with_capacity(doubts.len() * 8);
+    for doubt in doubts {
+        let at = doubt.at.zip(generation.facts(doubt.file)).map(|(at, facts)| facts.uses[at].span);
+        let quoted = if let DoubtKind::Quoted(at) = doubt.kind { Some(at) } else { None };
+        let at = at.or(quoted).zip(generation.facts(doubt.file)).map(|(at, facts)| range(facts, at));
+        rows.extend([doubt.kind.code(), doubt.file.0]);
+        rows.extend(at.unwrap_or_default());
+    }
+    rows
+}
+
+/// 1 and 2 for the two names an import can have, 3 for a name in an export clause, 0 for everything else.
+fn place(place: Place) -> u32 {
+    match place {
+        Place::Import(_) => 1,
+        Place::ImportAlias(_) => 2,
+        Place::ReExport(_) | Place::ExportAlias(_) => 3,
+        _ => 0,
+    }
+}
+
+/// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
+#[napi]
+pub fn engine_layout() -> u32 {
+    14
+}
+
+/// The names of the labels, in the order of [`EdgeLabel`].
+#[napi]
+pub fn engine_edge_labels() -> Vec<String> {
+    use EdgeLabel::*;
+    let label = |label| match label {
+        Calls => "calls",
+        Uses => "uses",
+        Instantiates => "instantiates",
+        MemberOf => "member_of",
+        Extends => "extends",
+        Implements => "implements",
+    };
+    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements];
+    all.map(|each| label(each).to_string()).to_vec()
+}

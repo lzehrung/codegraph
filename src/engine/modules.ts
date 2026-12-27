@@ -1,0 +1,398 @@
+/** Turns the engine's module columns into the ordinary objects of a project index. */
+import type { ImportBinding } from "../indexer/import-types.js";
+import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
+import type { CallableIdentity } from "../languages/callable-arity.js";
+import type { NativeFallbackReason } from "../native/contracts.js";
+import type { Edge, Range } from "../types.js";
+import type { EngineDeclarationColumns, EngineModuleColumns } from "./contracts.js";
+
+/** One file of a generation. */
+export type EngineModule = {
+  module: ModuleIndex;
+  /** Its imports by the engine's numbers, without those that bind nothing. */
+  imports: (ImportBinding | undefined)[];
+  /** What the names of packages of several files open, by the numbers of the imports. */
+  packages: SymbolDef[];
+  edges: Edge[];
+  /** Why the file has no symbols. */
+  failure?: string;
+  fallbackReason?: NativeFallbackReason;
+  /** Whether the file spells `angular`, the global object of AngularJS. */
+  hasAngular: boolean;
+};
+
+/** What the declarations of a file say, and the two lists of its module that show them. */
+export type EngineDeclarations = {
+  /** All of them by the engine's numbers. */
+  declarations: (SymbolDef | undefined)[];
+  /** Those that hold a function although the index lists them as variables. */
+  callables: SymbolDef[];
+  /** The abstract classes. */
+  abstracts: SymbolDef[];
+  locals: SymbolDef[];
+  exports: ExportEntry[];
+};
+
+/** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
+export const FAILURES: Readonly<Record<number, string>> = {
+  2: "The file could not be read",
+  3: "The parser failed on the file",
+  4: "The source nests too deeply to be read",
+  5: "The source is too large to be read",
+  6: "The Rust engine failed on the file",
+};
+
+const SOURCE_TOO_LARGE = 5;
+const NO_TEXT = 2;
+
+/** The code of a file that was read although its bytes are not UTF-8 (`SourceFile::code`): its lists are partial. */
+const REPLACED_BYTES = 7;
+
+const FILE_WORDS = 6;
+const IMPORT_WORDS = 19;
+const DECLARED_WORDS = 4;
+const DECL_WORDS = 14;
+const EXPORT_WORDS = 8;
+
+/** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
+const FLAG = {
+  member: 1 << 1,
+  typeParameter: 1 << 4,
+  signature: 1 << 9,
+  structural: 1 << 10,
+  callable: 1 << 12,
+  unlisted: 1 << 13,
+  overridable: 1 << 14,
+  inFunction: 1 << 30,
+} as const;
+
+/** By the number of a `DeclKind`. Interfaces, enums and namespaces are types to the index. */
+const KINDS: readonly SymbolKind[] = [
+  SymbolKind.Function,
+  SymbolKind.Class,
+  SymbolKind.TypeAlias,
+  SymbolKind.TypeAlias,
+  SymbolKind.TypeAlias,
+  SymbolKind.TypeAlias,
+  SymbolKind.Variable,
+];
+
+/** The bits of the last word of an export: it is about types only, and it is the one value that the module hands out. */
+const TYPE_ONLY = 1;
+const WHOLE_VALUE = 2;
+
+/** A range as line, column and index of both ends. */
+export function readRange(words: Uint32Array, at: number): Range {
+  return {
+    start: { line: words[at]!, column: words[at + 1]!, index: words[at + 2]! },
+    end: { line: words[at + 3]!, column: words[at + 4]!, index: words[at + 5]! },
+  };
+}
+
+type ModuleList = "exports" | "locals";
+
+type ReadLists = (module: ModuleIndex) => Pick<ModuleIndex, ModuleList>;
+
+/** Who says what the lists of a module hold that nobody has read yet. */
+const listsOf = new WeakMap<ModuleIndex, ReadLists>();
+
+/** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
+function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
+  // False for a frozen or sealed module. That one keeps the accessor, which finds the same list each time.
+  const settle = (module: ModuleIndex, value: unknown): boolean =>
+    Reflect.defineProperty(module, name, { value, writable: true, enumerable: true, configurable: true });
+  return {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const list = listsOf.get(this)!(this)[name];
+      settle(this, list);
+      return list;
+    },
+    set(list: unknown) {
+      if (!settle(this, list)) throw new TypeError(`Nobody can change the ${name} of this module any more.`);
+    },
+  };
+}
+
+/** One pair for all modules, because V8 only keeps objects small whose accessors are the same. */
+const LISTS = { exports: readLater("exports"), locals: readLater("locals") };
+
+/**
+ * Lets `lists` say what the lists of a module hold. Those that somebody has read or set are forgotten, except in a module
+ * that somebody has frozen or sealed. That one keeps them, and they are the same in every state that has the module.
+ */
+export function readListsFrom(module: ModuleIndex, lists: ReadLists): void {
+  listsOf.set(module, lists);
+  for (const name of ["locals", "exports"] as const) {
+    if (!Object.getOwnPropertyDescriptor(module, name)?.get) Reflect.defineProperty(module, name, LISTS[name]);
+  }
+}
+
+/**
+ * Decodes the files of `columns`, calling `add` once per file in their order. The declarations, which are most of a
+ * project, wait until somebody reads a list of the module (`readListsFrom`).
+ */
+export function decodeModules(
+  columns: EngineModuleColumns,
+  pathOf: (file: number) => string,
+  add: (file: number, decoded: EngineModule) => void,
+): void {
+  const { strings, files } = columns;
+  let importAt = 0;
+  let errorAt = 0;
+  for (let at = 0; at < files.length; at += FILE_WORDS) {
+    const number = files[at]!;
+    const file = pathOf(number);
+    const code = files[at + 1]!;
+    const failure = FAILURES[code];
+    const family = files[at + 5]!;
+    const isEcma = (family & 1) !== 0;
+    const hasAngular = (family & 2) !== 0;
+    const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
+    const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
+    const tooLarge = code === SOURCE_TOO_LARGE;
+    if ((failure && !tooLarge) || code === REPLACED_BYTES) module.parserDegraded = true;
+    const fallbackReason = tooLarge ? "sourceTooLarge" : failure && code !== NO_TEXT && "queryFailure";
+    if (fallbackReason) module.nativeOutcome = "skipped";
+    if (!failure) {
+      module.nativeOutcome = "used";
+      module.docstringsChecked = true;
+    }
+    const imports: (ImportBinding | undefined)[] = [];
+    const packages: SymbolDef[] = [];
+    const edges: Edge[] = [];
+    const loaded = new Set<string>();
+    const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
+      // Several names from one module are one dependency.
+      const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}`;
+      if (isEcma && loaded.size === loaded.add(key).size) return;
+      edges.push(importEdge(file, raw, target, typeOnly));
+    };
+    for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
+      const from = strings[columns.imports[importAt + 1]!]!;
+      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf);
+      const binding = isEcma
+        ? decodeEcmaImport(columns.imports, importAt, strings, target)
+        : decodeImport(columns.imports, importAt, strings, target);
+      imports.push(binding ?? undefined);
+      if (!isEcma) {
+        // A name of its own stands before the path.
+        const range = readRange(columns.imports, importAt + (columns.imports[importAt + 2] ? 7 : 13));
+        packages.push({
+          file,
+          localName: packageName(columns.imports, importAt, strings),
+          kind: SymbolKind.Module,
+          range,
+        });
+      }
+      if (binding) module.imports.push(binding);
+      addEdge(from, target, columns.imports[importAt + 6] === 1);
+    }
+    for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
+      const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
+      module.parseErrorRanges!.push({ startIndex, endIndex });
+    }
+    const tag = files[at + 4]!;
+    if (tag) module.goBuildTag = strings[tag - 1]!;
+    add(number, {
+      module,
+      imports,
+      packages,
+      edges,
+      hasAngular,
+      ...(failure ? { failure } : {}),
+      ...(fallbackReason ? { fallbackReason } : {}),
+    });
+  }
+}
+
+/** Decodes the declarations of the files of `columns`, calling `add` once per file in their order. */
+export function decodeDeclarations(
+  columns: EngineDeclarationColumns,
+  pathOf: (file: number) => string,
+  add: (file: number, decoded: EngineDeclarations) => void,
+): void {
+  const { strings, files, decls } = columns;
+  let declAt = 0;
+  let exportAt = 0;
+  for (let at = 0; at < files.length; at += DECLARED_WORDS) {
+    const file = pathOf(files[at]!);
+    const isEcma = files[at + 3] === 1;
+    const decoded: EngineDeclarations = { declarations: [], callables: [], abstracts: [], locals: [], exports: [] };
+    for (const end = declAt + files[at + 1]! * DECL_WORDS; declAt < end; declAt += DECL_WORDS) {
+      const flags = decls[declAt + 3]!;
+      const def = decodeDeclaration(decls, declAt, strings, file, isEcma);
+      decoded.declarations[decls[declAt]!] = def;
+      if (flags & FLAG.unlisted) continue;
+      decoded.locals.push(def);
+      if (flags & FLAG.callable) decoded.callables.push(def);
+      if (flags & FLAG.overridable && def.kind === SymbolKind.Class) decoded.abstracts.push(def);
+    }
+    for (const end = exportAt + files[at + 2]! * EXPORT_WORDS; exportAt < end; exportAt += EXPORT_WORDS) {
+      const entry = decodeExport(columns.exports, exportAt, strings, decoded.declarations, pathOf);
+      if (entry) decoded.exports.push(entry);
+    }
+    add(files[at]!, decoded);
+  }
+}
+
+function decodeDeclaration(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  file: string,
+  isEcma: boolean,
+): SymbolDef {
+  const flags = words[at + 3]!;
+  const localName = strings[words[at + 1]!]!;
+  const kind = KINDS[words[at + 2]!]!;
+  const range = readRange(words, at + 4);
+  const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
+  if (kind === SymbolKind.Function) {
+    def.callable = isEcma ? decodeEcmaCallable(words, at, strings, def) : decodeCallable(words, at, strings, def);
+    def.complexity = 1;
+  }
+  if (kind === SymbolKind.Class) def.complexity = 1;
+  // The index marks the members of an ECMAScript type, but among Go's only the methods of an interface.
+  if (flags & FLAG.member && (isEcma || flags & FLAG.signature)) def.isMember = true;
+  if (flags & FLAG.structural) def.structuralProperty = true;
+  if (flags & FLAG.typeParameter) def.typeParameter = true;
+  if (flags & FLAG.inFunction) def.functionScoped = true;
+  const doc = words[at + 13]!;
+  if (doc) def.docstring = strings[doc - 1]!;
+  return def;
+}
+
+function decodeCallable(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  { file, localName, range }: SymbolDef,
+): CallableIdentity {
+  const owner = words[at + 12]!;
+  return {
+    kind: owner ? "instance-method" : "function",
+    arity: decodeArity(words, at),
+    owner: owner ? strings[owner - 1]! : "",
+    key: `${file}\0${localName}\0${range.start.index}\0${range.end.index}`,
+  };
+}
+
+function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] {
+  const least = words[at + 10]!;
+  const most = words[at + 11]!;
+  return least ? { minArgs: least - 1, maxArgs: most ? most - 1 : null } : null;
+}
+
+function decodeEcmaCallable(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  { file, localName }: SymbolDef,
+): CallableIdentity {
+  const owner = strings[words[at + 12]! - 1]!;
+  const role = words[at + 3]! & FLAG.signature ? "signature" : "implementation";
+  return { kind: "function", arity: decodeArity(words, at), owner, key: `${file}\0${owner}\0${localName}`, role };
+}
+
+type ImportTarget = string | { external: string };
+
+function decodeTarget(words: Uint32Array, at: number, from: string, pathOf: (file: number) => string): ImportTarget {
+  return words[at] === 1 ? pathOf(words[at + 1]!) : { external: from };
+}
+
+/** The name that an import gives a package, or else the last part of its path. */
+function packageName(words: Uint32Array, at: number, strings: readonly string[]): string {
+  const from = strings[words[at + 1]!]!;
+  const local = words[at + 2]!;
+  return local ? strings[local - 1]! : from.slice(from.lastIndexOf("/") + 1);
+}
+
+function decodeImport(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  resolved: ImportTarget,
+): ImportBinding | null {
+  const from = strings[words[at + 1]!]!;
+  switch (words[at]) {
+    case 0:
+      return { kind: "namespace", localNS: packageName(words, at, strings), from, resolved };
+    case 3:
+      return { kind: "star", from, resolved };
+    default:
+      return null;
+  }
+}
+
+function decodeEcmaImport(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  resolved: ImportTarget,
+): ImportBinding | null {
+  const from = strings[words[at + 1]!]!;
+  const local = words[at + 2]! && strings[words[at + 2]! - 1]!;
+  if (!local) return null;
+  const localRange = readRange(words, at + 7);
+  const typeOnly = words[at + 6] === 1;
+  if (words[at] === 0) return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  if (words[at] === 2) return { kind: "default", local, from, localRange, resolved, typeOnly };
+  const imported = strings[words[at + 3]! - 1]!;
+  const importedRange = readRange(words, at + 13);
+  const isAlias = importedRange.start.index !== localRange.start.index;
+  return {
+    kind: "named",
+    local,
+    imported,
+    from,
+    ...(isAlias ? { explicitAlias: true } : {}),
+    importedRange,
+    localRange,
+    resolved,
+    typeOnly,
+  };
+}
+
+function importEdge(from: string, raw: string, target: ImportTarget, typeOnly: boolean): Edge {
+  const rest = typeOnly ? { raw, typeOnly } : { raw };
+  if (typeof target === "string") return { from, to: { type: "file", path: target }, ...rest };
+  return { from, to: { type: "external", name: target.external }, ...rest };
+}
+
+function decodeExport(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  declarations: readonly (SymbolDef | undefined)[],
+  pathOf: (file: number) => string,
+): ExportEntry | null {
+  const exportedAs = strings[words[at + 1]! - 1] ?? "";
+  if (words[at] === 0) {
+    const target = declarations[words[at + 2]! - 1];
+    if (!target || !exportedAs) return null;
+    const isWhole = !!(words[at + 7]! & WHOLE_VALUE);
+    return { type: "local", exportedAs, target, ...(isWhole ? { mechanism: "cjs-module-value" } : {}) };
+  }
+  if (words[at] === 5) {
+    const unknown = `<unresolved cjs spread: ${exportedAs}>`;
+    return { type: "namespaceReexport", exportedAs: unknown, fromModule: unknown };
+  }
+  const moduleSpecifier = strings[words[at + 3]! - 1]!;
+  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf);
+  const fromModule = typeof resolved === "string" ? resolved : moduleSpecifier;
+  const typeOnly = !!(words[at + 7]! & TYPE_ONLY);
+  const ofTypes = typeOnly ? { typeOnly } : {};
+  const forwards = words[at + 2] ? { forwardsImportBinding: true } : {};
+  switch (words[at]) {
+    case 2: {
+      const sourceSpecifier = strings[words[at + 4]! - 1]!;
+      return { type: "reexport", exportedAs, fromModule, moduleSpecifier, sourceSpecifier, typeOnly, ...forwards };
+    }
+    case 3:
+      return { type: "namespaceReexport", exportedAs, fromModule, moduleSpecifier, ...forwards, ...ofTypes };
+    default:
+      return { type: "exportStar", fromModule, moduleSpecifier, sourceSpecifier: moduleSpecifier, ...ofTypes };
+  }
+}

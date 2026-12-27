@@ -5,6 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import * as buildCache from "../src/indexer/build-cache.js";
 import { buildProjectIndexFromFiles, buildProjectIndexIncremental } from "../src/indexer/build-index.js";
 import type { BuildReport, BuildTimingStep } from "../src/indexer/types.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const temps = createTempRootRegistry();
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 function manifestPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  return path.join(cacheFolder(root), "manifest.json");
 }
 
 async function writeEntry(root: string, content: string): Promise<string> {

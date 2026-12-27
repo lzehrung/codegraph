@@ -16,6 +16,7 @@ import {
   tool_impactFromDiffText,
 } from "../src/agent-tools.js";
 import { copyFixtureSubset, mkTmpDir, readOnlySamplePath } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import * as loadCurrentIndexModule from "../src/indexer/load-current-index.js";
 import * as navigationModule from "../src/indexer/navigation.js";
@@ -318,8 +319,8 @@ describe("Agent Tools", () => {
 
   it("tool_goToDefinition should find definition", async () => {
     const mainFile = path.join(samplePath, "main.ts");
-    // Line 7, column 25 is helperFunction() call which is imported from utils.ts
-    const result = await tool_goToDefinition(samplePath, mainFile, 7, 25);
+    // Line 7, column 27 is the name behind the dot in utils.helperFunction().
+    const result = await tool_goToDefinition(samplePath, mainFile, 7, 27);
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
       expect(result.definition!.file).toBe("utils.ts");
@@ -327,8 +328,8 @@ describe("Agent Tools", () => {
       expect(path.isAbsolute(result.definition!.file)).toBe(false);
       expect(path.isAbsolute(result.via?.importedFrom ?? "")).toBe(false);
       expect(typeof result.via?.exportedName).toBe("string");
-      expect(result.provenance?.resolution).toBe("namespace");
-      expect(result.provenance?.confidence).toBe("medium");
+      expect(result.provenance?.resolution).toBe("member-access");
+      expect(result.provenance?.confidence).toBe(byEngine("the confidence of a proof", "medium", "high"));
     }
   });
 
@@ -391,7 +392,7 @@ describe("Agent Tools", () => {
   });
 
   it("tool_goToDefinition handles relative paths", async () => {
-    const result = await tool_goToDefinition(samplePath, "main.ts", 7, 25);
+    const result = await tool_goToDefinition(samplePath, "main.ts", 7, 27);
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
       expect(result.definition!.file).toBe("utils.ts");
@@ -511,7 +512,7 @@ index 1111111..2222222 100644
       const hotspots = await tool_getHotspots(samplePath, { limit: 5, index });
       const graph = await tool_getGraph(samplePath, { index });
       const impact = await tool_impactJSON(samplePath, { provider: "raw", diffText }, { index });
-      const definition = await tool_goToDefinition(samplePath, "main.ts", 7, 25, index);
+      const definition = await tool_goToDefinition(samplePath, "main.ts", 7, 27, index);
       const references = await tool_findReferences(samplePath, "utils.ts", 1, 17, index);
 
       expect(overview.status).toBe("ok");

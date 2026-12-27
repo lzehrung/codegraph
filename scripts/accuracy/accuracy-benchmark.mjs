@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { engineMode } from "../conform/engine-evidence.mjs";
 import {
   aggregateReports,
   renderReport,
@@ -322,6 +323,7 @@ async function benchmark(repository, options, api, internals) {
   timings.queries = performance.now() - phase;
   const report = {
     schemaVersion: 1,
+    engine: engineMode(),
     repository,
     request,
     oracle,

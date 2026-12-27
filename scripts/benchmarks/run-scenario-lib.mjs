@@ -5,6 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { calculateScenarioDigest } from "./benchmark-contract-lib.mjs";
+import { engineMode } from "../conform/engine-evidence.mjs";
 
 export const DEFAULT_SCENARIO_FILE = "docs/benchmarks/scenarios.json";
 export const DEFAULT_RUNS = 3;
@@ -856,6 +857,7 @@ export function createEnvironmentMetadata(options = {}) {
     nodeVersion: processObject.version,
     platform: processObject.platform,
     arch: processObject.arch,
+    engine: engineMode(),
     cpuModel,
     logicalCpus: cpus.length,
     totalMemoryBytes: osModule.totalmem(),

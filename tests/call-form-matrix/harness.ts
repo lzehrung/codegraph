@@ -56,10 +56,11 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
+import { RUST_ENGINE, useTypeScriptEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
-import { SCENARIO_GAPS } from "./scenarios/gaps.js";
+import { RUST_ENGINE_CELLS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
 import type {
   Language,
   LanguageScenarios,
@@ -750,15 +751,20 @@ export async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Pr
 export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
   for (const cell of cells) {
     describe(cell.id, () => {
+      const difference = RUST_ENGINE_CELLS[cell.id];
+      const checkCell = (): Promise<void> => {
+        if (difference) useTypeScriptEngine(difference);
+        return runCellCore(cell);
+      };
       const gap = cell.knownGap;
       if (gap) {
         it.fails(
           `${cell.id}: resolves and agrees across goto, references, and the detailed graph (${gap.reason})`,
-          () => runCellCore(cell),
+          checkCell,
         );
         return;
       }
-      it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, () => runCellCore(cell));
+      it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, checkCell);
       it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () =>
         runUnrelatedDecoyMetamorphic(cell));
       it(`${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`, () =>
@@ -834,7 +840,14 @@ function meantTags(meaning: ScenarioMeaning): string[] {
   if (meaning === null) return [];
   if (typeof meaning === "string") return [meaning];
   if ("either" in meaning) return [...meaning.either];
+  if ("builds" in meaning) return [...meaning.builds];
   return meaning.filter((tag): tag is string => tag !== null);
+}
+
+/** Whether an engine may leave the use without a target. */
+function mayMeanNothing(meaning: ScenarioMeaning): boolean {
+  if (typeof meaning === "string") return false;
+  return !Array.isArray(meaning) || meaning.includes(null);
 }
 
 type ScenarioWorld = {
@@ -921,12 +934,10 @@ function isCall(world: ScenarioWorld, place: ScenarioPlace): boolean {
 
 async function checkDefinition(world: ScenarioWorld, tag: string, meaning: ScenarioMeaning): Promise<string[]> {
   const goto = await world.engine.goToDefinition(world.index, absolutePosition(world, tag));
+  if (goto.status !== "ok") return mayMeanNothing(meaning) ? [] : [`cautious: definition ${tag}: not found`];
   const unproven = meaning === null || (typeof meaning === "object" && "either" in meaning);
-  const meant = meantTags(meaning);
-  if (goto.status !== "ok") {
-    const mayBeNothing = unproven || (Array.isArray(meaning) && meaning.includes(null));
-    return mayBeNothing ? [] : [`cautious: definition ${tag}: not found`];
-  }
+  const byBuild = meaning !== null && typeof meaning === "object" && "builds" in meaning;
+  const meant = byBuild ? meaning.builds.slice(0, 1) : meantTags(meaning);
   const opened = nameDefinition(world, goto.definition);
   if (unproven || !meant.includes(opened)) return [`wrong: definition ${tag}: opens ${opened}`];
   return [];
@@ -960,8 +971,7 @@ function checkEdges(world: ScenarioWorld, tag: string, meaning: ScenarioMeaning)
   for (const name of targets) {
     if (!meant.includes(name) || partOfAChoice) failures.push(`wrong: graph ${tag}: edge to ${name}`);
   }
-  const mayBeNothing = Array.isArray(meaning) && meaning.includes(null);
-  const provenCall = !either && !mayBeNothing && meant.length && isCall(world, place);
+  const provenCall = !mayMeanNothing(meaning) && meant.length && isCall(world, place);
   // A call of a variable or property value needs no edge; a call of a function or class does.
   const callable = [...world.identities].some(([id, name]) => {
     const kind = world.graph.nodes.get(id)?.kind;
@@ -1131,8 +1141,9 @@ export async function evaluateScenario(
 
 /** Registers one test per scenario cell of a language under the enclosing `describe`. */
 export function registerScenarioSuite(language: Language, scenarios: LanguageScenarios): void {
+  const gaps = scenarioGaps(RUST_ENGINE);
   for (const cell of scenarioCells(language, scenarios)) {
-    const gap = SCENARIO_GAPS[cell.id];
+    const gap = gaps[cell.id];
     it(`${cell.id}: answers match the language, apart from its listed gaps`, async () => {
       expect(await evaluateScenario(cell)).toEqual(gap?.failures ?? []);
     });

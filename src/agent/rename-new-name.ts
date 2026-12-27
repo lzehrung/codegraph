@@ -1,4 +1,5 @@
 import path from "node:path";
+import { engineFileOf } from "../engine/view.js";
 import { nearestMemberContainer } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { getCompilationUnitPeers } from "../indexer/compilation-units.js";
 import { getCachedScope, visitNamedNodeSpellings } from "../indexer/navigation-references.js";
@@ -42,6 +43,14 @@ function declaresMember(owner: SyntaxNodeLike, node: SyntaxNodeLike, name: strin
   return locals.some((def) => def.isMember && def.localName === name && def.range.start.index === node.startIndex);
 }
 
+/** The word that the language keeps for itself, if a rename takes or gives up one. A member has a dot in front. */
+function keptWord(sup: LanguageSupport, { kind, localName }: SymbolDef, newName: string, dot: string) {
+  const { reservedNames, reservedTypeNames, fixedNames } = sup.identifierValidation ?? {};
+  const isType = kind === SymbolKind.Class || kind === SymbolKind.Interface || kind === SymbolKind.TypeAlias;
+  if (reservedNames?.test(dot + newName) || (isType && reservedTypeNames?.test(newName))) return newName;
+  return [newName, localName].find((name) => fixedNames?.test(dot + name));
+}
+
 /** The runner sees prefixes and exact hook names, not references to their declarations. */
 function changesTestDiscovery(sup: LanguageSupport, file: string, target: SymbolDef, newName: string): boolean {
   const rules = sup.identifierValidation?.discoveredTestNames;
@@ -57,6 +66,16 @@ function changesTestDiscovery(sup: LanguageSupport, file: string, target: Symbol
     if (before !== after) return true;
   }
   return false;
+}
+
+/** Why the language or its test runners refuse the new name, whatever else is declared. A member has a dot in front. */
+function wordConflict(sup: LanguageSupport, file: string, target: SymbolDef, newName: string, dot: string) {
+  const kept = keptWord(sup, target, newName, dot);
+  let message = kept && `The language keeps "${kept}" for itself.`;
+  if (!kept && changesTestDiscovery(sup, file, target, newName)) {
+    message = `Renaming "${target.localName}" to "${newName}" changes test runner discovery.`;
+  }
+  return message && { file, location: { file, range: target.range }, reason: "invalid_identifier" as const, message };
 }
 
 /** What the language or a declaration in `module` already means by `newName`; `target` is one of its own. */
@@ -90,21 +109,9 @@ async function* conflictsInFile(
   const functionOf = (scope: Scope): Scope | undefined =>
     scope.parent?.node.childForFieldName("body")?.id === scope.node.id ? scope.parent : scope;
   if (target) {
-    // A member is written `.name`: a word that no variable can have may name it.
-    const dot = holderOf(nodeAt(target.range)) ? "" : ".";
-    const { reservedNames, fixedNames } = sup.identifierValidation ?? {};
-    const isFixed = (name: string): boolean => !!fixedNames?.test(dot + name);
-    const kept = reservedNames?.test(dot + newName) ? newName : [newName, target.localName].find(isFixed);
-    const message = `The language keeps "${kept}" for itself.`;
-    if (kept) yield { file, location: { file, range: target.range }, reason: "invalid_identifier" as const, message };
-    else if (changesTestDiscovery(sup, file, target, newName)) {
-      yield {
-        file,
-        location: { file, range: target.range },
-        reason: "invalid_identifier" as const,
-        message: `Renaming "${target.localName}" to "${newName}" changes test runner discovery.`,
-      };
-    }
+    // A word that no variable can have may name a member.
+    const refused = wordConflict(sup, file, target, newName, holderOf(nodeAt(target.range)) ? "" : ".");
+    if (refused) yield refused;
   }
   const uses = edits.map((edit) => nodeAt(edit.range));
   const areas = [...new Set(uses.flatMap((use) => holderOf(use) ?? []))];
@@ -157,14 +164,27 @@ function starExportersOf(index: ProjectIndex, target: SymbolDef): ReadonlySet<Mo
   return found;
 }
 
-/** Why the program would not mean the same with `newName` at the edited places. */
+/**
+ * Why the program would not mean the same with `newName` at the edited places. `isVariable` says that a member gets the
+ * name together with a variable.
+ */
 export async function* newNameConflicts(
   { index, root }: AgentProjectSnapshot,
   target: SymbolDef,
   newName: string,
   edits: readonly { file: string; range: Range; kind: string }[],
+  isVariable: boolean,
 ) {
-  const exported = supportForFileWithoutHeaderSample(target.file, index.languageExtensions)?.exportedNamePattern;
+  const targetSupport = supportForFileWithoutHeaderSample(target.file, index.languageExtensions);
+  // The Rust engine looks at what the new name means where it finds the uses. The words of the languages stand here.
+  if (engineFileOf(index, target.file)) {
+    const dot = isMemberDefinition(target) && !isVariable ? "." : "";
+    const file = normalizeAgentFilePath(root, target.file);
+    const refused = targetSupport && wordConflict(targetSupport, file, target, newName, dot);
+    if (refused) yield refused;
+    return;
+  }
+  const exported = targetSupport?.exportedNamePattern;
   const unexports = exported?.test(target.localName) && !exported.test(newName);
   const peers = getCompilationUnitPeers(index, target.file).files;
   const isTopLevel = !target.functionScoped && !isMemberDefinition(target);

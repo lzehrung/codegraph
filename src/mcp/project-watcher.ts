@@ -105,8 +105,8 @@ export type ProjectWatcherOptions = {
   /** Discovered project files. Read only in per-directory mode. */
   listFiles: () => Promise<readonly string[]>;
   /**
-   * The directory that the session writes its disk cache to (`resolveCacheLocation`). One inside the project is ignored
-   * as `.codegraph` is, so that the server's own cache writes wake nothing.
+   * The directory that holds the disk cache of either engine (`resolveProjectCacheLocation`). One inside the project is
+   * ignored as `.codegraph` is, so that the cache writes of a server wake nothing.
    */
   cacheDirectory?: string | undefined;
   /** Defaults to {@link DEFAULT_MCP_WATCH_DEBOUNCE_MS}. */

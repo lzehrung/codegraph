@@ -5,6 +5,8 @@ import { apply, getBlob } from "./fixture.mjs";
 import { checkContract, compare, decode, encode, expected, project } from "./format.mjs";
 import { effective } from "./capture.mjs";
 import { compareQuestion } from "./gaps.mjs";
+import { openEngine } from "../accuracy/shared/engine.mjs";
+import { engineMode } from "./engine-evidence.mjs";
 
 const dist = path.resolve(import.meta.dirname, "../../dist");
 const load = (file) => import(pathToFileURL(path.join(dist, file + ".js")).href);
@@ -19,7 +21,7 @@ export function loadEngine() {
 
 async function importEngine() {
   const [api, navigation, rename, cache, parse, build, discovery, plans, paths, graphs, analysis] = await Promise.all([
-    load("index"),
+    openEngine(dist),
     load("indexer/navigation"),
     load("agent/rename-preview"),
     load("indexer/build-cache"),
@@ -31,8 +33,8 @@ async function importEngine() {
     load("graphs/symbol-graph"),
     load("analysis-summary"),
   ]);
-  if (!api.isNativeTreeSitterAvailable()) throw new Error("Native engine required for conformance");
   return {
+    checkEngine: api.checkEngine,
     resetIdentity: paths.resetFileIdentityCaseSensitivityForTests,
     project,
     buildProjectIndex: api.buildProjectIndex,
@@ -49,7 +51,12 @@ async function importEngine() {
         input.verifyConfig ? parent.index.resolverConfigInputs?.signature : undefined,
         input.verifyResolver ? manifest.resolverEnvironmentFingerprint : undefined,
       );
-      return snapshot?.index ?? null;
+      if (snapshot || engineMode() !== "rust") return snapshot?.index ?? null;
+      // Rust facts live beside the stored projection. Attest the real build that restores them.
+      const report = { timings: {} };
+      const index = await api.buildProjectIndexIncremental(root, { ...options, report });
+      api.checkEngine(index, effective(index, options).selected, "disk snapshot reopen");
+      return report.files.parsed ? null : index;
     },
     async buildDiscoveredProjectIndex(root, options, plan) {
       const discoveryContext = discovery.createProjectDiscoveryContext(root);
@@ -176,8 +183,9 @@ export async function replayCase(entry, blobs, base, api, hooks) {
  * @param {object} [hooks]
  * @param {(root: string, index: object, step: object) => Promise<void>} [hooks.visit] asks about a whole project at a `site` step
  * @param {(step: object, ask: (engine: object) => Promise<object>) => Promise<void>} [hooks.judge] asks other engines a recorded question
+ * @param {boolean} [hooks.byContract] compares the recorded questions as the engine contract says
  */
-export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
+export async function runCase(entry, blobs, base, api, { visit, judge, byContract } = {}) {
   const directory = fs.mkdtempSync(path.join(base, "case-"));
   const root = path.join(directory, "project");
   fs.mkdirSync(root);
@@ -215,7 +223,8 @@ export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
         if (step.input.prime) {
           if (op !== "build" || mode !== "disk" || step.input.plan?.kind !== "incrementalPlan")
             throw new Error("invalid cache prime");
-          await api.buildProjectIndex(root, options);
+          const index = await api.buildProjectIndex(root, options);
+          api.checkEngine(index, effective(index, options).selected, `${entry.id}/${generation} cache prime`);
         }
         // Public disk builds close their own database; a direct snapshot read leaves its rows open.
         if (kind === "tryLoadProjectIndexSnapshot") openSnapshot = options;
@@ -233,6 +242,8 @@ export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
         else {
           const settings = effective(result, options);
           if (step.effective) compare(step.effective, encode(root, settings));
+          if (kind !== "tryLoadProjectIndexSnapshot")
+            api.checkEngine(result, settings.selected, `${entry.id}/${generation}`);
           records.set(generation, { index: result, options, signatures: signatures(settings.selected) });
           const parent = records.get(step.parent)?.index;
           lineage.set(result, { root, id: entry.id, generation, parent });
@@ -243,7 +254,8 @@ export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
         const record = records.get(generation);
         if (!record) throw new Error("unknown generation");
         const ask = (engine, from) => observe(root, () => answer(engine, root, blobs, from, step));
-        for (const report of compareQuestion(step, await ask(api, record), entry.steps))
+        const contractCase = byContract && entry.id;
+        for (const report of compareQuestion(step, await ask(api, record), entry.steps, contractCase))
           reports.push({ test: step.test, question: step.id, ...report });
         questions++;
         await judge?.(step, (engine) => ask(engine, { ...record, graphs: new Map(record.graphs) }));
@@ -266,12 +278,12 @@ export async function runCase(entry, blobs, base, api, { visit, judge } = {}) {
 }
 
 /** Replay the recorded questions of some cases. */
-export async function replayRecorded(entries, blobs, base, api) {
+export async function replayRecorded(entries, blobs, base, api, byContract) {
   const result = { cases: 0, questions: 0, failures: [], reports: [] };
   for (const entry of entries) {
     result.cases++;
     try {
-      const { questions, reports } = await replayCase(entry, blobs, base, api);
+      const { questions, reports } = await replayCase(entry, blobs, base, api, { byContract });
       if (questions !== entry.contract.questions) throw new Error(`${entry.id}: missing questions`);
       result.questions += questions;
       for (const report of reports) result.reports.push({ case: entry.id, ...report });

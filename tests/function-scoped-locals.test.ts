@@ -7,6 +7,7 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-c
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { eachIndexMode, withBatch3Fixture, type Place, type Sources } from "./helpers/csharp-java-batch3-fixture.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { markedSource, type MarkedSource } from "./helpers/marked-source.js";
 import { placeKeys } from "./helpers/rename-edits.js";
@@ -341,7 +342,8 @@ function itAnswersInEveryBuild(
     try {
       await warmMatchingCold(warm, root);
       const { index, extracted } = await warmMatchingCold(warm, root);
-      expect(extracted, warm.name).toBe(0);
+      // `rust-engine-updates.test.ts` counts what the Rust engine reads again.
+      if (!RUST_ENGINE) expect(extracted, warm.name).toBe(0);
       await check(root, await snapshotOf(root, index));
     } finally {
       closeDiskCacheDatabase(root);

@@ -5,6 +5,7 @@ import { isFileSystemErrorCode, isMissingPathError } from "../util/errors.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 import { detectSFCFramework } from "../languages/sfc.js";
+import { engineFileOf, engineHoldsSource } from "../engine/view.js";
 import type { NativeSyntaxTree } from "../native/contracts.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import type { ByteToStringIndexMap } from "../native/byte-index.js";
@@ -297,12 +298,17 @@ function assertQuerySourceCurrent(
   }
 }
 
-/** Reject a source already known to have left this index snapshot. */
+/**
+ * Reject a source already known to have left this index snapshot.
+ *
+ * Except for a file that the Rust engine owns: a query that needs none of its text is answered from the generation of
+ * the index, which no change on disk reaches. A read of the text still refuses it.
+ */
 export function assertQuerySourceForIndex(index: ProjectIndex, file: string): void {
   const cache = querySyntaxCaches.get(index);
   if (!cache) return;
   const fileKey = fileIdentityKey(file);
-  if (!cache.sourceIdentities.has(fileKey)) return;
+  if (!cache.sourceIdentities.has(fileKey) || engineFileOf(index, file)) return;
   assertQuerySourceCurrent(index, cache, fileKey, file, indexFileSignature(index, fileKey));
 }
 
@@ -341,6 +347,22 @@ function sourceMatchesGitSignature(source: string, gitSig: string): boolean {
   return convertible && gitBlobId(source.replaceAll("\r\n", "\n"), blobId.length) === blobId;
 }
 
+/** The parts of a file signature that name content. One that consists of time and size has neither. */
+export type ContentSignature = { gitSig?: string; contentHash?: string };
+
+export function contentIdentity(signature: ContentSignature | undefined): string | undefined {
+  return signature?.gitSig ?? signature?.contentHash;
+}
+
+/** Whether `source` is the content that `signature` names. */
+export function sourceMatchesSignature(source: string, signature: ContentSignature | undefined): boolean {
+  const { gitSig, contentHash } = signature ?? {};
+  if (gitSig) return sourceMatchesGitSignature(source, gitSig);
+  if (!contentHash) return false;
+  const algorithm = contentHash.length === 64 ? "sha256" : "sha1";
+  return createHash(algorithm).update(source).digest("hex") === contentHash;
+}
+
 /** The SHA-1 of the bytes that ends a strict filesystem signature. */
 const STRICT_SIGNATURE_HASH = /:([0-9a-f]{40})$/;
 
@@ -358,6 +380,21 @@ function readMatchesIndexedContent(index: ProjectIndex, fileKey: string, source:
   return !!hash && createHash("sha1").update(source).digest("hex") === hash;
 }
 
+/** A digest of the bytes of a file, which a cache keeps where Git names nothing. */
+const CONTENT_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** Whether a file still holds the text that `index` read. False also where the index kept nothing that names the text. */
+export async function fileHoldsIndexedContent(index: ProjectIndex, file: string): Promise<boolean> {
+  const source = await fsp.readFile(file, "utf8").catch(() => undefined);
+  if (source === undefined) return false;
+  const fileKey = fileIdentityKey(file);
+  const isHeld = engineHoldsSource(index, file, source) ?? readMatchesIndexedContent(index, fileKey, source);
+  if (isHeld || engineFileOf(index, file)) return isHeld;
+  // path-identity: spelling -- The manifest entries of an index are spelled like its modules.
+  const cacheSig = index.manifestEntries?.get(peekIndexedModule(index, fileKey)?.file ?? file)?.cacheSig;
+  return !!cacheSig && CONTENT_HASH.test(cacheSig) && sourceMatchesSignature(source, { contentHash: cacheSig });
+}
+
 function recordQuerySource(
   index: ProjectIndex,
   cache: QuerySyntaxCache,
@@ -373,7 +410,9 @@ function recordQuerySource(
   if (identity && identity.fingerprint !== fingerprint) markQuerySourceStale(index, cache, fileKey, file);
   // Every later read of this generation has the same fingerprint, so the first decides the proof.
   if (!identity && peekIndexedModule(index, fileKey)) {
-    const proven = readMatchesIndexedContent(index, fileKey, source);
+    const engineHolds = engineHoldsSource(index, file, source);
+    if (engineHolds === false) markQuerySourceStale(index, cache, fileKey, file);
+    const proven = engineHolds ?? readMatchesIndexedContent(index, fileKey, source);
     cache.sourceIdentities.set(fileKey, { signature, fingerprint, stale: false, proven });
   }
   return fingerprint;

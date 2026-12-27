@@ -68,7 +68,7 @@ nativeDescribe("native parser ownership", () => {
       sampleCase(
         "typescript",
         ["main.ts", "utils.ts", "helpers.ts"],
-        { file: "main.ts", line: 7, column: 25, expectedStatus: "ok" },
+        { file: "main.ts", line: 7, column: 27, expectedStatus: "ok" },
         { file: "utils.ts", line: 1, column: 16, expectedStatus: "ok" },
         "utils.ts",
         ["helperFunction", "UtilityClass"],
@@ -76,7 +76,7 @@ nativeDescribe("native parser ownership", () => {
       sampleCase(
         "javascript",
         ["main.js", "utils.js", "helpers.js"],
-        { file: "main.js", line: 7, column: 25, expectedStatus: "ok" },
+        { file: "main.js", line: 7, column: 27, expectedStatus: "ok" },
         { file: "utils.js", line: 1, column: 16, expectedStatus: "ok" },
         "utils.js",
         ["helperFunction", "UtilityClass"],

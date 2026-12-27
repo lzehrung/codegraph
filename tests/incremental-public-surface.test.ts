@@ -23,6 +23,7 @@ import {
 } from "../src/indexer/public-surface.js";
 import type { DeclarationNameChanges } from "../src/indexer/public-surface-types.js";
 import * as publicSurface from "../src/indexer/public-surface.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const roots = createTempRootRegistry();
@@ -93,6 +94,7 @@ const TS_PROJECT = {
 
 describe("incremental updates extract importers only for a changed public surface", () => {
   it("extracts only the edited file for a body edit", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
     await fsp.writeFile(
       path.join(root, "b.ts"),
@@ -107,6 +109,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts only the edited file for an added optional parameter", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
     await fsp.writeFile(
       path.join(root, "b.ts"),
@@ -119,6 +122,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the direct importers of a renamed export, and not theirs", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
     await fsp.writeFile(path.join(root, "b.ts"), "export function bRenamed(x: number) {\n  return x + 1;\n}\n", "utf8");
     const { index, extracted } = await update(root);
@@ -127,6 +131,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the importers of an export that is added or removed", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
     await fsp.writeFile(
       path.join(root, "b.ts"),
@@ -148,6 +153,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("propagates a surface change through a chain of star re-exports", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "leaf.ts": "export const leaf = 1;\nexport function run() {\n  return leaf;\n}\n",
       "mid.ts": 'export * from "./leaf";\n',
@@ -175,6 +181,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts only the importer when it drops an import", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
     const { index, extracted } = await update(root);
@@ -184,6 +191,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the importers of an importer whose own exports changed", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\nexport const aMore = 2;\n", "utf8");
     const { index, extracted } = await update(root);
@@ -192,6 +200,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the importers of a deleted file, and not theirs", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "c.ts": "export const c = 1;\n",
       "b.ts": 'import { c } from "./c";\nexport const b = c;\n',
@@ -205,8 +214,9 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("falls back to extracting the importers when the manifest has no recorded surface", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(TS_PROJECT);
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
       files: Record<string, { surface?: string }>;
     };
@@ -234,6 +244,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("starts the worker pool for a later wave of importers that is large enough to need one", async () => {
+    useTypeScriptEngine("importers of an edit");
     const files: Record<string, string> = { "hub.ts": "export const hub = 1;\n" };
     for (let index = 0; index < 40; index += 1) {
       files[`user${index}.ts`] = `import { hub } from "./hub";\nexport const user${index} = hub + ${index};\n`;

@@ -134,13 +134,13 @@ describe("Python answer scorer", () => {
       checked.push(`${name} ${next} ${edits.length}`);
       return Promise.resolve({ verdict: "equivalent" });
     };
-    const score = await scoreView(data, probe, check, { checkAll: true, renamed });
+    const score = await scoreView(data, probe, check, { renamed });
     expect(score.falseComplete).toMatchObject([{ name: "shape", missing: [["main.py", label.at[1], label.at[2]]] }]);
     expect(score.renameCounts).toMatchObject({ exact: 1, equivalent: 0 });
     expect(checked).toEqual(["shape codegraphTruthName 3"]);
   });
 
-  describe("on a project with more than 1,000 safe renames", () => {
+  describe("on a project with more than 1,000 declarations", () => {
     /** Projects with as many declarations in each file as given, one per line. */
     function declared(counts: Record<string, number>) {
       const sites = Object.values(counts).flatMap((count, file) =>
@@ -161,23 +161,26 @@ describe("Python answer scorer", () => {
       }: { isSafe?: (line: number) => boolean; sampleRenames?: boolean } = {},
     ) {
       const places: string[] = [];
+      const requested: string[] = [];
       const names = new Map(data.sites.map((site) => [positionKey(site.at), site.name]));
       const probe = {
         definition: () => null,
         references: () => null,
-        rename: (p: Position, next: string) => ({
-          safe: isSafe(p[1]),
-          edits: [edit(p, names.get(positionKey(p))!, next)],
-        }),
+        rename([file, line, column]: Position, next: string) {
+          const p = [file, line, column];
+          requested.push(`${data.files[file]}:${line}`);
+          return { safe: isSafe(line), edits: [edit(p, names.get(positionKey(p))!, next)] };
+        },
       };
       const check = ([file, line]: Position) => {
         places.push(`${data.files[file]}:${line}`);
         return Promise.resolve({ verdict: "equivalent" });
       };
-      const { renamesChecked, renameCounts } = await scoreView(data, probe, check, { checkAll: true, sampleRenames });
+      const { renamesChecked, renameCounts } = await scoreView(data, probe, check, { sampleRenames });
       expect(renameCounts.exact, "no count is scaled up").toBe(places.length);
       expect(renamesChecked.checked).toBe(places.length);
-      return { places: places.sort(), of: renamesChecked.of };
+      expect(renamesChecked.of).toBe(places.length);
+      return { places: places.sort(), requested: requested.sort() };
     }
 
     it("asks two engines about the same declarations", async () => {
@@ -185,10 +188,10 @@ describe("Python answer scorer", () => {
       const isSafe = (line: number) => line % 3 > 0;
       const first = await checkedPlaces(data);
       const second = await checkedPlaces(data, { isSafe });
-      expect(first.of).toBe(3000);
+      expect(first.requested).toEqual(first.places);
       expect(first.places.length).toBeGreaterThan(200);
       expect(first.places.length).toBeLessThan(400);
-      expect(second.of).toBe(2000);
+      expect(second.requested).toEqual(first.requested);
       expect(second.places).toEqual(first.places.filter((place) => isSafe(Number(place.split(":")[1]))));
     });
 
@@ -212,6 +215,11 @@ describe("Python answer scorer", () => {
     ["_box", "_fresh"],
     ["__box", "__fresh"],
     ["__box__", "__fresh__"],
+    ["__test__", "__fresh__"],
+    ["test_box", "test_fresh"],
+    ["TestBox", "TestFresh"],
+    ["Tester", "Fresh"],
+    ["testing", "fresh"],
   ])("renames %s to a name of the same kind", (name, expected) => {
     expect(renamed(name, (bare: string) => (/^\p{Lu}/u.test(bare) ? "Fresh" : "fresh"))).toBe(expected);
   });

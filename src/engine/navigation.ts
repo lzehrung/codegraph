@@ -1,0 +1,380 @@
+/** Go-to-definition and references for files that the Rust engine owns, in the shapes of the TypeScript engine. */
+import path from "node:path";
+import type { ImportBinding } from "../indexer/import-types.js";
+import { createNavigationProvenance, okGoToResult } from "../indexer/navigation-provenance.js";
+import {
+  SymbolKind,
+  type FindReferencesResult,
+  type GoToRequest,
+  type GoToResult,
+  type ProjectIndex,
+  type Reference,
+  type ReferenceCoverage,
+  type ReferenceCoverageReason,
+  type ResolutionProvenance,
+  type SymbolDef,
+} from "../indexer/types.js";
+import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
+import type { Range } from "../types.js";
+import { fileIdentityKey } from "../util/paths.js";
+import type { EngineDefinition, EngineReferences } from "./contracts.js";
+import { FAILURES, readRange } from "./modules.js";
+import { dataIn, declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
+
+const SITE_WORDS = 11;
+const DOUBT_WORDS = 8;
+
+/** Where a name stands in the import and export clauses, by the number of a `place` in `engine/binding`. */
+const PLACE = { elsewhere: 0, imported: 1, local: 2, exported: 3 } as const;
+
+/** By the number of a `How`. */
+const PROVENANCE: readonly ResolutionProvenance[] = [
+  createNavigationProvenance("exact", "high"),
+  createNavigationProvenance("import", "high"),
+  createNavigationProvenance("import-star", "high"),
+  createNavigationProvenance("member-access", "high"),
+];
+
+/** The `kind` of an answer that is a whole module. */
+const MODULE = 1;
+
+/** By the `kind` of an answer without a definition. */
+const NOT_FOUND: Readonly<Record<number, string>> = {
+  2: "Declared outside the project",
+  3: "No name to resolve at position",
+  6: "The name stands for a file without code",
+};
+
+/** By the number of a `Reason` in `engine/resolve`. */
+const OPEN_REASONS: readonly string[] = [
+  "No declaration of the name is visible here",
+  "The type of the receiver is not known",
+  "The type has no such member",
+  "Several members have this name",
+  "The name can mean something else in another build",
+  "A file that could declare the name was not read",
+  "The imported module was not found",
+  "An outside type could have a nearer member of this name",
+  "The key is a field or an expression, depending on an unknown type",
+  "The way to the declaration is too long, or leads back to where it started",
+  "The syntax around the name is not supported",
+];
+
+/** The kind of a doubt about another declaration. */
+const LINKED = 3;
+
+/** The kinds of a doubt below 32; from 32 on it is an open use with a reason. */
+const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
+  "parser_degraded",
+  "parse_error",
+  "unresolved_import",
+  "strategy_unavailable",
+];
+
+/** Something that can depend on the name of a declaration without being a use of it. */
+export type RenameObstacle = {
+  file: string;
+  range?: Range;
+  reason: "ambiguous_target" | "dynamic_access" | "unaccounted_occurrence" | "unsupported_syntax";
+  message: string;
+};
+
+/** What a new name already means where a rename would write it. */
+export type NewNameConflict = Omit<RenameObstacle, "reason"> & {
+  reason: "duplicate_export" | "invalid_identifier" | "name_collision" | "shadowing";
+};
+
+/** By the kind of a doubt: what stands against a new name although every use is known. */
+const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "message">>> = {
+  3: { reason: "ambiguous_target", message: "Another declaration can belong to this one, and no use connects them." },
+  4: { reason: "unsupported_syntax", message: "This name stands for the declaration and for another one at once." },
+  5: { reason: "unsupported_syntax", message: "The language itself looks for this name." },
+  6: { reason: "ambiguous_target", message: "A type from outside the project can have this member as well." },
+  7: { reason: "unaccounted_occurrence", message: "A comment that the compiler reads has this name." },
+  8: {
+    reason: "dynamic_access",
+    message:
+      "The object that holds this name is used as a value here, so code can need the name by key or by the shape of a type.",
+  },
+  10: {
+    reason: "ambiguous_target",
+    message: "Values of one type can become values of the other one as long as both have this name.",
+  },
+  13: { reason: "dynamic_access", message: "A type makes other names out of this one." },
+  14: { reason: "unaccounted_occurrence", message: "A string equals this name, and code can look for a member by it." },
+};
+
+/** By the kind of a doubt: why the new name itself does not fit. */
+const CONFLICTS: Readonly<Record<number, { reason: NewNameConflict["reason"]; message: (name: string) => string }>> = {
+  9: { reason: "invalid_identifier", message: (name) => `This package cannot see "${name}".` },
+  11: { reason: "shadowing", message: (name) => `"${name}" already has a meaning here.` },
+  12: { reason: "name_collision", message: (name) => `"${name}" already has a meaning here.` },
+  15: { reason: "invalid_identifier", message: (name) => `An element "${name}" is one of the page and no component.` },
+  16: { reason: "duplicate_export", message: (name) => `The edited export module already exports "${name}".` },
+};
+
+/** The engine's answer, or undefined when another engine must answer. */
+export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoToResult | undefined {
+  const owned = engineFileOf(index, request.file);
+  if (!owned) return undefined;
+  const { view, number } = owned;
+  const answer = view.generation.definition(number, request.line, request.column);
+  const data = answer.kind === 6 ? dataIn(index, view.generation.path(answer.file)) : undefined;
+  if (data) {
+    const via = { importedFrom: data.file, exportedName: "default" };
+    return okGoToResult(index, data, { via, resolution: "import", confidence: "high" });
+  }
+  const definition = definitionOf(view, answer);
+  if (!definition) {
+    return { status: "not_found", reason: notFoundReason(answer) };
+  }
+  const { resolution, confidence } = provenanceOf(answer);
+  const source = answer.from ? view.files.get(answer.from - 1)?.module.file : undefined;
+  return okGoToResult(index, definition, {
+    ...(source ? { via: { importedFrom: source, exportedName: answer.exported } } : {}),
+    resolution: resolution!,
+    confidence: confidence!,
+  });
+}
+
+/** What an answer leads to: a declaration of the index, or a whole module. A file as a whole opens at its start. */
+function definitionOf(
+  view: EngineView,
+  { kind, file: number, decl }: Pick<EngineDefinition, "kind" | "file" | "decl">,
+): SymbolDef | undefined {
+  if (kind === 0) return declarationAt(view, number, decl);
+  if (kind !== MODULE) return undefined;
+  if (decl) return view.files.get(number)!.packages[decl - 1];
+  const file = view.files.get(number)?.module.file ?? view.generation.path(number);
+  const range = { start: { line: 1, column: 1, index: 0 }, end: { line: 1, column: 1, index: 0 } };
+  return { file, localName: path.parse(file).name, kind: SymbolKind.Module, range };
+}
+
+/** The import in the same file proves the name of a package. Every other name for a module came through a clause. */
+function provenanceOf({ kind, decl, how }: EngineDefinition): ResolutionProvenance {
+  return PROVENANCE[kind === MODULE ? Number(!decl) : how]!;
+}
+
+/** The module that a name at this place stands for, in a file that the engine owns. */
+export function engineModuleAt(index: ProjectIndex, { file, line, column }: GoToRequest): SymbolDef | undefined {
+  const owned = engineFileOf(index, file);
+  const answer = owned?.view.generation.definition(owned.number, line, column);
+  return answer?.kind === MODULE ? definitionOf(owned!.view, answer) : undefined;
+}
+
+function notFoundReason({ kind, reason }: EngineDefinition): string {
+  // Nothing follows about a name in a file that nobody could read.
+  if (kind === 5) return `Syntax tree unavailable: ${FAILURES[reason]}`;
+  return (kind === 4 ? OPEN_REASONS[reason] : NOT_FOUND[kind]) ?? "Could not resolve definition";
+}
+
+export type EngineReferencesRequest = { file: string; line: number; column: number } | { def: SymbolDef };
+
+/** The declaration or the module a request is about, with its numbers in the engine. */
+type Target = {
+  owned: EngineFile;
+  file: number;
+  decl: number;
+  isModule?: boolean;
+  definition: SymbolDef;
+  provenance: ResolutionProvenance;
+};
+
+function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest): Target | null | undefined {
+  const file = "def" in request ? request.def.file : request.file;
+  const owned = engineFileOf(index, file);
+  if (!owned) return undefined;
+  const { view, number } = owned;
+  const { packages } = view.files.get(number)!;
+  const { declarations } = view.declarationsOf(number);
+  const own = (decl: number, definition: SymbolDef): Target => {
+    return { owned, file: number, decl, definition, provenance: PROVENANCE[0]! };
+  };
+  if ("def" in request) {
+    const { localName, range } = request.def;
+    const isRequested = (each: SymbolDef | undefined): boolean =>
+      each?.localName === localName && each.range.start.index === range.start.index;
+    const decl = declarations.findIndex(isRequested);
+    if (decl >= 0) return own(decl, declarations[decl]!);
+    if (request.def.kind !== SymbolKind.Module) return null;
+    // Only a whole file has its place at the start of the text.
+    const at = range.start.index ? packages.findIndex(isRequested) + 1 : 0;
+    const module = definitionOf(view, { kind: MODULE, file: number, decl: at });
+    return isRequested(module) ? { ...own(at, module!), isModule: true } : null;
+  }
+  const answer = view.generation.definition(number, request.line, request.column);
+  // The name of a declaration means that declaration, even if the token has a second role.
+  const declared = declarations[answer.declares - 1];
+  if (declared) return own(answer.declares - 1, declared);
+  const definition = definitionOf(view, answer);
+  if (!definition) return null;
+  const { file: at, decl, kind } = answer;
+  return { owned, file: at, decl, isModule: kind === MODULE, definition, provenance: provenanceOf(answer) };
+}
+
+/** What a rename asks beside the uses. */
+export type NewNameOptions = {
+  /** Takes everything that stands against a new name. Without any, a complete list is all that a rename has to edit. */
+  refuseRename?: (obstacle: RenameObstacle) => void;
+  /** Takes everything that `newName` already means where the rename would write it. */
+  refuseNewName?: (conflict: NewNameConflict) => void;
+  /** Takes the start of each name to edit that stands for a property and a variable at once. */
+  noteShorthand?: (file: string, start: number, renamesKey: boolean) => void;
+  /** Hears that a member gets the name together with a variable, such as the parameter that declares a field. */
+  noteVariable?: () => void;
+  newName?: string;
+};
+
+type EngineReferencesOptions = NewNameOptions & {
+  maxReferences?: number;
+  /** Takes each other declaration that must change its name together with the requested one. */
+  includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
+};
+
+/** The engine's reference list with its coverage, or undefined when another engine must answer. */
+export function engineReferences(
+  index: ProjectIndex,
+  request: EngineReferencesRequest,
+  mode: "all" | "usages" | "rename",
+  { maxReferences, includeCounterpart, newName, ...rename }: EngineReferencesOptions = {},
+): FindReferencesResult | undefined {
+  const target = requestedTarget(index, request);
+  if (target === undefined) return undefined;
+  if (!target) return { status: "not_found", reason: "Could not resolve definition" };
+  const { view } = target.owned;
+  const nextName = mode === "rename" ? (newName ?? target.definition.localName) : undefined;
+  const found = target.isModule
+    ? view.generation.moduleReferences(target.file, target.decl)
+    : view.generation.references(target.file, target.decl, nextName);
+  const uses = readSites(view, found, target.definition, mode);
+  const twins: SymbolDef[] = [];
+  for (let at = 0; at < found.twins.length; at += 2) {
+    const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
+    if (twin) twins.push(twin);
+  }
+  if (mode === "rename") {
+    const origin = "def" in request ? request.def : target.definition;
+    for (const twin of twins) includeCounterpart?.(twin, origin);
+    readObstacles(view, found, nextName!, rename);
+  }
+  // The start of a file writes no name.
+  const declared = target.isModule && !target.decl ? [] : [...twins, target.definition];
+  const sites = mode === "all" ? withDeclarations(uses, declared) : uses;
+  const truncated = maxReferences !== undefined && sites.length > maxReferences;
+  return {
+    status: "ok",
+    definition: target.definition,
+    references: truncated ? sites.slice(0, maxReferences) : sites,
+    provenance: target.provenance,
+    referenceCoverage: readCoverage(view, found, truncated) ?? completeCoverage(index, target.definition),
+  };
+}
+
+/** Puts declarations into their places among the uses, which stand by file and position. */
+function withDeclarations(uses: readonly Reference[], declarations: readonly SymbolDef[]): Reference[] {
+  const sites = [...uses];
+  for (const { file, range } of declarations) {
+    // One token can declare a parameter and a field.
+    if (sites.some((site) => site.file === file && site.range.start.index === range.start.index)) continue;
+    const isBehind = (site: Reference): boolean =>
+      site.file === file ? site.range.start.index! > range.start.index! : site.file > file;
+    const next = sites.findIndex(isBehind);
+    sites.splice(next < 0 ? sites.length : next, 0, { file, range });
+  }
+  return sites;
+}
+
+function readSites(
+  view: EngineView,
+  { names, sites: words }: EngineReferences,
+  definition: SymbolDef,
+  mode: "all" | "usages" | "rename",
+): Reference[] {
+  const sites: Reference[] = [];
+  for (let at = 0; at < words.length; at += SITE_WORDS) {
+    const { module, imports } = view.files.get(words[at]!)!;
+    const [how, place, binding, member] = words.subarray(at + 7, at + SITE_WORDS);
+    // The names in an import or export clause pass the declaration on and do nothing with it.
+    if (mode === "usages" && place !== PLACE.elsewhere) continue;
+    const via = viaOf(place!, imports[binding! - 1], names[member! - 1]);
+    const isBare = !via || (!via.namespaceMember && !via.importBinding && !via.reexport);
+    // The scopes of its own file prove a name without further words.
+    const isProven = !isBare || (how === 0 && module.file === definition.file);
+    sites.push({
+      file: module.file,
+      range: readRange(words, at + 1),
+      ...(via ? { via } : {}),
+      ...(isProven ? {} : { provenance: PROVENANCE[how!]! }),
+    });
+  }
+  return sites;
+}
+
+/** How a name goes through an import or an export clause of its file. */
+function viaOf(place: number, binding: ImportBinding | undefined, member: string | undefined): Reference["via"] {
+  if (place === PLACE.exported) return { reexport: true };
+  if (!binding) return undefined;
+  if (member !== undefined) return { import: binding, namespaceMember: member };
+  if (place === PLACE.elsewhere) return { import: binding };
+  return { import: binding, importBinding: place === PLACE.imported ? "imported" : "local" };
+}
+
+function readObstacles(
+  view: EngineView,
+  { obstacles, shorthands, isVariable }: EngineReferences,
+  newName: string,
+  { refuseRename, refuseNewName, noteShorthand, noteVariable }: NewNameOptions,
+): void {
+  if (isVariable) noteVariable?.();
+  for (let at = 0; at < obstacles.length; at += DOUBT_WORDS) {
+    const range = readRange(obstacles, at + 2);
+    const { file } = view.files.get(obstacles[at + 1]!)!.module;
+    const place = { file, ...(range.start.line ? { range } : {}) };
+    const conflict = CONFLICTS[obstacles[at]!];
+    if (conflict) refuseNewName?.({ ...place, reason: conflict.reason, message: conflict.message(newName) });
+    else refuseRename?.({ ...place, ...OBSTACLES[obstacles[at]!]! });
+  }
+  for (let at = 0; at < shorthands.length; at += 3) {
+    noteShorthand?.(view.files.get(shorthands[at]!)!.module.file, shorthands[at + 1]!, !!shorthands[at + 2]);
+  }
+}
+
+/** The engine accounts for every name it reads. Script that no parser reads can still hold a use. */
+function completeCoverage(index: ProjectIndex, definition: SymbolDef): ReferenceCoverage {
+  const exports = index.byFile.get(fileIdentityKey(definition.file))?.exports ?? [];
+  // A module hides what it does not export, but not itself. A script exports nothing, and shares its names.
+  const isExported = exports.some((entry) => entry.type === "local" && entry.target.localName === definition.localName);
+  const canHide = !definition.isMember && definition.kind !== SymbolKind.Module;
+  const isHidden = canHide && !!exports.length && !isExported;
+  const unread = isHidden ? undefined : findUnreadScriptUse(index, definition);
+  return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };
+}
+
+function readCoverage(
+  view: EngineView,
+  { doubts, complete }: EngineReferences,
+  truncated: boolean,
+): ReferenceCoverage | undefined {
+  const reasons = new Set<ReferenceCoverageReason>();
+  const affected = new Map<string, string>();
+  let unaccounted: ReferenceCoverage["unaccountedOccurrence"];
+  for (let at = 0; at < doubts.length; at += DOUBT_WORDS) {
+    const { file } = view.files.get(doubts[at + 1]!)!.module;
+    const kind = doubts[at]!;
+    reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
+    affected.set(fileIdentityKey(file), file);
+    const range = readRange(doubts, at + 2);
+    // A declaration that may belong to this one is no occurrence to look at. Every other doubt is about one.
+    if (kind !== LINKED && range.start.line) unaccounted ??= { file, range };
+  }
+  if (truncated) reasons.add("truncated");
+  if (!complete && !reasons.size) reasons.add("strategy_unavailable");
+  if (!reasons.size) return undefined;
+  return {
+    scope: "indexed_candidates",
+    state: "partial",
+    reasons: [...reasons],
+    ...(affected.size ? { affectedFiles: [...affected.values()] } : {}),
+    ...(unaccounted ? { unaccountedOccurrence: unaccounted } : {}),
+  };
+}

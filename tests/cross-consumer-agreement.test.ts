@@ -20,6 +20,7 @@ import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { expectReferences, placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
+import { byEngine } from "./helpers/engine.js";
 import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import { siteOf } from "./helpers/warm-builds.js";
 import {
@@ -919,7 +920,7 @@ const rows: AgreementRow[] = [
     { file: "use.js", line: 2, token: "helper" },
     { file: "util.js", line: 1 },
     calls("use.js", "run"),
-    { unaccountedOccurrence: "util.js:1:9" },
+    byEngine("a CommonJS export", { unaccountedOccurrence: "util.js:1:9" }, {}),
   ),
   decoyRow(
     "require() module member call",
@@ -1403,15 +1404,22 @@ const rows: AgreementRow[] = [
     { file: "widget.ts", line: 3 },
     calls("use.ts", "run"),
   ),
-  // `this` in this.m() resolves to Widget, and it is not a name reference of the class.
+  // `this` in this.m() resolves to Widget or to nothing, and it is not a name reference of the class.
   useRow(
     "this-m",
     "TypeScript",
     defaultExportClass,
     { file: "widget.ts", line: 4, token: "this" },
-    { file: "widget.ts", line: 1 },
+    byEngine("a place without a name", { file: "widget.ts", line: 1 }, "not_found"),
     undefined,
-    { keywordReceiver: true },
+    byEngine(
+      "a place without a name",
+      { keywordReceiver: true },
+      {
+        declaration: { file: "widget.ts", line: 1, token: "Widget" },
+        provenNonReference: "`this` is a word of the language",
+      },
+    ),
   ),
   decoyRow(
     "default-exported class member call",

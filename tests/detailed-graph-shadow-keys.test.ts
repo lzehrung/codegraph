@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
@@ -208,6 +209,7 @@ describe("detailed graph shadow compare: one fixture per dependency key kind", (
   });
 
   it("negative module lookup: an importer is rebuilt when the ignored file its import names becomes indexed", async () => {
+    useTypeScriptEngine("detailed graph units");
     const steps = await shadowSteps(
       {
         ".gitignore": "gen.ts\n",
@@ -241,6 +243,7 @@ describe("detailed graph shadow compare: one fixture per dependency key kind", (
   });
 
   it("history flag: a unit whose export lookup cut an export-star cycle forces a full rebuild", async () => {
+    useTypeScriptEngine("detailed graph units");
     const steps = await shadowSteps(
       {
         "a.ts": 'export * from "./b";\nexport const A = 1;\n',
@@ -258,6 +261,7 @@ describe("detailed graph shadow compare: one fixture per dependency key kind", (
   });
 
   it("history flag in a rebuilt unit: an edit that closes an export-star cycle builds in full at once", async () => {
+    useTypeScriptEngine("detailed graph units");
     const steps = await shadowSteps(
       {
         "a.ts": 'export * from "./b";\nexport const A = 1;\n',
@@ -272,6 +276,7 @@ describe("detailed graph shadow compare: one fixture per dependency key kind", (
   });
 
   it("module view of the file identity: an unchanged importer is rebuilt when its import resolves to a new file", async () => {
+    useTypeScriptEngine("detailed graph units");
     const steps = await shadowSteps(
       {
         "lib/index.ts": "export function value() { return 1; }\n",
@@ -286,6 +291,7 @@ describe("detailed graph shadow compare: one fixture per dependency key kind", (
   });
 
   it("re-export targets of the graph identity: a reader is rebuilt when an unchanged barrel's export * resolves to a new file", async () => {
+    useTypeScriptEngine("detailed graph units");
     const steps = await shadowSteps(
       {
         "lib/index.ts": "export function value() { return 1; }\n",
@@ -301,6 +307,7 @@ describe("detailed graph shadow compare: one fixture per dependency key kind", (
   });
 
   it("memo replay: a unit that hit another lookup's cached re-export walk is rebuilt when a file inside the walk changes", async () => {
+    useTypeScriptEngine("detailed graph units");
     // `second.ts` reads `mid.ts` only through the export lookup that the base graph or `first.ts` cached.
     const steps = await shadowSteps(
       {
@@ -389,6 +396,7 @@ function moduleOf(index: ProjectIndex, name: string) {
 
 describe("detailed graph shadow compare: keys only a narrow edit exposes", () => {
   it("file-edge key: a `typeof import()` reader is rebuilt when its specifier resolves to a new file", async () => {
+    useTypeScriptEngine("detailed graph units");
     const steps = await shadowSteps(
       {
         "lib/index.ts": "export function value() { return 1; }\n",
@@ -403,6 +411,7 @@ describe("detailed graph shadow compare: keys only a narrow edit exposes", () =>
   });
 
   it("family key: every unit of a language-wide family records its family when it starts, and no other unit does", async () => {
+    useTypeScriptEngine("detailed graph units");
     const keys = await recordingUnits({
       "main.go": "package main\n\nfunc main() {}\n",
       "tool.rb": "def tool\n  1\nend\n",
@@ -495,6 +504,7 @@ describe("detailed graph doubts: each reason is recorded where it arises and for
   });
 
   it("unrecorded-memo-entry: a unit hits an export cache entry computed before recording started", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const root = await temps.create("codegraph-shadow-keys-");
     applyChanges(root, {
@@ -554,6 +564,7 @@ describe("detailed graph doubts: each reason is recorded where it arises and for
     "unkeyed-read",
     "failed-read",
   ])("%s in a previous unit makes the next build fall back to a full one", async (doubt) => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const files = {
       "lib.ts": "export function value() { return 1; }\n",
@@ -591,6 +602,7 @@ describe("reuse planning: one changed key of any kind keeps its unit from reuse"
     { kind: "syntax", change: { "lib.ts": "export function value() { return 2; }\n" } },
     { kind: "files", change: { "assets/extra.txt": "extra\n" } },
   ])("a unit whose one $kind key changed is built again", async ({ kind, change }) => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const { root, index } = await recordingIndex(FILES);
     const { state } = await loaded.buildDetailedGraphWithReuse(index, undefined);
@@ -655,6 +667,7 @@ describe("detailed graph shadow compare: what it compares and how it fails", () 
   });
 
   it("a compare that throws reports incremental-error and still returns the full graph", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const files = { "app.ts": "export function run() { return 1; }\n", "lib.ts": "export const b = 2;\n" };
     const { root, index } = await recordingIndex(files);
@@ -672,6 +685,7 @@ describe("detailed graph shadow compare: what it compares and how it fails", () 
   });
 
   it("a rebuilt unit that recorded other keys than the full build's is a mismatch, even when the graphs agree", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const { index } = await recordingIndex({
       "lib.ts": "export function value() { return 1; }\n",

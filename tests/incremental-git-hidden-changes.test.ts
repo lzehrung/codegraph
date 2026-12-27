@@ -35,6 +35,7 @@ import {
 } from "../src/util/git.js";
 import { fileIdentityKey, normalizePath, resetFileIdentityCaseSensitivityForTests } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -702,7 +703,8 @@ describe("files inside submodules", () => {
       // The superproject reads the submodule as clean, and its own listings name no flag inside the submodule.
       runGit(submodule, ["update-index", "--assume-unchanged", "helper.ts"]);
       await fsp.writeFile(helper, HELPER_EDITED);
-      expect(importSources(await buildProjectIndexIncremental(root, options), helper)).toEqual(["./one"]);
+      const seen = byEngine("a hidden edit", "./one", "./two");
+      expect(importSources(await buildProjectIndexIncremental(root, options), helper)).toEqual([seen]);
       const strict = await buildProjectIndexIncremental(root, { ...options, cacheStrict: true });
       expect(importSources(strict, helper)).toEqual(["./two"]);
       await expectMatchesCold(root, strict);
@@ -1337,10 +1339,11 @@ describe("a sparse checkout that widens and narrows", () => {
       await updater.update();
       probed.length = 0;
       await updater.update();
-      // Every flagged file lives below `src/extras`, which is absent: it is the only path under it that is probed.
-      expect(probed.filter((file) => file.includes("/src/extras"))).toEqual([
-        normalizePath(path.join(repo, "src/extras")),
-      ]);
+      // Every flagged file lives below `src/extras`, which is absent: it is the only path that is probed for them.
+      const top = normalizePath(path.join(repo, "src/extras"));
+      // The missing import of `./extras/helper` asks for the lists of two folders. Elsewhere a list starts with a probe.
+      const forImport = process.platform === "win32" ? [] : [top, `${top}/helper`];
+      expect(probed.filter((file) => file.includes("/src/extras")).sort()).toEqual([top, ...forImport]);
     } finally {
       spy.mockRestore();
       updater.close();
@@ -1470,6 +1473,7 @@ describe("file signatures of text that is not valid UTF-8", () => {
   });
 
   it("rebuilds an unpublished file-list row and reuses it once the project publishes it", async () => {
+    useTypeScriptEngine("module rows");
     const { root, file } = await createInvalidRepo();
     const main = path.join(root, "main.ts");
     const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;

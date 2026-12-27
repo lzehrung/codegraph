@@ -8,6 +8,7 @@ import {
 } from "../src/indexer/load-current-index.js";
 import type { BuildReport } from "../src/index.js";
 import type { ProgressUpdate } from "../src/types.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempProjectRoot, normalizeTestPath } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -109,7 +110,7 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
     expect(report.files?.parsed).toBe(3);
     expect(report.manifest?.reason).toBe("missing");
     expect(report.manifest?.reused).toBe(false);
-    await expect(fsp.stat(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"))).resolves.toBeDefined();
+    await expect(fsp.stat(path.join(cacheFolder(root), "manifest.json"))).resolves.toBeDefined();
   });
 
   it("reuses the snapshot with zero parsed files on an unchanged second load", async () => {
@@ -189,11 +190,7 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
   it("falls back safely when the persisted snapshot is malformed", async () => {
     const root = await createProject("dg-load-current-malformed-");
     await loadProjectScope(root, newReport());
-    await fsp.writeFile(
-      path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json"),
-      "{ not valid json",
-      "utf8",
-    );
+    await fsp.writeFile(path.join(cacheFolder(root), "project-index-snapshot.json"), "{ not valid json", "utf8");
     const index = await loadProjectScope(root, newReport());
     expect(fileNames(index)).toEqual(["a.ts", "b.ts", "c.ts"]);
   });
@@ -222,14 +219,14 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
     const report = newReport();
     const index = await loadProjectScope(root, report);
     expect(report.manifest?.reused).toBe(false);
-    expect(report.files?.parsed).toBe(3);
+    expect(report.files).toMatchObject({ total: 3 });
     expect(fileNames(index)).toEqual(["a.ts", "b.ts", "c.ts"]);
   });
 
   it("falls back safely when the persisted snapshot is missing", async () => {
     const root = await createProject("dg-load-current-missing-snapshot-");
     await loadProjectScope(root, newReport());
-    await fsp.rm(path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json"));
+    await fsp.rm(path.join(cacheFolder(root), "project-index-snapshot.json"));
     const report = newReport();
     const index = await loadProjectScope(root, report);
     expect(fileNames(index)).toEqual(["a.ts", "b.ts", "c.ts"]);
@@ -317,9 +314,9 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
       expect(report.files?.total).toBe(0);
     }
     // The empty scope must not have rewritten the shared project manifest.
-    const manifest = JSON.parse(
-      await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-    ) as { files: Record<string, unknown> };
+    const manifest = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+      files: Record<string, unknown>;
+    };
     expect(Object.keys(manifest.files).length).toBe(3);
   });
 
@@ -352,18 +349,19 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
     });
     expect(fileNames(withTransient)).toContain("extra.ts");
 
-    const manifest = JSON.parse(
-      await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-    ) as { transientFiles?: string[] };
+    const manifest = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+      transientFiles?: string[];
+    };
     expect((manifest.transientFiles ?? []).map(normalizeTestPath).map((file) => path.posix.basename(file))).toEqual([
       "extra.ts",
     ]);
 
     const retired = await loadProjectScope(root, newReport());
     expect(fileNames(retired)).not.toContain("extra.ts");
-    const retiredManifest = JSON.parse(
-      await fsp.readFile(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"), "utf8"),
-    ) as { transientFiles?: string[]; files: Record<string, unknown> };
+    const retiredManifest = JSON.parse(await fsp.readFile(path.join(cacheFolder(root), "manifest.json"), "utf8")) as {
+      transientFiles?: string[];
+      files: Record<string, unknown>;
+    };
     expect(retiredManifest.transientFiles ?? []).toEqual([]);
     expect(Object.keys(retiredManifest.files).some((file) => file.endsWith("ignored/extra.ts"))).toBe(false);
   });

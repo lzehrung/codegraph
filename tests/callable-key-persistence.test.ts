@@ -9,6 +9,7 @@ import { writeProjectIndexSnapshot } from "../src/indexer/build-cache/project-sn
 import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 
 const files = {
@@ -24,7 +25,7 @@ async function writeFixture(root: string): Promise<void> {
 }
 
 function cachedCallables(root: string): Array<{ file: string; key: string }> {
-  const db = new DatabaseSync(path.join(root, ".codegraph", "cache", "index-v1", "index-cache.sqlite"));
+  const db = new DatabaseSync(path.join(cacheFolder(root), "index-cache.sqlite"));
   try {
     const rows = db.prepare("SELECT payload FROM module_cache").all() as Array<{ payload: Uint8Array }>;
     return rows.flatMap((row) => {
@@ -40,6 +41,7 @@ function cachedCallables(root: string): Array<{ file: string; key: string }> {
 
 describe("portable callable identities", () => {
   it("stores file-relative, file-distinct callable keys in disk rows and embedded snapshots", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("cg-callable-persist-");
     try {
       await writeFixture(root);
@@ -55,7 +57,7 @@ describe("portable callable identities", () => {
       await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", null, {
         publicationId: manifest.publicationId,
       });
-      const snapshotFile = path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
+      const snapshotFile = path.join(cacheFolder(root), "project-index-snapshot.json");
       const snapshot = JSON.parse(brotliDecompressSync(await fs.readFile(snapshotFile)).toString("utf8")) as {
         modules: Array<{ locals: Array<{ file: string; callable?: { key: string } }> }>;
       };

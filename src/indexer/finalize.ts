@@ -8,6 +8,7 @@ import {
   type ProjectFileInfo,
 } from "../util/project-files.js";
 import type { FileId, Graph } from "../types.js";
+import type { Observations } from "../util/observation.js";
 import type { BloomFilterCache } from "../util/bloom-filter.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import { retainedParsedCache } from "./parsed-cache.js";
@@ -40,6 +41,7 @@ export async function finalizeProjectIndex(args: {
   buildReport?: BuildReport | undefined;
   /** The config files this build's resolver environment read; omitted when it read none or the build does not cache. */
   resolverConfigInputs?: ResolverConfigInputs | undefined;
+  inputs?: Observations | undefined;
   pythonPackagingDigest?: string | undefined;
 }): Promise<ProjectIndex> {
   const discoveryTimings = args.opts?.report ? (args.opts.report.timings ??= {}) : undefined;
@@ -85,6 +87,7 @@ export async function finalizeProjectIndex(args: {
     ...(args.manifestEntries ? { manifestSignaturesFresh: true } : {}),
     ...(args.buildReport ? { buildReport: args.buildReport } : {}),
     ...(args.resolverConfigInputs ? { resolverConfigInputs: args.resolverConfigInputs } : {}),
+    ...(args.inputs ? { inputs: args.inputs } : {}),
     ...(args.pythonPackagingDigest ? { pythonPackagingDigest: args.pythonPackagingDigest } : {}),
     ...(args.opts?.cache ? { cacheMode: args.opts.cache, cacheRootDir: cacheRoot(args.projectRoot, args.opts) } : {}),
   };

@@ -308,12 +308,16 @@ console.log(Geometry.@[u4]area(), Geometry.Detail.use(), Geometry.after(), @[u5]
   return "node";
 }
 `,
+      "native.ts": `export function @[native]open(): string {
+  return "native";
+}
+`,
       "main.ts": `import { @[i]open } from "#platform";
 console.log(@[u]open());
 `,
     },
-    // A build without conditions takes `default`, so opening it is defensible.
-    uses: { u: ["node", null] },
+    // No condition selects `native`.
+    uses: { u: { builds: ["node", "web"] } },
     refs: { node: { possible: ["i", "u"], optional: ["web"] }, web: { possible: ["i", "u"], optional: ["node"] } },
     renames: [{ of: "node", to: "connect", unsafe: true, edits: ["web", "node", "i", "u"] }],
   },
@@ -454,6 +458,72 @@ console.log((user.constructor as typeof Model).@[u3]table());
     renames: [
       { of: "mix", to: "mark", edits: ["mix", "u1"] },
       { of: "st", to: "tableName", edits: ["st", "u2", "u3"] },
+    ],
+  },
+  "gained-member": {
+    proof: "compiled",
+    files: {
+      "main.ts": `export interface Order {
+  @[fn]price(): number;
+}
+export interface Product {
+  @[other]amount(): string;
+}
+export interface Cart extends Order, Product {}
+export function show(cart: Cart): string {
+  return cart.@[u1]price() + cart.@[u2]amount();
+}
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "compiled",
+    files: {
+      "price.ts": `namespace Shop {
+  export function @[fn]price(): number {
+    return 1;
+  }
+}
+`,
+      "total.ts": `namespace Shop {
+  export function total(): number {
+    return @[u]price() + 1;
+  }
+}
+`,
+      "other.ts": `namespace Other {
+  export function @[decoy]price(): number {
+    return 2;
+  }
+}
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"], decoy: [] },
+    renames: [{ of: "fn", to: "cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": {
+    proof: "compiled",
+    files: {
+      "main.ts": `export function @[fn]load(): string {
+  return "load";
+}
+console.log(@[u]load());
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "exports", unsafe: true },
+      { of: "fn", to: "require", unsafe: true },
+      { of: "fn", to: "loadAll", edits: ["fn", "u"] },
     ],
   },
 };

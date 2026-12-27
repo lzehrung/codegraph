@@ -85,6 +85,8 @@ export type IdentifierValidation = Readonly<{
   callablePattern?: RegExp;
   /** Words that cannot name a declaration. A member is tested as `.name`, which some languages allow for any word. */
   reservedNames?: RegExp;
+  /** Words that cannot name a type. */
+  reservedTypeNames?: RegExp;
   /** Names the language calls or reads itself (`main`, `__add__`): a rename to or from one changes the program. */
   fixedNames?: RegExp;
   /** Default test discovery on project-relative paths. The matched prefix or exact name identifies the role. */
@@ -296,6 +298,9 @@ export interface LanguageDefinition {
    * reads: Astro front matter, or a `<script>` in HTML. A use in it is never listed.
    */
   unreadScriptFamily?: string;
+
+  /** Set for a language that the Rust engine can index: the kind of manifest that places its imports. */
+  rustEngineManifests?: "go-module" | "node-package";
 
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;

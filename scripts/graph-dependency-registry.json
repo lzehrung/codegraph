@@ -249,6 +249,27 @@
       "count": 2
     },
     {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "kind": "file-system",
+      "site": "written = (await handle.stat()).ino;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "kind": "module-state",
+      "site": "let heldManifest: HeldManifest | undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "file-system",
+      "site": "if (!state.numbers.has(key) && fs.existsSync(last.files.get(number)!.module.file)) return true;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "file-system",
       "site": "const buffer = await fsp.readFile(file);",
@@ -280,6 +301,13 @@
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "module-state",
       "site": "const diskModuleCaches = new Map<string, DiskModuleCache>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "const memoryEngineStates = new Map<string, EngineView>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -328,7 +356,7 @@
     {
       "file": "src/indexer/build-cache/options.ts",
       "kind": "module-state",
-      "site": "let cachedImplementationFingerprint: string | undefined;",
+      "site": "const implementationFingerprints = new Map<boolean, string>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -489,7 +517,21 @@
     {
       "file": "src/indexer/build-index.ts",
       "kind": "file-system",
+      "site": "if (!confinedRoot) return await fsp.readFile(file);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
       "site": "if (!fs.existsSync(resolved)) return;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "return await handle.readFile();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -559,6 +601,13 @@
     {
       "file": "src/indexer/build-index.ts",
       "kind": "per-index-cache",
+      "site": "snapshot.inputs = inputs;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
       "site": "snapshot.pythonPackagingDigest = resolverEnvironment.pythonPackagingDigest;",
       "key": "none",
       "reason": "The Python packaging digest describes the build to session freshness checks; detailed graph units read the already resolved bindings."
@@ -581,6 +630,13 @@
       "file": "src/indexer/build-index.ts",
       "kind": "per-index-cache",
       "site": "unchangedSnapshot.manifestSignaturesFresh = true;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "module-scan",
+      "site": "for (const [key, module] of index.byFile) if (!modules.has(key)) modules.set(key, module);",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -1374,6 +1430,13 @@
     {
       "file": "src/indexer/parsed-cache.ts",
       "kind": "file-system",
+      "site": "const source = await fsp.readFile(file, \"utf8\").catch(() => undefined);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: a session's freshness check compares a file with the text of the index."
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "file-system",
       "site": "source = await fsp.readFile(file, \"utf8\");",
       "key": "syntax",
       "reason": "Reads the indexed file's source behind a parsed-cache entry point, which records its syntax key."
@@ -1463,7 +1526,7 @@
       "site": "for (const module of index.byFile.values()) {",
       "key": "family:*",
       "reason": "Runs only while perIndexCache fills a table with recording suspended; perIndexCache records the all-modules key on every read.",
-      "count": 3
+      "count": 4
     },
     {
       "file": "src/indexer/reference-query-index.ts",
@@ -1511,6 +1574,13 @@
       "file": "src/indexer/reference-query-index.ts",
       "kind": "per-index-cache",
       "site": "const modulesByDirectory = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "const modulesByExportedName = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {",
       "key": "family:*",
       "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
     },
@@ -1647,6 +1717,13 @@
       "site": "const TYPE_HIERARCHY_CACHE = new WeakMap<SymbolGraph, TypeHierarchyIndex>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: type hierarchy over a finished symbol graph."
+    },
+    {
+      "file": "src/indexer/unread-script.ts",
+      "kind": "module-state",
+      "site": "let reaching: ReadonlySet<string> | undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: one question of findReferences or previewRename."
     },
     {
       "file": "src/indexer/workspace-symbols.ts",
@@ -2066,27 +2143,6 @@
     {
       "file": "src/util/resolution/tsconfig.ts",
       "kind": "file-system",
-      "site": "const handle = await fsp.open(file, \"r\");",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
-    },
-    {
-      "file": "src/util/resolution/tsconfig.ts",
-      "kind": "file-system",
-      "site": "const { size, mtimeMs } = await handle.stat();",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
-    },
-    {
-      "file": "src/util/resolution/tsconfig.ts",
-      "kind": "file-system",
-      "site": "if (!withSignature) return { raw: stripBom(await fsp.readFile(file, \"utf8\")) };",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
-    },
-    {
-      "file": "src/util/resolution/tsconfig.ts",
-      "kind": "file-system",
       "site": "return fs.statSync(candidate).isFile();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
@@ -2094,7 +2150,7 @@
     {
       "file": "src/util/resolution/tsconfig.ts",
       "kind": "file-system",
-      "site": "return { raw: stripBom(await handle.readFile(\"utf8\")), signature: { size, mtimeMs } };",
+      "site": "raw = stripBom(await fsp.readFile(cfgPath, \"utf8\"));",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
     },

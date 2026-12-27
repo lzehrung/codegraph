@@ -12,6 +12,7 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
+import { byEngine } from "./engine.js";
 import { probeAnswers, siteOf, snapshotOf, type Site } from "./warm-builds.js";
 
 const TYPES = "p/types.go";
@@ -70,8 +71,19 @@ export const GO_RECEIVER_OWNER_SOURCES = {
   ),
 };
 
+const valueOwners: Partial<Record<(typeof forms)[number][0], keyof typeof owners>> = {
+  viaAlias: "other",
+  viaField: "other",
+  viaVar: "other",
+  viaVarList: "other",
+  viaVarGroup: "other",
+  viaReceive: "other",
+  viaTypeSwitch: "other",
+  viaClosure: "other",
+  viaSameTypeRange: "cli",
+};
 const calls = forms.map(([name, , owner], index) => ({
-  owner,
+  owner: byEngine("a Go method or field reached through a known value", owner, valueOwners[name] ?? owner),
   use: { file: USE, line: header.length + index + 1, token: METHOD },
   caller: { file: USE, line: header.length + index + 1, token: name },
 }));
@@ -89,6 +101,10 @@ export async function expectGoReceiverOwnerReferences(fixture: Batch3Fixture, in
     declarations: declarations.map(([, declaration]) => declaration),
     rename: true,
   });
+  // The receiver from the missing package is still an exact location of doubt, not a use of either method.
+  const unknown = calls.find(({ caller }) => caller.token === "viaExternal")!.use;
+  const { line, column } = placeOf(fixture.sources, unknown);
+  const witness = byEngine("the place of a doubt", {}, { unaccountedOccurrence: `${unknown.file}:${line}:${column}` });
   expect(references).toEqual(
     declarations.map(([owner, declaration]) => {
       const uses = calls.filter((call) => call.owner === owner).map((call) => call.use);
@@ -96,7 +112,7 @@ export async function expectGoReceiverOwnerReferences(fixture: Batch3Fixture, in
         const { line, column } = placeOf(fixture.sources, place);
         return `${place.file}:${line}:${column}`;
       });
-      return { coverage: "partial", sites: sites.sort() };
+      return { coverage: "partial", sites: sites.sort(), ...witness };
     }),
   );
   expect(renames).toMatchObject([{ safe: false }, { safe: false }]);
@@ -186,9 +202,20 @@ export async function expectGoReceiverOwnerCacheTransitions(cache: "memory" | "d
         closeDiskCacheDatabase(root);
         expect(await switchAnswer(await buildProjectIndex(root, { ...options, cache }))).toEqual(coldSwitch);
       }
-      // The type of a type-switch variable is not proven: no answer, and the method cannot be renamed safely.
-      expect(coldSwitch.gotos).toEqual(["not_found"]);
-      expect(coldSwitch.renames).toEqual([expect.objectContaining({ safe: false })]);
+      // The case clause supplies a type. A separate unresolved selector on the empty struct still blocks rename.
+      expect(coldSwitch.gotos).toEqual(
+        byEngine("a Go method or field reached through a known value", ["not_found"], ["owner.go:3:12"]),
+      );
+      expect(coldSwitch.renames).toEqual([
+        {
+          safe: false,
+          sites: byEngine(
+            "a Go method or field reached through a known value",
+            ["owner.go:3:12"],
+            ["owner.go:3:12", "peer.go:5:7"],
+          ),
+        },
+      ]);
     } finally {
       clearMemoryCache();
       closeDiskCacheDatabase(root);

@@ -1,6 +1,10 @@
-import { describePosition, editKey, freshName, positionKey, scoreAnswers } from "../shared/scorer.mjs";
+import { describePosition, editKey, freshName, positionKey, prepareScore } from "../shared/scorer.mjs";
 
 const DECLARATIONS = new Set(["def", "label-def", "embedded", "switch"]);
+
+export function declarationsOf(view) {
+  return view.sites.filter(({ r }) => DECLARATIONS.has(r));
+}
 
 function addTo(table, key, value) {
   let values = table.get(key);
@@ -59,13 +63,18 @@ function renameFamily(model, root, next) {
   return { edits, linked, external };
 }
 
-export async function scoreView(data, view, probe) {
+/** What makes `go test` find a function. Under a name without it, a test compiles and never runs. */
+const TEST_PREFIX = /^(?:Test|Benchmark|Fuzz|Example)(?!\p{Ll})/u;
+
+/** The compiler checks actual edits. Without a live checker, edit agreement alone cannot earn a pass. */
+export async function prepareView(data, view, probe, judge = {}) {
   const show = (pos) => describePosition(data.files, pos);
   const model = expectedModel(view);
   const exported = freshName("CodegraphTruthName", model.spellings);
   const unexported = freshName("codegraphTruthName", model.spellings);
-  return scoreAnswers(
+  return prepareScore(
     {
+      judge: { check: () => ({ verdict: "unknown", why: "not compiled" }), ...judge },
       files: data.files,
       sites: view.sites.map((row) => ({ at: row.p, name: row.n, role: row.r, row })),
       definition({ row }, actual) {
@@ -78,23 +87,24 @@ export async function scoreView(data, view, probe) {
       references: (_decl, key) => ({ want: new Map((model.uses.get(key) ?? []).map(({ p }) => [positionKey(p), p])) }),
       isTarget: (decl, key) => key === positionKey(decl.at),
       // A path literal is an implicit import, not an editable name.
-      newName({ name }) {
+      newName({ name }, suffix) {
         if (!name) return null;
-        return /^\p{Lu}/u.test(name) ? exported : unexported;
+        const base = (TEST_PREFIX.exec(name)?.[0] ?? "") + (/^\p{Lu}/u.test(name) ? exported : unexported);
+        return freshName(base + suffix, model.spellings);
       },
-      async checkRename(_decl, key, next, preview) {
+      inspect(_decl, key, next, changes) {
         const { edits, linked, external } = renameFamily(model, key, next);
         const extra = [];
-        for (const { start, end, before, after } of preview.edits) {
+        for (const { start, end, before, after } of changes) {
           if (!edits.delete(editKey(start, end, before, after))) extra.push([show(start), show(end)]);
         }
-        if (!edits.size && !extra.length && !external) return { verdict: "exact" };
-        const record = { missing: [...edits.values()].map(show), extra, linked: linked.map(show), external };
-        return { verdict: "falseSafe", record };
+        if (!edits.size && !extra.length && !external) return { exact: true };
+        const difference = { missing: [...edits.values()].map(show), extra, linked: linked.map(show), external };
+        return { violation: external ? "external" : "wrong edits", difference };
       },
     },
     probe,
     { right: 0, wrong: 0, missing: 0, refusesCorrectly: 0, claimsNonProject: 0 },
-    { exact: 0, refused: 0, unavailable: 0, falseSafe: 0, failed: 0 },
+    { exact: 0, equivalent: 0, unknown: 0, refused: 0, unavailable: 0, falseSafe: 0, failed: 0 },
   );
 }

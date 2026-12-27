@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { textGrep } from "../src/index.js";
 import { isCliDiscoveryRelativePathInside } from "../src/cli.js";
 import { getSkillTargetDirForAgent, type SkillInstallAgent } from "../src/installer/skill-paths.js";
+import { cacheFolder } from "./helpers/engine.js";
 import packageJson from "../package.json" with { type: "json" };
 import { runGit as git } from "./helpers/git.js";
 import { captureCli, runCliOrThrow, runTsxScriptOrThrow } from "./helpers/cli.js";
@@ -1315,7 +1316,7 @@ describe("CLI regressions", () => {
 
     await runCliCommand(["index", "--json", "--root", tmpDir, "--cache-dir", cacheDir]);
     await expect(fsp.stat(path.join(expectedCachePath, "manifest.json"))).resolves.toBeTruthy();
-    await expect(fsp.stat(path.join(tmpDir, ".codegraph", "cache", "index-v1", "manifest.json"))).rejects.toThrow();
+    await expect(fsp.stat(path.join(cacheFolder(tmpDir), "manifest.json"))).rejects.toThrow();
 
     await fsp.rm(expectedCachePath, { recursive: true, force: true });
     const gotoStdout = await runCliCommand([
@@ -1450,9 +1451,7 @@ export function summarizeInvoices(rows: Array<{ amount: number; tax: number }>) 
     expect(report.recommendedCommands).toContain(
       `codegraph duplicates --root "${normalize(tmpDir)}" "${normalize(srcDir)}" --json --min-confidence medium --limit 20 --include-same-file`,
     );
-    expect(report.recommendedCommands).toContain(
-      `codegraph doctor "${normalize(path.join(tmpDir, ".codegraph", "cache", "index-v1"))}"`,
-    );
+    expect(report.recommendedCommands).toContain(`codegraph doctor "${normalize(cacheFolder(tmpDir))}"`);
   });
 
   it("inspect supports relative --root include roots with project-root config ignores", async () => {

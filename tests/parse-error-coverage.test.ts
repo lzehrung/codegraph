@@ -15,6 +15,7 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
@@ -117,6 +118,8 @@ describe("parse-error reference coverage", () => {
   });
 
   it("returns member affected files in path order regardless of input order", async () => {
+    // The broken text does not hold the wanted name.
+    const isProven = byEngine("a file with a syntax error", false, true);
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-member-coverage-order-"));
     const definition = path.join(root, "definition.ts").replace(/\\/g, "/");
     const a = path.join(root, "a.ts").replace(/\\/g, "/");
@@ -135,7 +138,8 @@ describe("parse-error reference coverage", () => {
         const result = await findReferences(index, { file: definition, line: 1, column: source.indexOf("run") + 1 });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") throw new Error("member reference lookup failed");
-        expect(result.referenceCoverage).toMatchObject({ state: "partial", affectedFiles: [a, z] });
+        if (isProven) expect(result.referenceCoverage.state).toBe("complete");
+        else expect(result.referenceCoverage).toMatchObject({ state: "partial", affectedFiles: [a, z] });
         expect(
           result.references.filter((reference) => reference.file !== definition).map((reference) => reference.file),
         ).toEqual([a, z]);
@@ -153,11 +157,14 @@ describe("parse-error reference coverage", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(parseErrorRanges.length).toBeGreaterThan(0);
+      const isNamed = language.name === "TypeScript" && byEngine("the place of a doubt", false, true);
+      const place = { file: consumerFile, range: expect.anything() };
       expect(result.referenceCoverage).toEqual({
         scope: "indexed_candidates",
         state: "partial",
         reasons: ["parse_error"],
         affectedFiles: [consumerFile],
+        ...(isNamed ? { unaccountedOccurrence: place } : {}),
       });
     },
   );
@@ -213,12 +220,10 @@ describe("parse-error reference coverage", () => {
     expect(definitionParseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
-    expect(result.referenceCoverage).toEqual({
-      scope: "indexed_candidates",
-      state: "partial",
-      reasons: ["parse_error"],
-      affectedFiles: [definitionFile],
-    });
+    const doubt = { state: "partial", reasons: ["parse_error"], affectedFiles: [definitionFile] };
+    // The broken text does not hold the wanted name.
+    const coverage = byEngine("a file with a syntax error", doubt, { state: "complete" });
+    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
   });
 
   it("marks a MISSING-only TypeScript range around a target reference partial", async () => {
@@ -228,15 +233,16 @@ describe("parse-error reference coverage", () => {
       'import { name } from "./definition";\nfunction f() { return name(1; }\n',
     );
 
-    expect(parseErrorRanges.some((range) => range.startIndex < range.endIndex)).toBe(true);
+    // Only a bracket is missing, so the text has every name.
+    const isWhole = byEngine("a file with a syntax error", false, true);
+    expect(parseErrorRanges.some((range) => range.startIndex < range.endIndex)).toBe(!isWhole);
+    expect(parseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
-    expect(result.referenceCoverage).toEqual({
-      scope: "indexed_candidates",
-      state: "partial",
-      reasons: ["parse_error"],
-      affectedFiles: [consumerFile],
-    });
+    expect(result.references.some((reference) => reference.file === consumerFile)).toBe(true);
+    const doubt = { state: "partial", reasons: ["parse_error"], affectedFiles: [consumerFile] };
+    const coverage = isWhole ? { state: "complete" } : doubt;
+    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
   });
 
   it("keeps the SCSS parse-error exemption", async () => {
@@ -310,6 +316,7 @@ describe("parse-error reference coverage", () => {
   });
 
   it("preserves parse-error coverage through a warm per-file cache", async () => {
+    useTypeScriptEngine("module rows");
     const language = languages[0];
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-parse-error-cache-"));
     const definitionFile = path.join(root, "definition" + language.extension).replace(/\\/g, "/");

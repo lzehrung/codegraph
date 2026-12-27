@@ -15,6 +15,7 @@ import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import { pythonPropertyDecorator } from "./python-property-decorator.js";
+import { engineDefinition, engineReferences, type NewNameOptions } from "../engine/navigation.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import {
   isSyntaxProjectionLimitError,
@@ -285,6 +286,8 @@ export function goToDefinition(
   req: GoToRequest,
   parsedContext?: ParsedFileContext,
 ): Promise<GoToResult> {
+  const engineAnswer = engineDefinition(index, req);
+  if (engineAnswer) return Promise.resolve(engineAnswer);
   return goToDefinitionInternal(index, req, parsedContext);
 }
 
@@ -946,16 +949,17 @@ export type NamedOccurrenceProof = (
   editsDeclaration?: (definition: SymbolDef) => boolean,
 ) => Promise<ReferenceCoverage | undefined>;
 
-type FindRenameReferencesOptions = FindReferencesOptions & {
-  /** Exact declarations that the same preview already plans to edit. */
-  includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
-  /** A reference group adds this declaration to the same preview without rescanning its uses. */
-  includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
-  /** An internal family-discovery probe must not change which edits the preview collects. */
-  skipNamedOccurrenceProof?: true;
-  /** A preview runs the proof after its declaration family and all edit ranges are known. */
-  deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
-};
+type FindRenameReferencesOptions = FindReferencesOptions &
+  NewNameOptions & {
+    /** Exact declarations that the same preview already plans to edit. */
+    includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
+    /** A reference group adds this declaration to the same preview without rescanning its uses. */
+    includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
+    /** An internal family-discovery probe must not change which edits the preview collects. */
+    skipNamedOccurrenceProof?: true;
+    /** A preview runs the proof after its declaration family and all edit ranges are known. */
+    deferNamedOccurrenceProof?: (proof: NamedOccurrenceProof) => void;
+  };
 
 export async function findReferences(
   index: ProjectIndex,
@@ -1148,6 +1152,11 @@ async function findReferencesInternal(
   collectionMode: "all" | "usages" | "rename",
 ): Promise<FindReferencesResult> {
   assertQuerySourceForIndex(index, "def" in req ? req.def.file : req.file);
+  const engineAnswer = engineReferences(index, req, collectionMode, opts);
+  if (engineAnswer) {
+    if (engineAnswer.status === "ok") await attachReferenceContext(index, engineAnswer.references, opts);
+    return engineAnswer;
+  }
   let def: SymbolDef | null = null;
   let provenance: ResolutionProvenance | undefined;
   if ("def" in req) {
@@ -3082,7 +3091,6 @@ async function findReferencesInternal(
             candidate,
             origin,
             candidate === proofDefinition ? referenceDefinitionName : syntaxNodeForDefinition(origin, candidate),
-            candidateFiles,
             known,
             (def) => matchesReferenceDefinition(def) || !!editsDeclaration?.(def),
             resolveProofSite,

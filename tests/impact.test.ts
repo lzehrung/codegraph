@@ -1436,6 +1436,7 @@ index 1234567..abcdef0 100644
           maxRefs: 1,
           includeTests: false,
           ignoreGlobs: ["**/ignored/**"],
+          membersOnly: true,
           diagnostics,
         });
 

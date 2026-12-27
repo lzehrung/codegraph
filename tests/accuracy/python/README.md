@@ -2,7 +2,17 @@
 
 Python's own scope rules and the type checker mypy say what every name in these projects refers to. The scorer asks Codegraph the same questions and compares. Comparing one engine with another cannot show an answer that was always wrong; this can.
 
-## Main baseline
+## What counts now
+
+Every reported site, including in a partial reference list, must belong to the target. `wrongPartialSites` counts proven extras, while an unresolvable same-name site goes to `unknownSites`. A partial list need not include every use.
+
+A safe preview must still compile and pass the checks below. Every identifier spelling either name must keep its binding in every file, even if no edit touched it. A new error or changed binding is `falseSafe`; `unknownReasons` counts undecidable cases. The checker retains receiver type evidence from the original program, so changed runtime dispatch is not proved equivalent.
+
+As well as fresh names, the judge tries available names in the same or an intervening scope, free reads, sibling modules and star imports, a builtin and a keyword. Equal spellings are asked once. It challenges all small declarations and 24 hash-selected declarations in each pinned project. Flask and the fixtures get isolated checks. CPython groups disjoint previews and checks up to five hash-selected grouped requests again alone; the isolated verdict wins. Its audit measures misses in that sample, not in all groups.
+
+In the CPython sample on the current engine, all five isolated controls agreed with the grouped checks: zero missed false-safe renames in five. Across the 585 checked previews, stale string exports, broken overrides and split bindings accounted for 39 false-safe renames.
+
+## Historical main baseline
 
 Engine revision `5a7a1325a9dfe44c95b6a1b7e0ec90b7a2ab0c5e`, judged by Python 3.13 and mypy 1.19.1.
 
@@ -140,20 +150,21 @@ The judge needs `python3` 3.13 with `mypy==1.19.1` on `PATH`. mypy only reads so
 node scripts/accuracy/python/generate.mjs <pinned-corpora>
 node scripts/accuracy/python/prove-gate.mjs
 node scripts/accuracy/python/score.mjs <dist> <pinned-corpora> <report.json.gz> [project-id] [--all-renames]
+node scripts/accuracy/shared/gate.mjs <base.json.gz> <report.json.gz> [reviewed.json]
 ```
 
-Generating takes 2 minutes. `prove-gate.mjs` checks the known renames. `scorer.test.ts` replays the small projects from the stored answers in seconds, without Python.
+Use `small` as the project ID for all fixtures. `prove-gate.mjs` checks the known renames, including silent capture and a star import in an untouched file. `scorer.test.ts` replays the small projects from the stored answers without Python. Keep a compressed run on the same inputs as the baseline for the [claim gate](../typescript/README.md#how-to-compare-runs); it fails on unreviewed losses and new wrong claims.
 
-Scoring Flask takes 5 minutes. CPython has more than 1,000 safe renames, and `score.mjs` checks only a fixed sample of such a project unless it gets `--all-renames`:
+For CPython the default asks about one fresh rename in 11, chosen by a hash of file, line, column and name **before** asking the engine. It checks every safe preview it requests, including all challenges. `--all-renames` asks for all fresh renames as well. Definitions and reference lists are always scored in full; counts are never extrapolated. A release or a new engine needs `--all-renames`.
+
+The old baseline used the following sample and timings:
 
 | CPython         | Safe renames checked | False safe on the baseline |       Time |
 | --------------- | -------------------: | -------------------------: | ---------: |
 | Default         |         594 of 6,551 |                         47 |  7 minutes |
 | `--all-renames` |       6,551 of 6,551 |                        512 | 60 minutes |
 
-A release or a new engine needs `--all-renames`, and so do the tables above. The sample is about one declaration in 11, chosen by a hash of its file, line, column and name, so two engines are asked about the same ones. Definitions and reference lists are always complete. The report says how many renames were checked (`renamesChecked`), and no count is scaled up.
-
-Most of the time is mypy after each rename. mypy keeps memory after each run, so a Python process ends after 12 runs and another one takes over: up to 4 at a time, each with at most 1.3 GB on CPython. One that passes 3 GB stops the score.
+Each worker has a private mypy cache. The fixtures use at most ten workers with a 1 GiB limit each; the pinned projects use at most four with a 3 GiB limit. Workers restart after a bounded number of builds or when memory crosses half the limit. A worker above the limit stops the score.
 
 ## Limits
 

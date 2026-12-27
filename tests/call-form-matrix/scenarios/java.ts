@@ -606,4 +606,39 @@ public class Main {
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "Main.java": `public class Main {
+    interface Order {
+        default int @[fn]price() {
+            return 1;
+        }
+    }
+
+    interface Product {
+        default int @[other]amount() {
+            return 2;
+        }
+    }
+
+    static class Cart implements Order, Product {}
+
+    public static void main(String[] args) {
+        Cart cart = new Cart();
+        System.out.println(cart.@[u1]price() + cart.@[u2]amount());
+    }
+}
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": "A Java class body stands in one file.",
+  "implicit-name": "Java keeps such names for itself, as the keywords `this` and `super`.",
 };

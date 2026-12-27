@@ -13,6 +13,7 @@ import {
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { mkTmpDir, readOnlySamplePath } from "./helpers/filesystem.js";
 
 /* Minimal smoke tests to validate workspace detection wiring. Full fixtures are created in tests/samples/monorepo in a later step. */
@@ -215,7 +216,7 @@ describe("Monorepo workspace support", () => {
     const a = path.join(project, "a/package.json");
     const b = path.join(project, "b/package.json");
     const source = path.join(project, "entry.js");
-    const snapshot = path.join(project, ".codegraph/cache/index-v1/project-index-snapshot.json");
+    const snapshot = path.join(cacheFolder(project), "project-index-snapshot.json");
     try {
       await fsp.mkdir(path.dirname(a), { recursive: true });
       await fsp.mkdir(path.dirname(b), { recursive: true });

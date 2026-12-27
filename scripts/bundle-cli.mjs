@@ -6,6 +6,7 @@ import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/s
 import { createUnscopedMcpProtocolServer } from "../dist/mcp/unscoped.js";
 import { getCodegraphVersion } from "../dist/util/package-info.js";
 import { bundleCli, verifyBundledCli } from "./bundle-cli-lib.mjs";
+import { writeDistReceipt } from "./conform/engine-evidence.mjs";
 import { connectorWire, nativeTargetMetadata } from "./native-targets-lib.mjs";
 
 const skipVerify = process.argv.includes("--skip-verify");
@@ -55,3 +56,5 @@ if (!skipVerify) {
   const verified = await verifyBundledCli({ rootDir: bundle.rootDir });
   console.log(`[codegraph] Bundled CLI smoke ok (version ${verified.version}).`);
 }
+// Only the build pipeline that just ran tsc may attest the unbundled outputs.
+if (process.argv.includes("--record-checkout-build")) writeDistReceipt(bundle.rootDir);

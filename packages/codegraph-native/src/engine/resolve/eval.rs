@@ -1,0 +1,520 @@
+//! Types of terms, for any file: the resolved file reads its own terms, and the written types of other files reach it
+//! through the tables.
+
+use std::rc::Rc;
+
+use super::ty::{Origin, Ty};
+use super::*;
+use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
+use crate::engine::tables::{FoundBase, Item};
+
+impl<'g> Resolver<'g> {
+    pub(super) fn eval(&self, at: Written<'g>) -> Ty<'g> {
+        let key = at.id();
+        if let Some(known) = self.terms.borrow().get(&key) {
+            return known.clone().unwrap_or(Ty::Unknown);
+        }
+        self.terms.borrow_mut().insert(key, None);
+        let ty = self.bounded(Ty::Unknown, || self.compute(at));
+        self.terms.borrow_mut().insert(key, Some(ty.clone()));
+        ty
+    }
+
+    /// The type a value has when `at` is its written type.
+    pub(super) fn eval_value(&self, at: Written<'g>) -> Ty<'g> {
+        self.eval(at).value()
+    }
+
+    fn compute(&self, at: Written<'g>) -> Ty<'g> {
+        let part = |term| self.eval_value(at.at(term));
+        match at.term() {
+            Term::Unknown => Ty::Unknown,
+            Term::Literal(_) => Ty::Plain,
+            Term::Name(id) => self.name_type(at, id),
+            Term::This { class, instance } => self.this(at, class, instance),
+            Term::Call { callee, args } => self.call(at, callee, args),
+            Term::Cast(ty) => part(ty),
+            Term::Construct(of, args) => match self.constructed(part(of)) {
+                outside @ Ty::Outside(Origin::Open) => self.called(at, of, args, outside),
+                ty => ty,
+            },
+            Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
+            Term::Item { of, index, count } => {
+                let comma_ok = count <= 2 && !matches!(at.at(of).term(), Term::Call { .. });
+                self.item(part(of), index, count, comma_ok)
+            }
+            Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
+            Term::Dereference(of) => match self.eval(at.at(of)) {
+                Ty::TypeName(ty) => Ty::Pointer(ty).type_name(),
+                value => value.dereferenced(),
+            },
+            Term::Either(left, right) => match part(left) {
+                Ty::Unknown | Ty::Plain => part(right),
+                known => known,
+            },
+            Term::Await(of) => self.awaited(self.eval(at.at(of))),
+            Term::Function(signature) => Ty::Function(at, signature, None),
+            Term::Inline(path) => self.type_key(at.file(), path).map_or(Ty::Unknown, |key| Ty::Inline(key, None)),
+            Term::Pointer(of) => Ty::Pointer(Rc::new(part(of))),
+            Term::Sequence(of) => Ty::Sequence(Rc::new(part(of))),
+            Term::Channel(of) => Ty::Channel(Rc::new(part(of))),
+            Term::Map(key, value) => Ty::Map(Rc::new(part(key)), Rc::new(part(value))),
+            Term::Union(list) => self.union(at, list).as_written(),
+            Term::OneOf(list) => self.any_of(at.list(list).map(|value| self.eval(value))),
+            Term::Applied { base, args } => self.applied(at, base, args),
+            Term::ConstraintOf { base, index } => self.constraint_of(part(base), index),
+            Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
+            Term::Loaded(import) => self.loaded(at, import),
+            Term::Exports => Ty::Module(Module::File(at.file())),
+        }
+    }
+
+    pub(super) fn type_key(&self, file: FileId, path: TypePath) -> Option<ThingKey> {
+        Some(ThingKey::new(self.unit_of(file)?, file, path))
+    }
+
+    /// The type that a file declares under a path, for its members.
+    pub(super) fn type_at(&self, file: FileId, path: TypePath) -> Option<Ty<'g>> {
+        let symbol = Symbol { file, stable: FileFacts::first_stable(path) };
+        Some(Ty::Inline(self.type_key(file, path)?, Some(symbol)))
+    }
+
+    pub(super) fn unit_of(&self, file: FileId) -> Option<UnitId> {
+        if file == self.file {
+            return Some(self.unit);
+        }
+        self.reader.unit(file)
+    }
+
+    fn name_type(&self, at: Written<'g>, id: UseId) -> Ty<'g> {
+        let name = at.name(id);
+        // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
+        let receiver = name.of.map(|of| self.eval_value(at.at(of)));
+        if let Some(outside @ Ty::Outside(_)) = receiver {
+            let is_given = self.facts.is_untyped && self.reader.is_given(name.name);
+            return if is_given { Ty::Unknown } else { outside };
+        }
+        if let (Bound::Parameter(index), false) = (name.bound, at.is_own()) {
+            let symbol = Symbol { file: at.file(), stable: index as u64 };
+            return Ty::Parameter { symbol, index, constraint: Rc::new(Ty::Unknown) }.type_name();
+        }
+        match at.is_own().then(|| self.facts.uses[id].lexical) {
+            // This declaration only narrows the type of the one that the name means.
+            Some(Lexical::Local(decl)) if self.facts.decls[decl].narrows.is_some() => {
+                return self.type_of_item(Item::own(self.file, self.facts, decl));
+            }
+            Some(Lexical::Among(among)) => {
+                let Among { each, is_open } = &self.facts.among[among];
+                let types = each.iter().map(|binder| self.type_of(self.bound(*binder, name.usage)));
+                return self.per_build(types.chain(is_open.then_some(Ty::Unknown)).collect());
+            }
+            _ => {}
+        }
+        let resolution = self.meaning(at, id);
+        if resolution == Resolution::External {
+            return (self.rules.outside)(self, at, id, receiver.as_ref());
+        }
+        match (receiver, self.item_behind(resolution)) {
+            (Some(receiver), Some(item)) => {
+                let known = || {
+                    let ty = self.type_of_item(item);
+                    self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
+                };
+                match item.typing {
+                    Typing::Unknown => known(),
+                    Typing::Written(term) | Typing::Value(term) => {
+                        self.as_receiver(item.written(term), &receiver).unwrap_or_else(known)
+                    }
+                }
+            }
+            _ => self.type_of(resolution),
+        }
+    }
+
+    /// The type arguments of a receiver, for the types that one of its own members is written with. What it only promotes
+    /// belongs to another declaration.
+    fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>, name: Name) -> Option<Rc<[Ty<'g>]>> {
+        let Ty::Applied(of, args) = receiver.clone().dereferenced() else { return None };
+        let Ty::Named { symbol, .. } = *of else { return None };
+        let is_own = member.path == of_name(path_of(self.item_of(symbol)?.path, name));
+        (is_own && self.unit_of(member.symbol.file) == self.unit_of(symbol.file)).then_some(args)
+    }
+
+    pub(super) fn item_behind(&self, resolution: Resolution) -> Option<Item<'g>> {
+        match resolution {
+            Resolution::Local(decl) => Some(Item::own(self.file, self.facts, decl)),
+            Resolution::Target(symbol) => self.item_of(symbol),
+            _ => None,
+        }
+    }
+
+    /// `this` in the type of a member is the type of its receiver, which can be nearer than the class that declares the
+    /// member. Nothing if the type does not mention it.
+    fn as_receiver(&self, written: Written<'g>, receiver: &Ty<'g>) -> Option<Ty<'g>> {
+        let is_this = |part: Written<'g>| matches!(part.term(), Term::This { instance: true, .. });
+        match written.term() {
+            Term::This { instance: true, .. } => Some(receiver.clone()),
+            Term::Cast(of) => self.as_receiver(written.at(of), receiver),
+            Term::Union(list) if written.list(list).any(is_this) => {
+                let part = |part| self.as_receiver(part, receiver).unwrap_or_else(|| self.eval_value(part));
+                Some(self.one_of(written.list(list).map(part)))
+            }
+            Term::Sequence(of) if is_this(written.at(of)) => Some(Ty::Sequence(Rc::new(receiver.clone()))),
+            // The arguments of a type of the project decide nothing here, but `Promise<this>` passes its own on.
+            Term::Applied { args, .. } if written.list(args).any(is_this) => match self.eval_value(written) {
+                known @ Ty::Named { .. } => Some(known),
+                _ => Some(Ty::Unknown),
+            },
+            _ => None,
+        }
+    }
+
+    /// What a name inside a term means, in whichever file it stands.
+    pub(super) fn meaning(&self, at: Written<'g>, id: UseId) -> Resolution {
+        if at.is_own() {
+            return self.resolve(id);
+        }
+        let name = at.name(id);
+        if let (Bound::Here(_) | Bound::Import(_) | Bound::Outer, Some(found)) = (name.bound, self.opened(at, id)) {
+            return found;
+        }
+        match (name.of, name.bound) {
+            (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
+            (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
+            (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
+            (None, Bound::Import(import)) => (self.rules.written_import)(self, at, import, name.usage),
+            (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
+        }
+    }
+
+    pub(super) fn type_of(&self, resolution: Resolution) -> Ty<'g> {
+        match resolution {
+            Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
+            Resolution::Target(symbol) => self.item_of(symbol).map_or(Ty::Unknown, |item| self.type_of_item(item)),
+            Resolution::Several(set) => {
+                let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+                let each = targets.iter().map(|target| Resolution::from(*target)).chain(rest);
+                let types = each.map(|each| match each {
+                    Resolution::External => Ty::Outside(self.origin()),
+                    each => self.type_of(each),
+                });
+                self.per_build(types.collect())
+            }
+            Resolution::Module(module) => Ty::Module(module),
+            Resolution::External => Ty::Outside(Origin::Closed),
+            _ => Ty::Unknown,
+        }
+    }
+
+    fn constraint_of(&self, owner: Ty<'g>, index: u32) -> Ty<'g> {
+        match owner {
+            Ty::Named { symbol, .. } => match self.reader.constraint(symbol, index).map(|at| self.eval_value(at)) {
+                // An outside constraint does not prove that it declares the member being sought.
+                Some(Ty::Outside(_)) | None => Ty::Unknown,
+                Some(known) => known,
+            },
+            Ty::PerBuild(types) => {
+                self.per_build(types.iter().map(|ty| self.constraint_of(ty.clone(), index)).collect())
+            }
+            _ => Ty::Unknown,
+        }
+    }
+
+    /// The one type that all of them are, or another one in each build.
+    pub(super) fn per_build(&self, types: Rc<[Ty<'g>]>) -> Ty<'g> {
+        self.common(types.iter().cloned()).unwrap_or(Ty::PerBuild(types))
+    }
+
+    /// What an outside function can hand back. Where nothing is written about a value, it can hold what code put there.
+    pub(super) fn origin(&self) -> Origin {
+        if self.facts.is_untyped {
+            Origin::Carrier
+        } else {
+            Origin::Open
+        }
+    }
+
+    /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
+    /// the names that nobody else can see.
+    pub(super) fn bases(&self, ty: ThingKey) -> Vec<FoundBase<'g>> {
+        let mut own = self.own_bases.get_or_init(|| self.bases_by_type()).get(&ty).into_iter().flatten();
+        let known = |found: FoundBase<'g>| {
+            if found.written.is_own() || found.written.file() != self.file {
+                return Some(found);
+            }
+            own.next().map(|base| FoundBase { kind: base.kind, written: self.own(base.term) })
+        };
+        let mut found: Vec<_> = self.reader.bases(ty).filter_map(known).collect();
+        // A namespace in a block has what one of the project has to which it adds, and nothing that a class extends.
+        if ty == ty.of_name() {
+            let of_type = self.bases(ThingKey(ty.0 & !1)).into_iter().filter(|base| base.kind == BaseKind::Adds);
+            found.extend(of_type.filter(|base| self.eval_value(base.written).thing().is_some()));
+        }
+        found
+    }
+
+    fn bases_by_type(&self) -> HashedMap<ThingKey, Vec<&'g Base>> {
+        let mut found = HashedMap::<_, Vec<_>>::default();
+        for base in &self.facts.bases {
+            found.entry(ThingKey::new(self.unit, self.file, base.of)).or_default().push(base);
+        }
+        found
+    }
+
+    pub(super) fn item_of(&self, symbol: Symbol) -> Option<Item<'g>> {
+        if symbol.file == self.file {
+            return Some(Item::own(self.file, self.facts, self.facts.decl_with_stable(symbol.stable)?));
+        }
+        self.reader.item(symbol)
+    }
+
+    pub(super) fn type_of_item(&self, item: Item<'g>) -> Ty<'g> {
+        let Item { symbol, kind, flags, path, .. } = item;
+        let typing = || match item.typing {
+            Typing::Unknown => Ty::Unknown,
+            Typing::Written(term) | Typing::Value(term) => self.eval_value(item.written(term)),
+        };
+        match kind {
+            DeclKind::Label => Ty::Unknown,
+            // An accessor has the type of a field. Any other function has only its signature.
+            DeclKind::Function => match (item.typing, item.signature) {
+                (Typing::Unknown, Some(id)) => Ty::Function(item.place, id, Some(path)),
+                _ => typing(),
+            },
+            DeclKind::Variable => match item.typing {
+                Typing::Value(_) if flags.has(Flags::LOOSE) && self.reader.is_given(item.name) => Ty::Unknown,
+                Typing::Value(value) if self.rules.holds_types => self.eval(item.written(value)),
+                _ => typing(),
+            },
+            // Its name stands for another value later.
+            _ if flags.has(Flags::LOOSE) => Ty::Unknown,
+            _ if flags.has(Flags::TYPE_PARAMETER) => {
+                let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
+                let index = own.map_or(0, |decl| self.facts.position(decl));
+                Ty::Parameter { symbol, index, constraint: Rc::new(typing()) }.type_name()
+            }
+            _ if flags.has(Flags::ALIAS) => typing().as_written(),
+            kind => match self.type_key(symbol.file, path) {
+                Some(key) => Ty::Named { symbol, key, kind }.type_name(),
+                None => Ty::Unknown,
+            },
+        }
+    }
+
+    /// A type as code in `scope` knows it, which is what decides about type parameters.
+    pub(super) fn seen_from(&self, scope: ScopeId, ty: Ty<'g>) -> Ty<'g> {
+        match ty {
+            Ty::Parameter { symbol, constraint, .. } => {
+                let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
+                let owner = own.map(|decl| self.facts.decls[decl].scope);
+                let is_inside = self.facts.scopes_from(scope).any(|(around, _)| Some(around) == owner);
+                if is_inside {
+                    self.seen_from(scope, constraint.as_ref().clone())
+                } else {
+                    Ty::Unknown
+                }
+            }
+            Ty::TypeName(ty) => self.seen_from(scope, ty.as_ref().clone()).as_written(),
+            Ty::Pointer(ty) => Ty::Pointer(Rc::new(self.seen_from(scope, ty.as_ref().clone()))),
+            other => other,
+        }
+    }
+
+    /// The written form behind a named type: `type Handlers []Handler` is a sequence.
+    pub(super) fn structure(&self, ty: Ty<'g>) -> Ty<'g> {
+        if let Ty::Applied(of, args) = &ty {
+            return self.structure(of.as_ref().clone()).with(args);
+        }
+        let Ty::Named { symbol, .. } = ty else { return ty };
+        let Some(item) = self.item_of(symbol) else { return ty };
+        let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return ty };
+        self.bounded(Ty::Unknown, || self.structure(self.eval_value(item.written(term))))
+    }
+
+    fn call(&self, at: Written<'g>, callee: TermId, args: List) -> Ty<'g> {
+        if let Some(ty) = (self.rules.built_in_call)(self, at, callee, args) {
+            return ty;
+        }
+        self.called(at, callee, args, self.structure(self.eval(at.at(callee)).dereferenced()))
+    }
+
+    /// What a call of something with this type gives back.
+    fn called(&self, at: Written<'g>, callee: TermId, args: List, of: Ty<'g>) -> Ty<'g> {
+        match of {
+            // A conversion.
+            Ty::TypeName(ty) => ty.as_ref().clone(),
+            Ty::Applied(of, given) => self.called(at, callee, args, of.as_ref().clone()).with(&given),
+            Ty::Function(place, id, _) => self.returned(at.at(callee), place, id),
+            Ty::PerBuild(types) => {
+                let each = types.iter().map(|ty| self.called(at, callee, args, self.structure(ty.clone())));
+                self.per_build(each.collect())
+            }
+            Ty::Outside(Origin::Closed) => Ty::Outside(Origin::Closed),
+            Ty::Outside(Origin::Open) => {
+                let given = at.list(args).any(|argument| self.eval_value(argument).touches_project());
+                if given {
+                    Ty::Unknown
+                } else {
+                    Ty::Outside(Origin::Open)
+                }
+            }
+            _ => Ty::Unknown,
+        }
+    }
+
+    /// What `new` gives for a class, or for something with this type.
+    fn constructed(&self, class: Ty<'g>) -> Ty<'g> {
+        match class {
+            // `new () => Type`
+            Ty::Function(place, id, _) => self.results(place, id),
+            // `<T extends typeof Class>(type: T)`
+            Ty::Parameter { symbol, index, constraint } => {
+                let constraint = Rc::new(self.constructed(constraint.as_ref().clone().value()));
+                Ty::Parameter { symbol, index, constraint }
+            }
+            ty => ty,
+        }
+    }
+
+    /// What a call of a function with this signature gives back.
+    fn returned(&self, callee: Written<'g>, place: Written<'g>, id: SignatureId) -> Ty<'g> {
+        let callee = if let Term::Applied { base, .. } = callee.term() { callee.at(base) } else { callee };
+        let of = if let Term::Name(name) = callee.term() { callee.name(name).of } else { None };
+        let mut results = place.list(place.signature(id).results);
+        let given = match (of, results.next(), results.next()) {
+            (Some(of), Some(only), None) => self.as_receiver(only, &self.eval_value(callee.at(of))),
+            _ => None,
+        };
+        given.unwrap_or_else(|| self.results(place, id))
+    }
+
+    pub(super) fn results(&self, place: Written<'g>, id: SignatureId) -> Ty<'g> {
+        let mut results = place.list(place.signature(id).results);
+        match (results.next(), results.next()) {
+            (None, _) => Ty::Plain,
+            (Some(only), None) => self.eval_value(only),
+            _ => Ty::Results(place, id),
+        }
+    }
+
+    fn item(&self, of: Ty<'g>, index: u32, count: u32, comma_ok: bool) -> Ty<'g> {
+        match of {
+            Ty::Results(place, id) => {
+                let results = place.signature(id).results;
+                if results.range().len() != count as usize {
+                    return Ty::Unknown;
+                }
+                let result = place.list(results).nth(index as usize);
+                result.map_or(Ty::Unknown, |term| self.eval_value(term))
+            }
+            Ty::Unknown => Ty::Unknown,
+            Ty::Outside(_) => of,
+            Ty::PerBuild(types) => {
+                self.per_build(types.iter().map(|ty| self.item(ty.clone(), index, count, comma_ok)).collect())
+            }
+            Ty::Applied(of, args) if matches!(*of, Ty::Results(..)) => {
+                self.item(of.as_ref().clone(), index, count, comma_ok).with(&args)
+            }
+            // `value, ok := m[key]`
+            _ if index == 0 && (count == 1 || comma_ok) => of,
+            _ => Ty::Unknown,
+        }
+    }
+
+    pub(super) fn element(&self, of: Ty<'g>, part: Part) -> Ty<'g> {
+        // `F[int]` and `T[int]` are written like an index.
+        if let (Ty::TypeName(ty), true) = (&of, self.rules.applies_types) {
+            if !matches!(ty.as_ref(), Ty::Sequence(_) | Ty::Map(..) | Ty::Pointer(_)) {
+                let inner = self.structure(ty.as_ref().clone());
+                return if matches!(inner, Ty::Sequence(_) | Ty::Map(..)) { self.element(inner, part) } else { of };
+            }
+        }
+        match (self.structure(self.structure(of.value()).dereferenced()), part) {
+            (Ty::PerBuild(types), _) => self.per_build(types.iter().map(|ty| self.element(ty.clone(), part)).collect()),
+            (Ty::Sequence(_), Part::Key) => Ty::Plain,
+            (Ty::Sequence(element) | Ty::Channel(element), _) => element.as_ref().clone(),
+            (Ty::Map(key, _), Part::Key) => key.as_ref().clone(),
+            (Ty::Map(_, value), Part::Value) => value.as_ref().clone(),
+            (function @ Ty::Function(..), Part::Value) => function,
+            (outside @ Ty::Outside(Origin::Closed | Origin::Open), _) => outside,
+            (Ty::Plain, _) => Ty::Plain,
+            _ => Ty::Unknown,
+        }
+    }
+
+    fn applied(&self, at: Written<'g>, base: TermId, args: List) -> Ty<'g> {
+        let ty = self.eval(at.at(base));
+        let outside =
+            matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
+        let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
+        if !outside && self.rules.applies_types {
+            let args = args.into();
+            return match ty {
+                Ty::TypeName(of) => Ty::Applied(of, args).type_name(),
+                of => Ty::Applied(Rc::new(of), args),
+            };
+        }
+        if !outside || !args.iter().any(Ty::touches_project) {
+            return ty;
+        }
+        (self.rules.outside_applied)(self, at.at(base), &args)
+    }
+
+    fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
+        self.one_of(at.list(list).map(|part| self.eval_value(part)))
+    }
+
+    /// The type of a name that holds each of these values at some time, if they agree on their members.
+    fn any_of(&self, mut values: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+        let first = values.next().unwrap_or(Ty::Plain);
+        let agreed = values.try_fold(first, |all, next| match (&all, &next) {
+            (_, Ty::Plain) => Some(all),
+            (Ty::Plain, _) => Some(next),
+            _ if self.is_same(&all, &next) => Some(all),
+            _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
+            _ => None,
+        });
+        agreed.unwrap_or(Ty::Unknown)
+    }
+
+    /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
+    fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+        let mut parts = parts.filter(|part| !matches!(part, Ty::Plain)).peekable();
+        if parts.peek().is_none() {
+            return Ty::Plain;
+        }
+        self.common(parts).unwrap_or(Ty::Unknown)
+    }
+
+    /// The one type that all of them are.
+    fn common(&self, mut types: impl Iterator<Item = Ty<'g>>) -> Option<Ty<'g>> {
+        let first = types.next()?;
+        types.all(|other| self.is_same(&first, &other)).then_some(first)
+    }
+
+    /// Whether both certainly have the same members, or for functions, whether their results do. A call can tell functions
+    /// apart by what they say about their parameters.
+    fn is_same(&self, left: &Ty<'g>, right: &Ty<'g>) -> bool {
+        let (Ty::Function(left, one, _), Ty::Function(right, other, _)) = (left, right) else {
+            return left.is_same(right);
+        };
+        let is_tagged = |place: &Written, id| !place.tags(place.signature(id).params).is_empty();
+        if is_tagged(left, *one) || is_tagged(right, *other) {
+            return false;
+        }
+        let results = |place: &Written<'g>, id| -> Vec<_> {
+            place.list(place.signature(id).results).map(|result| self.eval_value(result)).collect()
+        };
+        let (left, right) = (results(left, *one), results(right, *other));
+        left.len() == right.len() && left.iter().zip(&right).all(|(left, right)| self.is_same(left, right))
+    }
+
+    fn this(&self, at: Written<'g>, class: TypePath, instance: bool) -> Ty<'g> {
+        let Some(ty) = self.type_at(at.file(), class) else { return Ty::Unknown };
+        if instance {
+            ty
+        } else {
+            ty.type_name()
+        }
+    }
+}

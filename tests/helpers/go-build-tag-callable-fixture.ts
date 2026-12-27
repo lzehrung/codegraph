@@ -22,6 +22,7 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
+import { byEngine } from "./engine.js";
 import { probeAnswers, siteOf, snapshotOf } from "./warm-builds.js";
 
 const DEFAULT = "binding/binding.go";
@@ -114,8 +115,21 @@ export async function expectGoBuildTagCallableGoto(fixture: Batch3Fixture, index
   for (const use of [plainCall, defaultCall, qualifiedCall, valueUse]) {
     await expectGoto(fixture, index, use, functions[0]!);
   }
-  for (const use of methodCalls) await expectGoto(fixture, index, use, methods[0]!);
-  await expectGoto(fixture, index, at(USE, 10, "Select"), at("binding/Zeta.go", 4, "Select"));
+  for (const use of methodCalls) {
+    const variant = use.file === ALTERNATE ? methods[1]! : methods[0]!;
+    await expectGoto(
+      fixture,
+      index,
+      use,
+      byEngine("a Go name selected under different build conditions", methods[0]!, variant),
+    );
+  }
+  const select = byEngine(
+    "a Go name selected under different build conditions",
+    at("binding/Zeta.go", 4, "Select"),
+    at("binding/alpha.go", 4, "Select"),
+  );
+  await expectGoto(fixture, index, at(USE, 10, "Select"), select);
   await expectGoto(fixture, index, genericCall, genericMethods[0]!);
   await expectGoto(fixture, index, at(USE, 14, "Inspect"), at(USE, 12, "Inspect"));
   await expectGoto(fixture, index, at(USE, 7, "Check"), at(USE, 4, "Check"));
@@ -151,12 +165,18 @@ export async function expectGoPairedMethodWithUnprovenUse(): Promise<void> {
     "binding/factory.go":
       "package binding\nfunc create() *Validator { return &Validator{} }\nfunc ThroughFactory() int { return create().Check() }\n",
   };
+  const factoryCall = at("binding/factory.go", 3, "Check");
+  const uses = byEngine("a Go method or field reached through a known value", methodCalls, [
+    ...methodCalls,
+    factoryCall,
+  ]);
+  const coverage = byEngine("a Go method or field reached through a known value", "partial", "complete");
   await withBatch3Fixture("cg-go-callable-unresolved-", sources, async (fixture) => {
     const { root } = fixture;
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
     const snapshot = await snapshotOf(root, index);
     for (const declaration of methods) {
-      await expectReferences(fixture, index, declaration, [...methods, ...methodCalls], "partial");
+      await expectReferences(fixture, index, declaration, [...methods, ...uses], coverage);
       const result = await findReferences(index, {
         file: fixture.files[declaration.file]!,
         ...placeOf(sources, declaration),
@@ -168,7 +188,11 @@ export async function expectGoPairedMethodWithUnprovenUse(): Promise<void> {
         newName: "CheckUpdated",
       });
       expect(preview.safe).toBe(false);
-      expect(preview.edits.some(({ file }) => file === "binding/factory.go")).toBe(false);
+      expect(
+        preview.edits
+          .filter(({ file }) => file === factoryCall.file)
+          .map(({ file, range }) => siteOf(root, path.join(root, file), range)),
+      ).toEqual(byEngine("a Go method or field reached through a known value", [], [location(fixture, factoryCall)]));
     }
   });
 }
@@ -201,7 +225,7 @@ export async function expectGoBuildTagCallableRenameAndCallers(
         handle: symbolId(result.definition),
         newName: `${declaration.token}Updated`,
       });
-      expect(preview.safe).toBe(true);
+      expect(preview.safe).toBe(byEngine("a Go name selected under different build conditions", true, false));
       expect(
         preview.edits
           .filter(({ kind }) => kind === "definition")
@@ -232,7 +256,26 @@ export async function expectGoBuildTagCallableRenameAndCallers(
         })
         .sort(),
     ).toEqual(
-      calls.map((site) => `${location(fixture, site)} -> ${site === alternateCall ? ALTERNATE : DEFAULT}`).sort(),
+      calls
+        .flatMap((site) => {
+          const at = location(fixture, site);
+          if (site.file === DEFAULT) return [`${at} -> ${DEFAULT}`];
+          if (site.file === ALTERNATE) {
+            // Today's method graph uses the default declaration as the representative for both builds.
+            const legacy = site.token === "Check" ? DEFAULT : ALTERNATE;
+            return byEngine(
+              "a Go name selected under different build conditions",
+              [`${at} -> ${legacy}`],
+              [`${at} -> ${ALTERNATE}`],
+            );
+          }
+          return byEngine(
+            "a Go name selected under different build conditions",
+            [`${at} -> ${DEFAULT}`],
+            [`${at} -> ${DEFAULT}`, `${at} -> ${ALTERNATE}`],
+          );
+        })
+        .sort(),
     );
   }
 }
@@ -248,11 +291,13 @@ export async function expectUnprovenGoCallableCounterparts(): Promise<void> {
     "b.go": "//go:build !nomsgpack\n\npackage binding\nfunc Triple() {}\nfunc (Validator) TripleMethod() {}\n",
     "c.go": "package binding\nfunc Duplicate() {}\nfunc (Validator) DuplicateMethod() {}\n",
   };
-  const declarations = [
+  const separate = [
     at("default.go", 5, "Compound"),
     at("other.go", 4, "Compound"),
     at("default.go", 6, "CompoundMethod"),
     at("other.go", 5, "CompoundMethod"),
+  ];
+  const duplicates = [
     at("a.go", 2, "Duplicate"),
     at("c.go", 2, "Duplicate"),
     at("a.go", 3, "DuplicateMethod"),
@@ -268,8 +313,11 @@ export async function expectUnprovenGoCallableCounterparts(): Promise<void> {
       root,
       await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" }),
     );
-    for (const declaration of declarations) {
-      await expectReferences(fixture, snapshot.index, declaration, [declaration], "partial");
+    for (const declaration of [...separate, ...duplicates]) {
+      // These two conditions never select both callables, and no shared use asks for either one.
+      const independent =
+        separate.includes(declaration) && byEngine("a Go name selected under different build conditions", false, true);
+      await expectReferences(fixture, snapshot.index, declaration, [declaration], independent ? "complete" : "partial");
       const result = await findReferences(snapshot.index, {
         file: fixture.files[declaration.file]!,
         ...placeOf(sources, declaration),
@@ -280,7 +328,8 @@ export async function expectUnprovenGoCallableCounterparts(): Promise<void> {
         handle: symbolId(result.definition),
         newName: `${declaration.token}Updated`,
       });
-      expect(preview.safe).toBe(false);
+      const isMethod = declaration.token.endsWith("Method");
+      expect(preview.safe).toBe(independent && byEngine("an exported Go method", true, !isMethod));
       expect(preview.edits.map(({ file, range }) => siteOf(root, path.join(root, file), range))).toEqual([
         location(fixture, declaration),
       ]);
@@ -329,17 +378,26 @@ export async function expectGoBuildTagCallableCacheTransitions(cache: "memory" |
         expect(await collect(await buildProjectIndex(root, options))).toEqual(cold);
       }
       const paired = state === "paired";
-      const safe = state !== "ambiguous";
+      const proven = state !== "ambiguous";
+      const located = byEngine("a Go name selected under different build conditions", proven, true);
       expect(warm.gotos.map((answer) => answer.split(":")[0])).toEqual(
-        safe ? [DEFAULT, DEFAULT] : ["not_found", "not_found"],
+        located ? [DEFAULT, DEFAULT] : ["not_found", "not_found"],
       );
       expect(warm.references).toMatchObject(
-        Array.from({ length: state === "single" ? 2 : 4 }, () => ({ coverage: safe ? "complete" : "partial" })),
+        Array.from({ length: declarations.length }, () => ({ coverage: proven ? "complete" : "partial" })),
       );
-      expect(warm.renames).toMatchObject(Array.from({ length: state === "single" ? 2 : 4 }, () => ({ safe })));
-      expect(warm.calls.some((edge) => edge.startsWith(`${USE}:Run -> ${DEFAULT}:Validate `))).toBe(safe);
+      const safe = proven && byEngine("a Go name selected under different build conditions", true, !paired);
+      const isFree = byEngine("an exported Go method", true, false);
+      expect(warm.renames).toMatchObject(
+        declarations.map((declaration) => ({ safe: safe && (isFree || functions.includes(declaration)) })),
+      );
+      expect(warm.calls.some((edge) => edge.startsWith(`${USE}:Run -> ${DEFAULT}:Validate `))).toBe(located);
       expect(warm.calls.some((edge) => edge.startsWith(`${ALTERNATE}:RunAlternate -> ${ALTERNATE}:Validate `))).toBe(
         state !== "single",
+      );
+      const toAlternate = warm.calls.some((edge) => edge.startsWith(`${USE}:Run -> ${ALTERNATE}:Validate `));
+      expect(toAlternate).toBe(
+        byEngine("a Go name selected under different build conditions", false, state !== "single"),
       );
       if (paired) {
         expect(warm.references[0]).toEqual(warm.references[1]);

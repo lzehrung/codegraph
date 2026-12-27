@@ -9,18 +9,22 @@ import {
   emitIndexCheckStart,
   type IndexSourceListing,
 } from "../indexer/build-index.js";
-import { attachQuerySyntaxViews, detachQuerySyntaxViews, type QuerySyntaxViews } from "../indexer/parsed-cache.js";
+import {
+  attachQuerySyntaxViews,
+  detachQuerySyntaxViews,
+  fileHoldsIndexedContent,
+  type QuerySyntaxViews,
+} from "../indexer/parsed-cache.js";
+import { createInputCheck, type InputChange, type InputCheck } from "../indexer/index-inputs.js";
 import { resolveIncrementalFilePlan, type IncrementalFilePlan, type PathStats } from "../indexer/incremental-plan.js";
 import { computeConfigHash } from "../indexer/build-cache/manifest.js";
 import { runWithRepositoryAnchorMemo } from "../util/repository-anchor.js";
-import type {
-  BuildOptions,
-  BuildReport,
-  IncrementalBuildOptions,
-  ProjectIndex,
-  ResolverConfigInputs,
-} from "../indexer/types.js";
-import { tryLoadDetailedSymbolGraphSnapshot, writeDetailedSymbolGraphSnapshot } from "../indexer/build-cache.js";
+import type { BuildOptions, BuildReport, IncrementalBuildOptions, ProjectIndex } from "../indexer/types.js";
+import {
+  memoryEngineHistory,
+  tryLoadDetailedSymbolGraphSnapshot,
+  writeDetailedSymbolGraphSnapshot,
+} from "../indexer/build-cache.js";
 import { buildSymbolGraphDetailed } from "../graphs/symbol-graph-detailed.js";
 import { detailedGraphShadowCompareEnabled } from "../graphs/detailed-graph-shadow.js";
 import {
@@ -34,12 +38,13 @@ import { buildSymbolGraph, type SymbolGraph } from "../graphs/symbol-graph.js";
 import type { Graph } from "../types.js";
 import {
   createProjectDiscoveryContext,
+  probeDirectoriesAbove,
   readProjectDiscoveryFileText,
   type ProjectDiscoveryContext,
   type ProjectFileDiscoveryOptions,
 } from "../util/project-files.js";
 import { mapLimit } from "../util/concurrency.js";
-import { fileIdentityKey, normalizePath, toProjectDisplayPath } from "../util/paths.js";
+import { fileIdentityKey, normalizePath, resolvedPath, toProjectDisplayPath } from "../util/paths.js";
 import {
   hasDiscoveryOptions,
   loadCodegraphConfigThrough,
@@ -59,7 +64,7 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
-import type { ConfigFileSignature } from "../util/resolution/tsconfig.js";
+import { isSettled, STAMP_GRAIN_MS, type Observation } from "../util/observation.js";
 import {
   PYTHON_LEGACY_SETUP,
   PYTHON_MANIFEST,
@@ -162,6 +167,8 @@ export type AgentFileSignature = {
   file: string;
   size: number;
   mtimeMs: number;
+  /** The change time that belongs to the indexed text, where somebody has looked at it (see `mayHoldAnotherText`). */
+  ctimeMs?: number;
 };
 
 type AgentDiscoverySettings = {
@@ -300,10 +307,7 @@ async function resolveAgentSessionFilePlan(
         )
       : null;
   if (incrementalPlan) {
-    let reachesLinkedFiles = incrementalPlan.linked.files.length > 0;
-    if (watched && !reachesLinkedFiles) {
-      reachesLinkedFiles = await listsFilesThroughDirectoryLink(options.root, incrementalPlan.files);
-    }
+    const reachesLinkedFiles = incrementalPlan.linked.files.length > 0;
     return {
       files: incrementalPlan.files,
       incrementalPlan,
@@ -348,32 +352,10 @@ async function resolveAgentSessionFilePlan(
   };
 }
 
-/**
- * True when a directory between `root` and a listed file is a symlink or junction. Git for Windows lists the files below
- * a junction as ordinary paths, so neither its listing nor the symlink screen names the link. One `lstat` per distinct
- * directory.
- */
+/** True when a directory between `root` and a listed file is a link, or one that nobody could look at. */
 async function listsFilesThroughDirectoryLink(root: string, files: readonly string[]): Promise<boolean> {
-  const rootDirectory = normalizePath(path.resolve(root));
-  const directories = new Set<string>();
-  for (const file of files) {
-    let directory = path.posix.dirname(normalizePath(path.resolve(file)));
-    while (directory.length > rootDirectory.length && !directories.has(directory)) {
-      directories.add(directory);
-      directory = path.posix.dirname(directory);
-    }
-  }
-  let linked = false;
-  await mapLimit([...directories], FILE_SIGNATURE_STAT_CONCURRENCY, async (directory) => {
-    if (linked) return;
-    try {
-      if ((await fsp.lstat(directory)).isSymbolicLink()) linked = true;
-    } catch (error) {
-      // A directory removed since the listing holds no file now; one that cannot be read may be a link.
-      if (!isMissingPathError(error)) linked = true;
-    }
-  });
-  return linked;
+  const kinds = new Set((await probeDirectoriesAbove(root, files)).values());
+  return kinds.has("link") || kinds.has("unreadable");
 }
 
 export async function listAgentSessionFiles(
@@ -403,7 +385,7 @@ async function readAgentFileSignature(resolvedFile: string): Promise<AgentFileSi
   try {
     const stat = await fsp.stat(resolvedFile);
     if (!stat.isFile()) return undefined;
-    return { file: resolvedFile, size: stat.size, mtimeMs: stat.mtimeMs };
+    return { file: resolvedFile, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs };
   } catch (error) {
     if (isMissingPathError(error)) return undefined;
     throw error;
@@ -412,6 +394,26 @@ async function readAgentFileSignature(resolvedFile: string): Promise<AgentFileSi
 
 function sameAgentFileSignature(previous: AgentFileSignature, current: AgentFileSignature): boolean {
   return previous.size === current.size && previous.mtimeMs === current.mtimeMs;
+}
+
+/** The times that one write leaves behind can differ by a little. */
+const SAME_WRITE_MS = 10;
+
+/**
+ * Whether a file that kept its size and modification time can hold another text all the same: a program can set that
+ * time back. The change time moves with every write, so it has to come after `readSince`, when the index began to read,
+ * and after the write that set the modification time. A file system without change times leaves only the content, which
+ * a strict session looks at.
+ */
+function mayHoldAnotherText(
+  previous: AgentFileSignature,
+  { mtimeMs, ctimeMs = 0 }: AgentFileSignature,
+  readSince: number,
+  isStrict: boolean,
+): boolean {
+  if (ctimeMs <= 0) return isStrict;
+  if (previous.ctimeMs !== undefined) return previous.ctimeMs !== ctimeMs;
+  return ctimeMs > readSince - STAMP_GRAIN_MS && ctimeMs - mtimeMs > SAME_WRITE_MS;
 }
 
 /** The signature of each file, from `stats` where the operation's file plan has read the file already. */
@@ -428,11 +430,12 @@ async function collectAgentFileSignatures(
       unread.push(file);
       continue;
     }
-    const resolvedFile = normalizePath(path.resolve(file));
-    if (stat.isFile) signatures.set(resolvedFile, { file: resolvedFile, size: stat.size, mtimeMs: stat.mtimeMs });
+    const resolvedFile = resolvedPath(file);
+    const { isFile, size, mtimeMs, ctimeMs } = stat;
+    if (isFile) signatures.set(resolvedFile, { file: resolvedFile, size, mtimeMs, ctimeMs });
   }
   await mapLimit(unread, FILE_SIGNATURE_STAT_CONCURRENCY, async (file) => {
-    const resolvedFile = normalizePath(path.resolve(file));
+    const resolvedFile = resolvedPath(file);
     let signature: AgentFileSignature | undefined;
     try {
       signature = await readAgentFileSignature(resolvedFile);
@@ -442,122 +445,6 @@ async function collectAgentFileSignatures(
     if (signature) signatures.set(resolvedFile, signature);
   });
   return signatures;
-}
-
-/** The signature of each config file that a resolution read or looked for, by resolved path; undefined where no file is. */
-type ConfigInputSignatures = ReadonlyMap<string, AgentFileSignature | undefined>;
-
-async function readConfigInputSignatures(
-  resolvedFiles: readonly string[],
-): Promise<Map<string, AgentFileSignature | undefined>> {
-  const signatures = new Map<string, AgentFileSignature | undefined>();
-  await mapLimit([...resolvedFiles], FILE_SIGNATURE_STAT_CONCURRENCY, async (resolvedFile) => {
-    try {
-      signatures.set(resolvedFile, await readAgentFileSignature(resolvedFile));
-    } catch (error) {
-      throw new Error(`Unable to verify freshness for ${resolvedFile}`, { cause: error });
-    }
-  });
-  return signatures;
-}
-
-/**
- * The signatures of the config files the index's TypeScript resolution read or looked for
- * (`ProjectIndex.resolverConfigInputs`), beyond the files the session already signs: a `tsconfig.json` that discovery
- * lists is checked with the rest of the listing, while the base a config extends, which no discovery lists, is only
- * seen here. A project whose configs extend nothing has none, and a check then reads no file for them.
- *
- * The baseline is what the resolution read: each config as it was when it was read, and each config it looked for and did
- * not find as absent. A stat taken after the build would take an edit made while the index was being built for the state the
- * index came from, and a check would report fresh for an index that resolved through the old file. An index whose inputs carry
- * no read-time signatures keeps the stat taken after the build.
- */
-async function signConfigInputs(
-  inputs: ResolverConfigInputs | undefined,
-  signed: ReadonlyMap<string, unknown>,
-): Promise<ConfigInputSignatures | undefined> {
-  if (!inputs) return undefined;
-  if (inputs.readSignatures) return readTimeConfigInputs(inputs, inputs.readSignatures, signed);
-  const unsigned = new Set<string>();
-  for (const file of [...inputs.readFiles, ...inputs.absentFiles]) {
-    const resolvedFile = normalizePath(path.resolve(file));
-    if (!signed.has(resolvedFile)) unsigned.add(resolvedFile);
-  }
-  return unsigned.size ? await readConfigInputSignatures([...unsigned]) : undefined;
-}
-
-function readTimeConfigInputs(
-  inputs: ResolverConfigInputs,
-  readSignatures: readonly ConfigFileSignature[],
-  signed: ReadonlyMap<string, unknown>,
-): ConfigInputSignatures | undefined {
-  const baseline = new Map<string, AgentFileSignature | undefined>();
-  inputs.readFiles.forEach((file, index) => {
-    const resolvedFile = normalizePath(path.resolve(file));
-    const read = readSignatures[index];
-    if (read && !signed.has(resolvedFile)) {
-      baseline.set(resolvedFile, { file: resolvedFile, size: read.size, mtimeMs: read.mtimeMs });
-    }
-  });
-  for (const file of inputs.absentFiles) {
-    const resolvedFile = normalizePath(path.resolve(file));
-    if (!signed.has(resolvedFile)) baseline.set(resolvedFile, undefined);
-  }
-  return baseline.size ? baseline : undefined;
-}
-
-/** A listed config that the resolution read is checked with the listing, so its baseline there is what the resolution read. */
-function useReadTimeSignatures(
-  inputs: ResolverConfigInputs | undefined,
-  signatures: Map<string, AgentFileSignature>,
-): void {
-  const readSignatures = inputs?.readSignatures;
-  if (!inputs || !readSignatures) return;
-  inputs.readFiles.forEach((file, index) => {
-    const resolvedFile = normalizePath(path.resolve(file));
-    const read = readSignatures[index];
-    if (read && signatures.has(resolvedFile)) {
-      signatures.set(resolvedFile, { file: resolvedFile, size: read.size, mtimeMs: read.mtimeMs });
-    }
-  });
-}
-
-function sameConfigInputSignature(
-  previous: AgentFileSignature | undefined,
-  current: AgentFileSignature | undefined,
-): boolean {
-  if (previous === undefined || current === undefined) return previous === current;
-  return sameAgentFileSignature(previous, current);
-}
-
-/** A config file whose signature differs from the recorded one, with the bytes it adds to the refresh budget. */
-type ConfigInputChange = { file: string; bytes: number };
-
-/**
- * The config files whose signature differs from `recorded`: edited, created, or removed since the index was built. Each
- * carries the size the diff of the listed files gives a file: what it is now, or what it was when it went away.
- */
-async function changedConfigInputs(recorded: ConfigInputSignatures | undefined): Promise<ConfigInputChange[]> {
-  if (!recorded) return [];
-  const current = await readConfigInputSignatures([...recorded.keys()]);
-  const changed: ConfigInputChange[] = [];
-  for (const [file, previous] of recorded) {
-    const now = current.get(file);
-    if (sameConfigInputSignature(previous, now)) continue;
-    changed.push({ file, bytes: (now ?? previous)?.size ?? 0 });
-  }
-  return changed;
-}
-
-/** True when the file at `resolvedFile` still has `recorded`, by the comparison that the freshness scan makes. */
-async function fileKeepsSignature(resolvedFile: string, recorded: AgentFileSignature): Promise<boolean> {
-  try {
-    const current = await readAgentFileSignature(resolvedFile);
-    return current !== undefined && sameAgentFileSignature(recorded, current);
-  } catch {
-    // The scan cannot verify such a file either; it reports the failure instead of an answer.
-    return false;
-  }
 }
 
 /** The identity keys of the files whose content the configuration hash covers. */
@@ -588,7 +475,7 @@ async function collectBuiltAgentFileSignatures(
   const signatures = new Map<string, AgentFileSignature>();
   const missing: string[] = [];
   for (const file of files) {
-    const resolvedFile = normalizePath(path.resolve(file));
+    const resolvedFile = resolvedPath(file);
     const entry = index.manifestSignaturesFresh ? index.manifestEntries?.get(resolvedFile) : undefined;
     const signature = entry ? agentFileSignatureFromManifest(resolvedFile, entry.sig) : undefined;
     if (signature) {
@@ -627,16 +514,16 @@ function diffAgentFileSignatures(
 }
 
 /**
- * `diff` with the changed config files that the resolution read added to it. A file counts once, in the budget and in the
- * list, whatever its spellings: one file on a case-insensitive file system can be listed and read under two, and a
- * config that is both listed and read (a newly created `extends` target) is in both. The listing's spelling is kept.
+ * `diff` with other changes added to it. A file counts once, in the budget and in the list, whatever its spellings: one
+ * file on a case-insensitive file system can be listed and read under two, and a config that is both listed and read is
+ * in both. The listing's spelling is kept.
  */
-function mergeConfigChanges(diff: AgentFreshnessDiff, configChanges: readonly ConfigInputChange[]): AgentFreshnessDiff {
-  if (!configChanges.length) return diff;
+function mergeChanges(diff: AgentFreshnessDiff, changes: readonly InputChange[]): AgentFreshnessDiff {
+  if (!changes.length) return diff;
   const counted = new Set(diff.changedFiles.map((file) => fileIdentityKey(file)));
   const changedFiles = [...diff.changedFiles];
   let changedBytes = diff.changedBytes;
-  for (const { file, bytes } of configChanges) {
+  for (const { file, bytes } of changes) {
     const identity = fileIdentityKey(file);
     if (counted.has(identity)) continue;
     counted.add(identity);
@@ -692,13 +579,15 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let cachedDuplicateAnalysis: Promise<DuplicatePreparedAnalysis> | undefined;
   // `cachedConfigurationIdentity.files` by identity key: the files that the scan reads whole.
   let cachedConfigurationInputs: ReadonlySet<string> | undefined;
-  // The config files that the index's resolution read beyond the listed files (see `signConfigInputs`).
-  let cachedConfigInputSignatures: ConfigInputSignatures | undefined;
-  // `cachedConfigInputSignatures` by the files that the watch raises no event for (`configInputsOutsideWatch`), for the
-  // signatures and the watch that it was sorted for.
-  let unwatchedConfigInputs:
-    | { recorded: ConfigInputSignatures; watch: AgentChangeWatch; outside: ConfigInputSignatures | undefined }
-    | undefined;
+  // When `cachedFileSignatures` were taken for an index: the time by the clock of the disk at which it began to read.
+  let readSince = 0;
+  // Once a file turned out to hold another text behind the same size and time, builds have to compare contents too.
+  let buildsStrictly = !!options.buildOptions?.cacheStrict;
+  // What the index follows beside its listed files, and the question whether it is still there.
+  let cachedInputs: InputCheck | undefined;
+  let lastInputs: InputCheck | undefined;
+  // The same question about the inputs that `watch` raises no event for.
+  let unwatchedInputs: { of: InputCheck; watch: AgentChangeWatch; check: InputCheck | undefined } | undefined;
 
   let lastFreshnessCheckedAt = 0;
   let lastFreshnessResult: AgentFreshnessResult | undefined;
@@ -733,6 +622,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   const shadowDetailedGraph = keepsDetailedGraphUnits && detailedGraphShadowCompareEnabled();
   let detailedGraphState: DetailedGraphState | undefined;
   let detailedGraphReuseOff = false;
+  // What the Rust engine updates from. Like the units above it stays across `invalidate`.
+  const engineHistory = options.buildOptions?.cache === "off" ? undefined : memoryEngineHistory(options.root, true);
   const recordsDetailedGraphUnits = (index: ProjectIndex): boolean => {
     if (!keepsDetailedGraphUnits || detailedGraphReuseOff || requestSessions.has(session)) return false;
     return shadowDetailedGraph || indexServesIncrementalDetailedGraph(index);
@@ -756,8 +647,9 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     cachedFileSignatures = undefined;
     cachedConfigurationIdentity = undefined;
     cachedConfigurationInputs = undefined;
-    cachedConfigInputSignatures = undefined;
-    unwatchedConfigInputs = undefined;
+    lastInputs = cachedInputs ?? lastInputs;
+    cachedInputs = undefined;
+    unwatchedInputs = undefined;
     cachedDuplicateAnalysis = undefined;
     lastFreshnessCheckedAt = 0;
     lastFreshnessResult = undefined;
@@ -813,7 +705,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     if (cachedFilePlan) return cachedFilePlan;
     const mark = markWatch();
     const loadPromise = resolveAgentSessionFilePlan(
-      options,
+      buildsStrictly ? { ...options, buildOptions: { ...options.buildOptions, cacheStrict: true } } : options,
       discoveryContext,
       mark.coverage !== undefined,
       discoveryContext ? "load" : undefined,
@@ -825,7 +717,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         );
         // Keep discovered paths even when they vanish before stat, so deletion remains detectable.
         for (const file of plan.files) {
-          const resolvedFile = normalizePath(path.resolve(file));
+          const resolvedFile = resolvedPath(file);
           if (!signatures.has(resolvedFile)) signatures.set(resolvedFile, undefined);
         }
         if (cachedFilePlan === loadPromise) cachedFileSignatures = signatures;
@@ -861,6 +753,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     const prepared = take?.();
     const loadPromise = runWithRepositoryAnchorMemo(async () => {
       const buildMark = markWatch();
+      const buildStartedAt = Date.now();
       const invalidationsAtStart = invalidations;
       const discoveryContext = prepared?.discoveryContext ?? createProjectDiscoveryContext(options.root);
       // A previous listing already paid for planning. Let the build revalidate membership directly instead of
@@ -902,9 +795,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         discoveryContext,
         // Discovery ran before this build, so the completion event must measure from there.
         progressStartedAt: options.buildOptions?.progressStartedAt ?? startedAt,
-        // A session that checks freshness keeps each config's metadata as the resolution read it. A manual one never
-        // compares it, and a build that nothing follows takes no metadata at all.
-        ...(options.freshness?.policy === "manual" ? {} : { recordConfigSignatures: true }),
+        ...(buildsStrictly ? { cacheStrict: true } : {}),
         ...(discoveryOptions ? { discovery: discoveryOptions } : {}),
         ...(languageExtensions ? { languageExtensions } : {}),
         ...(cacheLocation ? { cacheLocation } : {}),
@@ -917,6 +808,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const index = await buildDiscoveredProjectIndex(options.root, buildOptions, {
         ...(incrementalPlan ? { incrementalPlan } : {}),
         ...(sourceListing ? { sourceListing } : {}),
+        // A request session ends with its answer, so only the cache of the process can serve the next one.
+        ...(engineHistory && !requestSessions.has(session) ? { engineHistory } : {}),
         onSourceFiles: (accepted, reachedLinks) => {
           files = accepted;
           reachesLinkedFiles ||= hasListing && reachedLinks;
@@ -929,16 +822,16 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         options.freshness?.policy === "manual"
           ? undefined
           : await collectBuiltAgentFileSignatures(files, index, incrementalPlan?.stats);
-      if (fileSignatures) useReadTimeSignatures(index.resolverConfigInputs, fileSignatures);
-      const configInputSignatures = fileSignatures
-        ? await signConfigInputs(index.resolverConfigInputs, fileSignatures)
-        : undefined;
+      const { inputs } = index;
       // A build that `invalidate` detached no longer serves the session's snapshot, and leaves the views to the build
       // that does.
       if (invalidations === invalidationsAtStart) {
         cachedFilePlan = Promise.resolve({ ...filePlanSettings, files, reachesLinkedFiles });
         cachedFileSignatures = fileSignatures;
-        cachedConfigInputSignatures = configInputSignatures;
+        readSince = buildStartedAt;
+        cachedInputs =
+          fileSignatures && inputs ? createInputCheck(options.root, inputs, undefined, lastInputs) : undefined;
+        lastInputs = undefined;
         cachedConfigurationIdentity = configurationIdentity;
         cachedConfigurationInputs = configurationIdentity ? configurationInputKeys(configurationIdentity) : undefined;
         const views = pendingViews;
@@ -1106,28 +999,34 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       now: performance.now(),
     });
 
-  // The recorded config inputs that `watch` raises no event for (a package's config under `node_modules`), for the
-  // signatures that were recorded with the snapshot. Undefined when the watch reports on every one of them.
-  const configInputsOutsideWatch = (watch: AgentChangeWatch): ConfigInputSignatures | undefined => {
-    const recorded = cachedConfigInputSignatures;
-    if (!recorded) return undefined;
-    let sorted = unwatchedConfigInputs;
-    if (sorted?.recorded !== recorded || sorted.watch !== watch) {
-      const outside = new Map([...recorded].filter(([file]) => !watch.reportsChangesTo(file)));
-      sorted = { recorded, watch, outside: outside.size ? outside : undefined };
-      unwatchedConfigInputs = sorted;
+  // Asks about the inputs that `watch` raises no event for: those in ignored directories, such as the manifest of a package
+  // under `node_modules`, and those that the system refused, which it can grant without a trace. Undefined without any.
+  const checkOutsideWatch = (watch: AgentChangeWatch): InputCheck | undefined => {
+    if (!cachedInputs) return undefined;
+    if (unwatchedInputs?.of !== cachedInputs || unwatchedInputs.watch !== watch) {
+      const { inputs } = cachedInputs;
+      const isReported = (file: string, seen: Observation): boolean => isSettled(seen) && watch.reportsChangesTo(file);
+      const outside = [...inputs].flatMap(([file, seen]) => (isReported(file, seen) ? [] : [file]));
+      const check = outside.length ? createInputCheck(options.root, inputs, outside, cachedInputs) : undefined;
+      unwatchedInputs = { of: cachedInputs, watch, check };
     }
-    return sorted.outside;
+    return unwatchedInputs.check;
   };
 
-  // True when none of `inputs` changed since the snapshot recorded it. A file that cannot be verified is not vouched for:
-  // the scan that follows reports the failure.
-  const configInputsUnchanged = async (inputs: ConfigInputSignatures): Promise<boolean> => {
-    try {
-      return !(await changedConfigInputs(inputs)).length;
-    } catch {
-      return false;
-    }
+  // Whether only the text can tell if a file is still the one of its signature.
+  const isInDoubt = (recorded: AgentFileSignature | undefined, current: AgentFileSignature): boolean =>
+    !!recorded &&
+    sameAgentFileSignature(recorded, current) &&
+    mayHoldAnotherText(recorded, current, readSince, buildsStrictly);
+
+  // Whether a listed file still holds the text that the index read. From then on its change time answers the question.
+  const keepsText = async (
+    signatures: Map<string, AgentFileSignature | undefined>,
+    current: AgentFileSignature,
+  ): Promise<boolean> => {
+    if (!cachedBaseIndex || !(await fileHoldsIndexedContent(cachedBaseIndex, current.file))) return false;
+    signatures.set(current.file, current);
+    return true;
   };
 
   // True when the file watcher vouches that nothing changed since the last scan or build that matched the disk.
@@ -1142,11 +1041,13 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     // A change event that arrived after those is still being checked.
     if (vouchingSuspensions || pendingEventChecks.size) return false;
     if (!watchVouches(watch)) return false;
-    // A watch quiet about a config in an ignored directory says nothing about it, so its stat answers instead. An event
-    // or a rebuild that came during the stat is seen by deciding once more.
-    const unwatched = configInputsOutsideWatch(watch);
-    if (unwatched) {
-      if (!(await configInputsUnchanged(unwatched))) return false;
+    // A watch quiet about an input in an ignored directory says nothing about it, so the disk answers instead. An event
+    // or a rebuild that came meanwhile is seen by deciding once more. An input that cannot be checked is not vouched
+    // for: the scan that follows reports the failure.
+    const checkUnwatched = checkOutsideWatch(watch);
+    if (checkUnwatched) {
+      const changed = await checkUnwatched.changes().catch(() => undefined);
+      if (!changed || changed.length) return false;
       if (vouchingSuspensions || pendingEventChecks.size || !watchVouches(watch)) return false;
     }
     if (cachedBaseIndex && pythonInputFiles.some((file) => !watch.reportsChangesTo(file))) {
@@ -1162,20 +1063,23 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     if (pendingEventChecks.size) await Promise.allSettled(pendingEventChecks);
   };
 
-  // A change event for an indexed file whose size and mtime still match what the snapshot recorded changes nothing that
-  // the scan compares, so it need not end the watcher's answers. Only an event that arrives while the watcher vouches
-  // is checked; the others are changes at once, and so is one for a file whose content the configuration hash covers.
+  // A change event for an indexed file that still holds what the snapshot recorded changes nothing that the scan
+  // compares, so it need not end the watcher's answers. Only an event that arrives while the watcher vouches is checked;
+  // the others are changes at once, and so is one for a file whose content the configuration hash covers.
   const verifyFileEvent = (file: string, onChanged: () => void): boolean => {
     const baseline = watchedBaseline;
     const signatures = cachedFileSignatures;
     if (!signatures || baseline?.signatures !== signatures || baseline.generation !== changeGeneration) return false;
-    const resolvedFile = normalizePath(path.resolve(file));
+    const resolvedFile = resolvedPath(file);
     const recorded = signatures.get(resolvedFile);
     if (!recorded) return false;
     const key = fileIdentityKey(resolvedFile);
     if (key === pythonManifestKey || cachedConfigurationInputs?.has(key)) return false;
     const check: Promise<void> = (async () => {
-      const unchanged = await fileKeepsSignature(resolvedFile, recorded);
+      // The scan cannot verify a file that cannot be read either; it reports the failure instead of an answer.
+      const current = await readAgentFileSignature(resolvedFile).catch(() => undefined);
+      let unchanged = !!current && sameAgentFileSignature(recorded, current);
+      if (current && isInDoubt(recorded, current)) unchanged = await keepsText(signatures, current);
       // A rebuild replaced the signatures while the stat ran: the comparison no longer speaks for the snapshot.
       if (!unchanged || cachedFileSignatures !== signatures) onChanged();
     })().finally(() => {
@@ -1215,7 +1119,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       // The baseline that this scan checks, read before any file is: the stats below cannot be older than it.
       const signatures = cachedFileSignatures;
       if (!signatures) return { state: "fresh" };
-      const configInputs = cachedConfigInputSignatures;
+      const inputs = cachedInputs;
       const indexedPython = cachedBaseIndex;
       // File-only sessions have no indexed configuration baseline. Poll their source signatures without rehashing
       // ignore rules; an index load or update validates the full discovery configuration.
@@ -1238,30 +1142,37 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
           indexedConfiguration ? "load" : "path-poll",
         ),
       ]);
-      const [currentSignatures, configChanges] = await Promise.all([
+      const [currentSignatures, inputChanges] = await Promise.all([
         collectAgentFileSignatures(currentFilePlan.files, currentFilePlan.incrementalPlan?.stats),
-        changedConfigInputs(configInputs),
+        inputs?.changes() ?? [],
       ]);
+      const doubted = [...currentSignatures.values()].filter((each) => isInDoubt(signatures.get(each.file), each));
+      const kept = await mapLimit(doubted, FILE_SIGNATURE_STAT_CONCURRENCY, (each) => keepsText(signatures, each));
+      const rewritten = doubted.filter((_, at) => !kept[at]).map(({ file, size }) => ({ file, bytes: size }));
+      const changes = [...rewritten, ...inputChanges];
+      // A listed file among the inputs is a changed file like any other. One that nobody lists is configuration.
+      let configurationInputChanged = inputChanges.some(({ file }) => !signatures.has(file));
       if (indexedPython) {
         const current = readPythonRootManifest(options.root);
         if (current?.digest !== indexedPython.pythonPackagingDigest) {
-          configChanges.push({ file: pythonManifestFile, bytes: current?.size ?? 0 });
+          changes.push({ file: pythonManifestFile, bytes: current?.size ?? 0 });
+          configurationInputChanged = true;
         }
       }
       // `invalidate` dropped that baseline, or a rebuild replaced it, while the files were read. The stats may predate
       // the replacement and report it as changed. This scan then changes nothing: it neither invalidates the newer
       // snapshot nor caches, and what its caller loads next was built after the scan began.
       if (cachedFileSignatures !== signatures) return { state: "fresh" };
+      if (rewritten.length) buildsStrictly = true;
       const configurationIdentity = cachedConfigurationIdentity;
-      // A config file that the index's resolution read changes what files resolve to, whichever file lists it.
-      const diff = mergeConfigChanges(diffAgentFileSignatures(signatures, currentSignatures), configChanges);
+      const diff = mergeChanges(diffAgentFileSignatures(signatures, currentSignatures), changes);
       const changedPaths = diff.changedFiles;
       const configurationFileChanged =
         !!currentConfigurationIdentity &&
         (!!configurationIdentity?.error ||
           !!currentConfigurationIdentity.error ||
           configurationIdentity?.hash !== currentConfigurationIdentity.hash);
-      const configurationChanged = configurationFileChanged || !!configChanges.length;
+      const configurationChanged = configurationFileChanged || configurationInputChanged;
       let result: AgentFreshnessResult;
       if (!changedPaths.length && !configurationChanged) {
         result = { state: "fresh" };

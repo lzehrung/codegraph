@@ -80,6 +80,8 @@ const PREFIX_BYTES = CHECKSUM_OFFSET + CHECKSUM_BYTES;
 const SECTION_ALIGNMENT = 8;
 const STRING_CHUNK_BYTES = 1 << 20;
 const BROTLI_QUALITY = 4;
+/** 256 KB. The default window takes 13 MB more while it compresses, for a file of the same size. */
+const BROTLI_WINDOW_BITS = 18;
 /** An absent optional value in a u32 column. No count, position, or offset the format stores reaches it. */
 const ABSENT = 0xffffffff;
 
@@ -240,11 +242,11 @@ class SidecarRejection extends Error {
   }
 }
 
-type CursorMode = { kind: "fresh" } | { kind: "measure" } | { kind: "view"; body: Uint8Array };
+type CursorMode = { kind: "measure" } | { kind: "view"; body: Uint8Array };
 
 /**
- * Walks the body layout. The same walk allocates the columns a writer fills (`fresh`), sizes the body
- * (`measure`), and views the columns of a loaded body (`view`), so the three cannot disagree on the order.
+ * Walks the body layout. The same walk sizes a body (`measure`) and views the columns that a writer fills or that a
+ * loaded body holds (`view`), so they cannot disagree on the order.
  */
 class SectionCursor {
   offset = 0;
@@ -255,28 +257,28 @@ class SectionCursor {
     const start = this.advance(length, 1);
     if (this.mode.kind === "view")
       return new Uint8Array(this.mode.body.buffer, this.mode.body.byteOffset + start, length);
-    return new Uint8Array(this.mode.kind === "fresh" ? length : 0);
+    return new Uint8Array(0);
   }
 
   u16(length: number): Uint16Array {
     const start = this.advance(length, 2);
     if (this.mode.kind === "view")
       return new Uint16Array(this.mode.body.buffer, this.mode.body.byteOffset + start, length);
-    return new Uint16Array(this.mode.kind === "fresh" ? length : 0);
+    return new Uint16Array(0);
   }
 
   u32(length: number): Uint32Array {
     const start = this.advance(length, 4);
     if (this.mode.kind === "view")
       return new Uint32Array(this.mode.body.buffer, this.mode.body.byteOffset + start, length);
-    return new Uint32Array(this.mode.kind === "fresh" ? length : 0);
+    return new Uint32Array(0);
   }
 
   f64(length: number): Float64Array {
     const start = this.advance(length, 8);
     if (this.mode.kind === "view")
       return new Float64Array(this.mode.body.buffer, this.mode.body.byteOffset + start, length);
-    return new Float64Array(this.mode.kind === "fresh" ? length : 0);
+    return new Float64Array(0);
   }
 
   private advance(length: number, elementBytes: number): number {
@@ -340,6 +342,13 @@ function layoutTableColumns(
     stringOffsets: cursor.u32(counts.strings + 1),
     stringBlob: cursor.u8(blobBytes.strings),
   };
+}
+
+/** The bytes of the record columns, which every body starts with. */
+function recordBytesFor(counts: RecordCounts): number {
+  const cursor = new SectionCursor({ kind: "measure" });
+  layoutRecordColumns(cursor, counts);
+  return cursor.offset;
 }
 
 function bodyBytesFor(counts: SidecarCounts, blobBytes: { files: number; strings: number }): number {
@@ -575,7 +584,8 @@ class FileTableWriter {
 
 function keysFollow(value: object, order: readonly string[]): boolean {
   let position = -1;
-  for (const key of Object.keys(value)) {
+  // The records of a graph inherit nothing that counts here, and a list of the keys of each one is a lot of garbage.
+  for (const key in value) {
     const at = order.indexOf(key);
     if (at <= position) return false;
     position = at;
@@ -642,15 +652,17 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
     callerScopes,
     callerCalls,
   };
-  const columns = layoutRecordColumns(new SectionCursor({ kind: "fresh" }), counts);
+  const records = new Uint8Array(recordBytesFor(counts));
+  const columns = layoutRecordColumns(new SectionCursor({ kind: "view", body: records }), counts);
   const files = new FileTableWriter(paths, input.indexedFiles);
   const strings = new StringTableWriter();
   const keyOrders = new Map<string, number>();
   const nodeIndexById = new Map<string, number>();
-  let alternatives: CallableAlternatives[] | undefined;
+  const alternatives: CallableAlternatives[] = [];
 
   let nodeNumber = 0;
-  for (const node of graph.nodes.values()) {
+  // An iterator would make an object for each node.
+  graph.nodes.forEach((node) => {
     encodeNode(node, nodeNumber, columns, files, strings, keyOrders);
     nodeIndexById.set(node.id, nodeNumber);
     const pair = node.callableAlternatives;
@@ -661,10 +673,10 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
       if (other?.representative !== pair.representative || other.alternate !== pair.alternate) {
         throw new UnpersistableGraphError("A callable names an alternative that does not share its pair.");
       }
-      if (node.id === pair.representative) (alternatives ??= []).push(pair);
+      if (node.id === pair.representative) alternatives.push(pair);
     }
     nodeNumber += 1;
-  }
+  });
   if (nodeIndexById.size !== counts.nodes) throw new UnpersistableGraphError("The graph holds two nodes with one id.");
 
   let siteNumber = 0;
@@ -732,7 +744,7 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
       columns.callerCallTo[position] = target;
     }
   }
-  const callablePairs = alternatives?.map(({ representative, alternate }): CallablePair => {
+  const callablePairs = alternatives.map(({ representative, alternate }): CallablePair => {
     const left = nodeIndexById.get(representative);
     const right = nodeIndexById.get(alternate);
     if (left === undefined || right === undefined) {
@@ -740,7 +752,7 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
     }
     return [left, right];
   });
-  return { counts, columns, files, strings, keyOrders, callablePairs };
+  return { counts, records, files, strings, keyOrders, callablePairs };
 }
 
 function callableCounterpartId(id: string, pair: CallableAlternatives): string {
@@ -923,6 +935,7 @@ export async function assembleDetailedSymbolGraphSidecar(
   const payload = await brotliCompressAsync(body, {
     params: {
       [zlibConstants.BROTLI_PARAM_QUALITY]: BROTLI_QUALITY,
+      [zlibConstants.BROTLI_PARAM_LGWIN]: BROTLI_WINDOW_BITS,
       [zlibConstants.BROTLI_PARAM_SIZE_HINT]: body.byteLength,
     },
   });
@@ -946,15 +959,16 @@ export type DetailedSymbolGraphPayload = {
  */
 export function encodeDetailedSymbolGraphPayload(input: DetailedSymbolGraphSidecarInput): DetailedSymbolGraphPayload {
   if (!LITTLE_ENDIAN_HOST) throw new UnpersistableGraphError("The sidecar columns are little-endian.");
-  const { counts: recordCounts, columns, files, strings, keyOrders, callablePairs } = encodeColumns(input);
+  const { counts: recordCounts, records, files, strings, keyOrders, callablePairs } = encodeColumns(input);
   const fileTable = files.strings.finish();
   const stringTable = strings.finish();
   const counts: SidecarCounts = { ...recordCounts, files: files.strings.size, strings: strings.size };
   const blobBytes = { files: fileTable.blob.length, strings: stringTable.blob.length };
 
-  const body = Buffer.alloc(bodyBytesFor(counts, blobBytes));
+  // The records stay where they are, at the start, and the smaller buffer goes back at once.
+  const body = Buffer.from(records.buffer.transfer(bodyBytesFor(counts, blobBytes)));
   const cursor = new SectionCursor({ kind: "view", body });
-  copyColumns(layoutRecordColumns(cursor, counts), columns);
+  layoutRecordColumns(cursor, counts);
   copyColumns(layoutTableColumns(cursor, counts, blobBytes), {
     fileOffsets: fileTable.offsets,
     fileBlob: fileTable.blob,
@@ -968,7 +982,7 @@ export function encodeDetailedSymbolGraphPayload(input: DetailedSymbolGraphSidec
     illFormedFiles: files.strings.illFormed,
     illFormedStrings: strings.illFormed,
     nodeKeyOrders: [...keyOrders.keys()].map((order) => order.split(",")),
-    ...(callablePairs ? { callablePairs } : {}),
+    ...(callablePairs.length ? { callablePairs } : {}),
   };
 }
 

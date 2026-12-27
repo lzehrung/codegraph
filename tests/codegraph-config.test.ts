@@ -12,6 +12,7 @@ import { normalizeLanguageExtensions, supportForFile } from "../src/languages.js
 import { fileIdentityKey } from "../src/util/paths.js";
 import { runTsxScriptOrThrow } from "./helpers/cli.js";
 import { decompactFileGraph, type CompactFileGraphPayload } from "./helpers/compact-graph.js";
+import { cacheFolder } from "./helpers/engine.js";
 
 async function mkRepo(): Promise<string> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-config-"));
@@ -84,7 +85,7 @@ describe("codegraph config", () => {
       });
 
       expect(config.cache).toBeUndefined();
-      expect(resolvedCacheRoot).not.toBe(path.join(projectRoot, ".codegraph", "cache", "index-v1"));
+      expect(resolvedCacheRoot).not.toBe(cacheFolder(projectRoot));
     } finally {
       vi.unstubAllEnvs();
     }
@@ -107,7 +108,7 @@ describe("codegraph config", () => {
     const location = path.join(root, "new-cache-anchor");
 
     expect(cacheRoot(root, { cache: "disk", cacheLocation: location })).toBe(
-      path.join(location, ".codegraph", "cache", "index-v1", projectCacheNamespace(root)),
+      cacheFolder(location, projectCacheNamespace(root)),
     );
     await expect(fs.stat(location)).rejects.toThrow();
   });
@@ -388,14 +389,14 @@ describe("codegraph config", () => {
 
     const firstReport: BuildReport = { timings: {} };
     await buildProjectIndex(root, {
-      cache: "memory",
+      cache: "disk",
       languageExtensions: { ".tpl": "html" },
       report: firstReport,
     });
 
     const secondReport: BuildReport = { timings: {} };
     await buildProjectIndex(root, {
-      cache: "memory",
+      cache: "disk",
       languageExtensions: { ".tpl": "html", tpl: "html" },
       report: secondReport,
     });

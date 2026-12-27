@@ -596,4 +596,40 @@ fn main() {
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "main.rs": `trait Order {
+    fn @[fn]price(&self) -> i32 {
+        1
+    }
+}
+
+trait Product {
+    fn @[other]amount(&self) -> i32 {
+        2
+    }
+}
+
+struct Cart;
+impl Order for Cart {}
+impl Product for Cart {}
+
+fn main() {
+    let cart = Cart;
+    let total = cart.@[u1]price() + cart.@[u2]amount();
+    println!("{}", total);
+}
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": "A Rust `impl` in another file names the members of its type after `self` or `Self`.",
+  "implicit-name": "Rust keeps such names for itself, as the keywords `self` and `Self`.",
 };

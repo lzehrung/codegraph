@@ -24,6 +24,7 @@ import { normalizePath } from "../src/util/paths.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import type { ProjectFileDiscoveryOptions } from "../src/util/project-files.js";
 import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { gitCommandsOf } from "./helpers/git-trace.js";
@@ -341,6 +342,7 @@ describe("a scan root that Git ignores", () => {
   ])(
     "keeps an unchanged update on the manifest, with the Git children of one update (ignored: $ignored)",
     async ({ ignored, commands: expected }) => {
+      if (!ignored) useTypeScriptEngine("parsed files");
       const root = await rootProject(ignored);
       await buildProjectIndexIncremental(root, OPTIONS);
       const report: BuildReport = { timings: {} };
@@ -1062,6 +1064,7 @@ describe("the check for indexed files that left the listing", () => {
   });
 
   it("looks one untracked file up without a path-identity pass over the project, in an update", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await projectWithUntrackedFile();
     const report: BuildReport = { timings: {} };
 
@@ -1353,6 +1356,7 @@ describe("when discovery cannot take Git's listing, through an alias of the proj
   ];
 
   it.for(CAUSES)("lists and updates through an alias as a cold build does when $cause", async (scenario, context) => {
+    if (scenario.cause === "the discovery uses no ignore rule") useTypeScriptEngine("parsed files");
     const { outer, root } = await scopeProject();
     const options: BuildOptions = {
       ...OPTIONS,

@@ -1,0 +1,131 @@
+/**
+ * The Rust engine answers for Go, JavaScript and TypeScript unless `CODEGRAPH_ENGINE=typescript` asks for the other one. The same tests
+ * run with both (`npm test` and `npm run test:engine:off`), and here stands everything that keeps a test from asking both for the same.
+ */
+import path from "node:path";
+import { onTestFinished } from "vitest";
+import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
+import type { EngineDifference } from "./engine-differences.js";
+
+/** Whether the Rust engine reads the languages that it owns in this run. */
+export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE !== "typescript";
+
+/** Where the engine of this run, or of the current test, keeps an index. The TypeScript engine has a folder inside. */
+export function cacheFolder(root: string, ...namespace: string[]): string {
+  const folder = path.join(root, ".codegraph", "cache", "index-v1", ...namespace);
+  return process.env.CODEGRAPH_ENGINE === "typescript" ? path.join(folder, "typescript") : folder;
+}
+
+/** The folder around it, whichever engine answers. A cache of an older version is moved there. */
+export function sharedCacheFolder(folder: string): string {
+  return path.basename(folder) === "typescript" ? path.dirname(folder) : folder;
+}
+
+/** Loads the addon as one with another layout, or from before there was an engine in it. */
+export function loadOtherAddon(layout?: number): void {
+  const state = loadBinding();
+  if (!state.loaded) throw new Error("The addon is not built");
+  const binding = { ...state.binding };
+  if (layout === undefined) delete binding.EngineGeneration;
+  binding.engineLayout = () => layout ?? 0;
+  __setNativeTreeSitterBindingForTests({ ...state, binding });
+}
+
+/** The parts of the TypeScript engine that the Rust engine has nothing like. */
+type TypeScriptEnginePart =
+  /** The collector of verified references, which a test watches or lets forget one, and what it keeps for an index. */
+  | "reference collector"
+  /** How many files a build parses or takes from a cache. `rust-engine-updates.test.ts` counts the work of the Rust engine. */
+  | "parsed files"
+  /** The rows of the module cache, in memory and on disk. `rust-engine-reopen.test.ts` covers what the Rust engine keeps. */
+  | "module rows"
+  /** The project snapshot and the Bloom filters beside the rows. */
+  | "snapshot files"
+  /** The pool of native workers, and what it reports. */
+  | "native workers"
+  /** Which importers of an edited file are read again. The Rust engine compares what each file asked for. */
+  | "importers of an edit"
+  /** How the resolver reads configs, manifests and candidates. */
+  | "resolver reads"
+  /** The JavaScript file-edge collector, which the Rust engine bypasses. */
+  | "file edge collector"
+  /** Simulated failures in the JavaScript pipeline for parsing a file and reading its captures. */
+  | "parser fault injection"
+  /** What becomes of a file whose syntax tree is too large to keep. `engine/tests/limits.rs` covers such files. */
+  | "syntax tree limits"
+  /** Keys, counters and fault injection for TypeScript's detailed graph units. */
+  | "detailed graph units"
+  /** Retained syntax trees, spelling tables and handoff between TypeScript index generations. */
+  | "query syntax cache";
+
+/** Asks for the TypeScript engine, and returns what takes that back. */
+function askTypeScriptEngine(): () => void {
+  const selected = process.env.CODEGRAPH_ENGINE;
+  process.env.CODEGRAPH_ENGINE = "typescript";
+  return () => {
+    if (selected === undefined) delete process.env.CODEGRAPH_ENGINE;
+    else process.env.CODEGRAPH_ENGINE = selected;
+  };
+}
+
+/**
+ * Lets the TypeScript engine index in the current test. The test looks into a part that only that engine has, or it states answers of
+ * that engine step by step where the table of differences says what the Rust engine answers.
+ */
+export function useTypeScriptEngine(_why: TypeScriptEnginePart | EngineDifference): void {
+  onTestFinished(askTypeScriptEngine());
+}
+
+/** Lets the TypeScript engine index for a part of a test, such as the state that all tests of a suite compare with. */
+export async function withTypeScriptEngine<T>(
+  _why: TypeScriptEnginePart | EngineDifference,
+  run: () => Promise<T>,
+): Promise<T> {
+  const restore = askTypeScriptEngine();
+  try {
+    return await run();
+  } finally {
+    restore();
+  }
+}
+
+/** Differences that the answers in the table do not show, or that need an edit between two builds. */
+type DifferenceAfterEdit =
+  /** What the source proves has high confidence, also a member or a star import. */
+  | "the confidence of a proof"
+  /** The JavaScript grammar hides the last word of `export { name as default }`. */
+  | "a default alias in JavaScript"
+  /** A list that is not complete names the place of the doubt. */
+  | "the place of a doubt"
+  /** Declarations stand in the order of the text. */
+  | "the order of declarations"
+  /** The list for a rename holds every edit, also the one in the export clause of another file. */
+  | "the list of a rename"
+  /** The index lists what a function expression or an assignment names. */
+  | "a name for a value"
+  /** The scripts of a project share their names, also those of the other language. */
+  | "a script beside a script"
+  /** A question on one of several declarations of a variable answers with that one. */
+  | "a variable with two declarations"
+  /** An answer belongs to the text that the build read. No question reads a file. */
+  | "the text of the build"
+  /** The Rust engine compares contents, so it sees an edit that Git was told to ignore. */
+  | "a hidden edit"
+  /** The Rust engine looks for the files behind missing imports in every build. */
+  | "a new ignored file"
+  /** Go can reach a field through a typed receiver or a typed result from another package. */
+  | "a field reached through another package"
+  /** A Go type parameter can name a method declared by its constraint, but not one on the concrete namesake. */
+  | "a Go constraint method"
+  | "a Go method or field reached through a known value"
+  | "a Go name selected under different build conditions"
+  | "a Go selector through an external package"
+  | "a Go package file known only by its words"
+  | "Go interface satisfaction without a textual reference"
+  | "a TypeScript member reached through a known value"
+  | "a proven member without a confidence discount";
+
+/** What a test expects of the engine that answers in this run. */
+export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
+  return RUST_ENGINE ? rust : typescript;
+}

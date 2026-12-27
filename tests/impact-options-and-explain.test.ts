@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { createTestIndex, getSamplePath } from "./test-utils.js";
 import { analyzeImpactFromDiff } from "../src/impact/index.js";
-import type { ExportEntry } from "../src/index.js";
+import { buildProjectIndex } from "../src/index.js";
+import { mkTmpDir } from "./helpers/filesystem.js";
 
 function makeDiffForAbsPath(abs: string, start: number) {
   return `diff --git a/${abs} b/${abs}
@@ -14,34 +17,32 @@ index 0000000..1111111 100644
 }
 
 describe("Impact: options and explain payloads", () => {
-  it("scope=imported filters non-exported symbol changes (when present)", async () => {
-    const index = await createTestIndex("typescript");
-    const file = Array.from(index.byFile.keys()).find((f) => f.endsWith("/utils.ts"))!;
-    const mod = index.byFile.get(file)!;
+  it("scope=imported filters a change to a private symbol but keeps a change to an export", async () => {
+    const root = await mkTmpDir("cg-impact-scope-");
+    const file = path.join(root, "lib.ts");
+    await fs.writeFile(file, "function internal() { return 1; }\n\nexport function exposed() { return internal(); }\n");
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const privateDiff = makeDiffForAbsPath(file, 1);
 
-    const isLocalExport = (entry: ExportEntry): entry is Extract<ExportEntry, { type: "local" }> =>
-      entry.type === "local";
-    const exportedNames = new Set(mod.exports.filter(isLocalExport).map((entry) => entry.target.localName));
-    const internal = mod.locals.find((l) => !exportedNames.has(l.localName)) || mod.locals[0]!;
-    const diffText = makeDiffForAbsPath(file, Math.max(internal.range.start.line + 1, internal.range.start.line));
-
-    const reportAll = await analyzeImpactFromDiff(getSamplePath("typescript"), index, {
+    const reportAll = await analyzeImpactFromDiff(root, index, {
       provider: "raw",
-      diffText,
+      diffText: privateDiff,
       scope: "all",
     });
-    const reportImported = await analyzeImpactFromDiff(getSamplePath("typescript"), index, {
+    const privateImported = await analyzeImpactFromDiff(root, index, {
       provider: "raw",
-      diffText,
+      diffText: privateDiff,
+      scope: "imported",
+    });
+    const publicImported = await analyzeImpactFromDiff(root, index, {
+      provider: "raw",
+      diffText: makeDiffForAbsPath(file, 3),
       scope: "imported",
     });
 
-    if (!exportedNames.has(internal.localName)) {
-      expect(reportAll.changedSymbols.length).toBeGreaterThanOrEqual(1);
-      expect(reportImported.changedSymbols.length).toBe(0);
-    } else {
-      expect(reportImported.changedSymbols.length).toBeGreaterThanOrEqual(0);
-    }
+    expect(reportAll.changedSymbols.map((symbol) => symbol.name)).toEqual(["internal"]);
+    expect(privateImported.changedSymbols).toEqual([]);
+    expect(publicImported.changedSymbols.map((symbol) => symbol.name)).toEqual(["exposed"]);
   });
 
   it("membersOnly disables transitive (depth > 0) items", async () => {

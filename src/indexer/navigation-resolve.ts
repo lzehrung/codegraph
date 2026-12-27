@@ -14,6 +14,7 @@ import { isJsTsLanguage } from "../languages/js-family.js";
 import { isJvmPackageSymbolVisible, languageHasDeclarationVisibility } from "./declaration-visibility.js";
 import { isJvmStaticWildcardMember, isJvmTypeWildcardMember, jvmWildcardTypeOwner } from "./expand-star-imports.js";
 import type { FileId } from "../types.js";
+import { appendToArrayMap } from "../util/collections.js";
 import { foldPhpIdentifierCase, normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import {
@@ -95,7 +96,9 @@ type ModuleNameLookup = {
   reexports: Map<string, Extract<ExportEntry, { type: "reexport" }>[]>;
   /** The module has an `export *`, whose targets are searched for every name. */
   hasExportStar: boolean;
-  locals: Map<string, SymbolDef[]>;
+  module: ModuleIndex;
+  /** What {@link localsByName} has sorted. */
+  locals?: Map<string, SymbolDef[]>;
 };
 
 type ModuleNameLookups = {
@@ -148,34 +151,18 @@ function moduleNameLookupsFor(index: ProjectIndex): ModuleNameLookups {
       const localExports = new Map<string, SymbolDef[]>();
       const namespaceReexports = new Map<string, Extract<ExportEntry, { type: "namespaceReexport" }>[]>();
       const reexports = new Map<string, Extract<ExportEntry, { type: "reexport" }>[]>();
-      const locals = new Map<string, SymbolDef[]>();
       let hasExportStar = false;
       for (const entry of moduleEntry.exports) {
         if (entry.type === "local") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = localExports.get(canonicalName) ?? [];
-          entries.push(entry.target);
-          localExports.set(canonicalName, entries);
+          appendToArrayMap(localExports, normalizeIdentifier(entry.exportedAs), entry.target);
         } else if (entry.type === "namespaceReexport") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = namespaceReexports.get(canonicalName) ?? [];
-          entries.push(entry);
-          namespaceReexports.set(canonicalName, entries);
+          appendToArrayMap(namespaceReexports, normalizeIdentifier(entry.exportedAs), entry);
           lookups.hasNamespaceReexport = true;
         } else if (entry.type === "reexport") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = reexports.get(canonicalName) ?? [];
-          entries.push(entry);
-          reexports.set(canonicalName, entries);
+          appendToArrayMap(reexports, normalizeIdentifier(entry.exportedAs), entry);
         } else {
           hasExportStar = true;
         }
-      }
-      for (const local of moduleEntry.locals) {
-        const canonicalName = normalizeIdentifier(local.localName);
-        const entries = locals.get(canonicalName) ?? [];
-        entries.push(local);
-        locals.set(canonicalName, entries);
       }
       lookups.byFile.set(fileIdentityKey(moduleEntry.file), {
         id: nextModuleNameLookupId++,
@@ -187,7 +174,7 @@ function moduleNameLookupsFor(index: ProjectIndex): ModuleNameLookups {
         namespaceReexports,
         reexports,
         hasExportStar,
-        locals,
+        module: moduleEntry,
       });
     }
     moduleNameLookups.set(index, lookups);
@@ -201,12 +188,24 @@ function moduleNameLookup(index: ProjectIndex, file: FileId): ModuleNameLookup |
   return moduleNameLookupsFor(index).byFile.get(fileKey);
 }
 
+/** The declarations of a module by name. Few lookups get here, because most names that others ask for are exported. */
+function localsByName(names: ModuleNameLookup): Map<string, SymbolDef[]> {
+  if (!names.locals) {
+    names.locals = new Map();
+    for (const local of names.module.locals) {
+      appendToArrayMap(names.locals, names.normalizeIdentifier(local.localName), local);
+    }
+  }
+  return names.locals;
+}
+
 const NO_LOCAL_DEFINITIONS: readonly SymbolDef[] = [];
 
 /** Own declarations of this normalized name, without copying or applying visibility/owner selection. */
 export function moduleLocalDefinitionsNamed(index: ProjectIndex, file: FileId, name: string): readonly SymbolDef[] {
   const names = moduleNameLookup(index, file);
-  return names?.locals.get(names.normalizeIdentifier(name)) ?? NO_LOCAL_DEFINITIONS;
+  if (!names) return NO_LOCAL_DEFINITIONS;
+  return localsByName(names).get(names.normalizeIdentifier(name)) ?? NO_LOCAL_DEFINITIONS;
 }
 
 /** Whether any module has `export * as name from`: one key, which any such re-export added or removed changes. */
@@ -256,6 +255,25 @@ function sameSymbolDef(index: ProjectIndex, left: SymbolDef, right: SymbolDef): 
   return left.range.start.line === right.range.start.line && left.range.start.column === right.range.start.column;
 }
 
+/**
+ * `definitions` in their order, each declaration once, as `sameSymbolDef` judges them. A merged declaration gives one
+ * name thousands of definitions, so each is compared only with those that start at its place.
+ */
+function distinctDefinitions(index: ProjectIndex, definitions: SymbolDef[]): SymbolDef[] {
+  if (definitions.length < 2) return definitions;
+  const distinct: SymbolDef[] = [];
+  const byPlace = new Map<string, SymbolDef[]>();
+  for (const definition of definitions) {
+    const place = `${definition.range.start.line}:${definition.range.start.column}`;
+    const there = byPlace.get(place);
+    if (there?.some((other) => sameSymbolDef(index, other, definition))) continue;
+    if (there) there.push(definition);
+    else byPlace.set(place, [definition]);
+    distinct.push(definition);
+  }
+  return distinct;
+}
+
 function sameResolvedExport(index: ProjectIndex, left: ResolvedExport, right: ResolvedExport): boolean {
   if (left.kind !== right.kind) return false;
   if (left.kind === "resolved" && right.kind === "resolved") {
@@ -292,7 +310,7 @@ function resolveImplicitUnitExport(
   const imports =
     moduleNameLookups.get(index)?.byFile.get(fileIdentityKey(file))?.imports ?? importNamePolicyFor(languageId);
   const namespaceLookup = imports.namespaceLookup;
-  const matches: SymbolDef[] = [];
+  const candidates: SymbolDef[] = [];
   const peers = getCompilationUnitPeers(
     index,
     file,
@@ -315,11 +333,10 @@ function resolveImplicitUnitExport(
       ) {
         continue;
       }
-      if (!matches.some((candidate) => sameSymbolDef(index, candidate, target))) {
-        matches.push(target);
-      }
+      candidates.push(target);
     }
   }
+  const matches = distinctDefinitions(index, candidates);
   const unique = namespaceLookup?.coalesce(index, matches) ?? matches;
   if (unique.length > 1) {
     const selected = imports.selectUnitExport?.(index, unique, peers.files, peers.complete);
@@ -547,7 +564,7 @@ export function resolveExport(
       !names.localExports.has(canonicalName) &&
       !names.namespaceReexports.has(canonicalName) &&
       !names.reexports.has(canonicalName) &&
-      !(allowCurrentLocalFallback && names.locals.has(canonicalName))
+      !(allowCurrentLocalFallback && localsByName(names).has(canonicalName))
     ) {
       return null;
     }
@@ -616,7 +633,7 @@ export function resolveExport(
       return remember(result);
     }
 
-    const localCandidates: SymbolDef[] = [];
+    const exported: SymbolDef[] = [];
     for (const target of (positioned ? NO_LOCAL_DEFINITIONS : names.localExports.get(canonicalName)) ?? []) {
       if (
         matchesOptions(target, namespace) &&
@@ -631,12 +648,12 @@ export function resolveExport(
               useFile: file,
               ...(referenceIndex !== undefined ? { useIndex: referenceIndex } : {}),
               ...(qualification !== undefined ? { qualification } : {}),
-            }))) &&
-        !localCandidates.some((candidate) => sameSymbolDef(index, candidate, target))
+            })))
       ) {
-        localCandidates.push(target);
+        exported.push(target);
       }
     }
+    const localCandidates = distinctDefinitions(index, exported);
     // A bodyless C tag use can introduce an incomplete tag, but must reuse a tag
     // already brought into scope by an include. Do not let that use hide its header.
     if (
@@ -704,10 +721,12 @@ export function resolveExport(
         const end = referenceIndex ?? Infinity;
         const laterLocal =
           positioned &&
-          names.locals.get(canonicalName)?.some((local) => {
-            const write = local.range.start.index ?? -1;
-            return write > start && write < end && isModuleNameCandidate(local, languageId);
-          });
+          localsByName(names)
+            .get(canonicalName)
+            ?.some((local) => {
+              const write = local.range.start.index ?? -1;
+              return write > start && write < end && isModuleNameCandidate(local, languageId);
+            });
         if (laterLocal) return remember("ambiguous");
         if (positioned && importRules.childMayBeReplaced?.(moduleEntry.imports, positioned, end))
           return remember("ambiguous");
@@ -797,13 +816,13 @@ export function resolveExport(
       if (starCandidates.length) return remember("ambiguous");
     }
 
-    const localFallbackCandidates: SymbolDef[] = [];
+    const localDeclarations: SymbolDef[] = [];
     // C# lexical bindings have already been checked. Only namespace-level types
     // can remain visible from another region without a shared lexical scope.
     const canUseLocalFallback =
       allowCurrentLocalFallback && (filtersUseNamespace || !shouldSkipVisibilityLocalFallback(index, moduleEntry));
     if (canUseLocalFallback) {
-      for (const local of names.locals.get(canonicalName) ?? []) {
+      for (const local of localsByName(names).get(canonicalName) ?? []) {
         // A declaration inside a function, lambda or comprehension is no name of the module, nor is a class member
         // where the language says so.
         if (!isModuleNameCandidate(local, languageId)) continue;
@@ -824,17 +843,13 @@ export function resolveExport(
         ) {
           continue;
         }
-        if (
-          matchesOptions(local, namespace) &&
-          !localFallbackCandidates.some((candidate) => sameSymbolDef(index, candidate, local))
-        ) {
-          localFallbackCandidates.push(local);
-        }
+        if (matchesOptions(local, namespace)) localDeclarations.push(local);
       }
     }
     // Hidden same-file C# types are omitted from exports, so equivalent internal
     // `partial` parts both land here. Collapse them with the same shared-owner
     // identity used for exported candidates before uniqueness is judged.
+    const localFallbackCandidates = distinctDefinitions(index, localDeclarations);
     const uniqueLocalFallback = filtersUseNamespace
       ? coalesceEquivalentCsharpPartialExports(index, localFallbackCandidates)
       : localFallbackCandidates;
@@ -1180,15 +1195,14 @@ function resolveCsharpNamespaceImport(
   const files = csharpGlobalTypeFiles(imp, lookupName, opts?.csharpGenericArity) ??
     csharpProjectUsingNamespaceFiles(imp) ??
     csharpNamespaceImportDirectories(index).get(imp) ?? [boundFile];
-  const matches: SymbolDef[] = [];
+  const resolved: SymbolDef[] = [];
   let namespaceHit: FileId | undefined;
   for (const file of files) {
     const hit = resolveExport(index, file, lookupName, { ...opts, allowLocalFallback: false });
     if (hit?.kind === "namespace") namespaceHit ??= hit.file;
-    if (hit?.kind !== "resolved" || matches.some((candidate) => sameSymbolDef(index, candidate, hit.def))) continue;
-    matches.push(hit.def);
+    if (hit?.kind === "resolved") resolved.push(hit.def);
   }
-  const unique = coalesceEquivalentCsharpPartialExports(index, matches);
+  const unique = coalesceEquivalentCsharpPartialExports(index, distinctDefinitions(index, resolved));
   if (unique.length === 1) return unique[0]!;
   if (unique.length) return null;
   return namespaceHit ? { namespace: namespaceHit } : null;
@@ -1253,7 +1267,7 @@ function resolveJvmPackageExport(
   isCallableUse = argumentCount !== undefined,
   typeOnly = false,
 ): SymbolDef | null {
-  const candidates: SymbolDef[] = [];
+  const visible: SymbolDef[] = [];
   for (const file of files) {
     const targetLanguage = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
     if (!isJvmLanguage(targetLanguage)) continue;
@@ -1263,13 +1277,13 @@ function resolveJvmPackageExport(
       if (
         target.isMember ||
         (typeOnly && !declaresMemberKind(target)) ||
-        !isJvmPackageSymbolVisible(target, targetLanguage, importerLanguageId ?? targetLanguage, !!samePackage) ||
-        candidates.some((candidate) => sameSymbolDef(index, candidate, target))
+        !isJvmPackageSymbolVisible(target, targetLanguage, importerLanguageId ?? targetLanguage, !!samePackage)
       )
         continue;
-      candidates.push(target);
+      visible.push(target);
     }
   }
+  const candidates = distinctDefinitions(index, visible);
   // An unread declaration can overload any Kotlin call or callable reference, including a class name with a factory
   // function. Class type navigation remains safe: another class cannot redeclare the proven type.
   const importerSyntax = importerLanguageId ? IMPORT_RESOLUTION_ROWS[importerLanguageId]?.packageSyntax : undefined;

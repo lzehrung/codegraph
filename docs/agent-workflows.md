@@ -57,8 +57,8 @@ $ codegraph refs symbol:src%2Fpricing.ts:priceWithTax:3:17 --json
     { "file": "src/order-service.ts", "range": { "start": { "line": 26, "column": 12 } } },
     { "file": "src/pricing.ts", "range": { "start": { "line": 3, "column": 17 } } }
   ],
-  "referenceCoverage": { "scope": "indexed_candidates", "state": "complete" }
   // ...
+  "referenceCoverage": { "scope": "indexed_candidates", "state": "complete" }
 }
 ```
 

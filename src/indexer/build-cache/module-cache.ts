@@ -18,6 +18,7 @@ import {
   clearNodeSqliteUnavailableForTests,
   isNodeSqliteUnavailableError,
   isNodeSqliteUsable,
+  isSqliteCorruptionError,
   markNodeSqliteUnavailable,
   nodeSqliteUnavailableError,
 } from "../../sqlite-driver.js";
@@ -38,20 +39,26 @@ import { syntaxProjectionLimitDetail } from "../parse-context.js";
 import type { Pos, Range } from "../../types.js";
 import {
   assertFilePathWithinRoot,
+  createRootPathMapper,
   fileIdentityKey,
   isAbsoluteFilePath,
   isFilePathWithinRoot,
   normalizePath,
+  relativeAsSpelled,
 } from "../../util/paths.js";
 import { RootBucketedLru } from "./memory-row-cache.js";
 import { initCacheReport } from "./reports.js";
 import { cacheRoot } from "./location.js";
 import { clearMemoryJsonCandidates } from "./json-candidates.js";
+import type { EngineHistory, EngineView } from "../../engine/view.js";
+import { lruMapGet } from "../../util/lru-map.js";
 
 import { getImplementationFingerprint } from "./options.js";
 
 // v9: Java static member and owner facts restrict static star imports.
 const PARSED_CACHE_VERSION = 9;
+/** The row of a file that the Rust engine owns holds what this engine keeps of it, and no module. */
+const ENGINE_FACTS_VERSION = -1;
 const MODULE_CACHE_SCHEMA_VERSION = 2;
 const MODULE_CACHE_TABLE = "module_cache";
 const MODULE_CACHE_SCHEMA_VERSION_KEY = "module_cache.schema_version";
@@ -107,6 +114,47 @@ export function settleMemoryCacheEvictions(projectRoot: string, sinceSerial: num
   if (lastEviction !== undefined && lastEviction <= sinceSerial) rootsWithEvictedPayloads.delete(root);
 }
 
+/** What the Rust engine made last of a project, by the key of its root. */
+const memoryEngineStates = new Map<string, EngineView>();
+
+function leavesOutLiveFile(state: EngineView, last: EngineView): boolean {
+  for (const [key, number] of last.numbers) {
+    if (!state.numbers.has(key) && fs.existsSync(last.files.get(number)!.module.file)) return true;
+  }
+  return false;
+}
+
+/**
+ * What a session or a build with the memory cache updates from: its own last state, and at first the one that another
+ * left in the process. A state counts for as many entries as it has files, which is what the TypeScript engine keeps of
+ * them, and has the same limit. The least recently used one goes first, and the newest always stays. A build of a file
+ * list does not take the place of a state with more files that are still there: another build will ask for those.
+ */
+export function memoryEngineHistory(projectRoot: string, isFileList = false): EngineHistory {
+  const root = fileIdentityKey(path.resolve(projectRoot));
+  let own: EngineView | undefined;
+  return {
+    get newest() {
+      return (own ??= lruMapGet(memoryEngineStates, root));
+    },
+    set newest(state) {
+      own = state;
+      const last = memoryEngineStates.get(root);
+      if (isFileList && last && state && leavesOutLiveFile(state, last)) return;
+      memoryEngineStates.delete(root);
+      if (!state) return;
+      let entries = state.files.size;
+      for (const { files } of memoryEngineStates.values()) entries += files.size;
+      for (const [oldest, { files }] of memoryEngineStates) {
+        if (entries <= MAX_MEMORY_CACHE_ENTRIES) break;
+        memoryEngineStates.delete(oldest);
+        entries -= files.size;
+      }
+      memoryEngineStates.set(root, state);
+    },
+  };
+}
+
 let cachedExecutionFingerprint: string | undefined;
 let cachedExecutionHash: string | undefined;
 
@@ -124,6 +172,7 @@ type DiskModuleCache = {
 
 export function clearMemoryCache(): void {
   memoryCache.clear();
+  memoryEngineStates.clear();
   rootsWithEvictedPayloads.clear();
   clearMemoryJsonCandidates();
 }
@@ -158,10 +207,11 @@ export function resetDiskModuleCacheSqliteStateForTests(): void {
 }
 
 export function cacheRelativePath(projectRoot: string, file: string): string {
+  const spelled = relativeAsSpelled(projectRoot, file);
+  if (spelled !== undefined) return spelled;
   const root = path.resolve(projectRoot);
   const absolute = path.isAbsolute(file) ? file : path.resolve(root, file);
-  const relative = path.relative(root, absolute).replace(/\\/g, "/");
-  return relative || ".";
+  return path.relative(root, absolute).replace(/\\/g, "/") || ".";
 }
 
 export function cacheAbsolutePath(projectRoot: string, file: string): string {
@@ -376,17 +426,24 @@ async function fileContentHash(file: string): Promise<string> {
 
 async function fileStatSignature(
   file: string,
-  strict?: boolean,
-  opts?: { includeContentHash?: boolean },
+  strict: boolean,
+  shouldHash: boolean,
+  observed: string | undefined,
 ): Promise<{ sig: string; size: number; contentHash?: string }> {
   try {
-    const stat = await fsp.stat(file);
-    const useStrict = strict ?? true;
-    const shouldHash = useStrict || !!opts?.includeContentHash;
+    let statSig = observed;
+    let size: number;
+    if (statSig === undefined) {
+      const stat = await fsp.stat(file);
+      size = stat.size;
+      statSig = `${stat.mtimeMs}:${size}`;
+    } else {
+      // Discovery already recorded `${mtimeMs}:${size}` for this exact spelling.
+      size = Number(statSig.slice(statSig.indexOf(":") + 1));
+    }
     const contentHash = shouldHash ? await fileContentHash(file) : undefined;
-    const statSig = `${stat.mtimeMs}:${stat.size}`;
-    const sig = useStrict && contentHash ? `${statSig}:${contentHash}` : statSig;
-    return { sig, size: stat.size, ...(contentHash ? { contentHash } : {}) };
+    const sig = strict && contentHash ? `${statSig}:${contentHash}` : statSig;
+    return { sig, size, ...(contentHash ? { contentHash } : {}) };
   } catch {
     return { sig: "0:0", size: 0 };
   }
@@ -421,13 +478,11 @@ export async function fileSignature(
   file: string,
   strict?: boolean,
   blobId?: string,
-  opts?: { forceContentHash?: boolean },
+  opts?: { forceContentHash?: boolean; observedStat?: string | undefined },
 ): Promise<FileSignature> {
-  const hasGitSignature = !!blobId;
-  const includeContentHash = !hasGitSignature && !!opts?.forceContentHash;
-  const statOpts = includeContentHash ? { includeContentHash: true } : undefined;
-  const signatureStrict = hasGitSignature ? strict === true : strict;
-  const { sig, size, contentHash } = await fileStatSignature(file, signatureStrict, statOpts);
+  const signatureStrict = strict ?? !blobId;
+  const shouldHash = signatureStrict || (!blobId && !!opts?.forceContentHash);
+  const { sig, size, contentHash } = await fileStatSignature(file, signatureStrict, shouldHash, opts?.observedStat);
   if (blobId) {
     const gitSig = qualifyGitSignature(blobId, size);
     return { sig, size, gitSig, cacheSig: gitSig, ...(contentHash ? { contentHash } : {}) };
@@ -1099,6 +1154,95 @@ export function writeModulesToCache(
     }
   }
   return true;
+}
+
+/** A file of the Rust engine, with what names its content if anything does. */
+type EngineFactsFile = { file: string; language: string; signature: string | undefined };
+type RawEngineFacts = { contentHash: string; facts: Uint8Array };
+
+export type EngineFactsStore = {
+  /** Facts for current signatures, and old raw facts that a newly tracked file can still prove. */
+  find(files: readonly EngineFactsFile[]): {
+    exact: (Uint8Array | undefined)[];
+    unsigned?: ReadonlyMap<string, RawEngineFacts>;
+  };
+  /** Keeps the facts of files in place of what was kept of them before. */
+  keep(files: readonly (EngineFactsFile & { facts: Uint8Array })[]): void;
+};
+
+/**
+ * What the Rust engine keeps of its files for the next process: one row per file, beside the modules of the other
+ * engine. A row counts only for the content, the language and the build of the engine that its key names. All of it only
+ * saves time, so no failure of the store is one of the build.
+ */
+export function engineFactsStore(
+  projectRoot: string,
+  opts: BuildOptions | undefined,
+  engineBuild: string,
+): EngineFactsStore | undefined {
+  if (opts?.cache !== "disk") return undefined;
+  const { toRelative } = createRootPathMapper(projectRoot);
+  const keyOf = ({ language, signature }: EngineFactsFile): string => `${signature}:${language}:${engineBuild}`;
+  const attempt = (use: () => void): void => {
+    try {
+      use();
+    } catch (error) {
+      if (isNodeSqliteUnavailableError(error)) return reportMissingNodeSqlite(opts.logLevel, error);
+      logWithLevel(opts.logLevel, "warn", "Warning: Failed to use the cache:", error);
+      if (isSqliteCorruptionError(error)) removeDiskCacheDatabase(projectRoot, opts);
+    }
+  };
+  return {
+    find: (files) => {
+      const rows = new Map<string, { sig: string; payload: Uint8Array }>();
+      attempt(() => {
+        if (!diskModuleCacheExists(projectRoot, opts)) return;
+        const found = getDiskModuleCache(projectRoot, opts).loadAll.all(ENGINE_FACTS_VERSION);
+        // path-identity: spelling -- A row belongs to the spelling that the listing had when it was written.
+        for (const row of found as Array<{ file: string; sig: string; payload: Uint8Array }>) rows.set(row.file, row);
+      });
+      let unsigned: Map<string, RawEngineFacts> | undefined;
+      const exact = files.map((each) => {
+        const row = rows.get(toRelative(each.file));
+        if (!(row?.payload instanceof Uint8Array) || !each.signature) return undefined;
+        if (row.sig === keyOf(each)) return row.payload;
+        if (!each.signature.includes(":")) return undefined;
+        const contentHash = row.sig.slice(0, row.sig.indexOf(":"));
+        if (
+          /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(contentHash) &&
+          row.sig === keyOf({ ...each, signature: contentHash })
+        ) {
+          // path-identity: spelling -- The build checks these facts under the same listing spelling.
+          (unsigned ??= new Map()).set(each.file, { contentHash, facts: row.payload });
+        }
+        return undefined;
+      });
+      return { exact, ...(unsigned ? { unsigned } : {}) };
+    },
+    keep: (files) => {
+      if (!files.length) return;
+      attempt(() => {
+        const cache = getDiskModuleCache(projectRoot, opts);
+        const now = Date.now();
+        cache.db.transaction(() => {
+          for (const each of files) {
+            cache.write.run(toRelative(each.file), keyOf(each), ENGINE_FACTS_VERSION, each.facts, now);
+          }
+        })();
+      });
+    },
+  };
+}
+
+/** Makes room for a new database where the old one is none any more. */
+function removeDiskCacheDatabase(projectRoot: string, opts: BuildOptions): void {
+  closeDiskCacheDatabase(projectRoot, opts);
+  const file = diskCacheDatabasePath(projectRoot, opts);
+  try {
+    for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(file + suffix, { force: true });
+  } catch {
+    // Another process has it open. The next one tries again.
+  }
 }
 
 /**

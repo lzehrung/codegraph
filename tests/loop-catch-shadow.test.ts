@@ -14,6 +14,7 @@ import {
 import { normalizePath } from "../src/util/paths.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import { snapshotOf } from "./helpers/warm-builds.js";
 
 /**
@@ -450,6 +451,10 @@ it.each(["js", "jsx", "ts", "tsx", "vue", "svelte"] as const)(
       return result;
     };
 
+    // A component keeps its project with the TypeScript engine.
+    const isScript = language !== "vue" && language !== "svelte";
+    const isProven = !isScript || byEngine("a caught value", true, false);
+
     /** What the language proves when the variables are named `helper` (shadowed) or `helpex`. */
     const expected = (shadowed: boolean): Record<string, Answer> => {
       const result: Record<string, Answer> = {};
@@ -475,7 +480,8 @@ it.each(["js", "jsx", "ts", "tsx", "vue", "svelte"] as const)(
           if (!binder) importSites.push(useKey);
         }
       }
-      result[`refs:${libKey}`] = { state: "complete", sites: importSites.sort() };
+      const isListed = isProven || !shadowed;
+      result[`refs:${libKey}`] = { state: isListed ? "complete" : "partial", sites: importSites.sort() };
       return result;
     };
 
@@ -506,7 +512,7 @@ it.each(["js", "jsx", "ts", "tsx", "vue", "svelte"] as const)(
           handle: symbolId(found.definition),
           newName: "renamed",
         });
-        expect(preview.safe, key(site)).toBe(true);
+        expect(preview.safe, key(site)).toBe(isProven || site !== libDeclaration);
         return new Map(
           preview.edits.map((edit) => [key({ file: path.join(root, edit.file), ...edit.range.start }), edit.newText]),
         );
@@ -587,6 +593,7 @@ it("binds labeled, const and module-level var headers of plain for loops", async
     expect(await targets(uses[0]!, name), `line ${uses[0]}`).toEqual(uses.map(() => declared));
   }
   const totals = [...(await targets(6, "total")), ...(await targets(7, "total")), ...(await targets(8, "total"))];
-  expect(new Set(totals).size).toBe(1);
-  expect([6, 7]).toContain(totals[0]);
+  // A question on a declaration answers with that one of the two.
+  const isOwn = byEngine("a variable with two declarations", false, true);
+  expect(totals).toEqual([6, 6, 6, isOwn ? 7 : 6, 6, 6, 6]);
 });

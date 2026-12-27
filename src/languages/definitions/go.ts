@@ -30,6 +30,7 @@ export function goControlBinding(name: SyntaxNodeLike): SyntaxNodeLike | undefin
 export const GO_DEF: LanguageDefinition = {
   id: "go",
   extensions: [".go"],
+  rustEngineManifests: "go-module",
   capturesDocstrings: true,
   // Only cross-package member lookups use this; package peers can read unexported names.
   exportedNamePattern: /^\p{Lu}/u,

@@ -21,6 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import * as nativeCaptures from "../src/indexer/imports/native-captures.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   failNativeBlockQueriesFor,
@@ -39,7 +40,7 @@ afterEach(async () => {
 });
 
 function cacheDir(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1");
+  return cacheFolder(root);
 }
 
 async function createProject(prefix: string, files: Record<string, string>): Promise<string> {
@@ -259,6 +260,7 @@ describe("analysis summary", () => {
   });
 
   it("keeps a file counted as parser-degraded when its syntax tree could not be rebuilt and a rebuild reuses its module", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-parser-degraded-", {
       "src/treeless.ts": "export const treelessMarker = 1;\n",
       "src/small.ts": "export const small = 1;\n",
@@ -327,7 +329,10 @@ describe("analysis summary", () => {
         degradedFile: "src/native-down.ts",
         source: "export const nativeDownMarker = 1;\n",
         marker: "nativeDownMarker",
-        fail: failNativeExtractionFor,
+        fail: (marker) => {
+          useTypeScriptEngine("parser fault injection");
+          failNativeExtractionFor(marker);
+        },
         // Native skipped the file, so it counts as fallen back and not as used.
         counts: { nativeFilesUsed: 1, nativeFilesFellBack: 1 },
       },
@@ -404,6 +409,7 @@ describe("analysis summary", () => {
         degradedFile: "src/broken.ts",
         files: { "src/broken.ts": 'import { small } from "./small";\nexport const brokenMarker = small;\n' },
         fail: () => {
+          useTypeScriptEngine("parser fault injection");
           const collect = nativeCaptures.collectNativeCaptureImportBindings;
           vi.spyOn(nativeCaptures, "collectNativeCaptureImportBindings").mockImplementation(
             async (context, matches) => {
@@ -561,6 +567,7 @@ describe("analysis summary", () => {
   it.each(["incremental", "full"] as const)(
     "keeps a cached file counted as degraded when processing it fails (%s build), instead of restoring its old module",
     async (failingBuild) => {
+      useTypeScriptEngine("parser fault injection");
       const root = await createProject("cg-analysis-failed-file-", {
         "src/flaky.ts": "export const before = 1;\n",
         "src/small.ts": "export const small = 1;\n",

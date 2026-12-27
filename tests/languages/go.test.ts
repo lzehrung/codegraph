@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../../src/index.js";
 import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
+import { byEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { runLanguageTests } from "./runner.js";
@@ -298,7 +299,7 @@ const definition: LanguageTestDefinition = {
 runLanguageTests(definition);
 
 describe("Go fields exposed by another package", () => {
-  it.each(WARM_BUILDS)("keeps an unchecked indirect consumer unsafe ($name)", async (warm) => {
+  it.each(WARM_BUILDS)("distinguishes indirect field selectors from decoys ($name)", async (warm) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-indirect-field-"));
     const app = "app/main.go";
     const cmd = "cmd/main.go";
@@ -327,13 +328,7 @@ describe("Go fields exposed by another package", () => {
         [cmd]: decoy,
       });
       const query = { uses: [directUse], declarations: [field], rename: true, newName: "Total" };
-      const check = async (
-        coverage: "complete" | "partial",
-        safe: boolean,
-        source: string,
-        commandSource = decoy,
-        pointer = true,
-      ) => {
+      const check = async (source: string, commandSource = decoy, pointer = true, indirectSite?: string) => {
         const holderSource = holder(pointer);
         await writeFiles(root, { [app]: source, [cmd]: commandSource, [directUse.file]: holderSource });
         const { index, cold } = await warmMatchingCold(warm, root);
@@ -342,16 +337,22 @@ describe("Go fields exposed by another package", () => {
         expect(result.gotos).toEqual(["store/repo.go:2:20"]);
         const column = placeOf({ [directUse.file]: holderSource }, directUse).column;
         const sites = [`holder/holder.go:4:${column}`, "store/repo.go:2:20"];
-        expect(result.references).toEqual([{ coverage, sites }]);
-        expect(result.renames).toEqual([{ safe, sites }]);
+        // Applying the Rust previews compiles, including when the command reaches the field through app.Get().
+        const expected = byEngine(
+          "a field reached through another package",
+          { coverage: indirectSite ? "partial" : "complete", safe: !indirectSite, sites },
+          { coverage: "complete", safe: true, sites: indirectSite ? [indirectSite, ...sites] : sites },
+        );
+        expect(result.references).toEqual([{ coverage: expected.coverage, sites: expected.sites }]);
+        expect(result.renames).toEqual([{ safe: expected.safe, sites: expected.sites }]);
       };
-      await check("complete", true, directSource);
-      await check("partial", false, indirectSource);
-      await check("partial", false, directSource, transitive);
-      await check("partial", false, directSource, transitive, false);
+      await check(directSource);
+      await check(indirectSource, decoy, true, "app/main.go:4:49");
+      await check(directSource, transitive, true, "cmd/main.go:3:38");
+      await check(directSource, transitive, false, "cmd/main.go:3:38");
       closeDiskCacheDatabase(root);
-      await check("partial", false, directSource, transitive, false);
-      await check("complete", true, directSource, decoy, false);
+      await check(directSource, transitive, false, "cmd/main.go:3:38");
+      await check(directSource, decoy, false);
     } finally {
       closeDiskCacheDatabase(root);
       await rm(root, { recursive: true, force: true });
@@ -463,11 +464,11 @@ describe("Go interface method declarations", () => {
       });
       expect(answers.renames).toEqual([
         { safe: false, sites: ["owner/resource.go:3:18"] },
-        { safe: true, sites: ["decoy/resource.go:4:18"] },
+        { safe: byEngine("an exported Go method", true, false), sites: ["decoy/resource.go:4:18"] },
         { safe: false, sites: ["decoy/resource.go:5:18"] },
         { safe: false, sites: ["decoy/resource.go:6:18"] },
         { safe: false, sites: ["builtin/error.go:3:14"] },
-        { safe: true, sites: ["builtin/error.go:6:14"] },
+        { safe: byEngine("an exported Go method", true, false), sites: ["builtin/error.go:6:14"] },
       ]);
     });
   });
@@ -504,7 +505,7 @@ describe("Go receiver owners", () => {
     );
   });
 
-  it("does not give an unresolved Go field selector to the local it initializes", async () => {
+  it("keeps a Go field selector separate from the local it initializes", async () => {
     const sources = {
       "types.go": [
         "package p",
@@ -543,7 +544,7 @@ describe("Go receiver owners", () => {
         "",
       ].join("\n"),
     };
-    const unproven = [
+    const indirect = [
       { file: "use.go", line: 10, token: "diagnosticsMu" },
       { file: "use.go", line: 11, token: "diagnostics", occurrence: 2 },
       { file: "use.go", line: 12, token: "diagnosticsMu" },
@@ -553,7 +554,7 @@ describe("Go receiver owners", () => {
         const { root } = fixture;
         const { gotos, references, renames } = await probeAnswers(root, await snapshotOf(root, index), {
           uses: [
-            ...unproven,
+            ...indirect,
             { file: "use.go", line: 13, token: "diagnostics" },
             { file: "use.go", line: 16, token: "diagnosticsMu" },
             { file: "use.go", line: 17, token: "diagnostics", occurrence: 2 },
@@ -565,20 +566,34 @@ describe("Go receiver owners", () => {
           ],
           rename: true,
         });
-        expect(gotos).toEqual(["not_found", "not_found", "not_found", "use.go:11:5", "types.go:6:5", "types.go:7:5"]);
-        for (const use of unproven) {
+        const fieldTypes = byEngine("a Go method or field reached through a known value", false, true);
+        expect(gotos).toEqual([
+          ...(fieldTypes ? ["types.go:6:5", "types.go:7:5", "types.go:6:5"] : ["not_found", "not_found", "not_found"]),
+          "use.go:11:5",
+          "types.go:6:5",
+          "types.go:7:5",
+        ]);
+        for (const use of indirect) {
           const request = await requestAt(root, use);
-          expect(await findReferences(index, request)).toMatchObject({ status: "not_found" });
+          expect(await findReferences(index, request)).toMatchObject({ status: fieldTypes ? "ok" : "not_found" });
         }
+        const lockSites = [
+          "types.go:6:5",
+          ...(fieldTypes ? ["use.go:10:10", "use.go:12:10"] : []),
+          "use.go:16:10",
+          "use.go:18:10",
+        ];
+        const diagnosticSites = ["types.go:7:5", ...(fieldTypes ? ["use.go:11:38"] : []), "use.go:17:25"];
+        const localSites = ["use.go:11:5", "use.go:13:12"];
         expect(references).toEqual([
-          { coverage: "partial", sites: ["types.go:6:5", "use.go:16:10", "use.go:18:10"] },
-          { coverage: "partial", sites: ["types.go:7:5", "use.go:17:25"] },
-          { coverage: "complete", sites: ["use.go:11:5", "use.go:13:12"] },
+          { coverage: fieldTypes ? "complete" : "partial", sites: lockSites },
+          { coverage: fieldTypes ? "complete" : "partial", sites: diagnosticSites },
+          { coverage: "complete", sites: localSites },
         ]);
         expect(renames).toEqual([
-          { safe: false, sites: ["types.go:6:5", "use.go:16:10", "use.go:18:10"] },
-          { safe: false, sites: ["types.go:7:5", "use.go:17:25"] },
-          { safe: true, sites: ["use.go:11:5", "use.go:13:12"] },
+          { safe: fieldTypes, sites: lockSites },
+          { safe: fieldTypes, sites: diagnosticSites },
+          { safe: true, sites: localSites },
         ]);
       }),
     );
@@ -829,10 +844,8 @@ describe("Go receiver chains through a declaration's own type", () => {
         return `${normalizePath(path.relative(root, target))}:${range.start.line}:${range.start.column}`;
       };
       const cut = [
-        site("shadow.go", 14, "bytes", 2),
         site("shadow.go", 14, "Buffer"),
         site("shadow.go", 15, "String"),
-        site("pkg/pkg.go", 5, "bytes", 2),
         site("pkg/pkg.go", 5, "Buffer"),
         site("pkg/pkg.go", 7, "String"),
       ];
@@ -840,12 +853,18 @@ describe("Go receiver chains through a declaration's own type", () => {
         const label = `${use.file}:${use.line} ${use.token}`;
         expect(await answerAt(use.file, use.line, use.token, use.occurrence), label).toBe("not_found");
       }
+      const bytesImport = byEngine("a Go package name", "not_found", "shadow.go:4:2");
+      expect(await answerAt("shadow.go", 14, "bytes", 2)).toBe(bytesImport);
       expect(await answerAt("shadow.go", 14, "bytes")).toBe("shadow.go:14:6");
       expect(await answerAt("shadow.go", 15, "bytes")).toBe("shadow.go:14:6");
+      // The block of the file lies inside the one of the package.
+      const ownImport = byEngine("a Go package name", "not_found", "pkg/pkg.go:3:8");
+      expect(await answerAt("pkg/pkg.go", 5, "bytes", 2)).toBe(ownImport);
       expect(await answerAt("pkg/pkg.go", 7, "bytes")).toBe("pkg/pkg.go:5:5");
       expect(await answerAt("shadow.go", 19, "bug", 2)).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 19, "Handle")).toBe("bug/bug.go:7:6");
-      expect(await answerAt("shadow.go", 19, "bug")).toBe("not_found");
+      const bugImport = byEngine("a Go package name", "not_found", "shadow.go:6:2");
+      expect(await answerAt("shadow.go", 19, "bug")).toBe(bugImport);
       expect(await answerAt("shadow.go", 19, "Bug")).toBe("bug/bug.go:3:6");
       expect(await answerAt("shadow.go", 20, "bug")).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 20, "Report")).toBe("bug/bug.go:5:12");
@@ -859,7 +878,8 @@ describe("Go receiver chains through a declaration's own type", () => {
       });
       const coverage = answers.references.map((answer) => (typeof answer === "string" ? answer : answer.coverage));
       expect(coverage).toEqual(["complete"]);
-      expect(answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe))).toEqual([true]);
+      const safe = answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe));
+      expect(safe).toEqual([byEngine("an exported Go method", true, false)]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -900,7 +920,7 @@ describe("Go package with a file over the syntax projection limit", () => {
       "func UseBase(b *Base) int { return b.Inherited() }",
       "",
     ].join("\n"),
-    "p/big.go": `package p\n\nvar Generated = ${nested}\n`,
+    "p/big.go": `package p\n\nvar Generated = ${nested}\nfunc (w *Widget) Inherited() int { return 0 }\n`,
     "q/c.go": [
       "package q",
       "",
@@ -977,7 +997,7 @@ describe("Go package with a file over the syntax projection limit", () => {
   });
 });
 
-it("renames proven Go field uses and keeps cross-package Go promotion unsafe", async () => {
+it("renames proven Go field uses and keeps promoted fields separate from decoys", async () => {
   await withBatch3Fixture("cg-go-key-rename-", GO_LITERAL_KEY_SOURCES, (fixture) =>
     eachIndexMode(fixture, (index) => expectGoLiteralKeyRename(fixture, index)),
   );

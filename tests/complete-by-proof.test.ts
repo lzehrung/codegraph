@@ -12,6 +12,7 @@ import * as sql from "../src/languages/sql/navigation.js";
 import * as terraform from "../src/languages/terraform/navigation.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
 import { captureCli } from "./helpers/cli.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
 
@@ -28,6 +29,8 @@ type Fixture = {
   target: Site;
   omitted: Site;
   omitWithCollector?: true | "scss" | "sql" | "terraform";
+  /** The engine finds the use that the other one cannot place. */
+  isListed?: boolean;
   alreadyUnsafeRename?: true;
   decoy: Site;
 };
@@ -55,6 +58,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "Definition.ts", line: 1, token: "entryPoint" },
     decoy: { file: "Decoy.js", line: 2, token: "entryPoint" },
     omitted: { file: "Use.js", line: 3, token: "entryPoint" },
+    isListed: byEngine("a script beside a script", false, true),
   },
   {
     name: "Python member call",
@@ -275,6 +279,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
+    if (fixture.name.startsWith("Go") && fixture.omitWithCollector) useTypeScriptEngine("reference collector");
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);
@@ -304,6 +309,15 @@ describe("reference coverage accounts for same-name tokens", () => {
     if (decoy.status !== "ok") throw new Error(decoy.reason);
     expect(path.relative(root, decoy.definition.file)).toBe(path.normalize(fixture.decoy.file));
     const { result, preview } = await query(index, root, fixture);
+    if (fixture.isListed) {
+      const own = { file: fixture.omitted.file, line: at.line, column: at.column, newText: "Replacement" };
+      const edits = preview.edits.map(({ file, range: { start }, newText }) => ({ file, ...start, newText }));
+      expect(edits).toEqual([expect.objectContaining({ file: fixture.target.file }), expect.objectContaining(own)]);
+      expect(result.references).toHaveLength(baseline.result.references.length + 1);
+      expect(result.referenceCoverage).toEqual(baseline.result.referenceCoverage);
+      expect(preview.safe).toBe(true);
+      return;
+    }
     expect(result.references).toEqual(baseline.result.references);
     if (typeof fixture.omitWithCollector === "string") {
       expect(result.referenceCoverage).toEqual(baseline.result.referenceCoverage);
@@ -415,6 +429,7 @@ describe("reference coverage accounts for same-name tokens", () => {
   });
 
   it("reuses the positioned answer at a site omitted after collection lookup", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await roots.create("cg-proof-memo-");
     await writeFiles(root, {
       "Target.ts": "export class Target { calculate() { return 1; } }\n",
@@ -464,7 +479,7 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(cold).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
     const sourceReads = () =>
       read.mock.calls.flatMap(([file]) => (typeof file === "string" ? [path.basename(file)] : []));
-    expect(sourceReads().sort()).toEqual(["Comment.js", "Target.ts"]);
+    expect(sourceReads().sort()).toEqual(byEngine("the text of the build", ["Comment.js", "Target.ts"], []));
     read.mockClear();
     expect(await findReferences(index, target)).toEqual(cold);
     expect(sourceReads()).toEqual([]);
@@ -505,7 +520,8 @@ describe("reference coverage accounts for same-name tokens", () => {
         return Promise.resolve();
       },
     ],
-  ])("names an unrelated file that was %s", async (_label, edit) => {
+  ])("names an unrelated file that was %s", async (label, edit) => {
+    if (label !== "deleted") useTypeScriptEngine("query syntax cache");
     const root = await roots.create("cg-proof-unavailable-");
     await writeFiles(root, {
       "Definition.ts": "export function entryPoint() { return 1; }\n",
@@ -523,25 +539,33 @@ describe("reference coverage accounts for same-name tokens", () => {
     const after = await findReferences(edited, target);
     if (after.status !== "ok") throw new Error(after.reason);
     expect(after.references).toEqual(before.references);
-    expect(after.referenceCoverage).toEqual({
+    const unread = {
       scope: "indexed_candidates",
       state: "partial",
       reasons: ["parser_degraded"],
       affectedFiles: [expect.stringMatching(/Other\.ts$/)],
-    });
+    };
+    const isAnswered = label === "deleted" && byEngine("the text of the build", false, true);
+    expect(after.referenceCoverage).toEqual(isAnswered ? before.referenceCoverage : unread);
     const preview = await previewRenameInSnapshot(await snapshotOf(root, edited), {
       root,
       handle: symbolId(after.definition),
       newName: "Replacement",
     });
-    expect(preview.safe).toBe(false);
-    expect(preview.unsafeSites).toMatchObject([{ reason: "unresolved_reference", uncheckedFiles: ["Other.ts"] }]);
+    expect(preview.safe).toBe(isAnswered);
+    const sites = isAnswered ? [] : [{ reason: "unresolved_reference", uncheckedFiles: ["Other.ts"] }];
+    expect(preview.unsafeSites).toMatchObject(sites);
   });
 
-  // A rename edits the callers of `exports.helper` but not that key, so it must not be called safe.
+  // A rename edits the callers of `exports.helper` but not that key, so it must not be called safe. The name of a function
+  // that such a key holds is its own.
   it.each([
     ["exports.helper = function helper() { return 1; };", 2, "partial"],
-    ["function helper() { return 1; }\nexports.helper = helper;", 1, "partial"],
+    [
+      "function helper() { return 1; }\nexports.helper = helper;",
+      1,
+      byEngine("a CommonJS export", "partial", "complete"),
+    ],
     ["module.exports.helper = function helper() { return 1; };", 2, "partial"],
     ["function helper() { return 1; }\nmodule.exports = { helper };", 1, "complete"],
     ["export function helper() { return 1; }", 1, "complete"],
@@ -560,7 +584,7 @@ describe("reference coverage accounts for same-name tokens", () => {
     const handle = symbolId(refs.definition);
     const preview = await previewRenameInSnapshot(await snapshotOf(root, index), { root, handle, newName: "renamed" });
     expect(preview.safe).toBe(state === "complete");
-    if (refs.referenceCoverage.state === "partial") {
+    if (state !== "complete") {
       expect(preview.unsafeSites.map((site) => site.location.file)).toEqual(["util.js"]);
     }
   });

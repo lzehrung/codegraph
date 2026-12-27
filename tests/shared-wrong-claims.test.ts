@@ -9,6 +9,7 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
@@ -77,6 +78,12 @@ describe("a new name that the language keeps or another declaration takes", () =
     expect(await renaming(files, { file: "main.ts", line: 4, token: "save" }, ["delete", "then"])).toEqual({
       delete: "safe",
       then: "invalid_identifier",
+    });
+    // Every class has a static `prototype` already.
+    const cart = { "main.ts": "export class Cart { static cost = 3; static read() { return this.cost; } }\n" };
+    expect(await renaming(cart, { file: "main.ts", line: 1, token: "cost" }, ["prototype", "price"])).toEqual({
+      prototype: "invalid_identifier",
+      price: "safe",
     });
     // A function may take the name of a local in its own body, unless it calls itself there.
     const own = {
@@ -392,6 +399,26 @@ describe("a new name that the language keeps or another declaration takes", () =
     });
   });
 
+  it("keeps a reserved word from a parameter that declares a field, and lets a field have it", async () => {
+    const source = [
+      "export class Repo {",
+      "  size = 1;",
+      "  constructor(private path: string) {}",
+      "  get() { return this.path + this.size; }",
+      "}",
+      "",
+    ].join("\n");
+    const names = ["class", "store"];
+    expect(await renaming({ "a.ts": source }, { file: "a.ts", line: 3, token: "path" }, names)).toEqual({
+      class: "invalid_identifier",
+      store: "safe",
+    });
+    expect(await renaming({ "a.ts": source }, { file: "a.ts", line: 2, token: "size" }, names)).toEqual({
+      class: "safe",
+      store: "safe",
+    });
+  });
+
   it.each([
     [
       "a TypeScript method and its fields",
@@ -486,9 +513,11 @@ describe("a string that equals a member's name", () => {
       ].join("\n"),
     };
     expect(await renaming(go, { file: "a.go", line: 5, token: "Title" }, ["Head"])).toEqual({
-      Head: "unaccounted_occurrence",
+      Head: byEngine("an exported Go method", "unaccounted_occurrence", "ambiguous_target,unaccounted_occurrence"),
     });
-    expect(await renaming(go, { file: "a.go", line: 6, token: "Body" }, ["Text"])).toEqual({ Text: "safe" });
+    expect(await renaming(go, { file: "a.go", line: 6, token: "Body" }, ["Text"])).toEqual({
+      Text: byEngine("an exported Go method", "safe", "ambiguous_target"),
+    });
   });
 });
 
@@ -702,7 +731,7 @@ describe("a new name that a star export already gives to someone else", () => {
       "index.js": 'const a = require("./a"), b = require("./b");\nmodule.exports = { ...a, ...b };\n',
     };
     const answer = await renaming(files, { file: "b.js", line: 1, token: "paint" }, ["draw"]);
-    expect(answer).toEqual({ draw: "unaccounted_occurrence" });
+    expect(answer).toEqual({ draw: byEngine("a spread object", "unaccounted_occurrence", "safe") });
   });
 
   it("says nothing about a name that the file does not export", async () => {

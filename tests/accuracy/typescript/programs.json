@@ -1,0 +1,406 @@
+[
+  {
+    "id": "masked",
+    "files": {
+      "a.ts": "type A = { a: number }; type B = { b: number };\ntype Same = 'a' extends keyof A ? ('b' extends keyof B ? 1 : 0) : ('b' extends keyof B ? 0 : 1);\nconst ok: Same = 1;\n"
+    }
+  },
+  {
+    "id": "capture",
+    "files": {
+      "a.ts": "const next = 1; function f(old: number) { return old + next; }\n"
+    }
+  },
+  {
+    "id": "sibling-star",
+    "files": {
+      "a.ts": "export const old = 1;\n",
+      "b.ts": "export const next = 2;\n",
+      "index.ts": "export * from './a'; export * from './b';\n",
+      "use.ts": "import {next} from './index'; next;\n"
+    }
+  },
+  {
+    "id": "accessor",
+    "files": {
+      "a.ts": "class Store { private data=1; get count() { return this.data } set count(x:number){this.data=x} }\nconst s=new Store(); s.count++;\n"
+    }
+  },
+  {
+    "id": "index",
+    "files": {
+      "a.ts": "interface Dict { [slot: string]: number; known: number }\nfunction read(d: Dict){ return d[\"known\"] + d.known }\n"
+    }
+  },
+  {
+    "id": "mapped",
+    "files": {
+      "a.ts": "interface Model { age:number }\ntype Update = { [K in keyof Model]?: Model[K] };\ndeclare const mods: Update; mods.age;\n"
+    }
+  },
+  {
+    "id": "templated",
+    "files": {
+      "a.ts": "interface Model { size:number }\ntype Signals = { [K in keyof Model as `on${Capitalize<K>}`]: (v:Model[K])=>void };\ndeclare const hooks: Signals; hooks.onSize(2);\n"
+    }
+  },
+  {
+    "id": "template",
+    "files": {
+      "a.ts": "type ID = `item-${number}`; const key:ID=\"item-2\"; function byID(n: ID) {return n===key}\n"
+    }
+  },
+  {
+    "id": "satisfies",
+    "files": {
+      "a.ts": "interface Point { x:number }\nconst originPt = {x:2} satisfies Point; originPt.x;\n"
+    }
+  },
+  {
+    "id": "using",
+    "files": {
+      "a.ts": "function f(){using lease = { [Symbol.dispose]() {}, value: 1 }; return lease.value}\n"
+    }
+  },
+  {
+    "id": "private",
+    "files": {
+      "a.ts": "class Box { #code=1; read(other:Box){ return other.#code + this.#code }} new Box().read(new Box());\n"
+    }
+  },
+  {
+    "id": "enumtype",
+    "files": {
+      "a.ts": "enum Kind { Good, Bad }\nconst k:Kind.Good=Kind.Good; function check(t:Kind.Bad) {return t===Kind.Bad}\n"
+    }
+  },
+  {
+    "id": "defaultvalue",
+    "files": {
+      "lib.ts": "function make(){return 1}; export default make();\n",
+      "b.ts": "import score from \"./lib\"; export const best=score;\n"
+    }
+  },
+  {
+    "id": "defaultobject",
+    "files": {
+      "lib.ts": "function click(){return 1} export default {click};\n",
+      "b.ts": "import tools from \"./lib\"; tools.click();\n"
+    }
+  },
+  {
+    "id": "exporteq",
+    "options": {
+      "module": "commonjs",
+      "moduleResolution": "node"
+    },
+    "files": {
+      "lib.ts": "function run(){return 1}; export = run;\n",
+      "b.ts": "import go = require(\"./lib\"); go();\n"
+    }
+  },
+  {
+    "id": "triple",
+    "options": {
+      "typeRoots": ["./types"]
+    },
+    "files": {
+      "types/widget/index.d.ts": "declare interface Widget { ok:boolean }\n",
+      "app.ts": "/// <reference types=\"widget\" />\nfunction valid(w: Widget){ return w.ok }\n"
+    }
+  },
+  {
+    "id": "jsxns",
+    "files": {
+      "a.tsx": "declare namespace JSX { interface IntrinsicElements { \"svg:path\": { stroke: string } } }\nconst picture=<svg:path stroke=\"blue\" />;\n"
+    }
+  },
+  {
+    "id": "jsxqualified",
+    "files": {
+      "a.tsx": "namespace ViewKit {export function Label(props:{title:string}){return null}}\nconst view=<ViewKit.Label title=\"hello\"/>;\n"
+    }
+  },
+  {
+    "id": "jsxpair",
+    "files": {
+      "a.tsx": "function Panel(){ return null }\nconst page=<Panel></Panel>;\n"
+    }
+  },
+  {
+    "id": "jsxexpr",
+    "files": {
+      "a.tsx": "const message=\"hi\"; function TextBox(x:{msg:string}){return null}; const tag=<TextBox msg={message} />;\n"
+    }
+  },
+  {
+    "id": "unionlookup",
+    "files": {
+      "a.ts": "interface User { id:number; label:string }\ntype Cells=User[\"id\" | \"label\"];\n"
+    }
+  },
+  {
+    "id": "pick",
+    "files": {
+      "a.ts": "interface User { id:number; label:string }\ntype Key=Pick<User,\"id\">;\n"
+    }
+  },
+  {
+    "id": "keyof",
+    "files": {
+      "a.ts": "interface User { uid:number }\nconst col: keyof User = \"uid\";\n"
+    }
+  },
+  {
+    "id": "inoperator",
+    "files": {
+      "a.ts": "interface Flags { on: boolean }\nfunction get(u: Flags | {}) { return \"on\" in u ? u.on : false; }\n"
+    }
+  },
+  {
+    "id": "parenkey",
+    "files": {
+      "a.ts": "class RecordSet { join(){return 42} }\nnew RecordSet()[(\"join\")]();\n"
+    }
+  },
+  {
+    "id": "asconst",
+    "files": {
+      "a.ts": "class Task { run(){return true} }\nconst action=\"run\" as const; new Task()[action]();\n"
+    }
+  },
+  {
+    "id": "structural",
+    "files": {
+      "lib.ts": "export interface Action { run():void }\n",
+      "b.ts": "import type { Action } from \"./lib\"; class Job {run(){}}\nconst act:Action = new Job(); act.run();\n"
+    }
+  },
+  {
+    "id": "structuralfield",
+    "files": {
+      "lib.ts": "export interface Row { id:number }\n",
+      "b.ts": "import type {Row} from \"./lib\"; class Value {id=2}\nconst v:Row=new Value();\n"
+    }
+  },
+  {
+    "id": "overload",
+    "files": {
+      "a.ts": "function key(x:string):number; function key(x:number):number; function key(x:string|number){return Number(x)} key(2);\n"
+    }
+  },
+  {
+    "id": "same",
+    "files": {
+      "a.ts": "type Pos = number; const Pos = 4; const pos: Pos = Pos;\n"
+    }
+  },
+  {
+    "id": "namespace",
+    "files": {
+      "a.ts": "namespace Types { export interface X { a:number } } namespace Types { export type Y=X }\nfunction read(o: Types.Y) {return o.a}\n"
+    }
+  },
+  {
+    "id": "global",
+    "files": {
+      "a.ts": "interface WindowState {width:number}\n",
+      "b.ts": "interface WindowState {height:number}\ndeclare const dims: WindowState; dims.width + dims.height;\n"
+    }
+  },
+  {
+    "id": "shadow",
+    "files": {
+      "a.ts": "function greet(name:string){ if(name) { const name=\"ok\"; return name } return name }\n"
+    }
+  },
+  {
+    "id": "paramprop",
+    "files": {
+      "a.ts": "class Point {constructor(public x:number){ this.x=x }} new Point(2).x;\n"
+    }
+  },
+  {
+    "id": "predicate",
+    "files": {
+      "a.ts": "interface A { id:string } function isA(obj:unknown): obj is A { return !!obj }\n"
+    }
+  },
+  {
+    "id": "selfdefault",
+    "files": {
+      "lib.ts": "export default function run(){return 1}\n",
+      "b.ts": "import run from \"./lib\"; run();\n"
+    }
+  },
+  {
+    "id": "barrel",
+    "files": {
+      "lib.ts": "export function eat(){}",
+      "mid.ts": "export {eat as dine} from \"./lib\";",
+      "use.ts": "import {dine} from \"./mid\"; dine();"
+    }
+  },
+  {
+    "id": "star",
+    "files": {
+      "a.ts": "export { X as Y } from \"./b\"; export function Z() {}",
+      "b.ts": "export { Z as X } from \"./a\";",
+      "use.ts": "import { Y } from \"./a\"; Y();"
+    }
+  },
+  {
+    "id": "decorator",
+    "files": {
+      "a.ts": "function audit(...args: unknown[]) {} class Job { @audit name = 'build'; }\n"
+    }
+  },
+  {
+    "id": "decarg",
+    "files": {
+      "a.ts": "const label=\"rate\"; function track(key:string){return function(...args:unknown[]) {}} class App { @track(label) exec(){} }\n"
+    }
+  },
+  {
+    "id": "escape",
+    "files": {
+      "a.ts": "function run() {} r\\u0075n();\n"
+    }
+  },
+  {
+    "id": "altEsc",
+    "files": {
+      "a.ts": "function sum() {} \\u{73}um();\n"
+    }
+  },
+  {
+    "id": "sub",
+    "files": {
+      "a.ts": "class A { run(){} } new A()[`run`]();\n"
+    }
+  },
+  {
+    "id": "subesc",
+    "files": {
+      "a.ts": "class A { run(){} } new A()[\"r\\x75n\"]();\n"
+    }
+  },
+  {
+    "id": "jsdoc",
+    "files": {
+      "a.js": "class Person { name=\"\" }\n/** @param {Person} x */\nfunction label(x){ return x.name }\nlabel(new Person());\n"
+    }
+  },
+  {
+    "id": "jsimport",
+    "files": {
+      "lib.ts": "export interface User { id:number }",
+      "f.js": "/** @param {import(\"./lib\").User} user */\nexport function key(user){return user.id}"
+    }
+  },
+  {
+    "id": "jsshorthand",
+    "files": {
+      "a.js": "const value=1; const out={value}; const {value:x}=out; x;\n"
+    }
+  },
+  {
+    "id": "jsobj",
+    "files": {
+      "a.js": "const tool={ work(){ return 8 } }; tool.work();\n"
+    }
+  },
+  {
+    "id": "jsclass",
+    "files": {
+      "a.js": "class O { #id=2; get id(){return this.#id} }; const o = new O(); o.id;\n"
+    }
+  },
+  {
+    "id": "jslabel",
+    "files": {
+      "a.js": "function f(){ scan: for(;;) {break scan;} } f();\n"
+    }
+  },
+  {
+    "id": "jsimported",
+    "files": {
+      "a.js": "export const fire=()=>2;",
+      "b.js": "import * as lib from \"./a.js\"; const {fire} = lib; fire();"
+    }
+  },
+  {
+    "id": "cjsvalue",
+    "files": {
+      "lib.cjs": "function make(){return 3} module.exports=make;\n",
+      "app.cjs": "const build=require(\"./lib.cjs\"); build();\n"
+    }
+  },
+  {
+    "id": "cjsobj",
+    "files": {
+      "lib.cjs": "function serve(){return true} module.exports={serve};\n",
+      "app.cjs": "const api=require(\"./lib.cjs\"); api.serve();\n"
+    }
+  },
+  {
+    "id": "cjsalias",
+    "files": {
+      "lib.cjs": "function send(){return 2} exports.send=send;\n",
+      "app.cjs": "const {send: act}=require(\"./lib.cjs\"); act();\n"
+    }
+  },
+  {
+    "id": "cjskey",
+    "files": {
+      "lib.cjs": "const cap=3; module.exports.cap=cap;\n",
+      "app.cjs": "const read=require(\"./lib.cjs\"); read[\"cap\"];\n"
+    }
+  },
+  {
+    "id": "cjsfn",
+    "files": {
+      "lib.cjs": "exports.work=function work(){return 1};\n",
+      "app.cjs": "const {work}=require(\"./lib.cjs\"); work();\n"
+    }
+  },
+  {
+    "id": "privateoutside",
+    "files": {
+      "a.ts": "class Box { private size = 1; get() { return this.size } }\nexport function read(box: Box, key: \"size\") { return box[key] }\n"
+    }
+  },
+  {
+    "id": "privatesubclass",
+    "files": {
+      "a.ts": "class Box { private size = 1; get() { return this.size } }\nclass Sub extends Box { read(key: \"size\") { return (this as Box)[key] } }\nnew Sub().read(\"size\");\n"
+    }
+  },
+  {
+    "id": "globalthiskey",
+    "files": {
+      "a.ts": "var count = 1;\nfunction read(key: \"count\") { return globalThis[key] }\nread(\"count\");\n"
+    }
+  },
+  {
+    "id": "jsxpragma",
+    "options": {
+      "jsx": "react"
+    },
+    "files": {
+      "h.ts": "export function h(...all: unknown[]) { return all }\n",
+      "types.d.ts": "declare namespace JSX { interface IntrinsicElements { b: {} } interface Element {} }\n",
+      "a.tsx": "/** @jsx h */\nimport { h } from \"./h\";\nexport const view = <b/>;\n"
+    }
+  },
+  {
+    "id": "jsxfragment",
+    "options": {
+      "jsx": "react"
+    },
+    "files": {
+      "types.d.ts": "declare namespace JSX { interface IntrinsicElements { b: {} } interface Element {} }\n",
+      "a.tsx": "/** @jsx make */\n/** @jsxFrag Part */\nfunction make(...all: unknown[]) { return all }\nconst Part = 1;\nexport const view = <><b/></>;\n"
+    }
+  }
+]

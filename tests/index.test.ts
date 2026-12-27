@@ -774,7 +774,8 @@ describe("Project Indexing", () => {
         );
       }
       expect(mergedUtility?.file).toBe(lowerCaseUtility.replace(/\\/g, "/"));
-      expect(mergedMain?.imports[0]?.resolved).toBe(upperCaseUtility.replace(/\\/g, "/"));
+      const target = mergedMain?.imports[0]?.resolved;
+      expect(typeof target === "string" && fileIdentityKey(target)).toBe(fileIdentityKey(lowerCaseUtility));
 
       resetFileIdentityCaseSensitivityForTests(false);
       setFileIdentityCaseInsensitive(false);

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { bundle, readBlobs, readManifest, readSuite, size, writeSites } from "./archive.mjs";
+import { engineMode } from "./engine-evidence.mjs";
 import {
   checkBaseline,
   checkPinned,
@@ -29,6 +30,7 @@ const { values, positionals } = parseArgs({
     family: { type: "string", multiple: true },
     mutant: { type: "string", multiple: true },
     layer: { type: "string", multiple: true },
+    contract: { type: "boolean" },
   },
 });
 const [action, destination, ...files] = positionals;
@@ -123,7 +125,8 @@ async function replay() {
     if (!Object.hasOwn(layers, layer)) throw new Error(`Unknown layer ${layer}: ${Object.keys(layers).join(", ")}`);
     const begin = performance.now();
     const sum = {};
-    const job = { ...pool, action: layer, families, mutants: values.mutant, reverse: values.reverse };
+    const { mutant: mutants, reverse, contract } = values;
+    const job = { ...pool, action: layer, families, mutants, reverse, contract };
     for (const { file: _, ...counts } of await eachGroup(suites, job))
       for (const [key, count] of Object.entries(counts)) sum[key] = (sum[key] ?? 0) + count;
     const seconds = Math.round((performance.now() - begin) / 1000);
@@ -164,5 +167,8 @@ const pin = () => writeBaseline(describeRecording(directory));
 
 const actions = { record, sites, replay, mutants, show, check, pin };
 if (!Object.hasOwn(actions, action)) throw new Error(`Unknown action ${action}`);
+// A recording holds what the TypeScript engine answers, and each mutant breaks one answer of that engine.
+if (action !== "replay") process.env.CODEGRAPH_ENGINE = "typescript";
 await actions[action]();
-console.log(`${action} took ${Math.round((performance.now() - start) / 1000)}s`);
+const seconds = Math.round((performance.now() - start) / 1000);
+console.log(`${action} took ${seconds}s${action === "replay" ? ` with the engine ${engineMode()}` : ""}`);

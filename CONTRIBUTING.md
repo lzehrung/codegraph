@@ -10,7 +10,7 @@ Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecti
 
 ## Engine conformance cases
 
-The engine finds definitions, references and graph edges. It will move from TypeScript to Rust, one language family at a time. The conformance cases show whether another engine gives the same answers.
+The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time; Go and the JavaScript family have moved. The conformance cases show whether another engine gives the same answers.
 
 A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered. It has two layers of questions:
 
@@ -84,19 +84,49 @@ npm run conform:mutants -- <recording> --new --jobs 8
 npm run conform:pin -- <recording>
 ```
 
+- `conform:record` and `conform:mutants` ask the TypeScript engine. `conform:replay` asks the Rust engine, unless `CODEGRAPH_ENGINE=typescript` is set, and says which one it asked.
 - `conform:record` runs the language tests, then asks about every other name (about 35 minutes). A `STALE` line is an update after which the engine answers differently than after a fresh build.
 - Both replays must pass: in another directory and in reverse order, the answers must be the same.
 - `conform:mutants` replays engines that are broken on purpose. Each one must be caught. `PASSED` and `UNTRIED` show a hole in the cases. When you think of a mistake that a new engine could make, add it to `scripts/conform/mutants.mjs`.
 - `conform:pin` writes `tests/conform/baseline.json`. Check that no count went down without a reason, and commit the file with that reason.
+
+### Write a client journey
+
+In `tests/session-journey-*.test.ts`, give `runJourney` a small tree and named edits. Ask `goto`, `refs`, `rename-preview`, `callers`, `search`, `impact`, and a detailed call-graph question at positions whose meaning you can state. Write the expected declarations, exact reference sites and coverage, and forbidden edges or edits. Comparing to a cache-off build alone cannot catch an answer both builds get wrong.
+
+The same questions run through `createAgentSession`, `mcp serve` over stdio, and new CLI processes sharing one disk cache. Deliver watcher events through the fake watcher, not a delay; reopen the client when that is part of the case. Use the file-read seam for deterministic permission errors. Pin known failures to the affected engine, client, step, and observed answer. A stale answer labeled `fresh` is reported separately.
+
+```sh
+npm run build
+node scripts/test-engine.mjs off session-journey --maxWorkers=4
+node scripts/test-engine.mjs rust session-journey --maxWorkers=4
+node scripts/conform/journey-mutants.mjs
+```
+
+The runners reject mismatched `dist` and native addons before trusting engine results. The mutant runner temporarily edits product code, runs one journey per break, and restores the original bytes; run it only in a checkout no other process is building or testing.
+
+### Combine the forms of a name
+
+Two forms can be right alone and wrong together, such as a name from `require()` that `module.exports = { name }` publishes again. `scripts/accuracy/combos` makes small programs from every combination: how JavaScript files publish a name, pass it on, take it and use it, and how a Go type gets a member from another one. It applies each rename that an engine calls safe, and runs the program before and after:
+
+```sh
+npm run build
+node scripts/accuracy/combos/combos.mjs dist <report.json>
+```
+
+It runs Go in the sealed container of `corpus:compile` and takes about 15 minutes for both engines. `--engine`, `--language` and `--every <n>` select less. A new form is one entry of a table in `javascript.mjs` or `go.mjs`, and meets all others.
+
+`tests/accuracy/combos.test.ts` keeps 60 of the programs without a container. It fails when the engine offers a rename in a Go program that nobody has proven: `--sample` runs those programs and stores the proof.
 
 ## Local checks and CI
 
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
 - Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures, snapshots and generated documentation examples.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite. `npm run merge:pr` skips that full local run, because it merges only after CI has run every suite.
+- `npm test` and the coverage shards ask the Rust engine about Go, JavaScript and TypeScript, as users do. `npm run test:engine:guard` runs the suites about these languages with the TypeScript engine; CI has a job for it until that code is deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
 - Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
-- CI runs Linux coverage in six shards of two workers each, plus Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).
+- CI runs Linux coverage in six shards of two workers each, one Linux job with the TypeScript engine, and Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).
 
 If you change answers:
 
@@ -139,7 +169,7 @@ Switch all runners while the old queue is empty: older runners do not see the `<
 
 ## Inline language checks
 
-`npm run language-checks:check` rejects new inline language-identity checks and stale entries in `scripts/language-check-baseline.json`. Move checks into language-owned data rows or policy hooks, then shrink the baseline:
+`npm run language-checks:check` rejects new inline language-identity checks and stale entries in `scripts/language-check-baseline.json`. It also rejects shared code of the Rust engine that asks which language it reads (`scripts/engine-family-checks.mjs`): add a question to `packages/codegraph-native/src/engine/rules/mod.rs`, which every language family answers, or move the code to a file of the family. Move checks into language-owned data rows or policy hooks, then shrink the baseline:
 
 ```sh
 node scripts/language-check-inventory.mjs --write-baseline

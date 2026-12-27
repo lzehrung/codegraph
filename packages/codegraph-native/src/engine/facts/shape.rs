@@ -1,0 +1,243 @@
+//! What a declaration says to other files: names and structure, never positions.
+//!
+//! Other files read it where it stands, in the facts of its file. An update only has to know whether they would read
+//! the same as before, and for that a [`Print`] is enough: a number made of all that they can reach from there, and of
+//! nothing else. So a text that only moved leaves every print equal.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::mem::discriminant;
+
+use super::*;
+
+/// How a name is bound in its own file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Bound {
+    /// To something that only its own file can explain: a name inside a function, an open name.
+    Inside,
+    /// To a type parameter that arguments take the place of, by its position.
+    Parameter(usize),
+    /// To a declaration of its own file with this stable identity.
+    Here(u64),
+    /// To an import that nobody finds who asks the file for the name.
+    Import(ImportId),
+    /// Nothing in the file declares it, so it is an import, a name of another file or one of the language.
+    Outer,
+}
+
+/// A name as other files read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NameShape {
+    pub name: Name,
+    /// The term before the dot.
+    pub of: Option<TermId>,
+    pub usage: Usage,
+    pub bound: Bound,
+}
+
+/// An import as it is written.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ImportShape {
+    pub from: Box<str>,
+    pub kind: ImportKind<Name>,
+    pub local: Option<Name>,
+    pub by_require: bool,
+}
+
+/// More terms than any written type has. The type of a larger table of data counts as unknown.
+const MAX_TERMS: usize = 1 << 14;
+
+impl FileFacts {
+    /// The declaration that this one stands for: the name behind a narrowed one, the implementation behind an overload.
+    pub(crate) fn meant(&self, id: DeclId) -> DeclId {
+        let decl = &self.decls[id];
+        match decl.narrows {
+            Some(meant) => self.meant(meant),
+            None => decl.implementation.unwrap_or(id),
+        }
+    }
+
+    pub(crate) fn item_print(&self, id: DeclId) -> Print {
+        let Decl { name, kind, flags, path, typing, signature, .. } = self.decls[id];
+        let mut printer = Printer::new(self, (self.name(name), kind, flags, path));
+        printer.add((discriminant(&typing), signature.is_some()));
+        if let Typing::Written(term) | Typing::Value(term) = typing {
+            printer.term(term);
+        }
+        signature.into_iter().for_each(|signature| printer.signature(signature));
+        printer.finish()
+    }
+
+    pub(crate) fn base_print(&self, base: &Base) -> Print {
+        self.term_print(base.kind, base.term)
+    }
+
+    /// `role` is what else there is to say about the term.
+    pub(crate) fn term_print(&self, role: impl Hash, term: TermId) -> Print {
+        let mut printer = Printer::new(self, role);
+        printer.term(term);
+        printer.finish()
+    }
+
+    pub(crate) fn import_shape(&self, id: ImportId) -> ImportShape {
+        let Import { from, local, by_require, is_rebound, kind, .. } = &self.imports[id];
+        // Nobody knows the value of a name that is set again.
+        let kind = if *is_rebound { ImportKind::Dynamic } else { kind.shared(self) };
+        ImportShape { from: from.clone(), kind, local: local.map(|name| self.name(name)), by_require: *by_require }
+    }
+
+    /// Whether other files find exactly this import when they ask for its name.
+    pub(crate) fn is_found_by_name(&self, id: ImportId) -> bool {
+        let Import { scope, standing, .. } = self.imports[id];
+        scope == Builder::module_scope() && standing == Standing::Sole
+    }
+
+    /// Whether an argument can take the place of the declaration in the types of another one.
+    fn is_placeholder(&self, id: DeclId) -> bool {
+        self.rules().applies_types && self.decls[id].flags.has(Flags::TYPE_PARAMETER)
+    }
+
+    /// The position of a type parameter among those of its declaration.
+    pub(crate) fn position(&self, id: DeclId) -> usize {
+        let Decl { scope, .. } = self.decls[id];
+        let earlier = self.decls.as_slice()[..id.index()].iter().rev();
+        let inside = earlier.take_while(|other| self.scopes[scope].span.contains(other.span));
+        inside.filter(|other| other.scope == scope && other.flags.has(Flags::TYPE_PARAMETER)).count()
+    }
+
+    pub(crate) fn name_shape(&self, id: UseId) -> NameShape {
+        let each = &self.uses[id];
+        let of = if let Place::Member(of) | Place::Also(of) = each.place { Some(of) } else { None };
+        let is_told = || self.openings(id).all(|(_, opening)| matches!(opening, Opening::MembersOf(_)));
+        let bound = match (each.place, each.lexical) {
+            (Place::Member(_) | Place::Also(_), _) => Bound::Outer,
+            (Place::Bare, Lexical::Local(decl)) if self.is_placeholder(decl) => Bound::Parameter(self.position(decl)),
+            (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
+                Bound::Here(self.decls[self.meant(decl)].stable)
+            }
+            (Place::Bare, Lexical::Import(import)) if is_told() && !self.is_found_by_name(import) => {
+                Bound::Import(import)
+            }
+            (Place::Bare, Lexical::Free | Lexical::Import(_)) if is_told() => Bound::Outer,
+            _ => Bound::Inside,
+        };
+        NameShape { name: self.name(each.name), of, usage: each.usage, bound }
+    }
+}
+
+/// Two are equal if other files read the same, but for the chance of one in 2^63.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Print(u64);
+
+impl Print {
+    /// Whether it is about all terms. Nobody reads the terms of one that is not.
+    pub(crate) fn is_whole(self) -> bool {
+        self.0 & 1 != 0
+    }
+}
+
+/// Walks everything that other files can reach from a declaration. Each part says first how much of it follows.
+struct Printer<'f> {
+    facts: &'f FileFacts,
+    /// What there is to say without the terms.
+    role: DefaultHasher,
+    all: DefaultHasher,
+    terms: usize,
+}
+
+impl<'f> Printer<'f> {
+    fn new(facts: &'f FileFacts, role: impl Hash) -> Self {
+        let mut hasher = DefaultHasher::new();
+        role.hash(&mut hasher);
+        Self { facts, role: hasher.clone(), all: hasher, terms: 1 }
+    }
+
+    fn finish(self) -> Print {
+        let is_whole = self.terms < MAX_TERMS;
+        let told = if is_whole { self.all } else { self.role };
+        Print(told.finish() & !1 | u64::from(is_whole))
+    }
+
+    fn add(&mut self, value: impl Hash) {
+        value.hash(&mut self.all);
+    }
+
+    fn list(&mut self, list: List) {
+        let facts = self.facts;
+        let tags = tags_in(&facts.tags, list);
+        self.add((list.len, tags.len()));
+        facts.list(list).iter().for_each(|term| self.term(*term));
+        for (item, tag) in tags {
+            self.add((item - list.start, tag.shared(facts)));
+        }
+    }
+
+    fn signature(&mut self, id: SignatureId) {
+        let Signature { receiver, params, results, min_args, max_args } = self.facts.signatures[id];
+        self.add((receiver.is_some(), min_args, max_args));
+        receiver.into_iter().for_each(|receiver| self.term(receiver));
+        self.list(params);
+        self.list(results);
+    }
+
+    fn name(&mut self, id: UseId) {
+        let NameShape { name, of, usage, bound } = self.facts.name_shape(id);
+        self.add((name, of.is_some(), usage));
+        match bound {
+            // Where it leads changes without the file.
+            Bound::Import(import) => self.add(self.facts.import_shape(import)),
+            _ => self.add(bound),
+        }
+        let openings = self.facts.openings(id).map(|(_, opening)| opening);
+        let opened = openings.filter_map(|opening| if let Opening::MembersOf(of) = opening { Some(of) } else { None });
+        let opened: Vec<_> = opened.collect();
+        self.add(opened.len());
+        of.into_iter().chain(opened).for_each(|of| self.term(of));
+    }
+
+    fn term(&mut self, id: TermId) {
+        if self.terms >= MAX_TERMS {
+            return;
+        }
+        let term = self.facts.terms[id];
+        self.terms += usize::from(term != Term::Unknown);
+        self.add(discriminant(&term));
+        match term {
+            Term::Unknown | Term::Exports => {}
+            Term::Name(name) => self.name(name),
+            Term::Loaded(import) => self.add(self.facts.import_shape(import)),
+            Term::This { class, instance } => self.add((class, instance)),
+            Term::Literal(literal) => self.add(literal),
+            Term::Inline(path) => self.add(path),
+            Term::Function(signature) => self.signature(signature),
+            Term::Element { of, part } => {
+                self.add(part);
+                self.term(of);
+            }
+            Term::Item { of, index, count } => {
+                self.add((index, count));
+                self.term(of);
+            }
+            Term::ConstraintOf { base, index } => {
+                self.add(index);
+                self.term(base);
+            }
+            Term::Union(list) | Term::OneOf(list) => self.list(list),
+            Term::Call { callee: of, args } | Term::Applied { base: of, args } | Term::Construct(of, args) => {
+                self.term(of);
+                self.list(args);
+            }
+            Term::Either(one, other) | Term::Map(one, other) => {
+                self.term(one);
+                self.term(other);
+            }
+            Term::Cast(inner)
+            | Term::Address(inner)
+            | Term::Dereference(inner)
+            | Term::Await(inner)
+            | Term::Pointer(inner)
+            | Term::Sequence(inner)
+            | Term::Channel(inner)
+            | Term::TypeOf(inner) => self.term(inner),
+        }
+    }
+}

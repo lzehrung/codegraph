@@ -128,6 +128,7 @@ import {
   type ReceiverCallCandidate,
 } from "./symbol-graph-detailed/receiver-calls.js";
 import { startDetailedGraphDebug, type DetailedGraphBuildDebug } from "./detailed-graph-debug.js";
+import { engineGraphUnits } from "../engine/graph.js";
 
 export type BuildDetailedSymbolGraphOptions = {
   scope?: "all" | "imported";
@@ -600,8 +601,9 @@ async function buildDetailedGraph(
   // Each file's unit replays as soon as its passes finish, in `index.byFile` order. A unit reads only the base graph,
   // the index, and its own writes, so the order its passes run in does not change the graph.
   let reusedFileKeys: Set<string> | undefined;
+  const engineUnits = engineGraphUnits(index, unitInputs.optionFileKeys, membersOnly, nodes);
   if (unitOrder) {
-    await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, async () => {
+    await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, engineUnits, async () => {
       const reading = new DetailedGraphAssembly(
         maxEdges,
         hasPhpModules,
@@ -614,6 +616,11 @@ async function buildDetailedGraph(
   } else {
     for (const indexedModule of index.byFile.values()) {
       debug?.beginFile(indexedModule.file);
+      const engineUnit = engineUnits?.get(fileIdentityKey(indexedModule.file));
+      if (engineUnit) {
+        if (isInGraphScope(unitInputs, indexedModule)) assembly.replay(engineUnit);
+        continue;
+      }
       const reused = hooks?.reuse?.(indexedModule);
       if (reused) {
         // A reused unit's file must still match the index, as the cold loop checks for every file.
@@ -993,6 +1000,7 @@ async function buildFileUnitsInOrder(
   inputs: FileUnitInputs,
   assembly: DetailedGraphAssembly,
   order: FileUnitBuildOrder,
+  engineUnits: ReadonlyMap<string, FileUnit> | undefined,
   createReadingAssembly: () => Promise<DetailedGraphAssembly>,
 ): Promise<void> {
   const modules = [...inputs.index.byFile.values()];
@@ -1000,7 +1008,9 @@ async function buildFileUnitsInOrder(
   const units = new Map<ModuleIndex, FileUnit>();
   for (const indexedModule of unitBuildOrder(modules, order)) {
     inputs.debug?.beginFile(indexedModule.file);
-    const unit = await buildFileUnit(inputs, indexedModule, reading ?? assembly);
+    const native = engineUnits?.get(fileIdentityKey(indexedModule.file));
+    if (native && !isInGraphScope(inputs, indexedModule)) continue;
+    const unit = native ?? (await buildFileUnit(inputs, indexedModule, reading ?? assembly));
     if (!unit) continue;
     units.set(indexedModule, unit);
     reading?.replay(unit);
@@ -1081,6 +1091,16 @@ async function buildFileUnit(
   return unit;
 }
 
+/** A graph of imported code covers the files that declare a function or class and import something or are imported. */
+function isInGraphScope(
+  { scopeMode, importedByOthers }: FileUnitInputs,
+  { file, locals, imports }: ModuleIndex,
+): boolean {
+  if (scopeMode !== "imported") return true;
+  const hasFuncOrClass = locals.some((local) => local.kind === SymbolKind.Function || local.kind === SymbolKind.Class);
+  return hasFuncOrClass && (importedByOthers.has(fileIdentityKey(file)) || !!imports.length);
+}
+
 async function runFileUnit(
   inputs: FileUnitInputs,
   indexedModule: ModuleIndex,
@@ -1091,13 +1111,7 @@ async function runFileUnit(
   const file = moduleEntry.file;
   if (inputs.optionFileKeys && !inputs.optionFileKeys.has(fileIdentityKey(file))) return undefined;
   assertQuerySourceForIndex(index, file);
-  if (inputs.scopeMode === "imported") {
-    const hasFuncOrClass = moduleEntry.locals.some(
-      (local) => local.kind === SymbolKind.Function || local.kind === SymbolKind.Class,
-    );
-    const isImportedOrImports = inputs.importedByOthers.has(fileIdentityKey(file)) || !!moduleEntry.imports.length;
-    if (!(hasFuncOrClass && isImportedOrImports)) return undefined;
-  }
+  if (!isInGraphScope(inputs, moduleEntry)) return undefined;
   const unit = new FileUnitWriter(file, assembly);
   try {
     await runFilePasses(inputs, moduleEntry, unit);

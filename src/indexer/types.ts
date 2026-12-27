@@ -1,4 +1,4 @@
-import type { ConfigFileSignature } from "../util/resolution/tsconfig.js";
+import type { Observation, Observations } from "../util/observation.js";
 import type { GraphAdjacencyIndex } from "../graphs/adjacency.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { LogLevel } from "../logging.js";
@@ -257,25 +257,16 @@ export type CachedAnalysisSummary = {
 
 /**
  * The TypeScript config files a cached build's resolution read or looked for, as absolute paths in `normalizePath`
- * spelling: each governing config, every file it extends, and the `extends` targets that did not exist. A session that
- * cannot recompute the resolver environment (`readResolverEnvironment`) compares these files' signatures
- * to learn that an edit to any of them, whatever it extends, changed what the index resolved. `signature` digests the
- * read set (each read file's project-relative path and content, each absent file's path) so that a project snapshot is
- * signed by the configs it was resolved with.
+ * spelling: each governing config, every file it extends, and the `extends` targets that did not exist. `signature`
+ * digests the read set (each read file's project-relative path and content, each absent file's path) so that a project
+ * snapshot is signed by the configs it was resolved with.
  */
 export type ResolverConfigInputs = {
   readFiles: string[];
   absentFiles: string[];
   /** The digest of the text read from each of `readFiles`, in the same order. */
-  readDigests: string[];
+  readDigests: Observation[];
   signature: string;
-  /**
-   * The size and modification time that each of `readFiles` had when the resolution read it, in the same order. They live
-   * in memory only: a project snapshot is signed by the content that was read, and a process that opens one reads the
-   * configs itself. A session takes them as its baseline, so that an edit made while the index was being built is a
-   * change. Present only when the build took them for every file it read (`BuildOptions.recordConfigSignatures`).
-   */
-  readSignatures?: ConfigFileSignature[];
 };
 
 export type ProjectIndex = {
@@ -310,6 +301,8 @@ export type ProjectIndex = {
   projectSnapshotIdentity?: string;
   /** Internal: the config files the resolver environment read, set by builds that cache (see `ResolverConfigInputs`). */
   resolverConfigInputs?: ResolverConfigInputs;
+  /** Internal: what the index follows beside the texts of its listed files (`index-inputs.ts`), as the build found it. */
+  inputs?: Observations;
   /** Internal: the content identity of the root Python packaging input this build read. */
   pythonPackagingDigest?: string;
 };
@@ -345,12 +338,6 @@ export type BuildOptions = {
   cacheLocation?: CacheLocation;
   /** @internal Resolve repository metadata as if this build's lifecycle manifest already existed. */
   cachePendingManifest?: boolean;
-  /**
-   * @internal Take the size and modification time of each TypeScript config as the resolution reads it, from the handle
-   * that reads it. A session that checks freshness keeps them as its baseline (`ResolverConfigInputs.readSignatures`);
-   * a build that nothing follows reads each config as a whole file, with no metadata call.
-   */
-  recordConfigSignatures?: boolean;
   cacheStrict?: boolean;
   useBloomFilters?: boolean;
   graph?: GraphBuildOptions;
@@ -539,6 +526,22 @@ export type QueryIndexDiagnostics = {
   fallbackReason?: string;
 };
 
+/** @internal Evidence from index routing, not the parser backend. */
+export type EngineBuildReport = {
+  addon?: { layout: number; digest: string };
+  families: Record<
+    string,
+    {
+      engine: "rust" | "typescript";
+      files: number;
+      fallback?: {
+        files: number;
+        reason: "unported-family" | "shared-family" | "resolver-options" | "addon-unavailable";
+      };
+    }
+  >;
+};
+
 export type BuildReport = {
   timings: BuildTimingReport;
   cache?: CacheReport;
@@ -547,6 +550,8 @@ export type BuildReport = {
   backend?: BackendReport;
   workerPool?: WorkerPoolReport;
   queryIndex?: QueryIndexDiagnostics;
+  /** @internal Source-checkout conformance evidence. */
+  engine?: EngineBuildReport;
 };
 
 export type GraphDeltaReport = {

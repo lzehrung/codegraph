@@ -22,6 +22,7 @@ import {
 } from "../src/index.js";
 import type { ModuleIndex, ProjectIndex } from "../src/indexer/types.js";
 import * as buildCache from "../src/indexer/build-cache.js";
+import { digestIndexInputs } from "../src/indexer/index-inputs.js";
 import {
   MANIFEST_VERSION,
   summarizeBuildOptions,
@@ -61,6 +62,7 @@ import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
 import * as resolverEnvironment from "../src/indexer/build-cache/resolver-environment.js";
 
 vi.mock("node:zlib", { spy: true });
+import { cacheFolder, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
 import { createTempProjectRoot, createTempRootRegistry, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
@@ -101,13 +103,13 @@ async function renameProjectTree(sourceRoot: string, movedRoot: string): Promise
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "EPERM") throw error;
   }
-  const cachePath = path.join(sourceRoot, ".codegraph", "cache", "index-v1");
+  const cachePath = cacheFolder(sourceRoot);
   const detachedCachePath = `${sourceRoot}-index-v1-detached`;
   await fsp.rename(cachePath, detachedCachePath);
   try {
     await fsp.rename(sourceRoot, movedRoot);
     await fsp.mkdir(path.join(movedRoot, ".codegraph", "cache"), { recursive: true });
-    await fsp.rename(detachedCachePath, path.join(movedRoot, ".codegraph", "cache", "index-v1"));
+    await fsp.rename(detachedCachePath, cacheFolder(movedRoot));
   } catch (error) {
     let detachedCacheExists = true;
     try {
@@ -124,7 +126,7 @@ async function renameProjectTree(sourceRoot: string, movedRoot: string): Promise
 }
 
 function diskCacheDbPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "index-cache.sqlite");
+  return path.join(cacheFolder(root), "index-cache.sqlite");
 }
 
 function cacheFile(root: string, file: string): string {
@@ -208,7 +210,7 @@ function valueAnswers(consumer: string, declarations: readonly string[], bound: 
 }
 
 function manifestPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  return path.join(cacheFolder(root), "manifest.json");
 }
 
 describe("navigation package cache invalidation", () => {
@@ -239,6 +241,7 @@ describe("navigation package cache invalidation", () => {
   it.each(["off", "memory", "disk", "incremental"] as const)(
     "refreshes workspace exports after a same-metadata edit with %s caching",
     async (mode) => {
+      if (mode === "memory" || mode === "disk") useTypeScriptEngine("parsed files");
       // One spelling throughout: the index keys files by the root it was given, and Windows CI temp
       // directories are 8.3 aliases of their realpath.
       const root = await fsp.realpath(await mkTmpDir("dg-package-exports-cache-"));
@@ -325,7 +328,7 @@ describe("navigation package cache invalidation", () => {
 });
 
 function projectSnapshotPathFor(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
+  return path.join(cacheFolder(root), "project-index-snapshot.json");
 }
 
 function embedSqliteModulesInSnapshot(root: string, snapshot: { modules?: Array<Record<string, unknown>> }): void {
@@ -394,12 +397,12 @@ async function rewriteProjectSnapshot(root: string, index: ProjectIndex): Promis
     index,
     filesSignature,
     unlistedPythonBindings,
-    { publicationId: manifest.publicationId! },
+    { publicationId: manifest.publicationId!, inputs: digestIndexInputs(root, index.inputs ?? new Map()) },
   );
 }
 
 async function readManifest(root: string): Promise<IndexManifest> {
-  const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+  const manifestPath = path.join(cacheFolder(root), "manifest.json");
   const raw = await fsp.readFile(manifestPath, "utf8");
   const manifest = JSON.parse(raw) as IndexManifest;
   const files: Record<string, (typeof manifest.files)[string]> = {};
@@ -468,20 +471,25 @@ describe("Cache invalidation and strict hashing", () => {
       code: "EBUSY",
     });
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const writeSpy = vi.spyOn(fsp, "writeFile").mockImplementationOnce(async () => {
-      throw transientError;
+    const originalOpen = fsp.open.bind(fsp);
+    const tempFiles = new Set<string>();
+    const openSpy = vi.spyOn(fsp, "open").mockImplementation(async (target, flags, mode) => {
+      const isFirst = !tempFiles.size;
+      if (String(target).endsWith(".tmp")) tempFiles.add(String(target));
+      if (isFirst && tempFiles.size) throw transientError;
+      return await originalOpen(target, flags, mode);
     });
 
     try {
       await writeManifest(root, { logLevel: "warn" }, createManifest(root));
 
-      expect(writeSpy).toHaveBeenCalledTimes(2);
+      expect(tempFiles.size).toBe(2);
       expect(warnSpy).not.toHaveBeenCalled();
       const manifest = await readManifest(root);
       expect(manifest.version).toBe(MANIFEST_VERSION);
       expect(manifest.projectRoot).toBe(normalize(path.resolve(root)));
     } finally {
-      writeSpy.mockRestore();
+      openSpy.mockRestore();
       warnSpy.mockRestore();
     }
   });
@@ -595,6 +603,7 @@ describe("Cache invalidation and strict hashing", () => {
     it.each(cacheWriters)(
       "is replaced when $name is written, and the file it pointed to is left alone",
       async ({ name, write }) => {
+        if (name === "bloom-filters.json") useTypeScriptEngine("snapshot files");
         const { root, index, cacheDir } = await cachedProject();
         const outside = await plantLink(cacheDir, name, "outside\n");
         if (!outside) return;
@@ -609,6 +618,7 @@ describe("Cache invalidation and strict hashing", () => {
     );
 
     it("indexing replaces the links at the cache files it rewrites and writes nothing outside the cache", async () => {
+      useTypeScriptEngine("snapshot files");
       const { root, cacheDir } = await cachedProject();
       // Each link points at a copy of the cache file, so the cache still reads as valid through the link.
       const planted = new Map<string, { outside: string; content: Buffer }>();
@@ -671,6 +681,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("does not reuse a stale snapshot module or bloom filter when sig matches but cacheSig differs", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-snapshot-cachesig-");
     const utilPath = path.join(root, "util.ts");
     const v1 = `export function a(){ return 1 }\n`;
@@ -729,6 +740,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("resolves snapshot module reuse when the caller's fileSignatures map is keyed by a raw display path", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-snapshot-display-path-");
     const utilPath = path.join(root, "util.ts").replace(/\\/g, "/");
     await fsp.writeFile(utilPath, "export function a(){ return 1 }\n", "utf8");
@@ -770,6 +782,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds when the generated language-definition fingerprint changes without source changes", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-implementation-fingerprint-");
     const entryPath = path.join(root, "entry.ts");
     const source = "export const fingerprinted = 1;\n";
@@ -807,6 +820,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("invalidates behavior-hook changes through LANGUAGE_BEHAVIOR_EPOCH", () => {
+    useTypeScriptEngine("module rows");
     const typescript = getLanguageById("ts");
     if (!typescript) throw new Error("Expected TypeScript language definition.");
     const originalNormalizeIdentifier = typescript.normalizeIdentifier;
@@ -826,6 +840,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds cached indexing when a callable key shape changes", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("dg-callable-key-shape-");
     const entryPath = path.join(root, "entry.ts");
     const source = "export const fingerprinted = 1;\n";
@@ -892,6 +907,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds epoch 172 cached indexing to match a cold build", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-cache-core-epoch-");
     const entryPath = path.join(root, "entry.ts");
     const dataPath = path.join(root, "data.json");
@@ -1024,6 +1040,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["older epoch", "missing candidates", "invalid candidates"] as const)(
     "rebuilds %s JSON candidate records before reusing a snapshot",
     async (state) => {
+      useTypeScriptEngine("snapshot files");
       const root = await mkTmpDir("dg-json-candidate-upgrade-");
       const entry = path.join(root, "entry.ts");
       const data = path.join(root, "data.json");
@@ -1091,7 +1108,7 @@ describe("Cache invalidation and strict hashing", () => {
       encoding: "utf8",
     });
     expect(bundled.status, bundled.stderr).toBe(0);
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const bundledManifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as IndexManifest;
     const unbundled = spawnSync(
       process.execPath,
@@ -1170,6 +1187,7 @@ describe("Cache invalidation and strict hashing", () => {
 
   for (const { field, apply } of definitionFieldMutations) {
     it(`rebuilds when language-definition field ${field} changes without source changes`, async () => {
+      useTypeScriptEngine("module rows");
       const root = await mkTmpDir(`dg-implementation-fingerprint-${field}-`);
       const entryPath = path.join(root, "entry.ts");
       const source = "export const fingerprinted = 1;\n";
@@ -1330,6 +1348,7 @@ describe("Cache invalidation and strict hashing", () => {
   const PRE_GRAMMAR_REMOVAL_FINGERPRINT = "d4e0bcab722e969fb2d91c8b1bccf283b138baf9fd99d7a155fed0b7bec14e9c";
 
   it("rebuilds cleanly from a manifest written before behavior.grammar left the fingerprint", async () => {
+    useTypeScriptEngine("parsed files");
     // Removing `behavior.grammar` changes every stored fingerprint value. That is a one-time
     // rebuild by design rather than a schema migration, so the guarantee under test is that a
     // manifest written by the previous implementation is discarded and rebuilt, never
@@ -1375,6 +1394,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects and rewrites a project snapshot stored for another root", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-cache-snapshot-root-");
     const entryPath = path.join(root, "entry.ts");
     await fsp.writeFile(entryPath, "export const rooted = 1;\n", "utf8");
@@ -1925,13 +1945,9 @@ describe("Cache invalidation and strict hashing", () => {
     const root = await mkTmpDir("dg-ignore-codegraph-cache-");
     await fsp.mkdir(path.join(root, "src"), { recursive: true });
     await fsp.mkdir(path.join(root, ".codegraph-cache", "index-v1"), { recursive: true });
-    await fsp.mkdir(path.join(root, ".codegraph", "cache", "index-v1"), { recursive: true });
+    await fsp.mkdir(cacheFolder(root), { recursive: true });
     await fsp.writeFile(path.join(root, "src", "app.ts"), "export const app = 1;\n", "utf8");
-    await fsp.writeFile(
-      path.join(root, ".codegraph", "cache", "index-v1", "stale.ts"),
-      "export const stale = 1;\n",
-      "utf8",
-    );
+    await fsp.writeFile(path.join(cacheFolder(root), "stale.ts"), "export const stale = 1;\n", "utf8");
     await fsp.writeFile(path.join(root, ".codegraph", "note.md"), "# note\n", "utf8");
 
     const discovered = await listProjectFiles(root, ["**/*.{ts,md}"], { ignoreGlobs: [] });
@@ -1947,7 +1963,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(filePath, `export const a = 1;\n`, "utf8");
 
     await buildProjectIndex(root, { threads: 2, cache: "disk" });
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = await readManifest(root);
     manifest.files[normalize(filePath)].sig = "bad-signature";
     await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
@@ -2031,6 +2047,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("invalidates transitive dependents when an imported file changes", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("dg-incremental-dependents-");
     const aPath = path.join(root, "a.ts");
     const bPath = path.join(root, "b.ts");
@@ -2358,10 +2375,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(path.join(root, "entry.ts"), "export const bloomSnapshot = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1, useBloomFilters: true });
 
-    await writeProjectSnapshot(
-      path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json"),
-      corruptedPayload,
-    );
+    await writeProjectSnapshot(path.join(cacheFolder(root), "bloom-filters.json"), corruptedPayload);
     const report: BuildReport = { timings: {} };
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
@@ -2375,11 +2389,12 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reports a bloom sidecar implementation fingerprint mismatch as invalidation", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-bloom-sidecar-identity-mismatch-");
     await fsp.writeFile(path.join(root, "entry.ts"), "export const bloomSnapshot = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1, useBloomFilters: true });
 
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     const sidecar = await readProjectSnapshot(sidecarPath);
     sidecar.implementationFingerprint = "0".repeat(64);
     await writeProjectSnapshot(sidecarPath, sidecar);
@@ -2580,6 +2595,7 @@ describe("Cache invalidation and strict hashing", () => {
     });
 
     it("persists node aliases and call sites exactly", async () => {
+      useTypeScriptEngine("snapshot files");
       const root = await createOverloadedProject();
       const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
       const graph = await buildSymbolGraphDetailed(index);
@@ -2639,6 +2655,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects a detailed symbol graph sidecar built from stale input after a signature change", async () => {
+    useTypeScriptEngine("a call with too many arguments");
     const root = await mkTmpDir("dg-detailed-sidecar-stale-input-");
     const entryPath = path.join(root, "entry.ts");
     await fsp.writeFile(
@@ -2702,6 +2719,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("falls back when project snapshot symbol entries are malformed", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-incremental-bad-project-snapshot-symbol-");
     const filePath = path.join(root, "foo.ts");
     await fsp.writeFile(filePath, `export const snap = 1;\n`, "utf8");
@@ -2725,6 +2743,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("falls back when project snapshot imports or exports are malformed", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-incremental-bad-project-snapshot-bindings-");
     const depPath = path.join(root, "dep.ts");
     const filePath = path.join(root, "foo.ts");
@@ -2754,6 +2773,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects project snapshot import bindings with malformed token ranges", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-incremental-bad-project-snapshot-binding-ranges-");
     const depPath = path.join(root, "dep.ts");
     const filePath = path.join(root, "foo.ts");
@@ -2799,6 +2819,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects disk module cache entries with malformed token ranges", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-module-cache-binding-range-");
     const depPath = path.join(root, "dep.ts");
     const filePath = path.join(root, "entry.ts");
@@ -2914,6 +2935,7 @@ describe("Cache invalidation and strict hashing", () => {
   );
 
   it("rebuilds module rows missing or corrupting indexed callable identity", async () => {
+    useTypeScriptEngine("module rows");
     for (const damage of ["missing", "malformed"] as const) {
       const root = await mkTmpDir("dg-callable-identity-row-");
       const file = path.join(root, "entry.ts");
@@ -3086,6 +3108,7 @@ describe("Cache invalidation and strict hashing", () => {
     }
   });
   it("rejects a project snapshot missing indexed callable identity", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-callable-identity-snapshot-");
     const file = path.join(root, "entry.ts");
     await fsp.writeFile(
@@ -3296,11 +3319,7 @@ describe("Cache invalidation and strict hashing", () => {
       sig: "synthetic",
       edges: [],
     };
-    await fsp.writeFile(
-      path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"),
-      JSON.stringify(manifest, null, 2),
-      "utf8",
-    );
+    await fsp.writeFile(path.join(cacheFolder(root), "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
 
     try {
       const incremental = await buildProjectIndexIncremental(root, {
@@ -3388,6 +3407,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["memory", "disk", "incremental"] as const)(
     "refreshes inherited TypeScript baseUrl and paths with %s caching",
     async (mode) => {
+      if (mode !== "incremental") useTypeScriptEngine("parsed files");
       const root = await fsp.realpath(await mkTmpDir("dg-tsconfig-resolution-cache-"));
       const main = path.join(root, "app", "main.ts");
       const config = path.join(root, "resolver-options.json");
@@ -3458,6 +3478,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["memory", "disk", "incremental"] as const)(
     "drops, restores, and loses the declaration of a tsconfig paths mapping with exact consumer answers like a cold build (%s)",
     async (mode) => {
+      useTypeScriptEngine("a name without a mapping");
       const root = await fsp.realpath(await mkTmpDir("dg-tsconfig-mapping-cache-"));
       const cache = mode === "incremental" ? "disk" : mode;
       const build = mode === "incremental" ? buildProjectIndexIncremental : buildProjectIndex;
@@ -3564,6 +3585,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("parses an unchanged project snapshot once across repeated loads", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-snapshot-parse-memo-");
     await fsp.writeFile(path.join(root, "main.ts"), "export const value = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -3600,6 +3622,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("memoizes module-only snapshot transforms without cloning the graph", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-snapshot-module-transform-memo-");
     const filePath = path.join(root, "main.ts");
     await fsp.writeFile(filePath, "export const moduleMemo = 1;\n", "utf8");
@@ -3642,6 +3665,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("passes the incremental thread gate into graph collection", async () => {
+    useTypeScriptEngine("native workers");
     const root = await mkTmpDir("dg-incremental-graph-threads-");
     await fsp.writeFile(path.join(root, "dependency.ts"), "export const dependency = 1;\n", "utf8");
     await fsp.writeFile(
@@ -3854,6 +3878,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reuses persisted bloom filters from the project snapshot on unchanged incremental loads", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-snapshot-bloom-reuse-");
     const alphaPath = path.join(root, "alpha.ts");
     const betaPath = path.join(root, "beta.ts");
@@ -3882,6 +3907,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reuses persisted bloom filters for unchanged files during a genuine incremental rebuild", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-snapshot-bloom-partial-reuse-");
     const alphaPath = path.join(root, "alpha.ts");
     const betaPath = path.join(root, "beta.ts");
@@ -3891,7 +3917,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(gammaPath, "export const gammaValue = 3;\n", "utf8");
 
     await buildProjectIndex(root, { threads: 2, cache: "disk", useBloomFilters: true });
-    const bloomSidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const bloomSidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     expect(await fsp.stat(bloomSidecarPath)).toBeTruthy();
     await fsp.rm(bloomSidecarPath);
 
@@ -3924,6 +3950,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects version 3 bloom sidecars instead of reusing their filters", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-stale-bloom-version-");
     const alphaPath = path.join(root, "alpha.ts");
     const triggerPath = path.join(root, "trigger.ts");
@@ -3931,7 +3958,7 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(triggerPath, "export const triggerValue = 1;\n", "utf8");
     await buildProjectIndex(root, { threads: 1, cache: "disk", useBloomFilters: true });
 
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     const staleSidecar = await readProjectSnapshot(sidecarPath);
     staleSidecar.version = 3;
     await writeProjectSnapshot(sidecarPath, staleSidecar);
@@ -3955,6 +3982,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds the filters that the previous release stored with the callee fused to a Unicode separator", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-previous-bloom-tokens-");
     const apiPath = path.join(root, "api.ts");
     const usePath = path.join(root, "use.ts");
@@ -3980,7 +4008,7 @@ describe("Cache invalidation and strict hashing", () => {
       artifact.bloomFilters = { ...filters, [key]: previousRecord };
       await writeProjectSnapshot(artifactPath, artifact);
     };
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     await persistPreviousRelease(projectSnapshotPathFor(root), 13);
     await persistPreviousRelease(sidecarPath, 4);
 
@@ -4015,6 +4043,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects stale bloom sidecars and recovers semantic references", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-stale-bloom-sidecar-");
     const definitionPath = path.join(root, "definition.ts");
     const consumerPath = path.join(root, "consumer.ts");
@@ -4029,7 +4058,7 @@ describe("Cache invalidation and strict hashing", () => {
     await buildProjectIndex(root, { threads: 1, cache: "disk", useBloomFilters: true });
 
     const snapshotPath = projectSnapshotPathFor(root);
-    const sidecarPath = path.join(root, ".codegraph", "cache", "index-v1", "bloom-filters.json");
+    const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     const staleSnapshot = await fsp.readFile(snapshotPath);
     const staleSidecar = await fsp.readFile(sidecarPath);
     await fsp.writeFile(definitionPath, "export class Worker { currentBloomMethod() {} }\n", "utf8");
@@ -4086,6 +4115,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects same-length invalid-base64 bloom payloads", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-snapshot-bloom-malformed-");
     const entryPath = path.join(root, "entry.ts");
     await fsp.writeFile(entryPath, "export const guarded = 1;\n", "utf8");
@@ -4115,6 +4145,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("falls back from older project snapshot versions and rewrites the current schema", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-snapshot-version-upgrade-");
     const entryPath = path.join(root, "entry.ts");
     await fsp.writeFile(entryPath, "export const versioned = 1;\n", "utf8");
@@ -4318,7 +4349,7 @@ describe("Cache invalidation and strict hashing", () => {
 
     await buildProjectIndexIncremental(root, { cache: "disk" });
 
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as { configHash?: unknown };
     expect(typeof manifest.configHash).toBe("string");
 
@@ -4344,7 +4375,7 @@ describe("Cache invalidation and strict hashing", () => {
 
     await buildProjectIndex(root, { cache: "disk" });
 
-    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifestBefore = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as { configHash?: unknown };
     expect(typeof manifestBefore.configHash).toBe("string");
 
@@ -4857,7 +4888,7 @@ describe("Cache invalidation and strict hashing", () => {
   it("rebuilds successfully from a pre-existing manifest that predates the symlinks field", async () => {
     const root = await mkTmpDir("dg-manifest-symlink-migration-");
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
-    await fsp.mkdir(path.join(root, ".codegraph", "cache", "index-v1"), { recursive: true });
+    await fsp.mkdir(cacheFolder(root), { recursive: true });
     const oldSchemaManifest = createManifest(root);
     expect("symlinks" in oldSchemaManifest).toBe(false);
     expect("transientFiles" in oldSchemaManifest).toBe(false);
@@ -4874,6 +4905,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reuses relative caches after moving a project tree", async () => {
+    useTypeScriptEngine("snapshot files");
     const sourceRoot = await mkTmpDir("dg-cache-move-source-");
     const movedRoot = `${sourceRoot}-moved`;
     await fsp.writeFile(path.join(sourceRoot, "dependency.ts"), "export const dependency = 1;\n", "utf8");
@@ -4905,6 +4937,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebases cached analysis report paths after moving a project tree", async () => {
+    useTypeScriptEngine("snapshot files");
     const sourceRoot = await mkTmpDir("dg-cache-move-analysis-report-source-");
     const movedRoot = `${sourceRoot}-moved`;
     const entryFile = normalize(path.join(sourceRoot, "entry.ts"));
@@ -5036,7 +5069,7 @@ describe("Cache invalidation and strict hashing", () => {
     const siblingRoot = path.join(repoRoot, "packages", "other");
     await fsp.mkdir(siblingRoot, { recursive: true });
     const siblingCachePath = buildCache.cacheRoot(siblingRoot, { cache: "disk" });
-    expect(cachePath).not.toBe(path.join(projectRoot, ".codegraph", "cache", "index-v1"));
+    expect(cachePath).not.toBe(cacheFolder(projectRoot));
     expect(cachePath).not.toBe(siblingCachePath);
   });
 
@@ -5049,10 +5082,9 @@ describe("Cache invalidation and strict hashing", () => {
 
     const resolution = buildCache.resolveCacheLocation(root, { cache: "disk" });
 
-    expect(resolution.path).toBe(path.join(root, ".codegraph", "cache", "index-v1"));
-    await expect(fsp.readFile(path.join(resolution.path, "manifest.json"), "utf8")).resolves.toBe(
-      '{"schemaVersion":1}\n',
-    );
+    expect(resolution.path).toBe(cacheFolder(root));
+    const migrated = path.join(sharedCacheFolder(resolution.path), "manifest.json");
+    await expect(fsp.readFile(migrated, "utf8")).resolves.toBe('{"schemaVersion":1}\n');
     await expect(fsp.stat(path.join(root, ".codegraph-cache"))).rejects.toMatchObject({ code: "ENOENT" });
   });
   it("keeps the legacy cache when migration rename fails and logs only at debug level", async () => {
@@ -5066,7 +5098,7 @@ describe("Cache invalidation and strict hashing", () => {
       const root = await mkTmpDir(`dg-cache-legacy-migration-failure-${testCase.logLevel ?? "default"}-`);
       const legacyCachePath = path.join(root, ".codegraph-cache", "index-v1");
       const legacyArtifactPath = path.join(legacyCachePath, "manifest.json");
-      const expectedCachePath = path.join(root, ".codegraph", "cache", "index-v1");
+      const expectedCachePath = cacheFolder(root);
       const renameError = Object.assign(new Error("cross-device migration failure"), { code: "EXDEV" });
       await fsp.mkdir(legacyCachePath, { recursive: true });
       await fsp.writeFile(legacyArtifactPath, '{"schemaVersion":1}\n', "utf8");
@@ -5101,7 +5133,8 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.mkdir(projectRoot, { recursive: true });
     await fsp.writeFile(path.join(repoRoot, ".git"), "gitdir: external\n", "utf8");
     const candidate = buildCache.cacheRoot(projectRoot, { cache: "disk" });
-    const namespace = path.basename(candidate);
+    const shared = sharedCacheFolder(candidate);
+    const namespace = path.basename(shared);
     const legacyIndexRoot = path.join(repoRoot, ".codegraph-cache", "index-v1");
     const legacyNamespace = path.join(legacyIndexRoot, namespace);
     const siblingNamespace = path.join(legacyIndexRoot, "project-sibling");
@@ -5113,7 +5146,7 @@ describe("Cache invalidation and strict hashing", () => {
     const resolution = buildCache.resolveCacheLocation(projectRoot, { cache: "disk" });
 
     expect(resolution.path).toBe(candidate);
-    await expect(fsp.readFile(path.join(candidate, "manifest.json"), "utf8")).resolves.toBe("matching\n");
+    await expect(fsp.readFile(path.join(shared, "manifest.json"), "utf8")).resolves.toBe("matching\n");
     await expect(fsp.stat(legacyNamespace)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(fsp.readFile(path.join(siblingNamespace, "manifest.json"), "utf8")).resolves.toBe("sibling\n");
   });
@@ -5128,7 +5161,8 @@ describe("Cache invalidation and strict hashing", () => {
 
     const resolution = buildCache.resolveCacheLocation(projectRoot, { cache: "disk" });
 
-    await expect(fsp.readFile(path.join(resolution.path, "manifest.json"), "utf8")).resolves.toBe("fallback\n");
+    const migrated = path.join(sharedCacheFolder(resolution.path), "manifest.json");
+    await expect(fsp.readFile(migrated, "utf8")).resolves.toBe("fallback\n");
     await expect(fsp.stat(path.join(projectRoot, ".codegraph-cache"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -5173,6 +5207,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reuses a legacy v4 project snapshot missing fileSignatures instead of crashing to a forced miss", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-cache-legacy-v4-");
     await fsp.writeFile(path.join(root, "entry.ts"), "export const entry = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -5202,6 +5237,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reuses per-file modules and bloom filters after a project move even when a sibling file changed", async () => {
+    useTypeScriptEngine("module rows");
     const sourceRoot = await mkTmpDir("dg-cache-partial-move-source-");
     const movedRoot = `${sourceRoot}-moved`;
     await fsp.writeFile(path.join(sourceRoot, "unchanged.ts"), "export const unchanged = 1;\n", "utf8");

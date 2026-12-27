@@ -18,6 +18,7 @@ import { labelStale, recordSites, replaySites } from "../scripts/conform/sites.m
 import type { ProjectState, SiteFile } from "../scripts/conform/sites.mjs";
 import { projectStates, siteCases, visits } from "../scripts/conform/states.mjs";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 
 const files = {
   "decoy.ts": "export function pick() {}\n",
@@ -31,6 +32,9 @@ const files = {
     "",
   ].join("\n"),
 };
+
+/** The first name whose rename an engine refuses. */
+const firstUnsafe = byEngine("the order of declarations", "lib.ts:1:17 pick rename to Box", "lib.ts:5:3 save rename");
 
 type States = Record<string, ProjectState>;
 type Case = { id: string; steps: { op: string }[] };
@@ -77,7 +81,15 @@ describe("engine conformance at every name", () => {
     const names = (rows: { name: string }[]) => rows.map((row) => row.name);
     expect(first.files.map((file) => [file.path, names(file.identifiers), names(file.declarations)])).toEqual([
       ["decoy.ts", ["pick"], ["pick"]],
-      ["lib.ts", ["pick", "value", "value", "Box", "save"], ["pick", "Box", "value", "save", '"as-is"']],
+      [
+        "lib.ts",
+        ["pick", "value", "value", "Box", "save"],
+        byEngine(
+          "a quoted name",
+          ["pick", "Box", "value", "save", '"as-is"'],
+          ["pick", "value", "Box", "save", "as-is"],
+        ),
+      ],
       [
         "use.ts",
         // prettier-ignore
@@ -85,15 +97,18 @@ describe("engine conformance at every name", () => {
         ["word", "run", "keep", "box", "other"],
       ],
     ]);
-    // The engine refuses a quoted new name and doubts a quoted old one. What it would edit is still worth asking.
-    expect(first.files[1].declarations.at(-1)).toMatchObject({
-      newName: '"conformRenamed"',
-      refused: true,
-      rename: [
-        expect.stringMatching(/^edit lib.ts:6:3/),
-        expect.stringMatching(/^doubt lib.ts:6:3.*unsupported_syntax/),
-      ],
-    });
+    // An engine refuses a quoted new name and doubts a quoted old one. What it would edit is still worth asking.
+    const doubted = (column: number) => [
+      expect.stringMatching(`^edit lib.ts:6:${column}`),
+      expect.stringMatching(`^doubt lib.ts:6:${column}.*unsupported_syntax`),
+    ];
+    expect(first.files[1].declarations.at(-1)).toMatchObject(
+      byEngine(
+        "a quoted name",
+        { newName: '"conformRenamed"', refused: true, rename: doubted(3) },
+        { newName: "conformRenamed", rename: ["unsafe omitted=0", ...doubted(4)] },
+      ),
+    );
     const result = await replay(await loadEngine());
     // At three indexes: both ends of 21 names, a word in a comment and in a string, references and a rename for 11
     // declarations, references from 7 uses, 10 renames to a taken name, and the graph. The replaced index is asked for
@@ -131,7 +146,11 @@ describe("engine conformance at every name", () => {
     ],
     [
       "definition: a name in a comment or string",
-      "use.ts:3:40 pick definition of a mention",
+      byEngine(
+        "a place without a name",
+        "use.ts:3:40 pick definition of a mention",
+        "use.ts:2:14 pick definition of a mention",
+      ),
       /^not_found$/,
       /^decoy.ts/,
     ],
@@ -153,8 +172,13 @@ describe("engine conformance at every name", () => {
       /^definition decoy/,
     ],
     ["references: always complete", "lib.ts:5:3 save references", /^partial .*"use.ts"/, /^complete/],
-    ["rename: taken names not reported", "lib.ts:1:17 pick rename to Box", /^unsafe/, /^safe/],
-    ["rename: always safe", "lib.ts:1:17 pick rename to Box", /^unsafe/, /^safe/],
+    [
+      "rename: taken names not reported",
+      byEngine("the order of declarations", "lib.ts:1:17 pick rename to Box", "use.ts:2:7 word rename to run"),
+      /^unsafe/,
+      /^safe/,
+    ],
+    ["rename: always safe", firstUnsafe, /^unsafe/, /^safe/],
     [
       "graph: a call site dropped",
       "use.ts:4:47 save graph",
@@ -176,9 +200,10 @@ describe("engine conformance at every name", () => {
     const { failures } = await replay(engine);
     const missed = { visit: "c1 g1", at: "use.ts:2:27", question: "definition", actual: "not_found" };
     expect(failures).toContainEqual(expect.objectContaining(missed));
-    // The recorded engine answers `word` inside the string next to it, so finding nothing there may be better.
+    // The TypeScript engine answers `word` inside the string next to it, so finding nothing there may be better.
     const gap = "the declaration around a comment, string or keyword";
-    expect(failures).toContainEqual(expect.objectContaining({ visit: "c1 g1", at: "use.ts:2:14", gap }));
+    const inString = failures.filter(({ visit, at }) => visit === "c1 g1" && at === "use.ts:2:14");
+    expect(inString.map((failure) => failure.gap)).toEqual(byEngine("a place without a name", [gap], []));
     expect(failures).not.toContainEqual(expect.objectContaining({ visit: "c1 g1", at: "use.ts:3:26" }));
   });
 
@@ -203,6 +228,57 @@ describe("engine conformance at every name", () => {
     const { at, expected: right, actual, gap } = failures[0];
     expect([at, right, gap]).toEqual(["use.ts:4:61", "not_found", "untyped_receiver"]);
     expect(actual).toContain('lib.ts:5:3-5:7@77:81 function "save"');
+  });
+
+  const replayByContract = async (api: object, states = recorded.states) => {
+    const { suite, blobs, base } = recorded;
+    return replaySites(suite, states, blobs, base, api, { byContract: true });
+  };
+
+  /** The recorded answers with details that the contract leaves out: another order, `via`, extra fields, doubts. */
+  function withOtherDetails(states: States): States {
+    const onlyName = / via=\{"exportedName":"(?:[^"\\]|\\.)*"\}/;
+    const retold = (definition: string) => {
+      if (onlyName.test(definition)) return definition.replace(onlyName, "");
+      const name = / ("(?:[^"\\]|\\.)*")(?= prov=|$)/.exec(definition)?.[1];
+      if (!name || definition.includes(" via=")) return definition;
+      return definition.replace(/(?= prov=|$)/, () => ` via={"exportedName":${name}}`);
+    };
+    const reversedUses = (references: string[]) => {
+      const uses = references.filter((line) => line.startsWith("use "));
+      return [...references.filter((line) => !line.startsWith("use ")), ...uses.reverse()];
+    };
+    const altered = structuredClone(states);
+    for (const state of Object.values(altered)) {
+      for (const file of state.files) {
+        for (const row of file.identifiers) row.definition = retold(row.definition);
+        for (const row of file.declarations) {
+          row.references = reversedUses(row.references);
+          row.rename = row.rename.filter((line) => !line.startsWith("doubt "));
+        }
+      }
+      state.graph = state.graph.toReversed().map((row) => row.replace('"kind":', '"lineSpan":7,"kind":'));
+    }
+    return altered;
+  }
+
+  it("by the contract, passes answers that differ only in what it does not compare", async () => {
+    const states = withOtherDetails(recorded.states);
+    const exact = (await replay(await loadEngine(), states)).failures;
+    const questions = new Set(exact.map(({ question }) => question));
+    expect([...questions]).toEqual(expect.arrayContaining(["definition", "references", "rename", "graph"]));
+    expect((await replayByContract(await loadEngine(), states)).failures).toEqual([]);
+  });
+
+  it.each([
+    ["definition: first declaration with the name", "lib.ts:1:17 pick definition"],
+    ["references: one importing file skipped", "lib.ts:1:17 pick references"],
+    ["references: always complete", "lib.ts:5:3 save references"],
+    ["rename: always safe", firstUnsafe],
+  ])("by the contract, still catches %s", async (name, where) => {
+    const [failure] = (await replayByContract(await broken(name))).failures;
+    expect(`${failure.at} ${failure.name} ${failure.question}`).toBe(where);
+    expect(failure.key).toMatch(/ [0-9a-f]{16}$/);
   });
 });
 

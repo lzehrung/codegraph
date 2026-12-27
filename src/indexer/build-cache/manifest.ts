@@ -23,7 +23,6 @@ import {
   createRootPathMapper,
   isCanonicalRelativePath,
   isFilePathWithinRoot,
-  normalizePath,
   type FileKey,
   type PathContext,
 } from "../../util/paths.js";
@@ -31,7 +30,8 @@ import { assertRealPathCandidatesWithinRoot } from "../../util/confined-file.js"
 import { isFileSystemErrorCode } from "../../util/errors.js";
 import { getGitBlobHashes } from "../../util/git.js";
 import { stringifyUnknown } from "../../util/strings.js";
-import { removeStaleTempFiles, writeFileAtomically } from "../../util/atomic-file.js";
+import { removeStaleTempFiles, writeFileAtomicallyFrom } from "../../util/atomic-file.js";
+import { isUntouched, readStamp, type FileStamp } from "../../util/observation.js";
 
 import { cacheAbsolutePath, cacheRelativePath, createStoredPathResolver, fileSignature } from "./module-cache.js";
 import { cacheRoot } from "./location.js";
@@ -107,6 +107,8 @@ export const MANIFEST_VERSION = 5;
 export type ManifestFileEntry = GraphCacheEntry & {
   /** The publication expected to own the module row. A failed write can leave that row absent. */
   rowOwner?: string;
+  /** Set for a file that the Rust engine indexed. Its edges are not those the TypeScript engine would store. */
+  engine?: "rust";
 };
 
 export type IndexManifest = {
@@ -225,6 +227,7 @@ export function normalizeIndexedFileInputs(
   realProjectRoot?: string,
 ): string[] {
   const filesByIdentity = new Map<FileKey, string>();
+  const { toAbsolute } = createRootPathMapper(projectRoot);
   for (const input of files) {
     if (!input) continue;
     let inputRoot = projectRoot;
@@ -236,7 +239,7 @@ export function normalizeIndexedFileInputs(
       paths.relative(file, projectRoot) ?? (realProjectRoot ? paths.relative(file, realProjectRoot) : null);
     let canonicalFile = file;
     if (relativeFile !== null) {
-      canonicalFile = normalizePath(path.resolve(projectRoot, relativeFile));
+      canonicalFile = toAbsolute(relativeFile);
     }
     filesByIdentity.set(paths.fileKey(canonicalFile), canonicalFile);
   }
@@ -437,14 +440,29 @@ function isManifestTempName(name: string, manifestName: string): boolean {
   return /^\d+\.[0-9a-f-]{36}$/u.test(marker);
 }
 
-async function writeManifestAtomically(manifestPath: string, payload: string): Promise<void> {
+/** The stamp of the written file, or undefined if somebody else has replaced it already. */
+async function writeManifestAtomically(manifestPath: string, payload: string): Promise<FileStamp | undefined> {
   const manifestName = path.basename(manifestPath);
   await removeStaleTempFiles(
     path.dirname(manifestPath),
     (entry) => entry.isFile() && isManifestTempName(entry.name, manifestName),
   );
-  await writeFileAtomically(manifestPath, payload);
+  let written: number | undefined;
+  await writeFileAtomicallyFrom(manifestPath, async (handle) => {
+    await handle.writeFile(payload);
+    written = (await handle.stat()).ino;
+  });
+  const stamp = await readStamp(manifestPath);
+  return typeof stamp === "object" && stamp.ino === written ? stamp : undefined;
 }
+
+type HeldManifest = { file: string; projectRoot: string; stamp: FileStamp; manifest: IndexManifest };
+
+/**
+ * The manifest that this process read or wrote last. Every update and every new session reads it, and parsing the one
+ * of a large project takes tens of megabytes. Nobody changes its entries.
+ */
+let heldManifest: HeldManifest | undefined;
 
 export async function loadManifest(
   projectRoot: string,
@@ -453,6 +471,10 @@ export async function loadManifest(
   onInvalid?: () => void,
 ): Promise<IndexManifest | null> {
   const manifestPath = manifestFilePath(projectRoot, opts);
+  const stamp = await readStamp(manifestPath);
+  if (typeof stamp === "object" && heldManifest?.file === manifestPath && heldManifest.projectRoot === projectRoot) {
+    if (isUntouched(heldManifest.stamp, stamp)) return { ...heldManifest.manifest };
+  }
   try {
     const raw = await fsp.readFile(manifestPath, "utf8");
     const parsed = JSON.parse(raw) as IndexManifest;
@@ -471,52 +493,14 @@ export async function loadManifest(
       onInvalid?.();
       return null;
     }
-    const oldFiles = parsed.files;
+    const { files: oldFiles, ...rest } = parsed;
     const relativeFiles =
       parsed.version === 3 ? transformManifestEntries(parsed.projectRoot, oldFiles, true) : oldFiles;
-    // A recorded `symlinkDirectories` hint from an earlier version is not read, and its keys are not carried forward:
-    // only a root-level change refreshed it.
-    const {
-      declaredContainers: storedDeclaredContainers,
-      gitDirtyFiles: storedGitDirtyFiles,
-      gitDirtySubmodules: storedGitDirtySubmodules,
-      gitFlaggedFiles: storedGitFlaggedFiles,
-      symlinks: storedSymlinks,
-      unlistedSymlinkTargets: storedUnlistedSymlinkTargets,
-      ...parsedWithoutDerivedPaths
-    } = parsed;
-    // A recorded path list is usable only when every entry stays inside the project root.
-    const sanitizeRecordedPaths = (stored: unknown): string[] | undefined => {
-      if (!Array.isArray(stored)) return undefined;
-      const sanitized = sanitizeManifestTransientFilesForRoot(projectRoot, parsed.projectRoot, stored);
-      return sanitized.length === stored.length ? sanitized : undefined;
-    };
-    const gitDirtyFiles = sanitizeRecordedPaths(storedGitDirtyFiles);
-    const gitDirtySubmodules = sanitizeRecordedPaths(storedGitDirtySubmodules);
-    const gitFlaggedFiles = resolveRecordedRelativePaths(projectRoot, storedGitFlaggedFiles);
-    const symlinks = resolveRecordedRelativePaths(projectRoot, storedSymlinks);
-    const unlistedSymlinkTargets = validateUnlistedSymlinkTargets(storedUnlistedSymlinkTargets);
-    const declaredContainers = resolveManifestDeclaredContainers(
-      projectRoot,
-      parsed.projectRoot,
-      storedDeclaredContainers,
-    );
-    const migrated: IndexManifest = {
-      ...parsedWithoutDerivedPaths,
-      version: MANIFEST_VERSION,
-      projectRoot: path.resolve(projectRoot).replace(/\\/g, "/"),
-      files: transformManifestEntries(projectRoot, relativeFiles, false),
-      transientFiles: sanitizeManifestTransientFilesForRoot(projectRoot, parsed.projectRoot, parsed.transientFiles),
-      ...(symlinks !== undefined ? { symlinks } : {}),
-      ...(unlistedSymlinkTargets !== undefined ? { unlistedSymlinkTargets } : {}),
-      ...(declaredContainers !== undefined ? { declaredContainers } : {}),
-      ...(gitDirtyFiles !== undefined ? { gitDirtyFiles } : {}),
-      ...(gitDirtySubmodules !== undefined ? { gitDirtySubmodules } : {}),
-      ...(gitFlaggedFiles !== undefined ? { gitFlaggedFiles } : {}),
-    };
-    Reflect.deleteProperty(migrated, "symlinkDirectories");
-    Reflect.deleteProperty(migrated, "symlinkDirectoriesRootMtimeMs");
-    return migrated;
+    const manifest = restoreManifest(projectRoot, rest, transformManifestEntries(projectRoot, relativeFiles, false));
+    if (typeof stamp === "object" && isUntouched(stamp, (await readStamp(manifestPath)) ?? "nothing")) {
+      heldManifest = { file: manifestPath, projectRoot, stamp, manifest };
+    }
+    return { ...manifest };
   } catch (error) {
     if (!isFileSystemErrorCode(error, "ENOENT")) {
       recordCacheCorruption(report, manifestPath, stringifyUnknown(error), opts?.logLevel);
@@ -524,6 +508,57 @@ export async function loadManifest(
     }
     return null;
   }
+}
+
+/** What a stored manifest says about the project where it stands now, with its entries, whose paths are absolute. */
+function restoreManifest(
+  projectRoot: string,
+  stored: Omit<IndexManifest, "files">,
+  files: Record<string, ManifestFileEntry>,
+): IndexManifest {
+  // A recorded `symlinkDirectories` hint from an earlier version is not read, and its keys are not carried forward:
+  // only a root-level change refreshed it.
+  const {
+    declaredContainers: storedDeclaredContainers,
+    gitDirtyFiles: storedGitDirtyFiles,
+    gitDirtySubmodules: storedGitDirtySubmodules,
+    gitFlaggedFiles: storedGitFlaggedFiles,
+    symlinks: storedSymlinks,
+    unlistedSymlinkTargets: storedUnlistedSymlinkTargets,
+    ...storedWithoutDerivedPaths
+  } = stored;
+  // A recorded path list is usable only when every entry stays inside the project root.
+  const sanitizeRecordedPaths = (recorded: unknown): string[] | undefined => {
+    if (!Array.isArray(recorded)) return undefined;
+    const sanitized = sanitizeManifestTransientFilesForRoot(projectRoot, stored.projectRoot, recorded);
+    return sanitized.length === recorded.length ? sanitized : undefined;
+  };
+  const gitDirtyFiles = sanitizeRecordedPaths(storedGitDirtyFiles);
+  const gitDirtySubmodules = sanitizeRecordedPaths(storedGitDirtySubmodules);
+  const gitFlaggedFiles = resolveRecordedRelativePaths(projectRoot, storedGitFlaggedFiles);
+  const symlinks = resolveRecordedRelativePaths(projectRoot, storedSymlinks);
+  const unlistedSymlinkTargets = validateUnlistedSymlinkTargets(storedUnlistedSymlinkTargets);
+  const declaredContainers = resolveManifestDeclaredContainers(
+    projectRoot,
+    stored.projectRoot,
+    storedDeclaredContainers,
+  );
+  const migrated: IndexManifest = {
+    ...storedWithoutDerivedPaths,
+    version: MANIFEST_VERSION,
+    projectRoot: path.resolve(projectRoot).replace(/\\/g, "/"),
+    files,
+    transientFiles: sanitizeManifestTransientFilesForRoot(projectRoot, stored.projectRoot, stored.transientFiles),
+    ...(symlinks !== undefined ? { symlinks } : {}),
+    ...(unlistedSymlinkTargets !== undefined ? { unlistedSymlinkTargets } : {}),
+    ...(declaredContainers !== undefined ? { declaredContainers } : {}),
+    ...(gitDirtyFiles !== undefined ? { gitDirtyFiles } : {}),
+    ...(gitDirtySubmodules !== undefined ? { gitDirtySubmodules } : {}),
+    ...(gitFlaggedFiles !== undefined ? { gitFlaggedFiles } : {}),
+  };
+  Reflect.deleteProperty(migrated, "symlinkDirectories");
+  Reflect.deleteProperty(migrated, "symlinkDirectoriesRootMtimeMs");
+  return migrated;
 }
 
 /**
@@ -534,15 +569,22 @@ function serializeIndexManifest(manifest: IndexManifest): string {
   return JSON.stringify(manifest);
 }
 
+/** Writes `manifest`. With its entries as `loadManifest` gives them, `files`, the next load need not read them. */
 export async function writeManifest(
   projectRoot: string,
   opts: BuildOptions | undefined,
   manifest: IndexManifest,
+  files?: Record<string, ManifestFileEntry>,
 ): Promise<boolean> {
   try {
     const manifestPath = manifestFilePath(projectRoot, opts);
     await fsp.mkdir(path.dirname(manifestPath), { recursive: true });
-    await writeManifestAtomically(manifestPath, serializeIndexManifest(manifest));
+    const stamp = await writeManifestAtomically(manifestPath, serializeIndexManifest(manifest));
+    if (stamp && files) {
+      const stored = JSON.parse(serializeIndexManifest({ ...manifest, files: {} })) as IndexManifest;
+      const held = restoreManifest(projectRoot, stored, files);
+      heldManifest = { file: manifestPath, projectRoot, stamp, manifest: held };
+    }
     return true;
   } catch (error) {
     logWithLevel(opts?.logLevel, "warn", "Warning: Failed to write manifest:", error);

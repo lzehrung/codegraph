@@ -18,6 +18,7 @@ import {
   type Site,
 } from "./helpers/warm-builds.js";
 
+import { byEngine } from "./helpers/engine.js";
 /** A file deeper than the syntax projection depth limit has no syntax tree, as one over the node limit has none. */
 const NESTED = `${"(".repeat(700)}1${")".repeat(700)}`;
 const MODULE = "go.mod";
@@ -87,10 +88,14 @@ describe("Go method renames beside an unreadable package file", () => {
             });
             expect(preview.safe, token).toBe(false);
             expect(preview.unsafeSites).toContainEqual(
-              expect.objectContaining({
-                reason: "ambiguous_target",
-                provenance: expect.objectContaining({ reason: expect.stringContaining("Go interface satisfaction") }),
-              }),
+              byEngine(
+                "a Go package file known only by its words",
+                expect.objectContaining({
+                  reason: "ambiguous_target",
+                  provenance: expect.objectContaining({ reason: expect.stringContaining("Go interface satisfaction") }),
+                }),
+                expect.objectContaining({ reason: "unresolved_reference", uncheckedFiles: [SKIPPED] }),
+              ),
             );
           }
         };
@@ -201,10 +206,20 @@ describe("Go promoted field beside an unreadable method of the outer type", () =
         expect(result.references[0]).toEqual({
           coverage: "partial",
           sites: ["p/types.go:13:8", "p/types.go:3:2"],
+          ...byEngine(
+            "a Go package file known only by its words",
+            {},
+            { unaccountedOccurrence: "p/generated.go:2:17" },
+          ),
         });
         expect(result.references[1]).toEqual({
           coverage: "partial",
           sites: ["r/decoy.go:2:20", "r/decoy.go:3:34"],
+          ...byEngine(
+            "a Go package file known only by its words",
+            {},
+            { unaccountedOccurrence: "p/generated.go:2:17" },
+          ),
         });
         // The rename leaves the unproven `o.Name` (11:8) alone and stays unsafe.
         expect(result.renames).toEqual([
@@ -266,8 +281,17 @@ describe("Go promoted method through two embedding levels beside an unreadable f
       eachIndexMode(fixture, async (index) => {
         const result = await answers(fixture, index, uses, [coreRun, decoyRun]);
         expect(result.gotos).toEqual(["not_found", directAt, coreRunAt, "r/decoy.go:3:18"]);
-        expect(result.references[0]).toEqual({ coverage: "partial", sites: [coreRunAt, "p/use.go:3:39"] });
-        expect(result.references[1]).toEqual({ coverage: "partial", sites: ["r/decoy.go:3:18", "r/decoy.go:4:42"] });
+        const doubt = byEngine(
+          "a Go package file known only by its words",
+          {},
+          { unaccountedOccurrence: "p/generated.go:2:18" },
+        );
+        expect(result.references[0]).toEqual({ coverage: "partial", sites: [coreRunAt, "p/use.go:3:39"], ...doubt });
+        expect(result.references[1]).toEqual({
+          coverage: "partial",
+          sites: ["r/decoy.go:3:18", "r/decoy.go:4:42"],
+          ...doubt,
+        });
         expect(result.renames[0]).toEqual({ safe: false, sites: [coreRunAt, "p/use.go:3:39"] });
         // The detailed graph keeps the edge to `Direct` and never links the decoy package's `Run`.
         expect(result.callTargets).toContainEqual(

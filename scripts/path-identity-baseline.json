@@ -1380,14 +1380,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
-      "fingerprint": "7e75f811a6af3d6ac6950ee61f51b7d34b34bf457fa92bcb4ed7eeb944e43e6f",
-      "expression": "cacheProbes . get ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "buildProjectIndexIncrementalInProbeCache",
       "fingerprint": "819da769d4bb6eacffdddd3d46149abb68b05f2a82e265ea0c3ed3d19530a69e",
       "expression": "new Set ( [ ... changedFiles , ... transientFiles ] )",
@@ -1776,14 +1768,6 @@
       "fingerprint": "dcebc60b800bd3dc71f78d2d255af1cf99a72f1c8a4d3eae80eef4a69e02b5f2",
       "expression": "args . recoverJsonFiles . has ( file )",
       "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
-      "fingerprint": "df32596375fc7cd23b0dbbad04a533be1265e2ed623c71992c4cbab8a1d9355b",
-      "expression": "fileSignatures . get ( file )",
-      "count": 2
     },
     {
       "file": "src/indexer/build-index.ts",

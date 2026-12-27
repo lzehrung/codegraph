@@ -580,25 +580,19 @@ const SIGNATURE_CASES: FreshnessCase[] = [
     },
   },
   {
-    name: "an edit that keeps the file's size and mtime, which the scan cannot tell from no edit",
+    name: "an edit that keeps the file's size and mtime",
     options: OPEN_BURST,
     setup: async (root) => {
       await fs.utimes(path.join(root, "src", "lib.ts"), FIXED_TIME, FIXED_TIME);
       return [];
     },
-    run: async ({ seam, root, clock }) => {
+    run: async ({ seam, root }) => {
       await expectAnsweredWithoutScan(seam, "helper");
       const file = path.join(root, "src", "lib.ts");
       await writeSource(root, "src/lib.ts", libSource("helpex"));
       await fs.utimes(file, FIXED_TIME, FIXED_TIME);
       seam.fake.report(EDIT("src/lib.ts"));
-      // The stat finds the signature that the snapshot recorded, so the old answer stands, without a scan.
-      await expectAnsweredWithoutScan(seam, "helper");
-      // The scan that the minute brings finds the same signature and keeps the same answer.
-      clock.advance(WATCHED_FRESHNESS_MAX_AGE_MS);
-      const plans = countFilePlans();
-      expect(await seam.symbolNames("helpex")).not.toContain("helpex");
-      expect(plans()).toBeGreaterThan(0);
+      expect(await seam.symbolNames("helpex")).toContain("helpex");
     },
   },
 ];

@@ -90,6 +90,7 @@ const index = await buildProjectIndex(root, {
 Codegraph needs the native parser package `@lzehrung/codegraph-native` to parse source code. There is no reduced or JavaScript-only fallback mode.
 
 - **Missing native addon:** throws an error; diagnose with `isNativeTreeSitterAvailable()` or `codegraph doctor`.
+- **Engine:** the Rust engine reads Go, JavaScript, and TypeScript, and the TypeScript engine every other language ([Engines](./language-parity.md#engines)). `BuildReport.engine.families` names the engine of each language family and the reason of a fallback. `CODEGRAPH_ENGINE=typescript` selects the TypeScript engine for all languages; a value other than `rust` or `typescript` throws.
 - **Skips and query failures:** oversized files report `sourceTooLarge` in `BuildReport`; failed native queries report `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their extractors.
 - **Evicted file changed:** `goToDefinition`, `findReferences`, and `buildSymbolGraphDetailed` throw `StaleQuerySourceError` if a file changed or disappeared after syntax eviction. Rebuild the index or call `session.invalidate()`.
 - **Missing or ambiguous target:** `resolveSymbolTarget` returns `{ status: "exact" | "ambiguous" | "not_found" }`. `findReferences` returns `not_found` for non-code module targets such as synthetic JSON default exports; rename previews mark them unsafe.
@@ -162,6 +163,8 @@ console.log(index.byFile.size, index.graph.edges.length);
 Resolve a user or search target to an exact declaration, list symbols in a file, or search symbols across the project.
 
 Use `resolveSymbolTarget(index, input)` with a symbol handle, `file::symbol`, `file:line[:column]`, or an exact name. Inside agent snapshots, use `requireSemanticSymbol()` to throw a clear error instead of checking a status union.
+
+When `goToDefinition` follows an import, `via.importedFrom` names the file imported, including a barrel that re-exports the declaration. For a Go package resolved by the Rust engine, it names the file that declares the selected symbol instead of a representative package file.
 
 For workspace-wide search on a `ProjectIndex`, call `queryWorkspaceSymbols(index, request)` (exported as `workspaceSymbols` on `/indexer` and `/agent`). For one file, call `listSymbols(index, { file, includeImports })` and pass its returned IDs to `goToDefinitionById` and `findReferencesById`.
 

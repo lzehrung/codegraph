@@ -15,6 +15,7 @@ import { closeDiskCacheDatabase } from "../../src/indexer/build-cache/module-cac
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
+import { byEngine } from "./engine.js";
 import type { MatrixCell } from "../call-form-matrix/types.js";
 
 /** A call through a receiver typed by `T`: either the class `T` (a member is expected) or a type parameter `T` (none). */
@@ -55,6 +56,8 @@ export type TypeParameterReceiverRow = {
   use: string;
   /** Declaration of the member on the class `T`. */
   declaration: { file: string; line: number; token: string };
+  /** A method supplied by a constraint, where the test expects the engine to follow it. */
+  constraint?: TypeParameterReceiverRow["declaration"];
   sites: readonly TypeParameterReceiverSite[];
 };
 
@@ -196,6 +199,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "main.go",
     declaration: { file: "t.go", line: 5, token: "Hello" },
+    constraint: { file: "t.go", line: 7, token: "Hello" },
     sites: [
       { line: 5, token: "Hello", caller: "Bounded", resolves: false },
       { line: 6, token: "Hello", caller: "Bounded", resolves: false },
@@ -221,6 +225,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "main.go",
     declaration: { file: "main.go", line: 7, token: "Hello" },
+    constraint: { file: "main.go", line: 3, token: "Hello" },
     sites: [
       { line: 11, token: "Hello", caller: "Bounded", resolves: false },
       { line: 12, token: "Hello", caller: "Bounded", resolves: false },
@@ -259,6 +264,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "main.go",
     declaration: { file: "main.go", line: 7, token: "Hello" },
+    constraint: { file: "main.go", line: 3, token: "Hello" },
     sites: [
       { line: 12, token: "Hello", caller: "Method", resolves: false },
       { line: 16, token: "Hello", caller: "Shared", resolves: false },
@@ -307,6 +313,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
       },
       use: `m.${language}`,
       declaration: { file: `t.${language}`, line: 1, token: "hello" },
+      constraint: { file: `i.${language}`, line: 1, token: "hello" },
       sites: [
         { line: 3, token: "hello", caller: "bounded", resolves: false },
         { line: 4, token: "hello", caller: "method", resolves: false },
@@ -446,6 +453,8 @@ async function expectRowConsumers(
   const useLines = row.files[row.use]!.split("\n");
   const declarationFile = paths[row.declaration.file]!;
   const declarationLines = row.files[row.declaration.file]!.split("\n");
+  const difference = row.language === "go" ? "a Go constraint method" : "a type parameter";
+  const constraint = row.constraint && byEngine(difference, undefined, row.constraint);
 
   for (const site of row.sites) {
     const label = `${scope}: ${row.language} ${row.use}:${site.line}`;
@@ -454,14 +463,19 @@ async function expectRowConsumers(
       line: site.line,
       column: columnOf(useLines, site.line, site.token),
     });
-    if (!site.resolves) {
+    const target = site.resolves ? row.declaration : constraint;
+    if (!target) {
       expect(result.status, label).toBe("not_found");
       continue;
     }
     expect(result.status, label).toBe("ok");
-    if (result.status !== "ok") throw new Error(`${label}: expected the member of class T`);
-    expect(normalizePath(result.definition.file), label).toBe(declarationFile);
-    expect(result.definition.range.start.line, label).toBe(row.declaration.line);
+    if (result.status !== "ok") throw new Error(`${label}: expected the declared receiver method`);
+    expect(normalizePath(result.definition.file), label).toBe(paths[target.file]);
+    expect(result.definition.range.start.line, label).toBe(target.line);
+    if (!site.resolves) {
+      const column = columnOf(row.files[target.file]!.split("\n"), target.line, target.token);
+      expect(result.definition.range.start.column, label).toBe(column);
+    }
   }
 
   const references = await findReferences(index, {

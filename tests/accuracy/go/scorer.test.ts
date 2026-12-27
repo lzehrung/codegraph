@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { scoreView } from "../../../scripts/accuracy/go/scorer.mjs";
-import { parseAnswer, sourceFiles } from "../../../scripts/accuracy/go/schema.mjs";
+import { prepareView } from "../../../scripts/accuracy/go/scorer.mjs";
+import { parseAnswer, readAnswer, sourceFiles } from "../../../scripts/accuracy/go/schema.mjs";
+import { textDigest } from "../../../scripts/accuracy/shared/projects.mjs";
 import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 
 type Position = [file: number, line: number, column: number];
@@ -18,6 +19,42 @@ function edit(start: Position, before: string, after: string) {
 }
 
 describe("Go compiler answer scorer", () => {
+  it("refuses a different well-formed answer for the very same sources and build", () => {
+    const project = fileURLToPath(new URL("cases/relations/", import.meta.url));
+    const archive = new URL("answers/accuracy-go-cases-relations.default.json.gz", import.meta.url);
+    const original = gunzipSync(readFileSync(archive)).toString("utf8");
+    const altered = JSON.parse(original);
+    altered.production.sites.find((site: { n: string; r: string }) => site.r === "use" && site.n === "Active").t = [
+      2, 8, 2,
+    ];
+    const files = sourceFiles(project);
+    const variant = { tags: "", answerSha256: textDigest(original) };
+    const other = JSON.stringify(altered);
+    expect(parseAnswer(other, files, []).production.files).toEqual([0, 2]);
+    expect(() => readAnswer(other, files, variant)).toThrow(/manifest/);
+    expect(readAnswer(original, files, variant).production.files).toEqual([0, 2]);
+  });
+  it.each([
+    ["TestValue", "TestCodegraphTruthName"],
+    ["Benchmark", "BenchmarkCodegraphTruthName"],
+    ["Testify", "CodegraphTruthName"],
+    ["value", "codegraphTruthName"],
+  ])("proposes a name for %s that the test runner treats alike", async (name, expected) => {
+    const site = at(1);
+    const view = { files: [0], sites: [{ p: site, n: name, r: "def", t: site }], imports: [], implements: [] };
+    const proposed: string[] = [];
+    const observed = {
+      definition: () => site,
+      references: (p: Position) => ({ target: p, complete: true, sites: [] }),
+      rename(p: Position, next: string) {
+        proposed.push(next);
+        return { safe: true, edits: [edit(p, name, next)] };
+      },
+    };
+    await prepareView({ files: ["fixture_test.go"] }, view, observed);
+    expect(proposed[0]).toMatch(new RegExp(`^${expected}(?:_[\\d_]+)?$`));
+  });
+
   it("distinguishes shared wrong answers from exact answers and detects incomplete claims and extra edits", async () => {
     const value = at(1, 6);
     const decoy = at(2, 6);
@@ -56,7 +93,8 @@ describe("Go compiler answer scorer", () => {
         edits: [edit(value, "Value", next), edit(call, "Value", next), edit(decoy, "Value", next)],
       }),
     };
-    const score = await scoreView({ files }, view, observed);
+    const finish = await prepareView({ files }, view, observed);
+    const score = await finish();
     expect(score.counts).toEqual({ right: 3, wrong: 1, missing: 1, refusesCorrectly: 1, claimsNonProject: 1 });
     expect(score.wrong).toMatchObject([
       { at: ["fixture.go", 4, 1], expected: ["fixture.go", 1, 6], actual: ["fixture.go", 2, 6], result: "wrong" },
@@ -73,6 +111,17 @@ describe("Go compiler answer scorer", () => {
       },
     ]);
     expect(score.refCounts).toMatchObject({ complete: 1, partial: 1, falseComplete: 1 });
+    expect(score.wrongPartial).toMatchObject([
+      {
+        at: ["fixture.go", 2, 6],
+        missing: [],
+        extra: [
+          ["fixture.go", 3, 1],
+          ["fixture.go", 6, 1],
+        ],
+      },
+    ]);
+    expect(score.refCounts.wrongPartialSites).toBe(2);
     expect(score.falseSafe).toMatchObject([
       {
         at: ["fixture.go", 1, 6],

@@ -140,6 +140,7 @@ import type {
 } from "./name-resolution-types.js";
 import { scopeNodesFor } from "./scope-nodes.js";
 import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
+import { findUnreadScriptUse, reachesDefinition, unreadScriptCoverage } from "./unread-script.js";
 
 const EXPORT_FROM_PATTERN = new RegExp(String.raw`\bexport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*(["'])([^"']+)\2`, "gu");
 const NAMESPACE_EXPORT_PATTERN = new RegExp(
@@ -820,7 +821,6 @@ export async function findUnprovenNamedOccurrenceFile(
   definition: SymbolDef,
   origin: ParsedFileContext,
   definitionName: SyntaxNodeLike,
-  importers: readonly FileId[],
   hasReference: (file: FileId, range: Range) => boolean,
   inFamily: (definition: SymbolDef) => boolean,
   resolveDefinition: ReferenceDefinitionResolver,
@@ -836,34 +836,20 @@ export async function findUnprovenNamedOccurrenceFile(
     !definition.isMember &&
     originModule &&
     referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
-  let reaching: ReadonlySet<string> | undefined;
-  // Whether a file can see the definition. An object can bring its members through modules that never name them.
-  const reaches = (key: string): boolean => {
-    reaching ??= definition.isMember
-      ? reverseReachableModules(index, [definition.file], { throughImports: true }).keys
-      : new Set([originKey, ...importers.map(fileIdentityKey)]);
-    return reaching.has(key);
-  };
-  for (const { file, key, support, module } of referenceModuleTable(index).entries) {
-    if (!support) continue;
-    const hidesUses = support.unreadScriptFamily === family;
-    if (!hidesUses && dependencyFamilyOfLanguage(support.id) !== family) continue;
-    if (hidesUses && !module.imports.length) continue;
+  const unread = fileLocal ? undefined : findUnreadScriptUse(index, definition);
+  if (unread) return unreadScriptCoverage(unread);
+  const reaches = reachesDefinition(index, definition);
+  for (const entry of referenceModuleTable(index).entries) {
+    const { file, key, support } = entry;
+    if (!support || dependencyFamilyOfLanguage(support.id) !== family) continue;
     const filter = index.bloomFilters?.get(key);
     if (!bloomFilterMayContainName(filter, support, names)) continue;
-    const use = detectSFCFramework(file) && reaches(key) && (await findTemplateUse(index, file, definition.localName));
-    if (use) return unaccountedAt(file, use);
+    if (detectSFCFramework(file) && (key === originKey || reaches(entry))) {
+      const use = await findTemplateUse(index, file, definition.localName);
+      if (use) return unaccountedAt(file, use);
+    }
     const readsLabels = onlyLabels || (!!fileLocal && key !== originKey);
     if (readsLabels && !checksStrings && !bloomFilterMayContainName(filter, support, callNames.slice(-1))) continue;
-    if (hidesUses) {
-      if (!reaches(key)) continue;
-      return {
-        scope: "indexed_candidates",
-        state: "partial",
-        reasons: ["strategy_unavailable"],
-        affectedFiles: [file],
-      };
-    }
     try {
       const parsed = key === originKey ? origin : await ensureParsedContextForIndex(index, file);
       const { sup } = parsed;

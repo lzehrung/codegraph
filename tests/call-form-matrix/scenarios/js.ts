@@ -281,12 +281,16 @@ console.log(api.call(), @[u3]helper());
   return "node";
 }
 `,
+      "native.js": `export function @[native]open() {
+  return "native";
+}
+`,
       "main.js": `import { @[i]open } from "#platform";
 console.log(@[u]open());
 `,
     },
-    // A build without conditions takes `default`, so opening it is defensible.
-    uses: { u: ["node", null] },
+    // No condition selects `native`.
+    uses: { u: { builds: ["node", "web"] } },
     refs: { node: { possible: ["i", "u"], optional: ["web"] }, web: { possible: ["i", "u"], optional: ["node"] } },
     renames: [{ of: "node", to: "connect", unsafe: true, edits: ["web", "node", "i", "u"] }],
   },
@@ -417,6 +421,49 @@ console.log(user.@[u1]log(), user.constructor.@[u3]table(), User.@[u2]table(), n
     renames: [
       { of: "st", to: "tableName", edits: ["st", "u2", "u3"] },
       { of: "mix", to: "write", edits: ["mix", "u1"] },
+    ],
+  },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "main.js": `class Product {
+  @[other]amount() {
+    return 2;
+  }
+}
+class Cart extends Product {
+  @[fn]price() {
+    return 1;
+  }
+}
+const cart = new Cart();
+console.log(cart.@[u1]price(), cart.@[u2]amount());
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": "A JavaScript class or object body stands in one place.",
+  "implicit-name": {
+    proof: "run",
+    files: {
+      "lib.js": `exports.@[fn]load = () => "text";
+`,
+      "main.js": `const { @[u0]load } = require("./lib");
+console.log(@[u]load());
+`,
+    },
+    uses: { u0: "fn", u: "fn" },
+    refs: { fn: ["u0", "u"] },
+    renames: [
+      { of: "fn", to: "module", unsafe: true },
+      { of: "fn", to: "exports", unsafe: true },
+      { of: "fn", to: "loadAll", edits: ["fn", "u0", "u"] },
     ],
   },
 };

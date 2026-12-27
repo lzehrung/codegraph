@@ -1,3 +1,5 @@
+import type { EngineBinding } from "../engine/contracts.js";
+
 export type NativePoint = {
   row: number;
   column: number;
@@ -179,7 +181,7 @@ export type NativeBinding = {
   tryLockExclusive?: (filePath: string) => NativeExclusiveLock | null | undefined;
   tokenizeDuplicateSource?: (source: string) => NativeDuplicateTokens;
   supportedLanguageIds: () => string[];
-};
+} & Partial<EngineBinding>;
 
 export type NativeBindingOrigin = {
   mode: "workspace" | "package" | "cache";

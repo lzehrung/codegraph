@@ -120,15 +120,12 @@ export function nodeForDef(def: {
   lineSpan?: number;
   complexity?: number;
 }): SymbolNode {
-  return {
-    id: defNodeId(def),
-    file: def.file,
-    name: def.localName,
-    kind: normalizeSymbolNodeKind(def.kind),
-    ...(def.docstring ? { docstring: def.docstring } : {}),
-    ...(def.lineSpan ? { lineSpan: def.lineSpan } : {}),
-    ...(typeof def.complexity === "number" ? { complexity: def.complexity } : {}),
-  };
+  const kind = normalizeSymbolNodeKind(def.kind);
+  const node: SymbolNode = { id: defNodeId(def), file: def.file, name: def.localName, kind };
+  if (def.docstring) node.docstring = def.docstring;
+  if (def.lineSpan) node.lineSpan = def.lineSpan;
+  if (typeof def.complexity === "number") node.complexity = def.complexity;
+  return node;
 }
 
 function normalizeFileFilter(files?: Set<FileId>): Set<string> | undefined {

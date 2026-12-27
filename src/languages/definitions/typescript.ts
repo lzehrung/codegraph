@@ -265,13 +265,17 @@ const BASE_HELPERS = {
   // (registered above) and its parameters would land in the enclosing scope.
   createsFunctionScope: nodeTypeIn([...ECMASCRIPT_FUNCTION_SCOPE_TYPES, "generator_function"]),
   referenceSpelling: ecmaReferenceSpelling,
-  identifierValidation: ECMASCRIPT_IDENTIFIER_VALIDATION,
+  identifierValidation: {
+    ...ECMASCRIPT_IDENTIFIER_VALIDATION,
+    reservedTypeNames: /^(?:any|bigint|boolean|never|number|object|string|symbol|undefined|unknown)$/,
+  },
   supportsCrossModuleSymbols: true,
 };
 
 export const TYPESCRIPT_DEF: LanguageDefinition = {
   id: "ts",
   extensions: [".ts", ".mts", ".cts"],
+  rustEngineManifests: "node-package",
   structure: BASE_STRUCTURE,
   graph: BASE_GRAPH,
   supportsExportFromReferences: true,
@@ -288,6 +292,7 @@ registerLanguage(TYPESCRIPT_DEF);
 export const TSX_DEF: LanguageDefinition = {
   id: "tsx",
   extensions: [".tsx"],
+  rustEngineManifests: "node-package",
   structure: BASE_STRUCTURE,
   graph: BASE_GRAPH,
   supportsExportFromReferences: true,

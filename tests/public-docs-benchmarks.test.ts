@@ -127,6 +127,7 @@ interface BenchmarkResults {
     nodeVersion: string;
     platform: string;
     arch: string;
+    engine: string;
     cpuModel: string;
     logicalCpus: number;
     totalMemoryBytes: number;
@@ -274,6 +275,7 @@ function makeResults(runs: BenchmarkRun[], input: ResultsInput = {}): BenchmarkR
       nodeVersion: "v24.0.0",
       platform: "linux",
       arch: "x64",
+      engine: "rust",
       cpuModel: "test cpu",
       logicalCpus: 4,
       totalMemoryBytes: 1024,
@@ -606,6 +608,7 @@ describe("public documentation benchmark runner contracts", () => {
       nodeVersion: "v24.0.0",
       platform: "test-platform",
       arch: "test-arch",
+      engine: "rust",
       cpuModel: "test cpu",
       logicalCpus: 2,
       totalMemoryBytes: 4096,
@@ -957,6 +960,7 @@ describe("public documentation benchmark runner contracts", () => {
           nodeVersion: "v24.0.0",
           platform: "linux",
           arch: "x64",
+          engine: "rust",
           cpuModel: "test cpu",
           logicalCpus: 4,
           totalMemoryBytes: 1024,

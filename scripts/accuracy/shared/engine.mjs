@@ -1,5 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { engineMode, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
 import { copyInput, withTempTree } from "./projects.mjs";
 import { positionKey } from "./scorer.mjs";
 
@@ -7,14 +8,32 @@ const BUILD = { cache: "off", threads: 1, logLevel: "silent", useNativeWorkers: 
 
 export async function openEngine(dist) {
   const load = (name) => import(pathToFileURL(path.resolve(dist, name)).href);
-  const [api, parsed, preview, analysis] = await Promise.all([
+  const [api, parsed, preview, analysis, addon, languages, dependency] = await Promise.all([
     load("index.js"),
     load("indexer/parsed-cache.js"),
     load("agent/rename-preview.js"),
     load("analysis-summary.js"),
+    verifyCheckout(dist),
+    load("languages.js"),
+    load("indexer/dependency-recorder.js"),
   ]);
   if (!api.isNativeTreeSitterAvailable()) throw new Error("The scorer requires a native-enabled engine build.");
-  return { ...api, ...parsed, ...preview, ...analysis };
+  return {
+    ...api,
+    ...parsed,
+    ...preview,
+    ...analysis,
+    checkEngine(index, files, context) {
+      const families = new Set();
+      for (const file of files) {
+        const support = languages.supportForFileWithoutHeaderSample(file, index.languageExtensions);
+        if (support) families.add(dependency.dependencyFamilyOfLanguage(support.id));
+      }
+      // No engine answers for a project without files.
+      if (!families.size && !index.byFile.size) return;
+      requireEngineReport(index.buildReport, addon, engineMode(), context, families);
+    },
+  };
 }
 
 /**
@@ -29,6 +48,7 @@ export function withEngine(engine, source, { table, files, support }, callback) 
       files.map((file) => path.join(root, file)),
       BUILD,
     );
+    engine.checkEngine(index, files, source);
     const relative = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
     const indices = new Map(table.map((file, i) => [file, i]));
     const position = (file, value) => [indices.get(relative(file)) ?? -1, value.line, value.column];
@@ -50,6 +70,8 @@ export function withEngine(engine, source, { table, files, support }, callback) 
     const contexts = new Map();
     let snapshot;
     return callback({
+      /** Every definition that the engine lists or has answered with. */
+      declared: () => [...definitions].map(([key, def]) => ({ at: key.split(":").map(Number), name: def.localName })),
       async definition(at) {
         const req = request(at);
         if (!req) return null;
@@ -89,17 +111,7 @@ export function withEngine(engine, source, { table, files, support }, callback) 
             includeFilenames: false,
             maxEdits: 10_000,
           });
-          return {
-            safe: result.safe,
-            edits: result.safe
-              ? result.edits.map(({ file, range, oldText, newText }) => ({
-                  start: position(file, range.start),
-                  end: position(file, range.end),
-                  before: oldText,
-                  after: newText,
-                }))
-              : [],
-          };
+          return renameOffer(result, position);
         } catch (error) {
           if (error instanceof Error && error.message.startsWith("Symbol handle is stale or missing.")) return null;
           return { failed: true };
@@ -107,4 +119,33 @@ export function withEngine(engine, source, { table, files, support }, callback) 
       },
     });
   });
+}
+
+// This is not a user-visible safe preview. The product reports the candidate
+// test cap as an unsafe site and can skip subsequent occurrence proofs.
+// Retain the edits only when that cap is the sole reported obstacle.
+export function renameOffer(result, position) {
+  const site = result.unsafeSites[0];
+  const safeApartFromTestLimit =
+    !result.safe &&
+    result.omittedCounts.candidateTests > 0 &&
+    !result.omittedCounts.edits &&
+    !result.conflicts.length &&
+    result.unsafeSites.length === 1 &&
+    site.reason === "limit_exceeded" &&
+    site.provenance.reason === "Candidate test scan exceeded the response limit." &&
+    (result.freshness.state === "fresh" || result.freshness.state === "refreshed");
+  return {
+    safe: result.safe,
+    safeApartFromTestLimit,
+    edits:
+      result.safe || safeApartFromTestLimit
+        ? result.edits.map(({ file, range, oldText, newText }) => ({
+            start: position(file, range.start),
+            end: position(file, range.end),
+            before: oldText,
+            after: newText,
+          }))
+        : [],
+  };
 }

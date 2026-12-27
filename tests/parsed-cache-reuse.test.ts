@@ -2,10 +2,12 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { buildProjectIndex, type BuildReport } from "../src/index.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 describe("Parsed cache reuse", () => {
   it("reuses cached parse outputs on the second build", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("dg-parsed-cache-");
     const utilPath = path.join(root, "util.ts");
     const mainPath = path.join(root, "main.ts");
@@ -24,6 +26,7 @@ describe("Parsed cache reuse", () => {
   });
 
   it("reparses only changed files and hits cache for the rest", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("dg-parsed-cache-change-");
     const utilPath = path.join(root, "util.ts");
     const mainPath = path.join(root, "main.ts");

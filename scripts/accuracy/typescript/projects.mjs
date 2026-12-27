@@ -4,6 +4,7 @@ import { git, REPO } from "../shared/projects.mjs";
 import { SOURCE_FILE } from "./judge.mjs";
 
 export const ANSWERS = path.join(REPO, "tests/accuracy/typescript/answers");
+const PROGRAMS = path.join(REPO, "tests/accuracy/typescript/programs.json");
 const EDGE = "tests/edge-corpus/typescript";
 const SAMPLES = "tests/samples";
 const CASES = "tests/accuracy/typescript/cases";
@@ -117,35 +118,57 @@ function zodOptions(root) {
 }
 
 const PINNED = [
-  { id: "hono", source: "src", support: ["package.json", "tsconfig*.json"], options: honoOptions },
+  { id: "hono", source: ["src"], support: ["package.json", "tsconfig*.json"], options: honoOptions },
   {
     id: "zod",
-    source: "packages/zod/src",
+    source: ["packages/zod/src"],
     support: ["package.json", "tsconfig.json", ".configs", "packages/zod/package.json", "packages/zod/tsconfig.json"],
     options: zodOptions,
   },
+  // Plain CommonJS (ISC licence): most files export one function, and the index publishes all of them by their names.
+  {
+    id: "semver",
+    url: "https://github.com/npm/node-semver.git",
+    commit: "a25789b09b1192fa8414c35f2cd679ae2e1d5192",
+    source: ["index.js", "preload.js", "bin", "classes", "functions", "internal", "ranges"],
+    support: ["package.json"],
+    options: () => ({ checkJs: true }),
+  },
 ];
 
+export const isPinned = (id) => PINNED.some((spec) => spec.id === id);
+
 function pinnedProject(pinnedDir, spec) {
-  const pin = JSON.parse(fs.readFileSync(path.join(REPO, PINS), "utf8")).find(({ id }) => id === spec.id);
+  const pins = JSON.parse(fs.readFileSync(path.join(REPO, PINS), "utf8"));
+  const { commit } = spec.commit ? spec : pins.find(({ id }) => id === spec.id);
   const root = path.resolve(pinnedDir, spec.id);
-  if (git(root, "rev-parse", "HEAD") !== pin.commit || git(root, "status", "--porcelain", "--untracked-files=all")) {
-    throw new Error(`${spec.id} must be a clean checkout of the commit in ${PINS}.`);
+  if (git(root, "rev-parse", "HEAD") !== commit || git(root, "status", "--porcelain", "--untracked-files=all")) {
+    throw new Error(`${spec.id} must be a clean checkout of ${commit}.`);
   }
-  const files = [spec.source, ...spec.support]
+  const files = [...spec.source, ...spec.support]
     .flatMap((entry) => trackedFiles(root, entry))
     .filter((file) => SOURCE_FILE.test(file) || file.endsWith(".json"));
-  return { id: spec.id, root, commit: pin.commit, files: [...new Set(files)], options: spec.options(root) };
+  return { id: spec.id, root, commit, files: [...new Set(files)], options: spec.options(root) };
 }
 
-/** Fixture scenarios of this repository, plus the pinned projects when given. */
-export function projects(pinnedDir) {
-  const pinned = pinnedDir ? PINNED.map((spec) => pinnedProject(pinnedDir, spec)) : [];
+/** Fixture scenarios of this repository, plus the pinned projects when given: all of them, or only the one that is asked for. */
+export function projects(pinnedDir, only) {
+  const wanted = PINNED.filter(({ id }) => pinnedDir && (!only || id === only));
+  const pinned = wanted.map((spec) => pinnedProject(pinnedDir, spec));
   // Grouped sample directories also hold scenarios in other languages.
   const fixtures = fixtureDirs()
     .map(fixture)
     .filter((project) => project.files.some((file) => SOURCE_FILE.test(file)));
   return [...pinned, ...fixtures].sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
+}
+
+/** Programs of a few lines, one for each way in which a name can be needed where nothing spells it as a reference. */
+export function programs() {
+  return JSON.parse(fs.readFileSync(PROGRAMS, "utf8")).map(({ id, options, files }) => ({
+    id,
+    options: { lib: ["esnext", "dom", "dom.iterable"], checkJs: true, ...options },
+    texts: new Map(Object.entries(files)),
+  }));
 }
 
 /** Files the engine indexes: sources and imported JSON, not configuration. */

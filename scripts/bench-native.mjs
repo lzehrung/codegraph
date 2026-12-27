@@ -6,6 +6,7 @@ import { performance } from "node:perf_hooks";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
+import { engineMode } from "./conform/engine-evidence.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distEntry = path.join(rootDir, "dist", "index.js");
@@ -445,6 +446,7 @@ function saveBaseline(name, runs, results) {
       node: process.version,
       platform: process.platform,
       arch: process.arch,
+      engine: engineMode(),
     },
     results,
   };
@@ -509,6 +511,7 @@ async function runParentBenchmark(options) {
             node: process.version,
             platform: process.platform,
             arch: process.arch,
+            engine: engineMode(),
           },
           results,
         },

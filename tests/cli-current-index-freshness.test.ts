@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { captureCli, runCliOrThrow } from "./helpers/cli.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { CURRENT_QUERY_FAMILY_CASES } from "./helpers/current-query-families.js";
@@ -115,7 +116,7 @@ describe("CLI current-state index freshness", () => {
       items: [{ file: `${root.replace(/\\/g, "/")}/src/helper.ts`, depth: 1 }],
       truncated: false,
     });
-    await expect(fsp.stat(path.join(root, ".codegraph", "cache", "index-v1", "manifest.json"))).resolves.toBeDefined();
+    await expect(fsp.stat(path.join(cacheFolder(root), "manifest.json"))).resolves.toBeDefined();
   });
 
   it("observes a repository change automatically on the next query", async () => {

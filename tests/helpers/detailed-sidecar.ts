@@ -10,10 +10,11 @@ import {
   type DetailedSidecarColumns,
   type DetailedSidecarHeader,
 } from "../../src/indexer/build-cache/detailed-graph-snapshot.js";
+import { cacheFolder } from "./engine.js";
 
 /** Where a disk-cached project keeps its detailed symbol graph sidecar. */
 export function detailedSidecarPath(root: string): string {
-  return path.join(root, ".codegraph", "cache", "index-v1", DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME);
+  return path.join(cacheFolder(root), DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME);
 }
 
 export async function readDetailedSidecarHeader(sidecarPath: string): Promise<DetailedSidecarHeader> {

@@ -44,6 +44,7 @@ Use project-relative paths. CLI `--root` sets the project boundary; MCP uses its
 Queries reuse the disk index automatically; `init`, `index`, and `sync` are not prerequisites.
 
 - CLI `goto` / `refs`: pass `file:line:column`, `file::symbol`, a returned `symbol:` handle, or `file` alone (`refs` checks every definition; `goto` resolves a single-definition file or returns candidates). Do not mix forms.
+- `goto` import provenance names the imported file, including a barrel. For a Go package resolved by the Rust engine it names the selected declaration's file.
 - CLI `<sym>` (`callers`, `callees`, `supertypes`, `subtypes`, `implementations`, `rename-preview`, `refactor-plan`): pass a returned `symbol:` handle, a unique exact name, a single-definition file, or `file:line[:column]`. Ambiguous names return copyable handles.
 - CLI `deps` / `rdeps` and MCP `file_deps`: pass a file, `file::symbol`, or `symbol:` handle. They traverse the declaring file, not symbol calls, and list direct dependencies unless you pass `--depth` / `depth`.
 - MCP `goto` / `refs`: pass `file`, `line`, `column` together, or pass `handle` (`symbol:` handle or `file::symbol`). Never mix `handle` with coordinates.
@@ -76,6 +77,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 ## Recovery and exit codes
 
 - MCP startup or transport failure: stop retrying, run `codegraph doctor`, and use the CLI.
+- Doubtful Go, JavaScript, or TypeScript answer: compare it with `CODEGRAPH_ENGINE=typescript codegraph ...`, which uses the older engine. `codegraph doctor` names the engine of each language family.
 - Package changed on disk error: restart the MCP client. `refresh_index` reloads project state only.
 - Unknown root scope error: restart MCP with `--root <project>` or `--workspace <config>`.
 - Exit codes: `0` = success (including empty results); `1` = findings, no target, or failure (read output); `2` = invalid usage.

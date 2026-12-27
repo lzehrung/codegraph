@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { mkTmpDir, normalizeTestPath } from "./helpers/filesystem.js";
+import { byEngine } from "./helpers/engine.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
@@ -554,13 +555,17 @@ describe("declared-type receiver proof", () => {
         const declaration = locate(source, `${member}(`);
         const decoy = locate(source, `${member}(`, 1);
         const expectedUses = [2, 3, 4].map((occurrence) => locate(source, `${member}(`, occurrence));
+        const raw = locate(source, `${member}(`, 5);
+        // In TypeScript the initializer proves the field of `Host` has type `Repo`.
+        const rawIsProven =
+          language === "ts" && byEngine("a TypeScript member reached through a known value", false, true);
+        if (rawIsProven) expectedUses.push(raw);
         for (const use of expectedUses) {
           const result = await goToDefinition(p.index, { file, ...use });
           expect(result.status, `${language} receiver call at line ${use.line}`).toBe("ok");
           if (result.status === "ok") expect(result.definition.range.start.line).toBe(declaration.line);
         }
-        const unannotated = locate(source, `${member}(`, 5);
-        expect((await goToDefinition(p.index, { file, ...unannotated })).status).toBe("not_found");
+        if (!rawIsProven) expect((await goToDefinition(p.index, { file, ...raw })).status).toBe("not_found");
 
         const refs = await findReferences(p.index, { file, ...declaration });
         expect(refs.status).toBe("ok");
@@ -569,7 +574,7 @@ describe("declared-type receiver proof", () => {
             expect(refs.references.some((ref) => ref.range.start.line === use.line)).toBe(true);
           }
           expect(refs.references.some((ref) => ref.range.start.line === decoy.line)).toBe(false);
-          expect(refs.references.some((ref) => ref.range.start.line === unannotated.line)).toBe(false);
+          expect(refs.references.some((ref) => ref.range.start.line === raw.line)).toBe(rawIsProven);
         }
         const graph = await buildSymbolGraphDetailed(p.index);
         const calls = graph.edges.filter(
@@ -587,7 +592,7 @@ describe("declared-type receiver proof", () => {
             edge.to.endsWith(`::${member}::${source.indexOf(`${member}(`, source.indexOf(`${member}(`) + 1)}`),
           ),
         ).toBe(false);
-        expect(calls.some((edge) => edge.site?.range.start.line === unannotated.line)).toBe(false);
+        expect(calls.some((edge) => edge.site?.range.start.line === raw.line)).toBe(rawIsProven);
       });
     }
 

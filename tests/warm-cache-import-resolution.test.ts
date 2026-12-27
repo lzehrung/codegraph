@@ -25,6 +25,7 @@ import {
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   bindings,
   detailedEdges,
@@ -896,6 +897,7 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
   );
 
   it("does not reparse a cached Go importer when an added file has a different directory and stem", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("cg-go-unrelated-add-");
     try {
       await writeFixtureFile(root, "go.mod", "module example.com/probe\n\ngo 1.22\n");
@@ -921,6 +923,7 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
 
 describe("Go import qualifier cache transitions", () => {
   it.each(["memory", "disk"] as const)("matches cold after qualifier edits (%s)", async (cache) => {
+    useTypeScriptEngine("an outside Go package");
     const scratch = await mkTmpDir("cg-go-qualifier-edit-");
     const root = path.join(scratch, "project");
     const settings = { threads: 1, logLevel: "silent" } as const;
@@ -1037,6 +1040,7 @@ describe("warm module-cache builds never reuse import bindings resolved against 
 
   for (const cache of ["disk", "memory"] as const) {
     it(`follows a moved and an added import target like a cold build (${cache} cache)`, async () => {
+      if (cache === "memory") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir(`cg-module-cache-move-${cache}-`);
       try {
         const use = path.join(root, "use.ts");
@@ -2627,6 +2631,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(missingJsonRecordModes)(
     "recovers $state JSON candidate records ($cache, $api, $change, $extension)",
     async ({ cache, api, state, change, extension }) => {
+      useTypeScriptEngine("resolver reads");
       const root = await mkTmpDir("cg-json-missing-record-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
@@ -2669,7 +2674,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           const manifest = path.join(directory, "manifest.json");
           if (lostPublication) {
             await fsp.rm(manifest);
@@ -2732,7 +2737,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           await fsp.rm(path.join(directory, "manifest.json"));
           await fsp.rm(path.join(directory, "project-index-snapshot.json"));
         } else {
@@ -2799,7 +2804,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           await fsp.rm(path.join(directory, "manifest.json"));
           await fsp.rm(path.join(directory, "project-index-snapshot.json"));
         } else {
@@ -2849,6 +2854,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(componentResolverRecoveryModes)(
     "preserves component stylesheet binding kinds after $trigger recovery ($cache, $api)",
     async ({ cache, api, trigger }) => {
+      if (api === "scoped") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-component-style-recovery-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
@@ -2885,7 +2891,7 @@ describe("tracked file restoration matches cold builds", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
-          const directory = path.join(root, ".codegraph", "cache", "index-v1");
+          const directory = cacheFolder(root);
           const manifest = path.join(directory, "manifest.json");
           if (trigger === "missing" || trigger === "scoped") {
             await fsp.rm(manifest);
@@ -2972,6 +2978,7 @@ describe("tracked file restoration matches cold builds", () => {
   );
 
   it.each(["memory", "disk"] as const)("reuses unchanged JSON candidates (%s)", async (cache) => {
+    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-candidate-reuse-");
     const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
     const first = path.join(root, "first.ts");
@@ -3126,6 +3133,7 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it("keeps shared JSON candidate lookup linear in the number of importers", async () => {
+    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-candidate-many-importers-");
     const sourceDir = path.join(root, "src");
     const data = path.join(root, "shared.json");
@@ -3191,6 +3199,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(cacheModes)(
     "reuses importers when an ignored source changes contents ($cache, $api)",
     async ({ cache, api }) => {
+      if (cache === "memory") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-json-ignored-source-edit-");
       const entry = path.join(root, "entry.ts");
       const data = path.join(root, "ignored-gen.json");
@@ -3425,6 +3434,7 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it("rechecks JSON candidates when an ignored source shadows the target", async () => {
+    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-ignored-shadow-");
     const entry = path.join(root, "entry.ts");
     const other = path.join(root, "other.ts");
@@ -3467,6 +3477,7 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it.for([false, true] as const)("tracks JSON after a source symlink disappears (%s)", async (exists, context) => {
+    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-source-shadow-");
     const options = { cache: "memory" as const, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
     const entry = path.join(root, "entry.ts");
@@ -3975,6 +3986,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(scopedProjectionModes)(
     "rechecks scoped imports when a $extension projection-limited target becomes readable ($cache)",
     async ({ extension, cache }) => {
+      if (cache === "memory") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-scoped-projection-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const big = path.join(root, `big.${extension}`);
@@ -4062,6 +4074,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(projectionModes)(
     "matches cold edges and navigation across projection failures ($kind $scriptLanguage, $cache, $api, worker=$workers, nodeLimit=$nodeLimit)",
     async ({ kind, scriptLanguage, cache, api, workers, nodeLimit }) => {
+      if (kind === "js") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-projection-edge-lifecycle-");
       const options = { cache, threads: 1, nativeThreads: 1, useNativeWorkers: workers, logLevel: "silent" as const };
       const originalFile = path.join(root, `Big.${kind}`);
@@ -4402,6 +4415,7 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it.each(cases)("$scenario ($cache cache, Git=$repository)", async ({ cache, scenario, repository }) => {
+    if (cache === "memory") useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("cg-tracked-restore-");
     const options = { cache, threads: 1, logLevel: "silent" as const };
     try {

@@ -4,6 +4,7 @@ import { createAgentSession } from "../../src/agent/session.js";
 import { buildSymbolGraphDetailed } from "../../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { withBatch3Fixture } from "./csharp-java-batch3-fixture.js";
+import { byEngine } from "./engine.js";
 import { coldSnapshot, detailedEdges, probeAnswers } from "./warm-builds.js";
 
 const GENERATED = "p/generated.go";
@@ -23,7 +24,7 @@ const sources = {
 export const GO_PROMOTION_UNREADABLE_SOURCES = { ...sources, [GENERATED]: UNREADABLE };
 export const GO_PROMOTED_METHOD = { file: "p/core.go", line: 3, token: "Run" };
 export const GO_PROMOTED_CALL = { file: USE, line: 2, token: "Run" };
-const importedCall = { file: CLIENT, line: 3, token: "Run" };
+export const GO_PROMOTED_IMPORT_CALL = { file: CLIENT, line: 3, token: "Run" };
 const decoy = { file: "other/decoy.go", line: 3, token: "Run" };
 
 export async function expectGoPromotionReadabilityTransitions(cache: "memory" | "disk"): Promise<void> {
@@ -42,7 +43,7 @@ export async function expectGoPromotionReadabilityTransitions(cache: "memory" | 
           const warm = await session.loadProject();
           const cold = await coldSnapshot(root);
           const sites = {
-            uses: [GO_PROMOTED_CALL, importedCall],
+            uses: [GO_PROMOTED_CALL, GO_PROMOTED_IMPORT_CALL],
             declarations: [GO_PROMOTED_METHOD, decoy],
             rename: false,
           };
@@ -57,13 +58,14 @@ export async function expectGoPromotionReadabilityTransitions(cache: "memory" | 
           const target = "p/core.go:3:13";
           const use = "p/use.go:2:36";
           const importedUse = "cmd/main.go:3:38";
-          expect(expected.gotos).toEqual(readable ? [target, target] : ["not_found", "not_found"]);
+          const proven = byEngine("a Go package file known only by its words", readable, true);
+          expect(expected.gotos).toEqual(proven ? [target, target] : ["not_found", "not_found"]);
           expect(expected.references[0]).toEqual({
             coverage: readable ? "complete" : "partial",
-            sites: readable ? [importedUse, target, use] : [target],
+            sites: proven ? [importedUse, target, use] : [target],
           });
           expect(expected.references[1]).toMatchObject({ sites: ["other/decoy.go:3:15"] });
-          const calls = readable
+          const calls = proven
             ? [`cmd/main.go:Main -> p/core.go:Run @${importedUse}`, `p/use.go:Call -> p/core.go:Run @${use}`]
             : [];
           expect(expected.calls).toEqual(calls);

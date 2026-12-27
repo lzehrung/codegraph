@@ -11,6 +11,7 @@ import {
 } from "../src/index.js";
 import type { GoToResult } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
 
@@ -298,6 +299,7 @@ describe("warm builds re-resolve a TypeScript `require` like a cold build", () =
   const widget = "class WidgetTs {}\nmodule.exports = WidgetTs;\n";
 
   it.each(WARM_BUILDS)("binds the required file once it is added and after a restore ($name)", async (warm) => {
+    useTypeScriptEngine("parsed files");
     const root = await roots.create("cg-star-ts-require-");
     await writeFiles(root, {
       "consumer.ts": 'const WidgetTs = require("./widget-ts");\nexport const instance = new WidgetTs();\n',

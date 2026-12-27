@@ -51,7 +51,7 @@ export function cliExamples({ tour }) {
       { args: ["rename-preview", "src/pricing.ts::priceWithTax", "grossPrice"] },
       {
         args: ["rename-preview", "src/order-service.ts::createOrder", "placeOrder"],
-        shape: (raw) => keepLines(raw, (line) => /^(?:Safe:|Unsafe sites:| {2}unresolved_reference )/u.test(line)),
+        shape: (raw) => keepLines(raw, (line) => /^(?:Safe:|Unsafe sites:| {2}unaccounted_occurrence )/u.test(line)),
       },
     ),
     example("cli-search", "pristine", {
@@ -74,7 +74,9 @@ export function cliExamples({ tour }) {
       args: ["doctor"],
       shape: (raw) =>
         keepLines(raw, (line) =>
-          /^(?:Native:| {2}Available:| {2}Native grammar language ids:| {4}- (?:c|cpp|csharp)$)/u.test(line),
+          /^(?:Engine:| {2}(?:Rust|TypeScript)\b|Native:| {2}Available:| {2}Native grammar language ids:| {4}- (?:c|cpp|csharp)$)/u.test(
+            line,
+          ),
         ),
     }),
     example("cli-implementations", "pristine", { args: ["implementations", "src/repository.ts::OrderRepository"] }),

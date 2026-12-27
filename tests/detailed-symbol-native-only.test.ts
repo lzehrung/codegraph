@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { buildProjectIndex } from "../src/indexer.js";
 import { fileIdentityKey } from "../src/util/paths.js";
@@ -86,6 +87,7 @@ describe("detailed symbol graph in native-only installs", () => {
   });
 
   it("builds the project index without per-file warnings when both tree paths are unavailable", async () => {
+    useTypeScriptEngine("native workers");
     const root = await mkTmpDir("cg-index-native-only-");
     await fsp.writeFile(
       path.join(root, "legacy.js"),

@@ -40,6 +40,7 @@ const JS_OBJECT_METHOD_EXPORT_NATIVE_PATTERN = `
 export const JAVASCRIPT_DEF: LanguageDefinition = {
   id: "js",
   extensions: [".js", ".jsx", ".mjs", ".cjs"],
+  rustEngineManifests: "node-package",
   capturesDocstrings: true,
   referenceBlockPriorities: ECMASCRIPT_REFERENCE_BLOCK_PRIORITIES,
   identifierValidation: ECMASCRIPT_IDENTIFIER_VALIDATION,

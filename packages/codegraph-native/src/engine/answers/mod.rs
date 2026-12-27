@@ -1,0 +1,182 @@
+//! Answers, read from the results of a generation. Nothing here looks up a name: whatever a rule decides, it decided
+//! in `resolve`, so go-to-definition, references and the graph cannot disagree.
+
+mod definition;
+pub(crate) mod ecma;
+pub(crate) mod go;
+pub(crate) mod go_structs;
+mod graph;
+pub(crate) mod members;
+mod modules;
+mod new_names;
+mod references;
+mod renames;
+mod things;
+
+use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, TermId, Usage, UseId};
+use super::generation::Generation;
+use super::resolve::{FileResults, Resolution, Target};
+use super::rules::Sharing;
+use super::tables::{FileId, Symbol};
+pub(crate) use definition::{declared_at, definition, Answer};
+pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
+pub(crate) use members::Related;
+pub(crate) use modules::{module_references, ModuleName};
+pub(crate) use references::{references, rename_references, Doubt, DoubtKind, Purpose, References, Site};
+
+/// A declaration of one generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Declared {
+    pub file: FileId,
+    pub decl: DeclId,
+}
+
+impl Declared {
+    /// The declarations that the result of a use in `file` stands for.
+    fn all<'g>(
+        generation: &'g Generation,
+        file: FileId,
+        results: &'g FileResults,
+        id: UseId,
+    ) -> impl Iterator<Item = Self> + use<'g> {
+        let (one, several) = match results.uses[id.index()] {
+            Resolution::Local(decl) => (Some(Self { file, decl }), &[][..]),
+            Resolution::Target(symbol) => (Self::of_symbol(generation, symbol), &[][..]),
+            Resolution::Several(set) => (None, &results.sets[set as usize].targets[..]),
+            _ => (None, &[][..]),
+        };
+        one.into_iter().chain(several.iter().filter_map(|target| Self::of_target(generation, *target)))
+    }
+
+    fn of_target(generation: &Generation, target: Target) -> Option<Self> {
+        match target {
+            Target::Declaration(symbol) => Self::of_symbol(generation, symbol),
+            Target::File(_) => None,
+        }
+    }
+
+    pub(crate) fn of_symbol(generation: &Generation, symbol: Symbol) -> Option<Self> {
+        let decl = generation.facts(symbol.file)?.decl_with_stable(symbol.stable)?;
+        Some(Self { file: symbol.file, decl })
+    }
+
+    pub(crate) fn get(self, generation: &Generation) -> Option<&Decl> {
+        generation.facts(self.file).map(|facts| &facts.decls[self.decl])
+    }
+}
+
+/// How an identifier reaches its declaration, for the provenance of an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum How {
+    Exact,
+    Import,
+    StarImport,
+    Member,
+}
+
+impl How {
+    fn of(generation: &Generation, file: FileId, id: UseId, target: Declared) -> Self {
+        let Some(facts) = generation.facts(file) else { return Self::Exact };
+        let is_member = target.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
+        match facts.uses[id].place {
+            // The key of a Go map is an ordinary expression.
+            Place::Key(_) | Place::KeyOrName(_) if !is_member => Self::of_bare(generation, file, facts, id, target),
+            Place::Member(_) | Place::Key(_) | Place::KeyOrName(_) => Self::Member,
+            Place::Import(_) | Place::ReExport(_) => Self::Import,
+            Place::Bare => Self::of_bare(generation, file, facts, id, target),
+            _ => Self::Exact,
+        }
+    }
+
+    /// A bare name from another file came through an import, unless both files are one unit.
+    fn of_bare(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId, target: Declared) -> Self {
+        if target.file == file {
+            return Self::Exact;
+        }
+        let imported = matches!(facts.uses[id].lexical, Lexical::Import(_));
+        let same_unit = generation.unit(file) == generation.unit(target.file);
+        match (imported, same_unit) {
+            (true, _) => Self::Import,
+            (false, true) => Self::Exact,
+            (false, false) => Self::StarImport,
+        }
+    }
+}
+
+impl Declared {
+    /// The one of several overloads that takes as many arguments as a use passes. One with a body answers for all.
+    fn fitting(self, generation: &Generation, usage: Usage) -> Self {
+        let (Usage::Call(Some(count)), Some(facts)) = (usage, generation.facts(self.file)) else { return self };
+        let is_signature = |decl: DeclId| facts.decls[decl].flags.has(Flags::SIGNATURE);
+        if !facts.rules().has_overloads || !is_signature(self.decl) {
+            return self;
+        }
+        let takes = |decl: &DeclId| {
+            let signature = facts.decls[*decl].signature.map(|id| &facts.signatures[id]);
+            let is_enough = |most: u16| count <= most;
+            signature.is_some_and(|own| own.min_args <= count && own.max_args.is_none_or(is_enough))
+        };
+        let mut overloads = facts.namesakes(self.decl).into_iter().filter(|decl| is_signature(*decl));
+        overloads.find(takes).map_or(self, |decl| Self { decl, ..self })
+    }
+}
+
+/// The import that a use goes through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Through {
+    pub import: ImportId,
+    /// The import binds a module, and the use is a name behind it: `package.Name`.
+    pub is_member: bool,
+}
+
+impl Through {
+    pub(crate) fn of(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<Self> {
+        if let Some(module) = qualifier(facts, results, id) {
+            return Some(Self { is_member: true, ..Self::of(facts, results, module)? });
+        }
+        let import = match (facts.uses[id].place, facts.uses[id].lexical) {
+            (Place::Import(import) | Place::ImportAlias(import), _) | (_, Lexical::Import(import)) => import,
+            _ => {
+                let at = results.imports.binary_search_by_key(&id.index(), |(id, _)| id.index()).ok()?;
+                results.imports[at].1
+            }
+        };
+        Some(Self { import, is_member: false })
+    }
+}
+
+/// The name of the module in `module.name`.
+fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseId> {
+    let Place::Member(of) = facts.uses[id].place else { return None };
+    let Term::Name(module) = facts.terms[of] else { return None };
+    // The graph asks for every use, and few names stand for several things.
+    let is_module = match results.uses[module.index()] {
+        Resolution::Module(_) => true,
+        Resolution::Several(_) => results.modules(module).next().is_some(),
+        _ => false,
+    };
+    is_module.then_some(module)
+}
+
+/// Whether a name at the top of one file is a name at the top of the other one as well.
+fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
+    let Some((left, right)) = generation.facts(one).zip(generation.facts(other)) else { return false };
+    match left.rules().sharing {
+        _ if one == other => true,
+        Sharing::Package => generation.unit(one) == generation.unit(other),
+        Sharing::Scripts => !left.is_module && !right.is_module,
+    }
+}
+
+/// The name that a called or written type comes down to: `(*kit.Box[int])` is `Box`.
+fn name_in(facts: &FileFacts, term: TermId) -> Option<UseId> {
+    match facts.terms[term] {
+        Term::Name(name) => Some(name),
+        Term::Pointer(inner) | Term::Dereference(inner) | Term::Applied { base: inner, .. } => name_in(facts, inner),
+        _ => None,
+    }
+}
+
+pub(crate) fn is_type(kind: DeclKind) -> bool {
+    matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type | DeclKind::Enum)
+}

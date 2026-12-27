@@ -1,0 +1,379 @@
+//! The engine as Node sees it: generations that answer questions, and updates that make one from another.
+//!
+//! Declarations cross as numbers (file, declaration). TypeScript turns them into the objects of its own module index,
+//! so every answer refers to the same objects as the maps do.
+
+mod columns;
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use napi::bindgen_prelude::{BufferSlice, Error, ObjectFinalize, Result, Uint32Array, Uint8Array};
+use napi::Env;
+use napi_derive::napi;
+
+use super::answers::{self, Answer, Declared, Extent, ModuleName, Purpose};
+use super::arena::Id;
+use super::facts::{Bytes, FileFacts, Language};
+use super::generation::{Generation, UpdateStats};
+use super::mentions::About;
+use super::name::Name;
+use super::parallel;
+use super::tables::{FileId, PathRules};
+use super::update::{Listing, Reading, Update, UpdateError};
+use columns::{DeclarationColumns, GraphColumns, ModuleColumns};
+
+/// A listed file: its absolute path with forward slashes, the language id if this engine owns it, and what
+/// TypeScript compares to see whether it changed.
+#[napi(object)]
+pub struct EngineFile {
+    pub path: String,
+    pub language: Option<String>,
+    pub signature: Option<String>,
+}
+
+/// A manifest with its text, or without one if it exists and could not be read.
+#[napi(object)]
+pub struct EngineManifest {
+    pub path: String,
+    pub text: Option<String>,
+}
+
+/// What an update did, and how many of the owned files failed for a reason that may be gone the next time.
+#[napi(object)]
+pub struct EngineWork {
+    pub lowered: u32,
+    pub changed_keys: u32,
+    pub kept_results: u32,
+    pub dropped_results: u32,
+    pub facts_us: u32,
+    pub tables_us: u32,
+    pub unsettled: u32,
+}
+
+/// `kind` is 0 for a declaration, 1 for a whole module, 2 for something outside the project, 3 for nothing, 4 for an open
+/// question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
+/// that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
+/// that plus one, and `exported` the name there. If the asked name is that of a declaration of the file, `declares` is the
+/// number of the declaration plus one. A module opens at the start of `file`, or if it is a package of several files at
+/// the import there whose number plus one is `decl`.
+#[derive(Default)]
+#[napi(object)]
+pub struct EngineDefinition {
+    pub kind: u32,
+    pub file: u32,
+    pub decl: u32,
+    pub how: u32,
+    pub reason: u32,
+    pub from: u32,
+    pub exported: Option<String>,
+    pub declares: u32,
+}
+
+/// Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
+/// A range is that of the graph columns, [line, column, index] of both ends. An import is its number in the file, and a
+/// member the number of its name in `names` if it stands behind the module that the import binds; both are stored plus
+/// one. Obstacles have the form of doubts and only stand against a rename. Shorthands are [file, index, whether the
+/// property gets the new name], for each name to change that stands for a property and a variable at once.
+#[napi(object)]
+pub struct EngineReferences {
+    pub names: Vec<String>,
+    pub sites: Uint32Array,
+    pub doubts: Uint32Array,
+    /// Whether nothing else can be a use.
+    pub complete: bool,
+    pub obstacles: Uint32Array,
+    pub twins: Uint32Array,
+    pub shorthands: Uint32Array,
+    /// Whether the new name of a member is also the one of a variable, such as the parameter that declares a field.
+    pub is_variable: bool,
+}
+
+/// A bug in the engine must surface as an error of this one call, never as a crash of the process.
+fn guarded<T>(work: impl FnOnce() -> T) -> Result<T> {
+    catch_unwind(AssertUnwindSafe(work)).map_err(|panic| {
+        let text = panic.downcast_ref::<String>().map(String::as_str);
+        let text = text.or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("unknown cause");
+        Error::from_reason(format!("The Rust engine failed: {text}"))
+    })
+}
+
+/// One update on its way. It changes nothing that anybody else can see, however it ends.
+#[napi]
+pub struct EngineUpdate {
+    update: Update,
+}
+
+#[napi]
+impl EngineUpdate {
+    /// The positions of the listed files whose text `finish` needs.
+    #[napi]
+    pub fn stale(&self) -> Uint32Array {
+        self.update.stale().iter().map(|index| *index as u32).collect::<Vec<_>>().into()
+    }
+
+    /// Takes what a store has for the stale files, in their order. Those whose facts came through are not stale any more.
+    #[napi]
+    pub fn restore(&mut self, found: Vec<Option<Uint8Array>>, threads: u32) -> Result<()> {
+        if found.len() != self.update.stale().len() {
+            return Err(refused(UpdateError::WrongTexts));
+        }
+        let found: Vec<_> = found.into_iter().map(|bytes| bytes.map(|bytes| Arc::new(bytes) as Bytes)).collect();
+        guarded(|| self.update.restore(&found, threads as usize))
+    }
+
+    /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
+    /// not be read. `signed` says of each text whether it is the content that the signature of the file names, and
+    /// `utf8` whether the bytes of the file are UTF-8.
+    #[napi]
+    pub fn finish(
+        &self,
+        env: Env,
+        texts: Vec<Option<String>>,
+        signed: Vec<bool>,
+        utf8: Vec<bool>,
+        manifests: Vec<EngineManifest>,
+        threads: u32,
+    ) -> Result<EngineGeneration> {
+        // Pairing cuts the longer lists to the shortest one, so each is checked before.
+        if [texts.len(), signed.len(), utf8.len()] != [self.update.stale().len(); 3] {
+            return Err(refused(UpdateError::WrongTexts));
+        }
+        let manifests = manifests.into_iter().map(|each| (Arc::from(each.path), each.text)).collect();
+        let readings = texts.into_iter().zip(signed).zip(utf8);
+        let readings = readings.map(|((text, is_signed), is_utf8)| Reading { text, is_signed, is_utf8 }).collect();
+        let finished = guarded(|| self.update.finish(readings, manifests, threads as usize))?;
+        let (generation, work) = finished.map_err(refused)?;
+        EngineGeneration::new(env, generation, work, threads as usize)
+    }
+}
+
+fn refused(error: UpdateError) -> Error {
+    Error::from_reason(match error {
+        UpdateError::WrongTexts => "The Rust engine needs one text for each file it asked for.",
+        UpdateError::Repeated => "The Rust engine was given a file twice.",
+    })
+}
+
+/// One immutable state of a project. It answers the same for as long as somebody holds it.
+#[napi(custom_finalize)]
+pub struct EngineGeneration {
+    generation: Arc<Generation>,
+    work: UpdateStats,
+    /// How many threads its answers may use, 0 for as many as the machine has.
+    threads: usize,
+    /// How many bytes the garbage collector believes that it holds.
+    told: i64,
+}
+
+/// More makes no difference, except that the collector stops the program for states that all are in use.
+const MOST_TOLD: usize = 128 << 20;
+
+impl EngineGeneration {
+    /// The collector of JavaScript sees nothing of what the engine holds. Until its own heap has grown to four times of
+    /// what it last found in use, it leaves states behind that nobody needs, with all that an update makes for them.
+    fn new(env: Env, generation: Generation, work: UpdateStats, threads: usize) -> Result<Self> {
+        let told = generation.weight().min(MOST_TOLD) as i64;
+        env.adjust_external_memory(told)?;
+        Ok(Self { generation: Arc::new(generation), work, threads, told })
+    }
+}
+
+impl ObjectFinalize for EngineGeneration {
+    fn finalize(self, env: Env) -> Result<()> {
+        env.adjust_external_memory(-self.told).map(drop)
+    }
+}
+
+/// Set when the process ends. The system takes its memory back at once, and faster than piece by piece.
+static LEAVES_MEMORY: AtomicBool = AtomicBool::new(false);
+
+impl Drop for EngineGeneration {
+    fn drop(&mut self) {
+        if LEAVES_MEMORY.load(Ordering::Relaxed) {
+            std::mem::forget(self.generation.clone());
+        }
+    }
+}
+
+#[napi]
+impl EngineGeneration {
+    /// From here on no generation is taken apart, because the process ends.
+    #[napi]
+    pub fn leave_memory() {
+        LEAVES_MEMORY.store(true, Ordering::Relaxed);
+    }
+
+    /// A project without files, from which every other generation comes.
+    #[napi(factory)]
+    pub fn empty(root: String, fold_case: bool) -> Self {
+        let generation = Generation::empty(PathRules { root: root.into(), fold_case });
+        Self { generation: Arc::new(generation), work: UpdateStats::default(), threads: 0, told: 0 }
+    }
+
+    /// Starts an update to the complete new listing.
+    #[napi]
+    pub fn update(&self, files: Vec<EngineFile>) -> Result<EngineUpdate> {
+        let listing = files.into_iter().map(|file| Listing {
+            path: file.path.into(),
+            language: file.language.as_deref().and_then(Language::from_id),
+            signature: file.signature.map(Arc::from),
+        });
+        let listing = listing.collect();
+        Ok(EngineUpdate { update: guarded(|| Update::new(&self.generation, listing))? })
+    }
+
+    /// What it took to make this generation.
+    #[napi]
+    pub fn work(&self) -> EngineWork {
+        let UpdateStats { lowered, changed_keys, kept_results, dropped_results, facts_us, tables_us } = self.work;
+        let unsettled = self.generation.unsettled() as u32;
+        EngineWork { lowered, changed_keys, kept_results, dropped_results, facts_us, tables_us, unsettled }
+    }
+
+    /// The numbers of the listed files, in listing order.
+    #[napi]
+    pub fn files(&self) -> Uint32Array {
+        self.generation.listed().iter().map(|file| file.0).collect::<Vec<_>>().into()
+    }
+
+    /// The path of a file by its number.
+    #[napi]
+    pub fn path(&self, file: u32) -> String {
+        self.generation.file(FileId(file)).path.to_string()
+    }
+
+    /// The paths that decide where imports lead and that nobody lists: those of files that an import would take before the
+    /// one it leads to, if they were there, and those of the files that `beside` added.
+    #[napi]
+    pub fn sought(&self) -> Result<Vec<String>> {
+        guarded(|| self.generation.sought())
+    }
+
+    /// The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
+    /// them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
+    /// After any other answer it can seek further paths.
+    #[napi]
+    pub fn beside(&self, env: Env, files: Vec<String>, closed: Vec<String>) -> Result<Option<EngineGeneration>> {
+        let next = guarded(|| self.generation.beside(files, closed, self.threads))?;
+        next.map(|(generation, work)| Self::new(env, generation, self.work.and(work), self.threads)).transpose()
+    }
+
+    /// The contents of the module index of these files, without what their declarations say, and without the files that
+    /// say what they said in `base`.
+    #[napi]
+    pub fn modules(&self, files: Uint32Array, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
+        let files = files.iter().map(|file| FileId(*file));
+        guarded(|| match base {
+            Some(base) => {
+                columns::modules(&self.generation, self.generation.news_since(&base.generation, files).into_iter())
+            }
+            None => columns::modules(&self.generation, files),
+        })
+    }
+
+    /// The declarations of these files and what they export.
+    #[napi]
+    pub fn declarations(&self, files: Uint32Array) -> Result<DeclarationColumns> {
+        let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
+        guarded(|| {
+            let threads = parallel::threads_for(files.len(), self.threads);
+            parallel::map(&files, threads, |file| self.generation.facts(*file).map(FileFacts::read_details));
+            columns::declarations(&self.generation, files.iter().copied())
+        })
+    }
+
+    /// The files with an occurrence that code outside the file could name. A caller still needs to resolve each site.
+    #[napi]
+    pub fn spelling_candidates(&self, name: String) -> Result<Uint32Array> {
+        guarded(|| {
+            let files = self.generation.mentions_with(self.threads).of([About::Name(Name::new(&name))]);
+            files.into_iter().map(|file| file.0).collect::<Vec<_>>().into()
+        })
+    }
+
+    /// The edges that start in these files. Without `members_only` they include the names that functions import.
+    #[napi]
+    pub fn graph(&self, files: Uint32Array, members_only: bool) -> Result<GraphColumns> {
+        let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
+        let extent = if members_only { Extent::Members } else { Extent::All };
+        guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, extent, self.threads)))
+    }
+
+    /// Names the sources of this engine. What it keeps of a text means nothing to another build.
+    #[napi]
+    pub fn built_from(&self) -> &'static str {
+        env!("ENGINE_SOURCES")
+    }
+
+    /// Names every text that the answers follow, also of manifests that are not listed.
+    #[napi]
+    pub fn texts(&self) -> String {
+        format!("{:016x}", self.generation.texts())
+    }
+
+    /// What a store needs to know these files again without their texts, or nothing for one that has to be read again.
+    #[napi]
+    pub fn keep<'env>(&self, env: &'env Env, files: Uint32Array) -> Result<Vec<Option<BufferSlice<'env>>>> {
+        let bytes_of = |file: &u32| self.generation.file(FileId(*file)).to_bytes();
+        let threads = parallel::threads_for(files.len(), self.threads);
+        let kept = guarded(|| parallel::map(&files, threads, bytes_of))?;
+        // Copies, because V8 frees memory of the addon on another thread, which can abort a process that is exiting.
+        kept.into_iter().map(|bytes| bytes.map(|bytes| BufferSlice::copy_from(env, bytes)).transpose()).collect()
+    }
+
+    /// Whether a text is the one that the positions of the file belong to.
+    #[napi]
+    pub fn holds(&self, file: u32, text: String) -> Result<bool> {
+        guarded(|| self.generation.holds(FileId(file), &text))
+    }
+
+    #[napi]
+    pub fn definition(&self, file: u32, line: u32, column: u32) -> Result<EngineDefinition> {
+        let file = FileId(file);
+        let answer = guarded(|| answers::definition(&self.generation, file, line, column))?;
+        let declares = guarded(|| answers::declared_at(&self.generation, file, line, column))?;
+        let declares = declares.map_or(0, |decl| decl.index() as u32 + 1);
+        let way = if let Answer::Found(_, _, way) | Answer::Module(_, way) = answer { way } else { None };
+        let (from, exported) = (way.map_or(0, |way| way.from.0 + 1), way.map(|way| way.name.to_string()));
+        let none = EngineDefinition { kind: 3, from, exported, declares, ..Default::default() };
+        Ok(match answer {
+            Answer::Found(to, how, _) => {
+                EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
+            }
+            Answer::Module(to, _) => {
+                let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
+                EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
+            }
+            Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
+            Answer::External => EngineDefinition { kind: 2, ..none },
+            Answer::Nothing => none,
+            Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
+            Answer::Unavailable(outcome) => EngineDefinition { kind: 5, reason: outcome.code(), ..none },
+        })
+    }
+
+    /// The uses of a declaration, or everything that a new name for it has to reach.
+    #[napi]
+    pub fn references(&self, file: u32, decl: u32, new_name: Option<String>) -> Result<EngineReferences> {
+        let target = Declared { file: FileId(file), decl: Id::new(decl as usize) };
+        let new_name = new_name.as_deref();
+        guarded(|| {
+            let found = match new_name {
+                Some(name) => answers::rename_references(&self.generation, target, name, self.threads),
+                None => answers::references(&self.generation, target, Purpose::Read, self.threads),
+            };
+            columns::references(&self.generation, &found)
+        })
+    }
+
+    /// The places that write the name of a module, by the `file` and `decl` of its definition.
+    #[napi]
+    pub fn module_references(&self, file: u32, decl: u32) -> Result<EngineReferences> {
+        let module = ModuleName { file: FileId(file), import: decl.checked_sub(1).map(|at| Id::new(at as usize)) };
+        guarded(|| {
+            columns::references(&self.generation, &answers::module_references(&self.generation, module, self.threads))
+        })
+    }
+}

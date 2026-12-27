@@ -120,6 +120,8 @@ jobs:
             packages/codegraph-native/index.d.ts
             packages/codegraph-native/index.linux-x64-gnu.node
             src/indexer/build-cache/epochs.generated.ts
+          # `dist/.engine-build.json` tells the suites which sources the build belongs to.
+          include-hidden-files: true
           if-no-files-found: error
           overwrite: true
           retention-days: 7
@@ -178,9 +180,40 @@ jobs:
           overwrite: true
           retention-days: 7
 
+  # The coverage shards run every suite with the Rust engine. This is the other one, until its code for these languages goes.
+  typescript-engine:
+    name: TypeScript engine
+    needs: build-linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download Linux build
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-build
+
+      - name: Mark downloaded dist fresh
+        run: find dist -type f -exec touch {} +
+
+      - name: Run the suites about Go, JavaScript and TypeScript
+        env:
+          CODEGRAPH_NATIVE_REQUIRED: "1"
+        run: npm run test:engine:guard
+
   build-and-test:
     name: build-and-test
-    needs: [paths, coverage-shard]
+    needs: [paths, coverage-shard, typescript-engine]
     # Run after a failed shard too, so this check reports failure instead of a skip.
     if: ${{ !cancelled() && needs.paths.outputs.code == 'true' }}
     runs-on: ubuntu-latest
@@ -207,9 +240,10 @@ jobs:
       - name: Merge coverage and enforce thresholds
         env:
           SHARDS_RESULT: ${{ needs.coverage-shard.result }}
+          ENGINE_RESULT: ${{ needs.typescript-engine.result }}
         run: |
-          if [[ "$SHARDS_RESULT" != success ]]; then
-            echo "Coverage shards finished with: $SHARDS_RESULT"
+          if [[ "$SHARDS_RESULT" != success || "$ENGINE_RESULT" != success ]]; then
+            echo "Coverage shards finished with: $SHARDS_RESULT, the TypeScript engine with: $ENGINE_RESULT"
             exit 1
           fi
           for shard in {1..6}; do

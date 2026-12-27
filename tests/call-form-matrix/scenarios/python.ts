@@ -521,4 +521,52 @@ print(repo.@[u1]log(), repo.@[u2]table(), Repo.@[u3]table(), Other().@[u4]log())
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "main.py": `class Order:
+    def @[fn]price(self):
+        return 1
+
+
+class Product:
+    def @[other]amount(self):
+        return 2
+
+
+class Cart(Order, Product):
+    pass
+
+
+cart = Cart()
+print(cart.@[u1]price(), cart.@[u2]amount())
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": "A Python class body stands in one place, and other files name its members behind a dot.",
+  "implicit-name": {
+    proof: "run",
+    files: {
+      "main.py": `def @[fn]load():
+    return "load"
+
+
+if __name__ == "__main__":
+    print(@[u]load())
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "__name__", unsafe: true },
+      { of: "fn", to: "load_all", edits: ["fn", "u"] },
+    ],
+  },
 };

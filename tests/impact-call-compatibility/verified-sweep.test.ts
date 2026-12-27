@@ -35,7 +35,7 @@ const FILES: Record<string, string> = {
   "src/a/caller.ts": 'import { helper } from "./api";\nexport const fromA = helper("x");\n',
   "src/b/caller.ts": 'import { helper } from "./api";\nexport const fromB = helper("x");\n',
   // Spells the name without calling it, so a filter keeps the file while no callsite is found there.
-  "src/scan.ts": "// helper\nexport const scanned = 1;\n",
+  "src/scan.ts": 'import { helper } from "./a/api";\nexport const scanned = helper;\n',
   // Never spells the name.
   "src/other.ts": "export const other = 2;\n",
 };

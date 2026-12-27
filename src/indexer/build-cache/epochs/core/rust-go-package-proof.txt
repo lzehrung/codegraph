@@ -1,0 +1,1 @@
+Resolve relative Go imports outside vendor lookup and withhold proof when package files are unreadable.

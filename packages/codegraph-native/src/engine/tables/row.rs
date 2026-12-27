@@ -1,0 +1,344 @@
+//! The rows one file contributes. They are all that other files can learn about it.
+
+use std::sync::Arc;
+
+use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
+use crate::engine::facts::{
+    has_parts, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, Language,
+    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
+};
+use crate::engine::name::{HashedMap, HashedSet, Name};
+use crate::engine::rules::Sharing;
+
+/// Something in the facts of the file that others read there: a declaration, a base or a constraint.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Told {
+    /// Its number among those of the file.
+    pub at: u32,
+    pub print: Print,
+}
+
+/// An edit can move it without changing anything for others.
+impl PartialEq for Told {
+    fn eq(&self, other: &Self) -> bool {
+        self.print == other.print
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Row {
+    Decl {
+        stable: u64,
+        kind: DeclKind,
+        flags: Flags,
+        ty: ThingKey,
+    },
+    /// Something that nobody understood stands where a declaration could: a name, or a whole file.
+    Open,
+    Item(Told),
+    Base(Told),
+    /// A block that adds to something elsewhere, and how it writes that.
+    Adds(ThingKey, Told),
+    Constraint(Told),
+    Import(Arc<ImportShape>),
+    Export(Arc<ExportRow>),
+    Unit {
+        unit: UnitId,
+        package: Option<Name>,
+    },
+    /// What must hold for a file to be built. Files that every build has do not say so.
+    Conditions(Arc<[BuildTag]>),
+    /// A file of a package that others can import.
+    Importable {
+        unit: UnitId,
+        package: Name,
+        is_conditional: bool,
+    },
+    File {
+        language: Option<Language>,
+    },
+    Location(Arc<str>),
+    Manifest(Arc<Manifest>),
+    Replaced(Arc<str>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ExportRow {
+    /// The name under which the module itself knows it.
+    Local(Name),
+    /// A declaration of the module by its stable identity, and what its name can stand for.
+    Own(u64, Meaning),
+    /// Something that nobody here knows.
+    Open,
+    From(Box<str>, Name),
+    Namespace(Box<str>),
+}
+
+/// The rows of one file, sorted by key. Rows under one key keep their source order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Contribution(Arc<[(KeyHash, Row)]>);
+
+impl Contribution {
+    fn new(mut rows: Vec<(KeyHash, Row)>) -> Self {
+        rows.sort_by_key(|(key, _)| *key);
+        Self(rows.into())
+    }
+
+    pub(super) fn under(&self, key: KeyHash) -> impl Iterator<Item = &Row> + use<'_> {
+        let from = self.0.partition_point(|(each, _)| *each < key);
+        self.0[from..].iter().take_while(move |(each, _)| *each == key).map(|(_, row)| row)
+    }
+
+    pub(super) fn groups(&self) -> impl Iterator<Item = (KeyHash, &[(KeyHash, Row)])> {
+        self.0.chunk_by(|(left, _), (right, _)| left == right).map(|group| (group[0].0, group))
+    }
+
+    pub(super) fn unit_of<'r>(mut rows: impl Iterator<Item = (FileId, &'r Row)>) -> Option<UnitId> {
+        rows.find_map(|(_, row)| match row {
+            Row::Unit { unit, .. } => Some(*unit),
+            _ => None,
+        })
+    }
+}
+
+struct Rows<'a> {
+    file: FileId,
+    facts: &'a FileFacts,
+    unit: UnitId,
+    conditions: Vec<BuildTag>,
+    rows: Vec<(KeyHash, Row)>,
+}
+
+impl Row {
+    /// What a listed file contributes. `facts` is nothing for a file of another engine and for one without a text.
+    pub(crate) fn of_file(
+        rules: &PathRules,
+        file: FileId,
+        path: &str,
+        language: Option<Language>,
+        facts: Option<&FileFacts>,
+    ) -> Contribution {
+        let mut rows = vec![
+            (Key::Path(rules.key(path)).into(), Row::File { language }),
+            (Key::Location(file).into(), Row::Location(path.into())),
+        ];
+        let directory = rules.key(directory_of(path).unwrap_or_default());
+        let Some(facts) = facts else {
+            // It could belong to any package of its directory, or be a script whose names are global.
+            let place = language.map(|language| match language.rules().sharing {
+                Sharing::Package => directory,
+                Sharing::Scripts => rules.key(&rules.root),
+            });
+            rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
+            return Contribution::new(rows);
+        };
+        let package = facts.package.map(|name| facts.name(name));
+        let unit = match facts.rules().sharing {
+            Sharing::Package => UnitId::package(directory, package.unwrap_or(Name::new(""))),
+            Sharing::Scripts => UnitId::file(file),
+        };
+        let conditions = (facts.rules().conditions)(path, facts.build_tag.as_ref());
+        let mut contribution = Rows { file, facts, unit, conditions, rows };
+        contribution.unit_rows(package);
+        contribution.declarations();
+        contribution.open_names();
+        contribution.bases();
+        contribution.constraints();
+        contribution.given();
+        contribution.imports_and_exports();
+        match (facts.rules().sharing, package) {
+            // Nobody can import what is only there for tests.
+            (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
+                let is_conditional = !contribution.conditions.is_empty();
+                contribution.push(Key::Directory(directory), Row::Importable { unit, package, is_conditional });
+            }
+            (Sharing::Package, None) if facts.uses.len() > 0 => {
+                contribution.push(Key::Unread(directory), Row::Open);
+            }
+            _ => {}
+        }
+        Contribution::new(contribution.rows)
+    }
+
+    /// What something contributes that nobody can or may read. It takes its path, and that is all.
+    pub(crate) fn of_closed(rules: &PathRules, path: &str) -> Contribution {
+        Contribution::new(vec![(Key::Path(rules.key(path)).into(), Row::Open)])
+    }
+
+    /// What a manifest contributes. Code can import it as well.
+    pub(crate) fn of_manifest(rules: &PathRules, path: &str, text: Option<&str>) -> Contribution {
+        let mut rows = vec![(Key::Path(rules.key(path)).into(), Row::File { language: None })];
+        match Manifest::parse(path, text) {
+            // One row for each directory, so that a new package is news only for those who ask for it.
+            Some(Manifest::Linked(packages)) => {
+                rows.extend(packages.iter().map(|each| (Key::Linked(rules.key(each)).into(), Row::Open)));
+            }
+            Some(manifest) => {
+                let replaced = manifest.replaced();
+                let row = |by: &str| Row::Replaced(by.into());
+                rows.extend(replaced.iter().map(|(path, by)| (Key::Replaced(rules.key(path)).into(), row(by))));
+                let is_replacing = !replaced.is_empty() || manifest.has_suffixes();
+                rows.extend(is_replacing.then(|| (Key::Replacing.into(), Row::Open)));
+                let names = manifest.factories().iter().flat_map(|factory| factory.split('.').enumerate());
+                rows.extend(names.map(|(at, name)| (Key::Factory(Name::new(name), at > 0).into(), Row::Open)));
+                let keys = [Some(Key::Manifest(rules.key(path))), manifest.name(path).map(Key::Named)];
+                let manifest = Arc::new(manifest);
+                rows.extend(keys.into_iter().flatten().map(|key| (key.into(), Row::Manifest(manifest.clone()))));
+            }
+            None => {}
+        }
+        Contribution::new(rows)
+    }
+}
+
+impl Rows<'_> {
+    fn push(&mut self, key: Key, row: Row) {
+        self.rows.push((key.into(), row));
+    }
+
+    fn type_key(&self, path: TypePath) -> ThingKey {
+        ThingKey::new(self.unit, self.file, path)
+    }
+
+    fn unit_rows(&mut self, package: Option<Name>) {
+        self.push(Key::Unit(self.file), Row::Unit { unit: self.unit, package });
+        if !self.conditions.is_empty() {
+            self.push(Key::Unit(self.file), Row::Conditions(self.conditions.as_slice().into()));
+        }
+        // The text of an opaque file is one error.
+        if package.is_some() && !self.facts.errors.is_empty() {
+            self.push(Key::Damaged(self.unit), Row::Open);
+        }
+    }
+
+    /// The key under which others find a name declared in a scope of this kind with this container.
+    fn key_of(&self, scope: ScopeKind, container: TypePath, meaning: Meaning, name: Name) -> Key {
+        match scope {
+            ScopeKind::Module if self.facts.is_module => Key::Name(self.unit, meaning, name),
+            // Every file sees the top-level names of a script.
+            ScopeKind::Module => Key::Name(UnitId::global(), meaning, name),
+            _ if container == GLOBAL_PATH => Key::Name(UnitId::global(), meaning, name),
+            // The names of a namespace are reached through it, like members.
+            _ => Key::Member(self.type_key(container), meaning, name),
+        }
+    }
+
+    fn open_names(&mut self) {
+        let facts = self.facts;
+        let mut keys = HashedSet::default();
+        for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
+            // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
+            let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
+            let is_inner =
+                |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Head | ScopeKind::Function);
+            for scope in around.filter(|scope| !is_inner(scope)) {
+                for meaning in Usage::Either.meaning(facts.rules()).each() {
+                    let key = self.key_of(scope.kind, scope.container, meaning, facts.name(each.name));
+                    keys.insert(KeyHash::from(key));
+                }
+            }
+        }
+        self.rows.extend(keys.into_iter().map(|key| (key, Row::Open)));
+    }
+
+    fn declarations(&mut self) {
+        let facts = self.facts;
+        let mut counts = HashedMap::<KeyHash, usize>::default();
+        let conditional = if self.conditions.is_empty() { Flags::default() } else { Flags::CONDITIONAL };
+        for (id, decl) in facts.decls.iter() {
+            let local = decl.flags.has(Flags::LOCAL);
+            let member = decl.flags.has(Flags::MEMBER);
+            if decl.narrows.is_some() || decl.kind == DeclKind::Label || (local && !member) {
+                continue;
+            }
+            let name = facts.name(decl.name);
+            // Nobody finds a replaced declaration by its name, but a term that was written before can mean it.
+            let is_replaced = decl.flags.has(Flags::REPLACED);
+            // A Go method stands at the top of its file and still belongs to its type.
+            let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
+            let is_private = scope == ScopeKind::Namespace && !decl.flags.has(Flags::EXPORTED);
+            for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private) {
+                let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+                if decl.flags.has(Flags::VARIANT) {
+                    // No row can say yet that others find one of several.
+                    self.rows.push((key, Row::Open));
+                    continue;
+                }
+                let count = counts.entry(key).or_default();
+                if *count < facts.rules().telling_decls {
+                    *count += 1;
+                    let meant = &facts.decls[facts.meant(id)];
+                    let ty = self.type_key(meant.path);
+                    let flags = meant.flags | conditional;
+                    let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                    if decl.container & GLOBAL_PATH != 0 && has_parts(facts, &facts.scopes[decl.scope]) {
+                        let all = ThingKey::new(UnitId::global(), self.file, decl.container);
+                        self.push(Key::Member(all, meaning, name), row.clone());
+                    }
+                    self.rows.push((key, row));
+                }
+            }
+            let symbol = Symbol { file: self.file, stable: decl.stable };
+            self.push(Key::Item(symbol), Row::Item(Told { at: id.index() as u32, print: facts.item_print(id) }));
+        }
+    }
+
+    fn bases(&mut self) {
+        let facts = self.facts;
+        for (at, base) in facts.bases.iter().enumerate() {
+            let (of, told) = (self.type_key(base.of), Told { at: at as u32, print: facts.base_print(base) });
+            if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
+                self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
+            }
+            self.push(Key::Bases(of), Row::Base(told));
+        }
+    }
+
+    fn constraints(&mut self) {
+        for (at, bound) in self.facts.constraints.iter().enumerate() {
+            let symbol = Symbol { file: self.file, stable: self.facts.decls[bound.decl].stable };
+            let told = Told { at: at as u32, print: self.facts.term_print((), bound.term) };
+            for index in bound.first..bound.end {
+                self.push(Key::Constraint(symbol, index), Row::Constraint(told));
+            }
+        }
+    }
+
+    fn given(&mut self) {
+        for name in &self.facts.given {
+            self.push(Key::Given(self.facts.name(*name)), Row::Open);
+        }
+    }
+
+    fn imports_and_exports(&mut self) {
+        let facts = self.facts;
+        for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
+            let mut shape = facts.import_shape(id);
+            if import.standing == Standing::Shared {
+                shape.kind = ImportKind::Dynamic;
+            }
+            let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
+            // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
+            let is_own_unit = self.unit == UnitId::file(self.file);
+            let key = match shape.local {
+                Some(local) if is_shared && is_own_unit => Key::Binding(self.unit, local),
+                _ => Key::Imports(self.file),
+            };
+            self.push(key, Row::Import(Arc::new(shape)));
+        }
+        for (_, export) in facts.exports.iter() {
+            let target = match &export.target {
+                ExportTarget::Local(name) => ExportRow::Local(facts.name(*name)),
+                ExportTarget::Own(decl) => ExportRow::Own(facts.decls[*decl].stable, facts.decls[*decl].meaning),
+                ExportTarget::Open => ExportRow::Open,
+                ExportTarget::From { from, imported } => ExportRow::From(from.clone(), facts.name(*imported)),
+                ExportTarget::Namespace { from } => ExportRow::Namespace(from.clone()),
+                // Whoever looks for a name asks the module what it passes on (`Passes`).
+                ExportTarget::Star { .. } => continue,
+            };
+            if let Some(name) = export.name {
+                self.push(Key::Export(self.file, facts.name(name)), Row::Export(Arc::new(target)));
+            }
+        }
+    }
+}
