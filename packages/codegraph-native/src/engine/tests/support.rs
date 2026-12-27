@@ -38,6 +38,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
 
 /// The script of a `.part` file. Its lines that start with `<` are something else and use each of their words: behind a
 /// dot as a member, elsewhere as a name, and in a line that starts with `<<` also as a member. Behind `<?` nobody knows.
+/// What stands between a line `<>` and the next such line has a scope of its own.
 fn script_in(path: &str, source: &str) -> Option<Script> {
     if !path.ends_with(".part") {
         return None;
@@ -62,8 +63,12 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
         text.push_str(&" ".repeat(line.trim_end().len()));
         text.push_str(&line[line.trim_end().len()..]);
     }
+    let part = source.split_once("\n<>\n").map(|(before, own)| {
+        let (start, length) = (before.len() + "\n<>\n".len(), own.find("\n<").map_or(own.len(), |at| at + 1));
+        Span { start: start as u32, end: (start + length) as u32 }
+    });
     let note = Some(format!("note on {} bytes", source.len()).into());
-    Some(Script { language: Language::TypeScript, text, beside, note })
+    Some(Script { language: Language::TypeScript, text, part, beside, note })
 }
 
 fn is_manifest(path: &str) -> bool {

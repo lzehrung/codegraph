@@ -44,7 +44,8 @@ pub struct EngineManifest {
 /// What of a text is script, for a file that holds something else as well. `text` has blanks in place of that, at the length
 /// of the whole. `names` are the names that the rest uses, and `places` where each stands and what it can be:
 /// [start, end, roles]. The roles are 1 for what the script binds to the name, and 2 for a member of some object. Without
-/// one nobody knows what it is. `note` comes back with the module of the file (`ModuleColumns`).
+/// one nobody knows what it is. In front of that, `places` has the [start, end] of the part of the script with a scope of
+/// its own, or two zeros. `note` comes back with the module of the file (`ModuleColumns`).
 #[napi(object)]
 pub struct EngineScript {
     pub language: String,
@@ -57,6 +58,7 @@ pub struct EngineScript {
 impl EngineScript {
     fn read(self) -> Option<Script> {
         let Self { language, text, names, places, note } = self;
+        let (part, places) = places.split_at_checked(2)?;
         let beside = names.into_iter().zip(places.chunks_exact(3)).map(|(name, place)| Beside {
             name,
             span: Span { start: place[0], end: place[1] },
@@ -64,7 +66,8 @@ impl EngineScript {
             is_member: place[2] & 2 != 0,
         });
         let beside = beside.collect();
-        Some(Script { language: Language::from_id(&language)?, text, beside, note: note.map(Into::into) })
+        let part = (part[1] > 0).then(|| Span { start: part[0], end: part[1] });
+        Some(Script { language: Language::from_id(&language)?, text, part, beside, note: note.map(Into::into) })
     }
 }
 

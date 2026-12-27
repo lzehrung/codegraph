@@ -260,6 +260,39 @@ send(quiet + mail.size);
     expect(await listed(root, rust, "Row.vue", "count")).toEqual(["complete", "Row.vue:2:7"]);
   });
 
+  it.each([
+    ["vue", '<script lang="ts">', '<script setup lang="ts">', "<template><p>{{ inside }}</p></template>"],
+    ["svelte", '<script module lang="ts">', '<script lang="ts">', "<p>{inside}</p>"],
+    ["svelte", '<script context="module">', "<script>", "<p>{inside}</p>"],
+  ])("gives each of two scripts its own names (%s, %s)", async (extension, shared, instance, markup) => {
+    const once = `${shared}\nexport const title = "Catalog";\nexport const heading = title;\n</script>\n`;
+    const each = `${instance}\nconst title = String(Date.now());\nconst inside = title + heading;\n</script>\n`;
+    const file = `Card.${extension}`;
+    const root = await project({
+      [file]: once + each + markup,
+      "use.ts": `import { title } from "./${file}";\nexport const page = title;\n`,
+    });
+    const rust = await build(root, "rust");
+    const outer = ["complete", `${file}:2:14`, `${file}:3:24`, "use.ts:1:10", "use.ts:2:21"];
+    expect(await listed(root, rust, file, { line: 3, column: 24 })).toEqual(outer);
+    expect(await listed(root, rust, "use.ts", { line: 2, column: 21 })).toEqual(outer);
+    const own = ["complete", `${file}:6:7`, `${file}:7:16`];
+    expect(await listed(root, rust, file, { line: 7, column: 16 })).toEqual(own);
+    expect(await listed(root, rust, file, "heading")).toEqual(["complete", `${file}:3:14`, `${file}:7:24`]);
+
+    // Neither rename touches the other one.
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const renamed = async (line: number): Promise<unknown[]> => {
+      const { locals } = snapshot.index.byFile.get(fileIdentityKey(at(root, file)))!;
+      const def = locals.find(({ localName, range }) => localName === "title" && range.start.line === line)!;
+      const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
+      return [preview.safe, ...preview.edits.map((edit) => `${edit.file}:${edit.range.start.line}`)];
+    };
+    expect(await renamed(2)).toEqual([true, `${file}:2`, `${file}:3`, "use.ts:1", "use.ts:2"]);
+    expect(await renamed(6)).toEqual([true, `${file}:6`, `${file}:7`]);
+  });
+
   it.each(["vue", "svelte"])("is read in its script and doubted around it (%s)", async (extension) => {
     const root = await component(extension);
     const card = `Card.${extension}`;

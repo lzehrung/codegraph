@@ -35,10 +35,11 @@ export function scriptOf(file: string, language: string, source: string): Engine
     source: text,
     sup,
     embeddedBlocks = [],
+    instance,
     unclosedAt = source.length,
   } = prepareSFCSourceInput(source, framework);
   const names: string[] = [];
-  const places: number[] = [];
+  const places = [instance?.startOffset ?? 0, instance?.endOffset ?? 0];
   const add = (name: string, start: number, length: number, roles: number): void => {
     names.push(name);
     places.push(start, start + length, roles);

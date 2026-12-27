@@ -420,6 +420,11 @@ impl Builder<'_> {
         }
         open.sort_by_key(|each| each.span.start);
         add_uses(&mut self.facts, open);
+        if let Some(part) = self.part {
+            // The text around it sees what the part declares before the rest.
+            let is_around = |each: &&mut Use| each.usage == Usage::Perhaps && each.scope == Self::module_scope();
+            self.facts.uses.as_mut_slice().iter_mut().filter(is_around).for_each(|each| each.scope = part);
+        }
         self.stand_for_itself();
         self.facts.is_module = true;
         self.facts.note = script.note.clone();

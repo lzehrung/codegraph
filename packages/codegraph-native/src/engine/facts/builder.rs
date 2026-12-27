@@ -49,6 +49,8 @@ pub(crate) struct Builder<'s> {
     /// The roles that a name does not have although the syntax allows them, by its start.
     pub(super) lacking: HashedMap<usize, Roles>,
     pub(super) scope: ScopeId,
+    /// See [`Script::part`].
+    pub(super) part: Option<ScopeId>,
     /// Where the node starts that was read last.
     at: usize,
     containers: Vec<Container>,
@@ -100,6 +102,7 @@ impl<'s> Builder<'s> {
             path_counts: HashedMap::default(),
             lacking: HashedMap::default(),
             scope,
+            part: None,
             at: 0,
             containers: Vec::new(),
         }
@@ -145,11 +148,22 @@ impl<'s> Builder<'s> {
         Id::new(0)
     }
 
+    /// The scope that a statement of the file stands in: that of the part with one of its own, or the module.
+    pub(super) fn scope_of(&self, statement: Node) -> ScopeId {
+        let is_inside = |part: &ScopeId| self.facts.scopes[*part].span.contains(self.span(statement));
+        self.part.filter(is_inside).unwrap_or(Self::module_scope())
+    }
+
+    /// Whether no function, block or namespace holds what stands directly in a scope.
+    pub(super) fn is_top(&self, scope: ScopeId) -> bool {
+        scope == Self::module_scope() || self.part == Some(scope)
+    }
+
     /// The scope that a hoisted name belongs to: the innermost function, namespace or module.
     pub(crate) fn function_scope(&self) -> ScopeId {
         let is_one = |kind| matches!(kind, ScopeKind::Function | ScopeKind::Namespace);
         let mut scopes = self.facts.scopes_from(self.scope);
-        scopes.find(|(_, each)| is_one(each.kind)).map_or(Self::module_scope(), |(id, _)| id)
+        scopes.find(|(id, each)| is_one(each.kind) || self.is_top(*id)).map_or(Self::module_scope(), |(id, _)| id)
     }
 
     /// Where a bare name can be a member, a function opens some type until the rule says which, or that there is none.
@@ -510,7 +524,8 @@ impl<'s> Builder<'s> {
         let named: HashSet<_> = in_sets.chain(in_calls).collect();
         let in_tables = |id: DeclId, decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label);
-            !(variable && is_inner(decl)) || named.contains(&Binder::Decl(id))
+            // The text around a script can name what a part of it declares.
+            !(variable && is_inner(decl)) || self.part == Some(decl.scope) || named.contains(&Binder::Decl(id))
         };
         let nameable = self.facts.decls.iter().filter(|(id, decl)| in_tables(*id, decl) && decl.narrows.is_none());
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
