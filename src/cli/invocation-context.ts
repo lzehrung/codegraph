@@ -465,6 +465,8 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     return { existingFiles, deletedFiles };
   };
 
+  let duplicateDiscoveryContext: ProjectDiscoveryContext | undefined;
+
   const resolveFiles = async (): Promise<string[]> => {
     const changedSet = await resolveChangedFilesWithDeletes();
     if (changedSet) {
@@ -481,7 +483,11 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
       }
       return existingFiles;
     }
-    return await resolveFilesFromRoots();
+    if (command === "duplicates") {
+      const { createProjectDiscoveryContext } = await loadProjectFilesHelpers();
+      duplicateDiscoveryContext ??= createProjectDiscoveryContext(projectRootFs);
+    }
+    return await resolveFilesFromRoots(duplicateDiscoveryContext);
   };
 
   const buildAgentOptions = (): BuildOptions => {
@@ -507,7 +513,10 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     } else {
       delete options.discovery;
     }
-    return createCurrentProjectIndexLoader(projectRootFs, options);
+    return createCurrentProjectIndexLoader(projectRootFs, {
+      ...options,
+      ...(duplicateDiscoveryContext ? { discoveryContext: duplicateDiscoveryContext } : {}),
+    });
   };
 
   // One place decides how current-state queries load the index: the shared loader

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { getGitHeadOrEmptyTree, listChangedFileEntries, listFlaggedTrackedFiles } from "../util/git.js";
+import { getListedGitHead, listChangedFileEntries, listFlaggedTrackedFiles } from "../util/git.js";
 import { logWithLevel } from "../logging.js";
 import {
   computeConfigHash,
@@ -100,17 +100,15 @@ export async function writeIndexManifestSnapshot(args: {
   if (!Object.keys(files).length && !args.allowEmpty) return false;
   const writeManifestStart = performance.now();
   const gitHeadStartedAt = performance.now();
-  const lastCommit = await getGitHeadOrEmptyTree(args.projectRoot, args.discoveryContext?.git);
+  const lastCommit = await getListedGitHead(args.projectRoot, args.discoveryContext?.git);
   recordManifestTimingStep(args.timings, "git-head", gitHeadStartedAt);
   let gitDirtyFiles: string[] | undefined;
   let gitDirtySubmodules: string[] | undefined;
   let gitFlaggedFiles: string[] | undefined;
   if (lastCommit) {
     try {
-      // The diff is not shared with the update that precedes this write: an edit made while that update ran must be
-      // recorded, or the next update would trust a state older than the one it indexed. The flagged files come from that
-      // update's own listing, so no further Git child runs; a flag set after the listing is verified by the next update
-      // only while it is still set.
+      // The listing's HEAD remains the baseline. Read the worktree again to record edits after that listing.
+      // Blob validation also reads the index after discovery; the next update checks any newly flagged paths.
       const flaggedListingOptions = args.discoveryContext ? { discoveryCache: args.discoveryContext.git } : {};
       const [changedResult, flaggedResult] = await Promise.allSettled([
         listChangedFileEntries(args.projectRoot, {

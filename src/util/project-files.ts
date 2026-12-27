@@ -22,6 +22,7 @@ import {
   type PhysicalPath,
 } from "./paths.js";
 import { isRelativePathInside, matchesDiscoveryGlob } from "./discovery-path.js";
+import { findGitLocation } from "./repository-anchor.js";
 
 export { isRelativePathInside, matchesDiscoveryGlob } from "./discovery-path.js";
 import {
@@ -42,9 +43,8 @@ import {
   isGitTimeoutError,
   listGitExcludeFiles,
   listGitIgnoredPaths,
-  listGitStageSpecialPaths,
   listGitSubmoduleDirectories,
-  listTrackedFiles,
+  listGitWorktreeCandidates,
   listUntrackedFiles,
   rememberGitProjectRootIgnored,
   rememberGitWorktreeRoot,
@@ -490,12 +490,11 @@ function parseGitignoreRule(baseDir: string, rawLine: string): GitignoreRule | n
   const anchored = trimmedLine.startsWith("/") || (negated && trimmedLine.startsWith("!/"));
   const baseMatcherPattern = anchored || pattern.includes("/") ? pattern : `**/${pattern}`;
   const matcherPattern = dirOnly ? `${baseMatcherPattern}/**` : [baseMatcherPattern, `${baseMatcherPattern}/**`];
-  const matches = picomatch(matcherPattern, { dot: true });
   return {
     baseDir: normalizePath(baseDir),
     negated,
     dirOnly,
-    matches,
+    matches: picomatch(matcherPattern, { dot: true }),
   };
 }
 
@@ -551,7 +550,7 @@ class DiscoveryContext {
   constructor(projectRoot: string) {
     this.projectRoot = projectRoot;
     this.paths = createPathContext(projectRoot);
-    this.git = createGitDiscoveryCache();
+    this.git = createGitDiscoveryCache(this.paths);
     this.globReaddir = (directory, _options, callback) => {
       readDirectoryWithFileTypes(directory, this).then(
         (entries) => callback(null, entries),
@@ -702,8 +701,7 @@ export async function getSharedGitCandidates(
   physicalRoot?: string,
 ): Promise<GitCandidateSet | null> {
   const state = context;
-  const gitCache = context?.git;
-  if (!state) return await listGitCandidateFiles(root, logLevel, callbacks, gitCache, physicalRoot);
+  if (!state) return await listGitCandidateFiles(root, logLevel, callbacks, undefined, physicalRoot);
   const key = rootEntryKey(state, root);
   const cached = state.gitCandidatesByRoot.get(key);
   if (cached) return await cached;
@@ -721,7 +719,7 @@ async function deriveOrListGitCandidates(
 ): Promise<GitCandidateSet | null> {
   const derived = await deriveNestedGitCandidates(context, root).catch(() => undefined);
   if (derived !== undefined) return derived;
-  return await listGitCandidateFiles(root, logLevel, callbacks, context.git, physicalRoot);
+  return await listGitCandidateFiles(root, logLevel, callbacks, context, physicalRoot);
 }
 
 /**
@@ -885,13 +883,6 @@ async function deriveNestedGitCandidates(
     gitignoreAliases: project.gitignoreAliases,
     ...(project.toGitPath ? { toGitPath: project.toGitPath } : {}),
   };
-}
-
-function gitExcludeListOptions(
-  gitCache: GitDiscoveryCache | undefined,
-): { discoveryCache: GitDiscoveryCache } | undefined {
-  if (!gitCache) return undefined;
-  return { discoveryCache: gitCache };
 }
 
 function gitUntrackedListOptions(gitCache: GitDiscoveryCache | undefined): {
@@ -1227,9 +1218,7 @@ async function findGitIgnoreSources(
       },
     ),
     Promise.all(
-      uniqueRepositoryRoots.map((repositoryRoot) =>
-        listGitExcludeFiles(repositoryRoot, gitExcludeListOptions(gitCache)),
-      ),
+      uniqueRepositoryRoots.map((root) => listGitExcludeFiles(root, { discoveryCache: gitCache, knownWorktree: true })),
     ),
   ]);
   return [
@@ -1239,22 +1228,6 @@ async function findGitIgnoreSources(
       repositoryRoot: source.baseDir,
     })),
   ];
-}
-
-/**
- * Where the nearest `.git` entry is: in `directory`, above it, or nowhere. It says which Git processes are worth
- * starting before Git has answered for the directory, and decides nothing else.
- */
-function locateGitEntry(directory: string): "here" | "above" | undefined {
-  let current = path.resolve(directory);
-  let location: "here" | "above" = "here";
-  for (;;) {
-    if (fs.existsSync(path.join(current, ".git"))) return location;
-    const parent = path.dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-    location = "above";
-  }
 }
 
 /**
@@ -1268,36 +1241,28 @@ async function listGitCandidateFiles(
   root: string,
   logLevel: LogLevel | undefined,
   opts?: DiscoveryWorkCallbacks,
-  gitCache?: GitDiscoveryCache,
+  state?: ProjectDiscoveryContext,
   physicalRoot?: string,
 ): Promise<GitCandidateSet | null> {
+  const gitCache = state?.git;
   let gitListStart: number | undefined;
   let gitIgnoreStart: number | undefined;
   try {
-    const realRoot = normalizePath(physicalRoot ?? (await resolvePhysicalPath(root)));
+    const realRoot = normalizePath(physicalRoot ?? (await (state?.paths.physical(root) ?? resolvePhysicalPath(root))));
     const aliased = fileIdentityKey(realRoot) !== fileIdentityKey(root);
     const toGitPath = aliased ? createRootPathRebaser(root, realRoot) : undefined;
     const toLogicalPath = aliased ? createRootPathRebaser(realRoot, root) : undefined;
     const untrackedOptions = gitUntrackedListOptions(gitCache);
-    const listWorktree = (directory: string, repositoryRoot: string | undefined) =>
-      Promise.all([
-        listTrackedFiles(directory, { recurseSubmodules: true, ...(logLevel === undefined ? {} : { logLevel }) }),
-        listUntrackedFiles(directory, untrackedOptions),
-        listGitStageSpecialPaths(directory, { recurse: true }),
-        // `findGitIgnoreSources` reads this answer from the cache.
-        gitCache && repositoryRoot ? listGitExcludeFiles(repositoryRoot, gitExcludeListOptions(gitCache)) : undefined,
-      ]);
-    // Each read waits for a Git process of its own, and none needs another's answer, so they start together. Below the
-    // top of a work tree the listing first waits to hear that Git does not ignore the root.
-    const gitEntry = locateGitEntry(realRoot);
-    const ignoreCheck = gitEntry ? isGitProjectRootIgnored(realRoot, gitCache) : undefined;
-    const topListing = gitEntry === "here" ? listWorktree(root, aliased ? undefined : realRoot) : undefined;
-    // Without a work tree nothing reads their answers, or their failures.
-    ignoreCheck?.catch(() => undefined);
-    topListing?.catch(() => undefined);
+    // Config can be read alongside the repository facts, but membership must not precede the sampled HEAD.
+    const location = findGitLocation(realRoot);
+    const gitEntry = location && !location.bare ? location.root : undefined;
+    if (gitCache && !aliased && gitEntry === path.resolve(realRoot)) {
+      void listGitExcludeFiles(realRoot, { discoveryCache: gitCache, knownWorktree: true });
+    }
+    const rootIgnore = gitEntry && isGitProjectRootIgnored(realRoot, gitCache);
+    if (rootIgnore) void rootIgnore.catch(() => undefined);
     const gitRoot = (await isGitRepo(root, gitCache)) ? root : realRoot;
     if (!(await isGitRepo(gitRoot, gitCache))) return null;
-    if (await (ignoreCheck ?? isGitProjectRootIgnored(realRoot, gitCache))) return null;
     const reportedRepositoryRoot = await getGitRepositoryRoot(gitRoot, gitCache);
     if (!reportedRepositoryRoot) return null;
     let gitRepositoryRoot = reportedRepositoryRoot;
@@ -1310,14 +1275,20 @@ async function listGitCandidateFiles(
         if (resolvedScope !== "." && !isCanonicalRelativePath(resolvedScope)) return null;
       }
       if (gitCache && fileIdentityKey(gitRepositoryRoot) === fileIdentityKey(realRoot)) {
-        rememberGitWorktreeRoot(gitCache, gitRepositoryRoot);
+        rememberGitWorktreeRoot(gitCache, gitRepositoryRoot, gitRoot);
       }
     }
+    const atWorktreeRoot = fileIdentityKey(gitRepositoryRoot) === fileIdentityKey(realRoot);
+    const ignored = rootIgnore || isGitProjectRootIgnored(realRoot, gitCache);
+    if (!atWorktreeRoot && (await ignored)) return null;
     emitDiscoveryActivity(opts?.onDiscoveryProgress, "Listing Git files");
     const listStartedAt = performance.now();
     gitListStart = listStartedAt;
-    const listing = topListing && gitRoot === root ? topListing : listWorktree(gitRoot, gitRepositoryRoot);
-    const [tracked, untracked, stageSpecial] = await listing;
+    const [{ tracked, untracked, stageSpecial }, isIgnored] = await Promise.all([
+      listGitWorktreeCandidates(gitRoot, untrackedOptions),
+      ignored,
+    ]);
+    if (isIgnored) return null;
     const listedThroughAlias = toGitPath && gitRoot === root;
     const submoduleRoots = await Promise.all(
       stageSpecial.gitlinks.map(async (directory) => ({
@@ -2364,7 +2335,7 @@ async function addGitExcludeFiles(
   repositoryRoot: string,
   gitCache?: GitDiscoveryCache,
 ): Promise<void> {
-  const excludes = await listGitExcludeFiles(repositoryRoot, gitExcludeListOptions(gitCache));
+  const excludes = await listGitExcludeFiles(repositoryRoot, { discoveryCache: gitCache, knownWorktree: true });
   for (const source of excludes) {
     files.add(normalizePath(source.file));
   }
@@ -2428,10 +2399,10 @@ export async function collectConfigHashInputFiles(
     return { files: Array.from(files).sort() };
   }
 
+  const gitRoot = await getGitRepositoryRoot(gitRootCandidate, gitCache);
   if (await isGitProjectRootIgnored(realRoot, gitCache)) {
     const scanned = new Set<string>();
     await addGitignoreFilesForRoots(files, [root], state, scanned);
-    const gitRoot = await getGitRepositoryRoot(gitRootCandidate, gitCache);
     if (gitRoot) {
       await addGitExcludeFiles(files, gitRoot, gitCache);
       const submoduleDirectories = await listGitSubmoduleDirectories(gitRoot, { recurse: true });
@@ -2443,7 +2414,6 @@ export async function collectConfigHashInputFiles(
     return { files: Array.from(files).sort() };
   }
 
-  const gitRoot = await getGitRepositoryRoot(gitRootCandidate, gitCache);
   if (gitRoot) {
     for (const file of await collectAncestorGitignoreFiles(root, gitRoot)) {
       files.add(normalizePath(file));

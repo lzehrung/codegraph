@@ -26,6 +26,7 @@ import { resolvePhpImportPath } from "../src/util/resolution/php.js";
 import { resolveCppModuleImportPaths } from "../src/util/resolution/cpp.js";
 import { getPhpComposerAutoloadFiles, loadPhpComposerConfig } from "../src/util/resolution/php-composer.js";
 import { runGit as git } from "./helpers/git.js";
+import { gitCommandsOf } from "./helpers/git-trace.js";
 import { createTempRootRegistry, isSymlinkUnavailable, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 
 const temps = createTempRootRegistry();
@@ -59,7 +60,7 @@ describe("ProjectDiscoveryContext factory", () => {
   it("allocates per-operation state without touching the filesystem or Git", async () => {
     const root = await makeRepo("cg-discovery-context-factory-");
     const readdirSpy = vi.spyOn(fsp, "readdir");
-    const trackedSpy = vi.spyOn(gitModule, "listTrackedFiles");
+    const trackedSpy = vi.spyOn(gitModule, "listUntrackedAndFlaggedFiles");
 
     const context = createProjectDiscoveryContext(root);
 
@@ -102,21 +103,21 @@ describe("computeConfigHash shared discovery", () => {
     git(root, ["add", ".gitignore", "src/app.ts"]);
     git(root, ["commit", "-m", "seed"]);
 
-    const trackedSpy = vi.spyOn(gitModule, "listTrackedFiles");
     const context = createProjectDiscoveryContext(root);
-    const sharedHash = await computeConfigHash(root, undefined, context);
-    const sharedFiles = await listProjectFilesWithGitCandidates(root, undefined, { discoveryContext: context });
-    expect(trackedSpy).toHaveBeenCalledTimes(1);
+    let sharedHash = "";
+    const shared = await gitCommandsOf(async () => {
+      sharedHash = (await computeConfigHash(root, undefined, context)).hash;
+      const sharedFiles = await listProjectFilesWithGitCandidates(root, undefined, { discoveryContext: context });
 
-    trackedSpy.mockClear();
-    const standaloneHash = await computeConfigHash(root);
-    const standaloneFiles = await listProjectFilesWithGitCandidates(root);
-    expect(trackedSpy).toHaveBeenCalledTimes(2);
+      expect(relativeTo(root, sharedFiles)).toEqual(["src/app.ts"]);
+    }, "--others");
+    expect(shared).toEqual(["ls-files"]);
 
-    // Sharing the enumeration must never change the observable result: same hash, same
-    // discovered files, whether or not the Git listing was reused.
-    expect(sharedHash.hash).toBe(standaloneHash.hash);
-    expect(sharedFiles.map(normalize).sort()).toEqual(standaloneFiles.map(normalize).sort());
+    const standalone = await gitCommandsOf(async () => {
+      expect((await computeConfigHash(root)).hash).toBe(sharedHash);
+      expect(relativeTo(root, await listProjectFilesWithGitCandidates(root))).toEqual(["src/app.ts"]);
+    }, "--others");
+    expect(standalone).toEqual(["ls-files", "ls-files"]);
   });
 
   it("shares one in-flight Git candidate listing for concurrent consumers of the same context", async () => {
@@ -125,18 +126,18 @@ describe("computeConfigHash shared discovery", () => {
     git(root, ["add", "."]);
     git(root, ["commit", "-m", "seed"]);
 
-    const trackedSpy = vi.spyOn(gitModule, "listTrackedFiles");
     const context = createProjectDiscoveryContext(root);
-    const [hashResult, discovered] = await Promise.all([
-      computeConfigHash(root, undefined, context),
-      listProjectFilesWithGitCandidates(root, undefined, { discoveryContext: context }),
-    ]);
+    const commands = await gitCommandsOf(async () => {
+      const [hashResult, discovered] = await Promise.all([
+        computeConfigHash(root, undefined, context),
+        listProjectFilesWithGitCandidates(root, undefined, { discoveryContext: context }),
+      ]);
 
-    expect(hashResult.error).toBeUndefined();
-    expect(discovered.map(normalize)).toContain(normalize(path.join(root, "src", "app.ts")));
-    // Both consumers started before either finished enumerating; a sequential-only cache
-    // (populated after the fact) would still leave this at two calls.
-    expect(trackedSpy).toHaveBeenCalledTimes(1);
+      expect(hashResult.error).toBeUndefined();
+      expect(discovered.map(normalize)).toContain(normalize(path.join(root, "src", "app.ts")));
+    }, "--others");
+    // A sequential-only cache would still run two listings here.
+    expect(commands).toEqual(["ls-files"]);
   });
 });
 
@@ -284,11 +285,11 @@ describe("index build discovery context reuse", () => {
     git(root, ["add", "."]);
     git(root, ["commit", "-m", "seed"]);
 
-    const trackedSpy = vi.spyOn(gitModule, "listTrackedFiles");
-    const index = await buildProjectIndex(root, { cache: "disk" });
-
-    expect(index.byFile.has(fileIdentityKey(normalize(path.join(root, "src", "app.ts"))))).toBe(true);
-    expect(trackedSpy).toHaveBeenCalledTimes(1);
+    const commands = await gitCommandsOf(async () => {
+      const index = await buildProjectIndex(root, { cache: "disk" });
+      expect(index.byFile.has(fileIdentityKey(normalize(path.join(root, "src", "app.ts"))))).toBe(true);
+    }, "--others");
+    expect(commands).toEqual(["ls-files"]);
   });
 
   it("reads changed files and ignore rules on the next top-level build", async () => {
@@ -360,18 +361,19 @@ describe("scoped builds do not introduce source enumeration", () => {
     });
     git(root, ["add", "-A"]);
     git(root, ["commit", "-m", "seed"]);
-    const tracked = vi.spyOn(gitModule, "listTrackedFiles");
     const main = path.join(root, "app", "Main.cs");
-    const result = await buildProjectIndexIncremental(root, { files: [main], filesAreProjectScope: true });
+    const commands = await gitCommandsOf(async () => {
+      const result = await buildProjectIndexIncremental(root, { files: [main], filesAreProjectScope: true });
 
-    expect([...result.byFile.keys()]).toEqual([fileIdentityKey(normalize(main))]);
-    expect(result.graph.edges).toContainEqual(
-      expect.objectContaining({
-        from: normalize(main),
-        to: { type: "file", path: normalize(path.join(root, "app", "Widget.cs")) },
-      }),
-    );
-    expect(tracked).toHaveBeenCalledTimes(1);
+      expect([...result.byFile.keys()]).toEqual([fileIdentityKey(normalize(main))]);
+      expect(result.graph.edges).toContainEqual(
+        expect.objectContaining({
+          from: normalize(main),
+          to: { type: "file", path: normalize(path.join(root, "app", "Widget.cs")) },
+        }),
+      );
+    }, "--others");
+    expect(commands).toEqual(["ls-files"]);
   });
 });
 
@@ -479,7 +481,6 @@ describe("project scans below the project root", () => {
       "libs/Lib": ["libs/Lib/Lib.cs", "libs/Lib/Settings.local.cs"],
     });
     expect(shared).toEqual(fresh);
-    // Only the roots that Git ignores and the nested repository are listed by Git again.
     expect(gitListedRoots.sort()).toEqual(["libs/Lib", "samples/Demo", "scratch/Tool"]);
   });
 

@@ -8,6 +8,7 @@ import {
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  listProjectFiles,
   type BuildReport,
 } from "../src/index.js";
 import { resolveIncrementalFilePlan } from "../src/indexer/incremental-plan.js";
@@ -457,6 +458,11 @@ describe("getGitBlobHashes", () => {
     await fsp.writeFile(path.join(root, "intent.ts"), "export const intent = 1;\n", "utf8");
     runGit(root, ["add", "-N", "intent.ts"]);
 
+    await fsp.writeFile(path.join(root, ".gitignore"), "ignored.ts\n");
+    await fsp.writeFile(path.join(root, "ignored.ts"), "export const ignored = 1;\n");
+    expect((await listProjectFiles(root)).map((file) => normalize(path.relative(root, file))).sort()).toEqual(
+      [...Object.keys(FILES), "conflict.ts", "crlf.ts", "intent.ts"].sort(),
+    );
     const files = [...Object.keys(FILES), "crlf.ts", "conflict.ts", "intent.ts"].map((name) => path.join(root, name));
     const hashes = await getGitBlobHashes(root, files);
 

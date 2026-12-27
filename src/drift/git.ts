@@ -1,16 +1,12 @@
-import { execFile } from "node:child_process";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-import { isGitIndexSentinel, isGitWorktreeSentinel } from "../util/git.js";
+import { isGitIndexSentinel, isGitWorktreeSentinel, REPOSITORY_SCALE_GIT_TIMEOUT_MS, runGit } from "../util/git.js";
 import { normalizePath } from "../util/paths.js";
 import { compareArchitectureSnapshots } from "./compare.js";
 import { buildArchitectureSnapshot } from "./snapshot.js";
 import { loadArchitectureSnapshotFromArtifact } from "./artifact.js";
 import type { ArchitectureDriftOptions, ArchitectureDriftReport, ArchitectureSnapshotOptions } from "./types.js";
-
-const execFileAsync = promisify(execFile);
 
 function snapshotOptions(options: ArchitectureDriftOptions): ArchitectureSnapshotOptions {
   return {
@@ -37,12 +33,8 @@ async function cleanupTempDir(dir: string | undefined): Promise<void> {
 
 async function resolveGitCommit(root: string, ref: string): Promise<string> {
   const rev = `${ref}^{commit}`;
-  const { stdout } = await execFileAsync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", rev], {
-    windowsHide: true,
-    cwd: root,
-    env: process.env,
-  });
-  return stdout.toString().trim();
+  const { stdout } = await runGit(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", rev]);
+  return stdout.trim();
 }
 
 async function materializeGitRef(
@@ -57,16 +49,11 @@ async function materializeGitRef(
   if (checkoutRef === undefined || checkoutRef === "." || isGitWorktreeSentinel(checkoutRef)) return { root };
   const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), prefix));
   try {
-    await execFileAsync("git", ["clone", "--quiet", "--no-checkout", root, tempRoot], {
-      windowsHide: true,
-      env: process.env,
+    await runGit(root, ["clone", "--quiet", "--no-checkout", root, tempRoot], {
+      timeoutMs: REPOSITORY_SCALE_GIT_TIMEOUT_MS,
     });
     const checkoutCommit = await resolveGitCommit(root, checkoutRef);
-    await execFileAsync("git", ["checkout", "--quiet", checkoutCommit], {
-      windowsHide: true,
-      cwd: tempRoot,
-      env: process.env,
-    });
+    await runGit(tempRoot, ["checkout", "--quiet", checkoutCommit], { timeoutMs: REPOSITORY_SCALE_GIT_TIMEOUT_MS });
     return { root: tempRoot, cleanup: tempRoot };
   } catch (error) {
     await cleanupTempDir(tempRoot);
