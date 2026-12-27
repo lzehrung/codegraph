@@ -56,8 +56,7 @@ pub(super) fn names<'s>(comments: impl Iterator<Item = &'s str>, has_types: bool
 pub(super) fn referenced(comment: &str) -> Option<&str> {
     let (tag, _) = comment.strip_prefix("///")?.trim_start().strip_prefix("<reference")?.split_once("/>")?;
     let written = tag.split_once("path")?.1.trim_start().strip_prefix('=')?.trim_start();
-    let quote = written.chars().next().filter(|quote| matches!(quote, '"' | '\''))?;
-    written[1..].split_once(quote).map(|(path, _)| path)
+    written.strip_prefix(['"', '\''])?.split_once(['"', '\'']).map(|(path, _)| path)
 }
 
 /// Whether a comment says which type the declaration or the value behind it has. `{const}` only keeps it as it is.

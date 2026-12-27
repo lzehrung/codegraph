@@ -126,8 +126,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
             };
-            let local = import.local.or(name.map(|decl| decl.name));
-            let local = local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            let local = import.local.or(name.map(|decl| decl.name)).map_or(0, |name| strings.add(facts.text(name)) + 1);
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(target(targets.targets[id.index()]));

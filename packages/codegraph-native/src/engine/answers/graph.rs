@@ -5,8 +5,7 @@ use std::collections::HashMap;
 use super::definition::data_behind;
 use super::{is_type, name_in, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Usage, Use,
-    UseId, EXPORTS_PATH,
+    BaseKind, Builder, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedSet;
@@ -82,9 +81,6 @@ pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, t
     whole
 }
 
-/// How many modules can hand on a property one after the other before nobody follows it any more.
-const MAX_COPIES: usize = 16;
-
 struct FileGraph<'g> {
     generation: &'g Generation,
     file: FileId,
@@ -115,9 +111,8 @@ impl<'g> FileGraph<'g> {
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
             let data = is_wanted.then(|| data_behind(self.generation, self.file, facts, id)).flatten();
-            if let Some((caller, file)) = self.caller(facts, each).zip(data) {
-                // All that a file without code holds is one value, and nothing there has a number.
-                self.push(caller, Declared { file, decl: DeclId::new(0) }, EdgeLabel::Uses, None);
+            if let Some((data, caller)) = data.and_then(|data| Some((data, self.caller(facts, each.scope)?))) {
+                self.push(caller, data, EdgeLabel::Uses, None);
             }
         }
     }
@@ -181,30 +176,28 @@ impl<'g> FileGraph<'g> {
         }
     }
 
-    /// The function around a use. The types in the signature of an overload are taken by the one that it belongs to.
-    fn caller(&self, facts: &FileFacts, each: &Use) -> Option<Declared> {
-        let decl = facts.meant(facts.enclosing_function(each.scope)?);
-        Some(Declared { file: self.file, decl })
+    /// The function around a scope. The types in the signature of an overload are taken by the one that it belongs to.
+    fn caller(&self, facts: &FileFacts, scope: ScopeId) -> Option<Declared> {
+        facts.enclosing_function(scope).map(|decl| Declared { file: self.file, decl: facts.meant(decl) })
     }
 
     /// What a property only repeats that a module publishes. `module.exports = { run: go }` hands out the function `go`,
-    /// like `exports.run = go`, so whoever calls `run` is a caller of `go`.
+    /// like `exports.run = go`, so whoever calls `run` is a caller of `go`. Two modules can take it from each other.
     fn behind_property(&self, target: Declared) -> Declared {
         let repeated = |at: &Declared| {
-            let (facts, results) = (self.generation.facts(at.file)?, self.generation.results(at.file)?);
             let decl = at.get(self.generation).filter(|decl| decl.container == EXPORTS_PATH)?;
             let Typing::Value(value) = decl.typing else { return None };
-            let Term::Name(name) = facts.terms[value] else { return None };
-            let mut found = Declared::all(self.generation, at.file, results, name);
+            let Term::Name(name) = self.generation.facts(at.file)?.terms[value] else { return None };
+            let mut found = Declared::all(self.generation, at.file, self.generation.results(at.file)?, name);
             found.next().filter(|found| found.get(self.generation).is_some_and(|it| !it.flags.has(Flags::PARAMETER)))
         };
-        std::iter::successors(Some(target), repeated).take(MAX_COPIES).last().unwrap_or(target)
+        std::iter::successors(Some(target), repeated).take(16).last().unwrap_or(target)
     }
 
     fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
         let each = &facts.uses[id];
-        let is_public = |decl: &Decl| decl.scope == Builder::module_scope() && decl.flags.has(Flags::EXPORTED);
-        let is_public = target.get(self.generation).is_some_and(is_public);
+        let Some(named) = target.get(self.generation) else { return };
+        let is_public = named.scope == Builder::module_scope() && named.flags.has(Flags::EXPORTED);
         let target = self.behind_property(target).fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
@@ -226,7 +219,7 @@ impl<'g> FileGraph<'g> {
         };
         // `package.Name` is one site.
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
-        let Some(caller) = self.caller(facts, each) else {
+        let Some(caller) = self.caller(facts, each.scope) else {
             if label == Some(EdgeLabel::Calls) && self.extent == Extent::All {
                 if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
                     return;
