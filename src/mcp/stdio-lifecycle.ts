@@ -61,6 +61,8 @@ export async function awaitStdioMcpLifecycle(
     } catch {
       // Closing is best-effort; the lifecycle still completes.
     }
+    // The SDK closes its framing transform, not the underlying process pipe.
+    if (!options.stdin) stdin.pause();
     resolve(nextReason);
   };
 

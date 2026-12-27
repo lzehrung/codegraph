@@ -7,6 +7,8 @@ import { readMcpLifecycleHealthToken } from "../mcp/lifecycle-health.js";
 import { assertMcpRootScope, McpRootScopeError } from "../mcp/root-preflight.js";
 import { serveWorkspaceMcp } from "../mcp/workspace.js";
 import { serveSharedStdioMcp, serveUnscopedStdioMcp } from "../mcp/shared-stdio.js";
+import { ensureSharedOwner } from "../mcp/shared-owner.js";
+import { printStdioTicket } from "./server.js";
 import {
   exitWithError,
   type CliOptionContext,
@@ -95,7 +97,8 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
         const { serveUnscopedHttpMcp } = await import("../mcp/http-transport.js");
         await serveUnscopedHttpMcp({ root: context.root, ...httpOptions }, error.message);
       } else {
-        await serveUnscopedStdioMcp(error.message, idleTimeoutMs);
+        if (process.argv[2] === "--codegraph-stdio-helper") console.log(JSON.stringify({ scopeError: error.message }));
+        else await serveUnscopedStdioMcp(error.message, idleTimeoutMs);
       }
       return;
     }
@@ -132,6 +135,11 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
     return;
   }
   if (httpOptions === undefined) {
+    if (process.argv[2] === "--codegraph-stdio-helper") {
+      const owner = await ensureSharedOwner(ownerOptions, process.argv[3]);
+      await printStdioTicket(owner, context.root);
+      return;
+    }
     await serveSharedStdioMcp({
       ...ownerOptions,
       ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),

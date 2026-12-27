@@ -1,6 +1,7 @@
 import type { Server as HttpServer, IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { ensureSharedOwnerServer, retireIdleSharedOwner, type SharedOwnerConnection } from "../cli/server.js";
+import { sameRoot } from "../cli/server-registry.js";
 import { getCodegraphPackageIdentity } from "../util/package-info.js";
 import { isPlainRecord } from "../util/guards.js";
 import { getSharedOwnerIdentity, resolveSharedOwnerOptions, type SharedOwnerOptions } from "./owner-identity.js";
@@ -12,8 +13,14 @@ export { assertSharedOwnerConnection } from "../cli/server.js";
 
 const SHARED_OWNER_IDLE_MS = 30 * 60 * 1000;
 
-export async function ensureSharedOwner(options: SharedOwnerOptions): Promise<SharedOwnerConnection> {
+export async function ensureSharedOwner(
+  options: SharedOwnerOptions,
+  expectedRoot?: string,
+): Promise<SharedOwnerConnection> {
   const resolved = await resolveSharedOwnerOptions(options);
+  if (expectedRoot && !sameRoot(resolved.root, expectedRoot)) {
+    throw new Error("Shared MCP stdio project root changed after startup.");
+  }
   // Both the npm package and the standalone archive ship the whole compiled dist tree.
   // Never derive this path from the host application's process.argv or bundled import.meta.url.
   const entryPath = path.join(getCodegraphPackageIdentity().packageRoot, "dist", "mcp", "shared-owner.js");
@@ -58,21 +65,28 @@ export function installSharedOwnerIdleTimeout(
     }
     schedule();
   };
+  const begin = () => {
+    activeRequests += 1;
+    let finished = false;
+    return () => {
+      if (finished) return;
+      finished = true;
+      activeRequests -= 1;
+      lastActivityAt = Date.now();
+      schedule();
+    };
+  };
+  const onStdioOperation = (operation: Promise<unknown>) => {
+    const finish = begin();
+    void operation.then(finish, finish);
+  };
   const onRequest = (request: IncomingMessage, response: ServerResponse): void => {
     lastActivityAt = Date.now();
     // An open event stream is not an in-flight tool. POST requests cover active calls;
     // close() also drains operations whose client disconnected while they were running.
     const tracked = request.method !== "GET" && request.url?.split("?", 1)[0] === "/mcp";
     if (tracked) {
-      activeRequests += 1;
-      let finished = false;
-      const finish = (): void => {
-        if (finished) return;
-        finished = true;
-        activeRequests -= 1;
-        lastActivityAt = Date.now();
-        schedule();
-      };
+      const finish = begin();
       response.once("finish", finish);
       response.once("close", finish);
     }
@@ -83,9 +97,11 @@ export function installSharedOwnerIdleTimeout(
     stopped = true;
     clearTimeout(timer);
     server.off("request", onRequest);
+    server.off("stdioOperation", onStdioOperation);
     server.off("close", dispose);
   };
   server.on("request", onRequest);
+  server.on("stdioOperation", onStdioOperation);
   server.once("close", dispose);
   schedule();
   return dispose;
