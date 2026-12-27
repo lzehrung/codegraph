@@ -637,6 +637,43 @@ fn every_way_to_write_a_use_is_found() {
     }
 }
 
+/// The compiler takes the key of a second literal for the one of the first if something wants a value of its type. Otherwise
+/// each of them has a property of its own.
+#[test]
+fn a_literal_whose_type_is_wanted_shares_its_keys() {
+    let take = "import { options, make } from './kit'\nfunction take(some: TYPE) {}\ntake({ size: 2 })\n";
+    let typed = |ty: &str| take.replace("TYPE", ty);
+    let kits = [
+        "export const options = { size: 1 }\n",
+        "export const options = { inner: { size: 1 } }\n",
+        "export const options = create({ size: 1 })\n",
+        "export const options = one ? { size: 1 } : [{ size: 1 }]\n",
+        "export function make() {\n  const made = { size: 1 }\n  return made\n}\n",
+    ];
+    let rows = [
+        (kits[0], typed("Partial<typeof options>"), true),
+        (kits[0], typed("ReturnType<typeof make>"), false),
+        (kits[0], typed("object"), false),
+        (kits[1], typed("typeof options"), true),
+        (kits[1], typed("typeof options.inner"), true),
+        (kits[2], typed("typeof options"), true),
+        (kits[2], typed("object") + "options.start()\n", false),
+        (kits[2], typed("object") + "options({ size: 3 })\n", true),
+        (kits[3], typed("typeof options"), true),
+        (kits[4], typed("ReturnType<typeof make>"), true),
+        (kits[4], typed("object") + "make()\n", false),
+        ("let options = { size: 1 }\noptions = { size: 2 }\n", String::new(), true),
+        ("let options = { size: 1 }\nother = { size: 2 }\n", String::new(), false),
+        ("function take(options = { size: 1 }) {}\ntake({ size: 2 })\n", String::new(), true),
+        ("const [state, setState] = useState({ size: 1 })\nsetState({ size: 2 })\n", String::new(), true),
+        ("const [state, setState] = useState({ size: 1 })\nother({ size: 2 })\n", String::new(), false),
+    ];
+    for (kit, user, is_wanted) in rows {
+        let found = used(&[("kit.ts", kit), ("use.ts", &user)], "|size", Purpose::Read);
+        assert_eq!(found.iter().any(|each| each.starts_with("OpenUse(")), is_wanted, "{kit}{user}{found:?}");
+    }
+}
+
 #[test]
 fn a_name_that_nobody_understands_keeps_lists_open() {
     let broken = [("a.ts", "function run() {}\nfunction walk() {}\nrun(")];

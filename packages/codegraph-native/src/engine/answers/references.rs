@@ -4,7 +4,7 @@
 use std::cell::OnceCell;
 use std::collections::HashSet;
 
-use super::members::{files_that_see, form, Form};
+use super::members::{are_wanted, files_that_see, form, Form};
 use super::renames::{is_public, new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
@@ -265,6 +265,7 @@ fn find(
         is_in_type,
         way,
         seeing: OnceCell::new(),
+        wanted: OnceCell::new(),
     };
     let walked = search.walk(&files, &mut found);
     if purpose == Purpose::Rename {
@@ -574,6 +575,8 @@ struct Search<'g> {
     way: Option<FileId>,
     /// The files that can have a value of the types around the targets, or nothing if all can.
     seeing: OnceCell<Option<HashSet<FileId>>>,
+    /// Whether a key in another literal can mean a target that stands in one.
+    wanted: OnceCell<bool>,
 }
 
 /// What only all files together decide.
@@ -770,7 +773,9 @@ impl Search<'_> {
                 let is_target = |role: &Use| matches!(role.place, Place::Declaration(decl) if self.targets.contains(&Declared { file, decl }));
                 let is_own = roles(facts, id).iter().any(is_target);
                 gathered.own_keys.extend(is_own.then(|| doubt(DoubtKind::OpenUse(reason))));
-                continue;
+                if is_own || !*self.wanted.get_or_init(|| are_wanted(self.generation, &self.targets)) {
+                    continue;
+                }
             }
             // A bare name can be a member after all, if an enum has parts in several files.
             let is_part = each.place == Place::Bare && results.candidates(id).is_some();
