@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
+import { installStdioUpgrades, type StdioUpgrades } from "./stdio-upgrade.js";
 import { createMcpHandler, isLegacyRequest, Server } from "@modelcontextprotocol/server";
 import {
   originValidation,
@@ -133,10 +134,12 @@ async function startMcpHttpServer(
   const validateOrigin = originValidation(buildAllowedOriginHostnames(host));
   let allowedHostHeaders = emptyAllowedHostHeaderRules();
   let sharedOwnerUrl: string | undefined;
+  let streams: StdioUpgrades | undefined;
   let closeResourcesPromise: Promise<void> | undefined;
   const closeResources = (): Promise<void> => {
     closeResourcesPromise ??= (async () => {
       protocolFactory?.stop();
+      streams?.close();
       sessionStore.stop();
       const watcherClosed = resources?.closeWatcher();
       try {
@@ -155,7 +158,8 @@ async function startMcpHttpServer(
     return closeResourcesPromise;
   };
 
-  const server = createServer((request, response) => {
+  const server = createServer();
+  server.on("request", (request, response) => {
     // server.close() only reaps sockets already idle at that instant. A response
     // finishing afterward must not leave a keep-alive socket holding shutdown open.
     response.once("finish", () => {
@@ -185,6 +189,8 @@ async function startMcpHttpServer(
         const lifecycleHealthToken = lifecycleHealth.readMcpLifecycleHealthToken();
         const challenge = request.headers["x-codegraph-health-challenge"];
         if (lifecycleHealthToken && typeof challenge === "string") {
+          const grant = streams?.issue(request, lifecycleHealthToken, challenge, health);
+          if (grant) return { ...health, ...grant };
           return {
             ...health,
             lifecycleProof: lifecycleHealth.createMcpLifecycleHealthProof(lifecycleHealthToken, challenge, health),
@@ -209,7 +215,13 @@ async function startMcpHttpServer(
   const actualPort = getHttpServerPort(address);
   const urlHost = formatHostForUrl(host);
   const url = `http://${urlHost}:${actualPort}${MCP_HTTP_PATH}`;
-  if (options.sharedOwnerIdentity !== undefined) sharedOwnerUrl = url;
+  if (options.sharedOwnerIdentity !== undefined && protocolFactory) {
+    sharedOwnerUrl = url;
+    if ("shouldUpgradeCallback" in server) {
+      server.shouldUpgradeCallback = (request: IncomingMessage) => request.headers.upgrade === "codegraph-stdio";
+      streams = installStdioUpgrades(server, url, protocolFactory);
+    }
+  }
   allowedHostHeaders = buildAllowedHostHeaders(host, actualPort);
   // The server answers requests now, so `initialize` and `tools/list` never wait for the build that starts here.
   resources?.startWarmup();

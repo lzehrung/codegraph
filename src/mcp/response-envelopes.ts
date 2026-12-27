@@ -1,5 +1,6 @@
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { isPlainRecord } from "../util/guards.js";
-import { fileIdentityKey } from "../util/paths.js";
+import { fileIdentityKey, normalizePath } from "../util/paths.js";
 
 /** Visit only protocol envelopes, never arbitrary result objects or source content. */
 export function mapMcpResponseEnvelopes(
@@ -49,4 +50,55 @@ export function rebaseMcpResponseRoots(
     return { ...envelope, root: logicalRoot };
   };
   return mapMcpResponseEnvelopes(toolName, value, rebaseRoot);
+}
+
+export function rebaseRequestPaths(
+  args: Record<string, unknown> | undefined,
+  logicalRoot: string,
+  physicalRoot: string,
+): Record<string, unknown> | undefined {
+  if (!args || logicalRoot === physicalRoot) return args;
+  const compare = (value: string): string => (process.platform === "win32" ? value.toLowerCase() : value);
+  const prefix = `${logicalRoot}/`;
+  const rebase = (value: unknown): unknown => {
+    if (typeof value !== "string") return value;
+    const normalized = normalizePath(value);
+    if (compare(normalized) === compare(logicalRoot)) return physicalRoot;
+    if (compare(normalized).startsWith(compare(prefix))) return `${physicalRoot}/${normalized.slice(prefix.length)}`;
+    return value;
+  };
+  const translated = { ...args };
+  for (const field of ["file", "from", "to", "target", "handle", "outDir"]) {
+    if (field in translated) translated[field] = rebase(translated[field]);
+  }
+  if (Array.isArray(translated.includeRoots)) translated.includeRoots = translated.includeRoots.map(rebase);
+  return translated;
+}
+
+export function rebaseResponseRoot(
+  result: CallToolResult,
+  toolName: string,
+  physicalRoot: string,
+  logicalRoot: string,
+): CallToolResult {
+  if (physicalRoot === logicalRoot) return result;
+  const content = result.content.map((block) => {
+    if (block.type !== "text") return block;
+    let payload: unknown;
+    try {
+      payload = JSON.parse(block.text);
+    } catch {
+      return block;
+    }
+    if (!isPlainRecord(payload)) return block;
+    const rebased = rebaseMcpResponseRoots(toolName, payload, physicalRoot, logicalRoot);
+    return rebased === payload ? block : { ...block, text: JSON.stringify(rebased) };
+  });
+  return {
+    ...result,
+    content,
+    ...(isPlainRecord(result.structuredContent)
+      ? { structuredContent: rebaseMcpResponseRoots(toolName, result.structuredContent, physicalRoot, logicalRoot) }
+      : {}),
+  };
 }

@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
-import { createServer, IncomingMessage, ServerResponse } from "node:http";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer, IncomingMessage, request, ServerResponse } from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureSharedOwner, installSharedOwnerIdleTimeout, type SharedOwnerOptions } from "../src/mcp/shared-owner.js";
+import { readServerLifecycleCredential } from "../src/cli/server.js";
 import { createMcpLifecycleHealthProof, matchesMcpLifecycleHealthProof } from "../src/mcp/lifecycle-health.js";
 import { isPlainRecord } from "../src/util/guards.js";
 import { isSymlinkUnavailable } from "./helpers/filesystem.js";
@@ -63,7 +65,106 @@ async function newClient(url: string): Promise<Client> {
   return client;
 }
 
+function upgrade(url: string, ticket: string, extra: Record<string, string> = {}): Promise<string | undefined> {
+  const { promise, resolve, reject } = Promise.withResolvers<string | undefined>();
+  const req = request(new URL("/stdio", url), {
+    headers: { connection: "Upgrade", upgrade: "codegraph-stdio", "x-codegraph-ticket": ticket, ...extra },
+  });
+  req.once("upgrade", (response, socket) => {
+    socket.destroy();
+    resolve(response.headers["x-codegraph-answer"]?.toString());
+  });
+  req.once("response", (response) => {
+    response.resume();
+    resolve(undefined);
+  });
+  req.once("error", reject);
+  req.end();
+  return promise;
+}
+
 describe("shared MCP owner", () => {
+  const upgradeTest = it.skipIf(!("shouldUpgradeCallback" in createServer()));
+  upgradeTest(
+    "issues one private stdio upgrade per fresh client proof and binds its answer",
+    async () => {
+      const root = await makeRoot();
+      const owner = await ensureSharedOwner({ root, warmup: "off", watch: false });
+      const health = new URL("/health", owner.url);
+      const identity = { ...owner, ownerEndpoint: owner.url, ownerIdentity: owner.identity };
+      const credential = await readServerLifecycleCredential(owner.root, owner.credentialId);
+      if (!credential) throw new Error("Expected a private owner credential.");
+      const challenge = `${Date.now()}:nonce:${owner.credentialId}:${Buffer.from(root).toString("base64url")}`;
+      const ask = async (proof?: string, nonce = challenge) => {
+        const response = await fetch(health, {
+          headers: {
+            "x-codegraph-health-challenge": nonce,
+            ...(proof ? { "x-codegraph-stdio-proof": proof } : {}),
+          },
+        });
+        return (await response.json()) as { lifecycleProof: string; ticket?: string; answer?: string };
+      };
+      const ordinary = await ask();
+      expect(ordinary.ticket).toBeUndefined();
+      expect(ordinary.lifecycleProof).toBe(createMcpLifecycleHealthProof(credential.token, challenge, identity));
+      expect((await ask(ordinary.lifecycleProof)).ticket).toBeUndefined();
+      const old = challenge.replace(/^[0-9]+/, "1");
+      const expired = createMcpLifecycleHealthProof(credential.token, old, identity, "stdio-request");
+      expect((await ask(expired, old)).ticket).toBeUndefined();
+      const proof = createMcpLifecycleHealthProof(credential.token, challenge, identity, "stdio-request");
+      const issued = await ask(proof);
+      expect(issued.ticket).toBeTypeOf("string");
+      expect(issued.answer).toBeTypeOf("string");
+      expect(issued.lifecycleProof).toBe(
+        createMcpLifecycleHealthProof(credential.token, challenge, identity, `stdio:${issued.ticket}:${issued.answer}`),
+      );
+      expect((await ask(proof)).ticket).toBeUndefined();
+      const ticket = issued.ticket!;
+      expect(await upgrade(owner.url, "wrong")).toBeUndefined();
+      expect(await upgrade(owner.url, ticket, { origin: "http://localhost" })).toBeUndefined();
+      expect(await upgrade(owner.url, ticket, { host: "other.example" })).toBeUndefined();
+      expect(await upgrade(owner.url, ticket)).toBe(issued.answer);
+      expect(await upgrade(owner.url, ticket)).toBeUndefined();
+    },
+    30_000,
+  );
+
+  upgradeTest(
+    "accepts a ticket from the built helper only for its captured project",
+    async () => {
+      const root = await makeRoot();
+      const other = await makeRoot();
+      const run = async (bound: string) => {
+        const child = spawn(
+          process.execPath,
+          [cli, "--codegraph-stdio-helper", bound, "mcp", "serve", "--stdio", "--root", root, "--no-warmup"],
+          { windowsHide: true },
+        );
+        let stdout = "";
+        let stderr = "";
+        child.stdout.setEncoding("utf8").on("data", (data: string) => {
+          stdout += data;
+        });
+        child.stderr.setEncoding("utf8").on("data", (data: string) => {
+          stderr += data;
+        });
+        const [code] = await once(child, "close");
+        return { code, stdout, stderr };
+      };
+      const refused = await run(other);
+      expect(JSON.parse(refused.stdout)).toMatchObject({ error: expect.stringContaining("root changed") });
+      await expect(fs.access(path.join(root, ".codegraph/server.json"))).rejects.toThrow();
+      const result = await run(root);
+      expect(result.code, result.stderr).toBe(0);
+      const descriptor = JSON.parse(result.stdout) as { port: number; ticket: string; answer: string };
+      expect(descriptor.answer).toBeTypeOf("string");
+      const endpoint = `http://127.0.0.1:${descriptor.port}`;
+      expect(await upgrade(endpoint, descriptor.ticket)).toBe(descriptor.answer);
+      expect(await upgrade(endpoint, descriptor.ticket)).toBeUndefined();
+    },
+    30_000,
+  );
+
   it("serializes concurrent processes onto one verified dynamic-port owner and serves independent clients", async () => {
     const root = await makeRoot();
     const options: SharedOwnerOptions = { root, warmup: "off", watch: false, buildOptions: { cache: "off" } };

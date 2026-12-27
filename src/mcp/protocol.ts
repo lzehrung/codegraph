@@ -106,6 +106,12 @@ export function createCodegraphMcpProtocolServer(
   );
 }
 
+type StdioSession = {
+  prepare(args: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
+  response(result: CallToolResult, name: string): CallToolResult;
+  track(operation: Promise<unknown>): void;
+};
+
 export function createCodegraphMcpProtocolServerWithTracker(
   handlers: CodegraphMcpHandlers,
   runtimeIdentity: CodegraphRuntimeIdentity,
@@ -115,6 +121,7 @@ export function createCodegraphMcpProtocolServerWithTracker(
   toolOperations: McpToolOperationTracker,
   toolConcurrency: McpToolConcurrencyTracker,
   serverInfo = readMcpServerInfo("codegraph", runtimeIdentity.runningVersion, runtimeIdentity.packageRoot),
+  session?: StdioSession,
 ): Server {
   const server = new Server(serverInfo, { capabilities: { tools: {}, logging: {} } });
   const activeToolCalls = new Map<string | number, McpToolAbort>();
@@ -173,13 +180,23 @@ export function createCodegraphMcpProtocolServerWithTracker(
       );
       activeToolCalls.set(ctx.mcpReq.id, toolCallAbort);
       try {
-        const operation = toolOperations.track(() =>
-          callMcpTool(handlers, request.params.name, request.params.arguments ?? {}, toolCallAbort.signal),
-        );
+        const operation = toolOperations.track(async () => {
+          let args = request.params.arguments ?? {};
+          if (session) {
+            try {
+              args = (await session.prepare(args)) ?? {};
+            } catch (error) {
+              throw new ProtocolError(-32603, errorMessage(error));
+            }
+            toolCallAbort.signal.throwIfAborted();
+          }
+          return callMcpTool(handlers, request.params.name, args, toolCallAbort.signal);
+        });
         if (operation === undefined) {
           toolConcurrency.inFlight -= 1;
           throw new Error("MCP server is shutting down.");
         }
+        session?.track(operation);
         const releaseToolCall = (): void => {
           toolConcurrency.inFlight -= 1;
         };
@@ -190,7 +207,8 @@ export function createCodegraphMcpProtocolServerWithTracker(
             1,
             `Codegraph finished warming the first tool call for '${request.params.name}'.`,
           );
-          return toToolResult(result);
+          const response = toToolResult(result);
+          return session ? session.response(response, request.params.name) : response;
         } catch (error) {
           if (error instanceof ProtocolError || toolCallAbort.signal.aborted) throw error;
           if (error instanceof McpIndexBuildingError) {
@@ -219,6 +237,7 @@ export function createCodegraphMcpProtocolServerWithTracker(
 
 export type McpProtocolFactory = {
   create: () => Server;
+  createForStdio: (session: StdioSession) => Server;
   stop: () => void;
   drain: () => Promise<void>;
 };
@@ -235,18 +254,21 @@ export function createCodegraphMcpProtocolFactory(
   const toolOperations = createMcpToolOperationTracker();
   const timeout = assertMcpToolTimeout(mcpToolTimeoutMs);
   const serverInfo = readMcpServerInfo("codegraph", runtimeIdentity.runningVersion, runtimeIdentity.packageRoot);
+  const create = (session?: StdioSession) =>
+    createCodegraphMcpProtocolServerWithTracker(
+      handlers,
+      runtimeIdentity,
+      installedVersion,
+      toolCallState,
+      timeout,
+      toolOperations,
+      toolConcurrency,
+      serverInfo,
+      session,
+    );
   return {
-    create: () =>
-      createCodegraphMcpProtocolServerWithTracker(
-        handlers,
-        runtimeIdentity,
-        installedVersion,
-        toolCallState,
-        timeout,
-        toolOperations,
-        toolConcurrency,
-        serverInfo,
-      ),
+    create: () => create(),
+    createForStdio: create,
     stop: () => toolOperations.stop(),
     drain: () => toolOperations.drain(),
   };

@@ -32,8 +32,12 @@ export function createMcpLifecycleHealthProof(
   token: string,
   challenge: string,
   identity: McpLifecycleHealthIdentity,
+  domain = "",
 ): string {
-  return createHmac("sha256", token).update(serializeHealthIdentity(challenge, identity)).digest("base64url");
+  return createHmac("sha256", token)
+    .update(domain)
+    .update(serializeHealthIdentity(challenge, identity))
+    .digest("base64url");
 }
 
 export function matchesMcpLifecycleHealthProof(
@@ -41,9 +45,10 @@ export function matchesMcpLifecycleHealthProof(
   token: string,
   challenge: string,
   identity: McpLifecycleHealthIdentity,
+  domain = "",
 ): boolean {
   if (!proof) return false;
-  const expected = createMcpLifecycleHealthProof(token, challenge, identity);
+  const expected = createMcpLifecycleHealthProof(token, challenge, identity, domain);
   const proofBytes = Buffer.from(proof);
   const expectedBytes = Buffer.from(expected);
   return proofBytes.length === expectedBytes.length && timingSafeEqual(proofBytes, expectedBytes);

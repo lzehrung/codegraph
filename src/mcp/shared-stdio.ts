@@ -1,12 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Client, LOG_LEVEL_META_KEY, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { ProtocolError, Server, type CallToolResult } from "@modelcontextprotocol/server";
+import { ProtocolError, Server } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { getCodegraphPackageIdentity } from "../util/package-info.js";
 import { errorMessage } from "../util/errors.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
-import { isPlainRecord } from "../util/guards.js";
 import { createCodegraphMcpStdioTransport } from "./stdio-transport.js";
 import {
   assertSharedOwnerConnection,
@@ -17,7 +16,7 @@ import {
 import { awaitStdioMcpLifecycle, DEFAULT_MCP_STDIO_IDLE_TIMEOUT_MS } from "./stdio-lifecycle.js";
 import { DEFAULT_MCP_TOOL_CONCURRENCY } from "./runtime-limits.js";
 import { listCodegraphMcpTools } from "./tools.js";
-import { rebaseMcpResponseRoots } from "./response-envelopes.js";
+import { rebaseRequestPaths, rebaseResponseRoot } from "./response-envelopes.js";
 import { createUnscopedMcpProtocolServer } from "./unscoped.js";
 import { readMcpServerInfo } from "./server-info.js";
 
@@ -165,55 +164,4 @@ export async function serveSharedStdioMcp(
     for (const controller of active.values()) controller.abort(new Error("MCP stdio connection closed."));
     await Promise.allSettled([...clients].map((client) => client.close()));
   }
-}
-
-function rebaseRequestPaths(
-  args: Record<string, unknown> | undefined,
-  logicalRoot: string,
-  physicalRoot: string,
-): Record<string, unknown> | undefined {
-  if (!args || logicalRoot === physicalRoot) return args;
-  const compare = (value: string): string => (process.platform === "win32" ? value.toLowerCase() : value);
-  const prefix = `${logicalRoot}/`;
-  const rebase = (value: unknown): unknown => {
-    if (typeof value !== "string") return value;
-    const normalized = normalizePath(value);
-    if (compare(normalized) === compare(logicalRoot)) return physicalRoot;
-    if (compare(normalized).startsWith(compare(prefix))) return `${physicalRoot}/${normalized.slice(prefix.length)}`;
-    return value;
-  };
-  const translated = { ...args };
-  for (const field of ["file", "from", "to", "target", "handle", "outDir"]) {
-    if (field in translated) translated[field] = rebase(translated[field]);
-  }
-  if (Array.isArray(translated.includeRoots)) translated.includeRoots = translated.includeRoots.map(rebase);
-  return translated;
-}
-
-function rebaseResponseRoot(
-  result: CallToolResult,
-  toolName: string,
-  physicalRoot: string,
-  logicalRoot: string,
-): CallToolResult {
-  if (physicalRoot === logicalRoot) return result;
-  const content = result.content.map((block) => {
-    if (block.type !== "text") return block;
-    let payload: unknown;
-    try {
-      payload = JSON.parse(block.text);
-    } catch {
-      return block;
-    }
-    if (!isPlainRecord(payload)) return block;
-    const rebased = rebaseMcpResponseRoots(toolName, payload, physicalRoot, logicalRoot);
-    return rebased === payload ? block : { ...block, text: JSON.stringify(rebased) };
-  });
-  return {
-    ...result,
-    content,
-    ...(isPlainRecord(result.structuredContent)
-      ? { structuredContent: rebaseMcpResponseRoots(toolName, result.structuredContent, physicalRoot, logicalRoot) }
-      : {}),
-  };
 }

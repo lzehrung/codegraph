@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import path from "node:path";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { once } from "node:events";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isCliBootstrapActive } from "./cli/bootstrap.js";
 import {
   exitCli,
@@ -102,6 +103,65 @@ function isDirectCliExecution(importMetaUrl: string, argv: string[] = process.ar
   return modulePath === invokedPath;
 }
 
+async function launchConnector(parsed: ParsedCliArgs, rawArgs: string[]): Promise<boolean> {
+  if (process.argv[2] === "--codegraph-stdio-helper" || process.env.CODEGRAPH_DISABLE_CONNECTOR === "1") return false;
+  if (process.execArgv.length) return false; // Preserve explicit Node preloads and runtime flags.
+  if (parsed.positionals[0] && parsed.positionals[0] !== "serve") return false;
+  if (["--workspace", "--port", "--host"].some((key) => parsed.options.has(key))) return false;
+  const { packageRoot, version } = getCodegraphPackageIdentity();
+  const name = process.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector";
+  const binary = path.join(packageRoot, "packages", "codegraph-native", name);
+  if (!fs.existsSync(binary)) return false;
+  // Older HTTP servers cannot accept a private upgrade without also claiming h2c.
+  if (!("shouldUpgradeCallback" in (await import("node:http")).createServer())) return false;
+  let root: string;
+  try {
+    // path-identity: physical -- Pin the alias before answering without starting a thread pool in the launcher.
+    root = fs.realpathSync.native(parsed.options.get("--root")?.at(-1) ?? ".");
+  } catch {
+    return false;
+  }
+  const idle = parsed.options.get("--idle-timeout-ms")?.at(-1) ?? "1800000";
+  if (!Number.isSafeInteger(Number(idle)) || Number(idle) < 0 || Number(idle) > 86400000) return false;
+  const data = path.join(packageRoot, "dist", "mcp", "stdio-startup.json");
+  // Keep the update cache's crypto dependency out of help and version startup.
+  const metadata = pathToFileURL(path.join(packageRoot, "dist", "mcp", "server-info.js"));
+  const { readMcpServerInfo }: typeof import("./mcp/server-info.js") = await import(metadata.href);
+  const info = JSON.stringify(readMcpServerInfo("codegraph", version, packageRoot));
+  const args = [
+    process.execPath,
+    process.argv[1]!,
+    data,
+    root,
+    String(Number(idle)),
+    String(process.pid),
+    info,
+    ...rawArgs,
+  ];
+  const { spawn, spawnSync } = await import("node:child_process");
+  if (process.platform !== "win32" && process.execve && !process.connected) {
+    // A failed execve aborts Node. Probe this executable without inheriting stdin.
+    if (spawnSync(binary, ["--probe"], { stdio: "ignore", timeout: 5000, windowsHide: true }).status !== 0)
+      return false;
+    process.execve(binary, [binary, ...args], process.env);
+  }
+  let child;
+  try {
+    child = spawn(binary, args, { stdio: "inherit", windowsHide: true });
+    await once(child, "spawn");
+  } catch {
+    return false;
+  }
+  const stop = () => child.kill();
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  process.once("disconnect", stop);
+  const [code] = await once(child, "exit");
+  process.exitCode = code ?? 1;
+  if (process.connected) process.disconnect();
+  return true;
+}
+
 /** `ownsProcess` says that the process runs only this command, as the CLI entry does. */
 async function runCliWithActiveRuntime(rawArgs: string[], ownsProcess = false) {
   if (!rawArgs.length) {
@@ -181,6 +241,7 @@ async function runCliWithActiveRuntime(rawArgs: string[], ownsProcess = false) {
     return;
   }
 
+  if (ownsProcess && cmd === "mcp" && (await launchConnector(parsed, rawArgs))) return;
   // A static import would load every command's code for version, help and usage errors: the published CLI bundles it
   // in a file of its own.
   const { runCliCommand } = await import("./cli/command-table.js");
@@ -195,12 +256,19 @@ export async function runCli(
 }
 
 export async function main(rawArgs: string[] = process.argv.slice(2)): Promise<void> {
+  const helper = rawArgs[0] === "--codegraph-stdio-helper";
+  if (helper) rawArgs = rawArgs.slice(2);
   // Keep the failure path inside the ALS CLI context so --stderr-file (and other
   // context-local state) remains visible to writeError/writeStderrLine.
   await runWithCliRuntime({}, async () => {
     try {
       await runCliWithActiveRuntime(rawArgs, true);
     } catch (error) {
+      if (helper) {
+        console.log(JSON.stringify({ error: errorMessage(error) }));
+        process.exitCode = 1;
+        return;
+      }
       writeError(error);
       exitCli(1);
     }
