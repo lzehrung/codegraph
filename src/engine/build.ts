@@ -3,7 +3,7 @@ import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
-import { engineFactsStore, type EngineFactsStore } from "../indexer/build-cache/module-cache.js";
+import { engineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
@@ -183,6 +183,8 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     manifests,
     threads,
   );
+  // What follows keeps this function alive until the index is finished, but not the text of the whole project.
+  sources = [];
   clock("engine-commit");
   // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
   // of a listed file that it would find later. The earlier state may have led to some that are gone, and whoever loses
@@ -213,18 +215,20 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     knownText?.(file) ?? decodeBytes(await readBytes(file)).text;
   await addAngularJsFacts(view, base, readText, opts?.languageExtensions);
   clock("engine-modules");
-  /** Keeps what this build read. Facts under a signature have to be those of the content that it names. */
-  const keepFacts = (to: EngineFactsStore): void => {
-    if (stale.length) {
-      const numbers = generation.files();
-      const facts = generation.keep(staleAt.map((at) => numbers[at]!));
-      for (const [at, each] of stale.entries()) {
-        const own = signed[at] ? facts[at] : undefined;
-        if (own) rekeyed.push({ ...each, facts: own });
+  /** What this build read. Facts under a signature have to be those of the content that it names. */
+  function* factsRead(): Generator<OwnedFile & { facts: Uint8Array }> {
+    yield* rekeyed;
+    const numbers = generation.files();
+    for (let from = 0; from < stale.length; from += KEPT_AT_ONCE) {
+      const facts = generation.keep(staleAt.slice(from, from + KEPT_AT_ONCE).map((at) => numbers[at]!));
+      for (const [at, own] of facts.entries()) {
+        if (!own) continue;
+        if (signed[from + at]) yield { ...stale[from + at]!, facts: own };
+        // The collector would free what a large project has here long after the last row is written.
+        if (own.buffer.byteLength === own.byteLength) own.buffer.transfer(0);
       }
     }
-    to.keep(rekeyed);
-  };
+  }
   const rows = new Map(Array.from(view.files.values(), (row) => [row.module.file, row]));
   return {
     rows,
@@ -262,10 +266,13 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       attachEngineView(index, view);
       // Another build may have finished in between. Its state is as good a start for the next one.
       if (history && history.newest === base) history.newest = view;
-      if (store) keepFacts(store);
+      if (store && stale.length + rekeyed.length) store.keep(factsRead());
     },
   };
 }
+
+/** How many files write their facts at a time: enough for all threads, and little memory. */
+const KEPT_AT_ONCE = 64;
 
 /** The text of a stale file, or null for none, and whether the bytes of the file are UTF-8. */
 type Source = { text: string | null; isUtf8: boolean };
