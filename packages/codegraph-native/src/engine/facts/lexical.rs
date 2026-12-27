@@ -128,7 +128,8 @@ fn parts(facts: &FileFacts) -> HashMap<(TypePath, Name), Vec<DeclId>> {
     parts
 }
 
-fn has_parts(facts: &FileFacts, scope: &Scope) -> bool {
+/// Whether all parts of a body see each other's names: an enum or a namespace.
+pub(crate) fn has_parts(facts: &FileFacts, scope: &Scope) -> bool {
     scope.kind == ScopeKind::Namespace || scope.decl.is_some_and(|decl| facts.decls[decl].kind == DeclKind::Enum)
 }
 

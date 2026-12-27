@@ -224,9 +224,10 @@ pub(crate) struct ImportResults {
     pub other_exports: Box<[(ExportId, ImportTarget)]>,
     /// What others can take from here although it comes from elsewhere.
     pub passes: Passes,
-    /// The paths that stand for no listed file, or for one behind better places. A file there can be one that nobody
-    /// lists. The number says how many of the files that a path stands for were looked for in vain.
-    pub sought: Box<[(Box<str>, usize)]>,
+    /// The paths that stand for no listed file, or for one behind better places, each with a suffix of its ends. A file
+    /// there can be one that nobody lists. The number says how many of the files that both stand for were looked for in
+    /// vain.
+    pub sought: Box<[(Box<str>, Box<str>, usize)]>,
     /// The files without code of this engine, or that nobody can read, that are the first to stand for a path. Nobody may
     /// list them.
     pub reached: Box<[FileId]>,
@@ -289,7 +290,7 @@ pub(crate) struct Resolver<'g> {
     set_numbers: RefCell<HashedMap<u64, u32>>,
     imports: RefCell<Vec<(UseId, ImportId)>>,
     /// See [`ImportResults::sought`].
-    sought: RefCell<Vec<(Box<str>, usize)>>,
+    sought: RefCell<Vec<(Box<str>, Box<str>, usize)>>,
     /// See [`ImportResults::reached`].
     reached: RefCell<Vec<FileId>>,
     /// What the file itself writes about where its types get further members from.

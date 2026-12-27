@@ -916,7 +916,7 @@ fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
 }
 
 /// Whether a use is the `name` in `module.exports = { name }`, which others go on to find under the same name.
-fn is_exported_key(facts: &FileFacts, id: UseId) -> bool {
+pub(super) fn is_exported_key(facts: &FileFacts, id: UseId) -> bool {
     let is_key =
         |role: &Use| matches!(role.place, Place::Declaration(decl) if facts.decls[decl].container == EXPORTS_PATH);
     facts.uses[id].place == Place::Bare && roles(facts, id).iter().any(is_key)

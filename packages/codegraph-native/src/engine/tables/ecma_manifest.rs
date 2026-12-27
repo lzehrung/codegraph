@@ -41,6 +41,10 @@ pub(crate) struct Config {
     pub paths: Option<Mappings>,
     /// `customConditions`: more conditions that hold for the `exports` of packages.
     pub conditions: Option<Vec<Box<str>>>,
+    /// `moduleSuffixes`: what is tried before the end of a file, as in `kit.web.ts`, in this order.
+    pub suffixes: Option<Vec<Box<str>>>,
+    /// `jsxFactory`, `jsxFragmentFactory` and `reactNamespace`: what elements call, as in `dom.create`.
+    pub factories: Vec<Box<str>>,
     /// `module` and `moduleResolution`, in small letters.
     pub module: Option<Box<str>>,
     pub resolution: Option<Box<str>>,
@@ -80,12 +84,15 @@ impl Config {
         let paths = option("paths")
             .map(|paths| paths.entries().iter().map(|(pattern, targets)| (pattern.clone(), targets.texts())).collect());
         let word = |key: &str| option(key).and_then(Json::text).map(|word| word.to_lowercase().into());
+        let factories = ["jsxFactory", "jsxFragmentFactory", "reactNamespace"].into_iter().filter_map(option);
         Some(Self {
             directory: directory.into(),
             extends: json.get("extends").map(Json::texts).unwrap_or_default(),
             base: option("baseUrl").and_then(Json::text).map(Into::into),
             paths,
             conditions: option("customConditions").map(Json::texts),
+            suffixes: option("moduleSuffixes").map(Json::texts),
+            factories: factories.filter_map(Json::text).map(Into::into).collect(),
             module: word("module"),
             resolution: word("moduleResolution"),
         })

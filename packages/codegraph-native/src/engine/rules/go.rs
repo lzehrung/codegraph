@@ -66,7 +66,7 @@ pub(super) static RULES: Rules = Rules {
     has_overloads: false,
     frameworks: &[],
     // The engine finds packages among the files that it has, and never asks for another one.
-    files_behind: |_, _| Vec::new(),
+    files_behind: |_, _, _| Vec::new(),
     global_objects: &NO_NAMES,
     roles: go::roles,
 };

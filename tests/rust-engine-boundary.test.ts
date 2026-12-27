@@ -16,6 +16,7 @@ import {
   goToDefinition,
   type BuildOptions,
   type BuildReport,
+  type ModuleIndex,
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
@@ -275,6 +276,43 @@ describe("an index with files of the Rust engine", () => {
       omittedCounts: { edges: edges.length - 3 },
     });
     expect(bounded.edges).toEqual(edges.slice(0, 3));
+  });
+
+  it.each<[string, (module: ModuleIndex) => unknown]>([
+    ["frozen", Object.freeze],
+    ["sealed", Object.seal],
+  ])("gives the lists of a module that somebody has %s", async (_, close) => {
+    const root = await project(FILES);
+    const index = await build(root, "rust");
+    const module = [...index.byFile.values()].find(({ file }) => file === at(root, "api.ts"))!;
+    close(module);
+    const { locals, exports } = module;
+    expect(locals.map(({ localName }) => localName)).toEqual(["send", "Mail", "open", "limit"]);
+    expect(exports).toHaveLength(3);
+    // Every reader gets the same list, as from any other property.
+    expect(module.locals).toBe(locals);
+    expect((await uses(root, index, "limit"))[0]).toBe("complete");
+  });
+
+  it("is updated although somebody has read and frozen its modules", async () => {
+    const root = await project(FILES);
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({
+      root,
+      buildOptions: { ...BUILD, cache: "memory" },
+      freshness: { policy: "auto" },
+    });
+    const load = async (): Promise<ProjectIndex> => {
+      await session.checkFreshness!();
+      return (await session.loadProject({ symbolGraph: "skip" })).index;
+    };
+    const first = await load();
+    expect(await uses(root, first, "limit")).toHaveLength(4);
+    first.byFile.forEach((module) => Object.freeze(module));
+    await fsp.writeFile(path.join(root, "alone.ts"), 'import { limit } from "./api";\nlimit;\n');
+    session.markChanged!();
+    expect(await uses(root, await load(), "limit")).toHaveLength(6);
+    session.invalidate();
   });
 
   it("is answered from its own maps once somebody exchanged a module", async () => {

@@ -168,7 +168,7 @@ pub(crate) struct Rules {
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
-    pub unproven: fn(&FileFacts, &Decl) -> Option<DoubtKind>,
+    pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have?
     pub new_name_obstacle: Option<NewNameObstacle>,
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
@@ -180,9 +180,9 @@ pub(crate) struct Rules {
     pub has_overloads: bool,
     /// Which names of a framework make Node read a text once more?
     pub frameworks: &'static [&'static str],
-    /// Which files that nobody lists could stand behind a path in an import, although none of the first ones that the path
-    /// can mean is listed?
-    pub files_behind: fn(&str, usize) -> Vec<String>,
+    /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
+    /// the first ones that both can mean is listed?
+    pub files_behind: fn(&str, &str, usize) -> Vec<String>,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no

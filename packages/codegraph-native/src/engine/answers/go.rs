@@ -2,11 +2,12 @@
 
 use super::DoubtKind;
 use crate::engine::facts::{Decl, DeclKind, FileFacts, Flags};
+use crate::engine::generation::Generation;
 
 /// No form works out a name, but the language itself starts `main` and `init`. An interface of another module can need an
 /// exported method, and nobody here knows which one: `suite.Run` of testify calls `SetupTest`. A struct converted to one of
 /// another module, as in `image.Point(value)`, has to keep the names of its fields as well, which nothing here sees.
-pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
+pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     if decl.flags.has(Flags::METHOD) && decl.flags.has(Flags::EXPORTED) {
         return Some(DoubtKind::Outside);
     }

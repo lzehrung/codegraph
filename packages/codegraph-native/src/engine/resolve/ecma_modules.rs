@@ -6,9 +6,8 @@ use super::ty::Module;
 use super::*;
 use crate::engine::facts::{Family, Import, ImportKind, Language};
 use crate::engine::name::hash_of;
-use crate::engine::tables::{
-    best_match, directory_of, join, mapped_places, Condition, Config, Json, Manifest, Mappings, Package, Standing, DATA,
-};
+use crate::engine::tables::ecma_manifest::{best_match, mapped_places, Condition, Mappings};
+use crate::engine::tables::{directory_of, join, Config, Json, Manifest, Package, Standing, DATA};
 
 /// What an import may leave out, in the order TypeScript code tries it (`JS_RESOLUTION_EXTENSIONS`).
 const EXTENSIONS: [&str; 18] = [
@@ -146,13 +145,15 @@ impl EcmaTarget {
 
 /// The places that a name can lead to, while they are looked for.
 #[derive(Default)]
-struct Places {
+struct Places<'g> {
     /// The best one so far, with its rank: outside, in some builds, usual.
     first: Option<(u8, EcmaTarget)>,
     others: Vec<EcmaTarget>,
+    /// `moduleSuffixes`
+    suffixes: &'g [Box<str>],
 }
 
-impl Places {
+impl Places<'_> {
     fn add(&mut self, target: EcmaTarget, is_usual: bool) {
         let rank = if target == EcmaTarget::Outside { 0 } else { 1 + u8::from(is_usual) };
         let behind = match self.first {
@@ -175,15 +176,17 @@ impl Places {
     }
 }
 
-/// The paths that `base` can stand for, best first.
-fn candidates(base: &str) -> impl Iterator<Item = String> + use<'_> {
+/// The paths that `base` can stand for, best first, with a suffix before the end of each.
+fn candidates<'b>(base: &'b str, suffix: &'b str) -> impl Iterator<Item = String> + use<'b> {
     let written = WRITTEN.iter().find_map(|(extension, stand_for)| Some((base.strip_suffix(extension)?, *stand_for)));
     let (stem, tried) = written.unwrap_or((base, &EXTENSIONS));
-    let index = written.is_none().then(|| tried.iter().map(move |extension| format!("{base}/index{extension}")));
-    let exact = written.is_none().then(|| base.to_string());
+    let index = tried.iter().map(move |extension| format!("{base}/index{suffix}{extension}"));
+    let index = written.is_none().then_some(index);
+    let (front, end) = base.split_at(base.rfind('.').filter(|_| has_end(base)).unwrap_or(base.len()));
+    let exact = written.is_none().then(|| format!("{front}{suffix}{end}"));
     exact
         .into_iter()
-        .chain(tried.iter().map(move |extension| format!("{stem}{extension}")))
+        .chain(tried.iter().map(move |extension| format!("{stem}{suffix}{extension}")))
         .chain(index.into_iter().flatten())
 }
 
@@ -211,12 +214,12 @@ fn names_of(path: &str) -> impl Iterator<Item = &str> {
 
 /// The first files that a path can stand for, up to the one that is there. A declaration file before a script only
 /// describes it.
-pub(crate) fn files_behind(path: &str, count: usize) -> Vec<String> {
-    let found = candidates(path).nth(count);
+pub(crate) fn files_behind(path: &str, suffix: &str, count: usize) -> Vec<String> {
+    let found = candidates(path, suffix).nth(count);
     let is_described =
         |path: &str| found.as_deref().is_some_and(|found| described_by(path).any(|script| script == found));
     let first = beside(path).start;
-    candidates(path).take(count).skip(first).filter(|path| !is_described(path)).collect()
+    candidates(path, suffix).take(count).skip(first).filter(|path| !is_described(path)).collect()
 }
 
 /// The scripts that a declaration file can describe.
@@ -233,6 +236,7 @@ struct Settings<'g> {
     /// The mappings, and the directory that they count from without a `base`.
     paths: Option<(&'g Mappings, &'g str)>,
     conditions: &'g [Box<str>],
+    suffixes: &'g [Box<str>],
     module: Option<&'g str>,
     resolution: Option<&'g str>,
     /// Mappings of a base that a nearer config replaces as a whole.
@@ -262,7 +266,7 @@ impl Settings<'_> {
 pub(crate) struct Memory {
     /// Where modules are, by the file that imports, and the hash of what it writes.
     modules: RefCell<HashedMap<(FileId, u64), Lead<EcmaTarget>>>,
-    /// Whether to look for browser replacements of each imported file.
+    /// Whether to look for browser replacements and `moduleSuffixes` of each imported file.
     has_replaced: OnceCell<bool>,
 }
 
@@ -288,12 +292,16 @@ impl<'g> Resolver<'g> {
         }
         let importer = self.reader.path_of(from);
         let directory = directory_of(importer).unwrap_or_default();
-        let mut places = Places::default();
-        let otherwise = if specifier.starts_with(['.', '/']) {
+        let is_path = specifier.starts_with(['.', '/']);
+        // About a path a config only says which ends to try.
+        let is_settled = is_path && !self.has_replaced();
+        let settings = if is_settled { Settings::default() } else { self.settings(directory) };
+        let mut places = Places { suffixes: settings.suffixes, ..Places::default() };
+        let otherwise = if is_path {
             self.file_behind(&join(directory, specifier), true, &mut places);
             EcmaTarget::Missing
         } else {
-            self.named_module(importer, specifier, loading, &mut places)
+            self.named_module(importer, specifier, loading, &settings, &mut places)
         };
         let lead = places.lead(otherwise);
         self.memory.ecma.modules.borrow_mut().insert(key, lead.clone());
@@ -326,24 +334,42 @@ impl<'g> Resolver<'g> {
         package.bundled.iter().fold(is_there, |is_there, entry| add(entry, false) || is_there)
     }
 
-    /// Adds the first file among some of those that a path can stand for.
+    /// Adds the first file among some of those that a path can stand for. With `moduleSuffixes` that is one for each
+    /// suffix: the compiler takes the best, and a build for another platform knows other suffixes.
     fn first_file(&self, path: &str, among: Range<usize>, is_usual: bool, places: &mut Places) -> bool {
-        let tried = candidates(path).enumerate().skip(among.start).take(among.len());
-        let found = tried.filter_map(|(at, path)| Some((at, self.reader.standing(&path)?, path))).next();
+        let plain = [Box::default()];
+        let suffixes = if places.suffixes.is_empty() { &plain } else { places.suffixes };
+        let mut found: Vec<_> = suffixes.iter().filter_map(|suffix| self.seek(path, suffix, &among)).collect();
+        // All suffixes come before the next extension, and every build stops at a file without one.
+        found.sort_by_key(|(at, ..)| *at);
+        let last = found.iter().position(|(.., is_plain)| *is_plain).map_or(found.len(), |plain| plain + 1);
+        for (nth, (_, standing, path, _)) in found[..last].iter().enumerate() {
+            self.take_file(*standing, path, is_usual && nth == 0, places);
+        }
+        !found.is_empty()
+    }
+
+    /// The first of these files with a suffix: its place among them, what stands there, and whether it has none.
+    fn seek(&self, path: &str, suffix: &str, among: &Range<usize>) -> Option<(usize, Standing, String, bool)> {
+        let tried = candidates(path, suffix).enumerate().skip(among.start).take(among.len());
+        let standing = |(at, path): (usize, String)| Some((at, self.reader.standing(&path)?, path, suffix.is_empty()));
+        let found = tried.filter_map(standing).next();
         let first = found.as_ref().map_or(among.end, |(at, ..)| *at);
         if first > among.start.max(beside(path).start) {
-            self.sought.borrow_mut().push((path.into(), first));
+            self.sought.borrow_mut().push((path.into(), suffix.into(), first));
         }
-        let Some((_, standing, path)) = found else { return false };
+        found
+    }
+
+    fn take_file(&self, standing: Standing, path: &str, is_usual: bool, places: &mut Places) {
         if let Standing::Closed(file) | Standing::File(file, None) = standing {
             self.reached.borrow_mut().push(file);
         }
         let Standing::File(mut file, mut language) = standing else {
             // The import leads there, and to no file that would come later.
-            places.add(EcmaTarget::Missing, is_usual);
-            return true;
+            return places.add(EcmaTarget::Missing, is_usual);
         };
-        let mut scripts = described_by(&path).filter_map(|script| self.reader.file_at(&script));
+        let mut scripts = described_by(path).filter_map(|script| self.reader.file_at(&script));
         let script = scripts.find(|(_, language)| language.is_some());
         // Nobody reads this declaration file, and the script that it describes is there.
         if let (None, Some(described)) = (language, script) {
@@ -355,22 +381,30 @@ impl<'g> Resolver<'g> {
             _ => EcmaTarget::Foreign(file),
         };
         places.add(target, is_usual);
-        let has_replaced = self.memory.ecma.has_replaced.get_or_init(|| self.reader.has_replaced());
-        let names = has_replaced.then(|| names_of(&path)).into_iter().flatten();
+        let names = self.has_replaced().then(|| names_of(path)).into_iter().flatten();
         let replaced = names.flat_map(|name| self.reader.replaced(name));
-        let replaced = replaced.filter_map(|path| candidates(path).find_map(|path| self.reader.file_at(&path)));
+        let replaced = replaced.filter_map(|path| candidates(path, "").find_map(|path| self.reader.file_at(&path)));
         for (other, language) in script.into_iter().chain(replaced) {
             if language.is_some() {
                 places.add(EcmaTarget::File(other), false);
             }
         }
-        true
+    }
+
+    fn has_replaced(&self) -> bool {
+        *self.memory.ecma.has_replaced.get_or_init(|| self.reader.has_replaced())
     }
 
     /// Adds the places of a name that is no path. Without any it leads outside if nothing in the project can answer to it.
-    fn named_module(&self, importer: &str, name: &str, loading: Loading, places: &mut Places) -> EcmaTarget {
+    fn named_module(
+        &self,
+        importer: &str,
+        name: &str,
+        loading: Loading,
+        settings: &Settings<'g>,
+        places: &mut Places,
+    ) -> EcmaTarget {
         let directory = directory_of(importer).unwrap_or_default();
-        let settings = self.settings(directory);
         let host = settings.host();
         let table = settings.paths.map_or(&[][..], |(table, _)| table.as_slice());
         let mapping = best_match(table.iter().map(|(pattern, places)| (pattern.as_ref(), places)), name);
@@ -437,7 +471,7 @@ impl<'g> Resolver<'g> {
             Manifest::Package(own) => own.dependencies.iter().any(|(asked, _)| is_it(asked)),
             _ => false,
         });
-        let is_path = |at: &str| candidates(&join(at, name)).any(|path| self.reader.file_at(&path).is_some());
+        let is_path = |at: &str| candidates(&join(at, name), "").any(|path| self.reader.file_at(&path).is_some());
         is_asked || !has_manifest && !has_unread_config && !around().any(is_path)
     }
 
@@ -498,6 +532,9 @@ impl<'g> Resolver<'g> {
         if let Some(conditions) = &config.conditions {
             settings.conditions = conditions;
         }
+        if let Some(suffixes) = &config.suffixes {
+            settings.suffixes = suffixes;
+        }
         settings.module = config.module.as_deref().or(settings.module);
         settings.resolution = config.resolution.as_deref().or(settings.resolution);
     }
@@ -541,7 +578,7 @@ impl<'g> Resolver<'g> {
                     return false;
                 }
                 // Only `imports` can lead to another package.
-                let mut elsewhere = Places::default();
+                let mut elsewhere = Places { suffixes: places.suffixes, ..Places::default() };
                 let otherwise = self.package_file(directory, place, (state, host), &mut elsewhere);
                 let lead = elsewhere.lead(otherwise);
                 let is_there = lead.target != EcmaTarget::Missing;

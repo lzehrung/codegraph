@@ -523,7 +523,7 @@ impl Generation {
         let in_vain = imports().flat_map(|(family, imports)| imports.sought.iter().map(move |place| (family, place)));
         // Many files import the same module.
         let in_vain = in_vain.filter(|place| asked.insert(*place));
-        let in_vain = in_vain.flat_map(|(family, (path, count))| (family.rules().files_behind)(path, *count));
+        let in_vain = in_vain.flat_map(|(family, (path, end, count))| (family.rules().files_behind)(path, end, *count));
         let reached = imports().flat_map(|(_, imports)| imports.reached.iter());
         let reached = reached.filter(|file| self.beside.contains(file)).map(|file| self.file(*file).path.to_string());
         in_vain.chain(reached).filter(|path| known.insert(self.rules().key(path))).collect()

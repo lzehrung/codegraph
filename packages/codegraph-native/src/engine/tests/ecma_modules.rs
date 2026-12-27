@@ -247,6 +247,59 @@ fn an_import_can_lead_every_build_to_another_file() {
     assert_eq!(uses(&declared, user).0, "app/node.d.ts:1:17 run + app/node.js:1:17 run");
 }
 
+/// `moduleSuffixes` puts a text before the end of each file that a path can stand for. The compiler takes the first file
+/// that is there. A build for another platform takes another one, so no rename of one of them is safe.
+#[test]
+fn a_config_can_put_a_suffix_before_the_end_of_a_file() {
+    let config = r#"{ "compilerOptions": { "moduleSuffixes": [".web", ""], "paths": { "@/*": ["./app/*"] } } }"#;
+    let at = |config: &str, files: &[&str], from: &str| {
+        let files: Vec<_> = files.iter().map(|path| (*path, RUN)).chain([("tsconfig.json", config)]).collect();
+        meant(&files, &format!("import {{ run }} from '{from}'\nrun()\n"), "|run()").replace(":1:17 run", "")
+    };
+    let (plain, web, missing) = ("app/kit.ts", "app/kit.web.ts", "Unresolved(MissingModule)");
+    for from in ["./kit", "./kit.js", "@/kit"] {
+        assert_eq!(at(config, &[plain, web], from), format!("{web} + {plain}"), "{from}");
+        assert_eq!(at(config, &[plain], from), plain, "{from}");
+        assert_eq!(at(config, &[web], from), web, "{from}");
+    }
+    // All suffixes come before the next extension, and a folder has none.
+    assert_eq!(at(config, &["app/kit.web.tsx", plain], "./kit"), plain);
+    assert_eq!(at(config, &["app/kit.tsx", web], "./kit"), format!("{web} + app/kit.tsx"));
+    let folder = ["app/kit/index.web.ts", "app/kit/index.ts"];
+    assert_eq!(at(config, &folder, "./kit"), folder.join(" + "));
+    assert_eq!(at(config, &["app/kit.web/index.ts"], "./kit"), missing);
+    assert_eq!(at(&config.replace(", \"\"", ""), &[plain], "./kit"), missing);
+    assert_eq!(at("{}", &[plain, web], "./kit"), plain);
+    let user = "import { run } from './kit'\nrun()\n";
+    let mut project = Fixture::new(&[(plain, RUN), (web, RUN), ("app/user.ts", user), ("tsconfig.json", config)]);
+    for path in [plain, web] {
+        let uses = uses_of(&project.now(), path, RUN, "|run", Purpose::Rename);
+        assert!(uses.contains(&"SharedToken app/user.ts:2:1 run".to_string()), "{path} {uses:?}");
+    }
+    let mut after = |path: &str, text: Option<&str>| {
+        project.edit(path, text);
+        let now = project.now();
+        assert_eq!(everything(&now), everything(&project.fresh()));
+        ask(&now, "app/user.ts", user, "|run()").join(", ").replace(":1:17 run", "")
+    };
+    // A nearer config can take the list back, and a base can give it.
+    assert_eq!(after("app/tsconfig.json", Some(r#"{ "extends": "../tsconfig.json" }"#)), format!("{web} + {plain}"));
+    let none = r#"{ "extends": "../tsconfig.json", "compilerOptions": { "moduleSuffixes": [] } }"#;
+    assert_eq!(after("app/tsconfig.json", Some(none)), plain);
+    assert_eq!(after("app/tsconfig.json", None), format!("{web} + {plain}"));
+    assert_eq!(after("tsconfig.json", Some("{}")), plain);
+    assert_eq!(after("tsconfig.json", Some(config)), format!("{web} + {plain}"));
+    assert_eq!(after(web, None), plain);
+    assert_eq!(after(web, Some(RUN)), format!("{web} + {plain}"));
+    // A suffixed file that nobody lists is looked for as well, and so is one with a written end.
+    let user = "import { run } from './ignored/kit'\nimport data from './ignored/data.json'\nrun(); data\n";
+    let unlisted = [("ignored/kit.web.ts", UNREAD), ("ignored/kit.ts", UNREAD), ("ignored/data.web.json", "{}")];
+    let now = Fixture::new(&[&unlisted[..], &[("user.ts", user), ("tsconfig.json", config)]].concat()).now();
+    let beside: BTreeSet<_> =
+        now.unlisted().iter().map(|file| now.file(*file).path["/p/".len()..].to_string()).collect();
+    assert_eq!(beside, unlisted.map(|(path, _)| path.to_string()).into());
+}
+
 #[test]
 fn a_package_can_import_itself_and_differ_by_the_way_it_is_loaded() {
     let exports = r#""name": "app", "exports": { ".": { "require": "./old.js", "default": "./new.js" } }"#;
