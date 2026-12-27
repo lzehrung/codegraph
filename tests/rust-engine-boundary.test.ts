@@ -250,14 +250,25 @@ send(quiet + mail.size);
   }
   const byPlace = new Intl.Collator("en", { numeric: true }).compare;
 
-  it("reads a Svelte store behind `$`, which is no store in a rune", async () => {
-    const script = "const count = make();\nconst state = 1;\nlet shown = $state($count);";
-    const card = `<script>\n${script}\n</script>\n<p>{shown} costs $state</p>\n`;
+  it("reads a Svelte store behind `$`, also one with the name of a rune", async () => {
+    const script = [
+      "const count = make();",
+      "const state = make();",
+      "const _hidden = make();",
+      "const props = $props();",
+      "const derived = $derived.by(() => $count);",
+      "let rows = $state<{ id: number }[]>([]);",
+    ];
+    const markup = "<p>{$state.name} {$_hidden} costs $props</p>";
+    const card = `<script lang="ts">\n${script.join("\n")}\n</script>\n${markup}\n`;
     const root = await project({ "Card.svelte": card, "Row.vue": card });
     const rust = await build(root, "rust");
-    expect(await listed(root, rust, "Card.svelte", "count")).toEqual(["partial Card.svelte:4:21", "Card.svelte:2:7"]);
-    expect(await listed(root, rust, "Card.svelte", "state")).toEqual(["complete", "Card.svelte:3:7"]);
-    expect(await listed(root, rust, "Row.vue", "count")).toEqual(["complete", "Row.vue:2:7"]);
+    const stores = ["6:36", "9:6", "9:20"];
+    for (const [at, name] of ["count", "state", "_hidden", "props", "derived"].entries()) {
+      const state = stores[at] ? `partial Card.svelte:${stores[at]}` : "complete";
+      expect(await listed(root, rust, "Card.svelte", name), name).toEqual([state, `Card.svelte:${at + 2}:7`]);
+      expect(await listed(root, rust, "Row.vue", name), name).toEqual(["complete", `Row.vue:${at + 2}:7`]);
+    }
   });
 
   it.each([

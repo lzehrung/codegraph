@@ -15,9 +15,9 @@ import type { EngineModule } from "./modules.js";
 /** The name of a tag, or any other name. */
 const NAMES = /(?<=<\/?)\p{ID_Start}[\p{ID_Continue}-]*|(?<![\p{ID_Continue}$])[\p{ID_Start}$_][\p{ID_Continue}$]*/gu;
 
-/** `$count` reads the store `count` in Svelte, except where the language itself has the name. */
+/** `$count` reads the store `count` in Svelte. So does `$state` if there is a `state`, but the call `$state(0)` is a rune. */
 const STORE =
-  /(?<![\p{ID_Continue}$])\$(?!(?:bindable|derived|effect|host|inspect|props|state)\b)\p{ID_Start}[\p{ID_Continue}$]*/gu;
+  /(?<=(?<![\p{ID_Continue}$])\$)(?!(?:bindable|derived|effect|host|inspect|props|state)(?:\.(?:by|id|pre|raw|root|snapshot))?(?:<[^]*?>)?\()[\p{ID_Start}_][\p{ID_Continue}$]*/gu;
 
 /** What a name can be, as `EngineScript.places` says it: what the script binds to it, and a member of some object. */
 const UNKNOWN = 0;
@@ -54,7 +54,7 @@ export function scriptOf(file: string, language: string, source: string): Engine
   if (framework === "svelte") {
     const inScript = Array.from(text.matchAll(STORE), ({ 0: name, index }) => ({ text: name, start: index }));
     for (const { text: name, start } of [...inScript, ...templateUses(embeddedBlocks, STORE)]) {
-      add(name.slice(1), start + 1, name.length - 1, BARE);
+      add(name, start, name.length, BARE);
     }
   }
   for (const { 0: name, index } of source.slice(unclosedAt).matchAll(NAMES)) {
