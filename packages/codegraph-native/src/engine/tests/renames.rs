@@ -147,6 +147,13 @@ fn a_module_that_is_used_as_a_value_holds_the_names_of_its_values() {
     assert_eq!(script("const all = require('./kit')\nuse(all)"), ["HandedOn user.js:2:5 all"]);
     assert_eq!(script("const all = require('./kit')\nall.run()"), [""; 0]);
     assert_eq!(script("import('./kit').then(use)"), ["HandedOn user.js"]);
+    // The properties that a CommonJS module publishes are its names as well.
+    let same = "function run() {}\nmodule.exports = { |run: run }";
+    for lib in ["exports.|run = 1", "module.exports = { |run() {} }", "module.exports = { |run: fs }", same] {
+        let user = |text: &str| against(&[("kit.js", &lib.replace('|', "")), ("user.js", text)], lib);
+        assert_eq!(user("const all = require('./kit')\nuse(all)"), ["HandedOn user.js:2:5 all"], "{lib}");
+        assert_eq!(user("const all = require('./kit')\nall.run()"), [""; 0], "{lib}");
+    }
 }
 
 /// The top of a script declares members of the global object.
@@ -360,7 +367,11 @@ fn a_published_key_keeps_its_name() {
         ("const { fee: mine } = require('./a');\nexports.fee = mine;\n", &["b.js:1:9 fee"]),
         // It passes on all names as they are.
         ("module.exports = require('./a');\n", &["app.js:1:9 fee", "app.js:2:1 fee"]),
-        ("const all = require('./a');\nmodule.exports = all;\n", &["app.js:1:9 fee", "app.js:2:1 fee"]),
+        // Cautious: whoever has the module in a variable could do anything with it.
+        (
+            "const all = require('./a');\nmodule.exports = all;\n",
+            &["app.js:1:9 fee", "app.js:2:1 fee", "HandedOn b.js:2:18 all"],
+        ),
     ] {
         assert_eq!(edits(own, middle, "exports.|fee"), expected, "{middle}");
     }

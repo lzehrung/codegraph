@@ -784,3 +784,48 @@ fn a_value_keeps_the_import_that_its_name_meant_where_it_was_written() {
         }
     }
 }
+
+/// `/// <reference path="./globals.d.ts" />` above the first statement makes the other file a part of the program. It
+/// binds nothing, so nothing else changes.
+#[test]
+fn a_comment_can_refer_to_a_file() {
+    let globals = ("globals.d.ts", "declare const version: string\n");
+    let led = |path: &str, text: &str| {
+        let now = Fixture::new(&[(path, text), ("sub/deep.ts", "export {}\n"), globals]).now();
+        let line = everything(&now).into_iter().find(|line| line.starts_with(&format!("/p/{path} loads"))).unwrap();
+        line.split_once(" loads ").unwrap().1.replace("/p/", "")
+    };
+    let found = r#"["globals.d.ts"]"#;
+    for text in [
+        "/// <reference path=\"./globals.d.ts\" />\nversion\n",
+        "///<reference path='globals.d.ts'/>\n",
+        "/// <reference no-default-lib=\"true\" path = \"./globals.d.ts\" />",
+        "// about\n/* this */\n/// <reference path=\"./globals\" />\nexport {}\n",
+        "#!/usr/bin/env node\n/// <reference path=\"./globals.d.ts\" />\nversion\n",
+    ] {
+        for path in ["a.ts", "a.tsx", "a.js", "a.d.ts"] {
+            assert_eq!(led(path, text), found, "{path} {text}");
+        }
+    }
+    assert_eq!(led("sub/a.ts", "/// <reference path=\"../globals.d.ts\" />\n"), found);
+    assert_eq!(led("a.ts", "/// <reference path=\"./lost.d.ts\" />\n"), r#"["Some(Missing)"]"#);
+    for text in [
+        "version\n/// <reference path=\"./globals.d.ts\" />\n",
+        "// <reference path=\"./globals.d.ts\" />\n",
+        "/* /// <reference path=\"./globals.d.ts\" /> */\n",
+        "/// <reference path=\"./globals.d.ts\">\n",
+        "/// <reference types=\"node\" />\n/// <reference lib=\"dom\" />\n",
+    ] {
+        assert_eq!(led("a.ts", text), "[]", "{text}");
+    }
+    let user = "/// <reference path=\"./globals.d.ts\" />\nconst shown = version\n";
+    let mut project = Fixture::new(&[("a.ts", user), globals]);
+    let read = |now: &_| uses_of(now, "globals.d.ts", globals.1, "|version", Purpose::Rename);
+    assert_eq!(read(&project.now()), read(&Fixture::new(&[("a.ts", &user.replace("///", "//")), globals]).now()));
+    for (path, text) in
+        [("globals.d.ts", None), ("a.ts", Some("version\n")), ("a.ts", Some(user)), ("globals.d.ts", Some(globals.1))]
+    {
+        project.edit(path, text);
+        assert_eq!(everything(&project.now()), everything(&project.fresh()), "{path} {text:?}");
+    }
+}

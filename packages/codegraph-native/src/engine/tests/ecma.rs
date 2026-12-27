@@ -746,3 +746,122 @@ fn a_local_name_with_several_declarations_means_the_one_that_fits() {
     assert_eq!([at("own: |Size"), at("own: Size = |Size")], ["main.ts:2:8 Size", "main.ts:3:9 Size"]);
     assert_eq!(at("|pad(own)"), "main.ts:6:12 pad");
 }
+
+/// The edges and the calls outside of functions that a user file gets, without the paths before the file names.
+fn drawn(files: &[(&str, &str)], user: &str) -> Vec<String> {
+    let lines = everything(&Fixture::new(files).now()).into_iter();
+    let is_drawn =
+        |line: &String| [" Calls ", " Uses ", " Instantiates ", " calls "].iter().any(|it| line.contains(it));
+    let own = lines.filter(is_drawn).filter(|line| line.starts_with(user) || line.starts_with("Module"));
+    own.map(|line| line.split(" at ").next().unwrap().replace("/p/", "")).collect()
+}
+
+/// `{ run: go }` hands out the function like `exports.run = go`, so its callers are callers of the function.
+#[test]
+fn a_call_of_a_published_property_is_one_of_what_it_repeats() {
+    let user = "const { run } = require('./lib')\nrun()\nfunction inside() { run() }\nmodule.exports = inside\n";
+    let whole = "const lib = require('./lib')\nlib.run()\nfunction inside() { lib.run() }\nmodule.exports = inside\n";
+    let to = |target: &str| {
+        [
+            format!("a.js:3:10 inside Calls {target}"),
+            format!("a.js:3:10 inside Uses {target}"),
+            format!("Module calls {target}"),
+        ]
+    };
+    let deep = ("deep.js", "exports.run = function () {}\n");
+    for (lib, target) in [
+        ("function run() {}\nmodule.exports = { run }\n", "lib.js:1:10 run"),
+        ("function run() {}\nmodule.exports = { run: run }\n", "lib.js:1:10 run"),
+        ("function go() {}\nmodule.exports = { run: go }\n", "lib.js:1:10 go"),
+        ("function go() {}\nexports.run = go\n", "lib.js:1:10 go"),
+        ("const go = () => 1\nmodule.exports = { run: go }\n", "lib.js:1:7 go"),
+        ("const deep = require('./deep')\nmodule.exports = { run: deep.run }\n", "deep.js:1:9 run"),
+        ("exports.run = require('./deep').run\n", "deep.js:1:9 run"),
+        // These hold a function of their own, or nobody knows which.
+        ("module.exports = { run: () => 1 }\n", "lib.js:1:20 run"),
+        ("function set(run) { module.exports = { run: run } }\n", "lib.js:1:40 run"),
+        ("function a() {}\nfunction b() {}\nmodule.exports = { run: true ? a : b }\n", "lib.js:3:20 run"),
+        // Two modules that take the property from each other.
+        ("exports.run = require('./lib').run\n", "lib.js:1:9 run"),
+    ] {
+        for user in [user, whole] {
+            assert_eq!(drawn(&[("lib.js", lib), deep, ("a.js", user)], "a.js"), to(target), "{lib}{user}");
+        }
+    }
+}
+
+/// Whoever writes `new` makes something of what stands behind it. A property that somebody calls can hold any function.
+#[test]
+fn a_variable_can_hold_what_code_makes_or_calls() {
+    let lib = "declare const made: any\nexport const Kit = class {}\nexport const run = made\nexport const api = { run: made }\nexport interface Deps { load: () => void }\n";
+    let at = |body: &str| {
+        let user = format!("import * as lib from './lib'\nimport {{ Kit, run, api, Deps }} from './lib'\n{body}\n");
+        let lines = drawn(&[("lib.ts", lib), ("a.ts", &user)], "a.ts").into_iter();
+        lines.filter(|line| !line.contains(" Uses ")).collect::<Vec<_>>()
+    };
+    for (body, edge) in [
+        ("function f() { new Kit() }", "a.ts:3:10 f Instantiates lib.ts:2:14 Kit"),
+        ("function f() { new lib.Kit() }", "a.ts:3:10 f Instantiates lib.ts:2:14 Kit"),
+        ("function f(Own: any) { new Own() }", "a.ts:3:10 f Instantiates a.ts:3:12 Own"),
+        ("function f() { run() }", "a.ts:3:10 f Calls lib.ts:3:14 run"),
+        ("function f() { lib.run() }", "a.ts:3:10 f Calls lib.ts:3:14 run"),
+        ("async function f() { (await import('./lib')).run() }", "a.ts:3:16 f Calls lib.ts:3:14 run"),
+    ] {
+        assert_eq!(at(body), [edge], "{body}");
+    }
+    for body in
+        ["function f() { api.run() }", "function f(deps: Deps) { deps.load() }", "function f() { Kit; lib.Kit }"]
+    {
+        assert!(at(body).is_empty(), "{body}");
+    }
+}
+
+/// Only a function expression itself knows its name. Everybody else calls it by the name of what holds it.
+#[test]
+fn a_function_goes_by_the_name_of_what_holds_it() {
+    for (path, body, caller) in [
+        ("a.ts", "const run = function go() { help() }", "2:7 run"),
+        ("a.ts", "const run = async function* go() { help() }", "2:7 run"),
+        ("a.ts", "class Box { run = function go() { help() } }", "2:13 run"),
+        ("a.js", "exports.run = function go() { help() }", "2:9 run"),
+        ("a.js", "module.exports = { run: function go() { help() } }", "2:20 run"),
+        ("a.js", "module.exports = function go() { help() }", "2:1 exports"),
+        // A name can get its function later.
+        ("a.ts", "let run: () => void\nrun = () => help()", "2:5 run"),
+        ("a.js", "var run = null\nfunction set() { run = function go() { help() } }", "2:5 run"),
+        // These functions are no value of the name.
+        ("a.ts", "const run = wrap(function go() { help() })", "2:27 go"),
+        ("a.ts", "let run\nrun = [1].map(function go() { help() })", "3:24 go"),
+        ("a.ts", "const run = () => function go() { help() }", "2:28 go"),
+        ("a.ts", "function run() {}\nbox.run = function go() { help() }", "3:20 go"),
+    ] {
+        let source = format!("function help() {{}}\n{body}\n");
+        assert_eq!(drawn(&[(path, &source)], path), [format!("{path}:{caller} Calls {path}:1:10 help")], "{body}");
+    }
+    // Both names keep their uses.
+    let source = "const run = function go(n) { n && go(n) }\nrun(1)\n";
+    let now = Fixture::new(&[("a.ts", source)]).now();
+    assert_eq!(uses_of(&now, "a.ts", source, "const |run", Purpose::Read), ["a.ts:2:1 run"]);
+    assert_eq!(uses_of(&now, "a.ts", source, "function |go", Purpose::Read), ["a.ts:1:35 go"]);
+}
+
+/// A file without code holds one value, and a function that reads it depends on it.
+#[test]
+fn a_function_uses_the_data_that_it_reads() {
+    let at = |path: &str, user: &str| drawn(&[(path, user), ("data.json", "{}")], path);
+    for lead in
+        ["import data from './data.json'", "import * as data from './data.json'", "const data = require('./data.json')"]
+    {
+        for path in ["a.ts", "a.js"] {
+            let user = format!("{lead}\nfunction own() {{ return data.name + data.other }}\ndata.name\n");
+            assert_eq!(at(path, &user), [format!("{path}:2:10 own Uses data.json")], "{path} {lead}");
+        }
+        let other = format!("{lead}\nfunction own(data: any) {{ return data.name }}\nfunction none() {{}}\n");
+        assert!(at("a.ts", &other).is_empty(), "{lead}");
+    }
+    let mut project = Fixture::new(&[("a.ts", "import data from './data.json'\nfunction own() { return data }\n")]);
+    for text in [Some("{}"), None, Some("{}")] {
+        project.edit("data.json", text);
+        assert_eq!(everything(&project.now()), everything(&project.fresh()), "{text:?}");
+    }
+}

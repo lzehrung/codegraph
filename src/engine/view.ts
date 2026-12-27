@@ -105,6 +105,13 @@ export function engineHoldsSource(index: ProjectIndex, file: string, source: str
   return number === undefined ? undefined : attached!.view.generation.holds(number, source);
 }
 
+/** The index gives a file without code, such as JSON, one value, which it exports by default. */
+export function dataIn(index: ProjectIndex, file: FileId): SymbolDef | undefined {
+  const { exports = [] } = index.byFile.get(fileIdentityKey(file)) ?? {};
+  const value = exports.find((entry) => entry.type === "local" && entry.exportedAs === "default");
+  return value?.type === "local" ? value.target : undefined;
+}
+
 export function declarationAt(view: EngineView, file: number, decl: number): SymbolDef | undefined {
   return view.files.has(file) ? view.declarationsOf(file).declarations[decl] : undefined;
 }

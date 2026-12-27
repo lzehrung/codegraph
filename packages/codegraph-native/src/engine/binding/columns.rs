@@ -9,8 +9,8 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind,
-    SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
+    ScopeKind, SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::resolve::{ImportResults, ImportTarget};
@@ -114,8 +114,11 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             heads.extend([file.0, outcome, 0, 0, 0, 0, 0]);
             continue;
         };
+        let loaded = loaded_names(facts);
         for (id, import) in facts.imports.iter() {
+            let name = loaded.get(&id);
             let (kind, imported) = match import.kind {
+                _ if name.is_some() => (0, None),
                 // The index has no word of its own for a module that is loaded as a whole.
                 ImportKind::Namespace | ImportKind::Whole => (0, None),
                 ImportKind::Named(name) => (1, Some(name)),
@@ -123,12 +126,12 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
             };
-            let local = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            let local = import.local.or(name.map(|decl| decl.name)).map_or(0, |name| strings.add(facts.text(name)) + 1);
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(target(targets.targets[id.index()]));
             imports.push(u32::from(import.type_only));
-            imports.extend(optional_range(facts, import.local_span));
+            imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
         }
         // Other builds take the same names from other files, on which the file depends as well.
@@ -171,6 +174,19 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
     ModuleColumns { strings: strings.list, files, imports, errors }
 }
 
+/// The variables that `const kit = await import("./kit")` makes a name of a whole module, like `import * as kit`.
+fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
+    // Few files load anything, and the others need not read their terms again.
+    let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
+    let named = facts.decls.iter().filter(|_| is_loading).filter_map(|(_, decl)| {
+        let Typing::Value(value) = decl.typing else { return None };
+        let Term::Await(loaded) = facts.terms[value] else { return None };
+        let Term::Loaded(import) = facts.terms[loaded] else { return None };
+        Some((import, decl))
+    });
+    named.collect()
+}
+
 pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = FileId>) -> DeclarationColumns {
     let mut strings = Strings::default();
     let mut rows: [Vec<u32>; 3] = Default::default();
@@ -197,7 +213,9 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
                 None => 0,
             };
             let is_inside = facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
-            let flags = decl.flags.0 | if is_inside { IN_FUNCTION } else { 0 };
+            // No import finds a member, so what a TypeScript module exports without a declaration is none.
+            let published = u32::from(decl.container == EXPORTS_PATH && !facts.is_untyped) * Flags::MEMBER.0;
+            let flags = decl.flags.0 & !published | if is_inside { IN_FUNCTION } else { 0 };
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
@@ -283,7 +301,7 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         // To other files the one value of a module is its default, however the module hands it out.
         let shown = |name| if facts.text(name) == WHOLE { "default" } else { facts.text(name) };
         let name = export.name.map_or(0, |name| strings.add(shown(name)) + 1);
-        let mut lead = leads.exports[id.index()];
+        let (mut lead, mut type_only) = (leads.exports[id.index()], export.type_only);
         let (kind, decl, from, imported) = match &export.target {
             ExportTarget::Open => continue,
             // What stands for the file as a whole is no entry of its list.
@@ -305,6 +323,7 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
                         continue;
                     };
                     lead = Some(leads.targets[id.index()]);
+                    type_only |= import.type_only;
                     let imported = match import.kind {
                         ImportKind::Named(name) => facts.text(name),
                         _ => "default",
@@ -322,7 +341,7 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         rows.extend([kind, name, decl, from, imported]);
         rows.extend(target(lead.unwrap_or(ImportTarget::Missing)));
         let is_whole = export.name.is_some_and(|name| facts.text(name) == WHOLE);
-        rows.push(u32::from(export.type_only) | u32::from(is_whole) << 1);
+        rows.push(u32::from(type_only) | u32::from(is_whole) << 1);
     }
     for base in facts.bases.iter().filter(|base| base.of == EXPORTS_PATH) {
         spread(facts, leads, base.term, strings, rows);

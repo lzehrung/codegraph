@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isPlainRecord } from "../src/util/guards.js";
 import { lifecycleKernelLockPath, withInstallerLeaseLock } from "../src/installer/locks.js";
+import { getServerProcessState } from "../src/cli/server-registry.js";
 import { loadBinding } from "../src/native/runtime.js";
 import {
   createExpiredLifecycleLease,
@@ -387,6 +388,36 @@ describe("shared MCP server lifecycle", () => {
       await expect(fs.access(path.join(root, ".codegraph", "server.json"))).rejects.toThrow();
     } finally {
       await fs.rm(callerCwd, { recursive: true, force: true });
+    }
+  });
+
+  // The shell starts a process and turns into `sleep`, which never collects it, like the first process of a container.
+  it.runIf(process.platform === "linux")("replaces a server that ended and that nobody collected", async () => {
+    const root = await createTestRoot();
+    const parent = spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 60"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    try {
+      const pid = await new Promise<number>((resolve) => parent.stdout.once("data", (data) => resolve(Number(data))));
+      await vi.waitFor(() => expect(getServerProcessState(pid)).toBe("missing"), 5_000);
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(getServerProcessState(parent.pid!)).toBe("running");
+
+      await writeRegistry(root, {
+        schemaVersion: 1,
+        pid,
+        url: `http://127.0.0.1:${await reservePort()}/mcp`,
+        root,
+        startedAt: "2026-08-25T00:00:00.000Z",
+        version: "test",
+      });
+      const status = await runCli(["server", "status", "--root", root, "--json"]);
+      expect(parseJsonObject(status.stdout)).toMatchObject({ status: "stale", safeToRemove: true });
+      const start = await runCli(["server", "start", "--root", root, "--port", String(await reservePort())]);
+      expect(start.exitCode, start.stderr).toBe(0);
+    } finally {
+      parent.kill("SIGKILL");
     }
   });
 

@@ -102,6 +102,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         prefix: None,
         import_type: None,
         given: Vec::new(),
+        holder: None,
         loaders: Vec::new(),
         factory: None,
         has_documented_types: false,
@@ -115,6 +116,13 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ecma.b.facts.is_module |= parts(root).any(|part| matches!(part.kind(), "import_statement" | "export_statement"));
     if !ecma.b.facts.is_module && !ecma.b.facts.is_untyped {
         ecma.b.enter_value(GLOBAL_PATH);
+    }
+    // Such a comment only counts above the first statement. It says of a script which others belong to it.
+    let is_head = |node: &Node| matches!(node.kind(), "comment" | "hash_bang_line");
+    for head in root.children(&mut root.walk()).take_while(is_head) {
+        let Some(path) = comments::referenced(ecma.b.text(head)) else { continue };
+        let from = if path.starts_with(['.', '/']) { path.into() } else { format!("./{path}").into() };
+        ecma.load(from, ImportKind::Effect, Form::clause(true));
     }
     for statement in parts(root) {
         let content = if statement.kind() == "expression_statement" { first_part(statement) } else { Some(statement) };
@@ -275,6 +283,9 @@ pub(crate) fn skim(source: &str, builder: &mut Builder) {
 /// The member of some type.
 const MEMBER: Option<Place> = Some(Place::Key(Builder::unknown()));
 
+/// The functions that are values.
+const FUNCTIONS: [&str; 3] = ["arrow_function", "function_expression", "generator_function"];
+
 struct Ecma<'b, 's> {
     b: &'b mut Builder<'s>,
     receiver: Receiver,
@@ -302,6 +313,8 @@ struct Ecma<'b, 's> {
     import_type: Option<TermId>,
     /// The names that code gives a value, with the value.
     given: Vec<(UseId, TermId)>,
+    /// What holds the next function: the `run` in `const run = function go() {}`. Only the function itself knows `go`.
+    holder: Option<DeclId>,
     /// The scopes that declare a `require` of their own which loads what the one of the platform does.
     loaders: Vec<ScopeId>,
     /// The last argument of a `define` that is being read, by the id of its node.

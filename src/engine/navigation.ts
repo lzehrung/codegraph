@@ -19,7 +19,7 @@ import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
 import { FAILURES, readRange } from "./modules.js";
-import { declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
+import { dataIn, declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
 
 const SITE_WORDS = 11;
 const DOUBT_WORDS = 8;
@@ -119,14 +119,10 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   if (!owned) return undefined;
   const { view, number } = owned;
   const answer = view.generation.definition(number, request.line, request.column);
-  if (answer.kind === 6) {
-    // The index gives JSON one value, which it exports by default.
-    const data = index.byFile.get(fileIdentityKey(view.generation.path(answer.file)));
-    const value = data?.exports.find((entry) => entry.type === "local" && entry.exportedAs === "default");
-    if (value?.type === "local") {
-      const via = { importedFrom: value.target.file, exportedName: "default" };
-      return okGoToResult(index, value.target, { via, resolution: "import", confidence: "high" });
-    }
+  const data = answer.kind === 6 ? dataIn(index, view.generation.path(answer.file)) : undefined;
+  if (data) {
+    const via = { importedFrom: data.file, exportedName: "default" };
+    return okGoToResult(index, data, { via, resolution: "import", confidence: "high" });
   }
   const definition = definitionOf(view, answer);
   if (!definition) {

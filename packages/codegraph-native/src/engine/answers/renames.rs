@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use super::new_names::conflicts;
 use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
-use crate::engine::facts::{Builder, Decl, Family, FileFacts, Flags, Meaning};
+use crate::engine::facts::{Builder, Decl, Family, FileFacts, Flags, Meaning, EXPORTS_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -30,7 +30,7 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
     });
     let holder = |(target, facts, decl): (Declared, &FileFacts, &Decl)| {
         let is_value = facts.rules().has_module_values && decl.meaning.overlaps(Meaning::VALUE);
-        if !is_value || decl.flags.has(Flags::MEMBER) {
+        if !is_value || decl.flags.has(Flags::MEMBER) && decl.container != EXPORTS_PATH {
             return None;
         }
         let holder = if is_global(facts, decl) { Module::Globals } else { Module::File(target.file) };

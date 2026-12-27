@@ -180,11 +180,11 @@ symbol cs-static-local/StaticLocal.cs::Shared@3:15 -[member_of]-> cs-static-loca
 symbol js-function-expression-name-decoy/a.js::render@4:31 -[calls]-> js-function-expression-name-decoy/a.js::target@1:10 site=4:49
 symbol js-function-expressions/expressions.js::C@12:12 -[calls]-> js-function-expressions/expressions.js::base@11:20 site=12:18
 symbol js-function-expressions/expressions.js::f@2:5 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=2:30
+symbol js-function-expressions/expressions.js::h@3:5 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=3:35
 symbol js-function-expressions/expressions.js::inner@5:7 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=5:36
 symbol js-function-expressions/expressions.js::k@10:9 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=10:34
 symbol js-function-expressions/expressions.js::m@13:43 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=13:56
 symbol js-function-expressions/expressions.js::m@7:31 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=7:44
-symbol js-function-expressions/expressions.js::named@3:18 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=3:35
 symbol js-function-expressions/expressions.js::outer@4:10 -[calls]-> js-function-expressions/expressions.js::g@1:10 site=6:30
 symbol js-function-expressions/expressions.js::outer@4:10 -[calls]-> js-function-expressions/expressions.js::inner@5:7 site=8:10
 symbol js-function-expressions/members.js::bind@6:10 -[calls]-> js-function-expressions/members.js::check@2:10 site=8:53
@@ -363,6 +363,7 @@ symbol ts-receivers/calls.ts::use@7:17 -[instantiates]-> ts-receivers/calls.ts::
 symbol ts-receivers/named-face.ts::fromAlias@2:3 -[member_of]-> ts-receivers/named-face.ts::NamedFace@1:13
 symbol ts-spread-calls/calls.ts::run@3:17 -[calls]-> ts-spread-calls/calls.ts::f@2:17 site=3:53
 symbol ts-spread-calls/calls.ts::run@3:17 -[calls]-> ts-spread-calls/calls.ts::g@1:17 site=3:60
+symbol ts-typeof-import-receiver/use.ts::decoy@import -[create]-> ts-typeof-import-receiver/decoy.ts::create@1:17
 symbol ts-typeof-import-receiver/use.ts::other@10:23 -[calls]-> ts-typeof-import-receiver/decoy.ts::create@1:17 site=12:16
 symbol ts-typeof-import-receiver/use.ts::other@10:23 -[uses]-> ts-typeof-import-receiver/decoy.ts::create@1:17
 symbol ts-typeof-import-receiver/use.ts::run@1:23 -[calls]-> ts-typeof-import-receiver/lifecycle.ts::create@1:17 site=5:22

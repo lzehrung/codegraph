@@ -83,7 +83,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     }
     match results.uses[id.index()] {
         Resolution::External | Resolution::Module(_) => {
-            data_behind(generation, file, facts, id).map_or(Answer::External, Answer::Data)
+            data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
         Resolution::NotAReference => Answer::Nothing,
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
@@ -104,17 +104,16 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     }
 }
 
-/// The file without code whose content an import binds to a name.
-fn data_behind(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId) -> Option<FileId> {
+/// The content of a file without code that an import binds to a name. All of it is one value, and nothing in it has a
+/// number of its own.
+pub(super) fn data_behind(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId) -> Option<Declared> {
     let import = match (facts.uses[id].place, facts.uses[id].lexical) {
         (Place::Import(import) | Place::ImportAlias(import), _) | (Place::Bare, Lexical::Import(import)) => import,
         _ => return None,
     };
     let is_all = matches!(facts.imports[import].kind, ImportKind::Default | ImportKind::Namespace | ImportKind::Whole);
-    match generation.imports(file)?.targets[import.index()] {
-        ImportTarget::File(data) if is_all && generation.facts(data).is_none() => Some(data),
-        _ => None,
-    }
+    let ImportTarget::File(file) = generation.imports(file)?.targets[import.index()] else { return None };
+    (is_all && generation.facts(file).is_none()).then_some(Declared { file, decl: DeclId::new(0) })
 }
 
 /// The declaration whose name stands at a 1-based line and column, the first one if the token declares several.

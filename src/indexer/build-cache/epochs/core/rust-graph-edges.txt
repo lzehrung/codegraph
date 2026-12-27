@@ -1,0 +1,1 @@
+Record edges of reference comments, data, published properties and loaded modules, and who holds a function.

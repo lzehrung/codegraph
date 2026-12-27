@@ -5,6 +5,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { findCallersWithSession } from "../src/agent/call-hierarchy.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { selectEngine } from "../src/engine/selection.js";
@@ -12,9 +13,11 @@ import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import {
   buildGraphDelta,
   buildProjectIndex,
+  buildSymbolGraph,
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  resolveExport,
   symbolId,
   type BuildOptions,
   type BuildReport,
@@ -545,6 +548,198 @@ describe("an index with files of the Rust engine", () => {
       return shown(root, [[...nodes.keys()].sort(), edges.map((edge) => JSON.stringify(edge)).sort()]);
     };
     expect(await draw("rust")).toEqual(await draw("typescript"));
+  });
+
+  const LIB = "function go() {}\nclass Kit {}\nconst held = [go][0];\n";
+  const PAIRS = `${LIB}module.exports = { run: go, Kit: Kit, held: held };\n`;
+  const callers = (lead: string, on = ""): string =>
+    `${lead}\n${on}run();\nfunction inside() {\n  ${on}run();\n  new ${on}Kit();\n  ${on}held();\n}\nmodule.exports = inside;\n`;
+  const PUBLISHED = [
+    "inside calls lib.js::go",
+    "inside calls lib.js::held",
+    "inside instantiates lib.js::Kit",
+    "inside uses lib.js::go",
+    "inside uses lib.js::Kit",
+    "inside uses lib.js::held",
+    "module calls lib.js::go",
+  ];
+  it.each<[string, Record<string, string>, string[]]>([
+    [
+      "files that comments refer to",
+      {
+        "globals.d.ts": "declare const version: string;\n",
+        "user.ts":
+          '/// <reference path="./globals.d.ts" />\n/// <reference path="./lost.d.ts" />\nexport const shown = version;\n',
+      },
+      ["file ./lost.d.ts type-only", "file globals.d.ts type-only"],
+    ],
+    [
+      "data that functions read",
+      {
+        "data.json": '{ "name": "it" }\n',
+        "user.js":
+          'const data = require("./data.json");\nfunction title() {\n  return data.name;\n}\nfunction none() {}\nmodule.exports = { title, none };\n',
+      },
+      ["file data.json", "title uses data.json::default"],
+    ],
+    [
+      "calls of published properties",
+      { "lib.js": PAIRS, "user.js": callers('const { run, Kit, held } = require("./lib");') },
+      ["file lib.js", ...PUBLISHED],
+    ],
+    [
+      "calls through the name of a module",
+      { "lib.js": PAIRS, "user.js": callers('const lib = require("./lib");', "lib.") },
+      ["file lib.js", ...PUBLISHED],
+    ],
+    [
+      "what is made of a variable",
+      {
+        "lib.ts": "export const Kit = class {};\n",
+        "user.ts":
+          'import * as lib from "./lib";\nimport { Kit } from "./lib";\nexport function a() {\n  return new Kit();\n}\nexport function b() {\n  return new lib.Kit();\n}\nexport function c(Own: new () => object) {\n  return new Own();\n}\n',
+      },
+      [
+        "a instantiates lib.ts::Kit",
+        "a uses lib.ts::Kit",
+        "b instantiates lib.ts::Kit",
+        "b uses lib.ts::Kit",
+        "c instantiates user.ts::Own",
+        "file lib.ts",
+      ],
+    ],
+  ])("draws %s as today", async (_, files, expected) => {
+    const root = await project(files);
+    const user = at(root, Object.keys(files).find((file) => file.startsWith("user."))!);
+    const nameOf = (id: string): string => normalizePath(id).split("/").pop()!.split("::").slice(0, 2).join("::");
+    const draw = async (engine: Engine): Promise<string[]> => {
+      const index = await build(root, engine);
+      const {
+        nodes,
+        edges,
+        callerContextCalls = [],
+      } = await buildSymbolGraphDetailed(index, {
+        files: new Set([user]),
+      });
+      const shown = edges.filter(({ label }) => ["calls", "instantiates", "uses"].includes(label ?? ""));
+      expect(shown.filter(({ to }) => !nodes.has(to))).toEqual([]);
+      const named = shown.map(({ from, to, label }) => `${nameOf(from).split("::")[1]} ${label} ${nameOf(to)}`);
+      const outer = callerContextCalls.map(({ origin, to }) => `${origin.kind} calls ${nameOf(to)}`);
+      const loads = index.graph.edges
+        .filter(({ from }) => from === user)
+        .map(({ to, typeOnly }) => {
+          const target = to.type === "file" ? normalizePath(path.relative(root, to.path)) : to.name;
+          return `file ${target}${typeOnly ? " type-only" : ""}`;
+        });
+      return [...named, ...outer, ...loads].sort();
+    };
+    const drawn = await draw("rust");
+    expect(drawn).toEqual([...expected].sort());
+    expect(drawn).toEqual(await draw("typescript"));
+  });
+
+  it.each<[string, Record<string, string>]>([
+    [
+      "lib.js::help",
+      {
+        "lib.js":
+          "function help() {}\nexports.first = function own() {\n  help();\n};\nvar later;\nlater = function () {\n  help();\n};\nexports.second = later;\n",
+        "user.js":
+          'const { first, second } = require("./lib");\nfunction main() {\n  first();\n  second();\n}\nmodule.exports = main;\n',
+      },
+    ],
+    [
+      "lib.ts::help",
+      {
+        "lib.ts":
+          "function help(): void {}\nexport const first = function own(): void {\n  help();\n};\nexport let later: () => void;\nlater = () => {\n  help();\n};\n",
+        "user.ts": 'import { first, later } from "./lib";\nexport function main(): void {\n  first();\n  later();\n}\n',
+      },
+    ],
+    // Whoever is asked about has to count as a function too.
+    [
+      "lib.ts::later",
+      {
+        "lib.ts": "export let later: () => void;\nlater = () => {};\n",
+        "user.ts": 'import { later } from "./lib";\nexport function main(): void {\n  later();\n}\n',
+      },
+    ],
+  ])("finds the callers of callers of %s behind a function expression as today", async (handle, files) => {
+    const root = await project(files);
+    const found = [];
+    for (const engine of ENGINES) {
+      vi.stubEnv("CODEGRAPH_ENGINE", engine);
+      const session = createAgentSession({ root, buildOptions: BUILD });
+      const { entries } = await findCallersWithSession(session, { root, handle, depth: 3 });
+      found.push(entries.map(({ symbol, depth }) => `${depth} ${symbol.name}`).sort());
+      session.invalidate();
+    }
+    expect(found[1]).toEqual(found[0]);
+    expect(found[1]).toContain(handle.endsWith("later") ? "1 main" : "2 main");
+  });
+
+  it.each([
+    ["function", "export default function (n: number): number {\n  return n;\n}\n"],
+    ["class", "export default class {\n  run(): void {}\n}\n"],
+  ])("leads an import to a %s that has no name but its export", async (_, lib) => {
+    const root = await project({ "lib.ts": lib, "user.ts": 'import own from "./lib";\nexport const kept = own;\n' });
+    for (const engine of ENGINES) {
+      const index = await build(root, engine);
+      const start = { line: 1, column: 1, index: 0 };
+      expect(resolveExport(index, at(root, "lib.ts"), "default"), engine).toMatchObject({ def: { range: { start } } });
+      const { edges } = await buildSymbolGraph(index);
+      const ends = edges.map(({ from, to, label }) => [from, label, to].join(" "));
+      expect(ends, engine).toEqual([
+        expect.stringMatching(/\/user\.ts::own::import default .*\/lib\.ts::(default|__default_export__)::0$/),
+      ]);
+    }
+  });
+
+  it("lets a property that a script publishes take a reserved word", async () => {
+    const user = 'const lib = require("./lib");\nlib.drop();\n';
+    const root = await project({ "lib.js": "exports.drop = () => 1;\n", "user.js": user });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const snapshot = await createAgentSession({ root, buildOptions: BUILD }).loadProject();
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: "lib.js::drop", newName: "delete" });
+    expect(preview).toMatchObject({ safe: true, conflicts: [] });
+    expect(preview.edits).toHaveLength(2);
+  });
+
+  it("knows the module behind a variable that loads it", async () => {
+    const root = await project({
+      "api.ts": API,
+      "mail.py": "class Mail:\n    def send(self):\n        pass\n",
+      "user.ts":
+        'const api = await import("./api");\napi.send();\nexport async function later() {\n  const inner = await import("./api");\n  inner.send();\n}\nexport const promise = import("./api");\n',
+    });
+    for (const engine of ENGINES) {
+      const index = await build(root, engine);
+      const { imports } = index.byFile.get(fileIdentityKey(at(root, "user.ts")))!;
+      const names = imports.map((each) => each.kind === "namespace" && [each.localNS, each.localRange?.start.line]);
+      expect(names, engine).toEqual([
+        ["api", 1],
+        ["inner", 4],
+      ]);
+      // Whoever asks about another language learns from it that no call there means its own `send`.
+      const { locals } = index.byFile.get(fileIdentityKey(at(root, "mail.py")))!;
+      const found = await findReferences(index, { def: locals.find(({ localName }) => localName === "send")! });
+      expect(found, engine).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+    }
+  });
+
+  it("keeps an export of types only if the import is", async () => {
+    const root = await project({
+      "kit.ts": "export interface Kit {}\nexport const run = 1;\n",
+      "user.ts": 'import type { Kit } from "./kit";\nimport { run } from "./kit";\nexport { Kit, run };\n',
+    });
+    for (const engine of ENGINES) {
+      const { exports } = (await build(root, engine)).byFile.get(fileIdentityKey(at(root, "user.ts")))!;
+      const marks = exports.map((entry) => entry.type === "reexport" && [entry.exportedAs, !!entry.typeOnly]);
+      expect(marks, engine).toEqual([
+        ["Kit", true],
+        ["run", false],
+      ]);
+    }
   });
 
   it("draws a graph of some files, and a bounded one, as parts of the whole", async () => {
