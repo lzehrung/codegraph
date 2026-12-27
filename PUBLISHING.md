@@ -104,7 +104,9 @@ Checksums prove integrity only after the release download is trusted. Until sign
 
 The package smoke runner installs local candidate tarballs into a fresh temporary directory outside the checkout. Runtime rows compare installed file paths, sizes, and SHA-256 hashes with the certified tarball contents, then verify root/native imports, `version`, `doctor`, a native symbol parse, and a stdio MCP initialize/list-tools/search exchange.
 
-Linux musl rows execute inside matching-architecture Alpine containers.
+Windows x64, Linux x64 (glibc and musl) and macOS ARM64 ship the stdio connector beside the addon. Both Linux x64 packages use the same statically linked executable. Each of these package rows must complete the exchange with the connector required, then again with it disabled. The other runtime rows require the Node bridge.
+
+Linux musl rows execute inside matching-architecture Alpine containers. Standalone smoke uses the bundled runtime and requires the connector on Windows x64, glibc Linux x64 and macOS ARM64.
 
 ### Native CPU baseline
 
@@ -157,7 +159,7 @@ These steps do not produce `CertificationReportV1` and do not establish that pub
 npm run build
 ```
 
-`npm run build` rebuilds `dist/` and requires the native workspace build to succeed when Cargo is available. Use `npm run build:native` to rebuild the native addon without rebuilding `dist/`, or to fail fast when Rust is missing; see [source checkout](./docs/installation.md#use-a-source-checkout).
+`npm run build` rebuilds `dist/` and requires the native workspace build to succeed when Cargo is available. Use `npm run build:native` to rebuild the native addon and, on supported hosts, the stdio connector without rebuilding `dist/`, or to fail fast when Rust is missing; see [source checkout](./docs/installation.md#use-a-source-checkout).
 
 2. Create the per-target npm package directories:
 

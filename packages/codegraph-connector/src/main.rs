@@ -624,6 +624,7 @@ fn read_client(tx: Sender, idle: Duration) -> io::Result<()> {
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().collect();
     if args.len() == 2 && args[1] == "--probe" {
+        println!("1:{}", env::consts::ARCH); // Wire revision and build target, before inheriting client pipes.
         return Ok(());
     }
     if args.len() < 9 {

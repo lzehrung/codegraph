@@ -6,6 +6,7 @@ import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/s
 import { createUnscopedMcpProtocolServer } from "../dist/mcp/unscoped.js";
 import { getCodegraphVersion } from "../dist/util/package-info.js";
 import { bundleCli, verifyBundledCli } from "./bundle-cli-lib.mjs";
+import { connectorWire, nativeTargetMetadata } from "./native-targets-lib.mjs";
 
 const skipVerify = process.argv.includes("--skip-verify");
 
@@ -32,6 +33,8 @@ async function opening(method, params) {
   return { hello, list };
 }
 const startup = {
+  connectorWire,
+  connectorTargets: nativeTargetMetadata.filter(({ connector }) => connector).map(({ suffix }) => suffix),
   versions: SUPPORTED_PROTOCOL_VERSIONS,
   legacy: await opening("initialize", {
     protocolVersion: SUPPORTED_PROTOCOL_VERSIONS[0],

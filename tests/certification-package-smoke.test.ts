@@ -63,6 +63,7 @@ function packTinyPackage(
     const filePath = path.join(sourceDirectory, relativePath);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, content, "utf8");
+    if (relativePath === "codegraph-connector") fs.chmodSync(filePath, 0o755);
   }
   const result = runPackageCommand(
     "npm",
@@ -116,6 +117,8 @@ async function createCandidateSet(target: string): Promise<{
   const packagesDirectory = path.join(candidateDirectory, "packages");
   fs.mkdirSync(packagesDirectory, { recursive: true });
   const targetName = `@lzehrung/codegraph-native-${target}`;
+  const program = target.startsWith("win32-") ? "codegraph-connector.exe" : "codegraph-connector";
+  const bundled = target === "win32-x64-msvc" || target === "linux-x64-musl";
   const packages = [
     packTinyPackage(
       root,
@@ -124,9 +127,10 @@ async function createCandidateSet(target: string): Promise<{
         name: targetName,
         version: "3.0.0",
         main: `index.${target}.node`,
-        files: [`index.${target}.node`],
+        files: [`index.${target}.node`, ...(bundled ? [program] : [])],
+        ...(bundled ? { connectorWire: 1 } : {}),
       },
-      { [`index.${target}.node`]: "tiny native addon bytes" },
+      { [`index.${target}.node`]: "tiny native addon bytes", ...(bundled ? { [program]: "stdio" } : {}) },
     ),
     packTinyPackage(
       root,
@@ -169,6 +173,7 @@ async function createCandidateSet(target: string): Promise<{
       {
         "dist/index.js": "export const codegraph = true;\n",
         "dist/bin/cli.js": "#!/usr/bin/env node\n",
+        "dist/mcp/stdio-startup.json": "{}",
       },
     ),
   ];
@@ -254,7 +259,7 @@ function createMockCommandRunner(
     if (args.includes("--eval")) {
       const source = args[args.indexOf("--eval") + 1] ?? "";
       if (source.includes("codegraph-native-")) {
-        const targetPackage = packages.find((pkg) => pkg.name.includes("codegraph-native-win32"));
+        const targetPackage = packages.find((pkg) => pkg.name.startsWith("@lzehrung/codegraph-native-"));
         return success({
           resolved: `/install/node_modules/${targetPackage?.name}/index.node`,
           directExports: ["parseSyntaxTree"],
@@ -267,7 +272,7 @@ function createMockCommandRunner(
       return success({ name: "@lzehrung/codegraph", version: "2.0.0", packageRoot: "/install/root" });
     }
     if (args[1] === "doctor") {
-      const targetPackage = packages.find((pkg) => pkg.name.includes("codegraph-native-win32"));
+      const targetPackage = packages.find((pkg) => pkg.name.startsWith("@lzehrung/codegraph-native-"));
       const target = targetPackage?.name.replace("@lzehrung/codegraph-native-", "");
       return success({
         package: { name: "@lzehrung/codegraph", version: "2.0.0", packageRoot: "/install/root" },
@@ -354,39 +359,67 @@ describe("package smoke modes", () => {
     expect(commandRunner.calls.filter((call) => tarOperation(call) === "-tvzf")).toHaveLength(4);
   });
 
-  it("runs install, identity, native parse, and MCP checks for runtime targets", async () => {
+  it.each(["win32-x64-msvc", "linux-x64-musl"])(
+    "runs install, identity, native parse, and MCP checks for %s",
+    async (target) => {
+      const candidates = await createCandidateSet(target);
+      const commandRunner = createMockCommandRunner(candidates.packages);
+      const mcpCalls: string[] = [];
+
+      const report = await runPackageSmoke({
+        manifestPath: candidates.manifestPath,
+        target,
+        mode: "runtime",
+        runtimeTarget: target,
+        expectedTargets: [target],
+        commandRunner: commandRunner.run,
+        mcpRunner: async ({ env }: { env: NodeJS.ProcessEnv }) => {
+          mcpCalls.push(`${env?.CODEGRAPH_REQUIRE_CONNECTOR}:${env?.CODEGRAPH_DISABLE_CONNECTOR}`);
+          return { exitCode: 0, durationMs: 1, stdout: "mcp pass", stderr: "" };
+        },
+      });
+
+      expect(report.status).toBe("pass");
+      if (!("selectedNativePath" in report)) throw new Error("expected a report naming the selected native path");
+      expect(report.selectedNativePath).toContain(`codegraph-native-${target}`);
+      expect(report.checks.map((check: { name: string }) => check.name)).toEqual(
+        expect.arrayContaining([
+          "install",
+          "native-import",
+          "version",
+          "doctor",
+          "native-parse",
+          "mcp-connector",
+          "mcp-stdio",
+        ]),
+      );
+      expect(mcpCalls).toEqual(["1:0", "0:1"]);
+      expect(commandRunner.calls.some((call) => call[1] === "install")).toBe(true);
+      expect(commandRunner.calls.find((call) => call[1] === "install")).toContain("--prefer-offline");
+      expect(commandRunner.calls.filter((call) => call[0] === "tar")).toHaveLength(12);
+      const searchCall = commandRunner.calls.find((call) => call.includes("search"));
+      expect(searchCall).toBeDefined();
+      expect(searchCall).not.toContain("--native");
+      expect(commandRunner.calls.some((call) => call.includes("--pack-destination"))).toBe(false);
+    },
+  );
+
+  it("rejects a packed target missing the program before running the Node bridge", async () => {
     const target = "win32-x64-msvc";
     const candidates = await createCandidateSet(target);
     const commandRunner = createMockCommandRunner(candidates.packages);
-    const mcpCalls: string[] = [];
-
-    const report = await runPackageSmoke({
-      manifestPath: candidates.manifestPath,
-      target,
-      mode: "runtime",
-      runtimeTarget: target,
-      expectedTargets: [target],
-      commandRunner: commandRunner.run,
-      mcpRunner: async () => {
-        mcpCalls.push("initialize", "tools/list", "tools/call:search");
-        return { exitCode: 0, durationMs: 1, stdout: "mcp pass", stderr: "" };
-      },
-    });
-
-    expect(report.status).toBe("pass");
-    if (!("selectedNativePath" in report)) throw new Error("expected a report naming the selected native path");
-    expect(report.selectedNativePath).toContain("codegraph-native-win32-x64-msvc");
-    expect(report.checks.map((check: { name: string }) => check.name)).toEqual(
-      expect.arrayContaining(["install", "native-import", "version", "doctor", "native-parse", "mcp-stdio"]),
-    );
-    expect(mcpCalls).toEqual(["initialize", "tools/list", "tools/call:search"]);
-    expect(commandRunner.calls.some((call) => call[1] === "install")).toBe(true);
-    expect(commandRunner.calls.find((call) => call[1] === "install")).toContain("--prefer-offline");
-    expect(commandRunner.calls.filter((call) => call[0] === "tar")).toHaveLength(12);
-    const searchCall = commandRunner.calls.find((call) => call.includes("search"));
-    expect(searchCall).toBeDefined();
-    expect(searchCall).not.toContain("--native");
-    expect(commandRunner.calls.some((call) => call.includes("--pack-destination"))).toBe(false);
+    fs.unlinkSync(path.join(candidates.packages[0]!.sourceDirectory, "codegraph-connector.exe"));
+    await expect(
+      runPackageSmoke({
+        manifestPath: candidates.manifestPath,
+        target,
+        mode: "runtime",
+        runtimeTarget: target,
+        expectedTargets: [target],
+        commandRunner: commandRunner.run,
+      }),
+    ).rejects.toMatchObject({ code: "archive-invalid" });
+    expect(commandRunner.calls.some((call) => call.includes("install"))).toBe(false);
   });
 
   it("rejects the removed reduced smoke mode", async () => {

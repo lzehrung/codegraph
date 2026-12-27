@@ -13,7 +13,7 @@ import {
   readReleaseCandidateManifest,
   selectReleaseCandidatePackages,
 } from "./package-contract-lib.mjs";
-import { getNativeTargetMetadata } from "../native-targets-lib.mjs";
+import { getNativeTargetMetadata, hasExpectedConnector } from "../native-targets-lib.mjs";
 
 const MAX_CAPTURE_LENGTH = 16 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -263,6 +263,12 @@ export async function inspectPackageTarball({ manifest, entry, manifestDirectory
     }
     const files = await collectPackageFileRecords(packageDirectory, "archive-invalid");
     const archivePaths = files.map((file) => file.path);
+    if (entry.target && !hasExpectedConnector(entry.target, packageDirectory, packageManifest)) {
+      throw new PackageCertificationError("archive-invalid", `Invalid stdio connector for ${entry.target}.`);
+    }
+    if (entry.package === ROOT_PACKAGE_NAME && !archivePaths.includes("dist/mcp/stdio-startup.json")) {
+      throw new PackageCertificationError("archive-invalid", "Missing stdio startup data.");
+    }
     const requiredFile = requiredArchiveFile(entry);
     if (!archivePaths.includes("package.json") || !archivePaths.includes(requiredFile)) {
       throw new PackageCertificationError(
@@ -711,7 +717,14 @@ export async function runPackedMcpExchange({
     };
   } finally {
     await stopPackedMcpProcess(child);
+    stopSmokeOwner({ nodePath, cliPath }, fixtureDirectory, env);
   }
+}
+
+export function stopSmokeOwner({ nodePath, cliPath }, fixtureDirectory, env) {
+  if (!fs.existsSync(path.join(fixtureDirectory, ".codegraph", "server.json"))) return;
+  const stop = runPackageCommand(nodePath, [cliPath, "server", "stop", "--root", fixtureDirectory], { env });
+  requireSuccessfulCommand(stop, "mcp-smoke-failed", "Could not stop the MCP smoke owner.");
 }
 
 async function runRuntimeChecks({ installDirectory, target, manifest, commandRunner, mcpRunner, checks }) {
@@ -806,15 +819,18 @@ async function runRuntimeChecks({ installDirectory, target, manifest, commandRun
     throw new PackageCertificationError("native-parse-failed", "Packed native search did not return the known symbol.");
   }
 
-  const mcp = await mcpRunner({ cliPath, fixtureDirectory, rootVersion: manifest.rootVersion });
-  checks.push({
-    name: "mcp-stdio",
-    status: "pass",
-    exitCode: mcp.exitCode,
-    durationMs: mcp.durationMs,
-    stdout: boundOutput(mcp.stdout),
-    stderr: boundOutput(mcp.stderr),
-  });
+  const routes = getNativeTargetMetadata(target).connector ? ["mcp-connector", "mcp-stdio"] : ["mcp-stdio"];
+  for (const name of routes) {
+    const rust = name === "mcp-connector";
+    const env = {
+      ...process.env,
+      CODEGRAPH_REQUIRE_CONNECTOR: rust ? "1" : "0",
+      CODEGRAPH_DISABLE_CONNECTOR: rust ? "0" : "1",
+    };
+    const mcp = await mcpRunner({ cliPath, fixtureDirectory, rootVersion: manifest.rootVersion, env });
+    requireSuccessfulCommand(mcp, "mcp-smoke-failed", `Packed ${name} failed.`);
+    checks.push(commandCheck(name, mcp));
+  }
   return nativeImportValue.resolved;
 }
 

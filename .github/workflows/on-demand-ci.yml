@@ -301,6 +301,15 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check both stdio routes
+        if: runner.arch == 'ARM64'
+        env:
+          CODEGRAPH_TEST_CONNECTOR: "1"
+        run: |
+          cargo test --locked --manifest-path packages/codegraph-connector/Cargo.toml
+          cargo clippy --locked --manifest-path packages/codegraph-connector/Cargo.toml --all-targets -- -D warnings
+          npx vitest run tests/mcp-connector.test.ts tests/mcp-shared-stdio.test.ts
+
       - name: Check x86-64 native CPU baseline
         if: runner.arch == 'X64'
         shell: bash

@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs/promises";
+import { get as httpGet } from "node:http";
 import path from "node:path";
+import { json } from "node:stream/consumers";
 import { delay } from "../util/concurrency.js";
 
 import { describeInstallerLease, withInstallerLeaseLock } from "../installer/locks.js";
@@ -998,10 +1000,15 @@ export type SharedOwnerConnection = {
 
 /** Only the spawned helper writes this descriptor, on the connector's private pipe. */
 export async function printStdioTicket(owner: SharedOwnerConnection, logical: string) {
-  return issueStdioTicket(owner, logical, true);
+  return issueStdioTicket(owner, logical, true, AbortSignal.timeout(SERVER_HEALTH_PROOF_TIMEOUT_MS));
 }
 
-async function issueStdioTicket(owner: SharedOwnerConnection, logical: string, renew: boolean): Promise<void> {
+async function issueStdioTicket(
+  owner: SharedOwnerConnection,
+  logical: string,
+  renew: boolean,
+  signal: AbortSignal,
+): Promise<void> {
   const { root } = owner;
   const credential = await readServerLifecycleCredential(root, owner.credentialId);
   if (!credential) throw new Error("Shared MCP owner credential unavailable.");
@@ -1013,20 +1020,34 @@ async function issueStdioTicket(owner: SharedOwnerConnection, logical: string, r
     owner.credentialId,
     Buffer.from(logical).toString("base64url"),
   ].join(":");
-  const response = await fetch(new URL("/health", owner.url), {
-    headers: {
-      "x-codegraph-health-challenge": challenge,
-      "x-codegraph-stdio-proof": createMcpLifecycleHealthProof(credential.token, challenge, identity, "stdio-request"),
-    },
-    redirect: "error",
-    signal: AbortSignal.timeout(SERVER_HEALTH_PROOF_TIMEOUT_MS),
+  const headers = {
+    "x-codegraph-health-challenge": challenge,
+    "x-codegraph-stdio-proof": createMcpLifecycleHealthProof(credential.token, challenge, identity, "stdio-request"),
+  };
+  // A busy owner can expire the startup health socket before reading the
+  // next request on it. Use a fresh connection, not a retry after a reset.
+  const result = await new Promise<unknown>((resolve, reject) => {
+    httpGet(new URL("/health", owner.url), { agent: false, headers, signal }, (response) => {
+      if (response.statusCode === 200) return resolve(json(response));
+      response.destroy();
+      reject(new Error(`Shared MCP ticket request failed (HTTP ${response.statusCode}).`));
+    }).once("error", reject);
+  }).catch((error: unknown) => {
+    signal.throwIfAborted();
+    throw error;
   });
-  const result: unknown = await response.json();
   if (!isPlainRecord(result)) throw new Error("Invalid shared MCP ticket response.");
   const { ticket, answer, lifecycleProof } = result;
   // If indexing delayed this proof beyond its five-second lifetime, request
   // a fresh one. Never extend a ticket or retry an MCP request.
-  if (!ticket && renew && Date.now() - requested >= 5_000) return issueStdioTicket(owner, logical, false);
+  if (ticket === undefined && renew && Date.now() - requested >= 5_000) {
+    if (
+      typeof lifecycleProof === "string" &&
+      matchesMcpLifecycleHealthProof(lifecycleProof, credential.token, challenge, identity)
+    ) {
+      return issueStdioTicket(owner, logical, false, signal);
+    }
+  }
   if (
     typeof ticket !== "string" ||
     typeof answer !== "string" ||

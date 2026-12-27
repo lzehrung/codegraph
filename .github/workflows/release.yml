@@ -159,6 +159,10 @@ jobs:
         with:
           targets: ${{ matrix.rust-target }}
 
+      - name: Add static Linux connector target
+        if: matrix.suffix == 'linux-x64-gnu'
+        run: rustup target add x86_64-unknown-linux-musl
+
       - name: Setup Zig for musl targets
         if: contains(matrix.rust-target, 'musl')
         uses: mlugg/setup-zig@v2
@@ -208,6 +212,10 @@ jobs:
 
       - name: Stage native target
         run: node ./node_modules/@napi-rs/cli/dist/cli.js artifacts --cwd packages/codegraph-native --output-dir ./artifacts --npm-dir ./npm
+
+      - name: Build and stage the stdio connector where supported
+        if: matrix.suffix != 'linux-x64-musl'
+        run: node ./scripts/build-connector.mjs ${{ matrix.suffix }}
 
       - name: Check x86-64 native CPU baseline
         if: startsWith(matrix.rust-target, 'x86_64-')
@@ -289,6 +297,18 @@ jobs:
           for archive in native-artifacts/*.tgz; do
             tar -xzf "$archive" -C packages/codegraph-native/npm
           done
+
+      - name: Require one static connector for both Linux x64 packages
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from "node:child_process";
+          import { stageConnector } from "./scripts/native-targets-lib.mjs";
+          const root = "packages/codegraph-native/npm";
+          const program = `${root}/linux-x64-gnu/codegraph-connector`;
+          const headers = execFileSync("readelf", ["-l", "-d", program], { encoding: "utf8" });
+          if (/\b(INTERP|NEEDED)\b/.test(headers)) throw new Error("Linux x64 connector must be statically linked.");
+          stageConnector("linux-x64-musl", program, `${root}/linux-x64-musl`);
+          NODE
 
       - name: Pack immutable release candidates
         run: >-
@@ -609,7 +629,12 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check the stdio connector
+        run: cargo test --locked --manifest-path packages/codegraph-connector/Cargo.toml
+
       - name: Run full test suite and certify
+        env:
+          CODEGRAPH_TEST_CONNECTOR: "1"
         shell: bash
         run: >-
           node ./scripts/certification/run-release-tests.mjs

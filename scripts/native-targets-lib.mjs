@@ -5,17 +5,21 @@ export function readJsonFile(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
 }
 
+export const connectorWire = 1;
+
 export const nativeTargetMetadata = Object.freeze(
   [
-    ["x86_64-pc-windows-msvc", "win32-x64-msvc", "runtime"],
+    ["x86_64-pc-windows-msvc", "win32-x64-msvc", "runtime", "codegraph-connector.exe"],
     ["aarch64-pc-windows-msvc", "win32-arm64-msvc", "structural"],
     ["x86_64-apple-darwin", "darwin-x64", "runtime"],
-    ["aarch64-apple-darwin", "darwin-arm64", "runtime"],
-    ["x86_64-unknown-linux-gnu", "linux-x64-gnu", "runtime"],
+    ["aarch64-apple-darwin", "darwin-arm64", "runtime", "codegraph-connector"],
+    ["x86_64-unknown-linux-gnu", "linux-x64-gnu", "runtime", "codegraph-connector"],
     ["aarch64-unknown-linux-gnu", "linux-arm64-gnu", "runtime"],
-    ["x86_64-unknown-linux-musl", "linux-x64-musl", "runtime"],
+    ["x86_64-unknown-linux-musl", "linux-x64-musl", "runtime", "codegraph-connector"],
     ["aarch64-unknown-linux-musl", "linux-arm64-musl", "runtime"],
-  ].map(([rustTarget, suffix, certificationClass]) => Object.freeze({ rustTarget, suffix, certificationClass })),
+  ].map(([rustTarget, suffix, certificationClass, connector]) =>
+    Object.freeze({ rustTarget, suffix, certificationClass, connector }),
+  ),
 );
 
 const nativeTargetByRustTarget = new Map(nativeTargetMetadata.map((target) => [target.rustTarget, target]));
@@ -35,6 +39,32 @@ export function getNativeTargetMetadata(suffix) {
     throw new Error(`Unsupported native target suffix: ${suffix}`);
   }
   return metadata;
+}
+
+export function stageConnector(suffix, source, directory) {
+  const { connector } = getNativeTargetMetadata(suffix);
+  if (!connector) return;
+  const target = path.join(directory, connector);
+  fs.copyFileSync(source, target);
+  if (!connector.endsWith(".exe")) fs.chmodSync(target, 0o755);
+  const notices = "THIRD_PARTY_NOTICES";
+  fs.copyFileSync(new URL(`../${notices}`, import.meta.url), path.join(directory, notices));
+  const file = path.join(directory, "package.json");
+  const manifest = readJsonFile(file);
+  manifest.connectorWire = connectorWire;
+  manifest.files = [...new Set([...(manifest.files ?? [manifest.main]), connector, notices])];
+  fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+export function hasExpectedConnector(suffix, directory, manifest) {
+  const { connector } = getNativeTargetMetadata(suffix);
+  if (!connector) {
+    const name = suffix.startsWith("win32-") ? "codegraph-connector.exe" : "codegraph-connector";
+    return !manifest.connectorWire && !fs.existsSync(path.join(directory, name));
+  }
+  const stat = fs.lstatSync(path.join(directory, connector), { throwIfNoEntry: false });
+  if (!stat?.isFile() || !stat.size || manifest.connectorWire !== connectorWire) return false;
+  return connector.endsWith(".exe") || process.platform === "win32" || Boolean(stat.mode & 0o100);
 }
 
 export function getSupportedNativeTargetSuffixes(nativePackage) {
@@ -102,5 +132,10 @@ export function assertCompleteNativeTargetArtifacts(nativeRoot, nativePackage) {
     );
   }
 
+  for (const { suffix, packagePath, packageJson } of targetPackages) {
+    if (!hasExpectedConnector(suffix, path.dirname(packagePath), packageJson)) {
+      throw new Error(`Missing or incompatible staged stdio connector for ${suffix}.`);
+    }
+  }
   return targetPackages;
 }
