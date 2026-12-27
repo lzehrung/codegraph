@@ -180,9 +180,9 @@ pub(crate) struct Rules {
     pub has_overloads: bool,
     /// Which names of a framework make Node read a text once more?
     pub frameworks: &'static [&'static str],
-    /// Which files that nobody lists could stand behind a path in an import, although none of the first ones that the path
-    /// can mean is listed?
-    pub files_behind: fn(&str, usize) -> Vec<String>,
+    /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
+    /// the first ones that both can mean is listed?
+    pub files_behind: fn(&str, &str, usize) -> Vec<String>,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
     /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no

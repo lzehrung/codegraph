@@ -99,7 +99,7 @@ pub(crate) enum Key {
     Linked(PathKey),
     /// The file that a build for browsers takes in place of the one at a path.
     Replaced(PathKey),
-    /// Whether any package has a browser replacement.
+    /// Whether any manifest lets a build take another file for a path: a browser replacement or `moduleSuffixes`.
     Replacing,
     /// The written constraint of a parameter of this type, by its position.
     Constraint(Symbol, u32),

@@ -41,6 +41,11 @@ impl Manifest {
         }
     }
 
+    /// Whether builds can take other files for one path because of their ends.
+    pub(super) fn has_suffixes(&self) -> bool {
+        matches!(self, Self::Config(config) if config.suffixes.as_ref().is_some_and(|each| !each.is_empty()))
+    }
+
     /// The name under which others import what the manifest at a path stands for.
     pub(super) fn name(&self, path: &str) -> Option<ManifestName> {
         match self {

@@ -41,6 +41,8 @@ pub(crate) struct Config {
     pub paths: Option<Mappings>,
     /// `customConditions`: more conditions that hold for the `exports` of packages.
     pub conditions: Option<Vec<Box<str>>>,
+    /// `moduleSuffixes`: what is tried before the end of a file, as in `kit.web.ts`, in this order.
+    pub suffixes: Option<Vec<Box<str>>>,
     /// `module` and `moduleResolution`, in small letters.
     pub module: Option<Box<str>>,
     pub resolution: Option<Box<str>>,
@@ -86,6 +88,7 @@ impl Config {
             base: option("baseUrl").and_then(Json::text).map(Into::into),
             paths,
             conditions: option("customConditions").map(Json::texts),
+            suffixes: option("moduleSuffixes").map(Json::texts),
             module: word("module"),
             resolution: word("moduleResolution"),
         })

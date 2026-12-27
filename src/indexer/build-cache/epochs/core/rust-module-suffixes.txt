@@ -1,0 +1,1 @@
+Follow moduleSuffixes of a config where an import leaves out the end of a file.

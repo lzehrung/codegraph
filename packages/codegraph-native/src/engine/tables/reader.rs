@@ -282,8 +282,8 @@ impl<'g> Reader<'g> {
         self.rows(Key::Linked(self.rules().key(directory))).next().is_some()
     }
 
-    /// Whether a browser build can replace any file. Remember a miss: a first map invalidates skipped path lookups.
-    /// On a hit, the individual path reads already track the relevant edits.
+    /// Whether a build can take another file for any path. Remember a miss: the first manifest that says so invalidates
+    /// skipped lookups. On a hit, the individual reads already track the relevant edits.
     pub(crate) fn has_replaced(&self) -> bool {
         let key = Key::Replacing.into();
         let found = self.tables.rows(key).next().is_some();
