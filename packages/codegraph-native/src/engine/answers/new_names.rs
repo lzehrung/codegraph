@@ -3,7 +3,7 @@
 //! | The new name | is taken if |
 //! |---|---|
 //! | of anything in a scope | the scope declares or imports it, or a use of either name would find the other declaration |
-//! | at the top of a file whose names others share | one of these files has it |
+//! | at the top of a file | the platform gives it to every file, or one that shares the names of this one has it |
 //! | in an enum or a namespace | another part of it has the name, or a use there would find the other declaration |
 //! | of a property that an import binds: `const { name } = require("./module")` | the scope of that variable has it, as above |
 //! | of a member | its type has it or gets it from another one, or a type that gets both from others does |
@@ -271,6 +271,14 @@ fn in_scopes(generation: &Generation, own: &[Declared], sites: &[Site], name: Na
                 add(&mut rooms, (site.file, room(facts, scope)), from, false);
             }
         }
+    }
+    let is_given = |(file, room): &&(FileId, u64)| {
+        let names = generation.facts(*file).map(|facts| (facts.rules().given_names)(&generation.file(*file).path));
+        let is_top = *room == Builder::module_scope().index() as u64;
+        is_top && names.is_some_and(|names| names.iter().any(|each| Name::new(each) == name))
+    };
+    if let Some((file, _)) = rooms.keys().filter(is_given).min() {
+        return Some(Doubt { kind: DoubtKind::Taken, file: *file, at: None });
     }
     let meaning = meaning.filter(|_| !rooms.is_empty())?;
     files.extend(sites.iter().map(|site| site.file));
