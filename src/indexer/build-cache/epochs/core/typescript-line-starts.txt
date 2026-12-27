@@ -1,0 +1,1 @@
+TypeScript and TSX end a line before a name such as in_x or instanceof2, which the grammar read as an operator.

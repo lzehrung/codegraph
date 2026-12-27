@@ -88,11 +88,11 @@
       "id": "edge-corpus-typescript-grammar-forms",
       "source": "tests/edge-corpus/typescript/grammar-forms",
       "commit": "3753ccf78bee7693ac9871e737ddfbccf4fe9526",
-      "inputSha256": "80eb3e286fa6bbb242913207924f71a27e41b7ad1dca74e6be8b522f48939df8",
-      "answerSha256": "8e82868c25c48edf4a074a6d72f1713bb1a1f8f0cca1e88ebb479932054c9de3",
-      "sourceFiles": 11,
-      "identifiers": 160,
-      "declarations": 85,
+      "inputSha256": "35ca1323433981386ed472bf3d593fd2d9cc56a0224da0bc71551e8ae9dd6795",
+      "answerSha256": "e283c412d1fb23a9883dd1fd3b26fc65a1c2c58c9192aa22ab0126bbeab11fae",
+      "sourceFiles": 12,
+      "identifiers": 193,
+      "declarations": 100,
       "diagnostics": {
         "2304": 1,
         "2318": 2
