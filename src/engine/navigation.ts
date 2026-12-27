@@ -206,6 +206,8 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
   const declared = declarations[answer.declares - 1];
   if (declared) return own(answer.declares - 1, declared);
+  // No engine lists the uses of data, and the other one says so.
+  if (answer.kind === 6) return undefined;
   const definition = definitionOf(view, answer);
   if (!definition) return null;
   const { file: at, decl, kind } = answer;
