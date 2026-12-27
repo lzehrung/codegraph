@@ -91,8 +91,10 @@ export function readRange(words: Uint32Array, at: number): Range {
 
 type ModuleList = "exports" | "locals";
 
+type ReadLists = (module: ModuleIndex) => Pick<ModuleIndex, ModuleList>;
+
 /** Who says what the lists of a module hold that nobody has read yet. */
-const listsOf = new WeakMap<ModuleIndex, () => Pick<ModuleIndex, ModuleList>>();
+const listsOf = new WeakMap<ModuleIndex, ReadLists>();
 
 /** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
 function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
@@ -103,7 +105,7 @@ function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex>
     enumerable: true,
     configurable: true,
     get() {
-      const list = listsOf.get(this)!()[name];
+      const list = listsOf.get(this)!(this)[name];
       settle(this, list);
       return list;
     },
@@ -117,13 +119,23 @@ function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex>
 const LISTS = { exports: readLater("exports"), locals: readLater("locals") };
 
 /**
+ * Lets `lists` say what the lists of a module hold. Those that somebody has read or set are forgotten, except in a module
+ * that somebody has frozen or sealed. That one keeps them, and they are the same in every state that has the module.
+ */
+export function readListsFrom(module: ModuleIndex, lists: ReadLists): void {
+  listsOf.set(module, lists);
+  for (const name of ["locals", "exports"] as const) {
+    if (!Object.getOwnPropertyDescriptor(module, name)?.get) Reflect.defineProperty(module, name, LISTS[name]);
+  }
+}
+
+/**
  * Decodes the files of `columns`, calling `add` once per file in their order. The declarations, which are most of a
- * project, wait until somebody reads a list of the module.
+ * project, wait until somebody reads a list of the module (`readListsFrom`).
  */
 export function decodeModules(
   columns: EngineModuleColumns,
   pathOf: (file: number) => string,
-  declarationsOf: (file: number) => EngineDeclarations,
   add: (file: number, decoded: EngineModule) => void,
 ): void {
   const { strings, files } = columns;
@@ -139,7 +151,6 @@ export function decodeModules(
     const hasAngular = (family & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
-    listsOf.set(module, () => declarationsOf(number));
     const tooLarge = code === SOURCE_TOO_LARGE;
     if ((failure && !tooLarge) || code === REPLACED_BYTES) module.parserDegraded = true;
     const fallbackReason = tooLarge ? "sourceTooLarge" : failure && code !== NO_TEXT && "queryFailure";

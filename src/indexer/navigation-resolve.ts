@@ -14,6 +14,7 @@ import { isJsTsLanguage } from "../languages/js-family.js";
 import { isJvmPackageSymbolVisible, languageHasDeclarationVisibility } from "./declaration-visibility.js";
 import { isJvmStaticWildcardMember, isJvmTypeWildcardMember, jvmWildcardTypeOwner } from "./expand-star-imports.js";
 import type { FileId } from "../types.js";
+import { appendToArrayMap } from "../util/collections.js";
 import { foldPhpIdentifierCase, normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import {
@@ -95,7 +96,9 @@ type ModuleNameLookup = {
   reexports: Map<string, Extract<ExportEntry, { type: "reexport" }>[]>;
   /** The module has an `export *`, whose targets are searched for every name. */
   hasExportStar: boolean;
-  locals: Map<string, SymbolDef[]>;
+  module: ModuleIndex;
+  /** What {@link localsByName} has sorted. */
+  locals?: Map<string, SymbolDef[]>;
 };
 
 type ModuleNameLookups = {
@@ -148,34 +151,18 @@ function moduleNameLookupsFor(index: ProjectIndex): ModuleNameLookups {
       const localExports = new Map<string, SymbolDef[]>();
       const namespaceReexports = new Map<string, Extract<ExportEntry, { type: "namespaceReexport" }>[]>();
       const reexports = new Map<string, Extract<ExportEntry, { type: "reexport" }>[]>();
-      const locals = new Map<string, SymbolDef[]>();
       let hasExportStar = false;
       for (const entry of moduleEntry.exports) {
         if (entry.type === "local") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = localExports.get(canonicalName) ?? [];
-          entries.push(entry.target);
-          localExports.set(canonicalName, entries);
+          appendToArrayMap(localExports, normalizeIdentifier(entry.exportedAs), entry.target);
         } else if (entry.type === "namespaceReexport") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = namespaceReexports.get(canonicalName) ?? [];
-          entries.push(entry);
-          namespaceReexports.set(canonicalName, entries);
+          appendToArrayMap(namespaceReexports, normalizeIdentifier(entry.exportedAs), entry);
           lookups.hasNamespaceReexport = true;
         } else if (entry.type === "reexport") {
-          const canonicalName = normalizeIdentifier(entry.exportedAs);
-          const entries = reexports.get(canonicalName) ?? [];
-          entries.push(entry);
-          reexports.set(canonicalName, entries);
+          appendToArrayMap(reexports, normalizeIdentifier(entry.exportedAs), entry);
         } else {
           hasExportStar = true;
         }
-      }
-      for (const local of moduleEntry.locals) {
-        const canonicalName = normalizeIdentifier(local.localName);
-        const entries = locals.get(canonicalName) ?? [];
-        entries.push(local);
-        locals.set(canonicalName, entries);
       }
       lookups.byFile.set(fileIdentityKey(moduleEntry.file), {
         id: nextModuleNameLookupId++,
@@ -187,7 +174,7 @@ function moduleNameLookupsFor(index: ProjectIndex): ModuleNameLookups {
         namespaceReexports,
         reexports,
         hasExportStar,
-        locals,
+        module: moduleEntry,
       });
     }
     moduleNameLookups.set(index, lookups);
@@ -201,12 +188,24 @@ function moduleNameLookup(index: ProjectIndex, file: FileId): ModuleNameLookup |
   return moduleNameLookupsFor(index).byFile.get(fileKey);
 }
 
+/** The declarations of a module by name. Few lookups get here, because most names that others ask for are exported. */
+function localsByName(names: ModuleNameLookup): Map<string, SymbolDef[]> {
+  if (!names.locals) {
+    names.locals = new Map();
+    for (const local of names.module.locals) {
+      appendToArrayMap(names.locals, names.normalizeIdentifier(local.localName), local);
+    }
+  }
+  return names.locals;
+}
+
 const NO_LOCAL_DEFINITIONS: readonly SymbolDef[] = [];
 
 /** Own declarations of this normalized name, without copying or applying visibility/owner selection. */
 export function moduleLocalDefinitionsNamed(index: ProjectIndex, file: FileId, name: string): readonly SymbolDef[] {
   const names = moduleNameLookup(index, file);
-  return names?.locals.get(names.normalizeIdentifier(name)) ?? NO_LOCAL_DEFINITIONS;
+  if (!names) return NO_LOCAL_DEFINITIONS;
+  return localsByName(names).get(names.normalizeIdentifier(name)) ?? NO_LOCAL_DEFINITIONS;
 }
 
 /** Whether any module has `export * as name from`: one key, which any such re-export added or removed changes. */
@@ -565,7 +564,7 @@ export function resolveExport(
       !names.localExports.has(canonicalName) &&
       !names.namespaceReexports.has(canonicalName) &&
       !names.reexports.has(canonicalName) &&
-      !(allowCurrentLocalFallback && names.locals.has(canonicalName))
+      !(allowCurrentLocalFallback && localsByName(names).has(canonicalName))
     ) {
       return null;
     }
@@ -722,10 +721,12 @@ export function resolveExport(
         const end = referenceIndex ?? Infinity;
         const laterLocal =
           positioned &&
-          names.locals.get(canonicalName)?.some((local) => {
-            const write = local.range.start.index ?? -1;
-            return write > start && write < end && isModuleNameCandidate(local, languageId);
-          });
+          localsByName(names)
+            .get(canonicalName)
+            ?.some((local) => {
+              const write = local.range.start.index ?? -1;
+              return write > start && write < end && isModuleNameCandidate(local, languageId);
+            });
         if (laterLocal) return remember("ambiguous");
         if (positioned && importRules.childMayBeReplaced?.(moduleEntry.imports, positioned, end))
           return remember("ambiguous");
@@ -821,7 +822,7 @@ export function resolveExport(
     const canUseLocalFallback =
       allowCurrentLocalFallback && (filtersUseNamespace || !shouldSkipVisibilityLocalFallback(index, moduleEntry));
     if (canUseLocalFallback) {
-      for (const local of names.locals.get(canonicalName) ?? []) {
+      for (const local of localsByName(names).get(canonicalName) ?? []) {
         // A declaration inside a function, lambda or comprehension is no name of the module, nor is a class member
         // where the language says so.
         if (!isModuleNameCandidate(local, languageId)) continue;

@@ -25,8 +25,11 @@ export declare class EngineGeneration {
    * After any other answer it can seek further paths.
    */
   beside(files: Array<string>, closed: Array<string>): EngineGeneration | null
-  /** The contents of the module index of these files, without what their declarations say. */
-  modules(files: Uint32Array): ModuleColumns
+  /**
+   * The contents of the module index of these files, without what their declarations say, and without the files that
+   * say what they said in `base`.
+   */
+  modules(files: Uint32Array, base?: EngineGeneration | undefined | null): ModuleColumns
   /** The declarations of these files and what they export. */
   declarations(files: Uint32Array): DeclarationColumns
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */

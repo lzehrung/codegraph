@@ -520,6 +520,18 @@ export type RootPathMapper = {
   toRelative: (absolutePath: string) => string;
 };
 
+const IS_WINDOWS = process.platform === "win32";
+
+/**
+ * `normalizePath(path.resolve(file))`. A path that is spelled like that already, as listings spell theirs, comes back
+ * as it is, so that a question about each file of a project makes no copy of its path.
+ */
+export function resolvedPath(file: string): string {
+  const isAbsolute = IS_WINDOWS ? /^[A-Za-z]:\//u.test(file) : file.startsWith("/");
+  if (isAbsolute && isCanonicalRelativePath(file.slice(IS_WINDOWS ? 3 : 1))) return file;
+  return normalizePath(path.resolve(file));
+}
+
 /**
  * Converts many paths under one root, which `path.resolve` and `path.relative` do at about a microsecond each: a list
  * of every flagged file in a sparse checkout is large enough for that to show. A canonical relative path joins the

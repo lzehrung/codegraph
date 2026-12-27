@@ -6,7 +6,7 @@ import { isMainThread } from "node:worker_threads";
 import { engineFactsStore, type EngineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
-import type { BuildOptions, BuildReport, ProjectIndex } from "../indexer/types.js";
+import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { getLanguageById } from "../languages/registry.js";
@@ -20,7 +20,13 @@ import { readGoManifests } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
-import { decodeDeclarations, decodeModules, type EngineDeclarations, type EngineModule } from "./modules.js";
+import {
+  decodeDeclarations,
+  decodeModules,
+  readListsFrom,
+  type EngineDeclarations,
+  type EngineModule,
+} from "./modules.js";
 import type { EngineSelection } from "./selection.js";
 import { attachEngineView, type EngineHistory, type EngineView } from "./view.js";
 
@@ -195,7 +201,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
-  const view = createView(engine, generation, listed);
+  const view = createView(engine, generation, listed, base);
   await addAngularJsFacts(view, base, async (file) => knownText?.(file) ?? decodeBytes(await readBytes(file)).text);
   clock("engine-modules");
   /** Keeps what this build read. Facts under a signature have to be those of the content that it names. */
@@ -352,8 +358,17 @@ function ancestorsWithin(root: string, directory: string): string[] {
   return found;
 }
 
-/** Decodes the owned files. Two indexes never share an object that a caller could change. */
-function createView(binding: EngineBinding, generation: EngineGeneration, listed: readonly ListedFile[]): EngineView {
+/**
+ * Decodes the owned files that say something new. The others keep their modules, so that an update makes few objects
+ * however large the project is. The lists of a module come from the newest state that has it. They are the same in every
+ * one, and none of the earlier states has to stay for them.
+ */
+function createView(
+  binding: EngineBinding,
+  generation: EngineGeneration,
+  listed: readonly ListedFile[],
+  base: EngineView | undefined,
+): EngineView {
   const files = new Map<number, EngineModule>();
   const numbers = new Map<string, number>();
   const paths = new Map<number, string>();
@@ -377,21 +392,28 @@ function createView(binding: EngineBinding, generation: EngineGeneration, listed
     decodeDeclarations(generation.declarations(Uint32Array.from(wanted)), pathOf, (at, each) => decoded.set(at, each));
     return decoded.get(number)!;
   };
-  const columns = generation.modules(Uint32Array.from(numbers.values()));
-  decodeModules(columns, pathOf, declarationsOf, (number, module) => files.set(number, module));
+  const news = new Map<number, EngineModule>();
+  const columns = generation.modules(Uint32Array.from(numbers.values()), base?.generation);
+  decodeModules(columns, pathOf, (number, module) => news.set(number, module));
+  const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);
+  for (const number of numbers.values()) {
+    const row = news.get(number) ?? base!.files.get(number)!;
+    readListsFrom(row.module, lists);
+    files.set(number, row);
+  }
   return { binding, generation, files, numbers, declarationsOf };
 }
 
 /**
  * Reads the texts that use AngularJS once more for what its file graph needs: which names they register and mention. A
- * file that did not change since `base` keeps what was found there.
+ * file that did not change since `base` keeps what was found there, and a module that was kept has it already.
  */
 async function addAngularJsFacts(
   { files, generation }: EngineView,
   base: EngineView | undefined,
   readSource: (file: string) => Promise<string | null>,
 ): Promise<void> {
-  const users = [...files].filter(([, { hasAngular }]) => hasAngular);
+  const users = [...files].filter(([number, row]) => row.hasAngular && row !== base?.files.get(number));
   await mapLimit(users, READ_CONCURRENCY, async ([number, { module }]) => {
     const known = base?.files.get(number);
     const source = await readSource(module.file);

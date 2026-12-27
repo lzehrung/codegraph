@@ -666,7 +666,7 @@ export async function getGitBlobHashes(
   if (!gitAvailable) return new Map();
   const relFileSet = new Set(
     files
-      .map((file) => normalizePath(path.relative(projectRoot, file)))
+      .map(createRootPathMapper(projectRoot).toRelative)
       .filter((rel) => rel && !isOutsideRelativePath(rel) && rel !== "."),
   );
   if (!relFileSet.size) return new Map();
@@ -700,12 +700,12 @@ export async function getGitBlobHashes(
       return new Map();
     }
     const out = new Map<string, string>();
+    const { toAbsolute } = createRootPathMapper(projectRoot);
     let rehashed = 0;
     for (const entry of indexed) {
       const hash = entry.blob ?? hashes[rehashed++];
       if (!hash) continue;
-      const abs = normalizePath(path.resolve(projectRoot, entry.rel));
-      out.set(abs, hash);
+      out.set(toAbsolute(entry.rel), hash);
     }
     return out;
   } catch (error) {

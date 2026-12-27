@@ -42,7 +42,7 @@ import {
   type ProjectFileDiscoveryOptions,
 } from "../util/project-files.js";
 import { mapLimit } from "../util/concurrency.js";
-import { fileIdentityKey, normalizePath, toProjectDisplayPath } from "../util/paths.js";
+import { fileIdentityKey, normalizePath, resolvedPath, toProjectDisplayPath } from "../util/paths.js";
 import {
   hasDiscoveryOptions,
   loadCodegraphConfigThrough,
@@ -414,12 +414,12 @@ async function collectAgentFileSignatures(
       unread.push(file);
       continue;
     }
-    const resolvedFile = normalizePath(path.resolve(file));
+    const resolvedFile = resolvedPath(file);
     const { isFile, size, mtimeMs, ctimeMs } = stat;
     if (isFile) signatures.set(resolvedFile, { file: resolvedFile, size, mtimeMs, ctimeMs });
   }
   await mapLimit(unread, FILE_SIGNATURE_STAT_CONCURRENCY, async (file) => {
-    const resolvedFile = normalizePath(path.resolve(file));
+    const resolvedFile = resolvedPath(file);
     let signature: AgentFileSignature | undefined;
     try {
       signature = await readAgentFileSignature(resolvedFile);
@@ -459,7 +459,7 @@ async function collectBuiltAgentFileSignatures(
   const signatures = new Map<string, AgentFileSignature>();
   const missing: string[] = [];
   for (const file of files) {
-    const resolvedFile = normalizePath(path.resolve(file));
+    const resolvedFile = resolvedPath(file);
     const entry = index.manifestSignaturesFresh ? index.manifestEntries?.get(resolvedFile) : undefined;
     const signature = entry ? agentFileSignatureFromManifest(resolvedFile, entry.sig) : undefined;
     if (signature) {
@@ -701,7 +701,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         );
         // Keep discovered paths even when they vanish before stat, so deletion remains detectable.
         for (const file of plan.files) {
-          const resolvedFile = normalizePath(path.resolve(file));
+          const resolvedFile = resolvedPath(file);
           if (!signatures.has(resolvedFile)) signatures.set(resolvedFile, undefined);
         }
         if (cachedFilePlan === loadPromise) cachedFileSignatures = signatures;
@@ -1047,7 +1047,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     const baseline = watchedBaseline;
     const signatures = cachedFileSignatures;
     if (!signatures || baseline?.signatures !== signatures || baseline.generation !== changeGeneration) return false;
-    const resolvedFile = normalizePath(path.resolve(file));
+    const resolvedFile = resolvedPath(file);
     const recorded = signatures.get(resolvedFile);
     if (!recorded) return false;
     const key = fileIdentityKey(resolvedFile);

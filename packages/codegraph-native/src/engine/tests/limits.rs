@@ -115,6 +115,11 @@ fn a_file_with_replaced_bytes_keeps_lists_open() {
     // The same text, now from replaced bytes, and back.
     let replaced = read(&sound, "two", false);
     assert_eq!(used(&replaced), ["UnreadableFile user.ts"]);
+    let news = |now: &Generation, base: &Generation| {
+        [base, now].iter().for_each(|each| assert!(each.listed().iter().all(|id| each.imports(*id).is_some())));
+        now.news_since(base, now.listed().iter().copied()).len()
+    };
+    assert_eq!([news(&replaced, &sound), news(&replaced, &replaced)], [1, 0], "a module says how it was read");
     assert_eq!(used(&read(&replaced, "three", true)), [""; 0]);
 }
 

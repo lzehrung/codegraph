@@ -71,6 +71,12 @@ pub(crate) struct SourceFile {
 }
 
 impl SourceFile {
+    /// About how many bytes a generation holds for the file when everything was asked: facts, rows and results.
+    /// Measured on projects of 460 to 10,000 files.
+    fn weight(&self) -> usize {
+        self.facts.as_ref().map_or(0, |facts| 8 * facts.lines.len() as usize + 7 * 1024)
+    }
+
     /// Whether its facts are those of an earlier generation, so that everything that comes of them alone is the same.
     fn has_facts_of(&self, old: Option<&Self>) -> bool {
         let old = old.and_then(|old| old.facts.as_ref());
@@ -154,6 +160,8 @@ pub(crate) struct Generation {
     /// The number of every path that this generation or one before it listed.
     numbers: Arc<HashedMap<PathKey, FileId>>,
     files: Vec<SourceFile>,
+    /// What [`SourceFile::weight`] says of all of them.
+    weight: usize,
     /// The listed files in the project's order, which is the order of every answer.
     listed: Vec<FileId>,
     /// The files that nobody lists and that an import leads to, such as data and what a project ignores.
@@ -208,6 +216,7 @@ impl Generation {
             number: 0,
             numbers: Arc::default(),
             files: Vec::new(),
+            weight: 0,
             listed: Vec::new(),
             beside: HashedSet::default(),
             tables: Tables::new(rules),
@@ -218,6 +227,11 @@ impl Generation {
             mentions: OnceLock::new(),
             outdated: None,
         }
+    }
+
+    /// About how many bytes it holds when everything was asked.
+    pub(crate) fn weight(&self) -> usize {
+        self.weight
     }
 
     /// The generation after `changes`. This one stays as it is, also for files nobody has asked about yet.
@@ -240,15 +254,15 @@ impl Generation {
         }
         let built = parallel::map(&order, threads, |change| self.build(rules, change));
         let mut stats = UpdateStats { facts_us: started.elapsed().as_micros() as u32, ..UpdateStats::default() };
-        let mut files = self.files.clone();
+        let (mut files, mut weight) = (self.files.clone(), self.weight);
         let mut states = Vec::with_capacity(built.len());
         let mut built: Vec<_> = order.into_iter().zip(built).collect();
         built.sort_unstable_by_key(|(change, _)| change.file);
         for (change, (file, rows)) in built {
-            let old = files.get(change.file.index()).and_then(|old: &SourceFile| old.facts.as_ref());
-            let is_new = |facts: &Arc<FileFacts>| old.is_none_or(|old| !Arc::ptr_eq(old, facts));
+            let old = files.get(change.file.index());
             let is_read = matches!(change.kind, ChangeKind::Text(_));
-            stats.lowered += u32::from(is_read && file.facts.as_ref().is_some_and(is_new));
+            stats.lowered += u32::from(is_read && file.facts.is_some() && !file.has_facts_of(old));
+            weight = weight + file.weight() - old.map_or(0, SourceFile::weight);
             states.push((change.file, FileState { path: file.path.clone(), rows }));
             if change.file.index() == files.len() {
                 files.push(file);
@@ -267,6 +281,7 @@ impl Generation {
             number: self.number + 1,
             numbers,
             files,
+            weight,
             listed,
             beside,
             tables,
@@ -465,6 +480,18 @@ impl Generation {
         file.outcome = problem.map_or(Outcome::Read, Outcome::Failed);
         file.facts = Some(Arc::new(facts));
         (file, rows)
+    }
+
+    /// The files among these whose modules say something else than in `base`: another text, or imports that lead
+    /// elsewhere. Another spelling of a path is news for whoever names it, so then all of them do.
+    pub(crate) fn news_since(&self, base: &Self, files: impl Iterator<Item = FileId>) -> Vec<FileId> {
+        let is_respelled = self.files.iter().zip(&base.files).any(|(file, old)| file.path != old.path);
+        let is_same = |id: &FileId| {
+            let has_code = |old: &SourceFile| old.code() == self.file(*id).code();
+            // Where the imports lead is only taken over together with the text.
+            base.files.get(id.index()).is_some_and(has_code) && is_kept(&base.imports, &self.imports, id.index())
+        };
+        files.filter(|id| is_respelled || !is_same(id)).collect()
     }
 
     /// Whether a text is the one that the facts of the file were read from.

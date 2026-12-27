@@ -471,20 +471,25 @@ describe("Cache invalidation and strict hashing", () => {
       code: "EBUSY",
     });
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const writeSpy = vi.spyOn(fsp, "writeFile").mockImplementationOnce(async () => {
-      throw transientError;
+    const originalOpen = fsp.open.bind(fsp);
+    const tempFiles = new Set<string>();
+    const openSpy = vi.spyOn(fsp, "open").mockImplementation(async (target, flags, mode) => {
+      const isFirst = !tempFiles.size;
+      if (String(target).endsWith(".tmp")) tempFiles.add(String(target));
+      if (isFirst && tempFiles.size) throw transientError;
+      return await originalOpen(target, flags, mode);
     });
 
     try {
       await writeManifest(root, { logLevel: "warn" }, createManifest(root));
 
-      expect(writeSpy).toHaveBeenCalledTimes(2);
+      expect(tempFiles.size).toBe(2);
       expect(warnSpy).not.toHaveBeenCalled();
       const manifest = await readManifest(root);
       expect(manifest.version).toBe(MANIFEST_VERSION);
       expect(manifest.projectRoot).toBe(normalize(path.resolve(root)));
     } finally {
-      writeSpy.mockRestore();
+      openSpy.mockRestore();
       warnSpy.mockRestore();
     }
   });

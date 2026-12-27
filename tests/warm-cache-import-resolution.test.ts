@@ -3133,6 +3133,7 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it("keeps shared JSON candidate lookup linear in the number of importers", async () => {
+    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-candidate-many-importers-");
     const sourceDir = path.join(root, "src");
     const data = path.join(root, "shared.json");

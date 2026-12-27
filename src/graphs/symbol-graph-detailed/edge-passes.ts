@@ -80,6 +80,7 @@ import {
   type GraphParameterShapes,
 } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
+import { appendToArrayMap } from "../../util/collections.js";
 import { isCommentNode, sliceText, toRange } from "../../util/ast.js";
 import { rustStructFieldOwner } from "../../indexer/scope-binding-policies/rust-pattern-syntax.js";
 import { rustImplTarget, rustModuleBase } from "../../indexer/member-lookup-policies/rust-receiver.js";
@@ -2768,9 +2769,7 @@ export function emitMemberImplementationEdges(
   const membersByOwner = new Map<string, string[]>();
   for (const edge of graph.edges) {
     if (edge.label !== "member_of") continue;
-    const members = membersByOwner.get(edge.to) ?? [];
-    members.push(edge.from);
-    membersByOwner.set(edge.to, members);
+    appendToArrayMap(membersByOwner, edge.to, edge.from);
   }
   const hierarchyByKey = new Map<string, SymbolGraph["edges"][number]>();
   for (const edge of graph.edges) {

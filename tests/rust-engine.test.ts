@@ -257,6 +257,17 @@ describe("the Rust engine behind its switch", () => {
     }
   });
 
+  it("sends no edge of a graph twice, because nobody behind it looks for repeated ones", async () => {
+    for (const corpus of ["typescript", "go"]) {
+      const files = path.resolve("tests/edge-corpus", corpus);
+      const index = await buildProjectIndex(files, { cache: "off", logLevel: "silent" });
+      const { edges, callerContextCalls = [] } = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+      const all = [...edges, ...callerContextCalls].map((edge) => JSON.stringify(edge));
+      expect(all.length).toBeGreaterThan(100);
+      expect(all.filter((edge, at) => all.indexOf(edge) !== at)).toEqual([]);
+    }
+  });
+
   it("says how a use or a definition goes through an import, in both languages", async () => {
     await load();
     await edit("store/a.go", "package store\n");

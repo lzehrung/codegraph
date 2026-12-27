@@ -2,8 +2,10 @@
  * An update of the Rust engine is a transaction: it works beside the earlier state, and only a finished build becomes
  * the state that the next one starts from.
  */
+import { execFileSync } from "node:child_process";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, withRequestSession } from "../src/agent/session.js";
 import type { EngineGeneration, EngineUpdate } from "../src/engine/contracts.js";
@@ -94,7 +96,7 @@ function breaking(generation: EngineGeneration, step: Step): EngineGeneration {
             },
             modules: (wanted) => {
               broken("modules");
-              return next.modules(wanted);
+              return next.modules(wanted, generation);
             },
           });
         },
@@ -274,6 +276,60 @@ describe("an update of the Rust engine", () => {
     expect(names(changed)).toEqual([["run", "walk"], ["other"]]);
   });
 
+  it("keeps the module of each file that says the same as before", async () => {
+    await write("user.ts", `${USER}import { late } from "./late";\nlate();\n`);
+    const engineHistory: EngineHistory = { newest: undefined };
+    type Shown = Pick<ModuleIndex, "locals" | "exports" | "imports">;
+    const modulesOf = (index: ProjectIndex): Map<string, ModuleIndex> =>
+      new Map(Array.from(index.byFile.values(), (module) => [path.basename(module.file, ".ts"), module]));
+    const shown = (modules: Map<string, ModuleIndex>): (Shown & { name: string })[] =>
+      Array.from(modules, ([name, { locals, exports, imports }]) => ({ name, locals, exports, imports }));
+    let last = modulesOf(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory }));
+    /** The files whose modules an update makes, while the index before it stays as it was. */
+    const update = async (): Promise<string[]> => {
+      const before = structuredClone(shown(last));
+      const next = modulesOf(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory }));
+      expect(shown(last)).toEqual(before);
+      expect(shown(next)).toEqual(shown(modulesOf(await buildProjectIndex(root, { ...BUILD, cache: "off" }))));
+      const news = [...next].filter(([name, module]) => module !== last.get(name)).map(([name]) => name);
+      last = next;
+      return news.filter((name) => name !== "notes.py");
+    };
+    expect(await update()).toEqual([]);
+    await write("lib.ts", `// moved\n${LIB}`);
+    expect(await update()).toEqual(["lib"]);
+    await write("late.ts", "export function late(): void {}\n");
+    expect(await update(), "an import leads to the new file").toEqual(["late", "user"]);
+    await fsp.rm(path.join(root, "late.ts"));
+    expect(await update(), "and no longer does").toEqual(["user"]);
+    last.get("lib")!.locals = [];
+    const next = modulesOf(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory }));
+    expect(next.get("lib")!.locals.map(({ localName }) => localName)).toEqual(["run", "walk"]);
+  });
+
+  it.each<[string, (module: ModuleIndex) => unknown]>([
+    ["frozen", Object.freeze],
+    ["sealed", Object.seal],
+  ])("goes on from modules that somebody has read and %s", async (_, close) => {
+    await write("app.js", 'angular.module("app", []).controller("Main", function () {});\n');
+    const engineHistory: EngineHistory = { newest: undefined };
+    const modulesOf = async (index: Promise<ProjectIndex>): Promise<ModuleIndex[]> => [
+      ...(await index).byFile.values(),
+    ];
+    const build = (): Promise<ModuleIndex[]> => modulesOf(buildDiscoveredProjectIndex(root, BUILD, { engineHistory }));
+    const first = await build();
+    const plain = (modules: ModuleIndex[]): unknown => JSON.parse(JSON.stringify(modules));
+    const before = plain(first);
+    first.forEach(close);
+    await write("lib.ts", `// moved\n${LIB}`);
+    const next = await build();
+    const kept = next.filter((module) => first.includes(module)).map(({ file }) => path.basename(file));
+    expect(kept).toEqual(["app.js", "notes.py", "user.ts"]);
+    expect(next.find(({ file }) => file.endsWith("app.js"))?.angularJsFacts).toBeDefined();
+    expect(plain(next)).toEqual(plain(await modulesOf(buildProjectIndex(root, { ...BUILD, cache: "off" }))));
+    expect(plain(first)).toEqual(before);
+  });
+
   it("asks for the declarations of few files at first, and of all in few steps", async () => {
     for (let at = 0; at < 60; at += 1) await write(`part${at}.ts`, `export const part${at} = ${at};\n`);
     const index = await buildProjectIndex(root, BUILD);
@@ -311,6 +367,27 @@ describe("an update of the Rust engine", () => {
     expect((await answers(first)).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
     clearMemoryCache();
     expect((await build(() => buildProjectIndexIncremental(root, BUILD)))[0]).toBeGreaterThan(1);
+  });
+
+  it("lets the garbage collector find the states that nobody holds any more", () => {
+    const addon = pathToFileURL(path.resolve("packages/codegraph-native/index.js")).href;
+    // A process of its own, because the garbage of a test runner starts the collector as well.
+    const session = `
+      import binding from ${JSON.stringify(addon)};
+      const text = "// " + "x".repeat(2_000_000);
+      const states = [];
+      let newest = binding.EngineGeneration.empty("/p", false);
+      for (let round = 0; round < 40; round += 1) {
+        newest = newest.update([{ path: "/p/large.ts", language: "ts" }]).finish([text], [true], [true], [], 1);
+        states.push(new WeakRef(newest));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      console.log(states.filter((state) => state.deref()).length);`;
+    const node = ["--input-type=module", "-e", session];
+    const living = Number(execFileSync(process.execPath, node, { encoding: "utf8", windowsHide: true }));
+    // To the collector they are small objects, for which it would not start. It only knows what it was told of them.
+    expect(living).toBeGreaterThan(0);
+    expect(living).toBeLessThan(20);
   });
 
   it("keeps no more projects for them than the memory cache has room for", async () => {

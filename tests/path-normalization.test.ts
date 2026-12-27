@@ -22,6 +22,7 @@ import {
   isCanonicalRelativePath,
   isFileIdentityCaseInsensitive,
   resetFileIdentityCaseSensitivityForTests,
+  resolvedPath,
   setFileIdentityCaseInsensitive,
 } from "../src/util/paths.js";
 import { createAgentFileLookup, resolveAgentSnapshotFile } from "../src/agent/normalize.js";
@@ -366,6 +367,7 @@ describe("files spelled below their root", () => {
   it.each(ROOTS)("get the answers of the full comparison below the root '%s'", (root) => {
     for (const below of BELOW) {
       const file = `${root}/${below}`;
+      expect(resolvedPath(file), file).toBe(normalizePath(path.resolve(file)));
       // The same path, in a spelling that only the full comparison places.
       const roundabout = `${root}/./${below}`;
       const relativePath = toProjectRelativePath(root, roundabout);

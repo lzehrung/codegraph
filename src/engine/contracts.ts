@@ -80,7 +80,8 @@ export type EngineGeneration = {
    * any other answer it can seek further paths.
    */
   beside(files: string[], closed: string[]): EngineGeneration | null;
-  modules(files: Uint32Array): EngineModuleColumns;
+  /** Leaves out the files that say what they said in `base`. */
+  modules(files: Uint32Array, base?: EngineGeneration): EngineModuleColumns;
   /** The rest of what an index shows of these files, which is most of it. */
   declarations(files: Uint32Array): EngineDeclarationColumns;
   /** Files with a spelling that can name a declaration outside their own local scopes. */
