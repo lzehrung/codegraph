@@ -20,7 +20,7 @@ Status key:
 | Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Omitted         | Omitted              | Omitted         | Covered    | Omitted           | Covered     | Omitted        |
-| C++        | Covered   | Covered                  | Covered               | Known gap            | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
+| C++        | Covered   | Covered                  | Covered               | Known gap            | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Known gap       | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
@@ -102,7 +102,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Go         | 32    | 0          |
 | Java       | 40    | 1          |
 | C          | 5     | 0          |
-| C++        | 49    | 4          |
+| C++        | 51    | 6          |
 | C#         | 181   | 0          |
 | Kotlin     | 67    | 0          |
 | Ruby       | 53    | 3          |
@@ -110,7 +110,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 56    | 0          |
 | Zig        | 13    | 2          |
 
-Total: 722 cells across 15 languages, 15 known gaps.
+Total: 724 cells across 15 languages, 17 known gaps.
 
 ## Moved-declaration coverage
 
@@ -158,6 +158,10 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: studio::Widget(1) stays unresolved, but findReferences of decoy::Widget overstates its uncertainty.
 - `cpp/trailing-member-macro-receiver` (rare-form miss): An export-macro class with a trailing member macro can lose its class body
   Repro: item.run(1) in a consumer of class API Widget with a trailing NOEXCEPT macro stays unresolved.
+- `cpp/header-declared-member-owner` (common-code miss): A method that is only declared in a header has no link to its class
+  Repro: Counter declares total(); the detailed graph has no member_of edge from total to Counter.
+- `cpp/header-declared-override` (common-code miss): A method that is only declared in a header has no override link
+  Repro: Counter::total() override has no overrides edge to Meter::total().
 - `ruby/bare-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Host
   def initialize; @repo = Repo.new; end
@@ -198,7 +202,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 4. A variable holding one of two types           | right      | right   | right      | WRONG   | WRONG   | right   | miss    | n/a     | right   | right   | right\* | right   | miss    | right\* | right\* |
 | 5. One name for a type and a value               | WRONG      | WRONG   | n/a        | miss    | miss    | right   | WRONG   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
 | 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
-| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | miss\*  | WRONG   | miss    | miss\*  | right\* |
+| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | WRONG\* | WRONG   | miss    | miss\*  | right\* |
 | 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | miss\*  | right   | miss    | miss\*  | n/a     |
 | 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | WRONG   | miss    | WRONG   | right   | miss\*  | miss    | WRONG   | miss\*  | miss\*  |
 | 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | WRONG   | WRONG   | miss    | miss    | miss    | miss    | miss    | miss\*  | WRONG   | miss    | miss\*  | miss\*  |
@@ -207,7 +211,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 13. Declarations for different builds            | right      | right   | right      | WRONG\* | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | right   | right\* | right\* |
 | 14. One token with two meanings                  | miss       | miss    | miss       | miss    | miss    | right   | miss    | n/a     | miss    | WRONG   | miss\*  | miss    | miss    | miss\*  | n/a     |
 | 15. One name written two ways                    | WRONG      | WRONG   | WRONG      | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | miss\*  | n/a     | WRONG   | miss\*  | WRONG\* |
-| 16. Use in text the engine does not read         | right\*    | miss    | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | right\* | miss    | right   | right\* | right\* |
+| 16. Use in text the engine does not read         | right\*    | miss    | right\*    | WRONG   | miss    | right\* | right   | WRONG   | WRONG   | right   | WRONG\* | miss    | right   | right\* | right\* |
 | 17. Broken line next to a use                    | right\*    | right\* | right\*    | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* |
 | 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | miss    | right\* | right   | right   | right\* | WRONG\* |
 | 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | WRONG   | right   | right\* | miss    | miss    | miss\*  | n/a     |
@@ -219,19 +223,19 @@ Situations that once went wrong in one language, asked of every language. Each c
 | TypeScript | 9     | 6    | 4     | 0   |
 | TSX        | 8     | 7    | 4     | 0   |
 | JavaScript | 12    | 4    | 2     | 1   |
-| Python     | 10    | 5    | 3     | 1   |
+| Python     | 9     | 5    | 4     | 1   |
 | PHP        | 4     | 7    | 8     | 0   |
 | Go         | 13    | 5    | 0     | 1   |
 | Java       | 9     | 7    | 3     | 0   |
 | C          | 7     | 3    | 2     | 7   |
 | C++        | 7     | 5    | 6     | 1   |
 | C#         | 11    | 6    | 2     | 0   |
-| Kotlin     | 10    | 9    | 0     | 0   |
+| Kotlin     | 9     | 8    | 2     | 0   |
 | Ruby       | 6     | 7    | 5     | 1   |
 | Rust       | 10    | 7    | 2     | 0   |
 | Swift      | 9     | 9    | 1     | 0   |
 | Zig        | 7     | 4    | 3     | 5   |
-| Total      | 132   | 91   | 45    | 17  |
+| Total      | 130   | 90   | 48    | 17  |
 
 ### Why each situation matters
 
@@ -260,6 +264,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `ts/type-and-value` (everyday): A `const` and a `type` with one name are merged: value uses open the type, and renaming either one is refused.
 - `tsx/type-and-value` (everyday): A `const` and a `type` with one name are merged: value uses open the type, and renaming either one is refused.
 - `python/two-types` (everyday): A variable that may hold either class opens only the first, and renaming either method is called safe.
+- `python/unread-text` (everyday): A word in a comment inside a function opens that function.
 - `php/header-bindings` (everyday): A loop variable inside a function is bound to the global of the same name, which the function cannot see.
 - `php/reassignment` (everyday): With `global`, each assignment is taken for a new variable: the global's list misses uses and is called complete.
 - `php/two-types` (everyday): A variable that may hold either class opens only the first, and renaming either method is called safe.
@@ -270,6 +275,8 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `cpp/unknown-receiver` (everyday): A call on a template parameter is missed, yet the list is called complete and the rename safe.
 - `cpp/unread-text` (everyday): A call in a macro body is not read, yet the list is called complete and the rename safe.
 - `csharp/type-and-value` (everyday): In the `Color Color` form, `Color.Red` opens the property: renaming the type or the property rewrites the wrong one.
+- `kotlin/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family. Renaming an `operator` function is called safe although `a + b` calls it by its name.
+- `kotlin/unread-text` (everyday): A word in a comment inside a function opens that function.
 - `ruby/reassignment` (everyday): A second assignment is taken for a new variable.
 - `ruby/override-rename` (everyday): Renaming `each` in a class that includes `Enumerable` is called safe.
 - `zig/reassignment` (everyday): Each assignment is taken for a new variable: the global's list misses uses and is called complete.
@@ -321,7 +328,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `c/parameter-names` (everyday): A parameter cannot be renamed.
 - `cpp/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family.
 - `csharp/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family.
-- `kotlin/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family.
 - `kotlin/parameter-names` (everyday): Renaming a constructor property is refused.
 - `kotlin/two-meanings` (everyday): `copy(name = ...)` is not a use of the property.
 - `ruby/header-bindings` (everyday): A block parameter cannot be renamed.

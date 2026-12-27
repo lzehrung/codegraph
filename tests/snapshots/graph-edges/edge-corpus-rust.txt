@@ -34,6 +34,10 @@ file deref-omits-member-false-complete/src/main.rs -> deref-omits-member-false-c
 file deref-omits-member-false-complete/src/main.rs -> external:std::ops raw=std::ops
 file explicit-field-labels/src/lib.rs -> explicit-field-labels/src/repo.rs raw=repo
 file for-imported-unit/src/lib.rs -> for-imported-unit/src/units.rs raw=units
+file glob-variant/src/lib.rs -> glob-variant/src/store.rs raw=store
+file glob-variant/src/lib.rs -> glob-variant/src/user.rs raw=user
+file glob-variant/src/user.rs -> external:crate::store::Kind::* raw=crate::store::Kind::*
+file glob-variant/src/user.rs -> glob-variant/src/store.rs raw=crate::store::Kind
 file inline-module-name-leak/examples/wildcard_types.rs -> external:edge_inline_module_name_leak::Mode::* raw=edge_inline_module_name_leak::Mode::*
 file inline-module-name-leak/src/lib.rs -> external:block_glob raw=block_glob
 file inline-module-name-leak/src/lib.rs -> external:core raw=core
@@ -284,6 +288,14 @@ symbol for-imported-unit/src/lib.rs::Unit@import -[Unit]-> for-imported-unit/src
 symbol for-imported-unit/src/lib.rs::glob@10:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
 symbol for-imported-unit/src/lib.rs::named@3:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
 symbol for-imported-unit/src/lib.rs::units@import -[Unit]-> for-imported-unit/src/units.rs::Unit@1:12
+symbol glob-variant/src/lib.rs::store@import -[Alpha]-> glob-variant/src/store.rs::Alpha@2:5
+symbol glob-variant/src/lib.rs::store@import -[Kind]-> glob-variant/src/store.rs::Kind@1:10
+symbol glob-variant/src/lib.rs::store@import -[Other]-> glob-variant/src/store.rs::Other@6:10
+symbol glob-variant/src/lib.rs::user@import -[again]-> glob-variant/src/user.rs::again@8:8
+symbol glob-variant/src/lib.rs::user@import -[pick]-> glob-variant/src/user.rs::pick@4:8
+symbol glob-variant/src/user.rs::Kind@import -[Kind]-> glob-variant/src/store.rs::Kind@1:10
+symbol glob-variant/src/user.rs::again@8:8 -[uses]-> glob-variant/src/store.rs::Kind@1:10
+symbol glob-variant/src/user.rs::pick@4:8 -[uses]-> glob-variant/src/store.rs::Kind@1:10
 symbol inline-module-name-leak/src/lib.rs::block_glob_shadow@91:4 -[calls]-> inline-module-name-leak/src/lib.rs::helper@6:4 site=92:18
 symbol inline-module-name-leak/src/lib.rs::block_glob_shadow@91:4 -[calls]-> inline-module-name-leak/src/lib.rs::helper@87:12 site=98:9
 symbol inline-module-name-leak/src/lib.rs::blocky@22:8 -[calls]-> inline-module-name-leak/src/model.rs::ping@1:8 site=25:9

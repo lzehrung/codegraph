@@ -496,6 +496,7 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
+        // plain @[c]words here
         Store store = new Store();
         Object out = Store.class.getMethod("@[s]save").invoke(store);
         System.out.println(store.@[u]save() + out);
@@ -503,7 +504,7 @@ public class Main {
 }
 `,
     },
-    uses: { u: "fn" },
+    uses: { u: "fn", c: null },
     refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },

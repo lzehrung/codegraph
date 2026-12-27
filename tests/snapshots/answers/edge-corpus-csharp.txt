@@ -28,11 +28,14 @@ file declarations/RepoShadow.cs language=csharp identifiers=12 declarations=5 sy
 file declarations/StaticImport.cs language=csharp identifiers=12 declarations=4 syntax=available
 file declarations/StaticScope.cs language=csharp identifiers=14 declarations=8 syntax=available
 file declarations/StaticScopeConsumer.cs language=csharp identifiers=18 declarations=4 syntax=available
+file foreign-parse-error/Store.cs language=csharp identifiers=13 declarations=7 syntax=available
+file foreign-parse-error/broken.py language=python identifiers=1 declarations=1 syntax=available
 file interface-property-rename/Holder.cs language=csharp identifiers=7 declarations=2 syntax=available
 file interface-property-rename/Main.cs language=csharp identifiers=13 declarations=4 syntax=available
 file interface-property-rename/Store.cs language=csharp identifiers=8 declarations=4 syntax=available
 file nested-external-base/Box.cs language=csharp identifiers=3 declarations=2 syntax=available
 file nested-external-base/Outer.cs language=csharp identifiers=14 declarations=5 syntax=available
+file nested-outside-base-field/Outer.cs language=csharp identifiers=12 declarations=6 syntax=available
 file nullable-struct/Amount.cs language=csharp identifiers=10 declarations=7 syntax=available
 file nullable-struct/Main.cs language=csharp identifiers=29 declarations=11 syntax=available
 file receiver-guards/construction-assignment-argument/Main.cs language=csharp identifiers=22 declarations=7 syntax=available
@@ -597,6 +600,20 @@ goto declarations/StaticScopeConsumer.cs:7:33 "Edge" -> not_found "C# name denot
 goto declarations/StaticScopeConsumer.cs:7:38 "Core" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto declarations/StaticScopeConsumer.cs:7:43 "PartialHelpers" -> ok declarations/Core.cs:8:29-8:43 class "PartialHelpers" via={"exportedName":"PartialHelpers"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto declarations/StaticScopeConsumer.cs:7:58 "Two" -> ok declarations/Helpers.Part.cs:5:23-5:26 function "Two" via={"exportedName":"Two"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto foreign-parse-error/Store.cs:11:7 "Program" -> ok foreign-parse-error/Store.cs:11:7-11:14 class "Program" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:13:17 "Main" -> ok foreign-parse-error/Store.cs:13:17-13:21 function "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:15:13 "store" -> ok foreign-parse-error/Store.cs:15:13-15:18 variable "store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:15:25 "Store" -> ok foreign-parse-error/Store.cs:1:7-1:12 class "Store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:16:16 "Console" -> not_found "No matching receiver member definition"
+goto foreign-parse-error/Store.cs:16:24 "WriteLine" -> not_found "No matching receiver member definition"
+goto foreign-parse-error/Store.cs:16:34 "store" -> ok foreign-parse-error/Store.cs:15:13-15:18 variable "store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:16:40 "Save" -> ok foreign-parse-error/Store.cs:3:19-3:23 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto foreign-parse-error/Store.cs:16:9 "System" -> not_found "No matching local or imported definition"
+goto foreign-parse-error/Store.cs:1:7 "Store" -> ok foreign-parse-error/Store.cs:1:7-1:12 class "Store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:3:19 "Save" -> ok foreign-parse-error/Store.cs:3:19-3:23 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:6:7 "Draft" -> ok foreign-parse-error/Store.cs:6:7-6:12 class "Draft" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.cs:8:19 "Save" -> ok foreign-parse-error/Store.cs:8:19-8:23 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/broken.py:1:5 "broken" -> ok foreign-parse-error/broken.py:1:5-1:11 function "broken" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto interface-property-rename/Holder.cs:1:11 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto interface-property-rename/Holder.cs:2:14 "Holder" -> ok interface-property-rename/Holder.cs:2:14-2:20 class "Holder" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto interface-property-rename/Holder.cs:2:23 "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -642,6 +659,18 @@ goto nested-external-base/Outer.cs:6:9 "Own" -> ok nested-external-base/Outer.cs
 goto nested-external-base/Outer.cs:8:11 "Inner" -> ok nested-external-base/Outer.cs:8:11-8:16 class "Inner" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto nested-external-base/Outer.cs:8:19 "System" -> not_found "No matching local or imported definition"
 goto nested-external-base/Outer.cs:8:26 "Exception" -> not_found "No matching local or imported definition"
+goto nested-outside-base-field/Outer.cs:11:23 "Text" -> ok nested-outside-base-field/Outer.cs:11:23-11:27 function "Text" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:11:33 "Message" -> ok nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:12:23 "Again" -> ok nested-outside-base-field/Outer.cs:12:23-12:28 function "Again" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:12:34 "Message" -> ok nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:1:11 "Demo" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto nested-outside-base-field/Outer.cs:3:7 "Outer" -> ok nested-outside-base-field/Outer.cs:3:7-3:12 class "Outer" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:5:20 "Message" -> ok nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:6:12 "Own" -> ok nested-outside-base-field/Outer.cs:6:12-6:15 function "Own" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:6:21 "Message" -> ok nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:8:11 "Inner" -> ok nested-outside-base-field/Outer.cs:8:11-8:16 class "Inner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-outside-base-field/Outer.cs:8:19 "System" -> not_found "No matching local or imported definition"
+goto nested-outside-base-field/Outer.cs:8:26 "Exception" -> not_found "No matching local or imported definition"
 goto nullable-struct/Amount.cs:10:14 "Box" -> ok nullable-struct/Amount.cs:10:14-10:17 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto nullable-struct/Amount.cs:12:16 "Value" -> ok nullable-struct/Amount.cs:12:16-12:21 variable "Value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto nullable-struct/Amount.cs:13:16 "Count" -> ok nullable-struct/Amount.cs:13:16-13:21 function "Count" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1018,8 +1047,10 @@ goto written-extension/tools/Extensions.cs:7:38 "value" -> ok written-extension/
 project tests/edge-corpus/csharp/closure-parameter-shadow files=1 goto=40 declarations=13 referenceTargets=13
 project tests/edge-corpus/csharp/cross-file-receivers files=3 goto=77 declarations=34 referenceTargets=35
 project tests/edge-corpus/csharp/declarations files=23 goto=422 declarations=155 referenceTargets=163
+project tests/edge-corpus/csharp/foreign-parse-error files=2 goto=14 declarations=8 referenceTargets=8
 project tests/edge-corpus/csharp/interface-property-rename files=3 goto=28 declarations=10 referenceTargets=11
 project tests/edge-corpus/csharp/nested-external-base files=2 goto=17 declarations=7 referenceTargets=7
+project tests/edge-corpus/csharp/nested-outside-base-field files=1 goto=12 declarations=6 referenceTargets=6
 project tests/edge-corpus/csharp/nullable-struct files=2 goto=39 declarations=18 referenceTargets=18
 project tests/edge-corpus/csharp/receiver-guards files=14 goto=126 declarations=54 referenceTargets=56
 project tests/edge-corpus/csharp/receiver-scope files=3 goto=84 declarations=31 referenceTargets=31
@@ -1407,6 +1438,17 @@ ref declarations/StaticScopeConsumer.cs:3:14-3:25 class "StaticScope" -> declara
 ref declarations/StaticScopeConsumer.cs:5:16-5:20 function "Call" -> declarations/StaticScopeConsumer.cs:5:16-5:20 order=0
 ref declarations/StaticScopeConsumer.cs:6:16-6:29 function "WrongReceiver" -> declarations/StaticScopeConsumer.cs:6:16-6:29 order=0
 ref declarations/StaticScopeConsumer.cs:7:16-7:27 function "PartialType" -> declarations/StaticScopeConsumer.cs:7:16-7:27 order=0
+ref foreign-parse-error/Store.cs:11:7-11:14 class "Program" -> foreign-parse-error/Store.cs:11:7-11:14 order=0
+ref foreign-parse-error/Store.cs:13:17-13:21 function "Main" -> foreign-parse-error/Store.cs:13:17-13:21 order=0
+ref foreign-parse-error/Store.cs:15:13-15:18 variable "store" -> foreign-parse-error/Store.cs:15:13-15:18 order=0
+ref foreign-parse-error/Store.cs:15:13-15:18 variable "store" -> foreign-parse-error/Store.cs:16:34-16:39 order=1
+ref foreign-parse-error/Store.cs:1:7-1:12 class "Store" -> foreign-parse-error/Store.cs:15:25-15:30 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref foreign-parse-error/Store.cs:1:7-1:12 class "Store" -> foreign-parse-error/Store.cs:1:7-1:12 order=0
+ref foreign-parse-error/Store.cs:3:19-3:23 function "Save" -> foreign-parse-error/Store.cs:16:40-16:44 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref foreign-parse-error/Store.cs:3:19-3:23 function "Save" -> foreign-parse-error/Store.cs:3:19-3:23 order=0
+ref foreign-parse-error/Store.cs:6:7-6:12 class "Draft" -> foreign-parse-error/Store.cs:6:7-6:12 order=0
+ref foreign-parse-error/Store.cs:8:19-8:23 function "Save" -> foreign-parse-error/Store.cs:8:19-8:23 order=0
+ref foreign-parse-error/broken.py:1:5-1:11 function "broken" -> foreign-parse-error/broken.py:1:5-1:11 order=0
 ref interface-property-rename/Holder.cs:2:14-2:20 class "Holder" -> interface-property-rename/Holder.cs:2:14-2:20 order=0
 ref interface-property-rename/Holder.cs:2:14-2:20 class "Holder" -> interface-property-rename/Main.cs:3:22-3:28 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
 ref interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" -> interface-property-rename/Holder.cs:4:3-4:7 order=0
@@ -1443,6 +1485,15 @@ ref nested-external-base/Outer.cs:5:17-5:24 variable "Message" -> nested-externa
 ref nested-external-base/Outer.cs:5:17-5:24 variable "Message" -> nested-external-base/Outer.cs:6:18-6:25 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref nested-external-base/Outer.cs:6:9-6:12 function "Own" -> nested-external-base/Outer.cs:6:9-6:12 order=0
 ref nested-external-base/Outer.cs:8:11-8:16 class "Inner" -> nested-external-base/Outer.cs:8:11-8:16 order=0
+ref nested-outside-base-field/Outer.cs:11:23-11:27 function "Text" -> nested-outside-base-field/Outer.cs:11:23-11:27 order=0
+ref nested-outside-base-field/Outer.cs:12:23-12:28 function "Again" -> nested-outside-base-field/Outer.cs:12:23-12:28 order=0
+ref nested-outside-base-field/Outer.cs:3:7-3:12 class "Outer" -> nested-outside-base-field/Outer.cs:3:7-3:12 order=0
+ref nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" -> nested-outside-base-field/Outer.cs:11:33-11:40 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" -> nested-outside-base-field/Outer.cs:12:34-12:41 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" -> nested-outside-base-field/Outer.cs:5:20-5:27 order=0
+ref nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" -> nested-outside-base-field/Outer.cs:6:21-6:28 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nested-outside-base-field/Outer.cs:6:12-6:15 function "Own" -> nested-outside-base-field/Outer.cs:6:12-6:15 order=0
+ref nested-outside-base-field/Outer.cs:8:11-8:16 class "Inner" -> nested-outside-base-field/Outer.cs:8:11-8:16 order=0
 ref nullable-struct/Amount.cs:10:14-10:17 class "Box" -> nullable-struct/Amount.cs:10:14-10:17 order=0
 ref nullable-struct/Amount.cs:10:14-10:17 class "Box" -> nullable-struct/Main.cs:8:14-8:17 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
 ref nullable-struct/Amount.cs:12:16-12:21 variable "Value" -> nullable-struct/Amount.cs:12:16-12:21 order=0
@@ -1960,6 +2011,14 @@ refs declarations/StaticScopeConsumer.cs:3:14-3:25 class "StaticScope" -> ok dec
 refs declarations/StaticScopeConsumer.cs:5:16-5:20 function "Call" -> ok declarations/StaticScopeConsumer.cs:5:16-5:20 function "Call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs declarations/StaticScopeConsumer.cs:6:16-6:29 function "WrongReceiver" -> ok declarations/StaticScopeConsumer.cs:6:16-6:29 function "WrongReceiver" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs declarations/StaticScopeConsumer.cs:7:16-7:27 function "PartialType" -> ok declarations/StaticScopeConsumer.cs:7:16-7:27 function "PartialType" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.cs:11:7-11:14 class "Program" -> ok foreign-parse-error/Store.cs:11:7-11:14 class "Program" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.cs:13:17-13:21 function "Main" -> ok foreign-parse-error/Store.cs:13:17-13:21 function "Main" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["foreign-parse-error/broken.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.cs:15:13-15:18 variable "store" -> ok foreign-parse-error/Store.cs:15:13-15:18 variable "store" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.cs:1:7-1:12 class "Store" -> ok foreign-parse-error/Store.cs:1:7-1:12 class "Store" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.cs:3:19-3:23 function "Save" -> ok foreign-parse-error/Store.cs:3:19-3:23 function "Save" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["foreign-parse-error/broken.py"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.cs:6:7-6:12 class "Draft" -> ok foreign-parse-error/Store.cs:6:7-6:12 class "Draft" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.cs:8:19-8:23 function "Save" -> ok foreign-parse-error/Store.cs:8:19-8:23 function "Save" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["foreign-parse-error/broken.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/broken.py:1:5-1:11 function "broken" -> ok foreign-parse-error/broken.py:1:5-1:11 function "broken" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["foreign-parse-error/broken.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-property-rename/Holder.cs:2:14-2:20 class "Holder" -> ok interface-property-rename/Holder.cs:2:14-2:20 class "Holder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" -> ok interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-property-rename/Main.cs:2:14-2:18 class "Main" -> ok interface-property-rename/Main.cs:2:14-2:18 class "Main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1978,6 +2037,12 @@ refs nested-external-base/Outer.cs:3:7-3:12 class "Outer" -> ok nested-external-
 refs nested-external-base/Outer.cs:5:17-5:24 variable "Message" -> ok nested-external-base/Outer.cs:5:17-5:24 variable "Message" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs nested-external-base/Outer.cs:6:9-6:12 function "Own" -> ok nested-external-base/Outer.cs:6:9-6:12 function "Own" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs nested-external-base/Outer.cs:8:11-8:16 class "Inner" -> ok nested-external-base/Outer.cs:8:11-8:16 class "Inner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-outside-base-field/Outer.cs:11:23-11:27 function "Text" -> ok nested-outside-base-field/Outer.cs:11:23-11:27 function "Text" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-outside-base-field/Outer.cs:12:23-12:28 function "Again" -> ok nested-outside-base-field/Outer.cs:12:23-12:28 function "Again" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-outside-base-field/Outer.cs:3:7-3:12 class "Outer" -> ok nested-outside-base-field/Outer.cs:3:7-3:12 class "Outer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" -> ok nested-outside-base-field/Outer.cs:5:20-5:27 variable "Message" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-outside-base-field/Outer.cs:6:12-6:15 function "Own" -> ok nested-outside-base-field/Outer.cs:6:12-6:15 function "Own" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-outside-base-field/Outer.cs:8:11-8:16 class "Inner" -> ok nested-outside-base-field/Outer.cs:8:11-8:16 class "Inner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs nullable-struct/Amount.cs:10:14-10:17 class "Box" -> ok nullable-struct/Amount.cs:10:14-10:17 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs nullable-struct/Amount.cs:12:16-12:21 variable "Value" -> ok nullable-struct/Amount.cs:12:16-12:21 variable "Value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["nullable-struct/Main.cs"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs nullable-struct/Amount.cs:13:16-13:21 function "Count" -> ok nullable-struct/Amount.cs:13:16-13:21 function "Count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

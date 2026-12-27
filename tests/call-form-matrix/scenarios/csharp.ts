@@ -507,6 +507,7 @@ class Program
 {
     static void Main()
     {
+        // plain @[c]words here
         var store = new Store();
         var result = typeof(Store).GetMethod("@[s]Save")!.Invoke(store, null);
         Console.WriteLine(store.@[u]Save() + result);
@@ -514,7 +515,7 @@ class Program
 }
 `,
     },
-    uses: { u: "fn" },
+    uses: { u: "fn", c: null },
     refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "Persist", unsafe: true, edits: ["fn", "u", "s"] }],
   },
