@@ -329,6 +329,94 @@ describe("an index with files of the Rust engine", () => {
     expect(await draw("rust")).toEqual(await draw("typescript"));
   });
 
+  const LIB = "function go() {}\nclass Kit {}\nconst held = [go][0];\n";
+  const PAIRS = `${LIB}module.exports = { run: go, Kit: Kit, held: held };\n`;
+  const callers = (lead: string, on = ""): string =>
+    `${lead}\n${on}run();\nfunction inside() {\n  ${on}run();\n  new ${on}Kit();\n  ${on}held();\n}\nmodule.exports = inside;\n`;
+  const PUBLISHED = [
+    "inside calls lib.js::go",
+    "inside calls lib.js::held",
+    "inside instantiates lib.js::Kit",
+    "inside uses lib.js::go",
+    "inside uses lib.js::Kit",
+    "inside uses lib.js::held",
+    "module calls lib.js::go",
+  ];
+  it.each<[string, Record<string, string>, string[]]>([
+    [
+      "files that comments refer to",
+      {
+        "globals.d.ts": "declare const version: string;\n",
+        "user.ts":
+          '/// <reference path="./globals.d.ts" />\n/// <reference path="./lost.d.ts" />\nexport const shown = version;\n',
+      },
+      ["file ./lost.d.ts type-only", "file globals.d.ts type-only"],
+    ],
+    [
+      "data that functions read",
+      {
+        "data.json": '{ "name": "it" }\n',
+        "user.js":
+          'const data = require("./data.json");\nfunction title() {\n  return data.name;\n}\nfunction none() {}\nmodule.exports = { title, none };\n',
+      },
+      ["file data.json", "title uses data.json::default"],
+    ],
+    [
+      "calls of published properties",
+      { "lib.js": PAIRS, "user.js": callers('const { run, Kit, held } = require("./lib");') },
+      ["file lib.js", ...PUBLISHED],
+    ],
+    [
+      "calls through the name of a module",
+      { "lib.js": PAIRS, "user.js": callers('const lib = require("./lib");', "lib.") },
+      ["file lib.js", ...PUBLISHED],
+    ],
+    [
+      "what is made of a variable",
+      {
+        "lib.ts": "export const Kit = class {};\n",
+        "user.ts":
+          'import * as lib from "./lib";\nimport { Kit } from "./lib";\nexport function a() {\n  return new Kit();\n}\nexport function b() {\n  return new lib.Kit();\n}\nexport function c(Own: new () => object) {\n  return new Own();\n}\n',
+      },
+      [
+        "a instantiates lib.ts::Kit",
+        "a uses lib.ts::Kit",
+        "b instantiates lib.ts::Kit",
+        "b uses lib.ts::Kit",
+        "c instantiates user.ts::Own",
+        "file lib.ts",
+      ],
+    ],
+  ])("draws %s as today", async (_, files, expected) => {
+    const root = await project(files);
+    const user = at(root, Object.keys(files).find((file) => file.startsWith("user."))!);
+    const nameOf = (id: string): string => normalizePath(id).split("/").pop()!.split("::").slice(0, 2).join("::");
+    const draw = async (engine: Engine): Promise<string[]> => {
+      const index = await build(root, engine);
+      const {
+        nodes,
+        edges,
+        callerContextCalls = [],
+      } = await buildSymbolGraphDetailed(index, {
+        files: new Set([user]),
+      });
+      const shown = edges.filter(({ label }) => ["calls", "instantiates", "uses"].includes(label ?? ""));
+      expect(shown.filter(({ to }) => !nodes.has(to))).toEqual([]);
+      const named = shown.map(({ from, to, label }) => `${nameOf(from).split("::")[1]} ${label} ${nameOf(to)}`);
+      const outer = callerContextCalls.map(({ origin, to }) => `${origin.kind} calls ${nameOf(to)}`);
+      const loads = index.graph.edges
+        .filter(({ from }) => from === user)
+        .map(({ to, typeOnly }) => {
+          const target = to.type === "file" ? normalizePath(path.relative(root, to.path)) : to.name;
+          return `file ${target}${typeOnly ? " type-only" : ""}`;
+        });
+      return [...named, ...outer, ...loads].sort();
+    };
+    const drawn = await draw("rust");
+    expect(drawn).toEqual([...expected].sort());
+    expect(drawn).toEqual(await draw("typescript"));
+  });
+
   it("keeps an export of types only if the import is", async () => {
     const root = await project({
       "kit.ts": "export interface Kit {}\nexport const run = 1;\n",
