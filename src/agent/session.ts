@@ -1126,12 +1126,14 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const doubted = [...currentSignatures.values()].filter((each) => isInDoubt(signatures.get(each.file), each));
       const kept = await mapLimit(doubted, FILE_SIGNATURE_STAT_CONCURRENCY, (each) => keepsText(signatures, each));
       const rewritten = doubted.filter((_, at) => !kept[at]).map(({ file, size }) => ({ file, bytes: size }));
+      const changes = [...rewritten, ...inputChanges];
       // A listed file among the inputs is a changed file like any other. One that nobody lists is configuration.
-      const configChanges = inputChanges.filter(({ file }) => !signatures.has(file));
+      let configurationInputChanged = inputChanges.some(({ file }) => !signatures.has(file));
       if (indexedPython) {
         const current = readPythonRootManifest(options.root);
         if (current?.digest !== indexedPython.pythonPackagingDigest) {
-          configChanges.push({ file: pythonManifestFile, bytes: current?.size ?? 0 });
+          changes.push({ file: pythonManifestFile, bytes: current?.size ?? 0 });
+          configurationInputChanged = true;
         }
       }
       // `invalidate` dropped that baseline, or a rebuild replaced it, while the files were read. The stats may predate
@@ -1140,18 +1142,14 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       if (cachedFileSignatures !== signatures) return { state: "fresh" };
       if (rewritten.length) buildsStrictly = true;
       const configurationIdentity = cachedConfigurationIdentity;
-      const diff = mergeChanges(diffAgentFileSignatures(signatures, currentSignatures), [
-        ...rewritten,
-        ...inputChanges,
-        ...configChanges,
-      ]);
+      const diff = mergeChanges(diffAgentFileSignatures(signatures, currentSignatures), changes);
       const changedPaths = diff.changedFiles;
       const configurationFileChanged =
         !!currentConfigurationIdentity &&
         (!!configurationIdentity?.error ||
           !!currentConfigurationIdentity.error ||
           configurationIdentity?.hash !== currentConfigurationIdentity.hash);
-      const configurationChanged = configurationFileChanged || !!configChanges.length;
+      const configurationChanged = configurationFileChanged || configurationInputChanged;
       let result: AgentFreshnessResult;
       if (!changedPaths.length && !configurationChanged) {
         result = { state: "fresh" };
