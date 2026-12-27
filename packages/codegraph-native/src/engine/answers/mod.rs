@@ -13,7 +13,7 @@ mod references;
 mod renames;
 mod things;
 
-use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, Usage, UseId};
+use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, TermId, Usage, UseId};
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
@@ -165,6 +165,15 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
         _ if one == other => true,
         Sharing::Package => generation.unit(one) == generation.unit(other),
         Sharing::Scripts => !left.is_module && !right.is_module,
+    }
+}
+
+/// The name that a called or written type comes down to: `(*kit.Box[int])` is `Box`.
+fn name_in(facts: &FileFacts, term: TermId) -> Option<UseId> {
+    match facts.terms[term] {
+        Term::Name(name) => Some(name),
+        Term::Pointer(inner) | Term::Dereference(inner) | Term::Applied { base: inner, .. } => name_in(facts, inner),
+        _ => None,
     }
 }
 

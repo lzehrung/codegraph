@@ -318,7 +318,12 @@ fn swift(source: &str) -> FileFacts {
             swift_node(part, b);
         }
         let name = b.name("send");
-        b.facts.exports.push(Export { name: Some(name), target: ExportTarget::Local(name), type_only: false });
+        b.facts.exports.push(Export {
+            name: Some(name),
+            target: ExportTarget::Local(name),
+            type_only: false,
+            is_kept: false,
+        });
     })
 }
 

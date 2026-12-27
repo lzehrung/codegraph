@@ -266,7 +266,7 @@ stored_fields! {
     }
     Among { each, is_open }
     Tag { label, parameter, marks }
-    Export { name, target, type_only }
+    Export { name, target, type_only, is_kept }
     // The details come first, so that everybody knows where they start.
     FileFacts {
         details, language, lines, names, bases, imports, exports, errors, package, build_tag, is_module, is_opaque,

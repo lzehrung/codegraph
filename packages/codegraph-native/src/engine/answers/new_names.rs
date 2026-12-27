@@ -14,18 +14,18 @@
 
 use std::collections::HashSet;
 
-use super::references::{is_exported_key, Doubt, DoubtKind, Site};
-use super::{share_names, Declared};
+use super::references::{self, Doubt, DoubtKind, Site};
+use super::{is_type, name_in, share_names, Declared};
 use crate::engine::facts::{
-    has_parts, path_of, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Lexical, Meaning,
-    Place, ScopeId, ScopeKind, Term, UseId, EXPORTS_PATH, ROOT_PATH,
+    has_parts, BaseKind, Builder, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place,
+    ScopeId, ScopeKind, Term, TypePath, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
 use crate::engine::resolve::{changed_behind_dot, ImportTarget, Module};
 use crate::engine::rules::Relation;
-use crate::engine::tables::{FileId, Modules, Renamed, Symbol, ThingKey};
+use crate::engine::tables::{FileId, Given, Modules, Renamed, Symbol, ThingKey};
 use crate::engine::work::{count, Work};
 
 /// `is_taken` says that a type around the members has the name.
@@ -136,19 +136,54 @@ fn behind_dots(
     own.chain(others).find_map(changed)
 }
 
-/// An interface that asks for the new name. As soon as some type embeds the one around the member, it can have that method
-/// from elsewhere as well, and no dot says that the member hides or meets it.
+/// An interface that asks for the new name. A method makes its type fit it, and a program can ask any value whether it does.
+/// Whatever embeds the type around a member can have that method from elsewhere as well, and no dot says that the member
+/// hides or meets it.
 fn behind_interfaces(generation: &Generation, own: &[(FileId, &Decl)], name: Name) -> Option<Doubt> {
+    let rules = generation.facts(own.first()?.0)?.rules();
+    // Where a type says itself what it fits, a method alone makes no difference.
+    if rules.related.is_some() {
+        return None;
+    }
+    let is_near = |file: FileId| own.iter().any(|(own, _)| generation.unit(*own) == generation.unit(file));
     let mut named = members_of(generation, name, Vec::new()).into_iter();
-    let (file, at, _) = named.find(|(.., decl)| decl.flags.has(Flags::SIGNATURE))?;
-    let is_embedded = |(file, decl): &(FileId, &Decl)| {
-        let names = generation.facts(*file).into_iter().flat_map(|facts| facts.names.iter());
-        let mut around = names.filter(|(_, text)| decl.container == path_of(ROOT_PATH, text.name));
-        around.any(|(_, text)| {
-            members_of(generation, text.name, Vec::new()).iter().any(|(.., decl)| decl.flags.has(Flags::EMBEDDED))
-        })
+    let (file, at, _) = named.find(|(file, _, decl)| {
+        // A lower-case name of another package is another name.
+        decl.flags.has(Flags::SIGNATURE) && (decl.flags.has(Flags::EXPORTED) || is_near(*file))
+    })?;
+    let is_met = |(file, decl): &(FileId, &Decl)| {
+        decl.flags.has(Flags::METHOD) || decl.flags.has(Flags::MEMBER) && is_embedded(generation, *file, decl.container)
     };
-    own.iter().any(is_embedded).then_some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) })
+    own.iter().any(is_met).then_some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) })
+}
+
+/// Whether some type embeds the one with a path, also under another name: an alias, or a type that is made from it.
+fn is_embedded(generation: &Generation, file: FileId, path: TypePath) -> bool {
+    let mut open = vec![(file, path)];
+    let mut known = HashSet::new();
+    while let Some((home, path)) = open.pop() {
+        if !known.insert((home, path)) {
+            continue;
+        }
+        let Some(facts) = generation.facts(home) else { continue };
+        let own = facts.decls.iter().find(|(_, decl)| is_type(decl.kind) && decl.path == path);
+        let Some(name) = own.map(|(_, decl)| facts.name(decl.name)) else { continue };
+        let mut files = generation.mentions().of([About::Name(name)]);
+        // Only its own file knows a type that a function declares.
+        files.push(home);
+        for file in files {
+            let Some(facts) = generation.facts(file) else { continue };
+            count(Work::PartsCompared, facts.bases.len());
+            let is_meant = |term| name_in(facts, term).is_some_and(|id| facts.name(facts.uses[id].name) == name);
+            for base in facts.bases.iter().filter(|base| is_meant(base.term)) {
+                if base.kind == BaseKind::Embeds {
+                    return true;
+                }
+                open.push((file, base.of));
+            }
+        }
+    }
+    false
 }
 
 /// Whether the scopes around a name say what it means. Those of a private name are the bodies of classes, and an enum
@@ -324,47 +359,14 @@ fn in_scopes(generation: &Generation, own: &[Declared], sites: &[Site], name: Na
     })
 }
 
-/// The modules from which others take a declaration by the name that it has: its own ones, and step by step those that
-/// pass it on without giving it another name. A module whose own word for it stays under the new name is none of them:
-/// `exports.name = require("./module").name`, `module.exports = { name }`.
+/// The modules from which others take a declaration by the name that it has, and would by a new one: its own ones, and those
+/// that pass it on without a clause that keeps the name.
 fn ways_out(generation: &Generation, own: &HashSet<Declared>, name: Name) -> HashSet<FileId> {
-    let is_way = |ways: &HashSet<FileId>, target: ImportTarget| matches!(target, ImportTarget::File(file) if ways.contains(&file));
-    let has_it = |ways: &HashSet<FileId>, file: FileId| {
-        let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return false };
-        count(Work::ClausesSeen, facts.exports.len());
-        let is_there = |id: ExportId| {
-            let export = &facts.exports[id];
-            let is_as_named = export.name.is_some_and(|public| facts.name(public) == name);
-            match &export.target {
-                ExportTarget::Star { .. } => leads.exports_of(id).any(|target| is_way(ways, target)),
-                ExportTarget::Own(decl) => is_as_named && own.contains(&Declared { file, decl: *decl }),
-                ExportTarget::From { imported, .. } => {
-                    let is_same = is_as_named && facts.name(*imported) == name;
-                    is_same && leads.exports_of(id).any(|target| is_way(ways, target))
-                }
-                ExportTarget::Local(local) if is_as_named && facts.name(*local) == name => {
-                    let mut imports = facts.imports.iter().filter(|(_, import)| import.local == Some(*local));
-                    let is_own = own.iter().any(|each| each.file == file);
-                    is_own || imports.any(|(id, _)| leads.targets_of(id).any(|target| is_way(ways, target)))
-                }
-                _ => false,
-            }
-        };
-        let is_kept = |at: &UseId| match facts.uses[*at].place {
-            Place::ExportAlias(id) => is_there(id),
-            _ => is_exported_key(facts, *at),
-        };
-        let found = facts.exports.iter().filter(|(id, _)| is_there(*id)).count();
-        found > 0 && found > uses_of(facts, name).filter(is_kept).count()
-    };
-    let mut ways = HashSet::new();
-    let mut open: Vec<_> = own.iter().map(|each| each.file).collect();
-    while let Some(file) = open.pop() {
-        if !ways.contains(&file) && has_it(&ways, file) {
-            ways.insert(file);
-            open.extend(generation.mentions().of([About::PassesOn(file)]));
-        }
-    }
+    // `module.exports = name` gives away a value, and the name of it to nobody.
+    let own = own.iter().map(|each| each.file).filter(|file| generation.passes(*file).clause(name).is_some());
+    let own: Vec<_> = own.collect();
+    let mut ways = references::ways_out(generation, &own, About::PassesOn);
+    ways.retain(|&module| generation.passed().follows(generation, Given { module, name }, &own) == Some(true));
     ways
 }
 

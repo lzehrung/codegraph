@@ -298,13 +298,6 @@ fn a_name_in_a_documentation_tag_is_no_use_and_still_needed() {
 
 #[test]
 fn a_declaration_that_another_one_can_belong_to_is_not_renamed_alone() {
-    // Under its new name the declaration would come back from `c` as something else.
-    let back = [
-        ("a.ts", "export function value() {}\n"),
-        ("b.ts", "export { value as it } from './a'\n"),
-        ("c.ts", "export { it as value } from './b'\n"),
-    ];
-    assert_eq!(against(&back, "|value")[0], "Linked a.ts");
     let scripts = [("one.js", "const helper = 1\n"), ("two.js", "let helper\nhelper = 2\n")];
     assert_eq!(against(&scripts, "|helper"), ["Linked two.js:1:5 helper"]);
 }
@@ -323,6 +316,111 @@ fn a_same_spelling_export_alias_keeps_its_consumers_names() {
     let renamed = uses_of(&now, "a.ts", source, "|value", Purpose::Rename);
     assert_eq!(renamed, ["b.ts:1:10 value", "use.ts:4:8 value"]);
     assert!(uses_of(&now, "a.ts", source, "|value", Purpose::Read).contains(&"use.ts:2:6 value".to_string()));
+    // Nobody notes which module a type has led to, and only one of the two keeps the name.
+    let user = "export const run = (all: typeof import('./b')) => all.value()\n";
+    let clause = "export { value as value } from './a'\n";
+    let now = Fixture::new(&[("a.ts", source), ("b.ts", clause), ("use.ts", user)]).now();
+    let renamed = uses_of(&now, "a.ts", source, "|value", Purpose::Rename);
+    assert_eq!(renamed, ["b.ts:1:10 value", "use.ts:1:55 value", "Linked use.ts:1:55 value"]);
+}
+
+/// A clause can also give the old name back to something that had another one in between.
+#[test]
+fn a_name_that_comes_back_stays() {
+    const OPEN: [&str; 2] = ["OpenUse(SeveralMembers) use.ts:1:10 value", "OpenUse(SeveralMembers) use.ts:3:1 value"];
+    let source = "export function value() {}\n";
+    let user = "import { value } from './c'\nimport { it } from './b'\nvalue()\nit()\n";
+    let edits = |last: &str| {
+        let forward = "export { value as it } from './a'\n";
+        let files = [("a.ts", source), ("b.ts", forward), ("c.ts", last), ("use.ts", user)];
+        uses_of(&Fixture::new(&files).now(), "a.ts", source, "|value", Purpose::Rename)
+    };
+    let back = "export { it as value } from './b'\n";
+    assert_eq!(edits(back), ["b.ts:1:10 value"]);
+    // Only one of the two things that have the name here would keep it.
+    let size = "export interface value { size: number }\n";
+    let both = [format!("{back}{size}"), format!("{size}{back}")].map(|last| edits(&last));
+    assert_eq!(both, [["b.ts:1:10 value", OPEN[0], OPEN[1]], ["b.ts:1:10 value", OPEN[0], OPEN[1]]]);
+}
+
+/// What CommonJS publishes is a property with a name of its own. So a file that only names a value there keeps the name for
+/// everybody behind it, however it got the value itself.
+#[test]
+fn a_published_key_keeps_its_name() {
+    let app = "const { fee } = require('./b');\nfee();\n";
+    let own = "exports.fee = () => 9;\n";
+    let edits = |source: &str, middle: &str, quote: &str| {
+        let now = Fixture::new(&[("a.js", source), ("app.js", app), ("b.js", middle)]).now();
+        uses_of(&now, "a.js", source, quote, Purpose::Rename)
+    };
+    for (middle, expected) in [
+        ("const fee = require('./a').fee;\nmodule.exports = { fee };\n", &["b.js:1:28 fee"][..]),
+        ("const fee = require('./a').fee;\nexports.fee = fee;\n", &["b.js:1:28 fee"]),
+        ("const { fee } = require('./a');\nmodule.exports = { fee };\n", &["b.js:1:9 fee", "b.js:2:20 fee"]),
+        ("const { fee: mine } = require('./a');\nexports.fee = mine;\n", &["b.js:1:9 fee"]),
+        // It passes on all names as they are.
+        ("module.exports = require('./a');\n", &["app.js:1:9 fee", "app.js:2:1 fee"]),
+        ("const all = require('./a');\nmodule.exports = all;\n", &["app.js:1:9 fee", "app.js:2:1 fee"]),
+    ] {
+        assert_eq!(edits(own, middle, "exports.|fee"), expected, "{middle}");
+    }
+    // The names of an object that is spread stay those of its own properties.
+    let spread = "const all = { fee() {} };\nmodule.exports = { ...all };\n";
+    assert_eq!(edits(spread, "const fee = require('./a').fee;\nexports.fee = fee;\n", "{ |fee"), ["b.js:1:28 fee"]);
+    let through = "module.exports = require('./a');\n";
+    for (source, kept) in [
+        ("function fee() {}\nexports.fee = fee;\n", "a.js:2:15 fee"),
+        ("function fee() {}\nmodule.exports = { fee };\n", "a.js:2:20 fee"),
+    ] {
+        assert_eq!(edits(source, through, "|fee"), [kept], "{source}");
+    }
+    let module = "import { fee } from './a.mjs';\nexport { fee };\n";
+    let user = "import { fee } from './b.mjs';\nfee();\n";
+    let source = "export function fee() {}\n";
+    let now = Fixture::new(&[("a.mjs", source), ("app.mjs", user), ("b.mjs", module)]).now();
+    let all = ["app.mjs:1:10 fee", "app.mjs:2:1 fee", "b.mjs:1:10 fee", "b.mjs:2:10 fee"];
+    assert_eq!(uses_of(&now, "a.mjs", source, "|fee", Purpose::Rename), all);
+}
+
+/// Whoever has a module as a value finds what it publishes under names of its own, and those stay.
+#[test]
+fn a_module_in_other_hands_keeps_what_it_publishes() {
+    let users = ["const all = require('./kit');\nuse(all);\n", "module.exports = { Kit: require('./kit') };\n"];
+    for (kit, is_kept) in [
+        ("function run() {}\nmodule.exports = { run };\n", true),
+        ("function run() {}\nexports.run = run;\n", true),
+        ("class run {}\nmodule.exports = run;\n", true),
+        ("export default function run() {}\n", true),
+        ("function run() {}\nexport { run as run };\n", true),
+        ("function run() {}\nexport { run };\n", false),
+        ("export function run() {}\n", false),
+        ("export namespace Kit { export function run() {} }\n", false),
+    ] {
+        let found = users.map(|user| {
+            let now = Fixture::new(&[("kit.ts", kit), ("user.js", user)]).now();
+            uses_of(&now, "kit.ts", kit, "|run", Purpose::Rename).iter().any(|line| line.starts_with("HandedOn"))
+        });
+        assert_eq!(found, [!is_kept; 2], "{kit}");
+    }
+}
+
+/// A module that passes on another one as a whole writes its own names on the same object. One value of it is another object.
+#[test]
+fn a_new_name_is_free_in_a_module_that_passes_on_a_whole_one() {
+    let source = ("a.js", "exports.fee = () => 9;\n");
+    let taken = Some(DoubtKind::Exported);
+    for (middle, expected) in [
+        ("module.exports = require('./a');\n", taken),
+        ("const all = require('./a');\nmodule.exports = all;\n", taken),
+        ("const mine = require('./a').fee;\nmodule.exports = mine;\n", None),
+    ] {
+        let middle = format!("{middle}module.exports.sum = () => 1;\n");
+        let changed = |name| changing_to(&[source, ("b.js", &middle)], "fee", name);
+        assert_eq!([changed("sum"), changed("rate")], [expected, None], "{middle}");
+    }
+    // Nobody takes the value of a module under the name that it has inside.
+    let value = [("a.js", "function fee() {}\nmodule.exports = fee;\nmodule.exports.sum = () => 1;\n")];
+    assert_eq!(changing_to(&value, "fee", "sum"), None);
 }
 
 /// An embedded field has the name of its type, so both take a new one together.
@@ -632,6 +730,7 @@ fn a_new_name_in_go_leaves_the_selectors_of_its_spelling() {
     let read = "func sum(c Cart) int { return c.amount }\n";
     let value = "func sum(c Cart) func() int { return c.amount }\n";
     let asks = "type Summer interface{ amount() int }\nvar all Summer = Cart{}\n";
+    let whole = "type Whole struct{}\nfunc (Whole) amount() int { return 3 }\ntype Summer interface{ amount() int }\nvar all Summer = Cart{}\n";
     let inferred = "func first[T any](all ...T) T { return all[0] }\nfunc sum(c Cart) int { return first(c).amount }\n";
     let captured = Some(DoubtKind::Captured);
     for (base, rest, expected) in [
@@ -649,6 +748,19 @@ fn a_new_name_in_go_leaves_the_selectors_of_its_spelling() {
         (methods, [near, value], captured),
         (methods, [far, "var sum = Cart.amount\n"], captured),
         (methods, [far, asks], captured),
+        // The way to the member goes through another name of its type.
+        (types, ["type Same = Order\ntype Cart struct{ Same; Rest }\ntype Rest struct{ Whole }\n", whole], captured),
+        (types, ["type First = Order\ntype Same = First\ntype Cart struct{ *Same; Whole }\n", whole], captured),
+        (types, ["type Made Order\ntype Cart struct{ Made; Whole }\n", whole], captured),
+        (types, ["type Cart struct{ Order; Whole }\n", whole], captured),
+        // Only its own file knows a type that a function declares.
+        (
+            "package a\nfunc run() any {\n\ttype Order struct{ price int }\n\ttype Same = Order\n\ttype Cart struct{ Same; Whole }\n\treturn Cart{}\n}\n",
+            [whole.split_once("var").unwrap().0, ""],
+            captured,
+        ),
+        // The type itself fits the interface after that, and a program can ask any value for it.
+        (methods, ["type Cart struct{ Product }\n", asks], captured),
         (asked, ["type Cart interface{ Order; Product }\n", value], captured),
         // The selector names the way to its member, or one that is nearer still.
         (
@@ -659,14 +771,25 @@ fn a_new_name_in_go_leaves_the_selectors_of_its_spelling() {
         (types, ["type Cart struct{ Order; Product; amount int }\n", read], None),
         (types, ["type Details struct{ Order }\ntype Cart struct{ Details; Product }\n", read], None),
         (types, [near, ""], None),
-        // Nothing embeds the type of the member, or nothing else has the method that the interface asks for.
-        (methods, ["type Cart struct{ Product }\n", asks], None),
+        // Nothing embeds the type of the field, or nothing asks for the method. Code that nobody has finished can go in a circle.
+        (types, ["type Same = Order\ntype Order = Same\n", whole.split_once("var").unwrap().0], None),
+        (types, ["type Same = Order\ntype Cart struct{ Whole }\n", whole], None),
         (methods, ["type Cart struct{ Order }\n", "type Summer interface{ total() int }\n"], None),
     ] {
         let source = format!("{base}{}{}", rest[0], rest[1]);
         assert_eq!(changing_to(&[("a.go", &source)], "price", "amount"), expected, "{source}");
         assert_eq!(changing_to(&[("a.go", &source)], "price", "cost"), None, "{source}");
     }
+    // A lower-case name of another package is another name.
+    let source = format!("{methods}type Cart struct{{ Order }}\n");
+    for (path, clause, expected) in [("kit/b.go", "a", captured), ("far/b.go", "far", None)] {
+        let asks = format!("package {clause}\ntype Summer interface{{ amount() int }}\n");
+        let files = [("kit/a.go", &*source), (path, &asks), ("go.mod", "module example.com/shop\n")];
+        assert_eq!(changing_to(&files, "price", "amount"), expected, "{path}");
+    }
+    // In TypeScript a class says what it implements.
+    let source = "export class Order { price() { return 1 } }\nexport interface Summer { amount(): number }\n";
+    assert_eq!(changing_to(&[("a.ts", source)], "price", "amount"), None);
 }
 
 #[test]

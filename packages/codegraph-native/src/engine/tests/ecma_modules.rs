@@ -370,8 +370,10 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
         assert_eq!(meant(&files, user, ".|run()"), "app/job.js:1:27 run", "{copy}");
     }
     // A function that is the module has the names that are added to it.
-    let both = "function go() {}\nmodule.exports = go\nmodule.exports.run = 1\n";
-    assert_eq!(at(both, "run"), "app/lib.js:3:16 run");
+    for value in ["go", "function () {}", "() => 1"] {
+        let both = format!("function go() {{}}\nmodule.exports = {value}\nmodule.exports.run = 1\n");
+        assert_eq!(at(&both, "run"), "app/lib.js:3:16 run", "{value}");
+    }
     assert_eq!(at("if (typeof module === 'object') { module.exports = { run: 1 } }\n", "run"), "app/lib.js:1:54 run");
     // The one value of a module can be an object with members of its own.
     let value = [("app/lib.js", "class Job { run() {} }\nmodule.exports = new Job()\n")];

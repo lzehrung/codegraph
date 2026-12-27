@@ -5,12 +5,12 @@ use std::cell::OnceCell;
 use std::collections::HashSet;
 
 use super::members::{files_that_see, form, Form};
-use super::renames::{new_name_obstacles, obstacles};
+use super::renames::{is_public, new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, Export, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId,
-    Typing, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId, Typing,
+    Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
@@ -210,16 +210,15 @@ fn find(
         known_as.extend(labels);
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
-            let is_renamed_back = spellings(generation, name, modules, &mut known_as, &mut public);
+            spellings(generation, name, modules, &mut known_as, &mut public);
             let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
             if is_exported {
                 found.doubts.extend(unfollowed(generation, target.file, false));
             }
             // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
-            if is_exported && purpose == Purpose::Rename {
+            if purpose == Purpose::Rename && targets.iter().any(|each| is_public(generation, *each)) {
                 found.obstacles.extend(unfollowed(generation, target.file, true));
             }
-            found.obstacles.extend(is_renamed_back.then_some(linked));
         }
         (targets, decls, one_file, known_as, public, way, Ways)
     };
@@ -499,17 +498,15 @@ pub(super) fn ways_out(
 }
 
 /// Adds the names that ECMAScript imports and exports give a declaration of these modules on its way, and to `public`
-/// those that exports give it. Returns whether one of them gets back to its own name, so that an equal spelling no longer
-/// means the same name.
+/// those that exports give it.
 pub(super) fn spellings(
     generation: &Generation,
     own: Name,
     modules: Vec<FileId>,
     names: &mut HashedSet<Name>,
     public: &mut HashedSet<Name>,
-) -> bool {
+) {
     let (default, whole) = (Name::new("default"), Name::new(WHOLE));
-    let mut is_renamed_back = false;
     let mut open = vec![own];
     while let Some(name) = open.pop() {
         // `import value from` takes the one value that a module exports in place of names.
@@ -534,7 +531,6 @@ pub(super) fn spellings(
             }
         }
         for (to, is_public) in given {
-            is_renamed_back |= is_public && to == own;
             if is_public {
                 public.insert(to);
             }
@@ -543,7 +539,6 @@ pub(super) fn spellings(
             }
         }
     }
-    is_renamed_back
 }
 
 /// Leaves out declarations that every place treats like one of the others: a generated file can merge thousands.
@@ -584,8 +579,8 @@ struct Search<'g> {
 /// What only all files together decide.
 #[derive(Default)]
 struct Gathered {
-    /// Those with a clause that keeps the old name for others.
-    fixed: HashedSet<FileId>,
+    /// Whether a clause gives a target to others under a name that it keeps.
+    is_kept: bool,
     /// The names of targets that are keys as well, for a value of a type that nobody knows.
     own_keys: Vec<Doubt>,
     /// Whether a type declares another member of the name, which such a key can mean.
@@ -605,15 +600,21 @@ impl Search<'_> {
         if let Some(way) = self.way {
             found.sites.retain(|site| source_module(generation, site).unwrap_or(site.file) == way);
         }
-        if !gathered.fixed.is_empty() {
-            let (mut kept, mut unsure) = (HashedMap::default(), None);
+        if gathered.is_kept {
+            let own: Vec<_> = self.targets.iter().map(|each| each.file).collect();
+            let (mut known, mut unsure) = (HashedMap::default(), None);
             found.sites.retain(|site| {
-                let Some(module) = source_module(generation, site) else {
-                    unsure = unsure.or(Some(*site).filter(|site| site.file != self.target.file));
-                    return true;
+                let follows = match source_module(generation, site) {
+                    Some(module) => {
+                        let ask = || generation.passed().follows(generation, Given { module, name }, &own);
+                        *known.entry(module).or_insert_with(ask)
+                    }
+                    None => (site.file == self.target.file).then_some(true),
                 };
-                let keeps = || generation.passed().keeps_spelling(generation, Given { module, name }, &gathered.fixed);
-                !*kept.entry(module).or_insert_with(keeps)
+                if follows.is_none() {
+                    unsure = unsure.or(Some(*site));
+                }
+                follows != Some(false)
             });
             let doubt = |site: Site| Doubt { kind: DoubtKind::Linked, file: site.file, at: Some(site.at) };
             found.obstacles.extend(unsure.map(doubt));
@@ -687,6 +688,8 @@ impl Search<'_> {
             let own = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == self.name);
             found.obstacles.extend(own.map(|(_, at)| Doubt { kind: DoubtKind::Quoted(*at), file, at: None }));
         }
+        let is_rename = self.purpose == Purpose::Rename;
+        let is_keeping = is_rename && self.generation.passes(file).keeps(self.name);
         for (id, each) in named {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
@@ -733,17 +736,8 @@ impl Search<'_> {
                 self.is_in_type && results.uses[id.index()] == Resolution::External && self.seeing().is_none();
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
             if meant.is_some() {
-                let is_rename = self.purpose == Purpose::Rename;
+                gathered.is_kept |= is_keeping && matches!(each.place, Place::Bare | Place::ExportAlias(_));
                 let is_renamed = !is_rename || self.takes_new_name(facts, each);
-                // `export { name as name }`, `export { name }` behind `import name from`, and `module.exports = { name }`:
-                // whoever takes the name from here keeps it.
-                let is_clause = each.place == Place::Bare && each.usage == Usage::Either;
-                let is_named = is_clause || matches!(each.place, Place::ExportAlias(_));
-                let is_alias = is_named && facts.name(each.name) == self.name;
-                let is_kept = if is_renamed { is_rename && is_exported_key(facts, id) } else { is_alias };
-                if is_kept && !self.is_exported_as_named(facts) {
-                    gathered.fixed.insert(file);
-                }
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {
                     let how = How::of(self.generation, file, id, reached);
@@ -796,25 +790,6 @@ impl Search<'_> {
             _ => false,
         };
         !is_alias && facts.name(each.name) == self.name
-    }
-
-    /// Whether the file exports the declaration under its own name, which changes with it. A file with such a clause has no
-    /// other exports to the compiler, so there `module.exports = { name }` is a value like any other.
-    fn is_exported_as_named(&self, facts: &FileFacts) -> bool {
-        let is_own = |export: &Export| {
-            let is_public = export.name.is_some_and(|public| facts.name(public) == self.name);
-            is_public && matches!(export.target, ExportTarget::Local(local) if facts.name(local) == self.name)
-        };
-        let is_keeping = |id: UseId, each: &Use| match each.place {
-            Place::ExportAlias(export) => is_own(&facts.exports[export]),
-            // The clause behind `import name from` passes on what the import calls the value.
-            Place::Bare if each.usage == Usage::Either => !self.takes_new_name(facts, each),
-            Place::Bare => is_exported_key(facts, id),
-            _ => false,
-        };
-        let named = facts.uses.iter().filter(|(_, each)| facts.name(each.name) == self.name);
-        let keeping = named.filter(|(id, each)| is_keeping(*id, each)).count();
-        facts.exports.iter().filter(|(_, export)| is_own(export)).count() > keeping
     }
 
     /// Whether code in a file can have a value of one of the types that declare the targets: [`files_that_see`] says why.
@@ -915,13 +890,6 @@ fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
     let first = before.len() - before.iter().rev().take_while(is_one).count();
     let last = before.len() + from.iter().take_while(is_one).count();
     &facts.uses.as_slice()[first..last]
-}
-
-/// Whether a use is the `name` in `module.exports = { name }`, which others go on to find under the same name.
-pub(super) fn is_exported_key(facts: &FileFacts, id: UseId) -> bool {
-    let is_key =
-        |role: &Use| matches!(role.place, Place::Declaration(decl) if facts.decls[decl].container == EXPORTS_PATH);
-    facts.uses[id].place == Place::Bare && roles(facts, id).iter().any(is_key)
 }
 
 /// What else the token of a use stands for.

@@ -43,7 +43,12 @@ pub(super) fn lower(source: &str) -> FileFacts {
         names.sort_unstable_by_key(|name| name.index());
         names.dedup();
         for name in names {
-            b.facts.exports.push(Export { name: Some(name), target: ExportTarget::Local(name), type_only: false });
+            b.facts.exports.push(Export {
+                name: Some(name),
+                target: ExportTarget::Local(name),
+                type_only: false,
+                is_kept: false,
+            });
         }
     })
 }

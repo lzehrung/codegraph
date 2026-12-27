@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use super::{FileId, Reads};
-use crate::engine::facts::FileFacts;
+use crate::engine::facts::{FileFacts, WHOLE};
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::work::{count, Work};
 
@@ -34,6 +34,8 @@ pub(crate) struct Passes {
     /// What its clauses say of each name, sorted by the names.
     clauses: Vec<(Name, Clause)>,
     pub stars: Stars,
+    /// The names that stay when what they stand for gets another one, sorted. No lookup asks for that.
+    pub kept: Vec<Name>,
 }
 
 /// What a module says itself of a name that it exports.
@@ -67,7 +69,7 @@ impl Stars {
 }
 
 impl Passes {
-    pub(crate) const NOTHING: Self = Self { clauses: Vec::new(), stars: Stars::NONE };
+    pub(crate) const NOTHING: Self = Self { clauses: Vec::new(), stars: Stars::NONE, kept: Vec::new() };
 
     /// The clauses can come in any order.
     pub(crate) fn new(mut clauses: Vec<(Name, Clause)>, stars: Stars) -> Self {
@@ -81,12 +83,16 @@ impl Passes {
             is_known
         });
         clauses.shrink_to_fit();
-        Self { clauses, stars }
+        Self { clauses, stars, kept: Vec::new() }
     }
 
     pub(crate) fn clause(&self, name: Name) -> Option<Clause> {
         let index = self.clauses.binary_search_by_key(&name, |(name, _)| *name).ok()?;
         Some(self.clauses[index].1)
+    }
+
+    pub(crate) fn keeps(&self, name: Name) -> bool {
+        self.kept.binary_search(&name).is_ok()
     }
 }
 
@@ -280,22 +286,25 @@ impl Passed {
         ends
     }
 
-    /// Does this exported name pass through a clause that keeps the old spelling?
-    pub(crate) fn keeps_spelling(&self, modules: &dyn Modules, asked: Given, fixed: &HashedSet<FileId>) -> bool {
+    /// Whether a name that a module gives to others changes together with the one in `own`. It does not if a clause on the
+    /// way keeps it. Nothing if the clauses do not tell where it comes from.
+    pub(crate) fn follows(&self, modules: &dyn Modules, asked: Given, own: &[FileId]) -> Option<bool> {
+        let (whole, mut found) = (Name::new(WHOLE), None);
         let mut open = vec![asked];
         let mut seen = HashedSet::default();
         while let Some(at) = open.pop() {
             if !seen.insert(at) {
                 continue;
             }
-            if at.name == asked.name && fixed.contains(&at.module) {
-                return true;
+            let passes = modules.passes(at.module);
+            if passes.keeps(at.name) {
+                return Some(false);
             }
             count(Work::ClausesSeen, 1);
-            match self.step(modules, at) {
-                Step::Take(from) => open.push(from),
-                Step::Star(module) => open.push(Given { module, ..at }),
-                Step::Fork(stars, ends) => {
+            match (self.step(modules, at), passes.clause(whole)) {
+                (Step::Take(from), _) => open.push(from),
+                (Step::Star(module), _) => open.push(Given { module, ..at }),
+                (Step::Fork(stars, ends), _) => {
                     open.extend(stars.into_iter().map(|module| Given { module, ..at }));
                     for end in ends {
                         if let End::Versions(given, variants) = end {
@@ -304,10 +313,14 @@ impl Passed {
                         }
                     }
                 }
-                Step::End(_) => {}
+                // `module.exports = require("./module")` gives away all that the other one has.
+                (Step::End(End::Nobody(_)), Some(Clause::Taken(from))) if from.name == whole => {
+                    open.push(Given { module: from.module, ..at });
+                }
+                (Step::End(_), _) => found = found.or(own.contains(&at.module).then_some(true)),
             }
         }
-        false
+        found
     }
 
     fn step(&self, modules: &dyn Modules, at: Given) -> Step {
@@ -352,7 +365,7 @@ impl Passed {
         }
         let mut behind = Behind::default();
         for at in all_behind(modules, module, |_| true) {
-            let Passes { clauses, stars } = modules.passes(at);
+            let Passes { clauses, stars, .. } = modules.passes(at);
             behind.is_open |= stars.is_open;
             behind.has_versions |= !stars.versions.is_empty();
             if stars.spreads {
@@ -433,7 +446,7 @@ impl News {
 
     /// Compares a module before and after the edit.
     pub(crate) fn note(&mut self, was: &Passes, is: &Passes) {
-        let [Passes { clauses: was, stars: before }, Passes { clauses: is, stars: after }] = [was, is];
+        let [Passes { clauses: was, stars: before, .. }, Passes { clauses: is, stars: after, .. }] = [was, is];
         self.is_all |= before != after;
         for (some, others) in [(was, is), (is, was)] {
             let is_there = |each: &&(Name, Clause)| {
