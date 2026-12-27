@@ -44,6 +44,10 @@ symbol cross-file-receivers/Other.swift::make@3:15 -[member_of]-> cross-file-rec
 symbol cross-file-receivers/Other.swift::save@2:8 -[member_of]-> cross-file-receivers/Other.swift::Other@1:7
 symbol cross-file-receivers/Repo.swift::make@3:15 -[member_of]-> cross-file-receivers/Repo.swift::Repo@1:7
 symbol cross-file-receivers/Repo.swift::save@2:8 -[member_of]-> cross-file-receivers/Repo.swift::Repo@1:7
+symbol foreign-parse-error/Store.swift::run@9:6 -[calls]-> foreign-parse-error/Store.swift::save@2:10 site=11:18
+symbol foreign-parse-error/Store.swift::run@9:6 -[instantiates]-> foreign-parse-error/Store.swift::Store@1:7 site=10:17
+symbol foreign-parse-error/Store.swift::save@2:10 -[member_of]-> foreign-parse-error/Store.swift::Store@1:7
+symbol foreign-parse-error/Store.swift::save@6:10 -[member_of]-> foreign-parse-error/Store.swift::Draft@5:7
 symbol module/Lookup.swift::CapitalizedChild@25:7 -[extends]-> module/Lookup.swift::CapitalizedBase@21:7 site=25:25
 symbol module/Lookup.swift::Foo@22:10 -[member_of]-> module/Lookup.swift::CapitalizedBase@21:7
 symbol module/Lookup.swift::PrivateHit@5:7 -[extends]-> module/Lookup.swift::GrandHit@1:7 site=5:19

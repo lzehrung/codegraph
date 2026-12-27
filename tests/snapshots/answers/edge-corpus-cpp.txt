@@ -29,6 +29,10 @@ file macro-classes/api.hpp language=cpp identifiers=40 declarations=24 syntax=av
 file macro-classes/decoy.hpp language=cpp identifiers=12 declarations=10 syntax=available
 file macro-classes/use.cpp language=cpp identifiers=45 declarations=13 syntax=available
 file macro-recovery/recovered.hpp language=cpp identifiers=66 declarations=22 syntax=available
+file namespace-macro/box.hpp language=cpp identifiers=6 declarations=1 syntax=available
+file namespace-macro/config.hpp language=cpp identifiers=2 declarations=2 syntax=available
+file namespace-macro/other.hpp language=cpp identifiers=3 declarations=3 syntax=available
+file namespace-macro/use.cpp language=cpp identifiers=23 declarations=6 syntax=available
 file namespaced-bases/base.hpp language=cpp identifiers=28 declarations=26 syntax=available
 file namespaced-bases/imported.cpp language=cpp identifiers=7 declarations=3 syntax=available
 file namespaced-bases/macro-shadow.hpp language=cpp identifiers=1 declarations=1 syntax=available
@@ -557,6 +561,40 @@ goto macro-recovery/recovered.hpp:7:30 "source" -> ok macro-recovery/recovered.h
 goto macro-recovery/recovered.hpp:7:5 "Settings" -> ok macro-recovery/recovered.hpp:7:5-7:13 function "Settings" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-recovery/recovered.hpp:8:9 "initial_" -> ok macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-recovery/recovered.hpp:9:9 "limit_" -> ok macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/box.hpp:4:1 "LIB_NAMESPACE_BEGIN" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:5:1 "class" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:5:7 "Box" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:7:22 "return" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:7:7 "size" -> ok namespace-macro/box.hpp:7:7-7:11 variable "size" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/box.hpp:9:1 "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" via={"exportedName":"LIB_NAMESPACE_END","importedFrom":"namespace-macro/config.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto namespace-macro/config.hpp:2:9 "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/config.hpp:3:9 "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/other.hpp:3:11 "other" -> ok namespace-macro/other.hpp:3:11-3:16 class "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/other.hpp:4:7 "Box" -> ok namespace-macro/other.hpp:4:7-4:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/other.hpp:6:7 "size" -> ok namespace-macro/other.hpp:6:7-6:11 function "size" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:11:1 "LIB_NAMESPACE_BEGIN" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:12:1 "int" -> not_found "No proven C++ name in recovered syntax"
+goto namespace-macro/use.cpp:12:5 "from_inside" -> ok namespace-macro/use.cpp:12:5-12:16 function "from_inside" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:13:3 "Box" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:13:7 "b" -> ok namespace-macro/use.cpp:13:7-13:8 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:14:3 "Box" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:14:7 "c" -> ok namespace-macro/use.cpp:14:7-14:8 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:15:10 "b" -> ok namespace-macro/use.cpp:13:7-13:8 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:15:12 "size" -> not_found "No matching receiver member definition"
+goto namespace-macro/use.cpp:16:11 "size" -> not_found "No matching receiver member definition"
+goto namespace-macro/use.cpp:16:9 "c" -> ok namespace-macro/use.cpp:14:7-14:8 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:18:1 "LIB_NAMESPACE_END" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:4:5 "from_outside" -> ok namespace-macro/use.cpp:4:5-4:17 function "from_outside" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:5:12 "b" -> ok namespace-macro/use.cpp:5:12-5:13 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:5:3 "lib" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:5:8 "Box" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:6:12 "c" -> ok namespace-macro/use.cpp:6:12-6:13 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:6:3 "lib" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:6:8 "Box" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:7:10 "b" -> ok namespace-macro/use.cpp:5:12-5:13 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:7:12 "size" -> not_found "No matching receiver member definition"
+goto namespace-macro/use.cpp:8:11 "size" -> not_found "No matching receiver member definition"
+goto namespace-macro/use.cpp:8:9 "c" -> ok namespace-macro/use.cpp:6:12-6:13 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaced-bases/base.hpp:10:7 "measure" -> ok namespaced-bases/base.hpp:10:7-10:14 function "measure" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaced-bases/base.hpp:13:11 "app" -> ok namespaced-bases/base.hpp:13:11-13:14 class "app" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaced-bases/base.hpp:13:16 "detail" -> ok namespaced-bases/base.hpp:13:16-13:22 class "detail" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1251,6 +1289,7 @@ goto type-qualifiers/use.cpp:9:19 "Widget" -> not_found "No proven C++ construct
 project tests/edge-corpus/cpp/header-receivers files=24 goto=337 declarations=152 referenceTargets=182
 project tests/edge-corpus/cpp/macro-classes files=3 goto=97 declarations=47 referenceTargets=51
 project tests/edge-corpus/cpp/macro-recovery files=1 goto=66 declarations=22 referenceTargets=32
+project tests/edge-corpus/cpp/namespace-macro files=4 goto=34 declarations=12 referenceTargets=12
 project tests/edge-corpus/cpp/namespaced-bases files=6 goto=115 declarations=69 referenceTargets=71
 project tests/edge-corpus/cpp/navigation files=15 goto=347 declarations=146 referenceTargets=162
 project tests/edge-corpus/cpp/nested-bases files=2 goto=69 declarations=37 referenceTargets=38
@@ -1735,6 +1774,23 @@ ref macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" -> macro-recovery/
 ref macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" -> macro-recovery/recovered.hpp:8:9-8:17 order=0
 ref macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" -> macro-recovery/recovered.hpp:16:21-16:27 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" -> macro-recovery/recovered.hpp:9:9-9:15 order=0
+ref namespace-macro/box.hpp:7:7-7:11 variable "size" -> namespace-macro/box.hpp:7:7-7:11 order=0
+ref namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" -> namespace-macro/config.hpp:2:9-2:28 order=0
+ref namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" -> namespace-macro/box.hpp:9:1-9:18 order=0 via={"import":{"from":"config.hpp","imported":"LIB_NAMESPACE_END","includeForm":"literal","kind":"named","local":"LIB_NAMESPACE_END","resolved":"namespace-macro/config.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" -> namespace-macro/config.hpp:3:9-3:26 order=1
+ref namespace-macro/other.hpp:3:11-3:16 class "other" -> namespace-macro/other.hpp:3:11-3:16 order=0
+ref namespace-macro/other.hpp:4:7-4:10 class "Box" -> namespace-macro/other.hpp:4:7-4:10 order=0
+ref namespace-macro/other.hpp:6:7-6:11 function "size" -> namespace-macro/other.hpp:6:7-6:11 order=0
+ref namespace-macro/use.cpp:12:5-12:16 function "from_inside" -> namespace-macro/use.cpp:12:5-12:16 order=0
+ref namespace-macro/use.cpp:13:7-13:8 variable "b" -> namespace-macro/use.cpp:13:7-13:8 order=0
+ref namespace-macro/use.cpp:13:7-13:8 variable "b" -> namespace-macro/use.cpp:15:10-15:11 order=1
+ref namespace-macro/use.cpp:14:7-14:8 variable "c" -> namespace-macro/use.cpp:14:7-14:8 order=0
+ref namespace-macro/use.cpp:14:7-14:8 variable "c" -> namespace-macro/use.cpp:16:9-16:10 order=1
+ref namespace-macro/use.cpp:4:5-4:17 function "from_outside" -> namespace-macro/use.cpp:4:5-4:17 order=0
+ref namespace-macro/use.cpp:5:12-5:13 variable "b" -> namespace-macro/use.cpp:5:12-5:13 order=0
+ref namespace-macro/use.cpp:5:12-5:13 variable "b" -> namespace-macro/use.cpp:7:10-7:11 order=1
+ref namespace-macro/use.cpp:6:12-6:13 variable "c" -> namespace-macro/use.cpp:6:12-6:13 order=0
+ref namespace-macro/use.cpp:6:12-6:13 variable "c" -> namespace-macro/use.cpp:8:9-8:10 order=1
 ref namespaced-bases/base.hpp:10:7-10:14 function "measure" -> namespaced-bases/base.hpp:10:7-10:14 order=0
 ref namespaced-bases/base.hpp:10:7-10:14 function "measure" -> namespaced-bases/use.cpp:33:37-33:44 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref namespaced-bases/base.hpp:13:11-13:14 class "app" -> namespaced-bases/base.hpp:13:11-13:14 order=0
@@ -2715,6 +2771,18 @@ refs macro-recovery/recovered.hpp:7:30-7:36 variable "source" -> ok macro-recove
 refs macro-recovery/recovered.hpp:7:5-7:13 function "Settings" -> ok macro-recovery/recovered.hpp:7:5-7:13 function "Settings" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" -> ok macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" -> ok macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/box.hpp:7:7-7:11 variable "size" -> ok namespace-macro/box.hpp:7:7-7:11 variable "size" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable","unresolved_import"] affected=["namespace-macro/box.hpp","namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/box.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/box.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/other.hpp:3:11-3:16 class "other" -> ok namespace-macro/other.hpp:3:11-3:16 class "other" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/other.hpp:4:7-4:10 class "Box" -> ok namespace-macro/other.hpp:4:7-4:10 class "Box" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/other.hpp:6:7-6:11 function "size" -> ok namespace-macro/other.hpp:6:7-6:11 function "size" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/box.hpp","namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:12:5-12:16 function "from_inside" -> ok namespace-macro/use.cpp:12:5-12:16 function "from_inside" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:13:7-13:8 variable "b" -> ok namespace-macro/use.cpp:13:7-13:8 variable "b" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:14:7-14:8 variable "c" -> ok namespace-macro/use.cpp:14:7-14:8 variable "c" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:4:5-4:17 function "from_outside" -> ok namespace-macro/use.cpp:4:5-4:17 function "from_outside" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:5:12-5:13 variable "b" -> ok namespace-macro/use.cpp:5:12-5:13 variable "b" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:6:12-6:13 variable "c" -> ok namespace-macro/use.cpp:6:12-6:13 variable "c" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaced-bases/base.hpp:10:7-10:14 function "measure" -> ok namespaced-bases/base.hpp:10:7-10:14 function "measure" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaced-bases/base.hpp:13:11-13:14 class "app" -> ok namespaced-bases/base.hpp:13:11-13:14 class "app" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespaced-bases/base.hpp","namespaced-bases/imported.cpp","namespaced-bases/unproven.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaced-bases/base.hpp:13:16-13:22 class "detail" -> ok namespaced-bases/base.hpp:13:16-13:22 class "detail" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespaced-bases/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

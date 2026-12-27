@@ -33,6 +33,10 @@ file explicit-field-labels/src/repo.rs language=rust identifiers=2 declarations=
 file for-imported-unit/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: for-imported-unit/Cargo.toml"
 file for-imported-unit/src/lib.rs language=rust identifiers=22 declarations=6 syntax=available
 file for-imported-unit/src/units.rs language=rust identifiers=1 declarations=1 syntax=available
+file glob-variant/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: glob-variant/Cargo.toml"
+file glob-variant/src/lib.rs language=rust identifiers=2 declarations=2 syntax=available
+file glob-variant/src/store.rs language=rust identifiers=5 declarations=5 syntax=available
+file glob-variant/src/user.rs language=rust identifiers=10 declarations=2 syntax=available
 file inline-module-name-leak/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: inline-module-name-leak/Cargo.toml"
 file inline-module-name-leak/examples/wildcard_types.rs language=rust identifiers=8 declarations=3 syntax=available
 file inline-module-name-leak/src/lib.rs language=rust identifiers=125 declarations=42 syntax=available
@@ -636,6 +640,23 @@ goto for-imported-unit/src/lib.rs:5:9 "Unit" -> not_found "Rust pattern may bind
 goto for-imported-unit/src/lib.rs:6:13 "_value" -> ok for-imported-unit/src/lib.rs:6:13-6:19 variable "_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto for-imported-unit/src/lib.rs:6:22 "Unit" -> not_found "Rust pattern may bind this name or refer to an item"
 goto for-imported-unit/src/units.rs:1:12 "Unit" -> ok for-imported-unit/src/units.rs:1:12-1:16 class "Unit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/lib.rs:1:9 "store" -> ok glob-variant/src/lib.rs:1:9-1:14 class "store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/lib.rs:2:9 "user" -> ok glob-variant/src/lib.rs:2:9-2:13 class "user" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/store.rs:1:10 "Kind" -> ok glob-variant/src/store.rs:1:10-1:14 type "Kind" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/store.rs:2:5 "Alpha" -> ok glob-variant/src/store.rs:2:5-2:10 variable "Alpha" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/store.rs:3:5 "Beta" -> ok glob-variant/src/store.rs:3:5-3:9 variable "Beta" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/store.rs:6:10 "Other" -> ok glob-variant/src/store.rs:6:10-6:15 type "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/store.rs:7:5 "Beta" -> ok glob-variant/src/store.rs:7:5-7:9 variable "Beta" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/user.rs:1:12 "store" -> ok glob-variant/src/lib.rs:1:9-1:14 class "store" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto glob-variant/src/user.rs:1:19 "Kind" -> ok glob-variant/src/store.rs:1:10-1:14 type "Kind" via={"exportedName":"Kind","importedFrom":"glob-variant/src/store.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto glob-variant/src/user.rs:2:12 "store" -> ok glob-variant/src/lib.rs:1:9-1:14 class "store" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto glob-variant/src/user.rs:2:19 "Kind" -> ok glob-variant/src/store.rs:1:10-1:14 type "Kind" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto glob-variant/src/user.rs:4:18 "Kind" -> ok glob-variant/src/store.rs:1:10-1:14 type "Kind" via={"exportedName":"Kind","importedFrom":"glob-variant/src/store.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto glob-variant/src/user.rs:4:8 "pick" -> ok glob-variant/src/user.rs:4:8-4:12 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/user.rs:5:5 "Beta" -> not_found "No matching local or imported definition"
+goto glob-variant/src/user.rs:8:19 "Kind" -> ok glob-variant/src/store.rs:1:10-1:14 type "Kind" via={"exportedName":"Kind","importedFrom":"glob-variant/src/store.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto glob-variant/src/user.rs:8:8 "again" -> ok glob-variant/src/user.rs:8:8-8:13 function "again" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto glob-variant/src/user.rs:9:5 "Beta" -> not_found "No matching local or imported definition"
 goto inline-module-name-leak/examples/wildcard_types.rs:1:14 "Ready" -> ok inline-module-name-leak/examples/wildcard_types.rs:1:14-1:19 variable "Ready" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/examples/wildcard_types.rs:1:6 "Entry" -> ok inline-module-name-leak/examples/wildcard_types.rs:1:6-1:11 type "Entry" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/examples/wildcard_types.rs:3:4 "main" -> ok inline-module-name-leak/examples/wildcard_types.rs:3:4-3:8 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1077,6 +1098,7 @@ project tests/edge-corpus/rust/custom-lib-path files=4 goto=4 declarations=2 ref
 project tests/edge-corpus/rust/deref-omits-member-false-complete files=3 goto=26 declarations=10 referenceTargets=11
 project tests/edge-corpus/rust/explicit-field-labels files=2 goto=16 declarations=4 referenceTargets=6
 project tests/edge-corpus/rust/for-imported-unit files=3 goto=23 declarations=7 referenceTargets=8
+project tests/edge-corpus/rust/glob-variant files=4 goto=17 declarations=9 referenceTargets=9
 project tests/edge-corpus/rust/inline-module-name-leak files=5 goto=146 declarations=50 referenceTargets=64
 project tests/edge-corpus/rust/invalid-path-dependency files=4 goto=6 declarations=3 referenceTargets=4
 project tests/edge-corpus/rust/let-initializer files=1 goto=60 declarations=28 referenceTargets=28
@@ -1598,6 +1620,19 @@ ref for-imported-unit/src/units.rs:1:12-1:16 class "Unit" -> for-imported-unit/s
 ref for-imported-unit/src/units.rs:1:12-1:16 class "Unit" -> for-imported-unit/src/lib.rs:3:32-3:36 order=0 via={"import":{"from":"units","kind":"namespace","localNS":"units","resolved":"for-imported-unit/src/units.rs","rustStatementStartIndex":0,"typeOnly":false},"namespaceMember":"Unit"}
 ref for-imported-unit/src/units.rs:1:12-1:16 class "Unit" -> for-imported-unit/src/lib.rs:4:23-4:27 order=1 via={"import":{"from":"crate::units","imported":"Unit","importedRange":"4:23-4:27@74:78","kind":"named","local":"Unit","localRange":"4:23-4:27@74:78","resolved":"for-imported-unit/src/units.rs","rustStatementStartIndex":56,"typeOnly":false},"importBinding":"imported"}
 ref for-imported-unit/src/units.rs:1:12-1:16 class "Unit" -> for-imported-unit/src/units.rs:1:12-1:16 order=3
+ref glob-variant/src/lib.rs:1:9-1:14 class "store" -> glob-variant/src/lib.rs:1:9-1:14 order=0
+ref glob-variant/src/lib.rs:2:9-2:13 class "user" -> glob-variant/src/lib.rs:2:9-2:13 order=0
+ref glob-variant/src/store.rs:1:10-1:14 type "Kind" -> glob-variant/src/store.rs:1:10-1:14 order=0
+ref glob-variant/src/store.rs:1:10-1:14 type "Kind" -> glob-variant/src/user.rs:1:19-1:23 order=1 via={"import":{"from":"crate::store","imported":"Kind","importedRange":"1:19-1:23@18:22","kind":"named","local":"Kind","localRange":"1:19-1:23@18:22","resolved":"glob-variant/src/store.rs","rustStatementStartIndex":0,"typeOnly":false},"importBinding":"imported"}
+ref glob-variant/src/store.rs:1:10-1:14 type "Kind" -> glob-variant/src/user.rs:2:19-2:23 order=2 via={"import":{"from":"crate::store","imported":"Kind","importedRange":"1:19-1:23@18:22","kind":"named","local":"Kind","localRange":"1:19-1:23@18:22","resolved":"glob-variant/src/store.rs","rustStatementStartIndex":0,"typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref glob-variant/src/store.rs:1:10-1:14 type "Kind" -> glob-variant/src/user.rs:4:18-4:22 order=3 via={"import":{"from":"crate::store","imported":"Kind","importedRange":"1:19-1:23@18:22","kind":"named","local":"Kind","localRange":"1:19-1:23@18:22","resolved":"glob-variant/src/store.rs","rustStatementStartIndex":0,"typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref glob-variant/src/store.rs:1:10-1:14 type "Kind" -> glob-variant/src/user.rs:8:19-8:23 order=4 via={"import":{"from":"crate::store","imported":"Kind","importedRange":"1:19-1:23@18:22","kind":"named","local":"Kind","localRange":"1:19-1:23@18:22","resolved":"glob-variant/src/store.rs","rustStatementStartIndex":0,"typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref glob-variant/src/store.rs:2:5-2:10 variable "Alpha" -> glob-variant/src/store.rs:2:5-2:10 order=0
+ref glob-variant/src/store.rs:3:5-3:9 variable "Beta" -> glob-variant/src/store.rs:3:5-3:9 order=0
+ref glob-variant/src/store.rs:6:10-6:15 type "Other" -> glob-variant/src/store.rs:6:10-6:15 order=0
+ref glob-variant/src/store.rs:7:5-7:9 variable "Beta" -> glob-variant/src/store.rs:7:5-7:9 order=0
+ref glob-variant/src/user.rs:4:8-4:12 function "pick" -> glob-variant/src/user.rs:4:8-4:12 order=0
+ref glob-variant/src/user.rs:8:8-8:13 function "again" -> glob-variant/src/user.rs:8:8-8:13 order=0
 ref inline-module-name-leak/examples/wildcard_types.rs:1:14-1:19 variable "Ready" -> inline-module-name-leak/examples/wildcard_types.rs:1:14-1:19 order=0
 ref inline-module-name-leak/examples/wildcard_types.rs:1:14-1:19 variable "Ready" -> inline-module-name-leak/examples/wildcard_types.rs:5:21-5:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref inline-module-name-leak/examples/wildcard_types.rs:1:6-1:11 type "Entry" -> inline-module-name-leak/examples/wildcard_types.rs:1:6-1:11 order=0
@@ -2172,6 +2207,15 @@ refs for-imported-unit/src/lib.rs:3:14-3:19 variable "items" -> ok for-imported-
 refs for-imported-unit/src/lib.rs:3:8-3:13 function "named" -> ok for-imported-unit/src/lib.rs:3:8-3:13 function "named" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs for-imported-unit/src/lib.rs:6:13-6:19 variable "_value" -> ok for-imported-unit/src/lib.rs:6:13-6:19 variable "_value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs for-imported-unit/src/units.rs:1:12-1:16 class "Unit" -> ok for-imported-unit/src/units.rs:1:12-1:16 class "Unit" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["for-imported-unit/src/lib.rs"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/lib.rs:1:9-1:14 class "store" -> ok glob-variant/src/lib.rs:1:9-1:14 class "store" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["glob-variant/src/user.rs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/lib.rs:2:9-2:13 class "user" -> ok glob-variant/src/lib.rs:2:9-2:13 class "user" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/store.rs:1:10-1:14 type "Kind" -> ok glob-variant/src/store.rs:1:10-1:14 type "Kind" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/store.rs:2:5-2:10 variable "Alpha" -> ok glob-variant/src/store.rs:2:5-2:10 variable "Alpha" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/store.rs:3:5-3:9 variable "Beta" -> ok glob-variant/src/store.rs:3:5-3:9 variable "Beta" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["glob-variant/src/user.rs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/store.rs:6:10-6:15 type "Other" -> ok glob-variant/src/store.rs:6:10-6:15 type "Other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/store.rs:7:5-7:9 variable "Beta" -> ok glob-variant/src/store.rs:7:5-7:9 variable "Beta" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["glob-variant/src/user.rs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/user.rs:4:8-4:12 function "pick" -> ok glob-variant/src/user.rs:4:8-4:12 function "pick" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs glob-variant/src/user.rs:8:8-8:13 function "again" -> ok glob-variant/src/user.rs:8:8-8:13 function "again" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/examples/wildcard_types.rs:1:14-1:19 variable "Ready" -> ok inline-module-name-leak/examples/wildcard_types.rs:1:14-1:19 variable "Ready" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/examples/wildcard_types.rs:1:6-1:11 type "Entry" -> ok inline-module-name-leak/examples/wildcard_types.rs:1:6-1:11 type "Entry" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/examples/wildcard_types.rs:3:4-3:8 function "main" -> ok inline-module-name-leak/examples/wildcard_types.rs:3:4-3:8 function "main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

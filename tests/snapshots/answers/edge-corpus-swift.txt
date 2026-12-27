@@ -5,6 +5,8 @@ file closure-parameter-shadow/Calls.swift language=swift identifiers=49 declarat
 file cross-file-receivers/Main.swift language=swift identifiers=62 declarations=19 syntax=available
 file cross-file-receivers/Other.swift language=swift identifiers=11 declarations=5 syntax=available
 file cross-file-receivers/Repo.swift language=swift identifiers=15 declarations=7 syntax=available
+file foreign-parse-error/Store.swift language=swift identifiers=12 declarations=6 syntax=available
+file foreign-parse-error/broken.py language=python identifiers=1 declarations=1 syntax=available
 file module/Lookup.swift language=swift identifiers=47 declarations=20 syntax=available
 file module/Overloads.swift language=swift identifiers=24 declarations=9 syntax=available
 file module/ProtocolAndTypes.swift language=swift identifiers=36 declarations=19 syntax=available
@@ -163,6 +165,19 @@ goto cross-file-receivers/Repo.swift:6:18 "inherited" -> ok cross-file-receivers
 goto cross-file-receivers/Repo.swift:6:29 "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Repo.swift:6:36 "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Repo.swift:6:7 "Base" -> ok cross-file-receivers/Repo.swift:6:7-6:11 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:10:17 "Store" -> ok foreign-parse-error/Store.swift:1:7-1:12 class "Store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:10:9 "store" -> ok foreign-parse-error/Store.swift:10:9-10:14 variable "store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:11:12 "store" -> ok foreign-parse-error/Store.swift:10:9-10:14 variable "store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:11:18 "save" -> ok foreign-parse-error/Store.swift:2:10-2:14 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto foreign-parse-error/Store.swift:1:7 "Store" -> ok foreign-parse-error/Store.swift:1:7-1:12 class "Store" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:2:10 "save" -> ok foreign-parse-error/Store.swift:2:10-2:14 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:2:20 "String" -> not_found "No matching local or imported definition"
+goto foreign-parse-error/Store.swift:5:7 "Draft" -> ok foreign-parse-error/Store.swift:5:7-5:12 class "Draft" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:6:10 "save" -> ok foreign-parse-error/Store.swift:6:10-6:14 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/Store.swift:6:20 "String" -> not_found "No matching local or imported definition"
+goto foreign-parse-error/Store.swift:9:15 "String" -> not_found "No matching local or imported definition"
+goto foreign-parse-error/Store.swift:9:6 "run" -> ok foreign-parse-error/Store.swift:9:6-9:9 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto foreign-parse-error/broken.py:1:5 "broken" -> ok foreign-parse-error/broken.py:1:5-1:11 function "broken" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:10:10 "run" -> ok module/Lookup.swift:10:10-10:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:10:19 "String" -> not_found "No matching local or imported definition"
 goto module/Lookup.swift:10:28 "hit" -> ok module/Lookup.swift:2:10-2:13 function "hit" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -830,6 +845,7 @@ goto written-type-guards/Use.swift:98:8 "inherit" -> ok written-type-guards/Use.
 goto written-type-guards/Use.swift:99:5 "inheritedOnly" -> not_found "No matching local or imported definition"
 project tests/edge-corpus/swift/closure-parameter-shadow files=1 goto=49 declarations=19 referenceTargets=19
 project tests/edge-corpus/swift/cross-file-receivers files=3 goto=88 declarations=31 referenceTargets=31
+project tests/edge-corpus/swift/foreign-parse-error files=2 goto=13 declarations=7 referenceTargets=7
 project tests/edge-corpus/swift/module files=4 goto=210 declarations=75 referenceTargets=75
 project tests/edge-corpus/swift/outside-supertype files=1 goto=6 declarations=2 referenceTargets=2
 project tests/edge-corpus/swift/protocol-property-witness-rename files=2 goto=23 declarations=9 referenceTargets=9
@@ -943,6 +959,16 @@ ref cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" -> cross-file
 ref cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" -> cross-file-receivers/Repo.swift:6:18-6:27 order=1
 ref cross-file-receivers/Repo.swift:6:7-6:11 class "Base" -> cross-file-receivers/Main.swift:1:13-1:17 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cross-file-receivers/Repo.swift:6:7-6:11 class "Base" -> cross-file-receivers/Repo.swift:6:7-6:11 order=1
+ref foreign-parse-error/Store.swift:10:9-10:14 variable "store" -> foreign-parse-error/Store.swift:10:9-10:14 order=0
+ref foreign-parse-error/Store.swift:10:9-10:14 variable "store" -> foreign-parse-error/Store.swift:11:12-11:17 order=1
+ref foreign-parse-error/Store.swift:1:7-1:12 class "Store" -> foreign-parse-error/Store.swift:10:17-10:22 order=1
+ref foreign-parse-error/Store.swift:1:7-1:12 class "Store" -> foreign-parse-error/Store.swift:1:7-1:12 order=0
+ref foreign-parse-error/Store.swift:2:10-2:14 function "save" -> foreign-parse-error/Store.swift:11:18-11:22 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref foreign-parse-error/Store.swift:2:10-2:14 function "save" -> foreign-parse-error/Store.swift:2:10-2:14 order=0
+ref foreign-parse-error/Store.swift:5:7-5:12 class "Draft" -> foreign-parse-error/Store.swift:5:7-5:12 order=0
+ref foreign-parse-error/Store.swift:6:10-6:14 function "save" -> foreign-parse-error/Store.swift:6:10-6:14 order=0
+ref foreign-parse-error/Store.swift:9:6-9:9 function "run" -> foreign-parse-error/Store.swift:9:6-9:9 order=0
+ref foreign-parse-error/broken.py:1:5-1:11 function "broken" -> foreign-parse-error/broken.py:1:5-1:11 order=0
 ref module/Lookup.swift:10:10-10:13 function "run" -> module/Lookup.swift:10:10-10:13 order=0
 ref module/Lookup.swift:11:10-11:19 function "reference" -> module/Lookup.swift:11:10-11:19 order=0
 ref module/Lookup.swift:14:7-14:20 class "LocalOverload" -> module/Lookup.swift:14:7-14:20 order=0
@@ -1518,6 +1544,13 @@ refs cross-file-receivers/Repo.swift:3:15-3:19 function "make" -> ok cross-file-
 refs cross-file-receivers/Repo.swift:4:7-4:12 variable "count" -> ok cross-file-receivers/Repo.swift:4:7-4:12 variable "count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" -> ok cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Repo.swift:6:7-6:11 class "Base" -> ok cross-file-receivers/Repo.swift:6:7-6:11 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.swift:10:9-10:14 variable "store" -> ok foreign-parse-error/Store.swift:10:9-10:14 variable "store" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.swift:1:7-1:12 class "Store" -> ok foreign-parse-error/Store.swift:1:7-1:12 class "Store" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.swift:2:10-2:14 function "save" -> ok foreign-parse-error/Store.swift:2:10-2:14 function "save" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["foreign-parse-error/broken.py"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.swift:5:7-5:12 class "Draft" -> ok foreign-parse-error/Store.swift:5:7-5:12 class "Draft" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.swift:6:10-6:14 function "save" -> ok foreign-parse-error/Store.swift:6:10-6:14 function "save" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["foreign-parse-error/broken.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/Store.swift:9:6-9:9 function "run" -> ok foreign-parse-error/Store.swift:9:6-9:9 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs foreign-parse-error/broken.py:1:5-1:11 function "broken" -> ok foreign-parse-error/broken.py:1:5-1:11 function "broken" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["foreign-parse-error/broken.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs module/Lookup.swift:10:10-10:13 function "run" -> ok module/Lookup.swift:10:10-10:13 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs module/Lookup.swift:11:10-11:19 function "reference" -> ok module/Lookup.swift:11:10-11:19 function "reference" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs module/Lookup.swift:14:7-14:20 class "LocalOverload" -> ok module/Lookup.swift:14:7-14:20 class "LocalOverload" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

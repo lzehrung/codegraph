@@ -363,6 +363,7 @@ console.log(@[u1]load(), @[u2]\\u006Coad());
     proof: "rule",
     files: {
       "helpers.ts": `export function @[fn]format(value: number): string {
+  // plain @[c]words here
   return "#" + value;
 }
 `,
@@ -375,6 +376,7 @@ const total = 1;
 </template>
 `,
     },
+    uses: { c: null },
     refs: { fn: { sites: ["i"], possible: ["u"] } },
     renames: [{ of: "fn", to: "show", unsafe: true, edits: ["fn", "i", "u"] }],
   },

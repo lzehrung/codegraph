@@ -432,6 +432,7 @@ type Page struct{}
 func (Page) @[fn]Title() string { return "home" }
 
 func main() {
+	// plain @[c]words here
 	t := template.Must(template.New("p").Parse("{{.@[s]Title}}"))
 	if err := t.Execute(os.Stdout, Page{}); err != nil {
 		panic(err)
@@ -440,7 +441,7 @@ func main() {
 }
 `,
     },
-    uses: { u: "fn" },
+    uses: { u: "fn", c: null },
     refs: { fn: { sites: ["u"], optional: ["s"] } },
     renames: [{ of: "fn", to: "Heading", unsafe: true, edits: ["fn", "u", "s"] }],
   },

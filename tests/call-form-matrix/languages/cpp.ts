@@ -849,4 +849,53 @@ export const cppCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.cpp", fromName: "run" },
   },
   typeParameterReceiverCell("cpp"),
+  {
+    id: "cpp/header-declared-member-owner",
+    language: "cpp",
+    callForm: "typed-parameter",
+    files: {
+      "counter.hpp": "struct Counter {\n  int total();\n};\n",
+      "decoy.hpp": "struct Tally {\n  int total();\n};\n",
+      "use.cpp":
+        '#include "counter.hpp"\n#include "decoy.hpp"\nint read(Counter& counter) { return counter.total(); }\n',
+    },
+    use: { file: "use.cpp", line: 3, token: "total" },
+    expected: { file: "counter.hpp", line: 2, token: "total" },
+    decoy: { file: "decoy.hpp", line: 2, token: "total" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "read" },
+    extraEdges: [
+      { label: "member_of", fromFile: "counter.hpp", fromName: "total", toFile: "counter.hpp", toName: "Counter" },
+    ],
+    knownGap: {
+      reason: "A method that is only declared in a header has no link to its class",
+      classification: "common-code-miss",
+      repro: "Counter declares total(); the detailed graph has no member_of edge from total to Counter.",
+    },
+  },
+  {
+    id: "cpp/header-declared-override",
+    language: "cpp",
+    callForm: "typed-local-receiver",
+    files: {
+      "meter.hpp": "struct Meter {\n  virtual int total();\n};\n",
+      "counter.hpp": '#include "meter.hpp"\nstruct Counter : Meter {\n  int total() override;\n};\n',
+      "decoy.hpp": "struct Tally {\n  int total();\n};\n",
+      "use.cpp":
+        '#include "counter.hpp"\n#include "decoy.hpp"\nint read() { Counter counter; return counter.total(); }\n',
+    },
+    use: { file: "use.cpp", line: 3, token: "total" },
+    expected: { file: "counter.hpp", line: 3, token: "total" },
+    decoy: { file: "decoy.hpp", line: 2, token: "total" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "read" },
+    extraEdges: [
+      { label: "overrides", fromFile: "counter.hpp", fromName: "total", toFile: "meter.hpp", toName: "total" },
+    ],
+    knownGap: {
+      reason: "A method that is only declared in a header has no override link",
+      classification: "common-code-miss",
+      repro: "Counter::total() override has no overrides edge to Meter::total().",
+    },
+  },
 ];
