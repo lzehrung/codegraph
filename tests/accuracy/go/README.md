@@ -63,7 +63,7 @@ A source audit selected 30 Gin default production sites by sorting the SHA-256 o
 
 `corpus:compile -- go-answers` uses the existing sealed runner with a pinned Linux/amd64 image (Go 1.27.5). Dependency preparation archives only `go.sum`, downloads explicit locked versions with checksum verification and runs no project code. The offline stage uses a non-root user, dropped capabilities, no bind mounts, a read-only root and dependency volume, tmpfs scratch and resource limits.
 
-Only the in-repository collector is built and run. It uses `go list` for membership and standard-library `go/types` for checking source, including internal/external test variants. No corpus binary or Go test is built or run; cgo is disabled. Invalid paths, invalid records and stdout beyond 16 MiB fail the command rather than yielding partial answers.
+Only the in-repository collector is built and run. It uses `go list` for membership and standard-library `go/types` for checking source, including internal/external test variants. No corpus binary or Go test is built or run; cgo is disabled. `go-run` does run a tree, and is only for the [programs that this repository generates](../../../CONTRIBUTING.md#combine-the-forms-of-a-name). Invalid paths, invalid records and stdout beyond 16 MiB fail the command rather than yielding partial answers.
 
 The rename check accepts identifier replacements, not arbitrary rewrites. It changes the parsed identifiers, preserving source positions, and repeats checking of the selected packages against the unchanged dependency set. It compares `go/types` definitions and uses, not runtime reflection, downstream callers, link output or the behavior of tests.
 

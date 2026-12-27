@@ -5,7 +5,7 @@
     {
       "id": "accuracy-typescript-cases-navigation",
       "source": "tests/accuracy/typescript/cases/navigation",
-      "commit": "6b0977c0d05091c84c20aedc07bda1d8264d9cb1",
+      "commit": "bd2211f694c38fb105567559560d8b368c4a57f0",
       "inputSha256": "d8ec463bc4827373f42ff445798112714a7c829dcd437c988723ab9723b5d4a4",
       "answerSha256": "3fb78526f7d789e6d5df318a3ecda4284851b3961d84736a8267861d7ce00746",
       "sourceFiles": 3,
@@ -63,6 +63,17 @@
       "diagnostics": {}
     },
     {
+      "id": "edge-corpus-typescript-for-loop-scope",
+      "source": "tests/edge-corpus/typescript/for-loop-scope",
+      "commit": "b511092b896fac573b6b258e3e90defb1b9f41ab",
+      "inputSha256": "438df466a42c8b58f3d45a9df822f5f7a4d97750b85dd93c98b752d89eb2c0bb",
+      "answerSha256": "fea6b964b4141a5aa454c8f29db03fbf536bdb1e2546565a39660b10e8a39743",
+      "sourceFiles": 2,
+      "identifiers": 33,
+      "declarations": 8,
+      "diagnostics": {}
+    },
+    {
       "id": "edge-corpus-typescript-forward-call-signature-asi",
       "source": "tests/edge-corpus/typescript/forward-call-signature-asi",
       "commit": "51876a1dc8d3fdd39bd6d7f90defc45eeb86bc6e",
@@ -72,6 +83,20 @@
       "identifiers": 13,
       "declarations": 6,
       "diagnostics": {}
+    },
+    {
+      "id": "edge-corpus-typescript-grammar-forms",
+      "source": "tests/edge-corpus/typescript/grammar-forms",
+      "commit": "3753ccf78bee7693ac9871e737ddfbccf4fe9526",
+      "inputSha256": "80eb3e286fa6bbb242913207924f71a27e41b7ad1dca74e6be8b522f48939df8",
+      "answerSha256": "8e82868c25c48edf4a074a6d72f1713bb1a1f8f0cca1e88ebb479932054c9de3",
+      "sourceFiles": 11,
+      "identifiers": 160,
+      "declarations": 85,
+      "diagnostics": {
+        "2304": 1,
+        "2318": 2
+      }
     },
     {
       "id": "edge-corpus-typescript-interface-prop-literal-destructure-rename",
@@ -789,6 +814,31 @@
       "diagnostics": {
         "2305": 1,
         "2688": 1
+      }
+    },
+    {
+      "id": "semver",
+      "source": "semver",
+      "commit": "a25789b09b1192fa8414c35f2cd679ae2e1d5192",
+      "inputSha256": "10cac5bc7937ec3f9abcb578a31a359464d5e6b23ce5f1f8bafc0aa2169b256e",
+      "answerSha256": "0ccae2d588640822aa9c745d60483e4744d4c4f89cf4083dccd695d56de9d5a9",
+      "sourceFiles": 48,
+      "identifiers": 3601,
+      "declarations": 648,
+      "diagnostics": {
+        "2322": 1,
+        "2339": 95,
+        "2345": 1,
+        "2532": 17,
+        "2591": 6,
+        "7005": 17,
+        "7006": 219,
+        "7008": 4,
+        "7019": 1,
+        "7034": 12,
+        "7053": 1,
+        "18047": 21,
+        "18048": 8
       }
     },
     {

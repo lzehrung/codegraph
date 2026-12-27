@@ -693,7 +693,12 @@ impl Ecma<'_, '_> {
             }
         }
         if let (Some(from), false) = (from, names_itself) {
-            self.b.facts.exports.push(Export { name: None, target: ExportTarget::Star { from }, type_only });
+            self.b.facts.exports.push(Export {
+                name: None,
+                target: ExportTarget::Star { from },
+                type_only,
+                is_kept: false,
+            });
         }
     }
 
@@ -707,6 +712,7 @@ impl Ecma<'_, '_> {
             None => ExportTarget::Local(known),
         };
         let export = self.publish(alias.unwrap_or(name), target, type_only);
+        self.b.facts.exports[export].is_kept = alias.is_some();
         let place = if from.is_some() { Place::ReExport(export) } else { Place::Bare };
         self.b.add_use(name, place, Usage::Either);
         if let Some(alias) = alias {
@@ -716,12 +722,12 @@ impl Ecma<'_, '_> {
 
     fn publish(&mut self, name: Node, target: ExportTarget, type_only: bool) -> ExportId {
         let name = Some(self.b.spelled(name).1);
-        self.b.facts.exports.push(Export { name, target, type_only })
+        self.b.facts.exports.push(Export { name, target, type_only, is_kept: false })
     }
 
     fn publish_as(&mut self, name: &str, target: ExportTarget, type_only: bool) -> ExportId {
         let name = Some(self.b.name(name));
-        self.b.facts.exports.push(Export { name, target, type_only })
+        self.b.facts.exports.push(Export { name, target, type_only, is_kept: false })
     }
 
     /// Reads a declaration and exports the module-level names it declares.
@@ -737,10 +743,11 @@ impl Ecma<'_, '_> {
             let public = if is_default { self.b.name("default") } else { name };
             let target = ExportTarget::Local(name);
             // The overloads of a function are one export.
-            if self.b.facts.exports.as_slice().last().is_some_and(|last| last.name == Some(public)) {
+            let is_known = |last: &Export| last.name == Some(public) && last.target == target;
+            if self.b.facts.exports.as_slice().last().is_some_and(is_known) {
                 continue;
             }
-            self.b.facts.exports.push(Export { name: Some(public), target, type_only: false });
+            self.b.facts.exports.push(Export { name: Some(public), target, type_only: false, is_kept: false });
         }
     }
 }

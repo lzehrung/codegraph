@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::definition::data_behind;
-use super::{is_type, qualifier, Declared, Through};
+use super::{is_type, name_in, qualifier, Declared, Through};
 use crate::engine::facts::{
     BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Usage, Use,
     UseId, EXPORTS_PATH,
@@ -169,8 +169,8 @@ impl<'g> FileGraph<'g> {
                 decl.span.start < at.start
             });
             let Some(&(owner, decl)) = parts.get(before.saturating_sub(1)) else { continue };
-            let Term::Name(name) = named(facts, base.term) else { continue };
-            let target = Declared::all(self.generation, self.file, results, *name).next();
+            let Some(name) = name_in(facts, base.term) else { continue };
+            let target = Declared::all(self.generation, self.file, results, name).next();
             let Some(target) = target else { continue };
             let label = match base.kind {
                 BaseKind::Embeds if decl.kind != DeclKind::Interface => EdgeLabel::Implements,
@@ -246,14 +246,6 @@ impl<'g> FileGraph<'g> {
         if is_wanted && target.file != self.file {
             self.push(caller, target, EdgeLabel::Uses, None);
         }
-    }
-}
-
-/// The name a written base reduces to: `*pkg.Base[T]` is `Base`.
-fn named(facts: &FileFacts, term: crate::engine::facts::TermId) -> &Term {
-    match &facts.terms[term] {
-        Term::Pointer(inner) | Term::Applied { base: inner, .. } => named(facts, *inner),
-        other => other,
     }
 }
 

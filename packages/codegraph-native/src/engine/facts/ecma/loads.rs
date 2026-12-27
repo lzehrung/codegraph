@@ -260,7 +260,9 @@ impl Ecma<'_, '_> {
         if load.is_some() || value.kind() == "identifier" {
             self.exported_token(&published, export);
             let Some((from, call, _)) = load else {
-                self.b.facts.exports[export].target = ExportTarget::Local(self.b.spelled(value).1);
+                let local = self.b.spelled(value).1;
+                let export = &mut self.b.facts.exports[export];
+                (export.target, export.is_kept) = (ExportTarget::Local(local), true);
                 return self.node(right);
             };
             let imported = self.b.name(WHOLE);
@@ -327,7 +329,8 @@ impl Ecma<'_, '_> {
                 (decl.kind, decl.signature, decl.typing) = (DeclKind::Function, Some(signature), Typing::Unknown);
             }
             let target = if stands_for { ExportTarget::Local(name) } else { ExportTarget::Own(own) };
-            let export = self.b.facts.exports.push(Export { name: Some(name), target, type_only: false });
+            let export = Export { name: Some(name), target, type_only: false, is_kept: stands_for };
+            let export = self.b.facts.exports.push(export);
             self.exporting.push((export, self.b.scope()));
         }
     }
@@ -390,7 +393,10 @@ impl Ecma<'_, '_> {
         // Which of two values counts depends on the way through the program.
         self.publishes |= self.wholes > 1;
         let mut firsts = HashMap::new();
+        let has_clauses = self.b.facts.exports.len() > self.exporting.len();
         for (export, scope) in std::mem::take(&mut self.exporting) {
+            // In a module of clauses the compiler reads no other exports.
+            self.b.facts.exports[export].is_kept &= !has_clauses;
             let Export { name, target, .. } = &self.b.facts.exports[export];
             let (decl, is_inner) = match *target {
                 ExportTarget::Local(local) => self.b.meant(scope, local),
@@ -416,11 +422,14 @@ impl Ecma<'_, '_> {
         }
         let exports = self.b.facts.exports.as_slice();
         let named = exports.iter().find(|export| export.name == Some(whole)).map(|export| &export.target);
-        let Some(&ExportTarget::Local(name)) = named else { return };
         // `module.exports = run; module.exports.fast = value` adds a member to the function.
-        let is_meant =
-            |decl: &Decl| decl.name == name && decl.scope == Builder::module_scope() && decl.kind == DeclKind::Function;
-        let path = self.b.facts.decls.iter().find(|(_, decl)| is_meant(decl)).map(|(_, decl)| decl.path);
+        let is_meant = |id: DeclId, decl: &Decl| match named {
+            Some(ExportTarget::Local(name)) => decl.name == *name && decl.scope == Builder::module_scope(),
+            Some(ExportTarget::Own(own)) => *own == id,
+            _ => false,
+        };
+        let is_function = |(id, decl): &(DeclId, &Decl)| decl.kind == DeclKind::Function && is_meant(*id, decl);
+        let path = self.b.facts.decls.iter().find(is_function).map(|(_, decl)| decl.path);
         if let Some(of) = path.filter(|_| self.b.facts.exports.len() > 1) {
             let term = self.b.term(Term::Exports);
             self.b.base(of, BaseKind::Extends, term, None);

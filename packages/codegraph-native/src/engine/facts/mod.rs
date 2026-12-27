@@ -26,7 +26,7 @@ use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
-pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
+pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
 pub(crate) use lower::{lower, words_of, LowerError};
@@ -860,6 +860,9 @@ pub(crate) struct Export {
     pub name: Option<NameId>,
     pub target: ExportTarget,
     pub type_only: bool,
+    /// Whether the name stays when what it stands for gets another one: `export { name as name }`, and in CommonJS
+    /// `exports.name = name` and `module.exports = { name }`, where it is a property.
+    pub is_kept: bool,
 }
 
 /// Something that must hold for a Go file to be in a build. Two files with equal conditions are always built together.

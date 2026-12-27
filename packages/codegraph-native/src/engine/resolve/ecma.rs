@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use super::ecma_modules::{EcmaTarget, Loading};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, Bound, DeclKind, ExportId, ImportKind, NameShape, EXPORTS_PATH, WHOLE};
+use crate::engine::facts::{BaseKind, Bound, DeclKind, ExportId, ImportKind, NameId, NameShape, EXPORTS_PATH, WHOLE};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{Candidates, Clause, End, ExportRow, FoundBase, Given, Rest, Stars};
 
@@ -338,6 +338,12 @@ impl<'g> Resolver<'g> {
             let module = module_of(lead.target).filter(|_| lead.others.is_none())?;
             Some(Given { module, name })
         };
+        // An import can give the value another name, or the same one once more: `const name = require("./module").name`.
+        let is_apart = |local: &NameId| {
+            let import = bound.get(&facts.name(*local)).map(|id| &facts.imports[*id]);
+            import.is_some_and(|import| import.imported_span != import.local_span)
+        };
+        let mut kept = Vec::new();
         for (_, export) in facts.exports.iter() {
             if let ExportTarget::Star { from } = &export.target {
                 let lead = self.ecma_lead(self.file, from, Loading::Clause);
@@ -347,10 +353,15 @@ impl<'g> Resolver<'g> {
                     None => stars.is_open = true,
                 }
             } else if let Some(name) = export.name {
+                let is_kept = export.is_kept || matches!(&export.target, ExportTarget::Local(local) if is_apart(local));
+                kept.extend(is_kept.then(|| facts.name(name)));
                 clauses.push((facts.name(name), taken(&export.target).map_or(Clause::Own, Clause::Taken)));
             }
         }
-        Passes::new(clauses, stars)
+        kept.sort_unstable();
+        let mut passes = Passes::new(clauses, stars);
+        passes.kept = kept;
+        passes
     }
 
     /// A bare name at the top of any file.

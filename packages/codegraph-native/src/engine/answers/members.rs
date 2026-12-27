@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 use super::new_names::uses_of;
 use super::references::{references, Doubt, DoubtKind, Purpose};
 use super::things::{is_of_outside, same};
-use super::{is_type, Declared};
+use super::{is_type, name_in, Declared};
 use crate::engine::facts::{
     of_name, of_values, Base, BaseKind, Decl, DeclId, DeclKind, Family, FileFacts, Flags, Meaning, Place, ScopeKind,
     Term, TermId, TypePath, Typing, UseId, EXPORTS_PATH,
@@ -113,7 +113,7 @@ pub(crate) fn related(
         }
         for base in bases(facts, path).filter(|base| gives(base, is_static)) {
             let behind = kin.behind(file, base.term, 0);
-            let at = named(facts, base.term);
+            let at = name_in(facts, base.term);
             // A type that only gets the member hands it to whatever it implements, and leaves its other bases alone.
             let is_tied = is_whole || base.kind == BaseKind::Implements;
             if is_tied && !is_guarded {
@@ -184,15 +184,6 @@ fn bases(facts: &FileFacts, path: TypePath) -> impl Iterator<Item = &Base> {
 /// Whether the types on both sides of a clause have the same members. `implements` says nothing about static ones.
 fn gives(base: &Base, is_static: bool) -> bool {
     matches!(base.kind, BaseKind::Extends | BaseKind::Joins) || base.kind == BaseKind::Implements && !is_static
-}
-
-/// The name that a written type comes down to: `kit.Box<T>` is `Box`.
-fn named(facts: &FileFacts, term: TermId) -> Option<UseId> {
-    match facts.terms[term] {
-        Term::Name(id) => Some(id),
-        Term::Applied { base, .. } => named(facts, base),
-        _ => None,
-    }
 }
 
 /// The types around one that have the member too, step by step.
@@ -315,7 +306,7 @@ impl<'g> Kin<'g> {
                 let file = part[0].file;
                 let Some(facts) = self.generation.facts(file) else { continue };
                 let here: HashSet<_> = part.iter().map(|site| site.at.index()).collect();
-                let is_meant = |term: TermId| named(facts, term).is_some_and(|id| here.contains(&id.index()));
+                let is_meant = |term: TermId| name_in(facts, term).is_some_and(|id| here.contains(&id.index()));
                 count(Work::PartsCompared, facts.bases.len() + facts.decls.len());
                 let is_static = self.is_static;
                 for base in facts.bases.iter().filter(|base| gives(base, is_static) && is_meant(base.term)) {
@@ -342,7 +333,7 @@ impl<'g> Kin<'g> {
                 let behind = self.behind(file, **term, 0);
                 behind.is_open || behind.types.iter().any(|ty| self.seen.contains_key(ty))
             })?;
-            Some(Doubt { kind: DoubtKind::Derived, file, at: named(facts, *term) })
+            Some(Doubt { kind: DoubtKind::Derived, file, at: name_in(facts, *term) })
         })
     }
 

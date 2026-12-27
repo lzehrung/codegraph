@@ -14,11 +14,12 @@ use std::collections::HashSet;
 use super::new_names::conflicts;
 use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
-use crate::engine::facts::{Decl, Family, FileFacts, Flags, Meaning};
+use crate::engine::facts::{Builder, Decl, Family, FileFacts, Flags, Meaning};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::Module;
+use crate::engine::tables::Modules;
 
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
     let known = |target: &Declared| Some((*target, generation.facts(target.file)?, target.get(generation)?));
@@ -33,7 +34,7 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
             return None;
         }
         let holder = if is_global(facts, decl) { Module::Globals } else { Module::File(target.file) };
-        let is_held = holder == Module::Globals || decl.flags.has(Flags::EXPORTED);
+        let is_held = holder == Module::Globals || is_public(generation, target);
         is_held.then_some((holder, facts.language.family()))
     };
     own.or_else(|| {
@@ -62,6 +63,16 @@ pub(super) fn new_name_obstacles(
         found.extend(outside.map(|site| Doubt { kind: DoubtKind::Hidden, file: site.file, at: Some(site.at) }));
     }
     found
+}
+
+/// Whether its module gives a declaration to others by the name that it has inside. `module.exports = name` gives it
+/// away without one, and in `exports.name = name` that is a property, which stays.
+pub(super) fn is_public(generation: &Generation, target: Declared) -> bool {
+    let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return false };
+    let (passes, name) = (generation.passes(target.file), facts.name(decl.name));
+    // Whoever has a namespace goes on to its names without a clause.
+    let is_given = || decl.scope != Builder::module_scope() || passes.clause(name).is_some() && !passes.keeps(name);
+    decl.flags.has(Flags::EXPORTED) && is_given()
 }
 
 /// Whether a script declares it for every file.

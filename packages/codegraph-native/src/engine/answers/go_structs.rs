@@ -12,9 +12,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{is_type, Declared, Doubt, DoubtKind};
+use super::{is_type, name_in, Declared, Doubt, DoubtKind};
 use crate::engine::facts::{
-    BaseKind, Decl, DeclId, DeclKind, FileFacts, Flags, Place, Scope, ScopeId, ScopeKind, Term, TermId, UseId,
+    BaseKind, Decl, DeclId, DeclKind, FileFacts, Flags, Place, Scope, ScopeId, ScopeKind, Term, TermId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -129,15 +129,6 @@ fn is_pointer(facts: &FileFacts, callee: TermId) -> bool {
     let Place::Member(package) = facts.uses[name].place else { return false };
     facts.text(facts.uses[name].name) == "Pointer"
         && matches!(facts.terms[package], Term::Name(package) if facts.text(facts.uses[package].name) == "unsafe")
-}
-
-/// The name that a called or written type comes down to: `(*kit.Box[int])` is `Box`.
-fn name_in(facts: &FileFacts, term: TermId) -> Option<UseId> {
-    match facts.terms[term] {
-        Term::Name(name) => Some(name),
-        Term::Pointer(inner) | Term::Dereference(inner) | Term::Applied { base: inner, .. } => name_in(facts, inner),
-        _ => None,
-    }
 }
 
 /// The struct type around a field.

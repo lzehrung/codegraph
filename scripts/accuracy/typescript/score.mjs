@@ -8,7 +8,7 @@ import { readPacked, writeReport } from "../shared/files.mjs";
 import { inputDigest, textDigest, withTempTree } from "../shared/projects.mjs";
 import { scoreView } from "../shared/view-scorer.mjs";
 import { collect } from "./collect.mjs";
-import { ANSWERS, indexedFiles, programs, projects, projectTexts } from "./projects.mjs";
+import { ANSWERS, indexedFiles, isPinned, programs, projects, projectTexts } from "./projects.mjs";
 import { createRenameCheck } from "./rename-check.mjs";
 
 const PROGRAMS = "programs";
@@ -56,11 +56,11 @@ async function score(project, commit, data) {
 }
 
 const small = only === "small";
-const sets = manifest.sets.filter(({ id }) => !only || id === only || (small && !["hono", "zod"].includes(id)));
+const sets = manifest.sets.filter(({ id }) => !only || id === only || (small && !isPinned(id)));
 const withPrograms = !only || only === PROGRAMS || small;
 if (!sets.length && !withPrograms) throw new Error("No matching TypeScript answer sets.");
 const available = new Map(
-  sets.length ? projects(small ? undefined : pinned).map((project) => [project.id, project]) : [],
+  sets.length ? projects(small ? undefined : pinned, only).map((project) => [project.id, project]) : [],
 );
 for (const set of sets) {
   const project = available.get(set.id);
