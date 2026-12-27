@@ -241,7 +241,11 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
         }
     }
     let graph = graph(generation, generation.listed(), Extent::All, 1);
-    let edge = |from: Declared, to: Declared, label: EdgeLabel| format!("{} {label:?} {}", at(from), at(to));
+    // A file without code has no declarations.
+    let to_data = |to: Declared| generation.facts(to.file).is_none().then(|| generation.file(to.file).path.to_string());
+    let edge = |from: Declared, to: Declared, label: EdgeLabel| {
+        format!("{} {label:?} {}", at(from), to_data(to).unwrap_or_else(|| at(to)))
+    };
     lines.extend(graph.edges.iter().map(|each| edge(each.from, each.to, each.label)));
     lines.extend(
         graph.outer_calls.iter().map(|call| format!("{:?} calls {} at {:?}", call.origin, at(call.to), call.at)),

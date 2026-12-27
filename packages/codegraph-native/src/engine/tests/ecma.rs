@@ -746,3 +746,33 @@ fn a_local_name_with_several_declarations_means_the_one_that_fits() {
     assert_eq!([at("own: |Size"), at("own: Size = |Size")], ["main.ts:2:8 Size", "main.ts:3:9 Size"]);
     assert_eq!(at("|pad(own)"), "main.ts:6:12 pad");
 }
+
+/// The edges and the calls outside of functions that a user file gets, without the paths before the file names.
+fn drawn(files: &[(&str, &str)], user: &str) -> Vec<String> {
+    let lines = everything(&Fixture::new(files).now()).into_iter();
+    let is_drawn =
+        |line: &String| [" Calls ", " Uses ", " Instantiates ", " calls "].iter().any(|it| line.contains(it));
+    let own = lines.filter(is_drawn).filter(|line| line.starts_with(user) || line.starts_with("Module"));
+    own.map(|line| line.split(" at ").next().unwrap().replace("/p/", "")).collect()
+}
+
+/// A file without code holds one value, and a function that reads it depends on it.
+#[test]
+fn a_function_uses_the_data_that_it_reads() {
+    let at = |path: &str, user: &str| drawn(&[(path, user), ("data.json", "{}")], path);
+    for lead in
+        ["import data from './data.json'", "import * as data from './data.json'", "const data = require('./data.json')"]
+    {
+        for path in ["a.ts", "a.js"] {
+            let user = format!("{lead}\nfunction own() {{ return data.name + data.other }}\ndata.name\n");
+            assert_eq!(at(path, &user), [format!("{path}:2:10 own Uses data.json")], "{path} {lead}");
+        }
+        let other = format!("{lead}\nfunction own(data: any) {{ return data.name }}\nfunction none() {{}}\n");
+        assert!(at("a.ts", &other).is_empty(), "{lead}");
+    }
+    let mut project = Fixture::new(&[("a.ts", "import data from './data.json'\nfunction own() { return data }\n")]);
+    for text in [Some("{}"), None, Some("{}")] {
+        project.edit("data.json", text);
+        assert_eq!(everything(&project.now()), everything(&project.fresh()), "{text:?}");
+    }
+}

@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 
+use super::definition::data_behind;
 use super::{is_type, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, UseId,
+    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, Use, UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedSet;
@@ -108,6 +109,12 @@ impl<'g> FileGraph<'g> {
             for target in Declared::all(self.generation, self.file, results, id) {
                 self.usage(facts, results, id, target);
             }
+            let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
+            let data = is_wanted.then(|| data_behind(self.generation, self.file, facts, id)).flatten();
+            if let Some((caller, file)) = self.caller(facts, each).zip(data) {
+                // All that a file without code holds is one value, and nothing there has a number.
+                self.push(caller, Declared { file, decl: DeclId::new(0) }, EdgeLabel::Uses, None);
+            }
         }
     }
 
@@ -170,32 +177,37 @@ impl<'g> FileGraph<'g> {
         }
     }
 
+    /// The function around a use. The types in the signature of an overload are taken by the one that it belongs to.
+    fn caller(&self, facts: &FileFacts, each: &Use) -> Option<Declared> {
+        let decl = facts.meant(facts.enclosing_function(each.scope)?);
+        Some(Declared { file: self.file, decl })
+    }
+
     fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
         let each = &facts.uses[id];
+        let is_public = |decl: &Decl| decl.scope == Builder::module_scope() && decl.flags.has(Flags::EXPORTED);
+        let is_public = target.get(self.generation).is_some_and(is_public);
         let target = target.fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
             // It is no node.
             return;
         }
-        // The types in the signature of an overload are taken by the function that it belongs to.
-        let caller = facts.enclosing_function(each.scope).map(|decl| facts.meant(decl));
-        let caller = caller.map(|decl| Declared { file: self.file, decl });
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
-        let calls_fields = facts.rules().calls_fields;
+        // `(await import("./module")).name` needs no import that binds the module.
+        let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
+        let is_sole = each.place == Place::Bare || facts.rules().calls_fields;
         let label = match each.usage {
             // What is called by the name of a type only converts to it. No function runs.
             Usage::Call(_) if is_type(decl.kind) => None,
             // A bare name that is called is a function or holds one.
-            Usage::Call(_) if is_callable(decl.kind, decl.flags) || each.place == Place::Bare || calls_fields => {
-                Some(EdgeLabel::Calls)
-            }
+            Usage::Call(_) if is_callable(decl.kind, decl.flags) || is_sole => Some(EdgeLabel::Calls),
             Usage::Construct(_) if is_type(decl.kind) => Some(EdgeLabel::Instantiates),
             _ => None,
         };
         // `package.Name` is one site.
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
-        let Some(caller) = caller else {
+        let Some(caller) = self.caller(facts, each) else {
             if label == Some(EdgeLabel::Calls) && self.extent == Extent::All {
                 if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
                     return;
@@ -211,9 +223,6 @@ impl<'g> FileGraph<'g> {
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
-        // `(await import("./module")).name` needs no import that binds the module.
-        let is_public = decl.scope == Builder::module_scope() && decl.flags.has(Flags::EXPORTED);
-        let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
         let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
         if is_wanted && target.file != self.file {
             self.push(caller, target, EdgeLabel::Uses, None);

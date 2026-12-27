@@ -101,7 +101,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
 }
 
 /// The file without code whose content an import binds to a name.
-fn data_behind(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId) -> Option<FileId> {
+pub(super) fn data_behind(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId) -> Option<FileId> {
     let import = match (facts.uses[id].place, facts.uses[id].lexical) {
         (Place::Import(import) | Place::ImportAlias(import), _) | (Place::Bare, Lexical::Import(import)) => import,
         _ => return None,
