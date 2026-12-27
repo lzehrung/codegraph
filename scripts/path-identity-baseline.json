@@ -660,14 +660,6 @@
     {
       "file": "src/indexer/build-cache/project-snapshot.ts",
       "rule": "raw-path-key",
-      "symbol": "writeProjectIndexSnapshot",
-      "fingerprint": "1466786d2288b35e98ce504ab4555c7372d134c08a836aad8b14b23cadf906e2",
-      "expression": "setBoundedSnapshotCache ( parsedSnapshotCache , snapshotPath , { identity , compressed , payload } )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/project-snapshot.ts",
-      "rule": "raw-path-key",
       "symbol": "transformCachedProjectSnapshotModules",
       "fingerprint": "361799efe4687165f7852615f6430ed0b36f17ea807123a2012ac37cde571f03",
       "expression": "setBoundedSnapshotCache ( transformedSnapshotModulesCache , snapshotPath , cached )",
@@ -703,14 +695,6 @@
       "symbol": "writeProjectIndexSnapshot",
       "fingerprint": "4c088b0912c91ac25f3b975f602b7478afb1f1de22d741817385979b5802efed",
       "expression": "hydratedSnapshotModulesCache . delete ( snapshotPath )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/project-snapshot.ts",
-      "rule": "raw-path-key",
-      "symbol": "writeProjectIndexSnapshot",
-      "fingerprint": "630083225df75b0ce72ae3160a13be985d187fdd9637b95ca46064afae7f5afd",
-      "expression": "setBoundedSnapshotCache ( parsedSnapshotCache , bloomPath , { identity : bloomIdentity , compressed : bloomCompressed , payload : bloomPayload , } )",
       "count": 1
     },
     {

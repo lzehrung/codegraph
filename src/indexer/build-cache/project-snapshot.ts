@@ -104,7 +104,6 @@ type SnapshotFileIdentity = {
 
 type ParsedSnapshotCacheEntry = {
   identity: SnapshotFileIdentity;
-  compressed: Buffer;
   payload: unknown;
 };
 
@@ -592,7 +591,7 @@ async function readParsedSnapshot(snapshotPath: string): Promise<{ identity: Sna
   const compressed = Buffer.from(await fsp.readFile(snapshotPath));
   const payload = decodeSnapshotPayload(compressed);
   const after = await snapshotFileIdentity(snapshotPath);
-  const entry = { identity: before, compressed, payload };
+  const entry = { identity: before, payload };
   if (sameSnapshotFileIdentity(before, after)) {
     setBoundedSnapshotCache(parsedSnapshotCache, snapshotPath, entry);
   } else {
@@ -1371,7 +1370,8 @@ export async function writeProjectIndexSnapshot(
     transformedSnapshotCache.delete(snapshotPath);
     transformedSnapshotModulesCache.delete(snapshotPath);
     hydratedSnapshotModulesCache.delete(snapshotPath);
-    setBoundedSnapshotCache(parsedSnapshotCache, snapshotPath, { identity, compressed, payload });
+    // path-identity: spelling -- An entry counts only with the identity of the file at this path.
+    setBoundedSnapshotCache(parsedSnapshotCache, snapshotPath, { identity, payload });
     index.projectSnapshotIdentity = projectSnapshotIdentity;
     if (serializedBloomFilters) {
       try {
@@ -1389,9 +1389,9 @@ export async function writeProjectIndexSnapshot(
         });
         await writeSnapshotAtomically(bloomPath, bloomCompressed);
         const bloomIdentity = await snapshotFileIdentity(bloomPath);
+        // path-identity: spelling -- An entry counts only with the identity of the file at this path.
         setBoundedSnapshotCache(parsedSnapshotCache, bloomPath, {
           identity: bloomIdentity,
-          compressed: bloomCompressed,
           payload: bloomPayload,
         });
       } catch {
