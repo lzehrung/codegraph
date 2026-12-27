@@ -8,7 +8,7 @@ use super::{At, Reach, Relation, Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{python, Kind};
 use crate::engine::name::HashedSet;
-use crate::engine::resolve::{python_modules, python_names, Origin, Reason, Resolution, Ty};
+use crate::engine::resolve::{python_modules, python_names, Reason, Resolution};
 use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
@@ -48,8 +48,8 @@ pub(super) static RULES: Rules = Rules {
     member: |resolver, receiver, name, _, _| resolver.python_member(receiver, name),
     // The key in a dictionary is a value.
     key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
-    outside: |_, _, _, _, args| Ty::Outside(if args.is_empty() { Origin::Open } else { Origin::Carrier }),
-    built_in_call: |resolver, at, callee, _| resolver.python_built_in_call(at, callee),
+    outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
+    built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),
     calls_fields: false,
     renames_imports: true,
     reach: &[
@@ -60,12 +60,12 @@ pub(super) static RULES: Rules = Rules {
         (At::Key, &[]),
         (At::Label, &[Reach::Parameter, Reach::Member]),
     ],
-    related: None,
+    related: Some(answers::python::related),
     unproven: answers::python::unproven,
     new_name_obstacle: |generation, target, _, sites, name| {
         answers::python::new_name_obstacle(generation, target, sites, name)
     },
-    parted: None,
+    parted: Some(answers::python::alike),
     has_overloads: false,
     files_behind: |_, _, _| Vec::new(),
     held: Some(answers::python::held),

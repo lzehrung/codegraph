@@ -12,6 +12,7 @@ pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
 mod python;
+mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
 mod ty;

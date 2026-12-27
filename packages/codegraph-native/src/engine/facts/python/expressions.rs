@@ -49,12 +49,16 @@ const TYPE_FORMS: [&str; 30] = [
     "type",
 ];
 
-impl Python<'_, '_> {
+impl<'s> Python<'_, 's> {
     pub(super) fn expression(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
             "identifier" => {
                 let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
-                return self.b.name_term(node, Place::Bare, usage);
+                let name = self.b.name_term(node, Place::Bare, usage);
+                match self.class.filter(|_| usage == Usage::Type && self.b.text(node) == "Self") {
+                    Some(class) => Term::This { class, instance: true },
+                    None => return name,
+                }
             }
             "attribute" => return self.attribute(node),
             "call" => return self.call(node),
@@ -83,15 +87,32 @@ impl Python<'_, '_> {
                 Term::Map(Builder::unknown(), Builder::unknown())
             }
             "list" | "set" | "tuple" | "expression_list" => {
-                self.children(node);
-                Term::Sequence(Builder::unknown())
+                let each: Vec<_> = parts(node).map(|part| self.node(part)).collect();
+                Term::Sequence(self.held_by(&each))
             }
             "dictionary" => {
-                self.children(node);
-                Term::Map(Builder::unknown(), Builder::unknown())
+                let (mut keys, mut values) = (Vec::new(), Vec::new());
+                for part in parts(node) {
+                    let [key, value] = ["key", "value"].map(|side| self.field(part, side));
+                    if key.is_none() {
+                        self.node(part);
+                    }
+                    keys.push(key.unwrap_or(Builder::unknown()));
+                    values.push(value.unwrap_or(Builder::unknown()));
+                }
+                Term::Map(self.held_by(&keys), self.held_by(&values))
             }
             "binary_operator" if self.strings == Strings::Types => self.union(node),
-            "binary_operator" => self.either(node),
+            "binary_operator" => {
+                self.children(node);
+                // What a class says about its operators takes a look at its members.
+                let is_text = first_part(node).is_some_and(|left| left.kind().ends_with("string"));
+                if is_text {
+                    Term::Literal(Literal::String)
+                } else {
+                    Term::Unknown
+                }
+            }
             "boolean_operator" => self.alternatives(node, 1),
             "conditional_expression" => return self.conditional(node),
             "await" => Term::Await(self.content(node)),
@@ -107,10 +128,41 @@ impl Python<'_, '_> {
         self.b.term(term)
     }
 
+    /// What a list or a map holds. Code can add to an empty one whatever it likes.
+    fn held_by(&mut self, each: &[TermId]) -> TermId {
+        if each.is_empty() {
+            Builder::unknown()
+        } else {
+            self.any(each)
+        }
+    }
+
     fn attribute(&mut self, node: Node) -> TermId {
-        let of = self.field(node, "object").unwrap_or(Builder::unknown());
-        let Some(name) = node.child_by_field_name("attribute") else { return Builder::unknown() };
+        let object = node.child_by_field_name("object");
+        let Some((object, name)) = object.zip(node.child_by_field_name("attribute")) else { return Builder::unknown() };
+        let of = self.before_dot(object, name);
+        self.mangled(name);
         self.b.name_term(name, Place::Member(of), Usage::Read)
+    }
+
+    /// `account._Account__limit` spells what the code of the class calls `__limit`.
+    fn mangled(&mut self, name: Node) {
+        let text = self.b.text(name);
+        let own = text.strip_prefix('_').and_then(|rest| rest.find("__")).filter(|at| *at > 0);
+        let Some(at) = own.map(|at| at + 1).filter(|at| is_private(&text[*at..])) else { return };
+        let (own, span) = (self.b.name(&text[at..]), self.b.byte_span(&(name.start_byte() + at..name.end_byte())));
+        self.b.push_use(own, span, Place::Member(Builder::unknown()), Usage::Read);
+    }
+
+    /// Reads what stands before the dot of a name.
+    pub(super) fn before_dot(&mut self, object: Node, name: Node) -> TermId {
+        let of = self.node(object);
+        match self.class.filter(|_| is_private(self.b.text(name))) {
+            // Python puts the name of the class around the code into the name.
+            Some(class) => self.b.term(Term::This { class, instance: true }),
+            None if self.narrowed.contains(&self.b.text(object)) => Builder::unknown(),
+            None => of,
+        }
     }
 
     /// `a.b.c` where the syntax has it as one name.
@@ -140,11 +192,6 @@ impl Python<'_, '_> {
         Term::Union(self.b.list(&each))
     }
 
-    fn either(&mut self, node: Node) -> Term {
-        let [left, right] = ["left", "right"].map(|side| self.field(node, side).unwrap_or(Builder::unknown()));
-        Term::Either(left, right)
-    }
-
     /// Reads parts of which those behind the first `certain` ones need not run.
     fn alternatives(&mut self, node: Node, certain: usize) -> Term {
         let mut values = Vec::new();
@@ -156,16 +203,18 @@ impl Python<'_, '_> {
                 self.b.flow.join(branch, false);
             }
         }
-        match values[..] {
-            [first, second] => Term::Either(first, second),
-            _ => Term::Unknown,
+        // The test of `one if test else other` is no value of it.
+        if let [first, _, last] | [first, last] = values[..] {
+            Term::OneOf(self.b.list(&[first, last]))
+        } else {
+            Term::Unknown
         }
     }
 
     /// `one if test else other`
     fn conditional(&mut self, node: Node) -> TermId {
         let all: Vec<_> = parts(node).collect();
-        self.alternatives(node, 0);
+        let value = self.alternatives(node, 0);
         // The test always runs, although the text has it in the middle.
         if let Some(name) = all.get(1).filter(|test| self.has_walrus && test.kind() == "named_expression") {
             if let Some(target) = name.child_by_field_name("name") {
@@ -177,7 +226,7 @@ impl Python<'_, '_> {
                 known.into_iter().for_each(|(scope, variable)| self.b.bind_in(scope, variable));
             }
         }
-        Builder::unknown()
+        self.b.term(value)
     }
 
     /// `name := value`
@@ -211,7 +260,7 @@ impl Python<'_, '_> {
             let of = self.node(right);
             self.each(parts_of(clause, "right").into_iter().skip(1));
             self.b.scope = own;
-            self.b.facts.terms[source] = Term::Element { of, part: Part::Value };
+            self.b.facts.terms[source] = Term::Element { of, part: Part::Each };
         }
         self.b.leave();
         element
@@ -299,9 +348,33 @@ impl Python<'_, '_> {
             let is_spread = args.iter().any(|(_, tag)| tag.marks.has(Marks::MANY));
             python.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !is_spread)));
             let args = python.b.tagged(&args);
-            python.b.facts.terms[call] = Term::Call { callee, args };
+            let above = python.above(function, &given);
+            python.b.facts.terms[call] = above.unwrap_or(Term::Call { callee, args });
+            if let ("isinstance" | "issubclass", Some(asked)) = (form, given.first()) {
+                python.narrowed.push(python.b.text(*asked));
+            }
             call
         })
+    }
+
+    /// `super()` and `super(Class, self)` in a method: a value that only has what the class gets from others.
+    fn above(&mut self, function: Node, given: &[Node]) -> Option<Term> {
+        let class = self.receiver.filter(|_| self.b.text(function) == "super")?.class;
+        let name = self.classes.get(&class)?.name;
+        let is_own = given.is_empty() || matches!(given, [first, _] if self.b.text(*first) == name);
+        is_own.then(|| self.super_of(class))
+    }
+
+    /// A value that only has what a class gets from others.
+    pub(super) fn super_of(&mut self, class: TypePath) -> Term {
+        let above = self.supers.get(&class).copied().unwrap_or_else(|| {
+            let path = self.b.unnamed_path();
+            let bases = self.classes.get(&class).map_or(Vec::new(), |class| class.bases.clone());
+            bases.into_iter().for_each(|base| self.b.base(path, BaseKind::Extends, base, None));
+            self.supers.insert(class, path);
+            path
+        });
+        Term::This { class: above, instance: true }
     }
 
     /// Reads an argument of a call. Two functions of `typing` take types also between quotes.

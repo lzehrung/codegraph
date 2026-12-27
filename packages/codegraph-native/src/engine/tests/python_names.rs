@@ -143,7 +143,7 @@ fn a_list_says_what_can_still_use_the_name() {
     let boxed = "class Box:\n    from kit import run\n    def all(self): self.run()\n";
     let held = Fixture::new(&[files[0], ("box.py", boxed)]).now();
     let listed = uses_of(&held, "kit.py", kit, "def |run", Purpose::Read);
-    assert_eq!(listed, ["box.py:2:21 run", "OpenUse(UnknownReceiver) box.py:3:25 run"]);
+    assert_eq!(listed, ["box.py:2:21 run", "OpenUse(NoSuchMember) box.py:3:25 run"]);
     // Code that has the module as a value can take each of its names.
     let against = uses_of(&now, "kit.py", kit, "def |stop", Purpose::Rename);
     assert_eq!(against, ["user.py:1:22 stop", "HandedOn user.py:6:26 kit"]);

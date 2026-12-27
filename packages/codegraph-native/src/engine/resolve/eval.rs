@@ -434,7 +434,7 @@ impl<'g> Resolver<'g> {
             (Ty::PerBuild(types), _) => self.per_build(types.iter().map(|ty| self.element(ty.clone(), part)).collect()),
             (Ty::Sequence(_), Part::Key) => Ty::Plain,
             (Ty::Sequence(element) | Ty::Channel(element), _) => element.as_ref().clone(),
-            (Ty::Map(key, _), Part::Key) => key.as_ref().clone(),
+            (Ty::Map(key, _), Part::Key | Part::Each) => key.as_ref().clone(),
             (Ty::Map(_, value), Part::Value) => value.as_ref().clone(),
             (function @ Ty::Function(..), Part::Value) => function,
             (outside @ Ty::Outside(Origin::Closed | Origin::Open), _) => outside,
@@ -481,7 +481,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
-    fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+    pub(super) fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
         let mut parts = parts.filter(|part| !matches!(part, Ty::Plain)).peekable();
         if parts.peek().is_none() {
             return Ty::Plain;

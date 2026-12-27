@@ -2,7 +2,26 @@
 
 use super::*;
 
-impl Python<'_, '_> {
+/// Decorators whose function is still the one that the text writes.
+const DECORATORS: [&str; 12] = [
+    "abstractmethod",
+    "abstractproperty",
+    "cached_property",
+    "classmethod",
+    "deleter",
+    "final",
+    "getter",
+    "overload",
+    "override",
+    "property",
+    "setter",
+    "staticmethod",
+];
+
+/// Methods that get the class without saying so.
+const CLASS_METHODS: [&str; 3] = ["__class_getitem__", "__init_subclass__", "__new__"];
+
+impl<'s> Python<'_, 's> {
     pub(super) fn decorated(&mut self, node: Node) {
         let decorators: Vec<_> = parts(node).filter(|part| part.kind() == "decorator").collect();
         for decorator in &decorators {
@@ -24,12 +43,21 @@ impl Python<'_, '_> {
             let name = |decorator: &Node| first_part(*decorator).map_or("", |inner| last_name(self.b, inner));
             decorators.iter().map(name).any(|name| by.contains(&name))
         };
-        let (is_overload, is_property) = (is_decorated(&["overload"]), is_decorated(&["property", "cached_property"]));
+        let is_overload = is_decorated(&["overload"]);
+        let is_property = is_decorated(&["abstractproperty", "cached_property", "property"]);
+        let by = decorators.iter().map(|each| first_part(*each).map_or("", |inner| last_name(self.b, inner)));
+        let is_known = by.into_iter().all(|by| DECORATORS.contains(&by));
         let is_static = is_decorated(&["staticmethod"]);
+        let is_class = is_decorated(&["classmethod"]) || CLASS_METHODS.contains(&self.b.text(name));
         let own_name = self.name_at(name);
         let is_code_behind = self.overloads.remove(&(around, own_name));
-        let is_part = self.is_accessor(name, decorators) || is_code_behind || is_overload;
-        let mut flags = if class.is_some() { Flags::METHOD } else { Flags::default() };
+        let accessed = self.accessed(name, decorators);
+        let is_part = accessed.is_some() || is_code_behind || is_overload;
+        let is_plain = class.is_some() && !is_static && !is_class;
+        let mut flags = if is_plain { Flags::METHOD } else { Flags::default() };
+        if class.is_some_and(|class| self.classes.get(&class).is_some_and(|class| class.is_protocol)) {
+            flags |= Flags::SIGNATURE;
+        }
         if is_part {
             flags |= Flags::PART;
         }
@@ -54,21 +82,25 @@ impl Python<'_, '_> {
             self.type_parameters(node);
         }
         let scope = self.b.open(ScopeKind::Function, whole);
-        let class = class.filter(|_| !is_static);
+        let class = class.filter(|_| !is_static).map(|class| (class, is_class));
         let (signature, own) = self.held(|python| python.signature(parameters, scope, class));
         if is_code_behind {
             // A label in a call names a parameter of one of the overloads.
             let own = self.b.facts.tags.iter_mut().rev().take_while(|(at, _)| *at >= signature.params.start);
             own.for_each(|(_, tag)| tag.parameter = None);
         }
-        let results = node.child_by_field_name("return_type").map(|ty| self.annotation(ty));
-        let results = self.b.list(results.as_slice());
+        let result = node.child_by_field_name("return_type").map(|ty| self.annotation(ty));
+        let result = result.unwrap_or(Builder::unknown());
+        let results = self.b.list(&[result]);
         let signature = self.b.facts.signatures.push(Signature { results, ..signature });
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(signature);
-            if let (true, [result]) = (is_property, self.b.facts.list(results)) {
-                let result = *result;
-                self.typing(decl, Typing::Written(result));
+            let of_property = accessed.map(|first| self.b.facts.decls[first].typing);
+            if let Some(typing) = of_property.filter(|typing| *typing != Typing::Unknown) {
+                self.typing(decl, typing);
+            } else if is_property || !is_known {
+                // Nobody here knows what another decorator makes of the function.
+                self.typing(decl, Typing::Written(if is_property { result } else { Builder::unknown() }));
             }
         }
         self.b.release(held);
@@ -79,8 +111,9 @@ impl Python<'_, '_> {
         self.b.release(own);
         let receiver = self.receiver_of(parameters, class, around);
         let outer = std::mem::replace(&mut self.receiver, receiver);
+        let narrowed = std::mem::take(&mut self.narrowed);
         self.body(decl, body);
-        self.receiver = outer;
+        (self.receiver, self.narrowed) = (outer, narrowed);
         self.b.leave();
         if has_head {
             self.b.leave();
@@ -98,26 +131,23 @@ impl Python<'_, '_> {
         self.b.leave_container();
     }
 
-    /// Whether a function is another accessor of the property before it, so that the two are one thing.
-    fn is_accessor(&mut self, name: Node, decorators: &[Node]) -> bool {
+    /// The property before a function that is another accessor of it, so that the two are one thing.
+    fn accessed(&mut self, name: Node, decorators: &[Node]) -> Option<DeclId> {
         let own = self.b.text(name);
         let is_accessor = |decorator: &Node| {
             let Some(inner) = first_part(*decorator).filter(|inner| inner.kind() == "attribute") else { return false };
             let object = inner.child_by_field_name("object").map(|object| self.b.text(object));
             object == Some(own) && matches!(last_name(self.b, inner), "setter" | "getter" | "deleter")
         };
-        if !decorators.iter().any(is_accessor) {
-            return false;
-        }
-        let first = self.b.bound_here(own);
-        for decl in first.map_or(Vec::new(), |first| self.b.bound_from(first)) {
+        let first = self.b.bound_here(own).filter(|_| decorators.iter().any(is_accessor))?;
+        for decl in self.b.bound_from(first) {
             self.b.facts.decls[decl].flags |= Flags::PART;
         }
-        true
+        Some(first)
     }
 
     /// The first parameter of a method. A function inside of the method sees it too, unless it has one of that name.
-    fn receiver_of(&self, list: Option<Node>, class: Option<TypePath>, body: ScopeId) -> Option<Receiver> {
+    fn receiver_of(&self, list: Option<Node>, class: Option<(TypePath, bool)>, body: ScopeId) -> Option<Receiver> {
         let name_of = |part: Node| {
             let part = part.child_by_field_name("name").unwrap_or(part);
             let name = if part.kind() == "identifier" { Some(part) } else { first_part(part) };
@@ -125,7 +155,7 @@ impl Python<'_, '_> {
         };
         let mut names = list.into_iter().flat_map(parts).filter_map(name_of);
         match class {
-            Some(class) => names.next().map(|name| Receiver { name, class, body }),
+            Some((class, is_class)) => names.next().map(|name| Receiver { name, class, body, is_class }),
             None => self.receiver.filter(|receiver| names.all(|name| name != receiver.name)),
         }
     }
@@ -145,7 +175,7 @@ impl Python<'_, '_> {
     }
 
     /// Declares the parameters in the scope of a function. What they are set to and written with is read outside of it.
-    fn signature(&mut self, list: Option<Node>, scope: ScopeId, class: Option<TypePath>) -> Signature {
+    fn signature(&mut self, list: Option<Node>, scope: ScopeId, class: Option<(TypePath, bool)>) -> Signature {
         let mut params: Vec<(TermId, Tag)> = Vec::new();
         let mut only_named = Marks::default();
         for each in list.into_iter().flat_map(parts) {
@@ -174,7 +204,12 @@ impl Python<'_, '_> {
             let Some(name) = name.filter(|name| name.kind() == "identifier") else { continue };
             let is_one = !marks.has(Marks::MANY | Marks::ANY_NAME);
             only_named = if is_one { only_named } else { Marks::ONLY_NAMED };
-            params.push(self.parameter(each, name, scope, (marks, is_one), class.filter(|_| params.is_empty())));
+            let param = self.parameter(each, name, scope, (marks, is_one), class.filter(|_| params.is_empty()));
+            params.push(param);
+        }
+        if class.is_some_and(|(_, is_class)| is_class) && !params.is_empty() {
+            // No call passes the class.
+            params.remove(0);
         }
         let can_lack = Marks::OPTIONAL | Marks::MANY | Marks::ANY_NAME;
         let least = params.iter().filter(|(_, tag)| !tag.marks.has(can_lack)).count();
@@ -195,7 +230,7 @@ impl Python<'_, '_> {
         name: Node,
         scope: ScopeId,
         (marks, is_one): (Marks, bool),
-        class: Option<TypePath>,
+        class: Option<(TypePath, bool)>,
     ) -> (TermId, Tag) {
         let container = self.b.container();
         let decl = self.b.declare_in(name, DeclKind::Variable, Flags::PARAMETER, scope, container);
@@ -204,11 +239,21 @@ impl Python<'_, '_> {
         let ty = node.child_by_field_name("type").map(|ty| self.annotation(ty));
         self.field(node, "value");
         let (ty, marks) = match (ty, class) {
-            (None, Some(class)) => (self.b.term(Term::This { class, instance: true }), marks | Marks::RECEIVER),
+            (None, Some((class, is_class))) => {
+                (self.b.term(Term::This { class, instance: !is_class }), marks | Marks::RECEIVER)
+            }
             (Some(ty), class) => (ty, if class.is_some() { marks | Marks::RECEIVER } else { marks }),
             (None, None) => (Builder::unknown(), marks),
         };
-        self.typing(decl, if ty == Builder::unknown() { Typing::Unknown } else { Typing::Written(ty) });
+        self.typing(
+            decl,
+            match self.b.facts.terms[ty] {
+                Term::Unknown => Typing::Unknown,
+                // The class itself, and no value of it.
+                Term::This { instance: false, .. } => Typing::Value(ty),
+                _ => Typing::Written(ty),
+            },
+        );
         let label = self.b.facts.decls[decl].name;
         (ty, Tag { label: is_one.then_some(label), parameter: is_one.then_some(decl), marks })
     }
@@ -251,15 +296,17 @@ impl Python<'_, '_> {
             self.type_parameters(node);
         }
         let path = self.b.path_or_unnamed(decl);
+        let own = Class { name: self.b.text(name), bases: Vec::new(), is_enum: false, is_protocol: false };
+        self.classes.insert(path, own);
         for base in node.child_by_field_name("superclasses").into_iter().flat_map(parts) {
             self.base(base, path);
         }
         let body = node.child_by_field_name("body");
         let scope = self.b.enter(ScopeKind::Type, self.b.span(body.unwrap_or(node)));
         self.b.facts.scopes[scope].decl = decl;
-        let receiver = self.receiver.take();
+        let (receiver, class) = (self.receiver.take(), self.class.replace(path));
         self.body(decl, body);
-        self.receiver = receiver;
+        (self.receiver, self.class) = (receiver, class);
         self.b.leave();
         if has_head {
             self.b.leave();
@@ -270,7 +317,19 @@ impl Python<'_, '_> {
     fn base(&mut self, node: Node, class: TypePath) {
         if node.kind() != "keyword_argument" {
             let term = self.node(node);
-            return self.b.base(class, BaseKind::Extends, term, Some(self.b.span(node)));
+            let name = last_name(self.b, node.child_by_field_name("value").unwrap_or(node));
+            let own = self.classes.get_mut(&class);
+            // These only say what kind of class it is.
+            let is_mark = matches!(name, "ABC" | "Generic" | "Protocol" | "object");
+            if let Some(own) = own {
+                own.is_enum |= name.ends_with("Enum") || name.ends_with("Flag");
+                own.is_protocol |= name == "Protocol";
+                own.bases.extend((!is_mark).then_some(term));
+            }
+            if !is_mark {
+                self.b.base(class, BaseKind::Extends, term, Some(self.b.span(node)));
+            }
+            return;
         }
         if let Some(name) = node.child_by_field_name("name") {
             // Whatever creates the class takes the others.

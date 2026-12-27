@@ -83,6 +83,10 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         overloads: HashedSet::default(),
         strings: Strings::Values,
         receiver: None,
+        class: None,
+        classes: HashMap::new(),
+        supers: HashMap::new(),
+        narrowed: Vec::new(),
         repeated: None,
         is_for_types: false,
         has_walrus,
@@ -110,6 +114,18 @@ struct Receiver {
     /// The class, and the scope that its body is.
     class: TypePath,
     body: ScopeId,
+    /// It is the class itself: `cls`.
+    is_class: bool,
+}
+
+/// What a class says before its body.
+struct Class<'s> {
+    name: &'s str,
+    bases: Vec<TermId>,
+    /// Its variables are values of the class itself.
+    is_enum: bool,
+    /// Whatever has the same members can stand for it.
+    is_protocol: bool,
 }
 
 struct Python<'b, 's> {
@@ -124,6 +140,13 @@ struct Python<'b, 's> {
     overloads: HashedSet<(ScopeId, Name)>,
     strings: Strings,
     receiver: Option<Receiver>,
+    /// The class around the current place, whose private names the code there sees.
+    class: Option<TypePath>,
+    classes: HashMap<TypePath, Class<'s>>,
+    /// The types that stand for what classes get from others: `super()`.
+    supers: HashMap<TypePath, TypePath>,
+    /// What the function around has asked for its class, so that its written type says too little: `isinstance(it, Box)`.
+    narrowed: Vec<&'s str>,
     /// Where the string starts that has to repeat the name of a variable.
     repeated: Option<(usize, DeclId)>,
     /// Whether the code around only runs for a type checker.
@@ -154,7 +177,7 @@ impl<'s> Lowering<'s> for Python<'_, 's> {
     }
 }
 
-impl Python<'_, '_> {
+impl<'s> Python<'_, 's> {
     /// Nothing for a name that some function around has only later in the text.
     fn home(&self, name: NameId) -> Option<Home> {
         let is_block = |scope: &ScopeId| self.b.facts.scopes[*scope].kind == ScopeKind::Block;
@@ -254,9 +277,33 @@ impl Python<'_, '_> {
         self.b.facts.decls[decl].typing = typing;
     }
 
+    /// Takes note of a value that a variable or an attribute gets. Of several, those count on which its values agree.
+    fn gains(&mut self, decl: DeclId, value: TermId, is_first: bool) {
+        let Decl { typing, scope, container, .. } = self.b.facts.decls[decl];
+        let is_in_class = self.b.facts.scopes[scope].kind == ScopeKind::Type && self.receiver.is_none();
+        let is_enum = is_in_class && self.classes.get(&container).is_some_and(|class| class.is_enum);
+        let typing = match typing {
+            _ if is_enum => Typing::Value(self.b.term(Term::This { class: container, instance: true })),
+            _ if is_first => Typing::Value(value),
+            Typing::Value(known) => Typing::Value(self.any(&[known, value])),
+            known => known,
+        };
+        self.typing(decl, typing);
+    }
+
+    fn any(&mut self, values: &[TermId]) -> TermId {
+        let list = self.b.list(values);
+        self.b.term(Term::OneOf(list))
+    }
+
     fn exclude(&mut self, node: Node, why: Exclusion) {
         self.b.add_use(node, Place::Excluded(why), Usage::Read);
     }
+}
+
+/// Whether only the class around the code has a name: `__name`.
+fn is_private(name: &str) -> bool {
+    name.starts_with("__") && !name.ends_with("__")
 }
 
 /// The last word of `name`, `module.name` and `module.name(...)`, by which decorators and typing forms are known.

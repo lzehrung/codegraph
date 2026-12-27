@@ -6,7 +6,7 @@
 
 use super::python_modules::PythonTarget;
 use super::python_names::{BUILTINS, MODULE_NAMES};
-use super::ty::{Module, Origin, Ty};
+use super::ty::Module;
 use super::*;
 use crate::engine::facts::Standing;
 use crate::engine::tables::ExportRow;
@@ -76,7 +76,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// `module.name`
-    fn python_name(&self, module: PythonTarget, name: Name, seen: &mut Seen) -> Resolution {
+    pub(super) fn python_name(&self, module: PythonTarget, name: Name, seen: &mut Seen) -> Resolution {
         let own = match module {
             PythonTarget::File(file, _) if self.unit_of(file).is_none() => {
                 return Resolution::Unresolved(Reason::IncompleteUnit);
@@ -257,34 +257,11 @@ impl<'g> Resolver<'g> {
         self.python_own(self.file, name, &mut Seen::new()).or_else(child).unwrap_or(missing)
     }
 
-    /// `super()` has the members of the classes above, which nothing looks up yet.
-    pub(crate) fn python_built_in_call(&self, at: Written<'g>, callee: TermId) -> Option<Ty<'g>> {
-        let Term::Name(id) = at.at(callee).term() else { return None };
-        (at.name(id).name == Name::new("super")).then_some(Ty::Unknown)
-    }
-
     /// What a name stands for at the top of any file.
     pub(crate) fn python_outer(&self, file: FileId, name: Name) -> Resolution {
         match self.python_name(self.python_file(file), name, &mut Seen::new()) {
             Resolution::Unresolved(Reason::NoSuchMember) if BUILTINS.contains(&name) => Resolution::External,
             found => found,
-        }
-    }
-
-    /// Members of modules. Nothing says yet what a value has.
-    pub(crate) fn python_member(&self, of: &Ty<'g>, name: Name) -> Resolution {
-        let within = |module| self.python_name(module, name, &mut Seen::new());
-        match of {
-            Ty::Module(Module::File(file)) => within(self.python_file(*file)),
-            Ty::Module(Module::Directory(inside)) => within(PythonTarget::Directory(*inside)),
-            Ty::PerBuild(types) => {
-                let each = types.iter().map(|ty| self.python_member(ty, name));
-                self.whichever(each).unwrap_or(Resolution::Unresolved(Reason::UnknownReceiver))
-            }
-            Ty::Outside(Origin::Closed | Origin::Open) | Ty::Plain | Ty::Sequence(_) | Ty::Map(..) => {
-                Resolution::External
-            }
-            _ => Resolution::Unresolved(Reason::UnknownReceiver),
         }
     }
 }

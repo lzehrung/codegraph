@@ -655,6 +655,8 @@ pub(crate) enum Literal {
 pub(crate) enum Part {
     Key,
     Value,
+    /// What a loop over it gives, which are the keys of a map.
+    Each,
 }
 
 /// A written type or a value expression, reduced to what decides its members. One form serves both, because in many

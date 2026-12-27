@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Python<'_, '_> {
+impl<'s> Python<'_, 's> {
     /// Reads a statement that needs its own rule, or returns false.
     pub(super) fn statement(&mut self, node: Node) -> bool {
         match node.kind() {
@@ -16,7 +16,7 @@ impl Python<'_, '_> {
             "try_statement" => self.attempt(node),
             "with_statement" => self.managed(node),
             "match_statement" => self.selection(node),
-            "as_pattern" => self.binding(node),
+            "as_pattern" => self.binding(node, false),
             "break_statement" => self.b.flow.leave(Exit::Loop),
             "continue_statement" => self.b.flow.leave(Exit::Round),
             "return_statement" | "raise_statement" => {
@@ -42,8 +42,8 @@ impl Python<'_, '_> {
         let [left, ty, right] = ["left", "type", "right"].map(|field| node.child_by_field_name(field));
         let Some(left) = left else { return Builder::unknown() };
         let is_name = left.kind() == "identifier";
-        // Several names take their parts from a value that the text writes behind them.
-        let source = if is_name { Builder::unknown() } else { self.b.term(Term::Unknown) };
+        // The text writes the value behind the names that take it or a part of it.
+        let source = self.b.term(Term::Unknown);
         let (written, held) = match right {
             None if is_name => (self.note(left), Held::default()),
             _ => self.held(|python| python.target(left, source)),
@@ -58,22 +58,11 @@ impl Python<'_, '_> {
             Some(right) => self.node(right),
             None => Builder::unknown(),
         };
-        if !is_name {
-            self.b.facts.terms[source] = self.b.facts.terms[value];
-        }
+        self.b.facts.terms[source] =
+            if left.kind() == "attribute" { self.outward(value, 0) } else { self.b.facts.terms[value] };
         self.b.release(held);
-        if let Some((decl, is_first)) = written {
-            let known = self.b.facts.decls[decl].typing;
-            self.typing(
-                decl,
-                match (ty, known) {
-                    (Some((_, ty)), _) => Typing::Written(ty),
-                    (None, Typing::Written(_)) => known,
-                    (None, _) if is_first => Typing::Value(value),
-                    // A variable with several values has none that this knows.
-                    _ => Typing::Unknown,
-                },
-            );
+        if let Some(((decl, _), (_, ty))) = written.zip(ty) {
+            self.typing(decl, Typing::Written(ty));
         }
         value
     }
@@ -87,7 +76,8 @@ impl Python<'_, '_> {
             self.node(right);
             return;
         }
-        let (_, held) = self.held(|python| python.target(left, Builder::unknown()));
+        // What comes out has the type that was there before, as far as anybody can say.
+        let (_, held) = self.held(|python| python.write(left));
         if self.is_list(left) {
             self.list(right);
         } else {
@@ -103,7 +93,7 @@ impl Python<'_, '_> {
             "identifier" => {
                 let written = self.write(node);
                 if let Some((decl, is_first)) = written {
-                    self.typing(decl, if is_first { Typing::Value(source) } else { Typing::Unknown });
+                    self.gains(decl, source, is_first);
                 }
                 return written;
             }
@@ -132,24 +122,58 @@ impl Python<'_, '_> {
     /// `self.name = value` in a method declares an attribute of the class, unless the class has it already.
     fn attribute_target(&mut self, node: Node, source: TermId) -> Option<(DeclId, bool)> {
         let (object, name) = node.child_by_field_name("object").zip(node.child_by_field_name("attribute"))?;
-        let of = self.node(object);
+        let of = self.before_dot(object, name);
         let spelled = self.b.spelled(name).1;
         let is_receiver = |receiver: &Receiver| {
             object.kind() == "identifier" && self.b.known(self.b.text(object)) == Some(receiver.name)
         };
-        let Some(Receiver { class, body, .. }) = self.receiver.filter(is_receiver) else {
+        let Some(Receiver { class, body, is_class, .. }) = self.receiver.filter(is_receiver) else {
             self.b.add_use(name, Place::Member(of), Usage::Write);
             return None;
         };
         let spot = (body, self.b.facts.name(spelled));
-        if self.attributes.contains_key(&spot) || self.b.binds(body, spot.1) {
+        let known = self.attributes.get(&spot).or(self.variables.get(&spot)).copied();
+        if known.is_some() || self.b.binds(body, spot.1) {
             self.b.add_use(name, Place::Member(of), Usage::Write);
+            known.into_iter().for_each(|known| self.gains(known, source, false));
             return None;
         }
-        let decl = self.b.declare_in(name, DeclKind::Variable, Flags::MEMBER, body, class);
+        // Only the values of the class have it, unless a method gives it to the class.
+        let flags = if is_class { Flags::MEMBER } else { Flags::MEMBER | Flags::OPTIONAL };
+        let decl = self.b.declare_in(name, DeclKind::Variable, flags, body, class);
         self.attributes.insert(spot, decl);
-        self.typing(decl, Typing::Value(source));
+        self.gains(decl, source, true);
+        if self.classes.get(&class).is_some_and(|class| !class.bases.is_empty()) {
+            // A class above can have the attribute already.
+            let above = self.super_of(class);
+            let above = self.b.term(above);
+            self.b.add_use(name, Place::Also(above), Usage::Write);
+        }
         Some((decl, true))
+    }
+
+    /// A value as other files can read it, which do not know the names inside of a function.
+    fn outward(&mut self, value: TermId, depth: u32) -> Term {
+        let term = self.b.facts.terms[value];
+        let id = match term {
+            Term::Name(id) if self.b.facts.uses[id].place == Place::Bare => id,
+            Term::OneOf(list) if depth < 4 => {
+                let each: Vec<_> = self.b.facts.list(list).to_vec();
+                let each: Vec<_> = each.into_iter().map(|one| self.outward(one, depth + 1)).collect();
+                let each: Vec<_> = each.into_iter().map(|one| self.b.term(one)).collect();
+                return Term::OneOf(self.b.list(&each));
+            }
+            _ => return term,
+        };
+        let name = self.b.facts.uses[id].name;
+        let scope = self.home(name).map(|home| home.scope).filter(|scope| *scope != Builder::module_scope());
+        let known = scope.and_then(|scope| self.variables.get(&(scope, self.b.facts.name(name))));
+        match known.map(|known| self.b.facts.decls[*known].typing) {
+            Some(Typing::Written(ty)) => Term::Cast(ty),
+            Some(Typing::Value(value)) if depth < 4 => self.outward(value, depth + 1),
+            Some(_) => Term::Unknown,
+            None => term,
+        }
     }
 
     fn delete(&mut self, node: Node) {
@@ -226,7 +250,7 @@ impl Python<'_, '_> {
         let source = self.b.term(Term::Unknown);
         let (_, held) = self.held(|python| python.target(left, source));
         let of = self.node(right);
-        self.b.facts.terms[source] = Term::Element { of, part: Part::Value };
+        self.b.facts.terms[source] = Term::Element { of, part: Part::Each };
         self.b.start_loop();
         self.b.release(held);
         self.field(node, "body");
@@ -268,8 +292,14 @@ impl Python<'_, '_> {
 
     /// `except Error as name:`, whose name is gone behind it.
     fn handler(&mut self, node: Node) {
-        self.children(node);
         let caught = parts(node).find(|part| part.kind() == "as_pattern");
+        for part in parts(node) {
+            if Some(part) == caught {
+                self.binding(part, true);
+            } else {
+                self.node(part);
+            }
+        }
         let alias = caught.and_then(|caught| first_part(caught.child_by_field_name("alias")?));
         if let Some(alias) = alias.filter(|alias| alias.kind() == "identifier") {
             let name = self.b.spelled(alias).1;
@@ -301,12 +331,20 @@ impl Python<'_, '_> {
     }
 
     /// `value as name`
-    fn binding(&mut self, node: Node) {
+    fn binding(&mut self, node: Node, is_caught: bool) {
         let Some(value) = first_part(node) else { return };
-        self.node(value);
-        // What a context manager gives and what a handler catches takes a look at a member or a class.
+        let class = self.node(value);
+        let source = match (is_caught, value.kind()) {
+            (true, "tuple") => {
+                let Term::Sequence(classes) = self.b.facts.terms[class] else { return };
+                self.b.term(Term::Cast(classes))
+            }
+            (true, _) => self.b.term(Term::Cast(class)),
+            _ => Builder::unknown(),
+        };
         if let Some(alias) = node.child_by_field_name("alias") {
-            self.target(alias, Builder::unknown());
+            // What a context manager gives takes a look at a member.
+            self.target(alias, source);
         }
     }
 

@@ -21,6 +21,27 @@ pub(crate) fn given(_: &str) -> &'static [&'static str] {
     &GIVEN
 }
 
+/// What every value has, and every class besides, and every function.
+pub(super) static OBJECT_NAMES: Names = LazyLock::new(|| {
+    names(
+        "__annotations__ __class__ __delattr__ __dict__ __dir__ __doc__ __eq__ __format__ __ge__ __getattribute__ __getstate__
+         __gt__ __hash__ __init__ __init_subclass__ __le__ __lt__ __module__ __ne__ __new__ __reduce__ __reduce_ex__
+         __repr__ __setattr__ __sizeof__ __slots__ __str__ __subclasshook__ __weakref__",
+    )
+});
+pub(super) static CLASS_NAMES: Names = LazyLock::new(|| {
+    names(
+        "__abstractmethods__ __base__ __bases__ __basicsize__ __call__ __instancecheck__ __mro__ __name__ __qualname__
+         __subclasscheck__ __subclasses__ __type_params__ mro",
+    )
+});
+pub(super) static FUNCTION_NAMES: Names = LazyLock::new(|| {
+    names(
+        "__annotations__ __call__ __class__ __closure__ __code__ __defaults__ __dict__ __doc__ __func__ __get__ __globals__
+         __kwdefaults__ __module__ __name__ __qualname__ __self__ __wrapped__",
+    )
+});
+
 /// The modules that come with Python, in any version since 3.8. The TypeScript side has the same list
 /// (`src/util/resolution/python-source-layout.ts`).
 pub(super) static STANDARD_MODULES: Names = LazyLock::new(|| names(STANDARD_TEXT));

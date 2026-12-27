@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use super::members::{self, Related};
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
     Binder, Builder, Decl, DeclKind, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, UseId,
@@ -10,7 +11,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::python_names::BUILTINS;
-use crate::engine::resolve::{ImportTarget, Module, Reason};
+use crate::engine::resolve::{ImportTarget, Module};
 use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
 
@@ -28,7 +29,45 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
             return Some(DoubtKind::Linked);
         }
     }
-    decl.flags.has(Flags::MEMBER).then_some(DoubtKind::OpenUse(Reason::Unsupported))
+    None
+}
+
+/// The members that have to take a new name together with these. Only the code of its own class sees a private one.
+pub(crate) fn related(
+    generation: &Generation,
+    targets: &[Declared],
+    new_name: Option<Name>,
+    threads: usize,
+) -> Related {
+    let is_private = |target: &Declared| {
+        let facts = generation.facts(target.file)?;
+        let name = facts.text(target.get(generation)?.name);
+        Some(name.starts_with("__") && !name.ends_with("__"))
+    };
+    if targets.iter().any(|target| is_private(target) == Some(true)) {
+        return Related::default();
+    }
+    members::related(generation, targets, new_name, threads)
+}
+
+/// A member of another class with the name, if one of the two stands in a `Protocol`, for which every value with the same
+/// members can stand.
+pub(crate) fn alike(generation: &Generation, targets: &HashSet<Declared>, files: &[FileId], _: usize) -> Vec<Doubt> {
+    let known = |target: &Declared| Some((generation.facts(target.file)?, target.get(generation)?));
+    let own: Vec<_> = targets.iter().filter_map(known).filter(|(_, decl)| decl.flags.has(Flags::MEMBER)).collect();
+    let Some((facts, decl)) = own.first() else { return Vec::new() };
+    let name = facts.name(decl.name);
+    let is_written = own.iter().any(|(_, decl)| decl.flags.has(Flags::SIGNATURE));
+    let others = files.iter().filter_map(|file| Some((*file, generation.facts(*file)?))).flat_map(|(file, facts)| {
+        let named = facts.uses.iter().filter(move |(_, each)| facts.name(each.name) == name);
+        named.filter_map(move |(id, each)| match each.place {
+            Place::Declaration(decl) => Some((Declared { file, decl }, id, facts.decls[decl].flags)),
+            _ => None,
+        })
+    });
+    let mut others = others.filter(|(other, _, flags)| flags.has(Flags::MEMBER) && !targets.contains(other));
+    let tied = others.find(|(.., flags)| is_written || flags.has(Flags::SIGNATURE));
+    tied.map(|(other, at, _)| Doubt { kind: DoubtKind::Alike, file: other.file, at: Some(at) }).into_iter().collect()
 }
 
 /// What the new name of something would mean elsewhere, or no longer mean.

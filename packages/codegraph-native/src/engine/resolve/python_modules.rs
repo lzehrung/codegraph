@@ -4,8 +4,10 @@
 //! outermost package of the importing file always counts, because the file could not be imported otherwise. Then come those
 //! that the nearest project around it names, and those of the projects around that one.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::python_members::Above;
 use super::python_names::STANDARD_MODULES;
 use super::ty::Module;
 use super::*;
@@ -65,6 +67,9 @@ pub(crate) struct Memory {
     roots: RefCell<HashedMap<FileId, Rc<Roots>>>,
     /// What a module itself has under a name.
     pub(super) names: RefCell<HashedMap<(FileId, Name), Option<Resolution>>>,
+    pub(super) orders: RefCell<HashedMap<ThingKey, Rc<[Above]>>>,
+    /// What each class, or a value of it, has under a name.
+    pub(super) members: RefCell<HashMap<(ThingKey, Name, bool), Resolution>>,
     /// Whether every name of the file has a role.
     pub(super) is_clear: OnceCell<bool>,
 }

@@ -200,8 +200,10 @@ fn every_name_in_a_text_is_accounted_for() {
             // So can a type between quotes, of which each word is a name. In `f"\\u{name}"` the walk sees an escape.
             let is_text = |start: usize, end: usize| {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
+                // `_Box__size` is `__size` to the code of its class.
                 leaf.is_some_and(|leaf| {
-                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && leaf.byte_range() == (start..end)
+                    let is_end = leaf.end_byte() == end && text[start..end].starts_with("__");
+                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && (is_end || leaf.start_byte() == start)
                 })
             };
             let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start) || is_text(*start, *end);
@@ -350,6 +352,8 @@ impl Whole {
                 && at.contains(".py:");
             let is_reused =
                 is_reused || is_write && target.starts_with(at.rsplit_once(':').unwrap().0.split_once(':').unwrap().0);
+            // What can be one of several is an open question.
+            let is_reused = is_reused || target.starts_with("one of ");
             if !is_reused && !(is_module && hides_values) && !meant.any(is_same) {
                 wrong.push(format!("without {what}, {at} in {root} leads to {target}"));
             }
