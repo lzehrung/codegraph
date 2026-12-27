@@ -203,7 +203,7 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
     return isRequested(module) ? { ...own(at, module!), isModule: true } : null;
   }
   const answer = view.generation.definition(number, request.line, request.column);
-  // The name of a declaration means that declaration, even if the token has a second role.
+  // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
   const declared = declarations[answer.declares - 1];
   if (declared) return own(answer.declares - 1, declared);
   const definition = definitionOf(view, answer);

@@ -65,14 +65,16 @@ function declared(index: ProjectIndex, name: string): SymbolDef {
   return found;
 }
 
+const placesOf = (root: string, found: readonly { file: string; range: Range }[]): string[] =>
+  found.map(({ file, range: { start } }) => {
+    return `${normalizePath(path.relative(root, file))}:${start.line}:${start.column}`;
+  });
+
 /** Whether the list of uses is complete, then every use as `file:line:column`. */
 async function uses(root: string, index: ProjectIndex, name: string): Promise<string[]> {
   const found = await findReferences(index, { def: declared(index, name) });
   if (found.status !== "ok") return [found.reason];
-  const places = found.references.map(({ file, range: { start } }) => {
-    return `${normalizePath(path.relative(root, file))}:${start.line}:${start.column}`;
-  });
-  return [found.referenceCoverage.state, ...places.sort()];
+  return [found.referenceCoverage.state, ...placesOf(root, found.references).sort()];
 }
 
 const API = "export function send(): void {}\nsend();\n";
@@ -150,6 +152,52 @@ describe("the files of the Rust engine", () => {
     const root = await project({ "api.ts": API });
     const index = await build(root, "rust", { ...BUILD, graph: { resolutionHints: ["."] } });
     expect(engineViewOf(index)).toBeUndefined();
+  });
+});
+
+describe("a list that a place asks for", () => {
+  it.each(ENGINES)("is about what go-to-definition opens there (engine '%s')", async (engine) => {
+    const lines = {
+      "a.ts": [
+        "export interface Theme { color: string }",
+        'const color = "red";',
+        "export const theme: Theme = { color };",
+        "export const box = { color };",
+        "export const name = theme.color + color;",
+        "export function run(a: string): void;",
+        "export function run(a: unknown): void {}",
+        "export const shade = box.color;",
+      ],
+      "a.go": [
+        "package a",
+        "type Base struct{ ID int }",
+        "type Kit struct{ Base }",
+        "func id(kit Kit) int { return kit.Base.ID }",
+      ],
+    };
+    const text = Object.entries(lines).map(([file, each]) => [file, `${each.join("\n")}\n`]);
+    const root = await project({ "go.mod": "module a\n\ngo 1.22\n", ...Object.fromEntries(text) });
+    const index = await build(root, engine);
+    const asked = async (request: { file: string } & Pos): Promise<string[]> => {
+      const found = await findReferences(index, { ...request, file: at(root, request.file) });
+      return found.status === "ok" ? placesOf(root, [found.definition, ...found.references]) : [found.reason];
+    };
+    // The variable, and never only the property that the token declares as well.
+    const variable = ["a.ts:2:7", "a.ts:3:31", "a.ts:4:22", "a.ts:5:35"];
+    expect((await asked({ file: "a.ts", line: 3, column: 31 })).slice(1)).toEqual(variable);
+    expect(await asked({ file: "a.ts", line: 4, column: 22 })).toEqual(["a.ts:2:7", ...variable]);
+    // The signature itself, although go-to-definition opens the implementation.
+    expect((await asked({ file: "a.ts", line: 6, column: 17 }))[0]).toBe("a.ts:6:17");
+    // An embedded field has no other name to ask by. The TypeScript engine lists its type as well.
+    const field = ["a.go:3:18", "a.go:4:35"];
+    const embedded = engine === "rust" ? ["a.go:3:18", ...field] : ["a.go:2:6", "a.go:2:6", ...field];
+    expect(await asked({ file: "a.go", line: 3, column: 18 })).toEqual(embedded);
+
+    // Whoever asks by the symbol of the property still gets the property, which the TypeScript engine does not find.
+    const shade = await goToDefinition(index, { file: at(root, "a.ts"), line: 8, column: 26 });
+    const found = shade.status === "ok" && (await findReferences(index, { def: shade.definition }));
+    const property = engine === "rust" && ["a.ts:4:22", "a.ts:8:26"];
+    expect(found && found.status === "ok" && placesOf(root, found.references)).toEqual(property);
   });
 });
 
