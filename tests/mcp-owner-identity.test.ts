@@ -87,6 +87,22 @@ describe("compiledRuntimeIdentity", () => {
     expect(await compiledRuntimeIdentity(backward)).toBe(expected);
   });
 
+  it("detects a single byte change on either side of a read boundary", async () => {
+    const root = await temp.create("cg-identity-boundary-");
+    const boundary = 128 * 1024;
+    const bytes = Buffer.alloc(2 * boundary + 1);
+    await writeTree(root, { "bundle.js": bytes });
+    const baseline = await compiledRuntimeIdentity(root);
+    for (const offset of [boundary - 1, boundary]) {
+      bytes[offset] = 1;
+      await fs.writeFile(path.join(root, "dist", "bundle.js"), bytes);
+      const changed = await compiledRuntimeIdentity(root);
+      expect(changed).not.toBe(baseline);
+      expect(changed).toBe(await sequentialRuntimeIdentity(root));
+      bytes[offset] = 0;
+    }
+  });
+
   it("changes when a runtime file changes, is renamed, or is added, and not for other files", async () => {
     const files = fixtureFiles();
     const root = await temp.create("cg-identity-change-");
