@@ -24,7 +24,9 @@ import { isPlainRecord } from "../util/guards.js";
 import type { NativeBindingOrigin } from "../native/contracts.js";
 import { captureCodegraphRuntimeIdentity, createInstalledVersionChecker } from "../runtime-identity.js";
 import { directoryListingPath, isOutsideRelativePath } from "../util/paths.js";
+import { findRepositoryAnchor } from "../util/repository-anchor.js";
 import { compareStrings } from "../util/strings.js";
+import type { DoctorEngineReport, EngineReason } from "./doctor-engine.js";
 import type { RegisteredMcpVersionDrift } from "./server-registry.js";
 
 type IndexedArtifactReport = {
@@ -63,6 +65,8 @@ export type DoctorReport = {
     anchor: string;
     layer: string;
   };
+  /** Only for a project: a folder in a repository, or one with an index. */
+  engine?: DoctorEngineReport;
   indexArtifact?: IndexedArtifactReport;
 };
 
@@ -225,6 +229,27 @@ function pushNestedSection(body: string[], title: string, nestedBody: readonly s
   }
 }
 
+const ENGINE_REASONS: Readonly<Record<EngineReason, string>> = {
+  "unported-family": "not in the Rust engine",
+  "shared-family": "the project has Vue, Svelte or Astro files",
+  "resolver-options": "graph.resolutionHints is set",
+  "addon-unavailable": "the native addon has no matching Rust engine",
+};
+
+/** One line for each engine and reason, with the language families that it holds for. */
+function engineLines({ families, error }: DoctorEngineReport): string[] {
+  if (error) return [`Error: ${error}`];
+  // The languages of the Rust engine come first, and those that it never reads come last.
+  const place = ([family, { engine, reason }]: [string, DoctorEngineReport["families"][string]]) =>
+    `${engine} ${reason ?? ""} ${family}`;
+  const rows = Object.entries(families).sort((left, right) => compareStrings(place(left), place(right)));
+  const byLabel = Map.groupBy(rows, ([, { engine, reason }]) => {
+    if (engine === "rust") return "Rust";
+    return `TypeScript (${reason ? ENGINE_REASONS[reason] : "CODEGRAPH_ENGINE asks for it"})`;
+  });
+  return Array.from(byLabel, ([label, rows]) => `${label}: ${rows.map(([family]) => family).join(", ")}`);
+}
+
 /** Pretty formatter for `codegraph doctor`. Stable Package/Cache/Native(+Origin/Update) nesting matches JSON. */
 export function formatDoctorSummary(report: DoctorReport): string {
   const lines: string[] = [];
@@ -258,6 +283,7 @@ export function formatDoctorSummary(report: DoctorReport): string {
       ["Layer", readField(cache, "layer")],
     ]),
   );
+  if (report.engine) pushSection(lines, "Engine", engineLines(report.engine));
 
   const native = asRecord(report.native);
   const supportedLanguageIds = readField(native, "supportedLanguageIds");
@@ -440,11 +466,17 @@ export async function buildDoctorCommandReport(root: string, indexPath?: string)
           ...new Set(changes.filter((change) => change.action === "update").map(({ target }) => target)),
         ])
     : undefined;
-  const [updateNotice, mcpVersionDrift, refreshTargets] = await Promise.all([
+  const engineCheck =
+    pathExists(path.join(report.cache.path, "manifest.json")) || findRepositoryAnchor(root).layer !== "project"
+      ? import("./doctor-engine.js").then(({ readProjectEngines }) => readProjectEngines(root))
+      : undefined;
+  const [updateNotice, mcpVersionDrift, refreshTargets, engine] = await Promise.all([
     releaseCheck,
     registryCheck,
     installerCheck,
+    engineCheck,
   ]);
+  if (engine) report.engine = engine;
   if (updateNotice) report.updateNotice = updateNotice;
   if (mcpVersionDrift) report.mcpVersionDrift = mcpVersionDrift;
   if (refreshTargets?.length) {

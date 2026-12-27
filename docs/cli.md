@@ -205,7 +205,7 @@ Scoped runs (positional roots, `--include-glob`, or `--ignore-glob`) build fresh
 
 #### `doctor`
 
-Checks that Codegraph can run here: installed version, available updates, required native parser status, MCP server version drift, and optional artifact presence.
+Checks that Codegraph can run here: installed version, available updates, required native parser status, the engine that reads each language, MCP server version drift, and optional artifact presence.
 
 Usage: `codegraph doctor [artifact-path] [--root <path>] [--json | --pretty]`
 
@@ -227,11 +227,14 @@ Native:
 
 `Available: yes` means the native parser loaded, and the list names the languages it can parse. Full output also shows the version, cache and file locations, and the update status.
 
+In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, and `js` for JavaScript, TypeScript, and TSX) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
+
 Key JSON fields:
 
 - `native.supportedLanguageIds` lists loaded native grammars; `native.graphOnlyLanguageIds` lists document formats that need no native grammar.
 - `native.origin` is `workspace`, `package`, or `cache` (with `cacheError` if a package fallback happened).
 - `native.update` reports `staleRetirementPaths`, `runningVersion`, `installedVersion`, and `restartRequired`. Doctor never deletes files or stops processes.
+- `engine.families` maps each language family to its `engine` (`rust` or `typescript`), its number of `files`, and the `reason` when the TypeScript engine reads it: `unported-family`, `shared-family` (Vue, Svelte, or Astro files in the project), `resolver-options`, or `addon-unavailable`. Without a `reason`, `CODEGRAPH_ENGINE` asks for that engine. The field is absent outside a project.
 - `mcpVersionDrift` reports `cliVersion`, `serverVersion`, and `kind` (`shared-owner` or `server`) when the registry in `--root` differs.
 - `updateNotice` (also in `status`) caches a 24-hour check for newer 3.x releases (1.5s timeout). Set `CODEGRAPH_NO_UPDATE_CHECK=1` to disable. Off in CI, tests, and `mcp serve`.
 
@@ -1315,6 +1318,8 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 ### Native runtime
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
+
+The addon also holds the Rust engine, which reads Go, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 
