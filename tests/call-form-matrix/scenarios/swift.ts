@@ -431,4 +431,78 @@ print(repo.@[u1]log() + type(of: repo).@[u2]table() + Audit().@[u3]trace() + Oth
       { of: "st", to: "name", edits: ["st", "u2"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "main.swift": `protocol Order {}
+extension Order {
+    func @[fn]price() -> Int { 1 }
+}
+
+protocol Product {}
+extension Product {
+    func @[other]amount() -> Int { 2 }
+}
+
+struct Cart: Order, Product {}
+
+let cart = Cart()
+print(cart.@[u1]price() + cart.@[u2]amount())
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "run",
+    files: {
+      "Cart.swift": `struct Cart {
+    func @[fn]price() -> Int { 1 }
+}
+
+struct Other {
+    func @[decoy]price() -> Int { 2 }
+}
+`,
+      "Total.swift": `extension Cart {
+    func total() -> Int { @[u]price() + 1 }
+}
+`,
+      "main.swift": `print(Cart().total())
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"], decoy: [] },
+    renames: [{ of: "fn", to: "cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": {
+    proof: "run",
+    files: {
+      "main.swift": `let @[fn]rate = 2
+
+struct Cart {
+    var stored = 0
+    var total: Int {
+        get { stored }
+        set { stored = newValue * @[u]rate }
+    }
+}
+
+var cart = Cart()
+cart.total = 3
+print(cart.total)
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "newValue", unsafe: true },
+      { of: "fn", to: "factor", edits: ["fn", "u"] },
+    ],
+  },
 };

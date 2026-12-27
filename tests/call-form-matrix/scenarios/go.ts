@@ -524,4 +524,82 @@ func main() {
       { of: "st", to: "Title", edits: ["st", "u2", "u3"] },
     ],
   },
+  "gained-member": {
+    proof: "compiled",
+    files: {
+      "go.mod": GO_MOD,
+      "main.go": `package main
+
+type Order struct{}
+
+func (Order) @[fn]price() int { return 1 }
+
+type Product struct{}
+
+func (Product) @[other]amount() int { return 2 }
+
+type Cart struct {
+	Order
+	Product
+}
+
+func main() {
+	var cart Cart
+	println(cart.@[u1]price(), cart.@[u2]amount())
+}
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "compiled",
+    files: {
+      "go.mod": GO_MOD,
+      "price.go": `package main
+
+func @[fn]price() int { return 1 }
+`,
+      "main.go": `package main
+
+import "example.test/s/other"
+
+func total() int { return @[u]price() + 1 }
+
+func main() { println(total(), other.Total()) }
+`,
+      "other/other.go": `package other
+
+func @[decoy]price() int { return 2 }
+
+func Total() int { return @[u2]price() }
+`,
+    },
+    uses: { u: "fn", u2: "decoy" },
+    refs: { fn: ["u"], decoy: ["u2"] },
+    renames: [{ of: "fn", to: "cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": {
+    proof: "compiled",
+    files: {
+      "go.mod": GO_MOD,
+      "main.go": `package main
+
+func @[fn]load() int { return 1 }
+
+func main() { println(@[u]load(), len("ab")) }
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "len", unsafe: true },
+      { of: "fn", to: "loadAll", edits: ["fn", "u"] },
+    ],
+  },
 };

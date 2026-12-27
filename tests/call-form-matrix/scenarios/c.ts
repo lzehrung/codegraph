@@ -264,4 +264,7 @@ int main(void) { printf("%d\\n", run() + fetch()); return 0; }
     ],
   },
   "static-and-mixin": "C has no static members, extension methods or mixins.",
+  "gained-member": "A C struct has the members that it lists.",
+  "split-body": "C has no body with parts; a header names what another file defines.",
+  "implicit-name": "C declares no name by itself but reserved ones such as `__func__`.",
 };

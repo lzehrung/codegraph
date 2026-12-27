@@ -106,6 +106,28 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename st to tableName: says unsafe",
     ],
   },
+  "ts/gained-member": {
+    frequency: "rare",
+    reason:
+      "The new name of a member is not compared with what an interface that extends its type gets from another one.",
+    failures: ["wrong: rename fn to amount: says safe", "wrong: rename other to price: says safe"],
+  },
+  "ts/split-body": {
+    frequency: "rare",
+    reason: "A bare name in one part of a namespace does not find what another file declares in it.",
+    failures: [
+      "cautious: definition u: not found",
+      "cautious: graph u: no call edge",
+      "cautious: references fn: misses u",
+      "cautious: references decoy: says partial",
+      "cautious: rename fn to cost: says unsafe",
+    ],
+  },
+  "ts/implicit-name": {
+    frequency: "rare",
+    reason: "A new name that Node gives to the top of every CommonJS file is accepted.",
+    failures: ["wrong: rename fn to exports: says safe", "wrong: rename fn to require: says safe"],
+  },
   "tsx/type-and-value": {
     frequency: "everyday",
     reason:
@@ -219,6 +241,28 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename st to tableName: says unsafe",
     ],
   },
+  "tsx/gained-member": {
+    frequency: "rare",
+    reason:
+      "The new name of a member is not compared with what an interface that extends its type gets from another one.",
+    failures: ["wrong: rename fn to amount: says safe", "wrong: rename other to price: says safe"],
+  },
+  "tsx/split-body": {
+    frequency: "rare",
+    reason: "A bare name in one part of a namespace does not find what another file declares in it.",
+    failures: [
+      "cautious: definition u: not found",
+      "cautious: graph u: no call edge",
+      "cautious: references fn: misses u",
+      "cautious: references decoy: says partial",
+      "cautious: rename fn to cost: says unsafe",
+    ],
+  },
+  "tsx/implicit-name": {
+    frequency: "rare",
+    reason: "A new name that Node gives to the top of every CommonJS file is accepted.",
+    failures: ["wrong: rename fn to exports: says safe", "wrong: rename fn to require: says safe"],
+  },
   "js/parameter-names": {
     frequency: "everyday",
     reason: "A property that only the constructor assigns is not a symbol.",
@@ -272,6 +316,23 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references mix: misses u1",
       "cautious: rename st to tableName: says unsafe",
       "cautious: rename mix to write: says unsafe",
+    ],
+  },
+  "js/gained-member": {
+    frequency: "usual",
+    reason: "The new name of a member is not compared with what its class inherits.",
+    failures: ["wrong: rename fn to amount: says safe", "wrong: rename other to price: says safe"],
+  },
+  "js/implicit-name": {
+    frequency: "everyday",
+    reason:
+      "A function that `exports.name = () => ...` exports is opened at the arrow function, so the exported name has no uses and no rename.",
+    failures: [
+      "wrong: definition u0: opens lib.js:1:16",
+      "wrong: definition u: opens lib.js:1:16",
+      "wrong: graph u: edge to lib.js:1:16",
+      "cautious: references fn: not found",
+      "cautious: rename fn to loadAll: no symbol at the declaration",
     ],
   },
   "python/two-types": {
@@ -501,6 +562,17 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references mix: says partial",
       "cautious: rename mix to write: says unsafe",
     ],
+  },
+  "php/gained-member": {
+    frequency: "usual",
+    reason: "The new name of a method is not compared with the methods of another trait that the same class uses.",
+    failures: ["wrong: rename fn to amount: says safe", "wrong: rename other to price: says safe"],
+  },
+  "php/split-body": {
+    frequency: "everyday",
+    reason:
+      "A call of a function that another file of the namespace declares counts as an import, and the preview refuses it because no import names the function.",
+    failures: ["cautious: rename fn to cost: says unsafe"],
   },
   "go/override-rename": {
     frequency: "everyday",
@@ -748,6 +820,23 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "wrong: references st: misses u2, says complete",
       "cautious: rename mix to write: says unsafe",
       "wrong: rename st to name: says safe but edits [st, u3]",
+    ],
+  },
+  "cpp/gained-member": {
+    frequency: "rare",
+    reason:
+      "The new name of a member is not compared with what a class that derives from its type gets from another base.",
+    failures: ["wrong: rename fn to amount: says safe", "wrong: rename other to price: says safe"],
+  },
+  "cpp/split-body": {
+    frequency: "usual",
+    reason: "A bare name in one block of a namespace does not find what another file declares in it.",
+    failures: [
+      "cautious: definition u: not found",
+      "cautious: graph u: no call edge",
+      "cautious: references fn: misses u",
+      "cautious: references decoy: says partial",
+      "cautious: rename fn to cost: says unsafe",
     ],
   },
   "csharp/type-and-value": {
@@ -1003,6 +1092,16 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename st to name_of_table: says unsafe",
     ],
   },
+  "ruby/split-body": {
+    frequency: "usual",
+    reason: "A bare call in a class that another file opened before does not find the method there.",
+    failures: [
+      "cautious: definition u: not found",
+      "cautious: references fn: misses u",
+      "cautious: references decoy: says partial",
+      "cautious: rename fn to cost: says unsafe",
+    ],
+  },
   "rust/two-types": {
     frequency: "everyday",
     reason: "A call on a `dyn Trait` value has no target.",
@@ -1159,6 +1258,17 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references mix: misses u3",
       "cautious: rename ext to write: says unsafe",
       "cautious: rename st to name: says unsafe",
+    ],
+  },
+  "swift/gained-member": {
+    frequency: "usual",
+    reason:
+      "A method that an extension gives to the second protocol of a type is not found, and the rename of such a method is refused.",
+    failures: [
+      "cautious: definition u2: not found",
+      "cautious: graph u2: no call edge",
+      "cautious: references other: misses u2",
+      "cautious: rename fn to cost: says unsafe",
     ],
   },
   "zig/header-bindings": {

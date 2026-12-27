@@ -77,6 +77,17 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename st to tableName: says unsafe",
     ],
   },
+  "ts/split-body": {
+    frequency: "rare",
+    reason:
+      "Nothing says which scripts run in one program, so a bare name that a part in another file can mean stays open.",
+    failures: [
+      "cautious: definition u: not found",
+      "cautious: graph u: no call edge",
+      "cautious: references fn: misses u",
+      "cautious: rename fn to cost: says unsafe",
+    ],
+  },
   "tsx/override-rename": {
     frequency: "usual",
     reason:
@@ -123,6 +134,17 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: references st: misses u2",
       "cautious: rename mix to mark: says unsafe",
       "cautious: rename st to tableName: says unsafe",
+    ],
+  },
+  "tsx/split-body": {
+    frequency: "rare",
+    reason:
+      "Nothing says which scripts run in one program, so a bare name that a part in another file can mean stays open.",
+    failures: [
+      "cautious: definition u: not found",
+      "cautious: graph u: no call edge",
+      "cautious: references fn: misses u",
+      "cautious: rename fn to cost: says unsafe",
     ],
   },
   "js/parameter-names": {

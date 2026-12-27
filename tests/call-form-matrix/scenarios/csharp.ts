@@ -624,4 +624,91 @@ class Program
       { of: "st", to: "Name", edits: ["st", "u2"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "Program.cs": `using System;
+
+class Product
+{
+    public int @[other]Amount() => 2;
+}
+
+class Cart : Product
+{
+    public int @[fn]Price() => 1;
+}
+
+class Program
+{
+    static void Main()
+    {
+        var cart = new Cart();
+        Console.WriteLine(cart.@[u1]Price() + cart.@[u2]Amount());
+    }
+}
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "Amount", unsafe: true },
+      { of: "other", to: "Price", unsafe: true },
+      { of: "fn", to: "Cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "run",
+    files: {
+      "Cart.Price.cs": `partial class Cart
+{
+    int @[fn]Price() => 1;
+}
+
+class Other
+{
+    int @[decoy]Price() => 2;
+}
+`,
+      "Cart.Total.cs": `using System;
+
+partial class Cart
+{
+    int Total() => @[u]Price() + 1;
+
+    static void Main() => Console.WriteLine(new Cart().Total());
+}
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"], decoy: [] },
+    renames: [{ of: "fn", to: "Cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": {
+    proof: "run",
+    files: {
+      "Program.cs": `using System;
+
+class Cart
+{
+    static int @[fn]rate = 2;
+    int total;
+
+    public int Total
+    {
+        get => total;
+        set => total = value * @[u]rate;
+    }
+
+    static void Main() => Console.WriteLine(new Cart { Total = 3 }.Total);
+}
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "value", unsafe: true },
+      { of: "fn", to: "factor", edits: ["fn", "u"] },
+    ],
+  },
 };
