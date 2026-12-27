@@ -1984,6 +1984,8 @@ describe("Graph delta consumer oracle", () => {
       const manifestReads = async (change: () => Promise<void>): Promise<number> => {
         await change();
         clearMemoryCache();
+        // A process holds the manifest that it wrote. Another time stamp makes it read the file like a new one.
+        await fsp.utimes(manifestPathFor(root), new Date(), new Date(Date.now() + 5_000));
         const reads = vi.spyOn(fsp, "readFile");
         try {
           await buildGraphDelta(root, SETTINGS);
