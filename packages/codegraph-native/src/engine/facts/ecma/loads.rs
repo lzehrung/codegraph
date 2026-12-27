@@ -74,14 +74,16 @@ impl Ecma<'_, '_> {
         (by_require && name.is_none_or(|name| name.kind() == "property_identifier")).then_some((from, call, name))
     }
 
-    /// The module that a call loads, for its term.
+    /// The module that a call loads, for its term. Nobody has it if that is all that a statement does.
     pub(super) fn load_of(&mut self, node: Node) -> Option<ImportId> {
         let (from, by_require) = self.loaded(node)?;
         self.note_module(by_require);
         let form = Form { by_require, ..Form::clause(false) };
         let import = self.load(from, ImportKind::Dynamic, form);
         self.address(node.child_by_field_name("arguments").and_then(first_part), Some(import));
-        Some(import)
+        let around = std::iter::successors(node.parent(), Node::parent);
+        let mut around = around.filter(|each| !matches!(each.kind(), "await_expression" | "unary_expression"));
+        around.next().is_none_or(|each| each.kind() != "expression_statement").then_some(import)
     }
 
     /// Whether a name behind the node is a type: `import("./other").Name` in a written type.
@@ -139,7 +141,7 @@ impl Ecma<'_, '_> {
             }
             ("object_pattern", None) => {
                 let source = self.b.term(Term::Unknown);
-                let mut known = None;
+                let (mut known, mut is_whole) = (None, false);
                 for part in parts(pattern) {
                     let taken = match part.kind() {
                         "shorthand_property_identifier_pattern" => Some((part, part)),
@@ -153,9 +155,11 @@ impl Ecma<'_, '_> {
                         let kind = ImportKind::Named(self.b.spelled(name).1);
                         known = Some(self.bind(&from, kind, Some(name), local, form));
                     } else {
+                        is_whole = true;
                         self.pattern(part, source, Some(Binding { flags: Flags::default(), scope }));
                     }
                 }
+                let known = known.filter(|_| !is_whole);
                 let import = known.unwrap_or_else(|| self.load(from, ImportKind::Dynamic, form));
                 self.b.facts.terms[source] = Term::Loaded(import);
                 import

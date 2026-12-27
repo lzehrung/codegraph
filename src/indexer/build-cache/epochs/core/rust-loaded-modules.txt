@@ -1,0 +1,1 @@
+Record what a function behind then gets, and which loads nobody takes.

@@ -72,7 +72,7 @@ impl Ecma<'_, '_> {
             Some(name) => self.b.name_term(name, Place::Member(of), Usage::Read),
             None => {
                 self.naming(Some(Place::Member(of)), |ecma| ecma.children(key));
-                Builder::unknown()
+                self.b.term(Term::Element { of, part: Part::Value })
             }
         }
     }
@@ -275,14 +275,15 @@ impl Ecma<'_, '_> {
         self.type_parameters(node);
         let mut signature = Signature { max_args: Some(0), ..Signature::default() };
         let mut params = Vec::new();
+        let mut handed = self.handed.take().filter(|(function, _)| *function == node.id()).map(|(_, value)| value);
         if let Some(single) = node.child_by_field_name("parameter") {
             let binding = Binding { flags: Flags::PARAMETER, scope };
-            self.pattern(single, Builder::unknown(), Some(binding));
+            self.pattern(single, handed.unwrap_or(Builder::unknown()), Some(binding));
             params.push(Builder::unknown());
             (signature.min_args, signature.max_args) = (1, Some(1));
         }
         for parameter in node.child_by_field_name("parameters").into_iter().flat_map(parts) {
-            params.extend(self.parameter(parameter, &mut signature));
+            params.extend(self.parameter(parameter, handed.take(), &mut signature));
         }
         // Without a written type nothing is claimed about the result.
         let result = self.field(node, "return_type").or_else(|| self.field(node, "type"));
@@ -306,8 +307,9 @@ impl Ecma<'_, '_> {
         id
     }
 
-    /// Declares a parameter, counts it and returns its type. `this` is not one that a caller passes.
-    fn parameter(&mut self, node: Node, signature: &mut Signature) -> Option<TermId> {
+    /// Declares a parameter that gets the value `handed`, counts it and returns its type. `this` is not one that a caller
+    /// passes.
+    fn parameter(&mut self, node: Node, handed: Option<TermId>, signature: &mut Signature) -> Option<TermId> {
         for decorator in parts_of(node, "decorator") {
             self.node(decorator);
         }
@@ -346,7 +348,7 @@ impl Ecma<'_, '_> {
             signature.min_args = count;
         }
         let value = value.map(|value| self.in_context(value, written.unwrap_or(Builder::unknown())));
-        self.b.facts.terms[source] = self.typed(written, value);
+        self.b.facts.terms[source] = self.typed(written, value.or(handed));
         Some(written.unwrap_or(Builder::unknown()))
     }
 

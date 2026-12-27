@@ -18,8 +18,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::facts::{
-    Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, Lexical,
-    Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Term, TermId, TypePath, Usage, Use, UseId,
+    Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind,
+    Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Term, TermId, TypePath, Typing, Usage, Use, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
@@ -330,11 +330,17 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     found
 }
 
+/// The uses by which code has a module or the global object itself, and not only one of its names.
 fn handed_on(facts: &FileFacts, results: &FileResults) -> Vec<(UseId, Module)> {
     let mut found = Vec::new();
     for (id, each) in facts.uses.iter() {
-        // An export clause passes the module on to files that follow it from there.
-        if each.usage == Usage::Either || !matches!(each.place, Place::Bare | Place::Member(_)) {
+        let is_value = match each.place {
+            // An export clause passes the module on to files that follow it from there.
+            Place::Bare | Place::Member(_) => each.usage != Usage::Either,
+            Place::Address(Some(import)) => facts.imports[import].kind == ImportKind::Dynamic,
+            _ => false,
+        };
+        if !is_value {
             continue;
         }
         found.extend(results.modules(id).filter(|module| matches!(module, Module::File(_))).map(|module| (id, module)));
@@ -344,15 +350,48 @@ fn handed_on(facts: &FileFacts, results: &FileResults) -> Vec<(UseId, Module)> {
         }
     }
     if !found.is_empty() {
-        let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
-            Place::Member(of) => Some(facts.terms[of]),
-            _ => None,
+        let (opened, loads) = opened(facts, results);
+        found.retain(|(id, _)| match facts.uses[*id].place {
+            Place::Address(load) => load.is_some_and(|load| loads.contains(&load)),
+            _ => !opened.contains(id),
         });
-        let opened: HashSet<_> =
-            before_dot.filter_map(|term| if let Term::Name(id) = term { Some(id) } else { None }).collect();
-        found.retain(|(id, _)| !opened.contains(id));
     }
     found
+}
+
+/// The uses of values from which code takes names and nothing else, as in `value.name` and `const { name } = value`, and
+/// the imports that load a module of which it takes more.
+fn opened(facts: &FileFacts, results: &FileResults) -> (HashSet<UseId>, HashSet<ImportId>) {
+    let (mut opened, mut others) = (HashSet::new(), HashSet::new());
+    for (id, each) in facts.uses.iter() {
+        let Place::Member(of) = each.place else { continue };
+        // The `default` of a module that has no such export can be the module itself.
+        let is_whole = facts.text(each.name) == "default" && results.uses[id.index()].is_missing();
+        if is_whole { &mut others } else { &mut opened }.insert(of);
+    }
+    // `const { name, [key]: other } = value` also takes a name that nobody knows.
+    let indexed = |term: &Term| if let Term::Element { of, .. } = term { Some(*of) } else { None };
+    others.extend(facts.terms.iter().filter_map(|(_, term)| indexed(term)));
+    opened.retain(|of| !others.contains(of));
+    let name = |of: &TermId| if let Term::Name(id) = facts.terms[*of] { Some(id) } else { None };
+    let names: HashSet<_> = opened.iter().filter_map(name).collect();
+    let load = |term: &Term| if let Term::Loaded(import) = term { Some(*import) } else { None };
+    let loaded = |of: TermId| match facts.terms[of] {
+        Term::Await(of) => load(&facts.terms[of]).filter(|import| !facts.imports[*import].by_require),
+        term => load(&term).filter(|import| facts.imports[*import].by_require),
+    };
+    // A variable has to be opened as well, wherever it stands.
+    let held = |decl: DeclId| if let Typing::Value(of) = facts.decls[decl].typing { loaded(of) } else { None };
+    let own = facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::EXPORTED));
+    let mut known: HashSet<_> = opened.iter().filter_map(|of| loaded(*of)).collect();
+    known.extend(own.filter_map(|(id, _)| held(id)));
+    for (_, each) in facts.uses.iter().filter(|(id, _)| !names.contains(id)) {
+        if let Lexical::Local(decl) = each.lexical {
+            held(decl).map(|import| known.remove(&import));
+        }
+    }
+    let loads = facts.terms.iter().filter_map(|(_, term)| load(term));
+    (names, loads.filter(|import| !known.contains(import)).collect())
 }
 
 /// The first of some names behind a dot that means something else as soon as it is spelled `name`, and some members are,

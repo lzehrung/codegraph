@@ -338,6 +338,12 @@ fn a_required_module_is_bound_like_an_imported_one() {
     assert_eq!(at("const { size, ...rest } = require('./lib')\nuse(rest.run)\n"), run);
     assert_eq!(at("use(require('./lib').run)\n"), run);
     assert_eq!(at("async function go() { const lib = await import('./lib'); use(lib.run) }\n"), run);
+    // The first function gets what the promise holds, and another promise holds something else.
+    assert_eq!(at("import('./lib').then((lib) => use(lib.run))\n"), run);
+    assert_eq!(at("import('./lib').then(({ size, ...rest }) => use(rest.run))\n"), run);
+    for other in ["import('./lib').then(go, (lib) => use(lib.run))\n", "lib.then((lib) => use(lib.run))\n"] {
+        assert_eq!(at(other), "Unresolved(UnknownReceiver)", "{other}");
+    }
     // The name is known in the function only.
     assert_eq!(at("function go() { const { run } = require('./lib') }\nuse(run)\n"), "External");
     // Nobody knows what a name stands for that gets another value. An `import` is never set again.

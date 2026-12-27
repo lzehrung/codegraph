@@ -14,12 +14,12 @@ use std::collections::HashSet;
 use super::new_names::conflicts;
 use super::references::{ways_out, Doubt, DoubtKind, Site};
 use super::Declared;
-use crate::engine::facts::{Builder, Decl, Family, FileFacts, Flags, Meaning, EXPORTS_PATH};
+use crate::engine::facts::{Builder, Decl, FileFacts, Flags, Meaning, EXPORTS_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::Module;
-use crate::engine::tables::Modules;
+use crate::engine::tables::{Given, Modules};
 
 pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: usize) -> Option<Doubt> {
     let known = |target: &Declared| Some((*target, generation.facts(target.file)?, target.get(generation)?));
@@ -35,11 +35,11 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
         }
         let holder = if is_global(facts, decl) { Module::Globals } else { Module::File(target.file) };
         let is_held = holder == Module::Globals || is_public(generation, target);
-        is_held.then_some((holder, facts.language.family()))
+        is_held.then_some((holder, target))
     };
     own.or_else(|| {
-        let (holder, family) = named.find_map(holder)?;
-        handed_on(generation, holder, family, threads)
+        let (holder, target) = named.find_map(holder)?;
+        handed_on(generation, holder, target, threads)
     })
 }
 
@@ -81,7 +81,9 @@ pub(super) fn is_global(facts: &FileFacts, decl: &Decl) -> bool {
 }
 
 /// A place that uses as a value what holds the names of `holder`: the object itself, or a module that passes them on.
-fn handed_on(generation: &Generation, holder: Module, family: Family, threads: usize) -> Option<Doubt> {
+fn handed_on(generation: &Generation, holder: Module, target: Declared, threads: usize) -> Option<Doubt> {
+    let (facts, decl) = generation.facts(target.file).zip(target.get(generation))?;
+    let (family, name) = (facts.language.family(), facts.name(decl.name));
     let mentions = generation.mentions();
     let ways = match holder {
         Module::File(module) => ways_out(generation, &[module], About::PassesOn),
@@ -95,13 +97,16 @@ fn handed_on(generation: &Generation, holder: Module, family: Family, threads: u
         // Whoever takes names from a module that gives one of the ways a name can have that way by it.
         let handing_out = mentions.of(ways.iter().map(|way| About::HandsOut(*way)));
         let given = ways_out(generation, &handing_out, About::PassesOn);
-        let held = ways.iter().flat_map(|way| [About::Holds(*way), About::HandsOut(*way)]);
+        let held = ways.iter().flat_map(|way| [About::Holds(*way), About::HandsOut(*way), About::Loads(*way)]);
         mentions.of(held.chain(given.into_iter().map(About::Takes)))
     };
     generation.resolve(&files, threads);
-    let is_held = |module: &Module| match module {
-        Module::File(file) => ways.contains(file),
-        other => *other == holder,
+    // A clause on the way can give another name. What a namespace declares comes with it.
+    let is_inside = decl.scope != Builder::module_scope() && decl.container != EXPORTS_PATH;
+    let follows = |module| generation.passed().follows(generation, Given { module, name }, &[target.file]);
+    let is_held = |module: &Module| match *module {
+        Module::File(file) => ways.contains(&file) && (is_inside || follows(file) == Some(true)),
+        other => other == holder,
     };
     files.into_iter().find_map(|file| {
         let mut handed_on = generation.results(file)?.handed_on.iter();
