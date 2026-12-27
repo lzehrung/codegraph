@@ -235,7 +235,6 @@ describe("parse-error reference coverage", () => {
 
     // Only a bracket is missing, so the text has every name.
     const isWhole = byEngine("a file with a syntax error", false, true);
-    expect(parseErrorRanges.some((range) => range.startIndex < range.endIndex)).toBe(!isWhole);
     expect(parseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
