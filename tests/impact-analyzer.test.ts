@@ -2058,6 +2058,7 @@ describe("Impact Analyzer Edge Cases", () => {
             { from: "consumer1.ts", to: { type: "file" as const, path: "user.ts" }, raw: "./user" }, // One dependency
             { from: "consumer2.ts", to: { type: "file" as const, path: "user.ts" }, raw: "./user" }, // Another dependency
             { from: "consumer3.ts", to: { type: "file" as const, path: "user.ts" }, raw: "./user" }, // Third dependency
+            { from: "consumer3.ts", to: { type: "file" as const, path: "user.ts" }, raw: "./user", typeOnly: true }, // Its types
           ],
         },
         byFile: new Map(),

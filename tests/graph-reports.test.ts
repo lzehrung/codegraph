@@ -2,7 +2,14 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { collectGraph, getUnresolvedImports, getHotspots, getApiSurface, SymbolKind } from "../src/index.js";
+import {
+  buildProjectIndex,
+  collectGraph,
+  getUnresolvedImports,
+  getHotspots,
+  getApiSurface,
+  SymbolKind,
+} from "../src/index.js";
 import { getExternalClassifierCacheStats, resetExternalClassifierCaches } from "../src/graphs/external-classifier.js";
 import { findDetailedCycles } from "../src/graphs/queries.js";
 import { resolveRustImportPath } from "../src/util/resolution.js";
@@ -19,6 +26,7 @@ describe("graph reports", () => {
     return tempRoot;
   };
   afterEach(() => {
+    vi.unstubAllEnvs();
     for (const tempRoot of tempRoots.splice(0)) {
       fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
@@ -919,6 +927,32 @@ describe("graph reports", () => {
         score: 1,
       },
     ]);
+  });
+
+  it.each(["rust", "typescript"])("counts each neighbor of a file once (engine '%s')", async (engine) => {
+    vi.stubEnv("CODEGRAPH_ENGINE", engine);
+    const root = makeTempRoot("cg-graph-report-neighbors-");
+    const files = {
+      "lib.ts":
+        'import { one } from "./next";\nexport type Row = { id: number };\nexport const row: Row = { id: one };\n',
+      "next.ts": 'import type { Row } from "./lib";\nexport const one = 1;\nexport type Rows = Row[];\n',
+      "mixed.ts": 'import { type Row, row } from "./lib";\nexport const rows: Row[] = [row];\n',
+      "twice.ts":
+        'import type { Row } from "./lib";\nimport { row } from "./lib";\nimport { one } from "./next";\n' +
+        'import type { Kit } from "kit";\nimport { kit } from "kit";\nexport const all: [Row, Kit] = [row, kit(one)];\n',
+    };
+    for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(root, file), text);
+    const { graph } = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
+    const counted = getHotspots(graph).map(({ file, fanIn, fanOut }) => [path.basename(file), fanIn, fanOut]);
+    // Several edges lead from `twice.ts` to `lib.ts` and to the package.
+    expect(graph.edges.filter(({ from }) => path.basename(from) === "twice.ts")).toHaveLength(5);
+    expect(Object.fromEntries(counted.map(([file, ...counts]) => [file, counts]))).toEqual({
+      "lib.ts": [3, 1],
+      "next.ts": [2, 1],
+      "mixed.ts": [0, 1],
+      "twice.ts": [0, 3],
+    });
+    expect(findDetailedCycles(graph)).toMatchObject([{ fileCount: 2, fanInFromOutside: 2 }]);
   });
 
   it("should ignore non-finite hotspot limits", () => {

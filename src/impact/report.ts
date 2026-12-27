@@ -23,6 +23,7 @@ import type {
 import { buildSymbolGraphDetailed } from "../graphs/symbol-graph-detailed.js";
 import { findDetailedCycles } from "../graphs/queries.js";
 import { discoverProjectFiles } from "../util/project-files.js";
+import { countNeighbors } from "../util/graph-edges.js";
 import { fileIdentityKey, normalizePath, resolveFilePathFromRoot } from "../util/paths.js";
 import { createGraphFileResolver, normalizeImpactFileChange, toImpactReportFilePath } from "./path.js";
 import { buildCompactImpactReport } from "./report-compact.js";
@@ -444,24 +445,7 @@ function buildSurfaceArea(
   diffFiles: FileChange[],
   impactedItems: ImpactItem[],
 ): ImpactSurfaceArea {
-  const fanIn = new Map<FileId, number>();
-  const fanOut = new Map<FileId, number>();
-
-  for (const node of index.graph.nodes) {
-    const key = fileIdentityKey(node);
-    fanIn.set(key, 0);
-    fanOut.set(key, 0);
-  }
-
-  for (const edge of index.graph.edges) {
-    const from = fileIdentityKey(edge.from);
-    fanOut.set(from, (fanOut.get(from) || 0) + 1);
-    if (edge.to.type === "file") {
-      const to = fileIdentityKey(edge.to.path);
-      fanIn.set(to, (fanIn.get(to) || 0) + 1);
-    }
-  }
-
+  const { fanIn, fanOut } = countNeighbors(index.graph.edges, fileIdentityKey);
   const changedFiles = new Set(diffFiles.map((fileChange) => fileIdentityKey(fileChange.path)));
   const impactedFiles = new Set(impactedItems.map((item) => fileIdentityKey(item.file)));
 
