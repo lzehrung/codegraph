@@ -90,6 +90,7 @@ impl<'s> Builder<'s> {
                 passes_on: false,
                 shares: false,
                 is_untyped: false,
+                note: None,
                 details: Later::from(Details { scopes, terms, ..Details::default() }),
             },
             names: HashedMap::default(),

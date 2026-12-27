@@ -569,7 +569,6 @@ impl Ecma<'_, '_> {
     }
 
     fn import(&mut self, node: Node) {
-        self.b.facts.is_module = true;
         let clause = parts(node).find(|part| part.kind() == "import_require_clause");
         if let Some((clause, name)) = clause.zip(clause.and_then(first_part)) {
             // `import name = require("./other")`
@@ -660,7 +659,6 @@ impl Ecma<'_, '_> {
         if self.b.scope() != Builder::module_scope() {
             return self.children(node);
         }
-        self.b.facts.is_module = true;
         let from = node.child_by_field_name("source").map(|source| self.string(source));
         let is_default = has_token(node, "default");
         let type_only = self.is_of_types(node);

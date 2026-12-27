@@ -66,8 +66,9 @@ function page(alias: string, manifest: string, changed: string[], embedded = fal
 
 function ecmaGaps(mode: "typescript" | "rust"): KnownFinding[] {
   const embedded = "embedded script joins family";
-  const lostMaps = new Map([[embedded, "second"]]);
+  const lostMaps = new Map<string, string>();
   if (mode === "typescript") {
+    lostMaps.set(embedded, "second");
     lostMaps.set("initial package maps", "first");
     lostMaps.set("ignored package retarget", "first");
     lostMaps.set("watch reports package change", "first");
@@ -107,6 +108,7 @@ function ecmaGaps(mode: "typescript" | "rust"): KnownFinding[] {
         "coverage:partial",
         "reason:unaccounted_occurrence",
         "unaccounted:Panel.vue:4:19",
+        ...(mode === "rust" ? ["unchecked:Panel.vue"] : []),
         "second.ts:1:17",
         "main.ts:1:10",
         "main.ts:5:10",
@@ -147,7 +149,7 @@ it("ECMA: ignored package maps, paths, and embedded scripts", async () => {
       {
         name: "embedded script joins family",
         write: { "Panel.vue": vue, "Tile.svelte": svelte },
-        families: { js: { files: 5, fallback: "shared-family" } },
+        families: { js: { files: 5 } },
         ask: page("second", "second", ["tsconfig.json"], true),
       },
     ],

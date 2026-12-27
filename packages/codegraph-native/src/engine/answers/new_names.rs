@@ -380,7 +380,7 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
     };
     let own: HashSet<_> = targets.iter().filter(is_exported).copied().collect();
     let facts = own.iter().next().and_then(|each| generation.facts(each.file));
-    if facts.is_none_or(|facts| !facts.rules().has_export_clauses) {
+    if facts.is_none_or(|facts| facts.rules().exported.is_none()) {
         return Vec::new();
     }
     let ways = ways_out(generation, &own, old);

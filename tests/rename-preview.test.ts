@@ -2449,9 +2449,8 @@ describe("rename preview", () => {
       const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
       // The public export stays `value`, so `group.value()` must not become `group.renamedValue()`.
-      const isProven = RUST_ENGINE && !usesComponent;
-      expect(result.safe).toBe(isProven);
-      expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(!isProven);
+      expect(result.safe).toBe(RUST_ENGINE);
+      expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(!RUST_ENGINE);
       expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.newText === "renamedValue")).toBe(false);
       if (!usesComponent) {
         expect(await typeErrorsAfter(root, [])).toEqual([]);

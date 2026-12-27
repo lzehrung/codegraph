@@ -270,7 +270,7 @@ stored_fields! {
     // The details come first, so that everybody knows where they start.
     FileFacts {
         details, language, lines, names, bases, imports, exports, errors, package, build_tag, is_module, is_opaque,
-        passes_on, is_untyped, shares
+        passes_on, is_untyped, shares, note
     }
     Details {
         scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, given, derived,

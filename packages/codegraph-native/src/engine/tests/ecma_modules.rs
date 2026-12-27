@@ -345,6 +345,19 @@ fn a_required_module_is_bound_like_an_imported_one() {
     assert_eq!(at("import { run } from './lib'\nfor (run of []) {}\nuse(run)\n"), run);
 }
 
+/// The names of such a file are global, whatever a block for another module in it imports and exports.
+#[test]
+fn a_block_for_a_module_does_not_make_its_file_one() {
+    let block =
+        "declare module 'kit' {\n  import type { Mail } from './mail'\n  const it: Mail\n  export default it\n}\n";
+    let globals = format!("declare const flag: boolean\n{block}");
+    let user = "import './mail'\nflag\n";
+    let now =
+        Fixture::new(&[("globals.d.ts", &globals), ("mail.ts", "export type Mail = 1\n"), ("user.ts", user)]).now();
+    assert_eq!(ask(&now, "user.ts", user, "|flag"), ["globals.d.ts:1:15 flag"]);
+    assert_eq!(uses_of(&now, "globals.d.ts", &globals, "|flag", Purpose::Read), ["user.ts:2:1 flag"]);
+}
+
 #[test]
 fn a_script_module_hands_out_what_its_syntax_proves() {
     let at = |lib: &str, name: &str| {

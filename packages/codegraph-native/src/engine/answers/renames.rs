@@ -29,7 +29,7 @@ pub(super) fn obstacles(generation: &Generation, targets: &[Declared], threads: 
         Some(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) })
     });
     let holder = |(target, facts, decl): (Declared, &FileFacts, &Decl)| {
-        let is_value = facts.rules().has_module_values && decl.meaning.overlaps(Meaning::VALUE);
+        let is_value = facts.rules().global_objects.is_some() && decl.meaning.overlaps(Meaning::VALUE);
         if !is_value || decl.flags.has(Flags::MEMBER) && decl.container != EXPORTS_PATH {
             return None;
         }
@@ -56,12 +56,7 @@ pub(super) fn new_name_obstacles(
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return Vec::new() };
     let names = (facts.name(decl.name), Name::new(new_name));
     let mut found = conflicts(generation, targets, sites, names, is_taken);
-    found.extend(facts.rules().new_name_obstacle.and_then(|rule| rule(generation, targets, sites, new_name)));
-    if facts.rules().is_shown.is_some_and(|is_shown| decl.flags.has(Flags::EXPORTED) && !is_shown(new_name)) {
-        let unit = generation.unit(target.file);
-        let outside = sites.iter().find(|site| generation.unit(site.file) != unit);
-        found.extend(outside.map(|site| Doubt { kind: DoubtKind::Hidden, file: site.file, at: Some(site.at) }));
-    }
+    found.extend((facts.rules().new_name_obstacle)(generation, target, targets, sites, new_name));
     found
 }
 
@@ -88,7 +83,8 @@ fn handed_on(generation: &Generation, holder: Module, family: Family, threads: u
         _ => Default::default(),
     };
     let files = if holder == Module::Globals {
-        let mut files = mentions.of(family.rules().global_objects.iter().map(|name| About::Name(*name)));
+        let names = family.rules().global_objects.into_iter().flat_map(|names| names.iter());
+        let mut files = mentions.of(names.map(|name| About::Name(*name)));
         files.retain(|file| generation.facts(*file).is_some_and(|facts| facts.language.family() == family));
         files
     } else {

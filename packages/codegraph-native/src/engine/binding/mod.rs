@@ -15,12 +15,13 @@ use napi_derive::napi;
 
 use super::answers::{self, Answer, Declared, Extent, ModuleName, Purpose};
 use super::arena::Id;
-use super::facts::{Bytes, FileFacts, Language};
+use super::facts::{Beside, Bytes, FileFacts, Language, Script};
 use super::generation::{Generation, UpdateStats};
 use super::mentions::About;
 use super::name::Name;
 use super::parallel;
 use super::tables::{FileId, PathRules};
+use super::text::Span;
 use super::update::{Listing, Reading, Update, UpdateError};
 use columns::{DeclarationColumns, GraphColumns, ModuleColumns};
 
@@ -38,6 +39,33 @@ pub struct EngineFile {
 pub struct EngineManifest {
     pub path: String,
     pub text: Option<String>,
+}
+
+/// What of a text is script, for a file that holds something else as well. `text` has blanks in place of that, at the length
+/// of the whole. `names` are the names that the rest uses, and `places` where each stands and what it can be:
+/// [start, end, roles]. The roles are 1 for what the script binds to the name, and 2 for a member of some object. Without
+/// one nobody knows what it is. `note` comes back with the module of the file (`ModuleColumns`).
+#[napi(object)]
+pub struct EngineScript {
+    pub language: String,
+    pub text: String,
+    pub names: Vec<String>,
+    pub places: Uint32Array,
+    pub note: Option<String>,
+}
+
+impl EngineScript {
+    fn read(self) -> Option<Script> {
+        let Self { language, text, names, places, note } = self;
+        let beside = names.into_iter().zip(places.chunks_exact(3)).map(|(name, place)| Beside {
+            name,
+            span: Span { start: place[0], end: place[1] },
+            is_bare: place[2] & 1 != 0,
+            is_member: place[2] & 2 != 0,
+        });
+        let beside = beside.collect();
+        Some(Script { language: Language::from_id(&language)?, text, beside, note: note.map(Into::into) })
+    }
 }
 
 /// What an update did, and how many of the owned files failed for a reason that may be gone the next time.
@@ -124,25 +152,31 @@ impl EngineUpdate {
     }
 
     /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
-    /// not be read. `signed` says of each text whether it is the content that the signature of the file names, and
-    /// `utf8` whether the bytes of the file are UTF-8.
+    /// not be read. `scripts` say of a text what of it is script, unless all is. `signed` says of each text whether it is
+    /// the content that the signature of the file names, and `utf8` whether the bytes of the file are UTF-8.
     #[napi]
+    #[allow(clippy::too_many_arguments, reason = "each list crosses the border by itself")]
     pub fn finish(
         &self,
         env: Env,
         texts: Vec<Option<String>>,
+        scripts: Vec<Option<EngineScript>>,
         signed: Vec<bool>,
         utf8: Vec<bool>,
         manifests: Vec<EngineManifest>,
         threads: u32,
     ) -> Result<EngineGeneration> {
         // Pairing cuts the longer lists to the shortest one, so each is checked before.
-        if [texts.len(), signed.len(), utf8.len()] != [self.update.stale().len(); 3] {
+        if [texts.len(), scripts.len(), signed.len(), utf8.len()] != [self.update.stale().len(); 4] {
             return Err(refused(UpdateError::WrongTexts));
         }
         let manifests = manifests.into_iter().map(|each| (Arc::from(each.path), each.text)).collect();
-        let readings = texts.into_iter().zip(signed).zip(utf8);
-        let readings = readings.map(|((text, is_signed), is_utf8)| Reading { text, is_signed, is_utf8 }).collect();
+        let readings = texts.into_iter().zip(scripts).zip(signed.into_iter().zip(utf8));
+        let readings = readings.map(|((text, script), (is_signed, is_utf8))| {
+            let script = script.and_then(EngineScript::read);
+            Reading { text, script, is_signed, is_utf8 }
+        });
+        let readings = readings.collect();
         let finished = guarded(|| self.update.finish(readings, manifests, threads as usize))?;
         let (generation, work) = finished.map_err(refused)?;
         EngineGeneration::new(env, generation, work, threads as usize)
@@ -261,15 +295,16 @@ impl EngineGeneration {
     }
 
     /// The contents of the module index of these files, without what their declarations say, and without the files that
-    /// say what they said in `base`.
+    /// say what they said in `base`. Those that spell `word` get a mark.
     #[napi]
-    pub fn modules(&self, files: Uint32Array, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
-        let files = files.iter().map(|file| FileId(*file));
+    pub fn modules(&self, files: Uint32Array, word: String, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
+        let (files, word) = (files.iter().map(|file| FileId(*file)), Name::new(&word));
         guarded(|| match base {
             Some(base) => {
-                columns::modules(&self.generation, self.generation.news_since(&base.generation, files).into_iter())
+                let news = self.generation.news_since(&base.generation, files);
+                columns::modules(&self.generation, news.into_iter(), word)
             }
-            None => columns::modules(&self.generation, files),
+            None => columns::modules(&self.generation, files, word),
         })
     }
 

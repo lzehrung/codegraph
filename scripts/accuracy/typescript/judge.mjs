@@ -3,8 +3,9 @@
 // project script runs, and no node_modules are visible.
 import path from "node:path";
 import ts from "typescript";
+import { compiled } from "./components.mjs";
 
-export const SOURCE_FILE = /\.(?:[cm]?tsx?|[cm]?jsx?)$/i;
+export const SOURCE_FILE = /\.(?:[cm]?tsx?|[cm]?jsx?|vue|svelte)$/i;
 const VIRTUAL_ROOT = "/codegraph-truth";
 const BASE_OPTIONS = {
   target: "es2022",
@@ -131,13 +132,25 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
   const root = `${VIRTUAL_ROOT}/${id}`;
   const options = parseOptions(compilerOptions, root);
   const libDir = `${slashed(path.dirname(ts.getDefaultLibFilePath(options)))}/`;
-  const virtual = new Map([...texts].map(([file, text]) => [`${root}/${file}`, text]));
+  const virtual = new Map();
+  // The name of each file for the compiler, and the file behind each name.
+  const hosted = new Map();
+  const own = new Map();
+  const wholes = new Map();
+  function put(file, source) {
+    const { name, text, wholeAt } = compiled(file, source);
+    virtual.set(`${root}/${name}`, text);
+    hosted.set(file, `${root}/${name}`);
+    own.set(`${root}/${name}`, file);
+    wholes.set(file, wholeAt);
+  }
+  for (const [file, text] of texts) put(file, text);
   const versions = new Map();
   const directories = directoriesOf(virtual.keys());
   const sources = [...texts.keys()].filter((file) => SOURCE_FILE.test(file)).sort();
   const read = (file) => virtual.get(file) ?? (file.startsWith(libDir) ? ts.sys.readFile(file) : undefined);
   const host = {
-    getScriptFileNames: () => sources.map((file) => `${root}/${file}`),
+    getScriptFileNames: () => sources.map((file) => hosted.get(file)),
     getScriptVersion: (file) => String(versions.get(file) ?? 0),
     getScriptSnapshot: (file) => {
       const text = read(file);
@@ -168,8 +181,8 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
     return { program, checker };
   };
 
-  const relative = (fileName) => (virtual.has(fileName) ? fileName.slice(root.length + 1) : undefined);
-  const sourceFile = (file) => current().program.getSourceFile(`${root}/${file}`);
+  const relative = (fileName) => own.get(fileName);
+  const sourceFile = (file) => current().program.getSourceFile(hosted.get(file));
   function position(file, offset) {
     const point = sourceFile(file).getLineAndCharacterOfPosition(offset);
     return [file, point.line + 1, point.character + 1];
@@ -183,7 +196,7 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
     const source = declaration.getSourceFile();
     const file = relative(source.fileName);
     const at = (node) => position(file, node.getStart(source));
-    if (ts.isSourceFile(declaration)) return [[file, 1, 1]];
+    if (ts.isSourceFile(declaration) || declaration.getStart(source) >= wholes.get(file)) return [[file, 1, 1]];
     const name = ts.getNameOfDeclaration(declaration);
     if (name) {
       if (ts.isComputedPropertyName(name)) return [at(name), at(name.expression)];
@@ -501,7 +514,7 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
   /** Every reference the language service lists, without comment mentions. */
   function references(file, offset) {
     const found = new Map();
-    for (const group of service.findReferences(`${root}/${file}`, offset) ?? []) {
+    for (const group of service.findReferences(hosted.get(file), offset) ?? []) {
       for (const entry of group.references) {
         const at = location(entry.fileName, entry.textSpan.start);
         if (at && at.kind !== "comment") found.set(`${at.file}:${at.offset}`, at);
@@ -515,13 +528,20 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
    * `x as y` forms; without it the rename runs through re-exports.
    */
   function rename(file, offset, keepNames = true) {
-    const fileName = `${root}/${file}`;
+    const fileName = hosted.get(file);
     const info = service.getRenameInfo(fileName, offset, {});
     if (!info.canRename) return { refused: info.localizedErrorMessage };
     const preferences = { providePrefixAndSuffixTextForRename: keepNames };
     const locations = new Map();
     let external = false;
-    for (const entry of service.findRenameLocations(fileName, offset, false, false, preferences) ?? []) {
+    let entries;
+    try {
+      entries = service.findRenameLocations(fileName, offset, false, false, preferences) ?? [];
+    } catch {
+      // The service itself fails on some imports that lead nowhere.
+      return { failed: true };
+    }
+    for (const entry of entries) {
       const at = location(entry.fileName, entry.textSpan.start);
       if (!at) external = true;
       else if (at.kind !== "comment") {
@@ -589,7 +609,9 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
     position,
     offsetAt,
     identifiers: (file) => identifiersOf(sourceFile(file)),
-    brokenFiles: () => sources.filter((file) => service.getSyntacticDiagnostics(`${root}/${file}`).length),
+    /** The components that an import can only take as a whole. */
+    wholes: () => sources.filter((file) => wholes.get(file) !== undefined),
+    brokenFiles: () => sources.filter((file) => service.getSyntacticDiagnostics(hosted.get(file)).length),
     diagnostics,
     starExports(file) {
       const { checker: types } = current();
@@ -614,8 +636,8 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
     rename,
     hasUnseenBase,
     update(file, text) {
-      const fileName = `${root}/${file}`;
-      virtual.set(fileName, text);
+      put(file, text);
+      const fileName = hosted.get(file);
       versions.set(fileName, (versions.get(fileName) ?? 0) + 1);
       program = undefined;
     },

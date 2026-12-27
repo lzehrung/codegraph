@@ -110,7 +110,7 @@ export function requireEngineReport(report, addon, mode, context, families = [])
   for (const [family, { engine, files, fallback }] of Object.entries(evidence.families)) {
     const ported = family === "js" || family === "go";
     const permitted = ported
-      ? ["shared-family", "resolver-options", "unported-family"].includes(fallback?.reason)
+      ? ["resolver-options", "unported-family"].includes(fallback?.reason)
       : fallback?.reason === "unported-family";
     const valid =
       mode !== "rust"

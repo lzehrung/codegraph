@@ -18,6 +18,7 @@ import {
   __setNativeTreeSitterBindingForTests,
 } from "../../src/native/tree-sitter-native.js";
 import { loadBinding } from "../../src/native/runtime.js";
+import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const samplePath = path.join(dirname, "samples", "svelte.sample.svelte");
@@ -40,6 +41,7 @@ describe("Svelte SFC chunking", () => {
   });
 
   it("keeps style imports and reuses a projection failure for an oversized script", async () => {
+    useTypeScriptEngine("syntax tree limits");
     const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "cg-svelte-projection-"));
     const cacheDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "cg-svelte-projection-cache-"));
     const styleTargets = (index: ProjectIndex): string[] =>

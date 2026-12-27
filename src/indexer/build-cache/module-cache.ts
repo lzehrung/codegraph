@@ -53,7 +53,7 @@ import { clearMemoryJsonCandidates } from "./json-candidates.js";
 import type { EngineHistory, EngineView } from "../../engine/view.js";
 import { lruMapGet } from "../../util/lru-map.js";
 
-import { getImplementationFingerprint } from "./options.js";
+import { CORE_ALGORITHM_EPOCH, getImplementationFingerprint } from "./options.js";
 
 // v9: Java static member and owner facts restrict static star imports.
 const PARSED_CACHE_VERSION = 9;
@@ -1182,7 +1182,9 @@ export function engineFactsStore(
 ): EngineFactsStore | undefined {
   if (opts?.cache !== "disk") return undefined;
   const { toRelative } = createRootPathMapper(projectRoot);
-  const keyOf = ({ language, signature }: EngineFactsFile): string => `${signature}:${language}:${engineBuild}`;
+  // TypeScript takes a component apart before the engine reads its script, so the facts follow this code as well.
+  const keyOf = ({ language, signature }: EngineFactsFile): string =>
+    `${signature}:${language}:${engineBuild}:${CORE_ALGORITHM_EPOCH}`;
   const attempt = (use: () => void): void => {
     try {
       use();

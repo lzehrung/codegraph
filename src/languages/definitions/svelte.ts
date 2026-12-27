@@ -6,6 +6,7 @@ import { SCRIPT_BLOCK_IDENTIFIER_VALIDATION } from "./ecmascript-imports.js";
 export const SVELTE_DEF: LanguageDefinition = {
   id: "svelte",
   extensions: [".svelte"],
+  rustEngineManifests: "node-package",
   identifierValidation: SCRIPT_BLOCK_IDENTIFIER_VALIDATION,
   structure: {
     blocks: [

@@ -89,6 +89,11 @@ export function parseSFC(source: string): SFCBlock[] {
   return blocks;
 }
 
+/** Where a block starts that nothing closes. No block of the file has the text from there on. */
+export function findUnclosedBlock(source: string, blocks: readonly SFCBlock[]): number | undefined {
+  return findNextSFCOpeningTag(source, blocks.at(-1)?.blockEnd ?? 0)?.start;
+}
+
 export function buildSvelteTemplateBlocks(source: string, blocks: SFCBlock[]): SFCBlock[] {
   if (!source) return [];
   const lineIndex = buildLineIndex(source);
@@ -138,27 +143,16 @@ export function prepareSFCScriptSource(
   scriptLangId: "js" | "ts" | "tsx";
   hasScript: boolean;
 } {
-  const blocks = parseSFC(source);
-  const scriptBlocks = blocks.filter((b) => b.type === "script");
-  const scriptLangId = inferScriptLanguage(scriptBlocks);
-  const externalScriptImports = extractExternalScriptImports(scriptBlocks);
-  if (!scriptBlocks.length) {
-    return {
-      maskedSource: appendSyntheticImports(preserveLineStructure(source), externalScriptImports),
-      scriptLangId,
-      hasScript: false,
-    };
+  const scripts = parseSFC(source).filter((block) => block.type === "script");
+  const keepRanges = scripts.map(({ startOffset, endOffset }) => ({ start: startOffset, end: endOffset }));
+  let maskedSource = maskOutsideRanges(source, keepRanges);
+  for (const { attrs, blockStart, startOffset } of scripts) {
+    const specifier = normalizeSrc(attrs.src);
+    if (!specifier) continue;
+    const loaded = importInTag(source.slice(blockStart, startOffset), specifier);
+    maskedSource = maskedSource.slice(0, blockStart) + loaded + maskedSource.slice(startOffset);
   }
-  const keepRanges = scriptBlocks.map((b) => ({
-    start: b.startOffset,
-    end: b.endOffset,
-  }));
-  const maskedSource = maskOutsideRanges(source, keepRanges);
-  return {
-    maskedSource: appendSyntheticImports(maskedSource, externalScriptImports),
-    scriptLangId,
-    hasScript: true,
-  };
+  return { maskedSource, scriptLangId: inferScriptLanguage(scripts), hasScript: !!scripts.length };
 }
 
 export function inferScriptLanguage(blocks: SFCBlock[], fallback: "js" | "ts" | "tsx" = "js"): "js" | "ts" | "tsx" {
@@ -198,22 +192,13 @@ function normalizeSrc(value: string | boolean | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-function extractExternalScriptImports(blocks: SFCBlock[]): string[] {
-  const imports: string[] = [];
-  const seen = new Set<string>();
-  for (const block of blocks) {
-    const src = normalizeSrc(block.attrs.src);
-    if (!src || seen.has(src)) continue;
-    seen.add(src);
-    imports.push(src);
-  }
-  return imports;
-}
-
-function appendSyntheticImports(source: string, imports: string[]): string {
-  if (!imports.length) return source;
-  const syntheticSource = imports.map((specifier) => `import ${JSON.stringify(specifier)};`).join("\n");
-  return `${source}\n${syntheticSource}`;
+/** What `<script src="./other.ts">` loads as an import of the same length, with the address where the tag has it. */
+function importInTag(tag: string, specifier: string): string {
+  const start = tag.search(/(?<=\ssrc=["']?\s*)[^\s"']/);
+  const before = preserveLineStructure(tag.slice("import".length, start - 1));
+  const after = preserveLineStructure(tag.slice(start + specifier.length + 1, -1));
+  // Without quotes the end of the tag has no room for more than the second one.
+  return `import${before}"${specifier}"${after};`.slice(0, tag.length);
 }
 
 function findNextSFCOpeningTag(source: string, fromIndex: number): SFCOpeningTag | null {

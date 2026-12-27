@@ -3,6 +3,7 @@
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
 use super::{FileFacts, Language};
+use crate::engine::text::Span;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
@@ -21,15 +22,44 @@ pub(crate) enum LowerError {
     Failed,
 }
 
-/// The facts of a text, together with the reason if they are no more than its words.
-pub(crate) fn lower(language: Language, source: &str) -> (FileFacts, Option<LowerError>) {
-    match read(language, source) {
+/// What a file holds as script between other things.
+#[derive(Clone, Debug)]
+pub(crate) struct Script {
+    pub language: Language,
+    /// The text of the file with blanks in place of everything else, so that each place is the one in the file.
+    pub text: String,
+    /// The names that the rest of the file uses, in their order.
+    pub beside: Vec<Beside>,
+    /// See [`FileFacts::note`].
+    pub note: Option<Box<str>>,
+}
+
+/// A name that the text around a script uses. Nobody reads that text, so the name may stand for something and proves
+/// nothing. If it can be neither of the two below, nobody knows what it is.
+#[derive(Clone, Debug)]
+pub(crate) struct Beside {
+    pub name: String,
+    pub span: Span,
+    /// Whether it can be what the script binds to it.
+    pub is_bare: bool,
+    /// Whether it can be the member of some object.
+    pub is_member: bool,
+}
+
+/// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other
+/// things, nothing else of it has the language.
+pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
+    let read = match script {
+        Some(script) => read(script.language, &script.text, |builder| builder.surround(script)),
+        None => read(language, source, |_| {}),
+    };
+    match read {
         Ok(facts) => (facts, None),
-        Err(error) => (words_of(language, source), Some(error)),
+        Err(error) => (words_of(language, source, script), Some(error)),
     }
 }
 
-fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
+fn read(language: Language, source: &str, complete: impl FnOnce(&mut Builder)) -> Result<FileFacts, LowerError> {
     #[cfg(test)]
     if let Some(facts) = super::testing::read_by_rules(source) {
         return Ok(facts);
@@ -43,13 +73,15 @@ fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
     builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
+    complete(&mut builder);
     Ok(builder.finish())
 }
 
 /// What is known about a text that nobody could read: each of its words can be a name for anything. So a list stays
 /// open for the names that occur in it, and for no others.
-pub(crate) fn words_of(language: Language, source: &str) -> FileFacts {
-    let mut builder = Builder::new(language, source);
+pub(crate) fn words_of(language: Language, source: &str, script: Option<&Script>) -> FileFacts {
+    let mut builder = Builder::new(script.map_or(language, |script| script.language), source);
+    builder.facts.note = script.and_then(|script| script.note.clone());
     builder.facts.is_opaque = true;
     (language.rules().skim)(source, &mut builder);
     builder.read_tree(Tokens::of_text(source), |_| {});

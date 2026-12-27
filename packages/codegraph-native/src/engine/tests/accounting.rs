@@ -164,7 +164,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let text = std::fs::read_to_string(path).unwrap();
             let grammar = language_for_id(language.id()).unwrap();
             let tree = parse_source(&text, language.id(), &grammar).unwrap();
-            let (facts, problem) = lower(language, &text);
+            let (facts, problem) = lower(language, &text, None);
             assert_eq!(problem, None, "{}", path.display());
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
@@ -575,7 +575,7 @@ fn a_string_that_can_be_the_name_of_a_member_is_a_doubt() {
         ("kit.ts", "export * as all from './kit'\n"),
         ("user.ts", "import * as kit from './kit'\nkit[1 ? 'all' : '']\n"),
     ];
-    assert_eq!(ask(&Fixture::new(&own).now(), "user.ts", own[1].1, "'|all"), ["Unresolved(SeveralMembers)"]);
+    assert_eq!(ask(&Fixture::new(&own).now(), "user.ts", own[1].1, "'|all"), ["one of module kit.ts"]);
     // The same goes for an object of the file itself, also inside a function.
     for (around, line) in [(["", ""], 2), (["function go(flag) {\n", "}\n"], 3)] {
         let lists = around.join("const lists = { one: [], two: [] }\nlists[flag ? 'one' : 'two'].push(1)\n");
@@ -637,12 +637,63 @@ fn every_way_to_write_a_use_is_found() {
     }
 }
 
+/// The compiler takes the key of a second literal for the one of the first if something wants a value of its type. Otherwise
+/// each of them has a property of its own.
+#[test]
+fn a_literal_whose_type_is_wanted_shares_its_keys() {
+    let take = "import { options, make } from './kit'\nfunction take(some: TYPE) {}\ntake({ size: 2 })\n";
+    let typed = |ty: &str| take.replace("TYPE", ty);
+    let kits = [
+        "export const options = { size: 1 }\n",
+        "export const options = { inner: { size: 1 } }\n",
+        "export const options = create({ size: 1 })\n",
+        "export const options = one ? { size: 1 } : [{ size: 1 }]\n",
+        "export function make() {\n  const made = { size: 1 }\n  return made\n}\n",
+        "export const options = { outer: { inner: { size: 1 } } }\n",
+        "export const options = { make() {\n  return { size: 1 }\n} }\n",
+        "export const options = { outer: { ...(one ? { size: 1 } : {}) } }\n",
+        "export const options = { made: run(() => {\n  const made = { size: 1 }\n  return made\n}) }\n",
+    ];
+    let rows = [
+        (kits[0], typed("Partial<typeof options>"), true),
+        (kits[0], typed("ReturnType<typeof make>"), false),
+        (kits[0], typed("object"), false),
+        (kits[1], typed("typeof options"), true),
+        (kits[1], typed("typeof options.inner"), true),
+        (kits[2], typed("typeof options"), true),
+        (kits[2], typed("object") + "options.start()\n", false),
+        (kits[2], typed("object") + "options({ size: 3 })\n", true),
+        (kits[3], typed("typeof options"), true),
+        (kits[4], typed("ReturnType<typeof make>"), true),
+        (kits[4], typed("object") + "make()\n", false),
+        (kits[5], typed("typeof options"), true),
+        (kits[5], typed("typeof make"), false),
+        (kits[6], typed("typeof options"), true),
+        (kits[7], typed("typeof options"), true),
+        (kits[7], typed("object"), false),
+        (kits[8], typed("typeof options"), true),
+        ("let options = { size: 1 }\noptions = { size: 2 }\n", String::new(), true),
+        ("let options = { size: 1 }\nother = { size: 2 }\n", String::new(), false),
+        ("function take(options = { size: 1 }) {}\ntake({ size: 2 })\n", String::new(), true),
+        ("const [state, setState] = useState({ size: 1 })\nsetState({ size: 2 })\n", String::new(), true),
+        ("const [state, setState] = useState({ size: 1 })\nother({ size: 2 })\n", String::new(), false),
+    ];
+    for (kit, user, is_wanted) in rows {
+        let found = used(&[("kit.ts", kit), ("use.ts", &user)], "|size", Purpose::Read);
+        assert_eq!(found.iter().any(|each| each.starts_with("OpenUse(")), is_wanted, "{kit}{user}{found:?}");
+    }
+}
+
 #[test]
 fn a_name_that_nobody_understands_keeps_lists_open() {
     let broken = [("a.ts", "function run() {}\nfunction walk() {}\nrun(")];
     assert_eq!(used(&broken, "|run()", Purpose::Read), ["SyntaxError a.ts:3:1 run"]);
     // The error is about one name, not about the file.
     assert_eq!(used(&broken, "|walk", Purpose::Read), [""; 0]);
+    // To read on, the parser puts a `?.` between the two and makes the second a member.
+    let guessed = [("a.ts", "function walk() {}\nlet in_use = 1\ndescribe_the_state()in_use")];
+    assert_eq!(used(&guessed, "|in_use = ", Purpose::Read), ["SyntaxError a.ts:3:21 in_use"]);
+    assert_eq!(used(&guessed, "|walk", Purpose::Read), [""; 0]);
     let user = "import { show } from 'outside'\nimport { Options } from './a'\nshow({ title: 'x', other: 1 })\nconst own = { title: 'y' }\nown.title";
     let options = [("a.ts", "export interface Options { title: string; size: number }"), ("b.ts", user)];
     assert_eq!(used(&options, "|title", Purpose::Read)[0], "OpenUse(UnknownReceiver) b.ts:3:8 title");

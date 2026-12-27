@@ -19,7 +19,7 @@ const GROUPS = [
   `${SAMPLES}/pathological`,
 ];
 // Sample scenarios written in TypeScript or JavaScript. Other samples with a
-// few scripts (vue, svelte, astro, html, styles) are not scored.
+// few scripts (astro, html, styles) are not scored.
 const SCENARIOS = [
   "chunking",
   "complex-monorepo",
@@ -28,8 +28,10 @@ const SCENARIOS = [
   "json-imports",
   "language-regressions",
   "monorepo",
+  "svelte",
   "tsx",
   "typescript",
+  "vue",
 ].map((name) => `${SAMPLES}/${name}`);
 // Path aliases that each scenario's own configuration or package names intend.
 // Kept explicit: the judge does not read project configuration.
@@ -61,6 +63,9 @@ const OPTIONS = {
   },
 };
 const PINS = "scripts/accuracy/corpus.json";
+/** Files that the engine indexes and the judge does not read. Nobody parses the script in a page. */
+const PAGE = /\.astro$/;
+const isInput = (file) => SOURCE_FILE.test(file) || PAGE.test(file) || file.endsWith(".json");
 
 function trackedFiles(root, directory) {
   return git(root, "ls-files", "-z", "--", directory).split("\0").filter(Boolean);
@@ -72,7 +77,7 @@ function fixture(dir) {
     id: dir.slice("tests/".length).replaceAll("/", "-"),
     dir,
     root: path.join(REPO, dir),
-    files: files.filter((file) => SOURCE_FILE.test(file) || file.endsWith(".json")),
+    files: files.filter(isInput),
     options: OPTIONS[dir] ?? {},
   };
 }
@@ -134,6 +139,24 @@ const PINNED = [
     support: ["package.json"],
     options: () => ({ checkJs: true }),
   },
+  // Vue components.
+  {
+    id: "vitepress",
+    url: "https://github.com/vuejs/vitepress.git",
+    commit: "82705dd4c47e349ca05fab497283b5fa618f43b7",
+    source: ["src", "types", "docs/.vitepress", "docs/components", "template"],
+    support: ["package.json", "tsconfig.json", "tsconfig.base.json"],
+    options: () => ({
+      baseUrl: ".",
+      paths: {
+        vitepress: ["./src/client/index.ts"],
+        "vitepress/theme": ["./types/default-theme.d.ts"],
+        "@siteData": ["./src/client/shims.d.ts"],
+        "@theme/index": ["./src/client/shims.d.ts"],
+        "@localSearchIndex": ["./src/client/shims.d.ts"],
+      },
+    }),
+  },
 ];
 
 export const isPinned = (id) => PINNED.some((spec) => spec.id === id);
@@ -145,9 +168,7 @@ function pinnedProject(pinnedDir, spec) {
   if (git(root, "rev-parse", "HEAD") !== commit || git(root, "status", "--porcelain", "--untracked-files=all")) {
     throw new Error(`${spec.id} must be a clean checkout of ${commit}.`);
   }
-  const files = [...spec.source, ...spec.support]
-    .flatMap((entry) => trackedFiles(root, entry))
-    .filter((file) => SOURCE_FILE.test(file) || file.endsWith(".json"));
+  const files = [...spec.source, ...spec.support].flatMap((entry) => trackedFiles(root, entry)).filter(isInput);
   return { id: spec.id, root, commit, files: [...new Set(files)], options: spec.options(root) };
 }
 
@@ -173,7 +194,7 @@ export function programs() {
 
 /** Files the engine indexes: sources and imported JSON, not configuration. */
 export function indexedFiles(project) {
-  return project.files.filter((file) => SOURCE_FILE.test(file) || !/(^|\/)(package|tsconfig[^/]*)\.json$/.test(file));
+  return project.files.filter((file) => !/(^|\/)(package|tsconfig[^/]*)\.json$/.test(file));
 }
 
 export function projectTexts(project) {

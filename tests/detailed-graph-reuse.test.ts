@@ -359,7 +359,7 @@ describe("incremental detailed graph: the served graph equals a cold full build"
   });
 
   it.each<SessionMode>(["memory", "disk"])("Vue single-file components, %s session", async (mode) => {
-    await checkSteps(mode, SFC_FILES, SFC_STEPS);
+    await checkSteps(mode, SFC_FILES, SFC_STEPS, !RUST_ENGINE);
   });
 });
 

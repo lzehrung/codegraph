@@ -13,6 +13,7 @@ mod order;
 mod passed;
 mod python;
 mod renames;
+mod scripts;
 mod sizes;
 mod stored;
 mod support;

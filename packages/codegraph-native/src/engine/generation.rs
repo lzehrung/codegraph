@@ -6,7 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use super::facts::{lower, words_of, Bytes, FileFacts, Language, LowerError, Stored, TypePath};
+use super::facts::{lower, words_of, Bytes, FileFacts, Language, LowerError, Script, Stored, TypePath};
 use super::mentions::{Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
@@ -146,7 +146,7 @@ pub(crate) struct Change {
 }
 
 pub(crate) enum ChangeKind {
-    Text(String),
+    Text(String, Option<Script>),
     /// From a store, in place of the text.
     Kept(Kept),
     NoText,
@@ -247,7 +247,7 @@ impl Generation {
         let threads = parallel::threads_for(changes.len(), threads);
         let started = Instant::now();
         // Whoever starts the largest text last keeps all other threads waiting, so it goes first.
-        let size = |change: &Change| if let ChangeKind::Text(text) = &change.kind { text.len() } else { 0 };
+        let size = |change: &Change| if let ChangeKind::Text(text, _) = &change.kind { text.len() } else { 0 };
         let mut order: Vec<_> = changes.iter().collect();
         if threads > 1 {
             order.sort_by_key(|change| Reverse(size(change)));
@@ -260,7 +260,7 @@ impl Generation {
         built.sort_unstable_by_key(|(change, _)| change.file);
         for (change, (file, rows)) in built {
             let old = files.get(change.file.index());
-            let is_read = matches!(change.kind, ChangeKind::Text(_));
+            let is_read = matches!(change.kind, ChangeKind::Text(..));
             stats.lowered += u32::from(is_read && file.facts.is_some() && !file.has_facts_of(old));
             weight = weight + file.weight() - old.map_or(0, SourceFile::weight);
             states.push((change.file, FileState { path: file.path.clone(), rows }));
@@ -417,8 +417,8 @@ impl Generation {
             is_utf8: change.is_utf8,
             text: 0,
         };
-        let text = match &change.kind {
-            ChangeKind::Text(text) => Some(text.as_str()),
+        let (text, script) = match &change.kind {
+            ChangeKind::Text(text, script) => (Some(text.as_str()), script.as_ref()),
             ChangeKind::Kept(Kept { outcome, is_utf8, text, bytes, at }) => {
                 let stored = &mut &(**bytes).as_ref()[*at..];
                 let mut facts = FileFacts::take(stored).expect("the sum says that this engine wrote them");
@@ -428,7 +428,7 @@ impl Generation {
                 let (outcome, is_utf8, text, facts) = (*outcome, *is_utf8, *text, Some(Arc::new(facts)));
                 return (SourceFile { outcome, is_utf8, text, facts, ..file }, rows);
             }
-            ChangeKind::NoText => None,
+            ChangeKind::NoText => (None, None),
             ChangeKind::Gone => return (file, Contribution::default()),
             ChangeKind::Foreign => {
                 file.outcome = Outcome::Foreign;
@@ -468,12 +468,12 @@ impl Generation {
         count(Work::FactsBuilt, 1);
         // A bug in one lowering must cost one file, not the project.
         let lowered = catch_unwind(AssertUnwindSafe(|| {
-            let (facts, problem) = lower(language, text);
+            let (facts, problem) = lower(language, text, script);
             let rows = rows_of(Some(&facts));
             (facts, problem, rows)
         }));
         let (facts, problem, rows) = lowered.unwrap_or_else(|_| {
-            let facts = words_of(language, text);
+            let facts = words_of(language, text, script);
             let rows = rows_of(Some(&facts));
             (facts, Some(LowerError::Failed), rows)
         });

@@ -231,7 +231,6 @@ function pushNestedSection(body: string[], title: string, nestedBody: readonly s
 
 const ENGINE_REASONS: Readonly<Record<EngineReason, string>> = {
   "unported-family": "not in the Rust engine",
-  "shared-family": "the project has Vue, Svelte or Astro files",
   "resolver-options": "graph.resolutionHints is set",
   "addon-unavailable": "the native addon has no matching Rust engine",
 };

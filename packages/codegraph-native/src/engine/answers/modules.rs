@@ -9,7 +9,7 @@ use crate::engine::facts::{ExportTarget, Family, FileFacts, ImportId, ImportKind
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{FileResults, ImportTarget, Module};
+use crate::engine::resolve::{FileResults, ImportTarget, Module, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
@@ -76,9 +76,11 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
             if is_it {
                 found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
             }
+            let is_candidate =
+                || results.candidates(id).is_none_or(|set| set.targets.contains(&Target::File(module.file)));
             let kind = match results.open(id) {
                 _ if (is_it || can_be) && facts.is_broken(each.span) => DoubtKind::SyntaxError,
-                Some(reason) if can_be => DoubtKind::of(reason),
+                Some(reason) if can_be && is_candidate() => DoubtKind::of(reason),
                 _ => continue,
             };
             found.doubts.push(Doubt { kind, file, at: Some(id) });

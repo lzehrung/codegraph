@@ -1,0 +1,1 @@
+Read the scripts of Vue and Svelte components with the Rust engine, with the names that the markup around them uses.

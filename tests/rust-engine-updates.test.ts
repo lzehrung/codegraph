@@ -94,9 +94,9 @@ function breaking(generation: EngineGeneration, step: Step): EngineGeneration {
               broken("files");
               return next.files();
             },
-            modules: (wanted) => {
+            modules: (wanted, word) => {
               broken("modules");
-              return next.modules(wanted, generation);
+              return next.modules(wanted, word, generation);
             },
           });
         },
@@ -330,6 +330,26 @@ describe("an update of the Rust engine", () => {
     expect(plain(first)).toEqual(before);
   });
 
+  it("asks again where the blocks of a component lead", async () => {
+    const component = `<script>\nimport { run } from "./lib";\nrun();\n</script>\n<style>@import "./page.css";</style>\n`;
+    await write("App.vue", component);
+    const engineHistory: EngineHistory = { newest: undefined };
+    const update = async () => await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
+    const leads = ({ byFile, graph }: ProjectIndex) => {
+      const { imports } = [...byFile.values()].find(({ file }) => file.endsWith("App.vue"))!;
+      return [imports.map(({ resolved }) => resolved), graph.edges.filter(({ from }) => from.endsWith("App.vue"))];
+    };
+    const [css, lib] = ["page.css", "lib.ts"].map((file) => normalizePath(path.join(root, file)));
+    const first = await update();
+    expect(leads(first)[0]).toEqual([lib, { external: "./page.css" }]);
+    await write("page.css", "p {}\n");
+    const second = await update();
+    expect(engineViewOf(second)!.generation.work().lowered).toBe(0);
+    expect(leads(second)[0]).toEqual([lib, css]);
+    expect(leads(second)).toEqual(leads(await buildProjectIndex(root, { ...BUILD, cache: "off" })));
+    expect(leads(first)[0]).toEqual([lib, { external: "./page.css" }]);
+  });
+
   it("asks for the declarations of few files at first, and of all in few steps", async () => {
     for (let at = 0; at < 60; at += 1) await write(`part${at}.ts`, `export const part${at} = ${at};\n`);
     const index = await buildProjectIndex(root, BUILD);
@@ -378,7 +398,7 @@ describe("an update of the Rust engine", () => {
       const states = [];
       let newest = binding.EngineGeneration.empty("/p", false);
       for (let round = 0; round < 40; round += 1) {
-        newest = newest.update([{ path: "/p/large.ts", language: "ts" }]).finish([text], [true], [true], [], 1);
+        newest = newest.update([{ path: "/p/large.ts", language: "ts" }]).finish([text], [null], [true], [true], [], 1);
         states.push(new WeakRef(newest));
         await new Promise((resolve) => setTimeout(resolve, 10));
       }

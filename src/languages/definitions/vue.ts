@@ -6,6 +6,7 @@ import { SCRIPT_BLOCK_IDENTIFIER_VALIDATION } from "./ecmascript-imports.js";
 export const VUE_DEF: LanguageDefinition = {
   id: "vue",
   extensions: [".vue"],
+  rustEngineManifests: "node-package",
   identifierValidation: SCRIPT_BLOCK_IDENTIFIER_VALIDATION,
   structure: {
     blocks: [

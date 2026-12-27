@@ -4,7 +4,7 @@
 use std::cell::OnceCell;
 use std::collections::HashSet;
 
-use super::members::{files_that_see, form, Form};
+use super::members::{are_wanted, files_that_see, form, Form};
 use super::renames::{is_public, new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
@@ -152,11 +152,16 @@ pub(crate) enum Purpose {
 }
 
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
-    find(generation, target, purpose, threads, None)
+    find(generation, target, purpose, threads, None, OnceCell::new())
+}
+
+/// The places alone. Whether they are all is left open, so that this asks nothing about other declarations.
+pub(super) fn places(generation: &Generation, target: Declared) -> Vec<Site> {
+    find(generation, target, Purpose::Read, 1, None, OnceCell::from(false)).sites
 }
 
 pub(crate) fn rename_references(generation: &Generation, target: Declared, name: &str, threads: usize) -> References {
-    find(generation, target, Purpose::Rename, threads, Some(name))
+    find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new())
 }
 
 fn find(
@@ -165,6 +170,7 @@ fn find(
     purpose: Purpose,
     threads: usize,
     new_name: Option<&str>,
+    wanted: OnceCell<bool>,
 ) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
@@ -265,6 +271,7 @@ fn find(
         is_in_type,
         way,
         seeing: OnceCell::new(),
+        wanted,
     };
     let walked = search.walk(&files, &mut found);
     if purpose == Purpose::Rename {
@@ -355,8 +362,8 @@ fn source_module(generation: &Generation, site: &Site) -> Option<FileId> {
 fn units_that_see(generation: &Generation, file: FileId, decls: &[&Decl]) -> HashSet<Option<UnitId>> {
     let own = generation.unit(file);
     let mut units = HashSet::from([own]);
-    // Where the spelling decides who sees a name, it does so for members as well.
-    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().is_shown.is_some());
+    // In a package every declaration says itself whether others see it, also a member.
+    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().sharing == Sharing::Package);
     let shown = Flags::EXPORTED | Flags::PARAMETER | if hides_members { Flags::default() } else { Flags::MEMBER };
     if !decls.iter().any(|decl| decl.flags.has(shown)) {
         return units;
@@ -574,6 +581,8 @@ struct Search<'g> {
     way: Option<FileId>,
     /// The files that can have a value of the types around the targets, or nothing if all can.
     seeing: OnceCell<Option<HashSet<FileId>>>,
+    /// Whether a key in another literal can mean a target that stands in one.
+    wanted: OnceCell<bool>,
 }
 
 /// What only all files together decide.
@@ -634,7 +643,7 @@ impl Search<'_> {
             let lost = if is_unnamed { lost_takers(generation, target.file, HashedSet::default()) } else { Vec::new() };
             found.doubts.extend(lost.into_iter().filter(|doubt| doubt.at.is_some() || !files.contains(&doubt.file)));
             found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
-            if facts.rules().opaque_package_doubts {
+            if facts.rules().sharing == Sharing::Package {
                 // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
                 let named: HashSet<_> = found
                     .doubts
@@ -770,7 +779,9 @@ impl Search<'_> {
                 let is_target = |role: &Use| matches!(role.place, Place::Declaration(decl) if self.targets.contains(&Declared { file, decl }));
                 let is_own = roles(facts, id).iter().any(is_target);
                 gathered.own_keys.extend(is_own.then(|| doubt(DoubtKind::OpenUse(reason))));
-                continue;
+                if is_own || !*self.wanted.get_or_init(|| are_wanted(self.generation, &self.targets)) {
+                    continue;
+                }
             }
             // A bare name can be a member after all, if an enum has parts in several files.
             let is_part = each.place == Place::Bare && results.candidates(id).is_some();

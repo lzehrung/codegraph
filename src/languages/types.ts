@@ -299,7 +299,11 @@ export interface LanguageDefinition {
    */
   unreadScriptFamily?: string;
 
-  /** Set for a language that the Rust engine can index: the kind of manifest that places its imports. */
+  /**
+   * Set for a language that the Rust engine can index: the kind of manifest that places its imports. A family has it in all
+   * of its languages or in none. Its files name each other's declarations, so an engine that sees only some of them would
+   * call a list of uses complete although another file uses the name too.
+   */
   rustEngineManifests?: "go-module" | "node-package";
 
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */

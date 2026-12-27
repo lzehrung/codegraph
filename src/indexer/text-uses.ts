@@ -1,3 +1,4 @@
+import type { PreparedSFCEmbeddedBlock } from "../languages/file-prep.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import { collectLineStartOffsets, positionAtOffset } from "../util/lines.js";
@@ -10,31 +11,57 @@ import type { ProjectIndex } from "./types.js";
 /** Attributes that hold or name code: Vue bindings, events, directives and template refs, and Svelte directives. */
 const CODE_ATTRIBUTE = /^(?:[:@#.]|v-|ref=|(?:animate|bind|class|in|let|out|style|transition|use):)/;
 
+/** A name that code around a script writes: the one of a tag, that of a member behind a dot, or another one. */
+export type TemplateUse = { text: string; start: number; isTag: boolean; isMember: boolean };
+
 /**
- * Where the markup or styles of a Vue or Svelte file write `name` as code: inside braces, in a bound attribute, as a
- * component tag, or in `v-bind()` of a style. No symbol table reads them, and words in the text of a page are not code.
+ * Where the markup or styles of a Vue or Svelte file write what `pattern` finds as code: inside braces, in a bound
+ * attribute, as a component tag or an attribute of one, or in `v-bind()` of a style. No symbol table reads them, and words
+ * in the text of a page are not code.
  */
+export function* templateUses(blocks: readonly PreparedSFCEmbeddedBlock[], pattern: RegExp): Generator<TemplateUse> {
+  for (const { block, source, sup } of blocks) {
+    const isStyle = block.type === "style";
+    if (isStyle && !source.includes("v-bind(")) continue;
+    let parsed;
+    let openBraces = 0;
+    let counted = 0;
+    for (const { 0: text, index: start } of source.matchAll(pattern)) {
+      parsed ??= parseSyntaxTree(source, sup);
+      const node = parsed.tree?.rootNode.descendantForIndex(start, start + text.length);
+      if (node?.type === "comment") continue;
+      for (; counted < start; counted++) {
+        if (source[counted] === "{") openBraces++;
+        else if (source[counted] === "}") openBraces--;
+      }
+      const before = source.slice(Math.max(0, start - 200), start);
+      const isTag = node?.type === "tag_name";
+      // In markup that nobody could parse, any word can be code.
+      const isMarkupCode = !node || isTag || openBraces > 0 || isCodeInTag(node);
+      if (isStyle ? !/v-bind\([^)]*$/.test(before) : !isMarkupCode) continue;
+      yield { text, start, isTag, isMember: /(?<!\.\.)\.\s*$/.test(before) };
+    }
+  }
+}
+
+function isCodeInTag(node: SyntaxNodeLike): boolean {
+  let attribute = node;
+  while (attribute.parent && attribute.type !== "attribute") attribute = attribute.parent;
+  if (CODE_ATTRIBUTE.test(attribute.text)) return true;
+  // `<Card title="one">` names a property of the component. The name of the tag stands before its attributes.
+  return node.type === "attribute_name" && /^\p{Lu}|[-.]/u.test(attribute.parent?.namedChildren[0]?.text ?? "");
+}
+
+/** The first place where the markup or styles of a component write `name` as code (`templateUses`). */
 export async function findTemplateUse(index: ProjectIndex, file: FileId, name: string): Promise<Range | undefined> {
   // A component `MyCard` can also be written `<my-card>`.
   const kebab = escapeRegExp(name.replace(/\B[A-Z]/g, "-$&").toLowerCase());
   const spelled = `(?:${escapeRegExp(name)}|(?<=</?)${kebab})`;
   const pattern = new RegExp(`(?<!\\p{ID_Continue})${spelled}(?![\\p{ID_Continue}$])`, "gu");
-  const { embeddedBlocks } = await ensureParsedContextForIndex(index, file);
-  for (const { source, sup } of embeddedBlocks ?? []) {
-    let tree;
-    for (const { 0: text, index: start } of source.matchAll(pattern)) {
-      tree ??= parseSyntaxTree(source, sup).tree;
-      const node = tree?.rootNode.descendantForIndex(start, start + text.length);
-      if (!node || node.type === "comment") continue;
-      const before = source.slice(0, start);
-      let attribute = node;
-      while (attribute.parent && attribute.type !== "attribute") attribute = attribute.parent;
-      const inBraces = before.split("{").length > before.split("}").length;
-      const isMarkupCode = node.type === "tag_name" || inBraces || CODE_ATTRIBUTE.test(attribute.text);
-      if (tree?.rootNode.type === "stylesheet" ? !/v-bind\(["'\s]*$/.test(before) : !isMarkupCode) continue;
-      const lines = collectLineStartOffsets(source);
-      return { start: positionAtOffset(lines, start), end: positionAtOffset(lines, start + text.length) };
-    }
+  const { source, embeddedBlocks = [] } = await ensureParsedContextForIndex(index, file);
+  for (const { text, start } of templateUses(embeddedBlocks, pattern)) {
+    const lines = collectLineStartOffsets(source);
+    return { start: positionAtOffset(lines, start), end: positionAtOffset(lines, start + text.length) };
   }
 }
 

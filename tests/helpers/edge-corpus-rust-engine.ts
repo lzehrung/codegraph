@@ -64,4 +64,7 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
   "The doubt is about the package that the file adds to, and every use in the project is known.": [
     "typescript/syntax/ambient.d.ts:2 @coverage pluginCall: expected unaccounted occurrence at consumer.ts:1:10, observed strategy_unavailable at undefined",
   ],
+  "The tag of a component gives the prop its value, so another file uses the name in its markup.": [
+    "svelte/stores/Row.svelte:3 @coverage amount: expected complete, observed partial",
+  ],
 };

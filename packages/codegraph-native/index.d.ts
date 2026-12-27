@@ -27,9 +27,9 @@ export declare class EngineGeneration {
   beside(files: Array<string>, closed: Array<string>): EngineGeneration | null
   /**
    * The contents of the module index of these files, without what their declarations say, and without the files that
-   * say what they said in `base`.
+   * say what they said in `base`. Those that spell `word` get a mark.
    */
-  modules(files: Uint32Array, base?: EngineGeneration | undefined | null): ModuleColumns
+  modules(files: Uint32Array, word: string, base?: EngineGeneration | undefined | null): ModuleColumns
   /** The declarations of these files and what they export. */
   declarations(files: Uint32Array): DeclarationColumns
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */
@@ -59,10 +59,10 @@ export declare class EngineUpdate {
   restore(found: Array<Uint8Array | undefined | null>, threads: number): void
   /**
    * Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
-   * not be read. `signed` says of each text whether it is the content that the signature of the file names, and
-   * `utf8` whether the bytes of the file are UTF-8.
+   * not be read. `scripts` say of a text what of it is script, unless all is. `signed` says of each text whether it is
+   * the content that the signature of the file names, and `utf8` whether the bytes of the file are UTF-8.
    */
-  finish(texts: Array<string | undefined | null>, signed: Array<boolean>, utf8: Array<boolean>, manifests: Array<EngineManifest>, threads: number): EngineGeneration
+  finish(texts: Array<string | undefined | null>, scripts: Array<EngineScript | undefined | null>, signed: Array<boolean>, utf8: Array<boolean>, manifests: Array<EngineManifest>, threads: number): EngineGeneration
 }
 
 /** An exclusive kernel lock. Dropping the handle also releases the lock. */
@@ -164,6 +164,20 @@ export interface EngineReferences {
   isVariable: boolean
 }
 
+/**
+ * What of a text is script, for a file that holds something else as well. `text` has blanks in place of that, at the length
+ * of the whole. `names` are the names that the rest uses, and `places` where each stands and what it can be:
+ * [start, end, roles]. The roles are 1 for what the script binds to the name, and 2 for a member of some object. Without
+ * one nobody knows what it is. `note` comes back with the module of the file (`ModuleColumns`).
+ */
+export interface EngineScript {
+  language: string
+  text: string
+  names: Array<string>
+  places: Uint32Array
+  note?: string
+}
+
 /** What an update did, and how many of the owned files failed for a reason that may be gone the next time. */
 export interface EngineWork {
   lowered: number
@@ -191,8 +205,8 @@ export interface GraphColumns {
 }
 
 /**
- * `files`: [file, outcome, imports, errors, build tag, marks]. The marks are 1 for a file with export clauses, and 2
- * for one that names a framework.
+ * `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
+ * for one that spells the given word. The note is what TypeScript gave with the script of the file.
  * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
  * other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
  * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that

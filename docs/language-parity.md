@@ -51,11 +51,10 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, JavaScript, TypeScript, and TSX. The TypeScript engine reads every other language, and in these cases the first four as well:
+Two engines read source code. The Rust engine in the native addon reads Go, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language, and in these cases all of them:
 
-- JavaScript, TypeScript, and TSX in a project that has Vue, Svelte, or Astro files.
-- All four with `--resolve-node-modules`, `--dynamic-import-heuristics`, or a resolution hint.
-- All four when the native addon has no matching Rust engine, or with `CODEGRAPH_ENGINE=typescript`.
+- With `--resolve-node-modules`, `--dynamic-import-heuristics`, or a resolution hint.
+- When the native addon has no matching Rust engine, or with `CODEGRAPH_ENGINE=typescript`.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -404,11 +403,13 @@ Two engines read source code. The Rust engine in the native addon reads Go, Java
 - Class fields, declaration-only overloads, and named `namespace`/`module` declarations are indexed; `declare module "ambient"` is a chunk, not a named export.
 - TypeScript and TSX parse adjacent semicolonless generic call signatures that start with `<`, preserving later type aliases, overloaded members, and exported values for navigation and references, including in declarations and embedded Vue/Svelte TypeScript scripts. A semicolonless signature after `import("x").Foo<T>` can still leave a parse `ERROR`, as can `import("x").Foo<T>[]`. Generic type parameter lookup and detailed type-reference `uses` edges remain limited separately.
 - TSX ends `return` before a newline followed by `<div />` or `<T,>(x) => x`; JavaScript/JSX still treats the JSX expression as the return value.
+- After a line without a semicolon, the pinned JavaScript grammar reads a line that starts with a name like `in_use`, `in2`, or `instanceof_x` as part of the line before it. Reference lists of such a name stay partial. TypeScript and TSX end the line.
 - In interfaces and type literals, a method name split from its generic signature (`m\n<T>()`) is indexed as one method, including optional names, `readonly`, and the other modifiers carried by a property signature that TypeScript parses as a `MethodSignature`. String, numeric, and computed names retain the same spelling-based indexing as ordinary methods; computed-name expression evaluation is not inferred.
 - Adjacent split class methods, including decorators, accessibility, `static`, `override`, `abstract`, and `async`, retain their function kind, argument counts, and abstract-member metadata instead of becoming fields; invalid `readonly`, `declare`, and `accessor` class methods are not recovered.
 - Explicit separators, annotations, and construct signatures (`new\n<T>()` or `new\n()`) do not become named methods. Remaining class grammar-recovery errors keep references partial and `rename-preview` unsafe even when its known edits are correct.
 - TypeScript engine: `findReferences` and `previewRename` do not link TypeScript or TSX interface properties to the class or object-literal members that implement them. A same-named read through the interface keeps the implementing member's coverage partial and its rename unsafe.
 - Generic signature type parameters can incorrectly bind a same-named outer alias instead of their own declaration; this pre-existing lookup limit is tracked in [#557](https://github.com/lzehrung/codegraph/issues/557).
+- Rust engine: each key of an object literal declares a property of its own. Its reference list is partial if another literal has the key and something wants the type of the first one: `typeof options`, `ReturnType<typeof make>`, a parameter with the literal as its default, or a second value for the same variable.
 - The Rust engine follows `exports`, `imports`, and `browser` of a `package.json`. An import that conditions such as `types`, `browser`, or `deno` lead to different files has an edge to each of them, `goToDefinition` opens the file that the TypeScript compiler would take, and the rename of a name in one of these files is unsafe.
 - TypeScript engine: `package.json#exports` follows Node; custom `--conditions`, `browser`, `types`, `deno`, `worker`, import attributes, and `#imports` are not modeled.
 - Path aliases come from the nearest `tsconfig.json` (`baseUrl`, `paths`, and the configs it `extends`). As in the compiler, `paths` in a config replaces the `paths` of the config it extends; the TypeScript engine merges both. Only the Rust engine follows `moduleSuffixes`. A `jsconfig.json` is not read: an alias that only a `jsconfig.json` defines stays `not_found` in cold, warm, and session builds, and an edit to such a file changes no answer.
@@ -922,7 +923,8 @@ Two engines read source code. The Rust engine in the native addon reads Go, Java
 
 - The native addon has no Vue or Svelte grammar (matrix: `Partial`); script, template, and style blocks use the JS/TS, HTML, and CSS-family grammars.
 - A name used in a component's markup or styles (inside braces, a bound attribute or directive, a component tag, or `v-bind()`) keeps its references `partial` and its rename unsafe at that use. Words in the text of a page do not count.
-- A malformed document stops block parsing at the first unmatched opening tag.
+- An import of a component opens its file, and the references of that name list every import, re-export, and use of it. What `defineProps` and similar calls of a framework give a component is not known.
+- A malformed document stops block parsing at the first unmatched opening tag. Every name behind that tag keeps its references `partial`.
 - Svelte call hierarchy covers inline scripts only.
 
 ## SQL

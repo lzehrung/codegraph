@@ -1709,5 +1709,203 @@
       "internal/constants.js": "8:7"
     },
     "reason": "module.exports = { MAX_SAFE_INTEGER } publishes this constant, and the pattern reads it from there. The compiler stops at the key."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "definition",
+    "places": {
+      "src/client/app/data.ts": "1:8 27:12"
+    },
+    "reason": "Only `declare module` names @siteData, and the engine does not lead an import there."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "complete",
+    "places": {
+      "src/client/app/components/Content.ts": "8:14",
+      "types/default-theme.d.ts": "107:5 122:5 127:5 134:5 142:5 149:5 157:5 162:5 187:5 197:5 202:5 375:5 381:5 384:5 385:5 386:5 499:5 513:5",
+      "types/local-search.d.ts": "8:3",
+      "types/shared.d.ts": "115:3"
+    },
+    "reason": "The markup of a component uses the name, and the compiler does not read markup."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "target",
+    "places": {
+      "src/client/app/data.ts": "1:8"
+    },
+    "reason": "Only `declare module` names @siteData, and the engine does not lead an import there."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "complete",
+    "places": {
+      "src/client/app/utils.ts": "126:5",
+      "src/client/theme-default/composables/sidebar.ts": "15:27",
+      "src/client/theme-default/support/sidebar.ts": "102:17",
+      "src/node/build/buildMPAClient.ts": "43:9",
+      "src/node/contentLoader.ts": "102:11",
+      "src/node/markdown/plugins/highlight.ts": "30:5"
+    },
+    "reason": "Code reads a member of this name from a value whose type nobody writes."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "complete",
+    "places": {
+      "src/client/index.ts": "37:13 42:13"
+    },
+    "reason": "The block adds to a module outside of the project, where more code can use the name."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "complete",
+    "places": {
+      "types/shared.d.ts": "16:13 85:18 111:18 527:13 536:13"
+    },
+    "reason": "types/index.d.ts passes on all names of a file that only a build makes, so code outside can use this one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "complete",
+    "places": {
+      "src/node/build/bundle.ts": "151:17"
+    },
+    "reason": "build.ts names the type `ReturnType<typeof bundle>`, and a literal inside of that function can be part of it."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "rename",
+    "places": {
+      "docs/.vitepress/config.ts": "53:9",
+      "src/client/theme-default/components/VPAlgoliaSearchBox.vue": "132:7",
+      "src/node/init/init.ts": "59:11",
+      "src/node/markdown/plugins/highlight.ts": "93:7 167:13",
+      "src/node/markdownToVue.ts": "32:3",
+      "src/node/plugin.ts": "131:11 192:7 206:7 229:13 292:5 304:5 362:5 374:7 413:11 453:11",
+      "src/node/plugins/dynamicRoutesPlugin.ts": "141:7 154:13 183:11",
+      "src/node/plugins/iconsPlugin.ts": "17:5",
+      "src/node/plugins/localSearchPlugin.ts": "47:9 53:9 199:11 224:5 231:7 238:13 273:11",
+      "src/node/plugins/rewritesPlugin.ts": "54:5",
+      "src/node/plugins/staticDataPlugin.ts": "53:3 57:3 63:5 69:3",
+      "src/node/plugins/webFontsPlugin.ts": "12:5",
+      "src/node/postcss/isolateStyles.ts": "19:5",
+      "src/node/serve/serve.ts": "60:5"
+    },
+    "reason": "The literal is for a type of a package, whose member keeps its name."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "rename",
+    "places": {
+      "src/client/app/components/Content.ts": "8:14",
+      "types/default-theme.d.ts": "107:5 122:5 127:5 134:5 142:5 149:5 157:5 162:5 187:5 197:5 202:5 375:5 381:5 384:5 385:5 386:5 499:5 513:5",
+      "types/local-search.d.ts": "8:3"
+    },
+    "reason": "The markup of a component uses the name, and the compiler does not read markup."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "rename",
+    "places": {
+      "src/client/index.ts": "37:13 42:13",
+      "src/client/shims.d.ts": "33:9"
+    },
+    "reason": "The block adds to a module outside of the project, where more code can use the name."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "rename",
+    "places": {
+      "src/client/shims.d.ts": "22:9",
+      "src/client/theme-default/support/sidebar.ts": "102:17",
+      "src/node/contentLoader.ts": "102:11"
+    },
+    "reason": "Code reads a member of this name from a value whose type nobody writes."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "question": "rename",
+    "places": {
+      "types/shared.d.ts": "16:13 85:18 97:3 101:3 105:3 111:18 123:3"
+    },
+    "reason": "types/index.d.ts passes on all names of a file that only a build makes, so code outside can use this one."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "at": ["src/client/app/data.ts", 1, 8],
+    "question": "reference",
+    "site": ["src/client/app/data.ts", 27, 12],
+    "reason": "Only `declare module` names @siteData, and the engine does not lead an import there."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "at": ["src/client/app/data.ts", 1, 8],
+    "question": "reference",
+    "site": ["src/client/shims.d.ts", 17, 18],
+    "reason": "Only `declare module` names @siteData, and the engine does not lead an import there."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "at": ["src/client/shims.d.ts", 16, 9],
+    "question": "reference",
+    "site": ["src/client/app/data.ts", 1, 8],
+    "reason": "Only `declare module` names @siteData, and the engine does not lead an import there."
+  },
+  {
+    "kind": "lostRight",
+    "project": "vitepress",
+    "at": ["src/client/shims.d.ts", 16, 9],
+    "question": "reference",
+    "site": ["src/client/app/data.ts", 27, 12],
+    "reason": "Only `declare module` names @siteData, and the engine does not lead an import there."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "vitepress",
+    "at": ["src/node/server.ts", 8, 36],
+    "question": "partialSite",
+    "site": ["src/node/server.ts", 14, 11],
+    "reason": "The type is joined with one of a package. The compiler cannot see that one here and takes both for any."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "vitepress",
+    "at": ["types/docsearch.d.ts", 53, 3],
+    "question": "partialSite",
+    "site": ["src/client/theme-default/support/docsearch.ts", 224, 11],
+    "reason": "The type is joined with one of a package. The compiler cannot see that one here and takes both for any."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "vitepress",
+    "at": ["types/shared.d.ts", 66, 3],
+    "question": "partialSite",
+    "site": ["src/client/index.ts", 43, 29],
+    "reason": "The type is joined with one of a package. The compiler cannot see that one here and takes both for any."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "vitepress",
+    "at": ["types/shared.d.ts", 70, 3],
+    "question": "partialSite",
+    "site": ["src/client/index.ts", 44, 24],
+    "reason": "The type is joined with one of a package. The compiler cannot see that one here and takes both for any."
   }
 ]

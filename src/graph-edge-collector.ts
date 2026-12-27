@@ -274,7 +274,7 @@ export async function collectEdgesForFile(
 }
 
 /** Resolves the specifiers of a file, each with the language support that read it, to its deduplicated edges. */
-async function resolveSpecifierEdges(
+export async function resolveSpecifierEdges(
   file: string,
   projectRoot: string,
   workspaceConfig: WorkspaceConfig | undefined,
