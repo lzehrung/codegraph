@@ -1,1 +1,1 @@
-Record the files that comments refer to, the data that functions read, and what published properties repeat.
+Record edges of reference comments, data, published properties and loaded modules, and who holds a function.

@@ -12,6 +12,9 @@ file main.js -> utils.js raw=./utils.js
 file mixed.js -> helpers.js raw=./helpers.js
 file mixed.js -> legacy.js raw=./legacy.js
 file utils.js -> helpers.js raw=./helpers.js
+symbol dynamic-import.js::helpers@import -[HelperInterface]-> helpers.js::HelperInterface@9:14
+symbol dynamic-import.js::helpers@import -[anotherHelper]-> helpers.js::anotherHelper@5:17
+symbol dynamic-import.js::helpers@import -[helperFunction]-> helpers.js::helperFunction@1:17
 symbol dynamic-import.js::loadHelpers@2:23 -[calls]-> helpers.js::anotherHelper@5:17 site=4:18
 symbol dynamic-import.js::loadHelpers@2:23 -[uses]-> helpers.js::anotherHelper@5:17
 symbol helpers.js::constructor@10:3 -[member_of]-> helpers.js::HelperInterface@9:14
@@ -25,6 +28,9 @@ symbol main.js::loadModule@37:16 -[calls]-> helpers.js::anotherHelper@5:17 site=
 symbol main.js::loadModule@37:16 -[uses]-> helpers.js::anotherHelper@5:17
 symbol main.js::main@27:17 -[calls]-> helpers.js::helperFunction@1:17 site=33:15
 symbol main.js::main@27:17 -[uses]-> helpers.js::helperFunction@1:17
+symbol main.js::module@import -[HelperInterface]-> helpers.js::HelperInterface@9:14
+symbol main.js::module@import -[anotherHelper]-> helpers.js::anotherHelper@5:17
+symbol main.js::module@import -[helperFunction]-> helpers.js::helperFunction@1:17
 symbol main.js::requireHelper@import -[helperFunction]-> helpers.js::helperFunction@1:17
 symbol main.js::utils@import -[CONSTANT_VALUE]-> utils.js::CONSTANT_VALUE@19:14
 symbol main.js::utils@import -[UtilityClass]-> utils.js::UtilityClass@5:14
