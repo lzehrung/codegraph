@@ -10,6 +10,7 @@ import { qualifyWorkspaceValue } from "../src/mcp/workspace.js";
 import { mkTmpDir, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 import { runCliOrThrow } from "./helpers/cli.js";
 import { startLifecycleLeaseHolder } from "./helpers/lifecycle-lease.js";
+import { createStdioTransport } from "./helpers/stdio.js";
 
 const cli = path.resolve("dist/cli.js");
 
@@ -19,7 +20,7 @@ function stdioClient(
   workspace?: string,
 ): { client: Client; transport: StdioClientTransport } {
   const client = new Client({ name: "shared-index-consumer", version: "1.0.0" }, { versionNegotiation: { mode } });
-  const transport = new StdioClientTransport({
+  const transport = createStdioTransport({
     command: process.execPath,
     args: [
       cli,
@@ -113,7 +114,7 @@ async function startupGatedWorkspace(
     "});",
   ].join("\n");
   const client = new Client({ name: "startup-alias-consumer", version: "1.0.0" }, { versionNegotiation: { mode } });
-  const transport = new StdioClientTransport({
+  const transport = createStdioTransport({
     command: process.execPath,
     args: ["--input-type=module", "--eval", code],
     env: {
@@ -224,7 +225,7 @@ describe("shared stdio project ownership", () => {
         "};",
       ].join("\n"),
     );
-    const probe = new StdioClientTransport({
+    const probe = createStdioTransport({
       command: process.execPath,
       args: [cli, "mcp", "serve", "--stdio", "--root", root, "--no-warmup"],
       env: { NODE_OPTIONS: `--import=${pathToFileURL(observer).href}` },

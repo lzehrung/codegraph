@@ -3,10 +3,10 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Client, StreamableHTTPClientTransport, type ListToolsResult } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MCP_ROOT_PREFLIGHT_LIMITS } from "../src/mcp/root-preflight.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { createStdioTransport } from "./helpers/stdio.js";
 
 const cli = path.resolve("dist", "bin", "cli.js");
 const roots = createTempRootRegistry();
@@ -27,7 +27,7 @@ function makeClient(legacy: boolean | undefined): Client {
 
 async function stdioConversation({ args, cwd, env, legacy }: Launch, check: CheckClient): Promise<string> {
   const client = makeClient(legacy);
-  const transport = new StdioClientTransport({
+  const transport = createStdioTransport({
     command: process.execPath,
     args,
     cwd,
