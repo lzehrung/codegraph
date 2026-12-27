@@ -333,4 +333,7 @@ pub fn main() void {
     ],
   },
   "static-and-mixin": "Zig calls only methods that take self through a value and has no mixins or extensions.",
+  "gained-member": "A Zig type has the declarations that it lists.",
+  "split-body": "A Zig container stands in one file, and others name its members behind a dot.",
+  "implicit-name": "Zig declares no name by itself but the keywords and `@` functions.",
 };

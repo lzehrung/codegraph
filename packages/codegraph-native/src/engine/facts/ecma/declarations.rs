@@ -202,10 +202,12 @@ impl Ecma<'_, '_> {
     fn forget_values(&mut self) {
         for index in 0..self.b.facts.decls.len() {
             let id = Id::new(index);
-            let Decl { name, kind, flags, scope, container, .. } = self.b.facts.decls[id];
+            let Decl { name, kind, flags, scope, container, typing, .. } = self.b.facts.decls[id];
             // No other file can replace the value of a module: `module.exports = new App()`, `export default new App()`.
             let is_whole = ["default", "exports", WHOLE].contains(&self.b.facts.text(name));
-            if kind != DeclKind::Variable || container == EXPORTS_PATH && is_whole {
+            // `exports.run = other.run` is as good as the name that it repeats.
+            let is_copy = matches!(typing, Typing::Value(value) if matches!(self.b.facts.terms[value], Term::Name(_)));
+            if kind != DeclKind::Variable || container == EXPORTS_PATH && (is_whole || is_copy) {
                 continue;
             }
             let first = self.b.meant(scope, name).0.filter(|_| !flags.has(Flags::MEMBER));

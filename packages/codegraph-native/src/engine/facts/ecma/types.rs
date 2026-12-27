@@ -45,6 +45,8 @@ impl Ecma<'_, '_> {
         for part in parts(body) {
             if let Some(name) = key_name(part.child_by_field_name("name").unwrap_or(part)) {
                 let member = self.b.declare(name, DeclKind::Variable, Flags::MEMBER);
+                // The values behind it read it by its bare name.
+                self.b.bind(member);
                 self.b.facts.decls[member].meaning = Meaning::VALUE | Meaning::TYPE;
                 self.b.facts.decls[member].typing = Typing::Written(number);
             }
@@ -73,7 +75,15 @@ impl Ecma<'_, '_> {
             self.address(Some(from), Some(module));
             self.b.term(Term::Loaded(module))
         });
-        let path = self.b.path_or_unnamed(decl);
+        // `A.B` is the `B` in every part of `A`. A string that is no path can name a module that only such blocks declare.
+        let far = from.map(|from| self.string(from)).filter(|from| !from.starts_with('.'));
+        let dotted = node.child_by_field_name("name").filter(|name| name.kind() == "nested_identifier");
+        let inside = |path, name: &str| of_name(path_of(path, Name::new(name.trim())));
+        let path = match (far, dotted) {
+            (Some(from), _) => inside(GLOBAL_PATH, &format!("\"{from}\"")),
+            (_, Some(name)) => self.b.text(name).split('.').fold(self.b.container(), inside),
+            _ => self.b.path_or_unnamed(decl),
+        };
         self.names_in(node, body, path, decl, module);
     }
 
@@ -90,14 +100,20 @@ impl Ecma<'_, '_> {
         let Some(body) = body else { return };
         let scope = self.b.enter(ScopeKind::Namespace, self.b.span(node));
         self.b.facts.scopes[scope].decl = decl;
-        // What the module exports needs no import in a block for it. A path can lead to one of the project.
-        let is_near = node.child_by_field_name("name").is_some_and(|name| self.string(name).starts_with('.'));
-        self.b.facts.scopes[scope].opening = module.filter(|_| is_near).map(Opening::MembersOf);
         match decl {
             Some(_) => self.b.enter_container(path),
             None => self.b.enter_block(path, Some(module.unwrap_or(Builder::unknown()))),
         }
-        self.children(body);
+        // Without `export` or `declare` in front it is code, and there the other parts only see what this one exports.
+        let is_code = std::iter::successors(Some(node), Node::parent)
+            .all(|around| !matches!(around.kind(), "ambient_declaration" | "export_statement"));
+        for part in parts(body) {
+            let first = self.b.facts.decls.len();
+            self.node(part);
+            let is_private = is_code && part.kind() != "export_statement";
+            let own = self.b.facts.decls.as_mut_slice()[first..].iter_mut();
+            own.filter(|decl| is_private && decl.scope == scope).for_each(|decl| decl.flags.0 &= !Flags::EXPORTED.0);
+        }
         self.b.leave_container();
         self.b.leave();
     }

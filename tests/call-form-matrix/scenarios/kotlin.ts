@@ -497,4 +497,63 @@ fun main() {
       { of: "st", to: "name", edits: ["st", "u2"] },
     ],
   },
+  "gained-member": {
+    proof: "rule",
+    files: {
+      "Main.kt": `interface Order {
+    fun @[fn]price(): Int
+}
+
+interface Product {
+    fun @[other]amount(): Int
+}
+
+class Cart(order: Order, product: Product) : Order by order, Product by product
+
+fun total(cart: Cart) = cart.@[u1]price() + cart.@[u2]amount()
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "rule",
+    files: {
+      "Price.kt": `package shop
+
+fun @[fn]price() = 1
+`,
+      "Total.kt": `package shop
+
+fun total() = @[u]price() + 1
+`,
+      "Other.kt": `package other
+
+fun @[decoy]price() = 2
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"], decoy: [] },
+    renames: [{ of: "fn", to: "cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": {
+    proof: "rule",
+    files: {
+      "Main.kt": `val @[fn]rate = 2
+
+fun totals(items: List<Int>) = items.map { it * @[u]rate }
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "it", unsafe: true },
+      { of: "fn", to: "factor", edits: ["fn", "u"] },
+    ],
+  },
 };

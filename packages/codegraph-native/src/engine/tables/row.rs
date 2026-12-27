@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, Language, Meaning, Place,
-    Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
+    has_parts, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportKind, ImportShape, Language,
+    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::Sharing;
@@ -256,7 +256,8 @@ impl Rows<'_> {
             let is_replaced = decl.flags.has(Flags::REPLACED);
             // A Go method stands at the top of its file and still belongs to its type.
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
-            for meaning in decl.meaning.each().filter(|_| !is_replaced) {
+            let is_private = scope == ScopeKind::Namespace && !decl.flags.has(Flags::EXPORTED);
+            for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private) {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
                 if decl.flags.has(Flags::VARIANT) {
                     // No row can say yet that others find one of several.
@@ -269,7 +270,12 @@ impl Rows<'_> {
                     let meant = &facts.decls[facts.meant(id)];
                     let ty = self.type_key(meant.path);
                     let flags = meant.flags | conditional;
-                    self.rows.push((key, Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty }));
+                    let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                    if decl.container & GLOBAL_PATH != 0 && has_parts(facts, &facts.scopes[decl.scope]) {
+                        let all = ThingKey::new(UnitId::global(), self.file, decl.container);
+                        self.push(Key::Member(all, meaning, name), row.clone());
+                    }
+                    self.rows.push((key, row));
                 }
             }
             let symbol = Symbol { file: self.file, stable: decl.stable };

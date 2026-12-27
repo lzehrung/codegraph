@@ -122,7 +122,6 @@ fn a_name_or_an_address_of_a_module_opens_its_file() {
         "last.ts:2:9 first",
         "names.ts:4:7 first",
         "old.js:2:7 first",
-        "part.js:1:9 run",
         "part.js:1:34 first",
         "user.ts:4:7 first",
         "user.ts:5:13 first",

@@ -499,6 +499,23 @@ fn a_new_name_for_a_property_is_free_where_an_import_binds_it() {
     }
 }
 
+/// Node runs a file inside of a function, and nothing at the top of the file can repeat the name of a parameter.
+#[test]
+fn a_new_name_at_the_top_of_a_file_is_none_that_node_gives_it() {
+    let top = "const { two } = require('./a')\n";
+    let inside = "function run() { const { two } = require('./a')\nreturn two() }\n";
+    let behind = "const lib = require('./a')\nlib.two()\n";
+    for name in ["__dirname", "__filename", "exports", "module", "require"] {
+        let to = |user| changing_to(&[("a.js", "exports.two = () => 1\n"), ("b.js", user)], "two", name);
+        assert_eq!((to(top), to(behind)), (Some(DoubtKind::Taken), None), "{name}");
+        // The call that loads the module would find the variable.
+        assert_eq!(to(inside), (name == "require").then_some(DoubtKind::Captured), "{name}");
+        for (file, expected) in [("a.ts", Some(DoubtKind::Taken)), ("a.js", Some(DoubtKind::Taken)), ("a.mjs", None)] {
+            assert_eq!(changing_to(&[(file, "export const two = 1\n")], "two", name), expected, "{file} {name}");
+        }
+    }
+}
+
 /// Whoever takes a name from a module that passes the export on would find another thing of the new name there.
 #[test]
 fn a_new_name_for_a_property_is_free_in_modules_that_pass_it_on() {
@@ -601,6 +618,55 @@ fn a_new_name_in_go_hides_nothing() {
     assert!(go(switch, "err", "it").is_some());
     assert_eq!(go(switch, "it", "each"), None);
     assert_eq!(go(switch, "err", "failure"), None);
+}
+
+/// A type has the members of what it embeds, and the nearest one of a name counts. So a new name can take over a selector
+/// that never meant the member, or leave it without a meaning.
+#[test]
+fn a_new_name_in_go_leaves_the_selectors_of_its_spelling() {
+    let types = "package a\ntype Order struct{ price int }\ntype Product struct{ amount int }\n";
+    let methods = "package a\ntype Order struct{}\nfunc (Order) price() int { return 1 }\ntype Product struct{}\nfunc (Product) amount() int { return 2 }\n";
+    let asked = "package a\ntype Order interface{ price() int }\ntype Product interface{ amount() int }\n";
+    let far = "type Details struct{ Product }\ntype Cart struct{ Order; Details }\n";
+    let near = "type Cart struct{ Order; Product }\n";
+    let read = "func sum(c Cart) int { return c.amount }\n";
+    let value = "func sum(c Cart) func() int { return c.amount }\n";
+    let asks = "type Summer interface{ amount() int }\nvar all Summer = Cart{}\n";
+    let inferred = "func first[T any](all ...T) T { return all[0] }\nfunc sum(c Cart) int { return first(c).amount }\n";
+    let captured = Some(DoubtKind::Captured);
+    for (base, rest, expected) in [
+        (types, [far, read], captured),
+        (types, [near, read], captured),
+        (types, [far, inferred], captured),
+        (types, ["type Details struct{ *Product }\ntype Cart struct{ *Order; *Details }\n", read], captured),
+        (
+            types,
+            ["type Same = Order\ntype Details struct{ Product }\ntype Cart struct{ Same; Details }\n", read],
+            captured,
+        ),
+        (types, ["type Cart struct{ Order; *Cart; Product }\n", read], captured),
+        (methods, [far, value], captured),
+        (methods, [near, value], captured),
+        (methods, [far, "var sum = Cart.amount\n"], captured),
+        (methods, [far, asks], captured),
+        (asked, ["type Cart interface{ Order; Product }\n", value], captured),
+        // The selector names the way to its member, or one that is nearer still.
+        (
+            types,
+            [far, "func sum(c Cart) int { return c.Details.amount + c.Product.amount + Product{amount: 1}.amount }\n"],
+            None,
+        ),
+        (types, ["type Cart struct{ Order; Product; amount int }\n", read], None),
+        (types, ["type Details struct{ Order }\ntype Cart struct{ Details; Product }\n", read], None),
+        (types, [near, ""], None),
+        // Nothing embeds the type of the member, or nothing else has the method that the interface asks for.
+        (methods, ["type Cart struct{ Product }\n", asks], None),
+        (methods, ["type Cart struct{ Order }\n", "type Summer interface{ total() int }\n"], None),
+    ] {
+        let source = format!("{base}{}{}", rest[0], rest[1]);
+        assert_eq!(changing_to(&[("a.go", &source)], "price", "amount"), expected, "{source}");
+        assert_eq!(changing_to(&[("a.go", &source)], "price", "cost"), None, "{source}");
+    }
 }
 
 #[test]

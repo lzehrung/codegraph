@@ -298,7 +298,7 @@ impl<'g> Resolver<'g> {
         let settings = if is_settled { Settings::default() } else { self.settings(directory) };
         let mut places = Places { suffixes: settings.suffixes, ..Places::default() };
         let otherwise = if is_path {
-            self.file_behind(&join(directory, specifier), true, &mut places);
+            self.file_behind(&join(directory, specifier), false, true, &mut places);
             EcmaTarget::Missing
         } else {
             self.named_module(importer, specifier, loading, &settings, &mut places)
@@ -309,9 +309,9 @@ impl<'g> Resolver<'g> {
     }
 
     /// Adds the file that a path stands for, and those that other builds have in its place. False for none.
-    fn file_behind(&self, path: &str, is_usual: bool, places: &mut Places) -> bool {
+    fn file_behind(&self, path: &str, is_named: bool, is_usual: bool, places: &mut Places) -> bool {
         let end = beside(path).end;
-        if self.first_file(path, 0..end, is_usual, places) {
+        if self.first_file(path, 0..end, is_named, is_usual, places) {
             return true;
         }
         // The manifest in a folder says which file stands for it.
@@ -323,22 +323,24 @@ impl<'g> Resolver<'g> {
             }
             None => false,
         };
-        main || self.first_file(path, end..usize::MAX, is_usual, places)
+        main || self.first_file(path, end..usize::MAX, is_named, is_usual, places)
     }
 
     /// Adds the files that a package names for itself. A manifest in a folder that one of them names counts for nothing.
     fn main_file(&self, package: &Package, is_usual: bool, places: &mut Places) -> bool {
-        let mut add =
-            |entry: &str, is_usual| self.first_file(&join(&package.directory, entry), 0..usize::MAX, is_usual, places);
+        let mut add = |entry: &str, is_usual| {
+            self.first_file(&join(&package.directory, entry), 0..usize::MAX, true, is_usual, places)
+        };
         let is_there = package.entries.iter().fold(false, |is_there, entry| add(entry, is_usual) || is_there);
         package.bundled.iter().fold(is_there, |is_there, entry| add(entry, false) || is_there)
     }
 
-    /// Adds the first file among some of those that a path can stand for. With `moduleSuffixes` that is one for each
-    /// suffix: the compiler takes the best, and a build for another platform knows other suffixes.
-    fn first_file(&self, path: &str, among: Range<usize>, is_usual: bool, places: &mut Places) -> bool {
+    /// Adds the first file among some of those that a path can stand for. With `moduleSuffixes` that is one for each,
+    /// as every platform knows its own. A source that a manifest names is meant as it is written there.
+    fn first_file(&self, path: &str, among: Range<usize>, is_named: bool, is_usual: bool, places: &mut Places) -> bool {
         let plain = [Box::default()];
-        let suffixes = if places.suffixes.is_empty() { &plain } else { places.suffixes };
+        let is_source = is_named && [".ts", ".tsx", ".mts", ".cts"].iter().any(|end| path.ends_with(end));
+        let suffixes = if is_source || places.suffixes.is_empty() { &plain } else { places.suffixes };
         let mut found: Vec<_> = suffixes.iter().filter_map(|suffix| self.seek(path, suffix, &among)).collect();
         // All suffixes come before the next extension, and every build stops at a file without one.
         found.sort_by_key(|(at, ..)| *at);
@@ -412,9 +414,9 @@ impl<'g> Resolver<'g> {
         let is_found = match (mapping, settings.paths) {
             (Some((_, star, targets)), Some((_, own))) => {
                 let mut paths = targets.iter().map(|place| join(base.unwrap_or(own), &place.replacen('*', star, 1)));
-                paths.any(|path| self.file_behind(&path, true, places))
+                paths.any(|path| self.file_behind(&path, false, true, places))
             }
-            _ => base.is_some_and(|base| self.file_behind(&join(base, name), true, places)),
+            _ => base.is_some_and(|base| self.file_behind(&join(base, name), false, true, places)),
         };
         if is_found {
             return EcmaTarget::Missing;
@@ -572,7 +574,10 @@ impl<'g> Resolver<'g> {
             mapped_places(map, key, &state, &mut |place, is_usual| {
                 let is_usual = is_usual && (host != Host::Old || key.starts_with('#'));
                 if place.starts_with('.') {
-                    return self.file_behind(&join(&package.directory, place), is_usual, places);
+                    let path = join(&package.directory, place);
+                    let is_there = self.file_behind(&path, true, is_usual, places);
+                    // Without a word about the way to packages, a tool can try the suffixes for every path.
+                    return is_there | (host == Host::Unknown && self.file_behind(&path, false, false, places));
                 }
                 if !key.starts_with('#') || place.starts_with('#') {
                     return false;
@@ -609,9 +614,9 @@ impl<'g> Resolver<'g> {
             }
         }
         if !part.is_empty() {
-            self.file_behind(&join(&meant.directory, &part[1..]), true, places);
+            self.file_behind(&join(&meant.directory, &part[1..]), false, true, places);
         } else if !self.main_file(meant, true, places) {
-            self.first_file(&join(&meant.directory, "index"), 0..usize::MAX, true, places);
+            self.first_file(&join(&meant.directory, "index"), 0..usize::MAX, false, true, places);
         }
         EcmaTarget::Missing
     }

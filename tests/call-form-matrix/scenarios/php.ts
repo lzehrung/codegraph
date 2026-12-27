@@ -584,4 +584,85 @@ echo $repo->@[u1]log() . $repo->@[u2]table() . $repo::@[u3]table() . (new Other(
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "main.php": `<?php
+trait Order {
+    public function @[fn]price() {
+        return 1;
+    }
+}
+
+trait Product {
+    public function @[other]amount() {
+        return 2;
+    }
+}
+
+class Cart {
+    use Order, Product;
+}
+
+$cart = new Cart();
+echo $cart->@[u1]price() . $cart->@[u2]amount() . "\\n";
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "run",
+    files: {
+      "price.php": `<?php
+namespace Shop;
+
+function @[fn]price() {
+    return 1;
+}
+`,
+      "other.php": `<?php
+namespace Other;
+
+function @[decoy]price() {
+    return 2;
+}
+`,
+      "main.php": `<?php
+namespace Shop;
+
+require __DIR__ . "/price.php";
+require __DIR__ . "/other.php";
+
+function total() {
+    return @[u]price() + 1;
+}
+
+echo total() . "\\n";
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"], decoy: [] },
+    renames: [{ of: "fn", to: "cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": {
+    proof: "run",
+    files: {
+      "main.php": `<?php
+$@[fn]rate = 2;
+echo $@[u]rate * 3 . "\\n";
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"] },
+    renames: [
+      { of: "fn", to: "this", unsafe: true },
+      { of: "fn", to: "factor", edits: ["fn", "u"] },
+    ],
+  },
 };

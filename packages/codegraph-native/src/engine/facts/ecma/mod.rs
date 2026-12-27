@@ -112,6 +112,10 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     };
     ecma.has_documented_types =
         ecma.b.facts.is_untyped && ecma.b.docs.comments(ecma.b.source).any(comments::gives_type);
+    ecma.b.facts.is_module |= parts(root).any(|part| matches!(part.kind(), "import_statement" | "export_statement"));
+    if !ecma.b.facts.is_module && !ecma.b.facts.is_untyped {
+        ecma.b.enter_value(GLOBAL_PATH);
+    }
     for statement in parts(root) {
         let content = if statement.kind() == "expression_statement" { first_part(statement) } else { Some(statement) };
         const DIRECT: [&str; 4] =

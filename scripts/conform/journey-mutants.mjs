@@ -114,8 +114,8 @@ const faults = [
     mode: "rust",
     signal: "ENGINE_ROUTE",
     file: "src/engine/selection.ts",
-    before: "  if (!rustEngineSelected()) return undefined;",
-    after: "  return undefined;",
+    before: "  if (!state?.loaded) return undefined;",
+    after: "  if (!state?.loaded || isRust) return undefined;",
   },
   {
     name: "old-addon-loaded",

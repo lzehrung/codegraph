@@ -1,6 +1,7 @@
 //! The only door to another file.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 use super::{
     Clause, Contribution, Ends, ExportRow, FileId, Given, Key, KeyHash, Manifest, ManifestName, Modules, Package,
@@ -9,7 +10,7 @@ use super::{
 use crate::engine::arena::Id;
 use crate::engine::facts::{
     tags_in, BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List,
-    Meaning, NameShape, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
+    Meaning, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -21,6 +22,15 @@ pub(crate) struct Reader<'g> {
     reads: RefCell<HashedSet<KeyHash>>,
     own: RefCell<HashedSet<Given>>,
     ends: RefCell<HashedMap<Given, Ends>>,
+    /// Members that have a new name as well for this reader.
+    pub renamed: Option<&'g Renamed>,
+}
+
+/// Members that somebody wants to give another name.
+pub(crate) struct Renamed {
+    pub members: HashSet<Symbol>,
+    pub old: Name,
+    pub new: Name,
 }
 
 /// What a result rests on. It holds as long as all of this is found again.
@@ -85,7 +95,8 @@ pub(crate) struct FoundBase<'g> {
 
 impl<'g> Reader<'g> {
     pub(crate) fn new(tables: &'g Tables, modules: &'g dyn Modules) -> Self {
-        Self { tables, modules, reads: RefCell::default(), own: RefCell::default(), ends: RefCell::default() }
+        let (reads, own, ends) = Default::default();
+        Self { tables, modules, reads, own, ends, renamed: None }
     }
 
     pub(crate) fn into_reads(self) -> Reads {
@@ -128,7 +139,12 @@ impl<'g> Reader<'g> {
     }
 
     pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
-        self.rows(Key::Member(ty, meaning, name)).collect()
+        let mut known: Candidates = self.rows(Key::Member(ty, meaning, name)).collect();
+        if let Some(Renamed { members, old, .. }) = self.renamed.filter(|renamed| renamed.new == name) {
+            let own: Candidates = self.rows(Key::Member(ty, meaning, *old)).collect();
+            known.found.extend(own.found.into_iter().filter(|each| members.contains(&each.symbol)));
+        }
+        known
     }
 
     /// The facts of a file whose rows lead into them. Whatever others can learn there is part of the print of the row.
@@ -412,5 +428,10 @@ impl<'g> Written<'g> {
 
     pub(crate) fn name(&self, id: UseId) -> NameShape {
         self.facts.name_shape(id)
+    }
+
+    /// See [`FileFacts::openings`].
+    pub(crate) fn openings(&self, id: UseId) -> impl Iterator<Item = (ScopeKind, Opening)> + use<'g> {
+        self.facts.openings(id)
     }
 }

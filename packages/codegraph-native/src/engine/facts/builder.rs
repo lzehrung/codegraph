@@ -18,7 +18,7 @@ use crate::engine::text::Utf16Offsets;
 /// The path of everything declared directly in a file or package.
 pub(crate) const ROOT_PATH: TypePath = 0;
 
-/// The path of what a module declares for every file: `declare global {}`.
+/// The path of what a file declares for every other one: `declare global {}`, and the top of a script.
 pub(crate) const GLOBAL_PATH: TypePath = 4;
 
 /// The path of the exports that no other declaration of a module gives a name. They stand behind the name of
@@ -203,6 +203,12 @@ impl<'s> Builder<'s> {
         let scope = &mut self.facts.scopes[self.scope];
         if matches!(scope.kind, ScopeKind::Type | ScopeKind::Head | ScopeKind::Namespace) {
             scope.container = path;
+        }
+        // Each part of an enum or a namespace sees the names of the others. A block for a module sees what that exports.
+        if path != GLOBAL_PATH && has_parts(&self.facts, &self.facts.scopes[self.scope]) {
+            let module = adds_to.filter(|of| is_own_file(path) && matches!(self.facts.terms[*of], Term::Loaded(_)));
+            let whole = module.unwrap_or_else(|| self.term(Term::This { class: path, instance: false }));
+            self.facts.scopes[self.scope].opening = Some(Opening::MembersOf(whole));
         }
     }
 

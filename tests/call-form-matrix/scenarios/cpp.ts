@@ -517,4 +517,56 @@ int main() {
       { of: "st", to: "name", edits: ["st", "u2", "u3"] },
     ],
   },
+  "gained-member": {
+    proof: "run",
+    files: {
+      "main.cpp": `#include <cstdio>
+
+struct Order {
+    int @[fn]price() const { return 1; }
+};
+struct Product {
+    int @[other]amount() const { return 2; }
+};
+struct Cart : Order, Product {};
+
+int main() {
+    Cart cart;
+    std::printf("%d %d\\n", cart.@[u1]price(), cart.@[u2]amount());
+}
+`,
+    },
+    uses: { u1: "fn", u2: "other" },
+    refs: { fn: ["u1"], other: ["u2"] },
+    renames: [
+      { of: "fn", to: "amount", unsafe: true },
+      { of: "other", to: "price", unsafe: true },
+      { of: "fn", to: "cost", edits: ["fn", "u1"] },
+    ],
+  },
+  "split-body": {
+    proof: "run",
+    files: {
+      "price.h": `namespace shop {
+inline int @[fn]price() { return 1; }
+}
+namespace other {
+inline int @[decoy]price() { return 2; }
+}
+`,
+      "main.cpp": `#include "price.h"
+#include <cstdio>
+
+namespace shop {
+int total() { return @[u]price() + 1; }
+}
+
+int main() { std::printf("%d\\n", shop::total()); }
+`,
+    },
+    uses: { u: "fn" },
+    refs: { fn: ["u"], decoy: [] },
+    renames: [{ of: "fn", to: "cost", edits: ["fn", "u"] }],
+  },
+  "implicit-name": "C++ keeps such names for itself, as the keyword `this` and reserved ones such as `__func__`.",
 };

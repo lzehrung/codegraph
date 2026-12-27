@@ -270,6 +270,23 @@ fn a_config_can_put_a_suffix_before_the_end_of_a_file() {
     assert_eq!(at(config, &["app/kit.web/index.ts"], "./kit"), missing);
     assert_eq!(at(&config.replace(", \"\"", ""), &[plain], "./kit"), missing);
     assert_eq!(at("{}", &[plain, web], "./kit"), plain);
+    // A manifest that names a source means that file, and a script stands for whatever compiles to it.
+    let named = |manifest: &str, from: &str, resolution: &str| {
+        let config = config.replace(r#""paths""#, &format!(r#"{resolution}"paths""#));
+        let files = [(plain, RUN), (web, RUN), ("app/package.json", manifest), ("tsconfig.json", &config)];
+        meant(&files, &format!("import {{ run }} from '{from}'\nrun()\n"), "|run()").replace(":1:17 run", "")
+    };
+    let bundler = r#""moduleResolution": "bundler", "#;
+    for (end, expected) in [("ts", plain.to_string()), ("js", format!("{web} + {plain}"))] {
+        for (key, from) in [("exports", "kit"), ("imports", "#kit")] {
+            let map = if key == "exports" { ".".into() } else { from };
+            let manifest = format!(r#"{{ "name": "kit", "{key}": {{ "{map}": "./kit.{end}" }} }}"#);
+            assert_eq!(named(&manifest, from, bundler), expected, "{manifest}");
+        }
+        assert_eq!(named(&format!(r#"{{ "main": "./kit.{end}" }}"#), ".", bundler), expected, "{end}");
+    }
+    let source = r##"{ "imports": { "#kit": "./kit.ts" } }"##;
+    assert_eq!(named(source, "#kit", ""), format!("{plain} + {web}"));
     let user = "import { run } from './kit'\nrun()\n";
     let mut project = Fixture::new(&[(plain, RUN), (web, RUN), ("app/user.ts", user), ("tsconfig.json", config)]);
     for path in [plain, web] {
@@ -343,8 +360,15 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
     assert_eq!(at("exports.run = void 0\nfunction run() {}\nexports.run = run\n", "run"), "app/lib.js:2:10 run");
     assert_eq!(at("exports['run'] = 1\n", "run"), "app/lib.js:1:10 run");
     assert_eq!(at("exports.run = class Job {}\n", "run"), "app/lib.js:1:21 Job");
-    assert_eq!(at("exports.run = require('./other').run\n", "run"), "app/other.js:1:17 run");
+    assert_eq!(at("exports.run = require('./other').run\n", "run"), "app/lib.js:1:9 run");
     assert_eq!(at("module.exports = require('./other')\n", "run"), "app/other.js:1:17 run");
+    // A copy is a property of its own, and what stands behind it is still known.
+    for copy in ["exports.Job = require('./job').Job", "module.exports = { Job: require('./job').Job }"] {
+        let files = [("app/lib.js", copy), ("app/job.js", "exports.Job = class Job { run() {} }\n")];
+        let user = "const { Job } = require('./lib')\nnew Job().run()\n";
+        assert_eq!(meant(&files, user, "new |Job"), format!("app/lib.js:1:{} Job", copy.find("Job").unwrap() + 1));
+        assert_eq!(meant(&files, user, ".|run()"), "app/job.js:1:27 run", "{copy}");
+    }
     // A function that is the module has the names that are added to it.
     let both = "function go() {}\nmodule.exports = go\nmodule.exports.run = 1\n";
     assert_eq!(at(both, "run"), "app/lib.js:3:16 run");

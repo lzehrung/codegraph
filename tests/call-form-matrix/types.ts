@@ -265,6 +265,9 @@ export const SCENARIO_ROWS = [
   "broken-line",
   "rename-target",
   "static-and-mixin",
+  "gained-member",
+  "split-body",
+  "implicit-name",
 ] as const;
 
 export type ScenarioRow = (typeof SCENARIO_ROWS)[number];
@@ -345,6 +348,18 @@ export const SCENARIO_ROW_INFO: Readonly<Record<ScenarioRow, { title: string; wh
   "static-and-mixin": {
     title: "Static through a value, extension or mixin",
     why: "Members reached through a value or added from outside the type are common and easy to miss.",
+  },
+  "gained-member": {
+    title: "Rename that meets a member from another type",
+    why: "A type that gets members from several others takes one of each name, so a rename in one of them can change what a call on the type runs.",
+  },
+  "split-body": {
+    title: "One body in several files",
+    why: "A bare name in one part can mean what another file declares, so a list without it makes a breaking rename look safe.",
+  },
+  "implicit-name": {
+    title: "Rename to a name that no source declares",
+    why: "The language or its platform declares the name, so a search of the project finds no declaration that it clashes with.",
   },
 };
 

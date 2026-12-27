@@ -185,6 +185,8 @@ pub(crate) struct Rules {
     pub files_behind: fn(&str, &str, usize) -> Vec<String>,
     /// Which names does the platform use for the object that holds all global names?
     pub global_objects: &'static LazyLock<HashedSet<Name>>,
+    /// Which names does the platform give to the top of the file at a path, so that no declaration can have them there?
+    pub given_names: fn(&str) -> &'static [&'static str],
     /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no
     /// name there. The nodes around it come from the inside out.
     pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> Option<Roles>,

@@ -255,21 +255,18 @@ impl Ecma<'_, '_> {
         self.wholes += u32::from(name.is_none());
         let export = self.publish_as(name.as_deref().unwrap_or(WHOLE), ExportTarget::Open, false);
         self.exporting.push((export, self.b.scope()));
-        let load = self.required(value).filter(|_| value == right);
+        // `exports.other = require("./other")` hands on a module. A copy of one of its names is a property of its own.
+        let load = self.required(value).filter(|(.., part)| value == right && part.is_none());
         if load.is_some() || value.kind() == "identifier" {
             self.exported_token(&published, export);
-            let Some((from, call, name)) = load else {
+            let Some((from, call, _)) = load else {
                 self.b.facts.exports[export].target = ExportTarget::Local(self.b.spelled(value).1);
                 return self.node(right);
             };
-            let imported = match name {
-                Some(name) => self.b.spelled(name).1,
-                None => self.b.name(WHOLE),
-            };
+            let imported = self.b.name(WHOLE);
             self.b.facts.exports[export].target = ExportTarget::From { from, imported };
             self.b.add_name(call.child_by_field_name("function"), Place::Bare, Usage::Read);
             self.address(call.child_by_field_name("arguments").and_then(first_part), None);
-            self.b.add_name(name, Place::ReExport(export), Usage::Either);
             return Builder::unknown();
         }
         if name.is_none() && value.kind() == "object" && self.documented(value).is_none() {

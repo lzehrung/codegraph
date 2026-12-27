@@ -26,7 +26,7 @@ use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
-pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
+pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
 pub(crate) use lower::{lower, words_of, LowerError};
@@ -175,6 +175,7 @@ pub(crate) struct NameText {
 ///
 /// The second bit marks what only its own file can mean: a type without a name, one inside a function, and whatever they
 /// contain. Two files can have such paths in common by chance, so [`crate::engine::tables::ThingKey`] keeps them apart.
+/// The third one marks what each file can have a part of: what [`GLOBAL_PATH`] or a `declare module "name"` contains.
 pub(crate) type TypePath = u64;
 
 const OWN_FILE: TypePath = 1 << 1;
@@ -186,7 +187,7 @@ pub(crate) fn is_own_file(path: TypePath) -> bool {
 
 /// The path of a type that only its own file can mean, from a hash that is unique in the file.
 fn own_file_path(unique: u64) -> TypePath {
-    of_values(unique) | OWN_FILE
+    of_values(unique) & !GLOBAL_PATH | OWN_FILE
 }
 
 /// The side of a path that holds the members of its values.
@@ -201,7 +202,8 @@ pub(crate) fn of_name(path: TypePath) -> TypePath {
 
 /// The path of `name` inside a container.
 pub(crate) fn path_of(container: TypePath, name: Name) -> TypePath {
-    of_values(crate::engine::name::hash_of((container, name))) & !OWN_FILE | container & OWN_FILE
+    const MARKS: TypePath = OWN_FILE | GLOBAL_PATH;
+    of_values(crate::engine::name::hash_of((container, name))) & !MARKS | container & MARKS
 }
 
 /// The identity of the `nth` declaration with one path, counted from 1.
@@ -1101,6 +1103,18 @@ impl FileFacts {
     /// The innermost function around a scope, which has no name if [`Self::enclosing_function`] finds nothing.
     pub(crate) fn unnamed_function(&self, scope: ScopeId) -> Option<&Scope> {
         self.scopes_from(scope).map(|(_, each)| each).find(|each| each.kind == ScopeKind::Function)
+    }
+
+    /// The open scopes between a name and what the file binds it to, from the inside out.
+    pub(crate) fn openings(&self, id: UseId) -> impl Iterator<Item = (ScopeKind, Opening)> + '_ {
+        let bound = match self.uses[id].lexical {
+            Lexical::Local(decl) => Some(self.decls[decl].scope),
+            Lexical::Import(import) => Some(self.imports[import].scope),
+            _ => None,
+        };
+        let around = self.uses[id].opened.into_iter().flat_map(|scope| self.scopes_from(scope));
+        let between = around.take_while(move |(scope, _)| Some(*scope) != bound);
+        between.filter_map(|(_, scope)| Some((scope.kind, scope.opening?)))
     }
 
     /// A scope and those around it, from the inside out.

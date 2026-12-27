@@ -1,0 +1,1 @@
+Record which names the parts of an enum, a namespace or a declared module show each other.

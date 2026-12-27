@@ -23,29 +23,41 @@ export function loadedEngineAddon(): EngineBuildReport["addon"] {
   const state = loadBinding();
   if (!state.loaded) return undefined;
   const { EngineGeneration, engineLayout } = state.binding;
-  if (!EngineGeneration || !engineLayout) return undefined;
+  if (!EngineGeneration || engineLayout?.() !== ENGINE_LAYOUT) return undefined;
   let digest = addonDigests.get(EngineGeneration);
   if (digest === undefined) {
     digest = EngineGeneration.empty(".", false).builtFrom();
     addonDigests.set(EngineGeneration, digest);
   }
-  return { layout: engineLayout(), digest };
+  return { layout: ENGINE_LAYOUT, digest };
 }
 
-/** Whether the Rust engine is selected. The switch is internal, off by default, and read only here. */
+/** Which engine a build wants, and whether somebody has set that by hand. */
+export type EngineChoice = { isRust: boolean; isByHand: boolean };
+
+/** The switch is internal, off by default, and read only here. */
+function engineChoice(): EngineChoice {
+  const value = process.env.CODEGRAPH_ENGINE;
+  return { isRust: value === "rust", isByHand: !!value };
+}
+
 export function rustEngineSelected(): boolean {
-  return process.env.CODEGRAPH_ENGINE === "rust";
+  return engineChoice().isRust;
 }
 
-function selectedEngine(): EngineBinding | undefined {
-  if (!rustEngineSelected()) return undefined;
-  const state = loadBinding();
-  if (!state.loaded) return undefined;
+/**
+ * The Rust engine of the loaded addon, if the build wants it. An addon without the one that this version reads is an error
+ * for whoever has set the switch. For everybody else the TypeScript engine reads the project, and the report says why.
+ */
+function selectedEngine({ isRust, isByHand }: EngineChoice): EngineBinding | undefined {
+  const state = isRust ? loadBinding() : undefined;
+  if (!state?.loaded) return undefined;
   const { EngineGeneration, engineEdgeLabels, engineLayout } = state.binding;
-  if (!EngineGeneration || !engineEdgeLabels || engineLayout?.() !== ENGINE_LAYOUT) {
-    throw new Error("This native addon does not contain the Rust engine that this version of Codegraph reads.");
+  if (EngineGeneration && engineEdgeLabels && engineLayout?.() === ENGINE_LAYOUT) {
+    return { EngineGeneration, engineEdgeLabels, engineLayout };
   }
-  return { EngineGeneration, engineEdgeLabels, engineLayout };
+  if (!isByHand) return undefined;
+  throw new Error("This native addon does not contain the Rust engine that this version of Codegraph reads.");
 }
 
 /**
@@ -58,9 +70,9 @@ export function selectEngine(
   files: readonly string[],
   opts: BuildOptions | undefined,
   report?: BuildReport,
+  choice = engineChoice(),
 ): EngineSelection | undefined {
-  const requested = rustEngineSelected();
-  const engine = selectedEngine();
+  const engine = selectedEngine(choice);
   const redirects = redirectsImports(opts);
   const languages = new Map<string, string>();
   const ownedFamilies = new Map<string, { files: number; eligible: number }>();
@@ -85,13 +97,13 @@ export function selectEngine(
     const families: EngineBuildReport["families"] = Object.fromEntries(
       Array.from(ownedFamilies, ([family, { files, eligible }]) => {
         let reason: NonNullable<EngineBuildReport["families"][string]["fallback"]>["reason"] | undefined;
-        if (requested) {
+        if (choice.isRust) {
           if (!eligible) reason = "unported-family";
           else if (eligible !== files) reason = "shared-family";
           else if (redirects) reason = "resolver-options";
           else if (!engine) reason = "addon-unavailable";
         }
-        if (!reason && requested) rustFamilies.push(family);
+        if (!reason && choice.isRust) rustFamilies.push(family);
         return [
           family,
           {

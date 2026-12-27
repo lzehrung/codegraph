@@ -48,6 +48,68 @@ fn blocks_for_two_modules_leave_a_doubt_for_a_reader() {
     }
 }
 
+/// Each file can have a part of an enum, a namespace or a module that all of them see. A bare name in one part can mean a
+/// member of another, but nothing says which files run in one program.
+#[test]
+fn a_bare_name_can_mean_a_member_of_a_part_in_another_file() {
+    for (one, two) in [
+        ("namespace Kit { export const |one = 1 }\n", "namespace Kit { export const two = one }\n"),
+        ("namespace Kit { export type |one = 1 }\n", "const one = 5\nnamespace Kit { export type Two = one }\n"),
+        ("enum Kit { |one = 1 }\n", "enum Kit { two = one }\n"),
+        ("declare module 'kit' { const |one: 1 }\n", "declare module \"kit\" { type Two = typeof one }\n"),
+        (
+            "declare module 'kit' { namespace In { type |one = 1 } }\n",
+            "declare module \"kit\" { namespace In { type Two = one } }\n",
+        ),
+        (
+            "export {}\ndeclare global { namespace Kit { type |one = 1 } }\n",
+            "declare namespace Kit { type Two = one }\n",
+        ),
+        (
+            "namespace Kit { export namespace In { export const |one = 1 } }\n",
+            "namespace Kit.In { export let two = one }\n",
+        ),
+    ] {
+        let source = one.replace('|', "");
+        let mut project = Fixture::new(&[("one.ts", &source), ("two.ts", two)]);
+        let uses = |project: &Fixture| uses_of(&project.now(), "one.ts", &source, one, Purpose::Read);
+        let doubts = |text: &str| {
+            let (line, last) = text.lines().enumerate().last().unwrap();
+            vec![format!("OpenUse(SeveralMembers) two.ts:{}:{} one", line + 1, last.rfind("one").unwrap() + 1)]
+        };
+        assert_eq!(uses(&project), doubts(two), "{one}");
+        // A module keeps its own enums and namespaces for itself, but any file can add to a module by its name.
+        let module = format!("export {{}}\n{two}");
+        let of_module = if two.contains("\"kit\"") { doubts(&module) } else { Vec::new() };
+        for (text, expected) in [(None, Vec::new()), (Some(two), doubts(two)), (Some(&module[..]), of_module)] {
+            after_each(&mut project, "two.ts", &[text], |project| assert_eq!(uses(project), expected, "{text:?}"));
+        }
+    }
+}
+
+/// A namespace in a block for another module is a part of the one there, if there is any. Its bare names mean what that one
+/// has, then what the module exports, and only then what the file with the block imports.
+#[test]
+fn a_namespace_in_a_block_sees_the_names_of_the_other_one() {
+    let shop = "export namespace Shop { export type Cost = 1 }\nexport type Row = 2\n";
+    for (space, name, expected) in [
+        ("Shop", "Cost", "shop.ts:1:37 Cost"),
+        ("Shop", "Row", "shop.ts:2:13 Row"),
+        ("New", "Cost", "cost.ts:1:13 Cost"),
+        ("New", "Row", "shop.ts:2:13 Row"),
+        ("New", "Part", "more.ts:2:48 Part"),
+        // Nobody knows what the namespace of a package has, or of a file that is not there.
+        ("Shop } } declare module 'kit' { namespace Shop", "Cost", "cost.ts:1:13 Cost"),
+        ("Shop } } declare module './lost' { namespace Shop", "Part", "Unresolved(UnknownReceiver)"),
+    ] {
+        let block =
+            "import { Cost, Cost as Row } from './cost'\ndeclare module './shop' { namespace New { type Part = 3 }";
+        let more = format!("{block} namespace {space} {{ type Line = {name} }} }}\n");
+        let now = Fixture::new(&[("cost.ts", "export type Cost = 0\n"), ("more.ts", &more), ("shop.ts", shop)]).now();
+        assert_eq!(ask(&now, "more.ts", &more, &format!("Line = |{name}")), [expected], "{more}");
+    }
+}
+
 /// `declare module "./user"` adds to a type of another module. Whoever has a value of the type finds what it adds.
 #[test]
 fn a_block_adds_to_a_type_of_another_module() {
