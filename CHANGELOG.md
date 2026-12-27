@@ -9,6 +9,27 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-12-27
+
+### Changed
+
+- Long sessions use less memory. An agent session or MCP server with a disk cache keeps the index manifest that it last read or wrote, instead of parsing it again for every update, and saving the symbol graph makes fewer copies. The Rust engine also keeps what it knows about the files that did not change, and frees earlier states of the index soon after nothing uses them. In a project of 10,000 files, a session with two symbol graphs, three reopenings and four edits peaks at 0.8 GB instead of 1.9 GB, and at 1.6 GB with the TypeScript engine.
+- Go, JavaScript and TypeScript are now read by a new engine, written in Rust and part of the native addon. Definitions, references, call edges and rename previews of these languages are right more often, and more lists are complete. The engine follows values through function results, collections and `await`, imports through the maps of a `package.json`, and overrides and implementations across files. It knows which files a build tag or an import condition selects. A rename preview edits everything that has to keep the same name, and refuses a new name that would change what other code means. A CommonJS module keeps the name under which it publishes a value when the value itself is renamed. Some answers differ on purpose. `paths` in a `tsconfig.json` replaces the `paths` of the config it extends, as in the compiler. The name of a whole module opens its file, or in Go the import that binds the name, instead of the first declaration in the file. A name with several build variants has its uses in the list of each variant. The rename of one variant, or of an exported Go method, is not called safe. The previous engine still reads every other language, and it reads JavaScript and TypeScript in projects with Vue, Svelte or Astro files. `codegraph doctor` names the engine of each language family. To go back, set `CODEGRAPH_ENGINE=typescript` and stop a running shared MCP server. Each engine keeps an index of its own.
+
+### Fixed
+
+- Callers and call graphs now follow a `go.work` that the project ignores when it names another module. Before, they kept the calls of the old one, also after a new command. In a Git project on Windows, an update now leaves out the files of a folder that a junction took out of the project, as a new index does. Before, it kept them, and a live session failed.
+- Looking up an imported name that has many merged declarations, such as thousands of `export interface` blocks in one generated file, now takes time in proportion to their number instead of its square. Answers are unchanged.
+- Rename previews report changed or replaced source files as unsafe instead of failing while checking for name collisions.
+- A rename preview no longer calls it safe to name a JavaScript or TypeScript member `prototype`. Every class has a static member of that name already.
+- A live session or MCP server now notices three kinds of change that it reported as `fresh` before: a source file that kept its size and modification time, an extended TypeScript config that did, and a data file in an ignored folder that appears or goes away where an import looks for it. A rename preview right after such a change no longer edits what the import used to mean. A detailed graph that was saved before the data file changed is no longer opened beside the newer index.
+
+### Internal
+
+- Check safe renames against both name bindings and compiler errors, score individual sites in partial reference lists, and flag lost answers and new wrong claims separately.
+- Check stateful library, MCP stdio, and disk-backed CLI journeys against both cold builds and explicit answers, and verify the engine build and language ownership used by the conformance runners.
+- Build reports count the files, cache reuse and source failures of the Rust engine. It keeps what it knows about a file that is only staged in Git, looks for browser replacements only in projects that map them, and lets a caller freeze the module records of an index. A graph delta asks for a full reload when the engine cannot read a source file. CI runs the suites about Go, JavaScript and TypeScript a second time with the TypeScript engine. Snapshots, accuracy scores and benchmarks name the engine that gave their answers.
+
 ## [3.13.0] - 2026-12-27
 
 ### Changed
@@ -1475,7 +1496,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.13.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.14.0...HEAD
+[3.14.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.0
 [3.13.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.13.0
 [3.12.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.1
 [3.12.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.0
