@@ -9,8 +9,8 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind,
-    SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
+    ScopeKind, SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::resolve::{ImportResults, ImportTarget};
@@ -114,8 +114,11 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             heads.extend([file.0, outcome, 0, 0, 0, 0]);
             continue;
         };
+        let loaded = loaded_names(facts);
         for (id, import) in facts.imports.iter() {
+            let name = loaded.get(&id);
             let (kind, imported) = match import.kind {
+                _ if name.is_some() => (0, None),
                 // The index has no word of its own for a module that is loaded as a whole.
                 ImportKind::Namespace | ImportKind::Whole => (0, None),
                 ImportKind::Named(name) => (1, Some(name)),
@@ -123,12 +126,13 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
             };
-            let local = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+            let local = import.local.or(name.map(|decl| decl.name));
+            let local = local.map_or(0, |name| strings.add(facts.text(name)) + 1);
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(target(targets.targets[id.index()]));
             imports.push(u32::from(import.type_only));
-            imports.extend(optional_range(facts, import.local_span));
+            imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
         }
         // Other builds take the same names from other files, on which the file depends as well.
@@ -166,6 +170,19 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
     }
     let [files, imports, errors] = rows.map(Uint32Array::from);
     ModuleColumns { strings: strings.list, files, imports, errors }
+}
+
+/// The variables that `const kit = await import("./kit")` makes a name of a whole module, like `import * as kit`.
+fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
+    // Few files load anything, and the others need not read their terms again.
+    let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
+    let named = facts.decls.iter().filter(|_| is_loading).filter_map(|(_, decl)| {
+        let Typing::Value(value) = decl.typing else { return None };
+        let Term::Await(loaded) = facts.terms[value] else { return None };
+        let Term::Loaded(import) = facts.terms[loaded] else { return None };
+        Some((import, decl))
+    });
+    named.collect()
 }
 
 pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = FileId>) -> DeclarationColumns {

@@ -417,6 +417,28 @@ describe("an index with files of the Rust engine", () => {
     expect(drawn).toEqual(await draw("typescript"));
   });
 
+  it("knows the module behind a variable that loads it", async () => {
+    const root = await project({
+      "api.ts": API,
+      "mail.py": "class Mail:\n    def send(self):\n        pass\n",
+      "user.ts":
+        'const api = await import("./api");\napi.send();\nexport async function later() {\n  const inner = await import("./api");\n  inner.send();\n}\nexport const promise = import("./api");\n',
+    });
+    for (const engine of ENGINES) {
+      const index = await build(root, engine);
+      const { imports } = index.byFile.get(fileIdentityKey(at(root, "user.ts")))!;
+      const names = imports.map((each) => each.kind === "namespace" && [each.localNS, each.localRange?.start.line]);
+      expect(names, engine).toEqual([
+        ["api", 1],
+        ["inner", 4],
+      ]);
+      // Whoever asks about another language learns from it that no call there means its own `send`.
+      const { locals } = index.byFile.get(fileIdentityKey(at(root, "mail.py")))!;
+      const found = await findReferences(index, { def: locals.find(({ localName }) => localName === "send")! });
+      expect(found, engine).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+    }
+  });
+
   it("keeps an export of types only if the import is", async () => {
     const root = await project({
       "kit.ts": "export interface Kit {}\nexport const run = 1;\n",
