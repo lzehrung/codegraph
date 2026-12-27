@@ -9,6 +9,29 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-27
+
+### Changed
+
+- Index builds, session refreshes, and duplicate searches start fewer Git processes. Indexing a project outside Git no longer starts Git. Git commands used by architecture drift, impact analysis, and deleted-file review now time out instead of hanging indefinitely.
+- An MCP client on stdio starts with less CPU work. Checking whether it can share the background process of its project now reads the installed files with reused buffers.
+- MCP stdio sessions now use a smaller connector on Windows x64, Linux x64 and macOS ARM64 with a compatible Node.js runtime. Existing client settings still work. If the connector cannot start, Codegraph uses the Node.js bridge.
+
+### Fixed
+
+- Switching branches or merging while Codegraph refreshed its index could leave new files out for good, while answers were still called fresh. The next refresh now finds them.
+- In a Linux container without an init process (plain `docker run`), `codegraph server stop` no longer fails after 5 seconds although the server has stopped, and a server that crashed there is replaced instead of being reported as unavailable. On Alpine, loading the native addon no longer prints the help text of `ldd`.
+- `rename-preview` and `rename_preview` reject names that would change default test discovery in conventional Go, Python, Ruby, PHP, and Swift test files.
+- Codegraph no longer hangs in a clone whose Git submodules are not checked out, for example after `git clone` without `--recurse-submodules`.
+
+### Internal
+
+- The maintainer's heavy-job lock no longer waits for a holder whose process ID went to another process, as after a restart of the machine. It now compares when that process started, as it already did for waiting jobs.
+- Local builds can use a smaller MCP stdio process. The existing Node bridge remains available when the connector is absent.
+- Known wrong or missing answers of the TypeScript engine that had no test are now pinned in the edge corpus and the call-form matrix, with the answer each language gives.
+- The test of progress messages over stdio reads what the server sends. The MCP client library drops the last progress message when it arrives together with the answer, which failed a release run.
+- The test suites no longer write installer locks, server locks, the compile cache or the native addon copy into the real user folders. Each test run points the user state and cache folders at its own temporary directory and deletes it at the end.
+
 ## [3.12.1] - 2026-12-26
 
 ### Fixed
@@ -1452,7 +1475,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.12.1...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.13.0...HEAD
+[3.13.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.13.0
 [3.12.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.1
 [3.12.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.0
 [3.11.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.11.0
