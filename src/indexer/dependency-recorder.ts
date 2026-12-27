@@ -538,7 +538,6 @@ const LANGUAGE_FAMILIES: Record<string, string> = {
   js: "js",
   vue: "js",
   svelte: "js",
-  astro: "js",
   python: "python",
   java: "jvm",
   kotlin: "jvm",

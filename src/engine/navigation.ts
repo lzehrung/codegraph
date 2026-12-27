@@ -346,9 +346,10 @@ function readObstacles(
 /** The engine accounts for every name it reads. Script that no parser reads can still hold a use. */
 function completeCoverage(index: ProjectIndex, definition: SymbolDef): ReferenceCoverage {
   const exports = index.byFile.get(fileIdentityKey(definition.file))?.exports ?? [];
-  // A module hides what it does not export, but not itself. A script exports nothing, and shares its names.
+  // A module hides what it does not export, but not itself. Its list of exports leaves out types. A script exports
+  // nothing, and shares its names.
   const isExported = exports.some((entry) => entry.type === "local" && entry.target.localName === definition.localName);
-  const canHide = !definition.isMember && definition.kind !== SymbolKind.Module;
+  const canHide = !definition.isMember && ![SymbolKind.Module, SymbolKind.TypeAlias].includes(definition.kind);
   const isHidden = canHide && !!exports.length && !isExported;
   const unread = isHidden ? undefined : findUnreadScriptUse(index, definition);
   return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };

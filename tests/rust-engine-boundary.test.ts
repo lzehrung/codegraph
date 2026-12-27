@@ -75,7 +75,6 @@ describe("the files of the Rust engine", () => {
   it.each([
     ["App.vue", `<script lang="ts">\n${SCRIPT}</script>\n`],
     ["App.svelte", `<script lang="ts">\n${SCRIPT}</script>\n`],
-    ["App.astro", `---\n${SCRIPT}---\n`],
   ])("do not include one half of a family: %s", async (component, text) => {
     const root = await project({ "api.ts": API, "main.go": GO, [component]: text });
     const [today, rust] = [await build(root, "typescript"), await build(root, "rust")];
@@ -83,6 +82,32 @@ describe("the files of the Rust engine", () => {
     expect(engineFileOf(rust, at(root, "api.ts"))).toBeUndefined();
     expect(await uses(root, rust, "send")).toEqual(await uses(root, today, "send"));
     expect(await uses(root, rust, "run")).toEqual(["complete", "main.go:3:6", "main.go:5:15"]);
+  });
+
+  it("stand beside Astro pages, whose script nobody reads", async () => {
+    const script = `import { send, type Mail } from "./api";\nimport Card from "./Card.astro";\nsend();\n`;
+    const page = `---\n${script}---\n<Card />\n<style>@import "./page.css";</style>\n`;
+    const root = await project({
+      "api.ts": `${API}export function quiet(): void {}\nfunction hidden(): void {}\nhidden();\nexport type Mail = 1;\n`,
+      "decoy.ts": "export function send(): void {}\n",
+      "main.ts": 'import Card from "./Card.astro";\nexport { Card };\n',
+      "page.astro": page,
+      "Card.astro": "<slot />\n",
+      "page.css": "p {}\n",
+    });
+    const [today, rust] = [await build(root, "typescript"), await build(root, "rust")];
+    expect(engineFileOf(rust, at(root, "api.ts"))).toBeDefined();
+    expect(engineFileOf(rust, at(root, "page.astro"))).toBeUndefined();
+    const edges = ({ graph }: ProjectIndex): unknown => shown(root, [...graph.edges].sort(byText));
+    expect(edges(rust)).toEqual(edges(today));
+    expect(edges(rust)).toHaveLength(4);
+    for (const index of [today, rust]) {
+      // The page imports the module and spells two of its names.
+      expect((await uses(root, index, "send"))[0]).toBe("partial");
+      expect((await uses(root, index, "Mail"))[0]).toBe("partial");
+      expect((await uses(root, index, "quiet"))[0]).toBe("complete");
+      expect(await uses(root, index, "hidden")).toEqual(["complete", "api.ts:4:10", "api.ts:5:1"]);
+    }
   });
 
   it("include scripts again once the last component is gone", async () => {
