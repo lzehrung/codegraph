@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
+import { engineMode } from "../conform/engine-evidence.mjs";
 
 function option(name, fallback) {
   const index = process.argv.indexOf(name);
@@ -89,7 +90,12 @@ process.stdout.write(
     {
       schemaVersion: 1,
       generatedAt: new Date().toISOString(),
-      environment: { platform: process.platform, arch: process.arch, node: process.version },
+      environment: {
+        platform: process.platform,
+        arch: process.arch,
+        node: process.version,
+        engine: engineMode(),
+      },
       root,
       query,
       cli,

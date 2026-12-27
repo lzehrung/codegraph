@@ -4,6 +4,7 @@
  */
 import type { EngineDifference } from "../../helpers/engine-differences.js";
 import type { ScenarioGap } from "../types.js";
+import { SCENARIO_GAPS } from "./gaps.js";
 
 /** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
 export const RUST_ENGINE_CELLS: Readonly<Record<string, EngineDifference>> = {
@@ -198,3 +199,10 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     failures: ["cautious: rename mix to Write: says unsafe", "cautious: rename st to Title: says unsafe"],
   },
 };
+
+/** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
+export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
+  if (!isRust) return SCENARIO_GAPS;
+  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !/^(?:go|js|ts|tsx)\//u.test(id));
+  return { ...Object.fromEntries(others), ...RUST_ENGINE_GAPS };
+}

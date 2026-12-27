@@ -3,6 +3,7 @@ import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { getBlob } from "./fixture.mjs";
+import { engineMode } from "./engine-evidence.mjs";
 import { checkContract, coordinates, digest, version } from "./format.mjs";
 import { labelKnownGaps } from "./gaps.mjs";
 import { disposition, repo, testFiles } from "./inventory.mjs";
@@ -97,9 +98,10 @@ function statuses(report) {
 function engineSource() {
   const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true }).trim();
   const sources = ["--", "src", "packages/codegraph-native"];
-  if (git("status", "--porcelain", ...sources)) return { revision: null };
+  if (git("status", "--porcelain", ...sources)) return { name: engineMode(), revision: null };
   const tree = (name) => git("rev-parse", `HEAD:${name}`);
   return {
+    name: engineMode(),
     revision: git("log", "-1", "--format=%H", ...sources),
     src: tree("src"),
     native: tree("packages/codegraph-native"),

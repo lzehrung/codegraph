@@ -6,6 +6,7 @@ import { checkContract, compare, decode, encode, expected, project } from "./for
 import { effective } from "./capture.mjs";
 import { compareQuestion } from "./gaps.mjs";
 import { openEngine } from "../accuracy/shared/engine.mjs";
+import { engineMode } from "./engine-evidence.mjs";
 
 const dist = path.resolve(import.meta.dirname, "../../dist");
 const load = (file) => import(pathToFileURL(path.join(dist, file + ".js")).href);
@@ -50,7 +51,7 @@ async function importEngine() {
         input.verifyConfig ? parent.index.resolverConfigInputs?.signature : undefined,
         input.verifyResolver ? manifest.resolverEnvironmentFingerprint : undefined,
       );
-      if (snapshot || process.env.CODEGRAPH_ENGINE !== "rust") return snapshot?.index ?? null;
+      if (snapshot || engineMode() !== "rust") return snapshot?.index ?? null;
       // Rust facts live beside the stored projection. Attest the real build that restores them.
       const report = { timings: {} };
       const index = await api.buildProjectIndexIncremental(root, { ...options, report });

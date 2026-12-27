@@ -92,6 +92,7 @@
     "coverage:setup:native": "rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked",
     "test:engine": "node ./scripts/test-engine.mjs rust",
     "test:engine:off": "node ./scripts/test-engine.mjs off",
+    "test:engine:guard": "node ./scripts/test-engine.mjs guard",
     "test:native": "npm run test:native:rust && npm run test:native:required",
     "test:native:rust": "cargo test --manifest-path packages/codegraph-native/Cargo.toml",
     "test:native:required": "node ./scripts/run-native-required-tests.mjs",

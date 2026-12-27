@@ -10,7 +10,7 @@ Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecti
 
 ## Engine conformance cases
 
-The engine finds definitions, references and graph edges. It will move from TypeScript to Rust, one language family at a time. The conformance cases show whether another engine gives the same answers.
+The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time; Go and the JavaScript family have moved. The conformance cases show whether another engine gives the same answers.
 
 A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered. It has two layers of questions:
 
@@ -84,6 +84,7 @@ npm run conform:mutants -- <recording> --new --jobs 8
 npm run conform:pin -- <recording>
 ```
 
+- `conform:record` and `conform:mutants` ask the TypeScript engine. `conform:replay` asks the Rust engine, unless `CODEGRAPH_ENGINE=typescript` is set, and says which one it asked.
 - `conform:record` runs the language tests, then asks about every other name (about 35 minutes). A `STALE` line is an update after which the engine answers differently than after a fresh build.
 - Both replays must pass: in another directory and in reverse order, the answers must be the same.
 - `conform:mutants` replays engines that are broken on purpose. Each one must be caught. `PASSED` and `UNTRIED` show a hole in the cases. When you think of a mistake that a new engine could make, add it to `scripts/conform/mutants.mjs`.
@@ -109,10 +110,10 @@ The runners reject mismatched `dist` and native addons before trusting engine re
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
 - Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures, snapshots and generated documentation examples.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite. `npm run merge:pr` skips that full local run, because it merges only after CI has run every suite.
-- `npm run test:engine` uses Vitest's default discovery with Rust selected, except for the non-engine suites listed in `scripts/test-engine.mjs`. `npm run test:engine:off` uses default discovery with Rust off. A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
+- `npm test` and the coverage shards ask the Rust engine about Go, JavaScript and TypeScript, as users do. `npm run test:engine:guard` runs the suites about these languages with the TypeScript engine; CI has a job for it until that code is deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
 - Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
-- CI runs Linux coverage in six shards of two workers each, plus Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).
+- CI runs Linux coverage in six shards of two workers each, one Linux job with the TypeScript engine, and Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).
 
 If you change answers:
 

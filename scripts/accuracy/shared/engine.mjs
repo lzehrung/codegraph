@@ -1,6 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
+import { engineMode, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
 import { copyInput, withTempTree } from "./projects.mjs";
 import { positionKey } from "./scorer.mjs";
 
@@ -31,8 +31,7 @@ export async function openEngine(dist) {
       }
       // No engine answers for a project without files.
       if (!families.size && !index.byFile.size) return;
-      const mode = process.env.CODEGRAPH_ENGINE === "rust" ? "rust" : "off";
-      requireEngineReport(index.buildReport, addon, mode, context, families);
+      requireEngineReport(index.buildReport, addon, engineMode(), context, families);
     },
   };
 }
