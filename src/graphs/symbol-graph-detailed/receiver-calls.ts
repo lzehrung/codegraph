@@ -1844,6 +1844,8 @@ export function emitReceiverCallEdges(
   phpAdaptedTraitMembers?: ReadonlyMap<string, ReadonlySet<string>>,
   phpUnprovenTraitOwners?: ReadonlySet<string>,
   allowsPromotion?: (ownerId: string) => boolean,
+  /** The edges that say something about the receivers. */
+  openEdges: SymbolGraph["edges"] = graph.edges,
 ): SymbolGraph["edges"][number][] {
   if (!candidates.length) return [];
 
@@ -1860,7 +1862,7 @@ export function emitReceiverCallEdges(
     if (!list) map.set(from, [to]);
     else if (!list.includes(to)) list.push(to);
   };
-  for (const edge of graph.edges) {
+  for (const edge of openEdges) {
     const label = edge.label;
     if (label === "member_of") {
       pushUnique(membersByOwner, edge.to, edge.from);
@@ -1971,7 +1973,7 @@ export function emitReceiverCallEdges(
   };
 
   const callTargetsBySite = new Map<string, Set<string>>();
-  for (const edge of graph.edges) {
+  for (const edge of openEdges) {
     if (edge.label !== "calls" || !edge.site) continue;
     const key = callSiteKey(edge.from, edge.site);
     const targets = callTargetsBySite.get(key);

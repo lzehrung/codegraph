@@ -5,12 +5,20 @@
 import { execFileSync } from "node:child_process";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, withRequestSession } from "../src/agent/session.js";
 import type { EngineGeneration, EngineUpdate } from "../src/engine/contracts.js";
 import { engineViewOf, type EngineHistory, type EngineView } from "../src/engine/view.js";
-import { buildProjectIndex, buildProjectIndexIncremental, goToDefinition, type BuildOptions } from "../src/index.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexIncremental,
+  buildSymbolGraphDetailed,
+  goToDefinition,
+  type BuildOptions,
+} from "../src/index.js";
 import { clearMemoryCache, memoryEngineHistory } from "../src/indexer/build-cache.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import type { ModuleIndex, ProjectIndex } from "../src/indexer/types.js";
@@ -387,6 +395,45 @@ describe("an update of the Rust engine", () => {
     expect((await answers(first)).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
     clearMemoryCache();
     expect((await build(() => buildProjectIndexIncremental(root, BUILD)))[0]).toBeGreaterThan(1);
+  });
+
+  it("makes the graph without an object for each declaration", async () => {
+    await write(
+      "store.ts",
+      `${LIB}export class Store {\n  get(): number {\n    return hidden();\n  }\n}\nfunction hidden(): number {\n  return 1;\n}\n`,
+    );
+    // Receiver calls of the other engine compare their names with those of every function.
+    await write(
+      "notes.py",
+      "class Store:\n    def get(self):\n        pass\n\n\ndef note(store: Store):\n    store.get()\n",
+    );
+    const index = await buildProjectIndex(root, BUILD);
+    const { nodes, edges } = await buildSymbolGraphDetailed(index);
+    const names = [...nodes.values()].map(({ name, kind }) => `${kind} ${name}`);
+    expect(names).toEqual(expect.arrayContaining(["function hidden", "class Store", "function get", "function run"]));
+    expect(edges.map(({ label }) => label)).toEqual(expect.arrayContaining(["calls", "member_of"]));
+    const isUnread = (module: ModuleIndex): boolean => !!Object.getOwnPropertyDescriptor(module, "locals")?.get;
+    const read = [...index.byFile.values()].filter((module) => !isUnread(module));
+    expect(read.map(({ file }) => path.basename(file))).toEqual(["notes.py"]);
+  });
+
+  it("lets go of every state but the newest, also of those whose lists somebody has read", async () => {
+    v8.setFlagsFromString("--expose-gc");
+    const collect = vm.runInNewContext("gc") as () => void;
+    const engineHistory: EngineHistory = { newest: undefined };
+    const update = async (at: number): Promise<WeakRef<EngineView>> => {
+      await write("late.ts", `export const late = ${at};\n`);
+      const index = await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
+      const read = [...index.byFile.values()].flatMap(({ locals, exports }) => [...locals, ...exports]);
+      expect(read.length).toBeGreaterThan(5);
+      return new WeakRef(engineHistory.newest!);
+    };
+    const states: WeakRef<EngineView>[] = [];
+    for (let at = 0; at < 6; at += 1) states.push(await update(at));
+    // A state that somebody has just looked at stays until the end of the turn.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    collect();
+    expect(states.map((state) => !!state.deref())).toEqual([false, false, false, false, false, true]);
   });
 
   it("lets the garbage collector find the states that nobody holds any more", () => {

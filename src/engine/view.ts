@@ -113,5 +113,5 @@ export function dataIn(index: ProjectIndex, file: FileId): SymbolDef | undefined
 }
 
 export function declarationAt(view: EngineView, file: number, decl: number): SymbolDef | undefined {
-  return view.files.has(file) ? view.declarationsOf(file).declarations[decl] : undefined;
+  return view.files.has(file) ? view.declarationsOf(file).at(decl) : undefined;
 }

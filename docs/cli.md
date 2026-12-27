@@ -104,7 +104,7 @@ Most index-backed commands accept these shared flags. Per-command tables list on
 | `--cache-strict`                    | Ignore Git change detection and hash every file.                          | off                                             |
 | `--cache-verify`                    | Recheck disk-cache file signatures before reuse.                          | off                                             |
 | `--threads <n>`                     | Worker thread count.                                                      | auto (`0`)                                      |
-| `--workers`                         | Force native-extraction worker pool (auto above 250 files).               | auto                                            |
+| `--workers`                         | Force native-extraction worker pool (auto from 32 files and 1 MB).        | auto                                            |
 | `--include-glob <glob>`             | Add scan-root-relative include pattern (repeatable).                      | none                                            |
 | `--ignore-glob <glob>`              | Add scan-root-relative ignore pattern (repeatable).                       | none                                            |
 | `--no-gitignore`                    | Skip `.gitignore` filtering for this run.                                 | off                                             |

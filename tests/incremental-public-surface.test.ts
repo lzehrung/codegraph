@@ -12,6 +12,7 @@ import {
 import { supportById, type LanguageSupport } from "../src/languages.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import * as specifierTargets from "../src/util/resolution/specifier-targets.js";
+import { NATIVE_WORKER_AUTO_BYTES } from "../src/indexer/build-workers.js";
 import { collectDirectDependents } from "../src/indexer/incremental-plan.js";
 import {
   computeApiSurface,
@@ -246,8 +247,10 @@ describe("incremental updates extract importers only for a changed public surfac
   it("starts the worker pool for a later wave of importers that is large enough to need one", async () => {
     useTypeScriptEngine("importers of an edit");
     const files: Record<string, string> = { "hub.ts": "export const hub = 1;\n" };
+    const padding = `/*${"x".repeat(NATIVE_WORKER_AUTO_BYTES / 40)}*/`;
     for (let index = 0; index < 40; index += 1) {
-      files[`user${index}.ts`] = `import { hub } from "./hub";\nexport const user${index} = hub + ${index};\n`;
+      files[`user${index}.ts`] =
+        `import { hub } from "./hub";\nexport const user${index} = hub + ${index};\n${padding}\n`;
     }
     const root = await indexedProject(files);
     await fsp.writeFile(path.join(root, "hub.ts"), "export const hub = 1;\nexport const hubToo = 2;\n", "utf8");

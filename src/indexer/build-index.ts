@@ -5929,7 +5929,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (fileReport) fileReport.changed = changedFiles.size;
         if (!workerSetup.pool) {
           const work = nativeWorkerWork(wave, opts?.languageExtensions, fileSignatures);
-          if (shouldEnableNativeWorkers(opts, work.fileCount)) workerSetup = await setupWorkerPool(opts, work);
+          if (shouldEnableNativeWorkers(opts, work)) workerSetup = await setupWorkerPool(opts, work);
         }
       }
       if (timings && changedList.length) timings.parseMs = Math.round(parseMs);

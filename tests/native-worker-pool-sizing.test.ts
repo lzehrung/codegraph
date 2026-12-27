@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { buildProjectIndexFromFiles, buildProjectIndexIncremental, findReferences } from "../src/index.js";
 import {
   emptyWorkerPoolSetup,
+  NATIVE_WORKER_AUTO_BYTES,
   NATIVE_WORKER_AUTO_FILE_THRESHOLD,
   prepareFileContextForBuild,
   setupWorkerPool,
@@ -120,20 +121,24 @@ describe("native worker pool enablement", () => {
   it("declines when there is nothing to parse, even under an explicit request", () => {
     // Piscina starts minThreads eagerly, so an explicit request with no work spawns a pool that
     // is torn down without ever receiving a task.
-    expect(shouldEnableNativeWorkers({ useNativeWorkers: true }, 0)).toBe(false);
-    expect(shouldEnableNativeWorkers({}, 0)).toBe(false);
+    const nothing = { fileCount: 0, sourceBytes: 0 };
+    expect(shouldEnableNativeWorkers({ useNativeWorkers: true }, nothing)).toBe(false);
+    expect(shouldEnableNativeWorkers({}, nothing)).toBe(false);
   });
 
-  it("auto-enables from the measured threshold, not from an arbitrary project size", () => {
+  it("auto-enables from the measured thresholds, not from an arbitrary project size", () => {
     if (!isNativeTreeSitterAvailable()) return;
-    expect(shouldEnableNativeWorkers({}, NATIVE_WORKER_AUTO_FILE_THRESHOLD - 1)).toBe(false);
-    expect(shouldEnableNativeWorkers({}, NATIVE_WORKER_AUTO_FILE_THRESHOLD)).toBe(true);
+    const enough = { fileCount: NATIVE_WORKER_AUTO_FILE_THRESHOLD, sourceBytes: NATIVE_WORKER_AUTO_BYTES };
+    expect(shouldEnableNativeWorkers({}, enough)).toBe(true);
+    expect(shouldEnableNativeWorkers({}, { ...enough, fileCount: enough.fileCount - 1 })).toBe(false);
+    expect(shouldEnableNativeWorkers({}, { ...enough, sourceBytes: enough.sourceBytes - 1 })).toBe(false);
   });
 
   it("honors an explicit request below the threshold", () => {
     if (!isNativeTreeSitterAvailable()) return;
-    expect(shouldEnableNativeWorkers({ useNativeWorkers: true }, 1)).toBe(true);
-    expect(shouldEnableNativeWorkers({ useNativeWorkers: false }, 10_000)).toBe(false);
+    expect(shouldEnableNativeWorkers({ useNativeWorkers: true }, { fileCount: 1, sourceBytes: 1 })).toBe(true);
+    const much = { fileCount: 10_000, sourceBytes: 100 * NATIVE_WORKER_AUTO_BYTES };
+    expect(shouldEnableNativeWorkers({ useNativeWorkers: false }, much)).toBe(false);
   });
 
   it("uses the compiled worker from this checkout", () => {
@@ -168,18 +173,18 @@ describe("native worker pool enablement", () => {
 
 describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () => {
   it.each([
-    [50, 2],
-    [150, 2],
-    [500, 2],
-  ])("sizes an automatic pool for %i parse misses", async (fileCount, workLimit) => {
+    [500, 0, 0],
+    [50, 24, 3],
+    [500, 3, 4],
+  ])("sizes an automatic pool for %i parse misses of %i KB", async (fileCount, kilobytes, workLimit) => {
     useTypeScriptEngine("native workers");
-    const root = await makeProject(fileCount);
+    const root = await makeProject(fileCount, ".ts", kilobytes * 1024);
     try {
       const report: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, filesIn(root, fileCount), { cache: "off", report });
-      expect(report.workerPool?.threads).toBe(Math.min(defaultNativeWorkerThreadCount(), workLimit));
-      expect(report.workerPool?.tasksSubmitted).toBe(fileCount);
-      expect(report.workerPool?.tasksFailed).toBe(0);
+      expect(report.workerPool?.threads ?? 0).toBe(Math.min(defaultNativeWorkerThreadCount(), workLimit));
+      expect(report.workerPool?.tasksSubmitted ?? 0).toBe(workLimit ? fileCount : 0);
+      expect(report.workerPool?.tasksFailed ?? 0).toBe(0);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -244,7 +249,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     { name: "two explicit workers", useNativeWorkers: true, nativeThreads: 2 },
   ])("runs 16 build tasks through the $name pool without a failure", async ({ useNativeWorkers, nativeThreads }) => {
     useTypeScriptEngine("native workers");
-    const root = await makeProject(150);
+    const root = await makeProject(150, ".ts", 7 * 1024);
     try {
       const report: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, filesIn(root, 150), {
@@ -254,7 +259,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
         ...(nativeThreads === undefined ? {} : { nativeThreads }),
         report,
       });
-      const expectedThreads = nativeThreads ?? Math.min(defaultNativeWorkerThreadCount(), 2);
+      const expectedThreads = nativeThreads ?? Math.min(defaultNativeWorkerThreadCount(), 3);
       expect(report.workerPool?.threads).toBe(expectedThreads);
       expect(report.workerPool?.tasksSubmitted).toBe(150);
       expect(report.workerPool?.tasksFailed).toBe(0);
@@ -285,9 +290,9 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
       } else {
         await buildProjectIndexIncremental(root, { cache: "disk", cacheDir, report });
       }
-      expect(report.workerPool?.threads).toBe(2);
-      expect(report.workerPool?.tasksSubmitted).toBe(32);
-      expect(report.workerPool?.tasksFailed).toBe(0);
+      // The cached files alone have enough source for a pool.
+      expect(report.files?.cached).toBe(68);
+      expect(report.workerPool?.threads ?? 0).toBe(0);
     } finally {
       parallelism.mockRestore();
       await Promise.all([
@@ -317,7 +322,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
 
   it("creates no worker threads for a warm run with nothing changed", async () => {
     useTypeScriptEngine("native workers");
-    const root = await makeProject(NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8);
+    const root = await makeProject(NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8, ".ts", 32 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-cache-"));
     try {
       const cold: BuildReport = { timings: {} };
@@ -339,7 +344,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
 
   it("skips workers for fully cached full builds", async () => {
     const fileCount = NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8;
-    const root = await makeProject(fileCount);
+    const root = await makeProject(fileCount, ".ts", 32 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-full-cache-"));
     try {
       const files = filesIn(root, fileCount);
@@ -408,7 +413,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
 
   it("skips the pool when every changed file stays on the main thread", async () => {
     const fileCount = NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8;
-    const root = await makeProject(fileCount, ".vue");
+    const root = await makeProject(fileCount, ".vue", 32 * 1024);
     try {
       const report: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, filesIn(root, fileCount, ".vue"), {

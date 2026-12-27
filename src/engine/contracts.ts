@@ -96,7 +96,7 @@ export type EngineGeneration = {
   /** Names every text that the answers follow, also of manifests that are not listed. */
   texts(): string;
   /** What a store needs to know these files again without their texts, or nothing for one that has to be read again. */
-  keep(files: Uint32Array): (Uint8Array | null | undefined)[];
+  keep(files: Uint32Array): (Uint8Array<ArrayBuffer> | null | undefined)[];
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean;
   definition(file: number, line: number, column: number): EngineDefinition;

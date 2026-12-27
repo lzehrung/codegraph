@@ -1,3 +1,4 @@
+import { visitLocals } from "../engine/modules.js";
 import type { ImportBinding, ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "../indexer/types.js";
 import {
   directModuleValueEntry,
@@ -108,7 +109,8 @@ function normalizeSymbolNodeKind(kind: string): SymbolNodeKind {
 export function defNodeId(def: { file: string; localName: string; range?: { start: { index?: number } } }): string {
   const index = def.range?.start?.index ?? 0;
   const file = typeof def.file === "string" ? def.file.replace(/\\/g, "/") : def.file;
-  return `${file}::${def.localName}::${index}`;
+  // Joined, it is one string. A template would leave a chain of pieces, and add the one string on the first comparison.
+  return [file, def.localName, index].join("::");
 }
 
 export function nodeForDef(def: {
@@ -304,10 +306,10 @@ export async function assembleBaseGraph(
   for (const mod of index.byFile.values()) {
     const displayFile = normalizePath(mod.file);
     if (!shouldIncludeFile(displayFile)) continue;
-    for (const def of mod.locals) {
-      const node = nodeForDef(def);
+    visitLocals(mod, (local) => {
+      const node = nodeForDef(local);
       if (!nodes.has(node.id)) nodes.set(node.id, node);
-    }
+    });
   }
   const importSection = createImportSectionBuilder(index);
   const seenEdges = new Set<string>();
