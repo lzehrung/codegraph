@@ -210,7 +210,9 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
                 None => 0,
             };
             let is_inside = facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
-            let flags = decl.flags.0 | if is_inside { IN_FUNCTION } else { 0 };
+            // No import finds a member, so what a TypeScript module exports without a declaration is none.
+            let published = u32::from(decl.container == EXPORTS_PATH && !facts.is_untyped) * Flags::MEMBER.0;
+            let flags = decl.flags.0 & !published | if is_inside { IN_FUNCTION } else { 0 };
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.

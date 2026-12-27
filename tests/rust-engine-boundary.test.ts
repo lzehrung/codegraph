@@ -13,9 +13,11 @@ import { engineFileOf, engineViewOf } from "../src/engine/view.js";
 import {
   buildGraphDelta,
   buildProjectIndex,
+  buildSymbolGraph,
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  resolveExport,
   type BuildOptions,
   type BuildReport,
   type ModuleIndex,
@@ -456,6 +458,33 @@ describe("an index with files of the Rust engine", () => {
     }
     expect(found[1]).toEqual(found[0]);
     expect(found[1]).toContain(handle.endsWith("later") ? "1 main" : "2 main");
+  });
+
+  it.each([
+    ["function", "export default function (n: number): number {\n  return n;\n}\n"],
+    ["class", "export default class {\n  run(): void {}\n}\n"],
+  ])("leads an import to a %s that has no name but its export", async (_, lib) => {
+    const root = await project({ "lib.ts": lib, "user.ts": 'import own from "./lib";\nexport const kept = own;\n' });
+    for (const engine of ENGINES) {
+      const index = await build(root, engine);
+      const start = { line: 1, column: 1, index: 0 };
+      expect(resolveExport(index, at(root, "lib.ts"), "default"), engine).toMatchObject({ def: { range: { start } } });
+      const { edges } = await buildSymbolGraph(index);
+      const ends = edges.map(({ from, to, label }) => [from, label, to].join(" "));
+      expect(ends, engine).toEqual([
+        expect.stringMatching(/\/user\.ts::own::import default .*\/lib\.ts::(default|__default_export__)::0$/),
+      ]);
+    }
+  });
+
+  it("lets a property that a script publishes take a reserved word", async () => {
+    const user = 'const lib = require("./lib");\nlib.drop();\n';
+    const root = await project({ "lib.js": "exports.drop = () => 1;\n", "user.js": user });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const snapshot = await createAgentSession({ root, buildOptions: BUILD }).loadProject();
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: "lib.js::drop", newName: "delete" });
+    expect(preview).toMatchObject({ safe: true, conflicts: [] });
+    expect(preview.edits).toHaveLength(2);
   });
 
   it("knows the module behind a variable that loads it", async () => {
