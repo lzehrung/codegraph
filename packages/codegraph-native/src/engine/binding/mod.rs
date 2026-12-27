@@ -9,7 +9,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use napi::bindgen_prelude::{BufferSlice, Error, Result, Uint32Array, Uint8Array};
+use napi::bindgen_prelude::{BufferSlice, Error, ObjectFinalize, Result, Uint32Array, Uint8Array};
 use napi::Env;
 use napi_derive::napi;
 
@@ -129,6 +129,7 @@ impl EngineUpdate {
     #[napi]
     pub fn finish(
         &self,
+        env: Env,
         texts: Vec<Option<String>>,
         signed: Vec<bool>,
         utf8: Vec<bool>,
@@ -144,7 +145,7 @@ impl EngineUpdate {
         let readings = readings.map(|((text, is_signed), is_utf8)| Reading { text, is_signed, is_utf8 }).collect();
         let finished = guarded(|| self.update.finish(readings, manifests, threads as usize))?;
         let (generation, work) = finished.map_err(refused)?;
-        Ok(EngineGeneration { generation: Arc::new(generation), work, threads: threads as usize })
+        EngineGeneration::new(env, generation, work, threads as usize)
     }
 }
 
@@ -156,12 +157,33 @@ fn refused(error: UpdateError) -> Error {
 }
 
 /// One immutable state of a project. It answers the same for as long as somebody holds it.
-#[napi]
+#[napi(custom_finalize)]
 pub struct EngineGeneration {
     generation: Arc<Generation>,
     work: UpdateStats,
     /// How many threads its answers may use, 0 for as many as the machine has.
     threads: usize,
+    /// How many bytes the garbage collector believes that it holds.
+    told: i64,
+}
+
+/// More makes no difference, except that the collector stops the program for states that all are in use.
+const MOST_TOLD: usize = 128 << 20;
+
+impl EngineGeneration {
+    /// The collector of JavaScript sees nothing of what the engine holds. Until its own heap has grown to four times of
+    /// what it last found in use, it leaves states behind that nobody needs, with all that an update makes for them.
+    fn new(env: Env, generation: Generation, work: UpdateStats, threads: usize) -> Result<Self> {
+        let told = generation.weight().min(MOST_TOLD) as i64;
+        env.adjust_external_memory(told)?;
+        Ok(Self { generation: Arc::new(generation), work, threads, told })
+    }
+}
+
+impl ObjectFinalize for EngineGeneration {
+    fn finalize(self, env: Env) -> Result<()> {
+        env.adjust_external_memory(-self.told).map(drop)
+    }
 }
 
 /// Set when the process ends. The system takes its memory back at once, and faster than piece by piece.
@@ -187,7 +209,7 @@ impl EngineGeneration {
     #[napi(factory)]
     pub fn empty(root: String, fold_case: bool) -> Self {
         let generation = Generation::empty(PathRules { root: root.into(), fold_case });
-        Self { generation: Arc::new(generation), work: UpdateStats::default(), threads: 0 }
+        Self { generation: Arc::new(generation), work: UpdateStats::default(), threads: 0, told: 0 }
     }
 
     /// Starts an update to the complete new listing.
@@ -233,13 +255,9 @@ impl EngineGeneration {
     /// them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
     /// After any other answer it can seek further paths.
     #[napi]
-    pub fn beside(&self, files: Vec<String>, closed: Vec<String>) -> Result<Option<EngineGeneration>> {
+    pub fn beside(&self, env: Env, files: Vec<String>, closed: Vec<String>) -> Result<Option<EngineGeneration>> {
         let next = guarded(|| self.generation.beside(files, closed, self.threads))?;
-        Ok(next.map(|(generation, work)| EngineGeneration {
-            generation: Arc::new(generation),
-            work: self.work.and(work),
-            threads: self.threads,
-        }))
+        next.map(|(generation, work)| Self::new(env, generation, self.work.and(work), self.threads)).transpose()
     }
 
     /// The contents of the module index of these files, without what their declarations say, and without the files that

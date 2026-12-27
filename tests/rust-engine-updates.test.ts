@@ -2,8 +2,10 @@
  * An update of the Rust engine is a transaction: it works beside the earlier state, and only a finished build becomes
  * the state that the next one starts from.
  */
+import { execFileSync } from "node:child_process";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, withRequestSession } from "../src/agent/session.js";
 import type { EngineGeneration, EngineUpdate } from "../src/engine/contracts.js";
@@ -365,6 +367,27 @@ describe("an update of the Rust engine", () => {
     expect((await answers(first)).slice(-2)).toEqual(["2:1 1:17", "3:1 2:17"]);
     clearMemoryCache();
     expect((await build(() => buildProjectIndexIncremental(root, BUILD)))[0]).toBeGreaterThan(1);
+  });
+
+  it("lets the garbage collector find the states that nobody holds any more", () => {
+    const addon = pathToFileURL(path.resolve("packages/codegraph-native/index.js")).href;
+    // A process of its own, because the garbage of a test runner starts the collector as well.
+    const session = `
+      import binding from ${JSON.stringify(addon)};
+      const text = "// " + "x".repeat(2_000_000);
+      const states = [];
+      let newest = binding.EngineGeneration.empty("/p", false);
+      for (let round = 0; round < 40; round += 1) {
+        newest = newest.update([{ path: "/p/large.ts", language: "ts" }]).finish([text], [true], [true], [], 1);
+        states.push(new WeakRef(newest));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      console.log(states.filter((state) => state.deref()).length);`;
+    const node = ["--input-type=module", "-e", session];
+    const living = Number(execFileSync(process.execPath, node, { encoding: "utf8", windowsHide: true }));
+    // To the collector they are small objects, for which it would not start. It only knows what it was told of them.
+    expect(living).toBeGreaterThan(0);
+    expect(living).toBeLessThan(20);
   });
 
   it("keeps no more projects for them than the memory cache has room for", async () => {
