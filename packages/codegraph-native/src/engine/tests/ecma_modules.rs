@@ -270,6 +270,23 @@ fn a_config_can_put_a_suffix_before_the_end_of_a_file() {
     assert_eq!(at(config, &["app/kit.web/index.ts"], "./kit"), missing);
     assert_eq!(at(&config.replace(", \"\"", ""), &[plain], "./kit"), missing);
     assert_eq!(at("{}", &[plain, web], "./kit"), plain);
+    // A manifest that names a source means that file, and a script stands for whatever compiles to it.
+    let named = |manifest: &str, from: &str, resolution: &str| {
+        let config = config.replace(r#""paths""#, &format!(r#"{resolution}"paths""#));
+        let files = [(plain, RUN), (web, RUN), ("app/package.json", manifest), ("tsconfig.json", &config)];
+        meant(&files, &format!("import {{ run }} from '{from}'\nrun()\n"), "|run()").replace(":1:17 run", "")
+    };
+    let bundler = r#""moduleResolution": "bundler", "#;
+    for (end, expected) in [("ts", plain.to_string()), ("js", format!("{web} + {plain}"))] {
+        for (key, from) in [("exports", "kit"), ("imports", "#kit")] {
+            let map = if key == "exports" { ".".into() } else { from };
+            let manifest = format!(r#"{{ "name": "kit", "{key}": {{ "{map}": "./kit.{end}" }} }}"#);
+            assert_eq!(named(&manifest, from, bundler), expected, "{manifest}");
+        }
+        assert_eq!(named(&format!(r#"{{ "main": "./kit.{end}" }}"#), ".", bundler), expected, "{end}");
+    }
+    let source = r##"{ "imports": { "#kit": "./kit.ts" } }"##;
+    assert_eq!(named(source, "#kit", ""), format!("{plain} + {web}"));
     let user = "import { run } from './kit'\nrun()\n";
     let mut project = Fixture::new(&[(plain, RUN), (web, RUN), ("app/user.ts", user), ("tsconfig.json", config)]);
     for path in [plain, web] {
