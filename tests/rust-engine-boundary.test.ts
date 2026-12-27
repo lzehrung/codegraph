@@ -23,7 +23,7 @@ import {
 } from "../src/index.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
 import { __resetNativeTreeSitterBindingForTests, getCurrentNativeBindingOrigin } from "../src/native/runtime.js";
-import { normalizePath } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { loadOtherAddon } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -327,6 +327,21 @@ describe("an index with files of the Rust engine", () => {
       return shown(root, [[...nodes.keys()].sort(), edges.map((edge) => JSON.stringify(edge)).sort()]);
     };
     expect(await draw("rust")).toEqual(await draw("typescript"));
+  });
+
+  it("keeps an export of types only if the import is", async () => {
+    const root = await project({
+      "kit.ts": "export interface Kit {}\nexport const run = 1;\n",
+      "user.ts": 'import type { Kit } from "./kit";\nimport { run } from "./kit";\nexport { Kit, run };\n',
+    });
+    for (const engine of ENGINES) {
+      const { exports } = (await build(root, engine)).byFile.get(fileIdentityKey(at(root, "user.ts")))!;
+      const marks = exports.map((entry) => entry.type === "reexport" && [entry.exportedAs, !!entry.typeOnly]);
+      expect(marks, engine).toEqual([
+        ["Kit", true],
+        ["run", false],
+      ]);
+    }
   });
 
   it("draws a graph of some files, and a bounded one, as parts of the whole", async () => {

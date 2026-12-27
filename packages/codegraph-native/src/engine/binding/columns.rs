@@ -280,7 +280,7 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         // To other files the one value of a module is its default, however the module hands it out.
         let shown = |name| if facts.text(name) == WHOLE { "default" } else { facts.text(name) };
         let name = export.name.map_or(0, |name| strings.add(shown(name)) + 1);
-        let mut lead = leads.exports[id.index()];
+        let (mut lead, mut type_only) = (leads.exports[id.index()], export.type_only);
         let (kind, decl, from, imported) = match &export.target {
             ExportTarget::Open => continue,
             ExportTarget::Own(decl) => (0, decl.index() as u32 + 1, 0, 0),
@@ -300,6 +300,7 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
                         continue;
                     };
                     lead = Some(leads.targets[id.index()]);
+                    type_only |= import.type_only;
                     let imported = match import.kind {
                         ImportKind::Named(name) => facts.text(name),
                         _ => "default",
@@ -317,7 +318,7 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         rows.extend([kind, name, decl, from, imported]);
         rows.extend(target(lead.unwrap_or(ImportTarget::Missing)));
         let is_whole = export.name.is_some_and(|name| facts.text(name) == WHOLE);
-        rows.push(u32::from(export.type_only) | u32::from(is_whole) << 1);
+        rows.push(u32::from(type_only) | u32::from(is_whole) << 1);
     }
     for base in facts.bases.iter().filter(|base| base.of == EXPORTS_PATH) {
         spread(facts, leads, base.term, strings, rows);
