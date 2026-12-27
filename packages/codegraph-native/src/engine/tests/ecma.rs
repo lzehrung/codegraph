@@ -756,6 +756,40 @@ fn drawn(files: &[(&str, &str)], user: &str) -> Vec<String> {
     own.map(|line| line.split(" at ").next().unwrap().replace("/p/", "")).collect()
 }
 
+/// `{ run: go }` hands out the function like `exports.run = go`, so its callers are callers of the function.
+#[test]
+fn a_call_of_a_published_property_is_one_of_what_it_repeats() {
+    let user = "const { run } = require('./lib')\nrun()\nfunction inside() { run() }\nmodule.exports = inside\n";
+    let whole = "const lib = require('./lib')\nlib.run()\nfunction inside() { lib.run() }\nmodule.exports = inside\n";
+    let to = |target: &str| {
+        [
+            format!("a.js:3:10 inside Calls {target}"),
+            format!("a.js:3:10 inside Uses {target}"),
+            format!("Module calls {target}"),
+        ]
+    };
+    let deep = ("deep.js", "exports.run = function () {}\n");
+    for (lib, target) in [
+        ("function run() {}\nmodule.exports = { run }\n", "lib.js:1:10 run"),
+        ("function run() {}\nmodule.exports = { run: run }\n", "lib.js:1:10 run"),
+        ("function go() {}\nmodule.exports = { run: go }\n", "lib.js:1:10 go"),
+        ("function go() {}\nexports.run = go\n", "lib.js:1:10 go"),
+        ("const go = () => 1\nmodule.exports = { run: go }\n", "lib.js:1:7 go"),
+        ("const deep = require('./deep')\nmodule.exports = { run: deep.run }\n", "deep.js:1:9 run"),
+        ("exports.run = require('./deep').run\n", "deep.js:1:9 run"),
+        // These hold a function of their own, or nobody knows which.
+        ("module.exports = { run: () => 1 }\n", "lib.js:1:20 run"),
+        ("function set(run) { module.exports = { run: run } }\n", "lib.js:1:40 run"),
+        ("function a() {}\nfunction b() {}\nmodule.exports = { run: true ? a : b }\n", "lib.js:3:20 run"),
+        // Two modules that take the property from each other.
+        ("exports.run = require('./lib').run\n", "lib.js:1:9 run"),
+    ] {
+        for user in [user, whole] {
+            assert_eq!(drawn(&[("lib.js", lib), deep, ("a.js", user)], "a.js"), to(target), "{lib}{user}");
+        }
+    }
+}
+
 /// Whoever writes `new` makes something of what stands behind it. A property that somebody calls can hold any function.
 #[test]
 fn a_variable_can_hold_what_code_makes_or_calls() {

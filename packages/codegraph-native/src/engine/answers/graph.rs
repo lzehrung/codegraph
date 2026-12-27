@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use super::definition::data_behind;
 use super::{is_type, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Usage, Use, UseId,
+    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Usage, Use,
+    UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedSet;
@@ -80,6 +81,9 @@ pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, t
     }
     whole
 }
+
+/// How many modules can hand on a property one after the other before nobody follows it any more.
+const MAX_COPIES: usize = 16;
 
 struct FileGraph<'g> {
     generation: &'g Generation,
@@ -183,11 +187,25 @@ impl<'g> FileGraph<'g> {
         Some(Declared { file: self.file, decl })
     }
 
+    /// What a property only repeats that a module publishes. `module.exports = { run: go }` hands out the function `go`,
+    /// like `exports.run = go`, so whoever calls `run` is a caller of `go`.
+    fn behind_property(&self, target: Declared) -> Declared {
+        let repeated = |at: &Declared| {
+            let (facts, results) = (self.generation.facts(at.file)?, self.generation.results(at.file)?);
+            let decl = at.get(self.generation).filter(|decl| decl.container == EXPORTS_PATH)?;
+            let Typing::Value(value) = decl.typing else { return None };
+            let Term::Name(name) = facts.terms[value] else { return None };
+            let mut found = Declared::all(self.generation, at.file, results, name);
+            found.next().filter(|found| found.get(self.generation).is_some_and(|it| !it.flags.has(Flags::PARAMETER)))
+        };
+        std::iter::successors(Some(target), repeated).take(MAX_COPIES).last().unwrap_or(target)
+    }
+
     fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
         let each = &facts.uses[id];
         let is_public = |decl: &Decl| decl.scope == Builder::module_scope() && decl.flags.has(Flags::EXPORTED);
         let is_public = target.get(self.generation).is_some_and(is_public);
-        let target = target.fitting(self.generation, each.usage);
+        let target = self.behind_property(target).fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
             // It is no node.
