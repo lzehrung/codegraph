@@ -1339,10 +1339,11 @@ describe("a sparse checkout that widens and narrows", () => {
       await updater.update();
       probed.length = 0;
       await updater.update();
-      // Every flagged file lives below `src/extras`, which is absent: it is the only path under it that is probed.
-      expect(probed.filter((file) => file.includes("/src/extras"))).toEqual([
-        normalizePath(path.join(repo, "src/extras")),
-      ]);
+      // Every flagged file lives below `src/extras`, which is absent: it is the only path that is probed for them.
+      const top = normalizePath(path.join(repo, "src/extras"));
+      // The missing import of `./extras/helper` asks for the lists of two folders. Elsewhere a list starts with a probe.
+      const forImport = process.platform === "win32" ? [] : [top, `${top}/helper`];
+      expect(probed.filter((file) => file.includes("/src/extras")).sort()).toEqual([top, ...forImport]);
     } finally {
       spy.mockRestore();
       updater.close();

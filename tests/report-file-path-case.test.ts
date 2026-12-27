@@ -55,6 +55,8 @@ async function writeProject(): Promise<string> {
 async function buildIndexWithIdentityKeys(root: string): Promise<ProjectIndex> {
   const files = Object.keys(PROJECT_FILES).map((file) => path.join(root, file));
   const built = await buildProjectIndexFromFiles(root, files, { cache: "off" });
+  // The first read of a list looks its file up by the key of the platform that built the index.
+  expect([...built.byFile.values()].flatMap(({ locals, exports }) => [...locals, ...exports])).not.toEqual([]);
   resetFileIdentityCaseSensitivityForTests(true);
   const byFile = new Map(
     Array.from(built.byFile.values(), (module) => [fileIdentityKey(module.file), module] as const),

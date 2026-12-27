@@ -67,12 +67,15 @@ function mixedGaps(mode: "typescript" | "rust"): KnownFinding[] {
           "unchecked:peer.ts",
           "unchecked:staged.ts",
         ];
-  const findings: KnownFinding[] = [
+  // Elsewhere Git also compares the change time of a file, which nobody can set back.
+  const isStaleHere = process.platform === "win32";
+  const stale: KnownFinding[] = [
     { ...cli, query: "goto caller.ts:3:10", got: ["function joined @ target.ts:1:17"] },
     { ...cli, query: "refs target.ts:2:17", got: refs },
     { ...claimsFresh, query: "search joined", got: ["decoy.ts:1:33", "target.ts:1:17"] },
     { ...claimsFresh, query: "rename target.ts::joined", got: ["unsafe"] },
   ];
+  const findings = isStaleHere ? stale : [];
   if (isFileIdentityCaseInsensitive()) {
     const caseGap = {
       step: "case-only rename",
