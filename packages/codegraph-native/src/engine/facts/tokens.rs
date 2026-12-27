@@ -420,14 +420,18 @@ impl Builder<'_> {
         }
         open.sort_by_key(|each| each.span.start);
         add_uses(&mut self.facts, open);
-        // Whoever imports the file by itself gets it as a whole, unless the script says what stands for it.
-        let default = self.name("default");
-        if self.facts.exports.iter().all(|(_, export)| export.name != Some(default)) {
-            let target = ExportTarget::Namespace { from: "".into() };
-            self.facts.exports.push(Export { name: Some(default), target, type_only: false, is_kept: false });
-        }
+        self.stand_for_itself();
         self.facts.is_module = true;
         self.facts.note = script.note.clone();
+    }
+
+    /// Whoever imports the file by itself gets it as a whole, unless an export says what stands for it.
+    pub(super) fn stand_for_itself(&mut self) {
+        let names = ["default", WHOLE].map(|name| Some(self.name(name)));
+        if self.facts.exports.iter().all(|(_, export)| !names.contains(&export.name)) {
+            let target = ExportTarget::Namespace { from: "".into() };
+            self.facts.exports.push(Export { name: names[0], target, type_only: false, is_kept: false });
+        }
     }
 }
 
