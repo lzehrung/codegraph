@@ -756,6 +756,32 @@ fn drawn(files: &[(&str, &str)], user: &str) -> Vec<String> {
     own.map(|line| line.split(" at ").next().unwrap().replace("/p/", "")).collect()
 }
 
+/// Whoever writes `new` makes something of what stands behind it. A property that somebody calls can hold any function.
+#[test]
+fn a_variable_can_hold_what_code_makes_or_calls() {
+    let lib = "declare const made: any\nexport const Kit = class {}\nexport const run = made\nexport const api = { run: made }\nexport interface Deps { load: () => void }\n";
+    let at = |body: &str| {
+        let user = format!("import * as lib from './lib'\nimport {{ Kit, run, api, Deps }} from './lib'\n{body}\n");
+        let lines = drawn(&[("lib.ts", lib), ("a.ts", &user)], "a.ts").into_iter();
+        lines.filter(|line| !line.contains(" Uses ")).collect::<Vec<_>>()
+    };
+    for (body, edge) in [
+        ("function f() { new Kit() }", "a.ts:3:10 f Instantiates lib.ts:2:14 Kit"),
+        ("function f() { new lib.Kit() }", "a.ts:3:10 f Instantiates lib.ts:2:14 Kit"),
+        ("function f(Own: any) { new Own() }", "a.ts:3:10 f Instantiates a.ts:3:12 Own"),
+        ("function f() { run() }", "a.ts:3:10 f Calls lib.ts:3:14 run"),
+        ("function f() { lib.run() }", "a.ts:3:10 f Calls lib.ts:3:14 run"),
+        ("async function f() { (await import('./lib')).run() }", "a.ts:3:16 f Calls lib.ts:3:14 run"),
+    ] {
+        assert_eq!(at(body), [edge], "{body}");
+    }
+    for body in
+        ["function f() { api.run() }", "function f(deps: Deps) { deps.load() }", "function f() { Kit; lib.Kit }"]
+    {
+        assert!(at(body).is_empty(), "{body}");
+    }
+}
+
 /// A file without code holds one value, and a function that reads it depends on it.
 #[test]
 fn a_function_uses_the_data_that_it_reads() {
