@@ -72,6 +72,7 @@ function resolveNativeImportMatches(
   if (opts?.nativeQueries !== undefined) return { matches: opts.nativeQueries?.imports ?? null };
   const execution = getCompactImportsExecution(source, support);
   if (execution.fallbackReason) {
+    opts?.onDegraded?.();
     recordNativeExecutionOutcome(opts?.report, {
       ...(opts?.file ? { file: opts.file } : {}),
       support,
@@ -93,6 +94,7 @@ export function collectModuleSpecifiersFromSource(
   const htmlLikeLanguage = isHtmlLikeLanguage(support.id, opts?.file);
   if (isGraphOnlyLanguage(support.id)) return extractGraphOnlyModuleSpecifiers(support.id, source);
   if (Buffer.byteLength(source, "utf8") > DEFAULT_NATIVE_SOURCE_MAX_BYTES) {
+    opts?.onDegraded?.();
     recordNativeExecutionOutcome(opts?.report, {
       ...(opts?.file ? { file: opts.file } : {}),
       support,
@@ -200,6 +202,7 @@ export function collectModuleSpecifiersFromSource(
       collection?.appendSpecifiers?.(support, source, opts, out);
       return normalizeModuleSpecifiers(out);
     } catch (error) {
+      opts?.onDegraded?.();
       recordNativeExecutionOutcome(opts?.report, {
         ...(opts?.file ? { file: opts.file } : {}),
         support,

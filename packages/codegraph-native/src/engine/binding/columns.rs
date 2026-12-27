@@ -17,8 +17,8 @@ use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
-/// `files`: [file, outcome, imports, errors, build tag, marks]. The marks are 1 for a file with export clauses, and 2
-/// for one that names a framework.
+/// `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
+/// for one that names a framework. The note is what TypeScript gave with the script of the file.
 /// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
 /// other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
 /// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
@@ -111,7 +111,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let [heads, imports, errors] = &mut rows;
         let outcome = generation.file(file).code();
         let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
-            heads.extend([file.0, outcome, 0, 0, 0, 0]);
+            heads.extend([file.0, outcome, 0, 0, 0, 0, 0]);
             continue;
         };
         for (id, import) in facts.imports.iter() {
@@ -143,6 +143,8 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let exported = facts.exports.iter().filter_map(|(id, export)| {
             Some((named(id)?, targets.exports[id.index()].unwrap_or(ImportTarget::Missing), export.type_only))
         });
+        // The address of the file itself is empty, and leads to no other one.
+        let exported = exported.filter(|(from, ..)| !from.is_empty());
         let mut loads = facts.imports.len() as u32;
         for (from, other, type_only) in others.chain(passed_on).chain(exported) {
             loads += 1;
@@ -162,7 +164,8 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let rules = facts.rules();
         let is_named = |name: &&str| facts.names.iter().any(|(_, text)| *text.text == **name);
         let marks = u32::from(rules.has_export_clauses) | u32::from(rules.frameworks.iter().any(is_named)) << 1;
-        heads.extend([tag.map_or(0, |tag| tag + 1), marks]);
+        let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
+        heads.extend([tag.map_or(0, |tag| tag + 1), marks, note]);
     }
     let [files, imports, errors] = rows.map(Uint32Array::from);
     ModuleColumns { strings: strings.list, files, imports, errors }
@@ -283,6 +286,8 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         let mut lead = leads.exports[id.index()];
         let (kind, decl, from, imported) = match &export.target {
             ExportTarget::Open => continue,
+            // What stands for the file as a whole is no entry of its list.
+            ExportTarget::Namespace { from } if from.is_empty() => continue,
             ExportTarget::Own(decl) => (0, decl.index() as u32 + 1, 0, 0),
             ExportTarget::Local(own) => match declared.get(&facts.name(*own)) {
                 // The index finds a type by its name where that is what others see and no clause exports it.
@@ -451,7 +456,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    14
+    15
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

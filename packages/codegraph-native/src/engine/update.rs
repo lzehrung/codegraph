@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use super::facts::{Bytes, Language};
+use super::facts::{Bytes, Language, Script};
 use super::generation::{Change, ChangeKind, Generation, Kept, Outcome, UpdateStats};
 use super::name::HashedSet;
 use super::parallel;
@@ -28,6 +28,8 @@ pub(crate) struct Listing {
 pub(crate) struct Reading {
     /// Nothing when the file could not be read.
     pub text: Option<String>,
+    /// What of the text is script, if the file holds something else as well.
+    pub script: Option<Script>,
     /// Whether this is the content that the signature names. It is not when the file changed after it was listed, and
     /// the signature must not vouch for it when the file changes back.
     pub is_signed: bool,
@@ -127,7 +129,9 @@ impl Update {
             let is_utf8 = read.as_ref().is_none_or(|reading| reading.is_utf8);
             let kept = kept.next_if(|(at, _)| *at == index).map(|(_, kept)| ChangeKind::Kept(kept.clone()));
             let kind = match (language, read) {
-                (Some(_), Some(read)) => Some(read.text.map_or(ChangeKind::NoText, ChangeKind::Text)),
+                (Some(_), Some(Reading { text, script, .. })) => {
+                    Some(text.map_or(ChangeKind::NoText, |text| ChangeKind::Text(text, script)))
+                }
                 (Some(_), None) => kept,
                 (None, _) if read_below.contains(&rules.key(&path)) => None,
                 (None, _) => {
@@ -141,7 +145,7 @@ impl Update {
         for (path, text) in manifests {
             let file = number(&path);
             present.insert(file);
-            let kind = text.map_or(ChangeKind::NoText, ChangeKind::Text);
+            let kind = text.map_or(ChangeKind::NoText, |text| ChangeKind::Text(text, None));
             changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         }
         // What nobody lists stays until somebody has looked whether it is still there ([`Generation::beside`]).

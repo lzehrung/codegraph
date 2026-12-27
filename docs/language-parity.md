@@ -51,11 +51,10 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, JavaScript, TypeScript, and TSX. The TypeScript engine reads every other language, and in these cases the first four as well:
+Two engines read source code. The Rust engine in the native addon reads Go, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language, and in these cases all of them:
 
-- JavaScript, TypeScript, and TSX in a project that has Vue, Svelte, or Astro files.
-- All four with `--resolve-node-modules`, `--dynamic-import-heuristics`, or a resolution hint.
-- All four when the native addon has no matching Rust engine, or with `CODEGRAPH_ENGINE=typescript`.
+- With `--resolve-node-modules`, `--dynamic-import-heuristics`, or a resolution hint.
+- When the native addon has no matching Rust engine, or with `CODEGRAPH_ENGINE=typescript`.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -921,7 +920,8 @@ Two engines read source code. The Rust engine in the native addon reads Go, Java
 
 - The native addon has no Vue or Svelte grammar (matrix: `Partial`); script, template, and style blocks use the JS/TS, HTML, and CSS-family grammars.
 - A name used in a component's markup or styles (inside braces, a bound attribute or directive, a component tag, or `v-bind()`) keeps its references `partial` and its rename unsafe at that use. Words in the text of a page do not count.
-- A malformed document stops block parsing at the first unmatched opening tag.
+- An import of a component opens its file, and the references of that name list every import, re-export, and use of it. What `defineProps` and similar calls of a framework give a component is not known.
+- A malformed document stops block parsing at the first unmatched opening tag. Every name behind that tag keeps its references `partial`.
 - Svelte call hierarchy covers inline scripts only.
 
 ## SQL

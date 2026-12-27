@@ -1,6 +1,6 @@
 //! The name of a whole module: what it opens, and who writes it.
 
-use super::support::{ask, everything, file_id, listed_as, offset_of, place, uses_of, Fixture, UNREAD};
+use super::support::{ask, declared_in, everything, file_id, listed_as, offset_of, place, uses_of, Fixture, UNREAD};
 use crate::engine::answers::{definition, module_references, Answer, ModuleName, Purpose};
 use crate::engine::generation::Generation;
 use crate::engine::work::counted;
@@ -42,6 +42,18 @@ fn names_of(now: &Generation, path: &str, source: &str, quote: &str) -> Vec<Stri
     let lines = listed_as(now, &found);
     assert_eq!(found.is_complete(), found.sites.len() == lines.len(), "{lines:?}");
     lines
+}
+
+/// The literal is for a type from outside, whose member nobody here can open.
+#[test]
+fn a_member_of_a_literal_for_an_outside_type_opens_itself() {
+    let source = "import { Plugin } from 'outside'\nconst own: Plugin = { name: 'own', load() {} }\nown.load()\n";
+    let now = Fixture::new(&[("a.ts", source)]).now();
+    for (quote, column) in [("|name", 23), ("|load", 36)] {
+        let own = declared_in(&now, "a.ts", source, quote);
+        assert!(matches!(definition(&now, own.file, 2, column), Answer::Found(found, ..) if found == own), "{quote}");
+    }
+    assert_eq!(definition(&now, file_id(&now, "a.ts"), 3, 5), Answer::External);
 }
 
 #[test]

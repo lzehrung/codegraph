@@ -460,6 +460,7 @@ impl<'g> Resolver<'g> {
             },
             // An export clause passes on everything that has the name.
             Place::Bare if each.usage == Usage::Either => (self.rules.outer)(self, self.file, name, each.usage),
+            Place::Bare if each.usage == Usage::Perhaps => self.perhaps(self.bare(id, name)),
             Place::Bare => self.bare(id, name),
             Place::Member(of) => self.behind_dot(each, of, name),
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
@@ -634,16 +635,20 @@ impl<'g> Resolver<'g> {
         Resolution::OneOf(self.set(Set { targets: symbols.map(Target::Declaration).collect(), rest }))
     }
 
-    /// The result for a string that means `found` if it is the name. Nobody works out whether it is, but it can be no other
-    /// member of the object.
+    /// The result for what means `found` if it is a use of the name. Nobody works out whether it is, but it can be nothing
+    /// else of that name.
     fn perhaps(&self, found: Resolution) -> Resolution {
         let only = match found {
-            Resolution::Target(symbol) => symbol,
-            Resolution::Local(decl) => Symbol { file: self.file, stable: self.facts.decls[decl].stable },
+            Resolution::Target(symbol) => Target::Declaration(symbol),
+            Resolution::Local(decl) => {
+                Target::Declaration(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
+            }
+            Resolution::Module(Module::File(file)) => Target::File(file),
             Resolution::External | Resolution::Ambiguous(_) | Resolution::Unresolved(_) => return found,
             _ => return Resolution::Unresolved(Reason::SeveralMembers),
         };
-        self.at_most(std::iter::once(only), Reason::Unsupported)
+        let rest = Some(Resolution::Ambiguous(Reason::Unsupported));
+        Resolution::OneOf(self.set(Set { targets: [only].into(), rest }))
     }
 
     /// The number of a set, which is the same for equal ones.

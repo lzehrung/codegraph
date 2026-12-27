@@ -7,9 +7,11 @@ import { engineFactsStore, type EngineFactsStore } from "../indexer/build-cache/
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
-import { supportForFileWithoutHeaderSample } from "../languages.js";
+import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
+import { prepareSourceInput } from "../languages/file-prep.js";
 import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { getLanguageById } from "../languages/registry.js";
+import { sfcFrameworkForLanguage } from "../languages/sfc.js";
 import type { LanguageDefinition } from "../languages/types.js";
 import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { parseJsonc } from "../util/comments.js";
@@ -19,6 +21,7 @@ import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, norm
 import { readGoManifests } from "../util/resolution/go.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
+import { addBlocks, scriptOf } from "./components.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import {
   decodeDeclarations,
@@ -117,7 +120,9 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   clock("engine-manifests");
   const update = origin.update(
     listed.map(({ file, language, signature }) => {
-      return { path: file, ...(language ? { language } : {}), ...(signature ? { signature } : {}) };
+      // Which language the script of a component has, only its text says.
+      const listedAs = language && sfcFrameworkForLanguage(language) ? "js" : language;
+      return { path: file, ...(listedAs ? { language: listedAs } : {}), ...(signature ? { signature } : {}) };
     }),
   );
   const staleFiles = (): OwnedFile[] => Array.from(update.stale(), (at) => listed[at]!).filter(isOwned);
@@ -172,6 +177,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   }
   const finished = update.finish(
     sources.map(({ text }) => text),
+    sources.map(({ text }, at) => (text === null ? undefined : scriptOf(stale[at]!.file, stale[at]!.language, text))),
     signed,
     sources.map(({ isUtf8 }) => isUtf8),
     manifests,
@@ -202,7 +208,10 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
   const view = createView(engine, generation, listed, base);
-  await addAngularJsFacts(view, base, async (file) => knownText?.(file) ?? decodeBytes(await readBytes(file)).text);
+  await mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, opts));
+  const readText = async (file: string): Promise<string | null> =>
+    knownText?.(file) ?? decodeBytes(await readBytes(file)).text;
+  await addAngularJsFacts(view, base, readText, opts?.languageExtensions);
   clock("engine-modules");
   /** Keeps what this build read. Facts under a signature have to be those of the content that it names. */
   const keepFacts = (to: EngineFactsStore): void => {
@@ -235,7 +244,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
         cache.misses += stale.length;
       }
       for (const { file } of stale) {
-        const { module, failure, fallbackReason } = rows.get(file)!;
+        const { module, failure, degraded, fallbackReason } = rows.get(file)!;
         if (failure) recordFileFailure(report, file, failure);
         const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
         if (!support) continue;
@@ -246,13 +255,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
           ...(fallbackReason ? { fallbackReason } : {}),
           ...(failure ? { error: failure } : {}),
         });
-        if (module.parserDegraded) {
-          recordParserBackendDegradation(report, {
-            file,
-            languageId: support.id,
-            nativeError: failure ?? "The source contains bytes that are not UTF-8",
-          });
-        }
+        if (degraded) recordParserBackendDegradation(report, { file, languageId: support.id, nativeError: degraded });
       }
     },
     publish: (index) => {
@@ -395,6 +398,10 @@ function createView(
   const news = new Map<number, EngineModule>();
   const columns = generation.modules(Uint32Array.from(numbers.values()), base?.generation);
   decodeModules(columns, pathOf, (number, module) => news.set(number, module));
+  // Where the blocks of a component lead also follows from other files, so its module is a new one each time.
+  const noted = Array.from(numbers.values()).filter((number) => !news.has(number) && base!.files.get(number)!.note);
+  const again = generation.modules(Uint32Array.from(noted));
+  decodeModules(again, pathOf, (number, module) => news.set(number, module));
   const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);
   for (const number of numbers.values()) {
     const row = news.get(number) ?? base!.files.get(number)!;
@@ -412,17 +419,18 @@ async function addAngularJsFacts(
   { files, generation }: EngineView,
   base: EngineView | undefined,
   readSource: (file: string) => Promise<string | null>,
+  languageExtensions: LanguageExtensionMap | undefined,
 ): Promise<void> {
   const users = [...files].filter(([number, row]) => row.hasAngular && row !== base?.files.get(number));
   await mapLimit(users, READ_CONCURRENCY, async ([number, { module }]) => {
     const known = base?.files.get(number);
-    const source = await readSource(module.file);
-    const support = supportForFileWithoutHeaderSample(module.file);
-    if (source === null || !support || !generation.holds(number, source)) return;
-    const isKept = !!known && !!base?.generation.holds(number, source);
+    const text = await readSource(module.file);
+    if (text === null || !generation.holds(number, text)) return;
+    const isKept = !!known && !!base?.generation.holds(number, text);
+    const { source, sup } = await prepareSourceInput(module.file, { source: text, languageExtensions });
     const facts = isKept
       ? known.module.angularJsFacts
-      : extractAngularJsFileFacts(source, parseSyntaxTree(source, support).tree ?? undefined);
+      : extractAngularJsFileFacts(source, parseSyntaxTree(source, sup).tree ?? undefined);
     if (facts) module.angularJsFacts = facts;
   });
 }

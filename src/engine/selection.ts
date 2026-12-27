@@ -6,7 +6,7 @@ import { engineChoice, type EngineChoice } from "./choice.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
-const ENGINE_LAYOUT = 14;
+const ENGINE_LAYOUT = 15;
 
 /** The Rust engine with the files of one project that it indexes. */
 export type EngineSelection = {
@@ -48,12 +48,7 @@ function selectedEngine({ isRust, isByHand }: EngineChoice): EngineBinding | und
   throw new Error("This native addon does not contain the Rust engine that this version of Codegraph reads.");
 }
 
-/**
- * Divides a project between the engines, or returns undefined when the TypeScript engine indexes all of it.
- *
- * The files of one family name each other's declarations. An engine that sees only some of them would call a list of
- * uses complete although a component uses the name too, so a family goes to one engine as a whole.
- */
+/** Divides a project between the engines, or returns undefined when the TypeScript engine indexes all of it. */
 export function selectEngine(
   files: readonly string[],
   opts: BuildOptions | undefined,
@@ -62,21 +57,14 @@ export function selectEngine(
   const choice = engineChoice();
   const redirects = redirectsImports(opts);
   const languages = new Map<string, string>();
-  const ownedFamilies = new Map<string, { files: number; eligible: number }>();
+  const found = new Map<string, { files: number; isPorted: boolean }>();
   for (const file of files) {
     const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
     if (!support) continue;
     const family = dependencyFamilyOfLanguage(support.id);
-    let counts = ownedFamilies.get(family);
-    if (!counts) ownedFamilies.set(family, (counts = { files: 0, eligible: 0 }));
-    counts.files++;
-    if (!support.rustEngineManifests) continue;
-    counts.eligible++;
-    if (choice.isRust && !redirects) languages.set(file, support.id);
-  }
-  for (const [file, id] of languages) {
-    const counts = ownedFamilies.get(dependencyFamilyOfLanguage(id))!;
-    if (counts.files !== counts.eligible) languages.delete(file);
+    const isPorted = !!support.rustEngineManifests;
+    found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted });
+    if (isPorted && choice.isRust && !redirects) languages.set(file, support.id);
   }
   // Only a project with files for the engine needs the addon. A warm index of other languages is read without it.
   const engine = languages.size ? selectedEngine(choice) : undefined;
@@ -84,11 +72,10 @@ export function selectEngine(
   if (report) {
     const addon = getCurrentNativeBindingOrigin() && loadedEngineAddon();
     const families: EngineBuildReport["families"] = Object.fromEntries(
-      Array.from(ownedFamilies, ([family, { files, eligible }]) => {
+      Array.from(found, ([family, { files, isPorted }]) => {
         let reason: NonNullable<EngineBuildReport["families"][string]["fallback"]>["reason"] | undefined;
         if (choice.isRust) {
-          if (!eligible) reason = "unported-family";
-          else if (eligible !== files) reason = "shared-family";
+          if (!isPorted) reason = "unported-family";
           else if (redirects) reason = "resolver-options";
           else if (!engine) reason = "addon-unavailable";
         }

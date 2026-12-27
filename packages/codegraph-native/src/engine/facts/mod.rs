@@ -29,7 +29,7 @@ use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
-pub(crate) use lower::{lower, words_of, LowerError};
+pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
 pub(crate) use stored::{Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
@@ -494,7 +494,8 @@ pub(crate) enum Usage {
     Either,
     /// The name of an element that refers to a value, not a built-in tag.
     ElementName,
-    /// A string that can be the name or another one: `object[flag ? "one" : "two"]`.
+    /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
+    /// in the text around a script.
     Perhaps,
 }
 
@@ -900,6 +901,8 @@ pub(crate) struct FileFacts {
     pub shares: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
+    /// What TypeScript found in the text around a script. The engine only keeps it with the rest that the text says.
+    pub note: Option<Box<str>>,
     /// Facts from a store leave these there until somebody asks for one of them.
     pub(super) details: Later<Details>,
 }

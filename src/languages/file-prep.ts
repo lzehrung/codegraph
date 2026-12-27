@@ -5,6 +5,7 @@ import type { LanguageExtensionMap, LanguageSupport } from "../languages.js";
 import {
   buildSvelteTemplateBlocks,
   detectSFCFramework,
+  findUnclosedBlock,
   parseSFC,
   prepareSFCBlockSource,
   prepareSFCScriptSource,
@@ -25,6 +26,8 @@ export interface SourceInput {
   originalSource?: string;
   sup: LanguageSupport;
   embeddedBlocks?: PreparedSFCEmbeddedBlock[];
+  /** Where the part of a component starts that belongs to none of its blocks, because nothing closes the one there. */
+  unclosedAt?: number;
 }
 
 export class UnsupportedParserInputError extends Error {
@@ -75,18 +78,21 @@ export function isUnsupportedParserInputError(error: unknown): error is Unsuppor
   return error instanceof UnsupportedParserInputError;
 }
 
-function prepareSFCSourceInput(source: string, framework: SFCFramework): SourceInput {
+/** Takes a component apart: its script, at the length of the whole, and each block of markup or styles. */
+export function prepareSFCSourceInput(source: string, framework: SFCFramework): SourceInput {
   const { maskedSource, scriptLangId } = prepareSFCScriptSource(source, framework);
   const sup = SCRIPT_SUPPORT_MAP[scriptLangId] ?? supportById(scriptLangId) ?? JS_SUPPORT;
   const parsedBlocks = parseSFC(source);
   const blocks =
     framework === "svelte" ? [...parsedBlocks, ...buildSvelteTemplateBlocks(source, parsedBlocks)] : parsedBlocks;
   const embeddedBlocks = prepareEmbeddedSFCBlocks(source, framework, blocks);
+  const unclosedAt = findUnclosedBlock(source, parsedBlocks);
   return {
     source: maskedSource,
     originalSource: source,
     sup,
     ...(embeddedBlocks.length ? { embeddedBlocks } : {}),
+    ...(unclosedAt === undefined ? {} : { unclosedAt }),
   };
 }
 

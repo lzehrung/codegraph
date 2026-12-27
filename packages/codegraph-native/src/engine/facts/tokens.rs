@@ -190,6 +190,7 @@ impl<'t> Walk<'_, 't> {
         let mut cursor = root.walk();
         // Bytes that some token covers, and the end of the broken range around the current one.
         let (mut covered, mut broken) = (root.start_byte(), 0);
+        let mut is_guess = false;
         loop {
             let node = cursor.node();
             let kind = self.kinds.get(usize::from(node.kind_id())).copied().unwrap_or_default();
@@ -209,6 +210,10 @@ impl<'t> Walk<'_, 't> {
                     return Err(LowerError::TooDeep);
                 }
                 continue;
+            }
+            // The parser put a token before this one that is not there, and read this one to match.
+            if std::mem::replace(&mut is_guess, node.is_missing()) && node.start_byte() >= broken {
+                self.found.errors.push(node.byte_range());
             }
             self.text(covered..node.start_byte());
             if name.is_some() || kind.has(Kind::NAME) {
@@ -336,6 +341,7 @@ fn end_of_path<'s>(source: &'s str, range: &Range<usize>) -> impl Iterator<Item 
 
 struct Open {
     place: Place,
+    usage: Usage,
     span: Span,
     name: NameId,
     is_spaced: bool,
@@ -386,17 +392,42 @@ impl Builder<'_> {
             let place = needed.open(served).and_then(|_| needed.open(served | lacking()));
             if let Some(place) = place {
                 let name = self.name(&canonical(&self.source[range]));
-                open.push(Open { place, span, name, is_spaced });
+                open.push(Open { place, usage: Usage::Read, span, name, is_spaced });
             }
             // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
             for end in ends.filter(|_| place.is_some() || is_lost) {
                 let (span, name) = (self.byte_span(&end), self.name(&self.source[end]));
-                open.push(Open { place: Place::Unplaced, span, name, is_spaced: false });
+                open.push(Open { place: Place::Unplaced, usage: Usage::Read, span, name, is_spaced: false });
             }
         }
         if !open.is_empty() {
             add_uses(&mut self.facts, open);
         }
+    }
+
+    /// Adds what the text around a script says to what the script has said.
+    pub(super) fn surround(&mut self, script: &Script) {
+        let mut open = Vec::new();
+        for Beside { name, span, is_bare, is_member } in &script.beside {
+            let (name, span) = (self.name(name), *span);
+            let roles = [
+                is_bare.then_some((Place::Bare, Usage::Perhaps)),
+                is_member.then_some((Place::Member(Self::unknown()), Usage::Read)),
+                (!is_bare && !is_member).then_some((Place::Unplaced, Usage::Read)),
+            ];
+            let roles = roles.into_iter().flatten();
+            open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced: false }));
+        }
+        open.sort_by_key(|each| each.span.start);
+        add_uses(&mut self.facts, open);
+        // Whoever imports the file by itself gets it as a whole, unless the script says what stands for it.
+        let default = self.name("default");
+        if self.facts.exports.iter().all(|(_, export)| export.name != Some(default)) {
+            let target = ExportTarget::Namespace { from: "".into() };
+            self.facts.exports.push(Export { name: Some(default), target, type_only: false, is_kept: false });
+        }
+        self.facts.is_module = true;
+        self.facts.note = script.note.clone();
     }
 }
 
@@ -410,14 +441,14 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     starts.sort_unstable();
     let mut starts = starts.into_iter().peekable();
     let mut scope = ScopeId::new(0);
-    let mut add = |facts: &mut FileFacts, Open { place, span, name, is_spaced }: Open| {
+    let mut add = |facts: &mut FileFacts, Open { place, usage, span, name, is_spaced }: Open| {
         while let Some((_, started)) = starts.next_if(|(start, _)| *start <= span.start) {
             scope = ScopeId::new(started);
         }
         while let (false, Some(parent)) = (facts.scopes[scope].span.contains(span), facts.scopes[scope].parent) {
             scope = parent;
         }
-        let (usage, lexical, opened) = (Usage::Read, Lexical::Free, None);
+        let (lexical, opened) = (Lexical::Free, None);
         facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced });
     };
     for each in old.into_iter() {

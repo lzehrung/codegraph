@@ -284,8 +284,11 @@ impl<'g> Resolver<'g> {
     /// Where a specifier leads that a file writes.
     ///
     /// A file counts only if nothing that is tried before it can be there: neither one that the project lists nor one that
-    /// nobody lists, which is what [`ImportResults::sought`] is for.
+    /// nobody lists, which is what [`ImportResults::sought`] is for. An empty address is the one of the file itself.
     pub(super) fn ecma_lead(&self, from: FileId, specifier: &str, loading: Loading) -> Lead<EcmaTarget> {
+        if specifier.is_empty() {
+            return Lead::only(EcmaTarget::File(from));
+        }
         let key = (from, hash_of((specifier, loading)));
         if let Some(known) = self.memory.ecma.modules.borrow().get(&key) {
             return known.clone();

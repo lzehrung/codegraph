@@ -330,7 +330,7 @@ fn twice_the_code_takes_about_twice_the_work() {
 #[test]
 fn a_language_that_binds_a_name_once_has_no_sets() {
     let source = "let x = 1; if (x) { x = 2 }\nfunction f() { return x }\n";
-    let facts = facts::lower(Language::TypeScript, source).0;
+    let facts = facts::lower(Language::TypeScript, source, None).0;
     assert!(facts.among.iter().next().is_none());
     assert!(facts.uses.iter().all(|(_, each)| !matches!(each.lexical, Lexical::Among(_))));
 }

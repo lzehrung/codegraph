@@ -6,10 +6,11 @@ use std::sync::Arc;
 use crate::engine::answers::{
     graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
 };
-use crate::engine::facts::{Language, UseId};
+use crate::engine::facts::{Beside, Language, Script, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
 use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
 use crate::engine::tables::{FileId, PathRules};
+use crate::engine::text::Span;
 use crate::engine::update::{Listing, Reading, Update};
 
 /// Runs `work` with the stack that the engine gives its own workers, but without its optimizations.
@@ -30,9 +31,39 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "go" => Some(Language::Go),
         "ts" | "mts" | "cts" => Some(Language::TypeScript),
         "tsx" => Some(Language::Tsx),
-        "js" | "jsx" | "mjs" | "cjs" => Some(Language::JavaScript),
+        "js" | "jsx" | "mjs" | "cjs" | "part" => Some(Language::JavaScript),
         _ => None,
     }
+}
+
+/// The script of a `.part` file. Its lines that start with `<` are something else and use each of their words: behind a
+/// dot as a member, elsewhere as a name, and in a line that starts with `<<` also as a member. Behind `<?` nobody knows.
+fn script_in(path: &str, source: &str) -> Option<Script> {
+    if !path.ends_with(".part") {
+        return None;
+    }
+    let (mut text, mut beside, mut at) = (String::new(), Vec::new(), 0);
+    for line in source.split_inclusive('\n') {
+        if !line.starts_with('<') {
+            text.push_str(line);
+            at += line.len() as u32;
+            continue;
+        }
+        let mut before = ' ';
+        for word in line.split_inclusive(|each: char| !each.is_alphanumeric()) {
+            let name = word.trim_end_matches(|each: char| !each.is_alphanumeric());
+            let span = Span { start: at, end: at + name.len() as u32 };
+            let is_bare = before != '.' && !line.starts_with("<?");
+            let is_member = before == '.' || line.starts_with("<<");
+            beside.extend((!name.is_empty()).then(|| Beside { name: name.into(), span, is_bare, is_member }));
+            before = word.chars().last().unwrap();
+            at += word.len() as u32;
+        }
+        text.push_str(&" ".repeat(line.trim_end().len()));
+        text.push_str(&line[line.trim_end().len()..]);
+    }
+    let note = Some(format!("note on {} bytes", source.len()).into());
+    Some(Script { language: Language::TypeScript, text, beside, note })
 }
 
 fn is_manifest(path: &str) -> bool {
@@ -139,8 +170,8 @@ impl Fixture {
         // This stands where bytes were no text.
         let is_utf8 = |text: &str| !text.contains('\u{FFFD}');
         let reading = |index: &usize| {
-            let text = sources[*index].1;
-            Reading { text: read(text), is_signed: true, is_utf8: is_utf8(text) }
+            let (path, text) = sources[*index];
+            Reading { text: read(text), script: script_in(path, text), is_signed: true, is_utf8: is_utf8(text) }
         };
         let texts = update.stale().iter().map(reading).collect();
         let manifests = manifests.into_iter().map(|(path, text)| (path.as_str().into(), read(text))).collect();
@@ -269,12 +300,16 @@ pub(super) fn ask(generation: &Generation, path: &str, source: &str, quote: &str
 /// The places that use the declaration at the character after the `|` in `quote`, then whatever keeps the list from
 /// being complete, and for a rename whatever else stands against it.
 pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: &str, purpose: Purpose) -> Vec<String> {
+    listed_as(generation, &references(generation, declared_in(generation, path, source, quote), purpose, 1))
+}
+
+/// The declaration at the character after the `|` in `quote`.
+pub(super) fn declared_in(generation: &Generation, path: &str, source: &str, quote: &str) -> Declared {
     let offset = offset_of(path, source, quote);
     let file = file_id(generation, path);
     let facts = generation.facts(file).unwrap();
     let declared = facts.decls.iter().find(|(_, decl)| decl.span.start == offset).map(|(id, _)| id);
-    let target = Declared { file, decl: declared.unwrap_or_else(|| panic!("{quote} declares nothing")) };
-    listed_as(generation, &references(generation, target, purpose, 1))
+    Declared { file, decl: declared.unwrap_or_else(|| panic!("{quote} declares nothing")) }
 }
 
 /// The places of a list, then whatever keeps it from being complete and stands against a new name.

@@ -16,9 +16,13 @@ export type EngineModule = {
   edges: Edge[];
   /** Why the file has no symbols. */
   failure?: string;
+  /** Why what the parser said of it may be incomplete. */
+  degraded?: string;
   fallbackReason?: NativeFallbackReason;
   /** Whether the file spells `angular`, the global object of AngularJS. */
   hasAngular: boolean;
+  /** What `scriptOf` said about the files that a component leads to. */
+  note?: string;
 };
 
 /** What the declarations of a file say, and the two lists of its module that show them. */
@@ -48,7 +52,7 @@ const NO_TEXT = 2;
 /** The code of a file that was read although its bytes are not UTF-8 (`SourceFile::code`): its lists are partial. */
 const REPLACED_BYTES = 7;
 
-const FILE_WORDS = 6;
+const FILE_WORDS = 7;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
 const DECL_WORDS = 14;
@@ -152,7 +156,9 @@ export function decodeModules(
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
     const tooLarge = code === SOURCE_TOO_LARGE;
-    if ((failure && !tooLarge) || code === REPLACED_BYTES) module.parserDegraded = true;
+    const replaced = code === REPLACED_BYTES ? "The source contains bytes that are not UTF-8" : undefined;
+    const degraded = tooLarge ? undefined : (failure ?? replaced);
+    if (degraded) module.parserDegraded = true;
     const fallbackReason = tooLarge ? "sourceTooLarge" : failure && code !== NO_TEXT && "queryFailure";
     if (fallbackReason) module.nativeOutcome = "skipped";
     if (!failure) {
@@ -195,13 +201,16 @@ export function decodeModules(
     }
     const tag = files[at + 4]!;
     if (tag) module.goBuildTag = strings[tag - 1]!;
+    const note = files[at + 6]!;
     add(number, {
       module,
       imports,
       packages,
       edges,
       hasAngular,
+      ...(note ? { note: strings[note - 1]! } : {}),
       ...(failure ? { failure } : {}),
+      ...(degraded ? { degraded } : {}),
       ...(fallbackReason ? { fallbackReason } : {}),
     });
   }

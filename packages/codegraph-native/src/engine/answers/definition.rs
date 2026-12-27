@@ -70,7 +70,11 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     let is_found =
         |id: &UseId| matches!(results.uses[id.index()], Resolution::Several(_)) || results.open(*id).is_none();
     let answered = facts.uses_at(offset).find(is_found);
-    let Some(id) = answered.or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
+    // Nobody can open the type from outside that a literal is for, but its member here.
+    let is_key = |id: UseId| matches!(facts.uses[id].place, Place::Key(_));
+    let is_outside = answered.is_some_and(|id| is_key(id) && results.uses[id.index()] == Resolution::External);
+    let own = facts.uses_at(offset).find(|id| is_outside && matches!(facts.uses[*id].place, Place::Declaration(_)));
+    let Some(id) = own.or(answered).or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
     let shown = results.set(id).and_then(|set| set.targets.first());
     let module = ModuleName::all(file, facts, results, id).first().copied();
     if let Some(module) = module.filter(|_| !matches!(shown, Some(Target::Declaration(_)))) {

@@ -164,7 +164,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let text = std::fs::read_to_string(path).unwrap();
             let grammar = language_for_id(language.id()).unwrap();
             let tree = parse_source(&text, language.id(), &grammar).unwrap();
-            let (facts, problem) = lower(language, &text);
+            let (facts, problem) = lower(language, &text, None);
             assert_eq!(problem, None, "{}", path.display());
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
@@ -575,7 +575,7 @@ fn a_string_that_can_be_the_name_of_a_member_is_a_doubt() {
         ("kit.ts", "export * as all from './kit'\n"),
         ("user.ts", "import * as kit from './kit'\nkit[1 ? 'all' : '']\n"),
     ];
-    assert_eq!(ask(&Fixture::new(&own).now(), "user.ts", own[1].1, "'|all"), ["Unresolved(SeveralMembers)"]);
+    assert_eq!(ask(&Fixture::new(&own).now(), "user.ts", own[1].1, "'|all"), ["one of module kit.ts"]);
     // The same goes for an object of the file itself, also inside a function.
     for (around, line) in [(["", ""], 2), (["function go(flag) {\n", "}\n"], 3)] {
         let lists = around.join("const lists = { one: [], two: [] }\nlists[flag ? 'one' : 'two'].push(1)\n");
@@ -643,6 +643,10 @@ fn a_name_that_nobody_understands_keeps_lists_open() {
     assert_eq!(used(&broken, "|run()", Purpose::Read), ["SyntaxError a.ts:3:1 run"]);
     // The error is about one name, not about the file.
     assert_eq!(used(&broken, "|walk", Purpose::Read), [""; 0]);
+    // To read on, the parser puts a `?.` between the two and makes the second a member.
+    let guessed = [("a.ts", "function walk() {}\nlet in_use = 1\ndescribe_the_state()in_use")];
+    assert_eq!(used(&guessed, "|in_use = ", Purpose::Read), ["SyntaxError a.ts:3:21 in_use"]);
+    assert_eq!(used(&guessed, "|walk", Purpose::Read), [""; 0]);
     let user = "import { show } from 'outside'\nimport { Options } from './a'\nshow({ title: 'x', other: 1 })\nconst own = { title: 'y' }\nown.title";
     let options = [("a.ts", "export interface Options { title: string; size: number }"), ("b.ts", user)];
     assert_eq!(used(&options, "|title", Purpose::Read)[0], "OpenUse(UnknownReceiver) b.ts:3:8 title");

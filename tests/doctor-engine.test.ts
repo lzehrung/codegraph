@@ -46,11 +46,7 @@ describe("the engine in codegraph doctor", () => {
       "beside a component",
       "",
       { "App.vue": "<script>\nconst three = 3;\n</script>\n" },
-      [
-        "TypeScript (the project has Vue, Svelte or Astro files): js",
-        "Rust: go",
-        "TypeScript (not in the Rust engine): python",
-      ],
+      ["Rust: go, js", "TypeScript (not in the Rust engine): python"],
     ],
     [
       "with options that lead imports elsewhere",
