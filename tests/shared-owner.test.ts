@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureSharedOwner, installSharedOwnerIdleTimeout, type SharedOwnerOptions } from "../src/mcp/shared-owner.js";
 import { createMcpLifecycleHealthProof, matchesMcpLifecycleHealthProof } from "../src/mcp/lifecycle-health.js";
 import { isPlainRecord } from "../src/util/guards.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { isSymlinkUnavailable } from "./helpers/filesystem.js";
 
 const execFileAsync = promisify(execFile);
@@ -21,6 +22,7 @@ const roots = new Set<string>();
 
 afterEach(async () => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   for (const root of [...roots].sort((left, right) => right.length - left.length)) {
     await execFileAsync(process.execPath, [cli, "server", "stop", "--root", root], { windowsHide: true }).catch(
       () => undefined,
@@ -135,12 +137,16 @@ describe("shared MCP owner", () => {
     }
   }, 60_000);
 
-  it("rejects security, runtime-option, and config changes rather than starting a second owner", async () => {
+  it("rejects security, runtime-option, engine and config changes rather than starting a second owner", async () => {
     const root = await makeRoot();
     const options: SharedOwnerOptions = { root, warmup: "off", watch: false };
     const owner = await ensureSharedOwner(options);
     await expect(ensureSharedOwner({ ...options, readOnly: false })).rejects.toThrow("incompatible");
     await expect(ensureSharedOwner({ ...options, watch: true })).rejects.toThrow("incompatible");
+    // An owner answers with the engine it was started with, so a client that wants the other one must not reach it.
+    vi.stubEnv("CODEGRAPH_ENGINE", RUST_ENGINE ? "" : "rust");
+    await expect(ensureSharedOwner(options)).rejects.toThrow("incompatible");
+    vi.unstubAllEnvs();
     await fs.writeFile(
       path.join(root, "codegraph.config.json"),
       JSON.stringify({ discovery: { ignoreGlobs: ["ignored/**"] } }),
