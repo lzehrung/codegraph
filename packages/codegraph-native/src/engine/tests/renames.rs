@@ -14,7 +14,7 @@ fn changing_to(files: &[(&str, &str)], symbol: &str, name: &str) -> Option<Doubt
         .obstacles
         .into_iter()
         .map(|doubt| doubt.kind)
-        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken))
+        .find(|kind| matches!(kind, DoubtKind::Tag | DoubtKind::Captured | DoubtKind::Taken | DoubtKind::Exported))
 }
 
 #[test]
@@ -441,6 +441,81 @@ fn a_new_name_is_free_in_every_part_of_a_namespace() {
     assert_eq!(changing_to(&[("a.ts", two), ("b.ts", one)], "two", "one"), Some(DoubtKind::Taken));
     let modules = [("a.ts", &*format!("export {two}")), ("b.ts", &*format!("export {one}"))];
     assert_eq!(changing_to(&modules, "two", "one"), None);
+}
+
+/// `const { two } = require("./a")` and `import { two } from "./a"` give the property of a CommonJS module a variable.
+#[test]
+fn a_new_name_for_a_property_is_free_where_an_import_binds_it() {
+    for lib in ["exports.two = () => 1\n", "module.exports = { two: () => 1 }\n"] {
+        for binding in ["const { two } = require('./a')\n", "import { two } from './a'\n"] {
+            for (user, is_free) in [
+                ("function run(one) { return two() + one }\n", false),
+                ("function run() { return two() + one() }\n", false),
+                ("const one = two()\n", false),
+                ("function run(one) { return one }\ntwo()\n", true),
+                ("function run() { return two() }\n", true),
+            ] {
+                let user = format!("{binding}{user}");
+                let found = changing_to(&[("a.js", lib), ("b.js", &user)], "two", "one");
+                assert_eq!(found, (!is_free).then_some(DoubtKind::Captured), "{lib}{user}");
+            }
+        }
+        for apart in [
+            "const { two: it } = require('./a')\nconst one = it()\n",
+            "const a = require('./a')\nconst one = a.two()\n",
+        ] {
+            assert_eq!(changing_to(&[("a.js", lib), ("b.js", apart)], "two", "one"), None, "{lib}{apart}");
+        }
+    }
+}
+
+/// Whoever takes a name from a module that passes the export on would find another thing of the new name there.
+#[test]
+fn a_new_name_for_a_property_is_free_in_modules_that_pass_it_on() {
+    let (lib, user) = ("exports.two = () => 1\n", "import { two } from './b'\ntwo()\n");
+    for (passes, name, is_free) in [
+        ("export * from './a'\nexport const one = 2\n", "one", false),
+        ("export * from './a'\nexport * from './d'\n", "one", false),
+        ("export { two } from './a'\nexport const one = 2\n", "one", false),
+        ("import { two } from './a'\nexport { two }\nexport const one = 2\n", "one", false),
+        ("export * from './a'\nexport const one = 2\n", "free", true),
+        ("export { two as it } from './a'\nexport const one = 2\n", "one", true),
+        // The public name stays here, and only what it stands for changes.
+        ("export { two as two } from './a'\nexport const one = 2\n", "one", true),
+        ("exports.two = require('./a').two\nexports.one = 2\n", "one", true),
+        ("const { two } = require('./a')\nmodule.exports = { two, one: 2 }\n", "one", true),
+        ("module.exports = { two: require('./a').two, one: 2 }\n", "one", true),
+    ] {
+        let files = [("a.js", lib), ("b.js", passes), ("c.js", user), ("d.js", "exports.one = 3\n")];
+        assert_eq!(changing_to(&files, "two", name).is_none(), is_free, "{passes}{name}");
+    }
+    // A second assignment of the name would replace what the first one passes on.
+    let both = "exports.two = 2\nexports.one = require('./a').one\n";
+    assert!(changing_to(&[("b.js", both), ("a.js", "exports.one = 1\n")], "two", "one").is_some());
+}
+
+/// An enum reads its members by their bare names, and so does each of its parts, like those of a namespace.
+#[test]
+fn a_new_name_is_free_where_a_body_reads_its_members() {
+    for body in [
+        "enum Kit { one = 1, sum = one + two }",
+        "enum Kit { one = 1 }\nenum Kit { sum = one + two }",
+        "enum Kit { one = 1 }\nenum Kit { sum = two }",
+        "namespace Kit { export const one = 1 }\nnamespace Kit { export const sum = two }",
+    ] {
+        let source = format!("const two = 2\n{body}\n");
+        for (old, new, expected) in [
+            ("one", "two", Some(DoubtKind::Captured)),
+            ("two", "one", Some(DoubtKind::Captured)),
+            ("one", "free", None),
+        ] {
+            assert_eq!(changing_to(&[("a.ts", &source)], old, new), expected, "{source}{old} {new}");
+        }
+    }
+    let outside = "const two = 2\nenum Kit { one = 1, sum = one }\nexport const all = Kit.one + two\n";
+    for (old, new) in [("one", "two"), ("two", "one")] {
+        assert_eq!(changing_to(&[("a.ts", outside)], old, new), None, "{old} {new}");
+    }
 }
 
 /// A type and a value of one name compile side by side, and nobody could rename one of them alone any more.
