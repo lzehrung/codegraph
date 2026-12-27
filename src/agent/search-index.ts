@@ -65,9 +65,11 @@ export type SymbolSearchIndex = {
   readonly sqlObject: Uint8Array;
   /** True when two symbols would share a handle, so their results merge and cannot be ranked one by one. */
   readonly handleCollisions: boolean;
+  /** 1 for an overload signature that another declaration of the function stands for. */
+  readonly coveredSignatures: Uint8Array;
 };
 
-type SymbolSearchParts = Omit<SymbolSearchIndex, "handleCollisions">;
+type SymbolSearchParts = Omit<SymbolSearchIndex, "handleCollisions" | "coveredSignatures">;
 
 const SYMBOL_INDEXES = new WeakMap<AgentProjectSnapshot, SymbolSearchIndex>();
 
@@ -151,14 +153,24 @@ function buildSymbolSearchIndex(snapshot: AgentProjectSnapshot): SymbolSearchInd
     docIds,
     sqlObject,
   };
-  return { ...parts, handleCollisions: hasHandleCollisions(parts) };
+  const namesakes = groupNamesakes(parts);
+  const handleCollisions = namesakes.some((slots) =>
+    slots.some((slot, at) => at > 0 && compareHandles(parts, slots[at - 1]!, slot) === 0),
+  );
+  // The function with the body stands for its signatures, or else the first of them. It answers for every docstring.
+  const coveredSignatures = new Uint8Array(nodes.length);
+  for (const overloads of groupOverloads(parts, namesakes)) {
+    const last = overloads.at(-1)!;
+    const shown = defs[last]!.callable?.role === "implementation" ? last : overloads[0]!;
+    for (const slot of overloads) coveredSignatures[slot] = slot === shown ? 0 : 1;
+    const docstrings = overloads.flatMap((slot) => nodes[slot]!.docstring ?? []);
+    if (docstrings.length) docIds[shown] = docs.push(prepareSearchField(docstrings.join("\n"))) - 1;
+  }
+  return { ...parts, handleCollisions, coveredSignatures };
 }
 
-/**
- * Two symbols collide when their handles are equal. A handle names the file, the name, and the position, so only
- * symbols with one file and one name can collide; those groups are small, and the check compares their positions.
- */
-function hasHandleCollisions(parts: SymbolSearchParts): boolean {
+/** The symbols of one file and one name in the order of the text, where there are several. */
+function groupNamesakes(parts: SymbolSearchParts): number[][] {
   const nameCount = parts.names.length;
   const groups = new Map<number, number | number[]>();
   for (let slot = 0; slot < parts.nodes.length; slot += 1) {
@@ -168,21 +180,40 @@ function hasHandleCollisions(parts: SymbolSearchParts): boolean {
       groups.set(key, slot);
       continue;
     }
-    const members = typeof existing === "number" ? [existing] : existing;
-    if (members.some((member) => sameHandle(parts, slot, member))) return true;
     if (typeof existing === "number") groups.set(key, [existing, slot]);
     else existing.push(slot);
   }
-  return false;
+  const namesakes = [...groups.values()].filter((group) => typeof group !== "number");
+  return namesakes.map((slots) => slots.sort((left, right) => compareHandles(parts, left, right)));
 }
 
-function sameHandle(parts: SymbolSearchParts, left: number, right: number): boolean {
-  const leftSql = parts.sqlObject[left] === 1;
-  if (leftSql !== (parts.sqlObject[right] === 1)) return false;
-  const leftStart = parts.defs[left]!.range.start;
-  const rightStart = parts.defs[right]!.range.start;
-  if (leftStart.line !== rightStart.line) return false;
-  return leftSql || leftStart.column === rightStart.column;
+/**
+ * The declarations of each overloaded function, in the order of the text. Its signatures stand right before its body, so
+ * the next declaration of the same callable belongs to them until one has a body.
+ */
+function groupOverloads(parts: SymbolSearchParts, namesakes: readonly number[][]): number[][] {
+  const groups: number[][] = [];
+  for (const slots of namesakes) {
+    const open = new Map<string, number[]>();
+    for (const slot of slots) {
+      const { key, role } = parts.defs[slot]!.callable ?? {};
+      if (!key || (role !== "signature" && role !== "implementation")) continue;
+      const group = open.get(key) ?? [];
+      group.push(slot);
+      if (group.length === 1) groups.push(group);
+      if (role === "signature") open.set(key, group);
+      else open.delete(key);
+    }
+  }
+  return groups.filter((group) => group.length > 1);
+}
+
+/** Orders symbols of one file and one name. Equal ones share a handle, and the handle of an SQL object has no column. */
+function compareHandles(parts: SymbolSearchParts, left: number, right: number): number {
+  const leftSql = parts.sqlObject[left]!;
+  const [leftStart, rightStart] = [parts.defs[left]!.range.start, parts.defs[right]!.range.start];
+  const order = leftSql - parts.sqlObject[right]! || leftStart.line - rightStart.line;
+  return order || leftSql ? order : leftStart.column - rightStart.column;
 }
 
 /** The handle a symbol result carries: SQL objects and other symbols format differently. */
@@ -233,7 +264,7 @@ export function collectSymbolCandidates(
   const matchedTerms: number[] = [];
   let structuralScores: Set<number> | undefined;
   for (let slot = 0; slot < index.nodes.length; slot += 1) {
-    if (!includeSqlObjects && index.sqlObject[slot] === 1) continue;
+    if (index.coveredSignatures[slot] || (!includeSqlObjects && index.sqlObject[slot] === 1)) continue;
     const nameMatch = nameMatches[index.nameIds[slot]!];
     const fileMatch = fileMatches[index.fileIds[slot]!];
     const docId = index.docIds[slot]!;

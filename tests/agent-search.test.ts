@@ -14,6 +14,7 @@ import {
   searchCodegraphWithSession,
   type AgentSearchResult,
 } from "../src/agent/search.js";
+import { exploreCodegraphWithSession } from "../src/agent/explore.js";
 import { formatAgentFollowUpAsCli } from "../src/agent/follow-ups.js";
 import { formatAgentFileHandle, formatAgentSymbolHandle } from "../src/agent/handles.js";
 import type { SymbolEdge, SymbolGraph, SymbolNode } from "../src/graphs.js";
@@ -133,6 +134,7 @@ function snapshotSession(
 
 describe("agent search", () => {
   afterEach(async () => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await tempRoots.cleanup();
   });
@@ -996,6 +998,53 @@ describe("agent search", () => {
     expect(edgeIterations).toBe(1);
   });
 
+  it.each(["rust", "typescript"])("gives an overloaded function one place (engine '%s')", async (engine) => {
+    vi.stubEnv("CODEGRAPH_ENGINE", engine);
+    const root = await mkTmpDir("cg-agent-search-overloads-");
+    const files = {
+      "request.ts": `export class Request {
+  /** Decodes the content of a message. */
+  decode(kind: string): string;
+  /** Keeps a counter as it is. */
+  decode(kind: number): number;
+  decode(kind: unknown): unknown {
+    return kind;
+  }
+  static find(name: string): Request {
+    return new Request();
+  }
+  find(name: string): string {
+    return name;
+  }
+}
+export interface Codec {
+  encode(kind: string): string;
+  encode(kind: number): number;
+}
+`,
+      "payload.ts": "export function decode(text: string): string {\n  return text;\n}\n",
+      "tool.c":
+        "static int scan(int at);\n\nint run(void) { return scan(1); }\n\nstatic int scan(int at) { return at; }\n",
+    };
+    for (const [file, text] of Object.entries(files)) await fs.writeFile(path.join(root, file), text);
+    const session = createAgentSession({ root, buildOptions: { cache: "off" } });
+    const places = async (query: string, limit: number): Promise<string[]> => {
+      const { results } = await searchCodegraphWithSession(session, { root, query, limit, mode: "symbol" });
+      return results.map(({ file, range }) => `${file}:${range?.start.line}`);
+    };
+    // The method with the body stands for its signatures, with all their docstrings, and leaves a place for the helper.
+    expect(await places("decode", 2)).toEqual(["request.ts:6", "payload.ts:1"]);
+    expect(await places("decode", 9)).toEqual(["request.ts:6", "payload.ts:1"]);
+    expect(await places("message", 9)).toEqual(["request.ts:6"]);
+    expect(await places("counter", 9)).toEqual(["request.ts:6"]);
+    expect(await places("encode", 9)).toEqual(["request.ts:17"]);
+    // Two functions that share a name keep a place each, and so do a prototype and its body far below.
+    expect((await places("find", 9)).sort()).toEqual(["request.ts:12", "request.ts:9"]);
+    expect((await places("scan", 9)).sort()).toEqual(["tool.c:1", "tool.c:5"]);
+    const explored = await exploreCodegraphWithSession(session, { root, query: "decode", limit: 2 });
+    expect(explored.anchors.map(({ file }) => file)).toEqual(["request.ts", "payload.ts"]);
+  });
+
   it("does not return symbol handles for graph-only import alias nodes", async () => {
     const root = await mkTmpDir("cg-agent-search-import-node-");
     const sourceFile = path.join(root, "source.ts");
@@ -1332,6 +1381,7 @@ function scoresByHandle(results: readonly AgentSearchResult[]): Map<string, numb
 
 describe("agent search candidate selection", () => {
   afterEach(async () => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await tempRoots.cleanup();
   });
