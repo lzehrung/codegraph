@@ -93,19 +93,11 @@ export type InputCheck = {
 };
 
 /**
- * Asks the disk which of some inputs are not as the build saw them.
- *
- * A question that finds nothing makes the next one cheap: a file keeps its content as long as nobody touches it, and in a
- * directory that nobody touches no file appears. So the first question looks at each input as the build did, and later
- * ones take a single look at each file and at each directory where something is missing. What `last` learned about the
- * inputs of an earlier index holds wherever both builds saw the same.
+ * The inputs by the place that speaks for them, with the proofs of `last` that still hold. This is no part of
+ * `createInputCheck`: a check lives as long as its index, and what it keeps of that function would keep `last` as well,
+ * and through it every check before.
  */
-export function createInputCheck(
-  projectRoot: string,
-  inputs: Observations,
-  files: Iterable<string> = inputs.keys(),
-  last?: InputCheck,
-): InputCheck {
+function groupInputs(inputs: Observations, files: Iterable<string>, last: InputCheck | undefined) {
   const groups = new Map<string, InputGroup>();
   for (const file of files) {
     const place = inputs.get(file) === "absent" ? path.posix.dirname(file) : file;
@@ -125,6 +117,24 @@ export function createInputCheck(
     const proof = last?.groups.get(place)?.proof;
     if (proof && group.files.every(isAsBefore)) group.proof = proof;
   }
+  return groups;
+}
+
+/**
+ * Asks the disk which of some inputs are not as the build saw them.
+ *
+ * A question that finds nothing makes the next one cheap: a file keeps its content as long as nobody touches it, and in a
+ * directory that nobody touches no file appears. So the first question looks at each input as the build did, and later
+ * ones take a single look at each file and at each directory where something is missing. What `last` learned about the
+ * inputs of an earlier index holds wherever both builds saw the same.
+ */
+export function createInputCheck(
+  projectRoot: string,
+  inputs: Observations,
+  files: Iterable<string> = inputs.keys(),
+  last?: InputCheck,
+): InputCheck {
+  const groups = groupInputs(inputs, files, last);
   const changedIn = async (place: string, group: InputGroup): Promise<InputChange[]> => {
     const { proof, files: members } = group;
     const stamp = await readStamp(place);
