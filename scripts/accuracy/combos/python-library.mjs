@@ -356,11 +356,14 @@ const HANDED_WRITES = Object.fromEntries(
     "is set by a function with another name": ["put = setattr", "put(IT, HID, NEW)"],
     "is set by a partial function": ["functools.partial(setattr, IT)(HID, NEW)"],
     "is set by a function that is handed on": ["list(map(setattr, [IT], [HID], [NEW]))"],
+    "is set by a hidden name from the method of the base": ["super().__setattr__(HID, NEW)"],
   }).map(([name, lines]) => [name, { isHidden: true, isHanded: true, lines }]),
 );
 /** Ways to give the attribute `near` of `IT` the value `NEW`. `own` is a method of the value that was there before. */
 export const WRITES = {
   "is set": { lines: ["IT.near = NEW"] },
+  "stands beside one that is set by its name": { lines: ["setattr(IT, 'other', NEW)"] },
+  "is only read from the map": { lines: ["dict(IT.__dict__.items())"] },
   "is set with a type": { lines: ["IT.near: object = NEW"] },
   "is set with another": { lines: ["other = IT.near = NEW"] },
   "is one of a pair": { lines: ["other, IT.near = 1, NEW"] },
@@ -771,6 +774,16 @@ function* attributePrograms({ program, define }) {
           yield program([near, written, writer, `read ${read}`], files, ["price"]);
         }
       }
+    }
+    // A base that the engine cannot see can set it as well.
+    const above = owner(define, of).map((line) => line.replace(/^class (Holder|Root):/, "class $1(far.Base):"));
+    const outside = {
+      "far.py": `${define("class Base", define("def tune(self, it)", ["self.near = it"])).join("\n")}\n`,
+    };
+    for (const [read, reading] of Object.entries(NEAR_READ)) {
+      const uses = [`it = Holder(${given})${opened}`, "it.tune(Rival())", ...reading];
+      const main = ["import far", ...owners(define), ...above, ...uses];
+      yield { ...program([near, "is set by a base of another package", `read ${read}`], { main }, ["price"]), outside };
     }
     // Nobody writes it from outside, and other classes have one of the name.
     for (const [stranger, others] of Object.entries(STRANGERS)) {
