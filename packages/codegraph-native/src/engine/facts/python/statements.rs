@@ -58,6 +58,7 @@ impl<'s> Python<'_, 's> {
             Some(right) => self.node(right),
             None => Builder::unknown(),
         };
+        let value = right.map_or(value, |right| self.stored(right, value));
         self.b.facts.terms[source] =
             if left.kind() == "attribute" { self.outward(value, 0) } else { self.b.facts.terms[value] };
         self.b.release(held);
@@ -77,12 +78,14 @@ impl<'s> Python<'_, 's> {
             self.node(right);
             return;
         }
-        // What comes out has the type that was there before, as far as anybody can say.
-        let (_, held) = self.held(|python| python.write(left));
-        if self.is_list(left) {
-            self.list(right);
-        } else {
-            self.node(right);
+        let (written, held) = self.held(|python| python.write(left));
+        let added = if self.is_list(left) { self.list(right) } else { self.node(right) };
+        // The class of what was there before says what comes out, unless both are literals.
+        let was = written.map(|(decl, _)| self.b.facts.decls[decl].typing);
+        let is_plain = |value: TermId| matches!(self.b.facts.terms[value], Term::Literal(_));
+        let is_known = matches!(was, Some(Typing::Value(was)) if is_plain(was) && is_plain(added));
+        if let Some((decl, is_first)) = written.filter(|_| !is_known) {
+            self.gains(decl, Builder::unknown(), is_first);
         }
         self.b.release(held);
     }

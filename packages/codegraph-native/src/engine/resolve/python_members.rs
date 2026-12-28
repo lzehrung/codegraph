@@ -9,6 +9,7 @@
 //! The order is that of Python: a class, then its bases from left to right, each behind the classes that extend it. A base
 //! from outside, or one that nobody knows, can have every name, so whatever stands behind it is only a possible answer.
 
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -16,7 +17,7 @@ use super::python_modules::PythonTarget;
 use super::python_names::{CLASS_NAMES, FUNCTION_NAMES, OBJECT_NAMES};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{DeclKind, List, Part, Typing};
+use crate::engine::facts::{DeclKind, List, Marks, Part, Typing};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::Found;
 
@@ -32,6 +33,35 @@ pub(super) enum Above {
     /// The next one stands there on some way only, and one from outside on another: `try: from _fast import Base`.
     Either,
     Unknown,
+}
+
+/// Puts the orders of several bases together as Python does (C3): a class comes before those that it extends, and the bases
+/// keep their order. Nothing if they have none, or too many classes for one.
+fn merged(mut orders: Vec<VecDeque<Above>>) -> Option<Vec<Above>> {
+    let is_own = |each: &&Above| matches!(each, Above::Own(_));
+    let bases: VecDeque<_> = orders.iter().filter_map(|order| order.iter().find(is_own).copied()).collect();
+    // A class that nobody knows can extend whatever stands above another base, and comes before it.
+    let is_unknown = orders.len() > 1 && orders.iter().flatten().any(|each| *each == Above::Unknown);
+    orders.push(bases);
+    let mut all = Vec::new();
+    while all.len() < MAX_CLASSES {
+        orders.retain(|order| !order.is_empty());
+        if orders.is_empty() {
+            let at = usize::from(all.first().is_some_and(|first| is_own(&first)));
+            all.splice(at..at, is_unknown.then_some(Above::Unknown));
+            return Some(all);
+        }
+        let is_last = |each: &Above| orders.iter().all(|order| !order.iter().skip(1).any(|other| other == each));
+        let next = orders.iter().position(|order| !is_own(&&order[0]) || is_last(&order[0]))?;
+        let each = orders[next].pop_front()?;
+        if is_own(&&each) {
+            orders.iter_mut().filter(|order| order.front() == Some(&each)).for_each(|order| {
+                order.pop_front();
+            });
+        }
+        all.push(each);
+    }
+    None
 }
 
 /// The class that a value or a name of this type has.
@@ -98,8 +128,14 @@ const OF_FIRST: [&str; 8] = ["cast", "copy", "deepcopy", "enumerate", "next", "s
 /// Methods of lists and maps that give a part of them.
 const OF_PARTS: [&str; 7] = ["copy", "get", "items", "pop", "popleft", "setdefault", "values"];
 
-static CALLED: LazyLock<HashedSet<Name>> =
-    LazyLock::new(|| [&LISTING[..], &OF_FIRST, &OF_PARTS, &MAKING].concat().into_iter().map(Name::new).collect());
+/// Other classes from outside whose values keep what code gives them.
+const HOLDING: [&str; 8] =
+    ["ContextVar", "LifoQueue", "Namespace", "PriorityQueue", "Queue", "SimpleNamespace", "SimpleQueue", "local"];
+
+static CALLED: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
+    let all = [&LISTING[..], &OF_FIRST, &OF_PARTS, &MAKING, &SEQUENCES, &MAPS, &HOLDING, &["getattr"]];
+    all.concat().into_iter().map(Name::new).collect()
+});
 
 /// Functions and classes that make a type. What code writes with it can have members of the project.
 const MAKING: [&str; 6] = ["NamedTuple", "NewType", "ParamSpec", "TypeVar", "TypeVarTuple", "namedtuple"];
@@ -164,33 +200,34 @@ impl<'g> Resolver<'g> {
         }
         // A class that comes back to itself has no order.
         self.memory.python.orders.borrow_mut().insert(class, [Above::Own(class), Above::Unknown].into());
-        let mut all = vec![Above::Own(class)];
-        for base in self.bases(class).into_iter().filter(|base| base.kind == BaseKind::Extends) {
-            let written = self.eval_value(base.written);
-            let each = if let Ty::PerBuild(types) = &written { &types[..] } else { std::slice::from_ref(&written) };
-            let is_outside = |ty: &&Ty| matches!(ty, Ty::Outside(_) | Ty::Sequence(_) | Ty::Map(..));
-            let own: Vec<_> = each.iter().filter(|ty| !is_outside(ty)).map(class_of).collect();
-            match own[..] {
-                [] => all.push(Above::Outside),
-                [Some(class)] => {
-                    all.extend((each.len() > 1).then_some(Above::Either));
-                    all.extend(self.python_order(class).iter());
-                }
-                // Of several bases, each is there on some way only.
-                _ => {
-                    all.push(Above::Unknown);
-                    own.iter().flatten().for_each(|class| all.extend(self.python_order(*class).iter()));
-                }
-            }
-        }
-        if all.len() > MAX_CLASSES {
-            all = vec![Above::Own(class), Above::Unknown];
-        }
-        // One that several classes extend stands behind the last of them.
-        let is_last = |(at, each): &(usize, &Above)| !matches!(each, Above::Own(_)) || !all[at + 1..].contains(each);
-        let order: Rc<[Above]> = all.iter().enumerate().filter(is_last).map(|(_, each)| *each).collect();
+        let bases = self.bases(class);
+        let order: Rc<[Above]> = if bases.iter().any(|base| base.kind == BaseKind::Joins) {
+            // Two classes have the name, and nobody tells them apart.
+            [Above::Unknown, Above::Own(class)].into()
+        } else {
+            let bases = bases.into_iter().filter(|base| base.kind == BaseKind::Extends);
+            let above = merged(bases.map(|base| self.python_base(base.written)).collect());
+            let above = above.unwrap_or_else(|| [Above::Unknown].into());
+            [Above::Own(class)].into_iter().chain(above).collect()
+        };
         self.memory.python.orders.borrow_mut().insert(class, order.clone());
         order
+    }
+
+    /// The order of what one base brings along.
+    fn python_base(&self, written: Written<'g>) -> VecDeque<Above> {
+        let written = self.eval_value(written);
+        let each = if let Ty::PerBuild(types) = &written { &types[..] } else { std::slice::from_ref(&written) };
+        let is_outside = |ty: &&Ty| matches!(ty, Ty::Outside(_) | Ty::Sequence(_) | Ty::Map(..));
+        let own: Vec<_> = each.iter().filter(|ty| !is_outside(ty)).map(class_of).collect();
+        let before = match own[..] {
+            [] => Some(Above::Outside),
+            [Some(_)] => (each.len() > 1).then_some(Above::Either),
+            // Of several bases, each is there on some way only.
+            _ => Some(Above::Unknown),
+        };
+        let own = own.into_iter().flatten().flat_map(|class| self.python_order(class).to_vec());
+        before.into_iter().chain(own).collect()
     }
 
     /// What a class, or a value of it, has under a name.
@@ -290,6 +327,8 @@ impl<'g> Resolver<'g> {
         }
         let arg = |at: usize| args.get(at).cloned().unwrap_or(Ty::Unknown);
         match () {
+            // These say nothing about what a value has.
+            _ if args.is_empty() && is(&["Any", "object"]) => Ty::Unknown,
             _ if args.is_empty() && is(&CLOSED) => Ty::Outside(Origin::Closed),
             _ if args.is_empty() && is(&MAKING) => Ty::Outside(Origin::Carrier),
             _ if args.is_empty() => Ty::Outside(Origin::Open),
@@ -299,6 +338,7 @@ impl<'g> Resolver<'g> {
             _ if args.len() > 1 && is(&["Tuple", "tuple"]) => self.python_tuple(args.to_vec()),
             _ if is(&SEQUENCES) => Ty::Sequence(Rc::new(arg(0))),
             _ if is(&MAPS) => Ty::Map(Rc::new(arg(0)), Rc::new(arg(1))),
+            _ if is(&HOLDING) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
             _ if is(&["Awaitable", "Coroutine"]) => arg(args.len() - 1).as_written(),
             _ => Ty::Outside(Origin::Carrier),
         }
@@ -319,6 +359,16 @@ impl<'g> Resolver<'g> {
             return None;
         }
         let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
+        let given = |at_: usize| at.list(args).nth(at_).map_or(Ty::Unknown, |given| self.eval(given));
+        // The second argument stands in where there is no value.
+        let or_default = |value: Ty<'g>| {
+            let is_spread = at.tags(args).into_iter().any(|(_, tag)| tag.marks.has(Marks::MANY));
+            match args.range().len() {
+                _ if is_spread => Ty::Unknown,
+                0 | 1 => value,
+                _ => self.one_of([value, given(1)].into_iter()),
+            }
+        };
         if let Some(of) = name.of {
             match self.eval_value(callee.at(of)).unapplied() {
                 Ty::Map(key, value) if is(&["items"]) => {
@@ -326,30 +376,34 @@ impl<'g> Resolver<'g> {
                     return Some(Ty::Sequence(Rc::new(pair)));
                 }
                 Ty::Map(_, value) if is(&["values"]) => return Some(Ty::Sequence(value)),
-                Ty::Map(_, value) if is(&["get", "pop", "setdefault"]) => return Some(value.as_ref().clone()),
+                Ty::Map(_, value) if is(&["get", "pop", "setdefault"]) => {
+                    return Some(or_default(value.as_ref().clone()))
+                }
                 Ty::Sequence(each) if is(&["pop", "popleft"]) => return Some(each.as_ref().clone()),
                 list @ (Ty::Map(..) | Ty::Sequence(_)) if is(&["copy"]) => return Some(list),
                 _ => {}
             }
         }
-        if !is(&LISTING) && !is(&OF_FIRST) && !is(&MAKING) || self.meaning(callee, id) != Resolution::External {
+        if self.meaning(callee, id) != Resolution::External {
             return None;
         }
-        let given = |at_: usize| at.list(args).nth(at_).map_or(Ty::Unknown, |given| self.eval(given));
         let each = |of| self.element(of, Part::Each);
         Some(match () {
             // The rules for syntax have an answer for every call in a method.
-            _ if is(&["super"]) || is(&MAKING) => Ty::Unknown,
+            _ if is(&["super", "getattr"]) || is(&MAKING) => Ty::Unknown,
             _ if is(&["cast"]) => given(0).value(),
             _ if is(&["copy", "deepcopy"]) => given(0),
             _ if is(&["type"]) => given(0).type_name(),
-            _ if is(&["next"]) => each(given(0)),
+            _ if is(&["next"]) => or_default(each(given(0))),
+            // `iter(function, last)`
+            _ if is(&["iter"]) && args.range().len() > 1 => Ty::Unknown,
             _ if is(&["enumerate"]) => Ty::Sequence(Rc::new(self.python_tuple(vec![Ty::Plain, each(given(0))]))),
             _ if is(&["zip"]) => {
                 let all = at.list(args).map(|list| each(self.eval(list)));
                 Ty::Sequence(Rc::new(self.python_tuple(all.collect())))
             }
-            _ if args.range().is_empty() => Ty::Sequence(Rc::new(Ty::Unknown)),
+            _ if is(&MAPS) || is(&HOLDING) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
+            _ if args.range().is_empty() || !is(&LISTING) => Ty::Sequence(Rc::new(Ty::Unknown)),
             _ => Ty::Sequence(Rc::new(each(given(0)))),
         })
     }

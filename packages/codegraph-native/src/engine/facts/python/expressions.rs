@@ -3,8 +3,7 @@
 use super::*;
 
 /// Forms with a value of which nobody asks for more than its parts.
-const PLAIN: [(&str, Literal); 9] = [
-    ("comparison_operator", Literal::Bool),
+const PLAIN: [(&str, Literal); 7] = [
     ("ellipsis", Literal::Other),
     ("false", Literal::Bool),
     ("float", Literal::Number),
@@ -12,8 +11,10 @@ const PLAIN: [(&str, Literal); 9] = [
     ("none", Literal::Nothing),
     ("not_operator", Literal::Bool),
     ("true", Literal::Bool),
-    ("unary_operator", Literal::Number),
 ];
+
+/// Functions of the language that make a list or a set that code can add to.
+const GROWING: [&str; 3] = ["list", "set", "sorted"];
 
 /// What takes types between brackets wherever it stands.
 const TYPE_FORMS: [&str; 30] = [
@@ -49,6 +50,20 @@ const TYPE_FORMS: [&str; 30] = [
     "type",
 ];
 
+/// Others that hold what code gives them.
+const HOLDING: [&str; 10] = [
+    "Collection",
+    "ContextVar",
+    "DefaultDict",
+    "Deque",
+    "Namespace",
+    "OrderedDict",
+    "Queue",
+    "SimpleNamespace",
+    "defaultdict",
+    "deque",
+];
+
 impl<'s> Python<'_, 's> {
     pub(super) fn expression(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
@@ -57,7 +72,7 @@ impl<'s> Python<'_, 's> {
                 let name = self.b.name_term(node, Place::Bare, usage);
                 match self.class.filter(|_| usage == Usage::Type && self.b.text(node) == "Self") {
                     Some(class) => Term::This { class, instance: true },
-                    None => return name,
+                    None => return self.of_anything(node, name),
                 }
             }
             "attribute" => return self.attribute(node),
@@ -109,16 +124,7 @@ impl<'s> Python<'_, 's> {
                 Term::Map(self.held_by(&keys), self.held_by(&values))
             }
             "binary_operator" if self.strings == Strings::Types => self.union(node),
-            "binary_operator" => {
-                self.children(node);
-                // What a class says about its operators takes a look at its members.
-                let is_text = first_part(node).is_some_and(|left| left.kind().ends_with("string"));
-                if is_text {
-                    Term::Literal(Literal::String)
-                } else {
-                    Term::Unknown
-                }
-            }
+            "binary_operator" | "unary_operator" | "comparison_operator" => self.operator(node),
             "boolean_operator" => self.alternatives(node, 1),
             "conditional_expression" => return self.conditional(node),
             "await" => Term::Await(self.content(node)),
@@ -130,6 +136,62 @@ impl<'s> Python<'_, 's> {
                 self.children(node);
                 Term::Literal(*literal)
             }
+        };
+        self.b.term(term)
+    }
+
+    /// A class can say what each operator gives for its values, so only one between literals is known.
+    fn operator(&mut self, node: Node) -> Term {
+        let values: Vec<_> = parts(node).map(|part| self.node(part)).collect();
+        let literal = |value: &TermId| match self.b.facts.terms[*value] {
+            Term::Literal(literal) => Some(literal),
+            _ => None,
+        };
+        let has = |signs: &[&str]| {
+            let mut cursor = node.walk();
+            let found = node.children(&mut cursor).any(|sign| !sign.is_named() && signs.contains(&sign.kind()));
+            found
+        };
+        let first = values.first().and_then(literal);
+        match (node.kind(), first) {
+            // `is` and `in` give a truth value, whatever stands there.
+            ("comparison_operator", _) if !has(&["<", "<=", "==", "!=", ">=", ">", "<>"]) => {
+                Term::Literal(Literal::Bool)
+            }
+            // `"text %s" % value`
+            ("binary_operator", Some(Literal::String)) if has(&["%"]) => Term::Literal(Literal::String),
+            (kind, Some(first)) if values.iter().all(|value| literal(value).is_some()) => {
+                Term::Literal(if kind == "comparison_operator" { Literal::Bool } else { first })
+            }
+            _ => Term::Unknown,
+        }
+    }
+
+    /// A value as a variable keeps it. Code can add to a list or a map later, from wherever it likes, so what one holds at
+    /// first says nothing.
+    pub(super) fn stored(&mut self, node: Node, value: TermId) -> TermId {
+        let each: Vec<_> = parts(node).collect();
+        let unknown = Builder::unknown();
+        let term = match (node.kind(), self.b.facts.terms[value]) {
+            ("list" | "set" | "list_comprehension" | "set_comprehension", _) => Term::Sequence(unknown),
+            ("dictionary" | "dictionary_comprehension", _) => Term::Map(unknown, unknown),
+            ("call", _) if GROWING.contains(&self.b.text(node.child_by_field_name("function").unwrap_or(node))) => {
+                Term::Sequence(unknown)
+            }
+            ("parenthesized_expression", _) if each.len() == 1 => return self.stored(each[0], value),
+            ("tuple" | "expression_list", Term::Applied { args, .. }) if args.range().len() == each.len() => {
+                let args: Vec<_> = self.b.facts.list(args).to_vec();
+                let args: Vec<_> = each.into_iter().zip(args).map(|(node, value)| self.stored(node, value)).collect();
+                let list = Term::Sequence(self.any(&args));
+                Term::Applied { base: self.b.term(list), args: self.b.list(&args) }
+            }
+            ("conditional_expression" | "boolean_operator", Term::OneOf(list)) => {
+                let values: Vec<_> = self.b.facts.list(list).to_vec();
+                let ends = [each.first(), each.last()].into_iter().flatten().zip(values);
+                let values: Vec<_> = ends.map(|(node, value)| self.stored(*node, value)).collect();
+                Term::OneOf(self.b.list(&values))
+            }
+            _ => return value,
         };
         self.b.term(term)
     }
@@ -152,8 +214,18 @@ impl<'s> Python<'_, 's> {
         // `typing.Self`
         match self.class.filter(|_| usage == Usage::Type && self.b.text(name) == "Self") {
             Some(class) => self.b.term(Term::This { class, instance: true }),
-            None => term,
+            None => self.of_anything(name, term),
         }
+    }
+
+    /// `list` as a written type is one of anything: `list[Any]`.
+    fn of_anything(&mut self, name: Node, term: TermId) -> TermId {
+        let name = self.b.text(name);
+        if self.strings != Strings::Types || !TYPE_FORMS.contains(&name) && !HOLDING.contains(&name) {
+            return term;
+        }
+        let args = self.b.list(&[Builder::unknown()]);
+        self.b.term(Term::Applied { base: term, args })
     }
 
     /// Reads what stands before the dot of a name.
@@ -240,7 +312,11 @@ impl<'s> Python<'_, 's> {
         let Some(name) = node.child_by_field_name("name") else { return Builder::unknown() };
         let source = self.b.term(Term::Unknown);
         let (_, held) = self.held(|python| python.target(name, source));
-        let value = self.field(node, "value").unwrap_or(Builder::unknown());
+        let right = node.child_by_field_name("value");
+        let value = right.map_or(Builder::unknown(), |right| {
+            let value = self.node(right);
+            self.stored(right, value)
+        });
         self.b.facts.terms[source] = self.b.facts.terms[value];
         self.b.release(held);
         value
@@ -332,6 +408,7 @@ impl<'s> Python<'_, 's> {
         let args = args.into_iter().filter(|arg| source[arg.byte_range()] != *"...");
         let read = |(index, arg): (usize, Node)| self.within(context(index), |python| python.node(arg));
         let args: Vec<_> = args.enumerate().map(read).collect();
+        let base = if let Term::Applied { base, .. } = self.b.facts.terms[base] { base } else { base };
         let args = self.b.list(&args);
         self.b.term(Term::Applied { base, args })
     }
@@ -376,17 +453,12 @@ impl<'s> Python<'_, 's> {
     /// The value that a call copies with other fields: `row._replace(size=1)`, or the first argument of `replace(row, size=1)`,
     /// which nobody has read yet. Nothing for any other call.
     fn copied(&self, function: Node, callee: TermId) -> Option<Option<TermId>> {
-        let is_known = |node: Node| {
-            node.kind() == "identifier"
-                && self.b.known(self.b.text(node)).is_some_and(|name| self.copying.contains(&name))
-        };
-        let Some(object) = function.child_by_field_name("object") else { return is_known(function).then_some(None) };
         match (last_name(self.b, function), self.b.facts.terms[callee]) {
             ("_replace", Term::Name(id)) => match self.b.facts.uses[id].place {
                 Place::Member(of) => Some(Some(of)),
                 _ => None,
             },
-            (name, _) => (COPYING.contains(&name) && is_known(object)).then_some(None),
+            _ => self.known_as(function).filter(|name| COPYING.contains(name)).map(|_| None),
         }
     }
 

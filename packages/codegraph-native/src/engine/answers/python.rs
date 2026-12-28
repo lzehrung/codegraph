@@ -86,6 +86,7 @@ pub(crate) fn new_name_obstacle(
         python::behind_class(name).map(|_| Doubt { kind: DoubtKind::Captured, file: target.file, at })
     };
     let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
+    let found = found.or_else(|| apart(generation, targets, sites, name)).or_else(|| shown(generation, target, sites));
     let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
     let found = found.or_else(|| beside(generation, targets));
     let is_unbound = |site: &&Site| {
@@ -98,7 +99,7 @@ pub(crate) fn new_name_obstacle(
             Lexical::Among(among) => {
                 let among = &facts.among[among];
                 // Such an import may have nothing of the name.
-                among.is_open || among.each.iter().any(|each| matches!(each, Binder::Star(_) | Binder::MaybeStar(_)))
+                among.is_open || among.each.iter().any(|each| matches!(each, Binder::Stars { .. }))
             }
             _ => false,
         };
@@ -107,6 +108,38 @@ pub(crate) fn new_name_obstacle(
     // Where nothing has bound the name yet, one of the language would answer in its place.
     let taken = || sites.iter().find(is_unbound).filter(|_| BUILTINS.contains(&Name::new(name)));
     found.or_else(|| taken().map(|site| Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) }))
+}
+
+/// A use for which a private name would be another one, because the class around the code decides which it is. And `_` is
+/// no name in a pattern, so nothing can use it.
+fn apart(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site], name: &str) -> Option<Doubt> {
+    let class_around = |file, scope| {
+        let mut around = generation.facts(file)?.scopes_from(scope);
+        Some((file, around.find(|(_, scope)| scope.kind == ScopeKind::Type)?.1.decl))
+    };
+    let of_use = |site: &Site| class_around(site.file, generation.facts(site.file)?.uses[site.at].scope);
+    let mut own = targets.iter().map(|each| class_around(each.file, each.get(generation)?.scope));
+    let first = own.next()?;
+    let is_split = python::is_private(name) && own.any(|other| other != first);
+    let is_use = |site: &Site| {
+        let place = generation.facts(site.file).map(|facts| facts.uses[site.at].place);
+        !matches!(place, Some(Place::Declaration(_)))
+    };
+    let is_apart =
+        |site: &&Site| name == "_" && is_use(site) || python::is_private(name) && (is_split || of_use(site) != first);
+    let site = sites.iter().find(is_apart)?;
+    Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) })
+}
+
+/// A use in `f"{name=}"`, which prints the name.
+fn shown(generation: &Generation, target: Declared, sites: &[Site]) -> Option<Doubt> {
+    let old = generation.facts(target.file)?.name(target.get(generation)?.name);
+    sites.chunk_by(|one, other| one.file == other.file).find_map(|sites| {
+        let (file, facts) = (sites[0].file, generation.facts(sites[0].file)?);
+        let mut quotes = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == old).map(|(_, span)| *span);
+        let at = quotes.find(|span| sites.iter().any(|site| facts.uses[site.at].span == *span))?;
+        Some(Doubt { kind: DoubtKind::Quoted(at), file, at: None })
+    })
 }
 
 /// The same thing in the stub beside a source, or in the source beside a stub. A type checker reads only the stub.

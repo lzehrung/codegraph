@@ -307,6 +307,10 @@ impl<'s> Python<'_, 's> {
             new: None,
         };
         self.classes.insert(path, own);
+        if decl.is_some_and(|decl| self.b.facts.decls[decl].stable != FileFacts::first_stable(path)) {
+            // Another class before it has the name, and shares its members.
+            self.b.base(path, BaseKind::Joins, Builder::unknown(), None);
+        }
         for base in node.child_by_field_name("superclasses").into_iter().flat_map(parts) {
             self.base(base, path);
         }
@@ -369,12 +373,12 @@ impl<'s> Python<'_, 's> {
         if node.kind() != "keyword_argument" {
             let term = self.node(node);
             let name = last_name(self.b, node.child_by_field_name("value").unwrap_or(node));
-            let own = self.classes.get_mut(&class);
             // These only say what kind of class it is.
-            let is_mark = matches!(name, "ABC" | "Generic" | "Protocol" | "object");
-            if let Some(own) = own {
+            let is_protocol = name == "Protocol" || self.known_as(node) == Some("Protocol");
+            let is_mark = is_protocol || matches!(name, "ABC" | "Generic" | "object");
+            if let Some(own) = self.classes.get_mut(&class) {
                 own.is_enum |= name.ends_with("Enum") || name.ends_with("Flag");
-                own.is_protocol |= name == "Protocol";
+                own.is_protocol |= is_protocol;
                 own.bases.extend((!is_mark).then_some(term));
             }
             if !is_mark {

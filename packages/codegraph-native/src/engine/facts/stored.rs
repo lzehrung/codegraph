@@ -288,7 +288,7 @@ stored_variants! {
         6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced,
         11 KeyOrName(term), 12 Argument(term), 13 Also(term), 14 Address(import)
     }
-    Binder { 0 Decl(decl), 1 Import(import), 2 Star(import), 3 MaybeStar(import) }
+    Binder { 0 Decl(decl), 1 Import(import), 2 Stars { from, sure, to } }
     Standing { 0 Sole, 1 Shared, 2 Replaced }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
     Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed }

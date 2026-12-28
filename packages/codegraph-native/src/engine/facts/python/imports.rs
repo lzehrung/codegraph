@@ -44,8 +44,7 @@ impl Python<'_, '_> {
                 // Code can take the names of one module here and those of another one elsewhere.
                 let is_certain = node.parent().is_none_or(|around| around.kind() == "module");
                 self.b.facts.imports[id].standing = if is_certain { Standing::Sole } else { Standing::Shared };
-                // `import *` leaves private names out, unless the module lists them.
-                self.b.bring_along(id, |name| !name.starts_with('_'));
+                self.b.bring_along(id);
                 continue;
             }
             let alias = part.child_by_field_name("alias");
@@ -103,9 +102,16 @@ impl Python<'_, '_> {
         let (span, name) = self.b.spelled(local);
         let home = self.home(name);
         let scope = home.map_or(self.b.scope(), |home| home.scope);
-        let is_copying = |name: NameId| COPYING.contains(&self.b.facts.text(name));
-        if COPYING_MODULES.contains(&from) && !matches!(kind, ImportKind::Named(name) if !is_copying(name)) {
-            self.copying.insert(name);
+        if KNOWN_MODULES.contains(&from) {
+            let known = if let ImportKind::Named(name) = kind {
+                let is_it = |each: &&str| **each == *self.b.facts.text(name);
+                COPYING.iter().chain(&NAMING).chain(&["Protocol"]).copied().find(is_it).map(Some)
+            } else {
+                Some(None)
+            };
+            if let Some(known) = known {
+                self.known.insert(name, known);
+            }
         }
         self.b.import(Import {
             local: Some(name),

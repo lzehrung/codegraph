@@ -180,7 +180,7 @@ impl<'g> Resolver<'g> {
     fn python_brings(&self, file: FileId, from: &str, name: Name, seen: &mut Seen) -> Option<Resolution> {
         let module = self.python_lead(file, from);
         let PythonTarget::File(home, _) = module else { return Some(module.module()) };
-        match self.python_listed(home, name, 0) {
+        match self.python_listed(home, name, &mut HashSet::new()) {
             Listed::Yes => Some(self.python_name(module, name, seen)),
             Listed::No => None,
             Listed::Never if name.is_underscored() => None,
@@ -192,7 +192,9 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn python_listed(&self, file: FileId, name: Name, depth: u32) -> Listed {
+    /// Asks each module once, however many ways lead from list to list.
+    fn python_listed(&self, file: FileId, name: Name, seen: &mut HashSet<FileId>) -> Listed {
+        seen.insert(file);
         if self.reader.export(file, name).next().is_some() {
             return Listed::Yes;
         }
@@ -206,13 +208,14 @@ impl<'g> Resolver<'g> {
                 continue;
             };
             let other = match self.python_own(file, *module, &mut Seen::new()) {
-                Some(Resolution::Module(Module::File(other))) if other != file && depth < MAX_STEPS => other,
+                Some(Resolution::Module(Module::File(other))) if seen.contains(&other) => continue,
+                Some(Resolution::Module(Module::File(other))) => other,
                 _ => {
                     is_open = true;
                     continue;
                 }
             };
-            match self.python_listed(other, name, depth + 1) {
+            match self.python_listed(other, name, seen) {
                 Listed::Yes => return Listed::Yes,
                 Listed::No => {}
                 Listed::Perhaps | Listed::Never => is_open = true,
@@ -234,7 +237,13 @@ impl<'g> Resolver<'g> {
     /// A name that nothing before it binds: a later one of the file, one from an import of all names, or one of the language.
     pub(crate) fn python_free(&self, id: UseId, name: Name) -> Resolution {
         let is_builtin = BUILTINS.contains(&name) || MODULE_NAMES.contains(&name);
-        if let Some((found, star)) = self.python_starred(self.file, name, &mut Seen::new()) {
+        let known = self.memory.python.starred.borrow().get(&name).copied();
+        let starred = known.unwrap_or_else(|| {
+            let starred = self.python_starred(self.file, name, &mut Seen::new());
+            self.memory.python.starred.borrow_mut().insert(name, starred);
+            starred
+        });
+        if let Some((found, star)) = starred {
             if found.is_found() || matches!(found, Resolution::Module(_)) {
                 star.into_iter().for_each(|star| self.imports.borrow_mut().push((id, star)));
                 return found;

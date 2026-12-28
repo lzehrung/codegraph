@@ -86,7 +86,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         class: None,
         classes: HashMap::new(),
         supers: HashMap::new(),
-        copying: HashedSet::default(),
+        known: HashMap::new(),
         narrowed: Vec::new(),
         repeated: None,
         is_for_types: false,
@@ -100,7 +100,27 @@ pub(crate) fn skim(_: &str, _: &mut Builder) {}
 
 /// `replace(row, size=1)` gives another value of the class of `row`, whose fields its labels name.
 const COPYING: [&str; 2] = ["evolve", "replace"];
-const COPYING_MODULES: [&str; 4] = ["attr", "attrs", "copy", "dataclasses"];
+
+/// What makes a type or a variable of types. A type checker wants its first argument to be the name of the variable.
+const NAMING: [&str; 13] = [
+    "Enum",
+    "Flag",
+    "IntEnum",
+    "IntFlag",
+    "NamedTuple",
+    "NewType",
+    "ParamSpec",
+    "StrEnum",
+    "TypeAliasType",
+    "TypeVar",
+    "TypeVarTuple",
+    "TypedDict",
+    "namedtuple",
+];
+
+/// The modules that have them, and `Protocol`.
+const KNOWN_MODULES: [&str; 8] =
+    ["attr", "attrs", "collections", "copy", "dataclasses", "enum", "typing", "typing_extensions"];
 
 /// What the strings around the current place are.
 #[derive(Clone, Copy, PartialEq)]
@@ -155,8 +175,8 @@ struct Python<'b, 's> {
     classes: HashMap<TypePath, Class<'s>>,
     /// The types that stand for what classes get from others: `super()`.
     supers: HashMap<TypePath, TypePath>,
-    /// The names that the file has for functions which copy a value with other fields, and for their modules.
-    copying: HashedSet<NameId>,
+    /// The names that the file has for something of [`KNOWN_MODULES`], and nothing for the name of such a module.
+    known: HashMap<NameId, Option<&'static str>>,
     /// What the function around has asked for its class, so that its written type says too little: `isinstance(it, Box)`.
     narrowed: Vec<&'s str>,
     /// Where the string starts that has to repeat the name of a variable.
@@ -275,6 +295,22 @@ impl<'s> Python<'_, 's> {
         let result = read(self);
         self.strings = around;
         result
+    }
+
+    /// What code of a module that everybody knows has at a node, under whatever name the file has for it.
+    fn known_as(&self, node: Node) -> Option<&'static str> {
+        let known = |node: Node| {
+            let name = self.b.known(self.b.text(node)).filter(|_| node.kind() == "identifier")?;
+            self.known.get(&name).copied()
+        };
+        let Some(object) = node.child_by_field_name("object") else { return known(node).flatten() };
+        let name = last_name(self.b, node);
+        COPYING
+            .iter()
+            .chain(&NAMING)
+            .chain(&["Protocol"])
+            .copied()
+            .find(|each| known(object) == Some(None) && *each == name)
     }
 
     /// The name at a node. Python takes several spellings for one.

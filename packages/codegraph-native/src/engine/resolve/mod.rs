@@ -23,7 +23,8 @@ use std::rc::Rc;
 
 use super::facts::{
     Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind,
-    Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Term, TermId, TypePath, Typing, Usage, Use, UseId,
+    Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Standing, Term, TermId, TypePath, Typing, Usage,
+    Use, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
@@ -751,7 +752,7 @@ impl<'g> Resolver<'g> {
         match binder {
             Binder::Decl(decl) => self.declared(decl),
             Binder::Import(import) => (self.rules.imported)(self, self.own(TermId::new(0)), import, usage),
-            Binder::Star(_) | Binder::MaybeStar(_) => Resolution::Unresolved(Reason::Unsupported),
+            Binder::Stars { .. } => Resolution::Unresolved(Reason::Unsupported),
         }
     }
 
@@ -785,16 +786,23 @@ impl<'g> Resolver<'g> {
         let Among { each, is_open } = &self.facts.among[id];
         let mut found = Vec::with_capacity(each.len());
         for binder in each {
-            let (Binder::Star(star) | Binder::MaybeStar(star)) = *binder else {
+            let Binder::Stars { from, sure, to } = *binder else {
                 found.push(self.bound(*binder, usage));
                 continue;
             };
-            let Some(brought) = (self.rules.brought)(self, star, name) else { continue };
-            // Of a module that nobody here has read, nobody knows whether it has the name.
-            if matches!(binder, Binder::Star(_)) && self.is_certain(brought) {
-                found.clear();
+            let mut all = Vec::new();
+            for at in (from..to).rev().map(|at| ImportId::new(at as usize)) {
+                let import = &self.facts.imports[at];
+                let brought = (import.kind == ImportKind::Star).then(|| (self.rules.brought)(self, at, name)).flatten();
+                all.extend(brought);
+                // Of a module that nobody here has read, nobody knows whether it has the name.
+                let is_last = import.standing == Standing::Sole && at.index() >= sure as usize;
+                if is_last && brought.is_some_and(|brought| self.is_certain(brought)) {
+                    found.clear();
+                    break;
+                }
             }
-            found.push(brought);
+            found.extend(all.into_iter().rev());
         }
         (found, *is_open)
     }

@@ -76,7 +76,12 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
             }
             "call" if outer.child_by_field_name("function").is_some_and(is_listed) => return Some(Roles::VALUE),
             "argument_list" => is_first = first_part(outer) == Some(node),
-            "call" => {}
+            // Whether it is the function of that name shows where the call is read.
+            "call" => {
+                let function = outer.child_by_field_name("function")?;
+                let name = function.child_by_field_name("attribute").unwrap_or(function);
+                is_first &= NAMING.contains(&&source[name.byte_range()]);
+            }
             _ => is_first = false,
         }
         is_type &= IN_TYPES.contains(&kind);
@@ -108,7 +113,17 @@ impl Python<'_, '_> {
         }
         // The holes of an f-string.
         self.within(Strings::Values, |python| {
-            python.each(parts(node).filter(|part| part.kind() == "interpolation"));
+            for hole in parts(node).filter(|part| part.kind() == "interpolation") {
+                let first = python.b.facts.uses.len();
+                python.node(hole);
+                let mut cursor = hole.walk();
+                if hole.children(&mut cursor).any(|part| part.kind() == "=") {
+                    // `f"{name=}"` prints the name as well.
+                    let shown = &python.b.facts.uses.as_slice()[first..];
+                    let shown: Vec<_> = shown.iter().map(|each| (each.name, each.span)).collect();
+                    python.b.facts.quotes.extend(shown);
+                }
+            }
         });
         self.b.term(term)
     }
@@ -235,7 +250,9 @@ impl Python<'_, '_> {
 
     /// `T = TypeVar("T")`: a type checker wants the string to be the name of the variable. Gives the place of the string.
     pub(super) fn repeating(&self, variable: Node, value: Node, decl: DeclId) -> Option<(usize, DeclId)> {
-        let given = value.child_by_field_name("arguments").filter(|_| value.kind() == "call")?;
+        let function = value.child_by_field_name("function").filter(|_| value.kind() == "call")?;
+        self.known_as(function).filter(|name| NAMING.contains(name))?;
+        let given = value.child_by_field_name("arguments")?;
         let first = first_part(given)?;
         (self.b.source[quoted(first)?] == *self.b.text(variable)).then(|| (first.start_byte(), decl))
     }

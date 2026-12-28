@@ -533,10 +533,13 @@ pub(crate) enum Lexical {
 pub(crate) enum Binder {
     Decl(DeclId),
     Import(ImportId),
-    /// `from kit import *`. If the module has the name, whatever stood for it before is gone.
-    Star(ImportId),
-    /// The same on some way only.
-    MaybeStar(ImportId),
+    /// The `from kit import *` among these imports, which run behind the others. If a module has the name, whatever stood
+    /// for it before is gone, unless the import runs before `sure` or not on every way.
+    Stars {
+        from: u32,
+        sure: u32,
+        to: u32,
+    },
 }
 
 /// The bindings of one name that can be in force where it is used.
