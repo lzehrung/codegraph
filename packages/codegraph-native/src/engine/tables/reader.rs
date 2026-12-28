@@ -486,6 +486,11 @@ impl<'g> Written<'g> {
         self.facts.name_shape(id)
     }
 
+    /// Whether a name is spelled like that of a class, which is a custom that code follows.
+    pub(crate) fn is_class_name(&self, id: UseId) -> bool {
+        self.facts.text(self.facts.uses[id].name).starts_with(char::is_uppercase)
+    }
+
     /// See [`FileFacts::openings`].
     pub(crate) fn openings(&self, id: UseId) -> impl Iterator<Item = (ScopeKind, Opening)> + use<'g> {
         self.facts.openings(id)

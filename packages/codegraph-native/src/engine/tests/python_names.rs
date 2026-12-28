@@ -67,6 +67,8 @@ fn an_import_binds_what_the_name_is_when_the_module_has_run() {
     assert_eq!(at("import kit.tools\nkit.start()\n", ".|start"), "kit/tools.py:1:5 run");
     assert_eq!(at("import kit\nkit.os.path\n", ".|path"), "External");
     assert_eq!(at("import kit\nkit.none\n", ".|none"), "Unresolved(NoSuchMember)");
+    // What one of our modules hands on is still what it was.
+    assert_eq!(at("from kit import os as own\nown.getcwd().size\n", ".|size"), "External");
 }
 
 #[test]
@@ -267,6 +269,25 @@ fn a_name_belongs_to_the_scope_that_python_gives_it() {
     ];
     for (text, expected) in cases {
         assert_eq!(renamed(&[("a.py", text)]), expected, "{text}");
+    }
+}
+
+/// Whoever loads a module by its name can have any of them.
+#[test]
+fn a_module_that_code_loads_by_its_name_keeps_its_names() {
+    let (own, load) = ("def go(): pass\n", "from importlib import import_module\n");
+    for (user, is_refused) in [
+        ("import_module('kit').go()\n", true),
+        ("it = import_module(name)\nit.go()\n", true),
+        ("getattr(import_module(name), 'go')()\n", true),
+        ("import_module('kit').stop()\n", false),
+        ("import kit\nkit.go()\n", false),
+    ] {
+        let user = format!("{load}{user}");
+        let now = Fixture::new(&[("kit.py", own), ("app.py", &user)]).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, "kit.py", own, "|go"), "fresh", 1));
+        let has_doubt = found.iter().any(|line| line.starts_with(char::is_uppercase));
+        assert_eq!(has_doubt, is_refused, "{user} {found:?}");
     }
 }
 

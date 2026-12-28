@@ -17,7 +17,7 @@ use super::python_names::*;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::python::COPY_HOOKS;
-use crate::engine::facts::{DeclKind, List, Marks, NameShape, Part, Typing};
+use crate::engine::facts::{Bound, DeclKind, List, Marks, NameShape, Part, Typing};
 use crate::engine::tables::{Found, Item};
 
 /// How many classes one can stand behind.
@@ -102,13 +102,12 @@ impl<'g> Resolver<'g> {
             Ty::Applied(of, _) => self.python_member(of, name),
             Ty::TypeName(ty) => match (class_of(ty), ty.as_ref()) {
                 (Some(class), _) => self.python_of_class(class, name, false),
-                (_, Ty::Outside(Origin::Closed | Origin::Open)) => Resolution::External,
+                (_, Ty::Outside(origin)) if *origin != Origin::Carrier => Resolution::External,
                 _ => unknown,
             },
             Ty::Function(..) if FUNCTION_NAMES.contains(&name) => Resolution::External,
-            Ty::Outside(Origin::Closed | Origin::Open) | Ty::Plain | Ty::Sequence(_) | Ty::Map(..) => {
-                Resolution::External
-            }
+            Ty::Outside(origin) if *origin != Origin::Carrier => Resolution::External,
+            Ty::Plain | Ty::Sequence(_) | Ty::Map(..) => Resolution::External,
             _ => unknown,
         }
     }
@@ -300,7 +299,12 @@ impl<'g> Resolver<'g> {
         let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name);
         // What a module has from outside is known by its name alone.
         if let Some(receiver) = receiver.filter(|receiver| !matches!(receiver, Ty::Module(_))) {
-            return Ty::Outside(if receiver.touches_project() { Origin::Carrier } else { Origin::Open });
+            return Ty::Outside(match receiver {
+                Ty::Outside(_) if at.is_class_name(id) => Origin::Unread,
+                Ty::Outside(_) => Origin::Carrier,
+                _ if receiver.touches_project() => Origin::Carrier,
+                _ => Origin::Open,
+            });
         }
         let arg = |at: usize| args.get(at).cloned().unwrap_or(Ty::Unknown);
         match () {
@@ -308,7 +312,7 @@ impl<'g> Resolver<'g> {
             _ if args.is_empty() && is(&["Any", "object"]) => Ty::Unknown,
             _ if args.is_empty() && CLOSED.contains(&name) => Ty::Outside(Origin::Closed),
             _ if args.is_empty() && MAKING.contains(&name) => Ty::Outside(Origin::Carrier),
-            _ if args.is_empty() => Ty::Outside(Origin::Open),
+            _ if args.is_empty() => Ty::Outside(self.python_origin(at, id, receiver)),
             _ if AROUND.contains(&name) => arg(0).as_written(),
             _ if is(&["Union"]) => self.one_of(args.iter().cloned()).as_written(),
             _ if is(&["Type", "type"]) => arg(0).type_name().as_written(),
@@ -321,6 +325,51 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// What is known about a name from outside. Nobody here has read what another package does with what it gets, and a few
+    /// modules of Python give whatever code has made.
+    fn python_origin(&self, at: Written<'g>, id: UseId, receiver: Option<&Ty>) -> Origin {
+        let NameShape { name, bound, .. } = at.name(id);
+        let file = if let Some(Ty::Module(Module::File(file))) = receiver { *file } else { at.file() };
+        let own = match (at.is_own().then(|| self.facts.uses[id].lexical), bound) {
+            (Some(Lexical::Import(import)), _) | (_, Bound::Import(import)) => Some(at.import(import)),
+            _ => None,
+        };
+        let import = match own {
+            Some((from, kind, _)) => self.python_beyond(file, from, kind),
+            None => self.python_brought_in(file, name),
+        };
+        let root = import.map_or(name, |(from, _)| Name::new(from.split('.').next().unwrap_or(from)));
+        let has_star = || self.reader.imports(file).any(|import| import.kind == ImportKind::Star);
+        match import {
+            _ if GIVING.contains(&root) => Origin::Carrier,
+            Some(_) if STANDARD_MODULES.contains(&root) => Origin::Open,
+            None if BUILTINS.contains(&root) || !has_star() => Origin::Open,
+            Some((_, ImportKind::Namespace)) => Origin::Unread,
+            _ if at.is_class_name(id) => Origin::Unread,
+            _ => Origin::Carrier,
+        }
+    }
+
+    /// The import that brings a name of a file into the project, through whatever files hand it on.
+    fn python_brought_in(&self, file: FileId, name: Name) -> Option<(&'g str, ImportKind<Name>)> {
+        let import = self.reader.bindings(self.unit_of(file)?, name).next()?;
+        self.python_beyond(file, &import.from, import.kind)
+    }
+
+    fn python_beyond(
+        &self,
+        file: FileId,
+        from: &'g str,
+        kind: ImportKind<Name>,
+    ) -> Option<(&'g str, ImportKind<Name>)> {
+        match (self.python_lead(file, from), kind) {
+            (PythonTarget::File(module, _), ImportKind::Named(name)) => {
+                self.bounded(None, || self.python_brought_in(module, name))
+            }
+            _ => Some((from, kind)),
+        }
+    }
+
     /// A list that has one of these types at each place.
     fn python_tuple(&self, each: Vec<Ty<'g>>) -> Ty<'g> {
         let any = self.one_of(each.iter().cloned());
@@ -330,7 +379,7 @@ impl<'g> Resolver<'g> {
     /// What `with` gives for a value, which is what this method of it gives.
     fn python_entered(&self, value: &Ty<'g>, method: Name) -> Ty<'g> {
         match value {
-            Ty::Outside(Origin::Closed | Origin::Open) => value.clone(),
+            Ty::Outside(origin) if *origin != Origin::Carrier => value.clone(),
             // `@contextmanager def opened() -> Iterator[Row]`
             Ty::Sequence(each) => each.as_ref().clone(),
             Ty::PerBuild(types) => self.per_build(types.iter().map(|ty| self.python_entered(ty, method)).collect()),
@@ -416,6 +465,10 @@ impl<'g> Resolver<'g> {
                 Ty::Sequence(Rc::new(each(given(0))))
             }
             _ if SEQUENCES.contains(&name) || is(&["iter", "reversed", "sorted"]) => Ty::Sequence(Rc::new(Ty::Unknown)),
+            // Whoever creates a value of a class gets one of it.
+            _ if callee.is_class_name(id) => {
+                return Some(self.eval_value(callee)).filter(|of| matches!(of, Ty::Outside(Origin::Unread)))
+            }
             _ => return None,
         })
     }

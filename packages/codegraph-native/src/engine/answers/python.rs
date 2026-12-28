@@ -315,10 +315,33 @@ pub(crate) fn held(generation: &Generation, own: &[FileId], names: &HashedSet<Na
     }
     let holding = mentions.of(ways.iter().map(|way| About::Holds(*way)));
     generation.resolve(&holding, 1);
-    holding.into_iter().find_map(|file| {
+    let found = holding.into_iter().find_map(|file| {
         let mut handed_on = generation.results(file)?.handed_on.iter();
         let is_way = |module: &Module| matches!(module, Module::File(file) if ways.contains(file));
         let (at, _) = handed_on.find(|(_, module)| is_way(module))?;
         Some(Doubt { kind: DoubtKind::HandedOn, file, at: Some(*at) })
+    });
+    found.or_else(|| loaded(generation, names))
+}
+
+/// A use of one of these names behind something unknown, or a string of the name, in a project that loads modules by what
+/// they are called: `import_module(name).run()`. It can be any module.
+fn loaded(generation: &Generation, names: &HashedSet<Name>) -> Option<Doubt> {
+    let mentions = generation.mentions();
+    if mentions.of(["__import__", "import_module"].map(|name| About::Name(Name::new(name)))).is_empty() {
+        return None;
+    }
+    let files = mentions.of(names.iter().map(|name| About::Name(*name)));
+    generation.resolve(&files, 1);
+    files.into_iter().find_map(|file| {
+        let (facts, results) = generation.facts(file).zip(generation.results(file))?;
+        count(Work::UsesSeen, facts.uses.len());
+        if let Some((_, at)) = facts.quotes.iter().find(|(name, _)| names.contains(&facts.name(*name))) {
+            return Some(Doubt { kind: DoubtKind::Quoted(*at), file, at: None });
+        }
+        let named = facts.uses.iter().filter(|(_, each)| names.contains(&facts.name(each.name)));
+        let mut behind_dot = named.filter(|(_, each)| matches!(each.place, Place::Member(_)));
+        let (at, _) = behind_dot.find(|(id, _)| results.open(*id).is_some())?;
+        Some(Doubt { kind: DoubtKind::HandedOn, file, at: Some(at) })
     })
 }

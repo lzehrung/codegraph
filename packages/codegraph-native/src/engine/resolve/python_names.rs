@@ -80,6 +80,9 @@ pub(super) static CLOSED: Names = LazyLock::new(|| {
     )
 });
 
+/// Functions and modules of Python that give whatever code has made: a name that it works out, or a stored value.
+pub(super) static GIVING: Names = LazyLock::new(|| names("__import__ eval gc importlib inspect pickle pkgutil shelve"));
+
 /// The modules that come with Python, in any version since 3.8. The TypeScript side has the same list
 /// (`src/util/resolution/python-source-layout.ts`).
 pub(super) static STANDARD_MODULES: Names = LazyLock::new(|| names(STANDARD_TEXT));

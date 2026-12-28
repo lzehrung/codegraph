@@ -287,6 +287,39 @@ fn an_attribute_that_code_sets_by_its_name_has_no_type() {
 }
 
 /// A label in a call of something unknown can name a parameter only if the function can be called like that.
+/// The package itself is not the project's, but what it has or gives can be.
+#[test]
+fn a_package_that_nobody_has_read_can_give_what_is_ours() {
+    let (unknown, outside) = ("Unresolved(UnknownReceiver)", "External");
+    let cases = [
+        ("lib.save", outside),
+        ("lib.run().save", unknown),
+        ("lib.session.get(Row, 1).save", unknown),
+        ("lib.store.pop().save", unknown),
+        ("lib.Store().save", outside),
+        ("lib.Store().get('a').save", unknown),
+        ("with lib.Store() as it:|>it.save", outside),
+        ("for it in lib.Store():|>it.save", unknown),
+        ("def f(it: lib.Store):|>it.save", outside),
+        ("def f(it: lib.Store):|>it.near.save", unknown),
+        ("from lib import Store|Store.save", outside),
+        ("from lib import current|current.save", unknown),
+        ("def f():|>from lib import current|>current.save", unknown),
+        ("from lib import *|opened().save", unknown),
+        // Python itself keeps nothing, except where it gives what a text or a name stands for.
+        ("import re|re.match('a', 'b').save", outside),
+        ("import os|os.environ.get('a').save", outside),
+        ("import pickle|pickle.loads(text).save", unknown),
+        ("eval('Row()').save", unknown),
+        ("it: Row = lib.session.get(Row, 1)|it.save", "kit.py:2:9 save"),
+    ];
+    let wrong = cases.iter().filter_map(|(job, expected)| {
+        let found = meant(&format!("import lib|{job}"), ".|save");
+        (found != *expected).then(|| format!("{job}\n  {found}\n  {expected}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
 #[test]
 fn a_label_counts_for_functions_that_can_have_the_name() {
     let doubts = |kit: &str, call: &str| {
