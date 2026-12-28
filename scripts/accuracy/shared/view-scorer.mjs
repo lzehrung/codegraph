@@ -47,6 +47,11 @@ function freshLike(name, pick) {
 
 /** Compare every safe preview with the program, including exact compiler edits. */
 export async function scoreView(data, probe, check, options = {}) {
+  return (await prepareViewScore(data, probe, check, options))();
+}
+
+/** Finish the compiler batch after its engine index and scratch tree have been released. */
+export async function prepareViewScore(data, probe, check, options = {}) {
   const { renamed = freshLike } = options;
   const show = (p) => describePosition(data.files, p);
   const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
@@ -176,5 +181,5 @@ export async function scoreView(data, probe, check, options = {}) {
     },
     { exact: 0, equivalent: 0, refused: 0, unavailable: 0, unknown: 0, falseSafe: 0, failed: 0 },
   );
-  return { ...(await finish()), conventions, missingByRole, unknownClaims };
+  return async () => ({ ...(await finish()), conventions, missingByRole, unknownClaims });
 }
