@@ -169,6 +169,9 @@ pub(crate) struct Rules {
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
     /// Does the graph count the call of what a field holds as a call of the field, and not only as a use?
     pub calls_fields: bool,
+    /// Is the value that a class gives an attribute still a possible one where code gives some attribute of that name
+    /// another value?
+    pub keeps_first_value: bool,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
     /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name

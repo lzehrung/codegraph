@@ -136,8 +136,12 @@ impl<'s> Python<'_, 's> {
         };
         let Some(Receiver { class, body, is_class, .. }) = self.receiver.filter(is_receiver) else {
             self.b.add_use(name, Place::Member(of), Usage::Write);
+            self.given.push((spelled, source));
             return None;
         };
+        if self.classes.get(&class).is_some_and(|class| !class.bases.is_empty()) {
+            self.given.push((spelled, source));
+        }
         let spot = (body, self.b.facts.name(spelled));
         let known = self.attributes.get(&spot).or(self.variables.get(&spot)).copied();
         if known.is_some() || self.b.binds(body, spot.1) {

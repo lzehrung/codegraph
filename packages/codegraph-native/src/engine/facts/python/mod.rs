@@ -88,11 +88,19 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         supers: HashMap::new(),
         known: HashMap::new(),
         narrowed: Vec::new(),
+        given: Vec::new(),
         repeated: None,
         is_for_types: false,
         has_walrus,
     };
     python.children(root);
+    // A number or `None` has no members that anybody asks for.
+    let given = std::mem::take(&mut python.given);
+    let given = given.into_iter().filter(|(_, value)| !matches!(python.b.facts.terms[*value], Term::Literal(_)));
+    let mut given: Vec<_> = given.map(|(name, _)| name).collect();
+    given.sort_unstable_by_key(|name| name.index());
+    given.dedup();
+    python.b.facts.given = given;
 }
 
 /// Nothing outside the syntax says where the names of a text belong.
@@ -179,6 +187,9 @@ struct Python<'b, 's> {
     known: HashMap<NameId, Option<&'static str>>,
     /// What the function around has asked for its class, so that its written type says too little: `isinstance(it, Box)`.
     narrowed: Vec<&'s str>,
+    /// The attributes that code gives a value for an object that can be of any class, and the values. What a class says of
+    /// such an attribute without writing a type is only a start.
+    given: Vec<(NameId, TermId)>,
     /// Where the string starts that has to repeat the name of a variable.
     repeated: Option<(usize, DeclId)>,
     /// Whether the code around only runs for a type checker.
@@ -334,6 +345,15 @@ impl<'s> Python<'_, 's> {
         let Decl { typing, scope, container, .. } = self.b.facts.decls[decl];
         let is_in_class = self.b.facts.scopes[scope].kind == ScopeKind::Type && self.receiver.is_none();
         let is_enum = is_in_class && self.classes.get(&container).is_some_and(|class| class.is_enum);
+        let is_outer = matches!(self.b.facts.scopes[scope].kind, ScopeKind::Type | ScopeKind::Module);
+        if is_outer && !is_enum {
+            self.b.facts.decls[decl].flags |= Flags::LOOSE;
+        }
+        if is_in_class && self.classes.get(&container).is_some_and(|class| !class.bases.is_empty()) {
+            // The code of a class above can mean this one.
+            let name = self.b.facts.decls[decl].name;
+            self.given.push((name, value));
+        }
         let typing = match typing {
             _ if is_enum => Typing::Value(self.b.term(Term::This { class: container, instance: true })),
             _ if is_first => Typing::Value(value),

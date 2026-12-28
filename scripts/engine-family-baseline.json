@@ -11,7 +11,8 @@
     "ruby": {
       "constructor": "`Box.new` runs `initialize`.",
       "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
-      "held": "`Kit.public_send(name)`, and a module as a value."
+      "held": "`Kit.public_send(name)`, and a module as a value.",
+      "keeps_first_value": "`@near = Owner.new`, and a class below sets `@near` again."
     },
     "csharp": {
       "has_type_names": "A place for a type sees only types: `Color Color`.",

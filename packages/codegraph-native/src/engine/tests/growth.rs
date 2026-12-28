@@ -35,7 +35,43 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 28] = [
+const SHAPES: [Shape; 30] = [
+    Shape {
+        name: "Python: names and then imports of all names",
+        edited: "main.py",
+        files: |n| {
+            let names = many(n, |at| format!("name{at} = {at}\n"));
+            let stars = many(n, |at| format!("from m{at} import *\n"));
+            let uses = many(n, |at| format!("print(name{at})\n"));
+            each(n, |at| (format!("m{at}.py"), format!("other{at} = 1\n")))
+                .chain([file("main.py", format!("{names}{stars}{uses}"))])
+                .collect()
+        },
+        // Each name can come from each of the modules.
+        faster: &[
+            ("resolve", Work::TableReads),
+            ("resolve", Work::RowsSeen),
+            ("resolve again", Work::TableReads),
+            ("resolve again", Work::RowsSeen),
+        ],
+    },
+    Shape {
+        name: "Python: lists of names made of two others",
+        edited: "a1.py",
+        files: |n| {
+            let two = |at: usize| {
+                let from = |side| format!("import {side}{} as {side}\n", at.max(1) - 1);
+                format!("{}{}__all__ = a.__all__ + b.__all__\ndef f{at}(): pass\nf{at}()\n", from("a"), from("b"))
+            };
+            let text = |at| if at == 0 { "__all__ = []\ndef f0(): pass\nf0()\n".into() } else { two(at) };
+            let sides = |side: &'static str| each(n, move |at| (format!("{side}{at}.py"), text(at)));
+            sides("a")
+                .chain(sides("b"))
+                .chain([file("main.py", format!("from a{} import *\nprint(0)\n", n - 1))])
+                .collect()
+        },
+        faster: &[],
+    },
     Shape {
         name: "Go: files of one package",
         edited: "f1.go",

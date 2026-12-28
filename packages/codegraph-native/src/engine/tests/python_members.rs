@@ -2,8 +2,8 @@
 //! gives.
 
 use super::order::{code, engine};
-use super::support::{ask, everything, uses_of};
-use crate::engine::answers::Purpose;
+use super::support::{ask, declared_in, everything, listed_as, uses_of};
+use crate::engine::answers::{rename_references, Purpose};
 
 /// A class in another file with one member of each kind.
 const KIT: &str =
@@ -95,6 +95,116 @@ fn renamed(program: &str, quote: &str) -> String {
         _ => each.split(':').nth(1).unwrap().to_string(),
     };
     found.iter().map(line).collect::<Vec<_>>().join(" ")
+}
+
+/// What a value is at first says nothing about what the program makes of it.
+#[test]
+fn a_value_has_no_type_that_the_program_can_change() {
+    let save = "kit.py:2:9 save";
+    let unknown = "Unresolved(UnknownReceiver)";
+    let also = |other: &str| format!("{save} + {other}");
+    let two = "class Row2:|>def save(self): pass";
+    let cases = [
+        // Code can add to a list or a map from wherever it likes, unless a type says what it holds.
+        ("rows = [Row()]|rows[0].save".to_string(), unknown.to_string()),
+        ("rows = {'a': Row()}|rows['a'].save".to_string(), unknown.to_string()),
+        ("rows = sorted([Row()])|rows.pop().save".to_string(), unknown.to_string()),
+        ("rows = []|list(rows)[0].save".to_string(), unknown.to_string()),
+        ("both = 1, [Row()]|both[1][0].save".to_string(), unknown.to_string()),
+        ("def f(rows: list):|>rows[0].save".to_string(), unknown.to_string()),
+        ("rows: 'list[Row]' = []|rows[0].save".to_string(), save.to_string()),
+        ("[Row()][0].save".to_string(), save.to_string()),
+        ("both = Row(), 1|both[0].save".to_string(), save.to_string()),
+        // The value that stands in for a missing one.
+        (format!("{two}|{{'a': Row()}}.get('b', Row2()).save"), unknown.to_string()),
+        (format!("{two}|next(iter([Row()]), Row2()).save"), unknown.to_string()),
+        ("{'a': Row()}.get('a').save".to_string(), save.to_string()),
+        ("{'a': Row()}.get(*some).save".to_string(), unknown.to_string()),
+        ("getattr(Row(), 'one', Row()).save".to_string(), unknown.to_string()),
+        // A class says what its operators give.
+        ("(-Row()).save".to_string(), unknown.to_string()),
+        ("(Row() == 1).save".to_string(), unknown.to_string()),
+        ("('a' + Row()).save".to_string(), unknown.to_string()),
+        ("it = Row()|it += 1|it.save".to_string(), unknown.to_string()),
+        ("(Row() is None).save".to_string(), "External".to_string()),
+        ("('%s' % Row()).save".to_string(), "External".to_string()),
+        // Some code gives an attribute of the name another value.
+        ("def g(it):|>it.row = Base(1)|Base(1).row.save".to_string(), also(unknown)),
+        ("def g(it):|>it.row = 1|Base(1).row.save".to_string(), save.to_string()),
+        ("class Own(Base):|>row = Base(1)|Base(1).row.save".to_string(), also(unknown)),
+    ];
+    let wrong = cases.iter().filter_map(|(job, expected)| {
+        let found = meant(job, ".|save");
+        (found != *expected).then(|| format!("{job}\n  {found}\n  {expected}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// Python puts the orders of the bases together so that each class stands before those that it extends.
+#[test]
+fn a_member_comes_from_the_first_class_in_the_order_of_python() {
+    let rate = "def rate(self): pass";
+    let cases = [
+        // `X` stands behind both of its classes, and `Y` behind `X`, as `A` says.
+        (format!("class X: pass|class Y:|>{rate}|class A(X, Y): pass|class B(X):|>{rate}|class C(A, B): pass"), "8"),
+        (format!("class X:|>{rate}|class Y:|>{rate}|class A(X, Y): pass|class B(X): pass|class C(A, B): pass"), "4"),
+        // They have no order.
+        (format!("class X:|>{rate}|class A(X): pass|class C(X, A): pass"), "?"),
+        // A class that nobody knows can extend `X` and say something else.
+        (format!("class X:|>{rate}|class A(X): pass|class C(A, wrap(X)): pass"), "?"),
+        (format!("class X:|>{rate}|class A(X):|>{rate}|class C(A, wrap(X)): pass"), "6"),
+        // Two classes have the name.
+        (format!("class X:|>{rate}|class Y:|>{rate}|class C(X): pass|class C(Y): pass"), "?"),
+        (format!("class X:|>{rate}|class C(X): pass|class Y:|>class C: pass"), "4"),
+    ];
+    let wrong = cases.iter().filter_map(|(job, expected)| {
+        let found = meant(&format!("{job}|C().rate"), ".|rate");
+        let found = found.strip_prefix("job.py:").map_or("?", |at| at.split(':').next().unwrap());
+        (found != *expected).then(|| format!("{job}\n  {found}\n  {expected}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// What stands against `new` as the name of what is declared behind the `|` in the quote.
+fn against(program: &str, quote: &str, new: &str) -> String {
+    let text = code(program);
+    let now = engine(&[("job.py", program)]).now();
+    let found = rename_references(&now, declared_in(&now, "job.py", &text, quote), new, 1);
+    let found = listed_as(&now, &found).into_iter().filter(|line| line.starts_with(char::is_uppercase));
+    found.map(|line| line.split(' ').next().unwrap().to_string()).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_new_name_means_the_same_wherever_code_uses_it() {
+    // The class around the code decides what a private name is.
+    let class = "class Own:|>def go(self): return self.go|>def of(self): self.go()";
+    assert_eq!(against(class, "def |go", "__run"), "");
+    assert_eq!(against(&format!("{class}|Own().go()"), "def |go", "__run"), "Captured");
+    assert_eq!(against(&format!("{class}|Own().go()"), "def |go", "run"), "");
+    assert_eq!(against("def go(): pass|class Own:|>def of(self): go()", "def |go", "__run"), "Captured");
+    // `_` binds nothing in a pattern.
+    let choice = "def f(it):|>match it:|>>case [one, two]: return one";
+    assert_eq!(against(choice, "[|one", "_"), "Captured");
+    assert_eq!(against(choice, ", |two", "_"), "");
+    // `f"{name=}"` prints the name, and a string next to a variable says nothing about it.
+    assert_eq!(against("total = 1|print(f'{total=}')", "|total", "all"), "Quoted");
+    assert_eq!(against("total = 1|print(f'{total:>3}')", "|total", "all"), "");
+}
+
+/// A type checker wants the first argument of some functions to be the name of the variable. Any other string is a value.
+#[test]
+fn a_string_takes_the_name_of_a_variable_only_where_it_has_to_be_that() {
+    for (program, places) in [
+        ("config = {}|port = config.get('port')|print(port)", "3"),
+        ("from typing import NewType|port = NewType('port', int)|port(1)", "2 3"),
+        ("import collections as all|port = all.namedtuple('port', 'size')|port(1)", "2 3"),
+        ("from typing import TypeVar as Var|port = Var('port')|print(port)", "2 3"),
+    ] {
+        assert_eq!(renamed(program, "\n|port"), places, "{program}");
+    }
+    // Nobody knows what this one makes of it.
+    let own = "def NewType(name, of): pass|port = NewType('port', int)|port(1)";
+    assert!(renamed(own, "\n|port").contains("OpenUse"));
 }
 
 #[test]

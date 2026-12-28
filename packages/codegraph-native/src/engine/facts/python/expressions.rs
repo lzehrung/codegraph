@@ -379,7 +379,7 @@ impl<'s> Python<'_, 's> {
         }
         let of = self.node(value);
         let args = parts_of(node, "subscript");
-        if TYPE_FORMS.contains(&last_name(self.b, value)) {
+        if value.kind() != "call" && TYPE_FORMS.contains(&last_name(self.b, value)) {
             // `Handler = Callable[["Request"], None]` is a written type as well.
             return self.within(Strings::Types, |python| python.type_arguments(value, of, args));
         }
@@ -443,6 +443,12 @@ impl<'s> Python<'_, 's> {
             let args = python.b.tagged(&args);
             let above = python.above(function, &given);
             python.b.facts.terms[call] = above.unwrap_or(Term::Call { callee, args });
+            if let ("setattr", [_, name, _]) = (form, &given[..]) {
+                if let Some(name) = quoted(*name) {
+                    let name = python.b.name(&python.b.source[name]);
+                    python.given.push((name, Builder::unknown()));
+                }
+            }
             if let ("isinstance" | "issubclass", Some(asked)) = (form, given.first()) {
                 python.narrowed.push(python.b.text(*asked));
             }

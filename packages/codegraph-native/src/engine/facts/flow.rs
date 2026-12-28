@@ -353,7 +353,12 @@ impl Flow {
                         facts.imports[id].standing = standing;
                         facts.imports[id].is_rebound |= end.is_open;
                     }
-                    Binder::Decl(id) => facts.decls[id].flags |= flag,
+                    Binder::Decl(id) => {
+                        let flags = &mut facts.decls[id].flags;
+                        // Of one among several, only this says whether another value can stand for all of them.
+                        let was = if flag.has(Flags::VARIANT) { flags.0 & !Flags::LOOSE.0 } else { flags.0 };
+                        *flags = Flags(was) | flag;
+                    }
                     Binder::Stars { .. } => {}
                 }
             }

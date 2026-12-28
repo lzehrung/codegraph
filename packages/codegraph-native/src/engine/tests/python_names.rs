@@ -85,6 +85,10 @@ fn the_last_import_of_all_names_that_brings_one_counts() {
     assert_eq!(at("from a import *", "_own"), "External");
     assert_eq!(at("def run(): pass\nfrom a import *", "run"), "a.py:1:5 run");
     assert_eq!(at("from a import *\ndef run(): pass", "run"), "app/user.py:2:5 run");
+    // A private name counts only if a list has it, whatever stood for it before.
+    assert_eq!(at("def _own(): pass\nfrom a import *", "_own"), "app/user.py:1:5 _own");
+    assert_eq!(at("def _own(): pass\nfrom b import *", "_own"), "b.py:3:5 _own");
+    assert_eq!(at("from a import both as _own\nfrom b import *\nfrom a import *", "_own"), "b.py:3:5 _own");
     // Each of them runs in some program.
     let either = "if there:\n    from a import *\nelse:\n    from b import *";
     assert_eq!(at(either, "both"), "b.py:4:5 both + a.py:3:5 both");

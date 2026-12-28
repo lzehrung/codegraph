@@ -48,6 +48,7 @@ pub(super) static RULES: Rules = Rules {
     },
     built_in_call: |resolver, at, callee, args| resolver.go_built_in_call(at, callee, args),
     calls_fields: true,
+    keeps_first_value: false,
     renames_imports: false,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),

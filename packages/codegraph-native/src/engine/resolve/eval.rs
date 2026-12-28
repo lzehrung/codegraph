@@ -282,7 +282,10 @@ impl<'g> Resolver<'g> {
                 _ => typing(),
             },
             DeclKind::Variable => match item.typing {
-                Typing::Value(_) if flags.has(Flags::LOOSE) && self.reader.is_given(item.name) => Ty::Unknown,
+                Typing::Value(value) if flags.has(Flags::LOOSE) && self.reader.is_given(item.name) => {
+                    let first = self.rules.keeps_first_value.then(|| self.eval(item.written(value)));
+                    self.per_build(first.into_iter().chain([Ty::Unknown]).collect())
+                }
                 // `const Alias = Class`
                 Typing::Value(value) => self.eval(item.written(value)),
                 _ => typing(),
