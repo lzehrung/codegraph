@@ -36,6 +36,11 @@ const IN_LISTS: [&str; 9] = [
     "tuple",
 ];
 
+fn is_name(word: &&str) -> bool {
+    word.starts_with(|first: char| first == '_' || first.is_alphabetic())
+        && word.chars().all(|each| each == '_' || each.is_alphanumeric())
+}
+
 /// What stands between the quotes of a string without holes.
 pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
     if node.kind() != "string" {
@@ -140,6 +145,7 @@ impl Python<'_, '_> {
             Strings::Values => {
                 self.b.lacks(node, Roles::KEY);
                 self.path_in_text(node);
+                self.fields_in_text(node);
                 if quoted(node).is_some_and(|text| &self.b.source[text] == "__dict__") {
                     self.sets(None, None);
                 }
@@ -170,8 +176,6 @@ impl Python<'_, '_> {
     fn path_in_text(&mut self, node: Node) {
         let Some(text) = quoted(node).map(|range| &self.b.source[range]) else { return };
         let words: Vec<_> = text.split(['.', ':']).collect();
-        let is_word = |word: &&str| word.starts_with(|first: char| first == '_' || first.is_alphabetic());
-        let is_name = |word: &&str| is_word(word) && word.chars().all(|each| each == '_' || each.is_alphanumeric());
         if words.len() > 1 && words.iter().all(is_name) {
             let span = self.b.span(node);
             for pair in words.windows(2) {
@@ -180,6 +184,21 @@ impl Python<'_, '_> {
                     let name = self.b.name(&name);
                     self.b.facts.quotes.push((name, span));
                 }
+            }
+        }
+    }
+
+    /// `"{0.name:>9}".format(row)` and `"%(name)s" % vars(row)`: takes note of each name with a brace in front of it.
+    fn fields_in_text(&mut self, node: Node) {
+        let Some(text) = quoted(node).map(|range| &self.b.source[range]) else { return };
+        let braces = text.split('{').skip(1).filter_map(|rest| rest.split_once(['!', ':', '}']));
+        let fields = braces.chain(text.split("%(").skip(1).filter_map(|rest| rest.split_once(')')));
+        let is_part = |each: char| each.is_alphanumeric() || "_.[]".contains(each);
+        let span = self.b.span(node);
+        for (field, _) in fields.filter(|(field, _)| field.chars().all(is_part)) {
+            for word in field.split(['.', '[', ']']).filter(is_name) {
+                let name = self.b.name(&format!("{{{word}"));
+                self.b.facts.quotes.push((name, span));
             }
         }
     }

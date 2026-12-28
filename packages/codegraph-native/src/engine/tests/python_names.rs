@@ -308,6 +308,39 @@ fn a_text_that_spells_the_way_to_a_name_keeps_it() {
     }
 }
 
+/// The fields of a text to format are attributes and entries, and variables where code hands those on by their names.
+#[test]
+fn a_field_of_a_text_keeps_the_name_of_what_it_shows() {
+    let own = "class Row:\n    def __init__(self, size): self.size = size\n";
+    let member = |text: &str| (format!("{own}{text}\n"), "self.|size", true);
+    let free = |text: &str| (format!("{own}{text}\n"), "self.|size", false);
+    let local =
+        |text: &str, is_refused| (format!("def f(it):\n    size = it\n    return {text}\n"), "|size =", is_refused);
+    let cases = [
+        member("'{0.size}'.format(it)"),
+        member("'{.size!r:>9}'.format(it)"),
+        member("'a {it.rows[0].size:>{wide}} b'.format(it=it)"),
+        member("'{size}'.format(**vars(it))"),
+        member("'{0[size]}\\n'.format(vars(it))"),
+        member("'%(size)s and %(more)s' % vars(it)"),
+        free("'{ size: 1 }'"),
+        free("'{\"size\": 1}'"),
+        free("'size {0} %s (size)'.format(it)"),
+        local("'{size}'.format(**locals())", true),
+        local("'%(size)s' % vars()", true),
+        local("locals()['size']", true),
+        local("'{size}'.format(size=size)", false),
+        local("'{size}', 'size'", false),
+        local("'{size}'.format(**vars(it))", false),
+        local("'{size}'\ndef g(): return locals()", false),
+    ];
+    for (text, quote, is_refused) in cases {
+        let now = Fixture::new(&[("a.py", &text)]).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, "a.py", &text, quote), "fresh", 1));
+        assert_eq!(found.iter().any(|line| line.starts_with("Quoted")), is_refused, "{text} {found:?}");
+    }
+}
+
 /// `def __getattr__(name)` at the top of a module can give each name that the module lacks.
 #[test]
 fn a_module_that_works_its_names_out_can_give_anything() {

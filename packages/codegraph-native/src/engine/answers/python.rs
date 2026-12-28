@@ -6,8 +6,8 @@ use super::members::{self, Related};
 use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
-    python, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
-    ROOT_PATH,
+    python, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Usage, Use,
+    UseId, ROOT_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -64,24 +64,29 @@ pub(crate) fn related(
 
 /// A text by which code finds something: `patch("kit.Row.save")`, `run("main:app")`, or `ForeignKey("Row")` for a class. A
 /// member stands behind its class there, and anything else behind a module, which can also be one that only hands it on.
+/// `"{0.name}"` spells a member, and a variable only if the code in its scope hands on all of them: `locals()`.
 fn in_text(generation: &Generation, target: Declared) -> Option<Doubt> {
     let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
     let (name, is_member) = (facts.text(decl.name), decl.flags.has(Flags::MEMBER));
-    if !is_member && decl.scope != Builder::module_scope() {
-        return None;
-    }
+    let is_inner = !is_member && decl.scope != Builder::module_scope();
+    let shows = ["globals", "locals", "vars"].map(Name::new);
+    let is_all = |each: &Use| each.usage == Usage::Call(Some(0)) && shows.contains(&facts.name(each.name));
+    let mut inside = facts.uses.iter().filter(|(_, each)| facts.scopes[decl.scope].span.contains(each.span));
+    let is_shown = !is_member && inside.any(|(_, each)| is_all(each));
     let class = facts.scopes[decl.scope].decl.filter(|_| is_member);
     let class = class.map(|class| facts.text(facts.decls[class].name));
     let reader = generation.reader();
     let is_way = |outer: &str| Some(outer) == class || !is_member && reader.has_module(Name::new(outer));
-    let is_it = |text: &str| match text.split_once('.') {
-        Some((outer, last)) => last == name && is_way(outer),
-        None => decl.kind == DeclKind::Class && text == name,
+    let is_it = |file, text: &str| match text.split_once('.') {
+        Some((outer, last)) => !is_inner && last == name && is_way(outer),
+        None if is_shown && file == target.file => text.strip_prefix('{').unwrap_or(text) == name,
+        None if is_member => text.strip_prefix('{') == Some(name),
+        None => !is_inner && decl.kind == DeclKind::Class && text == name,
     };
-    let keys = [About::Name(Name::new(name)), About::Name(Name::new(&format!(".{name}")))];
+    let keys = ["", ".", "{"].map(|mark| About::Name(Name::new(&format!("{mark}{name}"))));
     generation.mentions().of(keys).into_iter().find_map(|file| {
         let facts = generation.facts(file)?;
-        let (_, at) = facts.quotes.iter().find(|(text, _)| is_it(facts.text(*text)))?;
+        let (_, at) = facts.quotes.iter().find(|(text, _)| is_it(file, facts.text(*text)))?;
         Some(Doubt { kind: DoubtKind::Quoted(*at), file, at: None })
     })
 }
