@@ -98,9 +98,7 @@ impl<'s> Python<'_, 's> {
         let [left, right] = ["left", "right"].map(|field| node.child_by_field_name(field));
         let Some((left, right)) = left.zip(right) else { return };
         if left.kind() != "identifier" {
-            let target = self.node(left);
-            self.b.set_usage(target, Usage::Write);
-            self.changes(left);
+            self.change(left, Usage::Write);
             self.node(right);
             return;
         }
@@ -127,7 +125,7 @@ impl<'s> Python<'_, 's> {
                 }
                 return written;
             }
-            "attribute" => return self.attribute_target(node, source),
+            "attribute" => return self.give(node, source, Usage::Write, true),
             "as_pattern_target" | "parenthesized_expression" => {
                 return first_part(node).and_then(|inner| self.target(inner, source));
             }
@@ -152,24 +150,28 @@ impl<'s> Python<'_, 's> {
         None
     }
 
-    /// `self.name = value` in a method declares an attribute of the class, unless the class has it already.
-    fn attribute_target(&mut self, node: Node, source: TermId) -> Option<(DeclId, bool)> {
+    /// Takes note of a value that code gives to an attribute. `self.name = value` in a method declares it for the class, unless
+    /// the class has it already, or the code only changes what is there.
+    fn give(&mut self, node: Node, source: TermId, usage: Usage, declares: bool) -> Option<(DeclId, bool)> {
         let (object, name) = node.child_by_field_name("object").zip(node.child_by_field_name("attribute"))?;
         let of = self.before_dot(object, name);
         let spelled = self.b.spelled(name).1;
         let own = self.receiver.filter(|receiver| self.is_receiver(object, receiver));
         let Some(Receiver { class, body, name: receiver, is_class }) = own else {
-            self.b.add_use(name, Place::Member(of), Usage::Write);
+            self.b.add_use(name, Place::Member(of), usage);
             self.b.lacks(name, Roles::DECLARES);
             self.given.push((spelled, source));
             return None;
         };
         let spot = (body, self.b.facts.name(spelled));
         let known = self.attribute_so_far(body, spot.1);
-        if known.is_some() || self.b.binds(body, spot.1) {
-            self.b.add_use(name, Place::Member(of), Usage::Write);
+        if known.is_some() || !declares || self.b.binds(body, spot.1) {
+            self.b.add_use(name, Place::Member(of), usage);
             self.b.lacks(name, Roles::DECLARES);
-            known.into_iter().for_each(|known| self.gains(known, source, false));
+            match known {
+                Some(known) => self.gains(known, source, false),
+                None => self.given.extend((!declares).then_some((spelled, source))),
+            }
             return None;
         }
         // Only the values of the class have it, unless a method gives it to the class.
@@ -225,24 +227,17 @@ impl<'s> Python<'_, 's> {
             "expression_list" | "tuple" | "list" | "parenthesized_expression" => {
                 parts(node).for_each(|part| self.delete(part));
             }
-            _ => {
-                self.node(node);
-                self.changes(node);
-            }
+            _ => self.change(node, Usage::Read),
         }
     }
 
-    /// Takes note that nobody knows what an attribute holds from here on.
-    fn changes(&mut self, node: Node) {
-        let Some((object, name)) = node.child_by_field_name("object").zip(node.child_by_field_name("attribute")) else {
-            return;
-        };
-        self.b.lacks(name, Roles::DECLARES);
-        let name = self.b.spelled(name).1;
-        let own = self.receiver.filter(|receiver| self.is_receiver(object, receiver));
-        match own.and_then(|own| self.attribute_so_far(own.body, self.b.facts.name(name))) {
-            Some(known) => self.gains(known, Builder::unknown(), false),
-            None => self.given.push((name, Builder::unknown())),
+    /// Reads something of which nobody knows what it holds from here on.
+    fn change(&mut self, node: Node, usage: Usage) {
+        if node.kind() == "attribute" {
+            self.give(node, Builder::unknown(), usage, false);
+        } else {
+            let target = self.node(node);
+            self.b.set_usage(target, usage);
         }
     }
 

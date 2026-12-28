@@ -3,37 +3,13 @@
 use super::*;
 
 /// Decorators whose function is still the one that the text writes.
-const DECORATORS: [&str; 14] = [
-    "abstractmethod",
-    "abstractproperty",
-    "asynccontextmanager",
-    "cached_property",
-    "classmethod",
-    "contextmanager",
-    "deleter",
-    "final",
-    "getter",
-    "overload",
-    "override",
-    "property",
-    "setter",
-    "staticmethod",
-];
+const DECORATORS: &str =
+    "abstractmethod abstractproperty asynccontextmanager cached_property classmethod contextmanager \
+                          deleter final getter overload override property setter staticmethod";
 
 /// The same for a class.
-const CLASS_DECORATORS: [&str; 11] = [
-    "attrs",
-    "dataclass",
-    "dataclass_transform",
-    "define",
-    "deprecated",
-    "final",
-    "frozen",
-    "runtime_checkable",
-    "s",
-    "total_ordering",
-    "unique",
-];
+const CLASS_DECORATORS: &str =
+    "attrs dataclass dataclass_transform define deprecated final frozen runtime_checkable s total_ordering unique";
 
 /// Methods by which a class decides itself what its attributes hold.
 const HOOKS: [&str; 5] = ["__delattr__", "__getattr__", "__getattribute__", "__init_subclass__", "__setattr__"];
@@ -58,21 +34,23 @@ impl<'s> Python<'_, 's> {
         }
     }
 
+    /// The names of what decorates a definition.
+    fn names_of(&self, decorators: &[Node]) -> Vec<&'s str> {
+        decorators.iter().map(|each| first_part(*each).map_or("", |inner| last_name(self.b, inner))).collect()
+    }
+
     pub(super) fn function(&mut self, node: Node, decorators: &[Node]) {
         let Some(name) = node.child_by_field_name("name") else { return };
         let whole = self.b.span(node);
         let around = self.b.scope();
         let class = (self.b.facts.scopes[around].kind == ScopeKind::Type).then(|| self.b.container());
-        let is_decorated = |by: &[&str]| {
-            let name = |decorator: &Node| first_part(*decorator).map_or("", |inner| last_name(self.b, inner));
-            decorators.iter().map(name).any(|name| by.contains(&name))
-        };
+        let decorated_by = self.names_of(decorators);
+        let is_decorated = |by: &[&str]| decorated_by.iter().any(|name| by.contains(name));
         let is_overload = is_decorated(&["overload"]);
         let is_property = is_decorated(&["abstractproperty", "cached_property", "property"]);
         // Code can put another value in its place.
         let is_replaceable = is_decorated(&["cached_property"]);
-        let by = decorators.iter().map(|each| first_part(*each).map_or("", |inner| last_name(self.b, inner)));
-        let is_known = by.into_iter().all(|by| DECORATORS.contains(&by));
+        let is_known = decorated_by.iter().all(|by| has_word(DECORATORS, by));
         let is_static = is_decorated(&["staticmethod"]);
         let is_class = is_decorated(&["classmethod"]) || CLASS_METHODS.contains(&self.b.text(name));
         let own_name = self.name_at(name);
@@ -365,16 +343,7 @@ impl<'s> Python<'_, 's> {
             self.type_parameters(node);
         }
         let path = self.b.path_or_unnamed(decl);
-        let own = Class {
-            name: self.b.text(name),
-            bases: Vec::new(),
-            is_enum: false,
-            is_protocol: false,
-            fields: Vec::new(),
-            has_init: false,
-            is_open: false,
-            new: None,
-        };
+        let own = Class { name: self.b.text(name), ..Class::default() };
         self.classes.insert(path, own);
         // One inside of a function has members of its own.
         let is_shared = |decl: &Decl| !decl.flags.has(Flags::LOCAL) && decl.stable != FileFacts::first_stable(path);
@@ -401,8 +370,7 @@ impl<'s> Python<'_, 's> {
             if HOOKS.iter().any(|hook| self.b.has_declared(path_of(path, Name::new(hook)))) {
                 self.opens(Term::This { class: path, instance: true });
             }
-            let name = |by: &Node| first_part(*by).map_or("", |by| last_name(self.b, by));
-            if !decorators.iter().all(|by| CLASS_DECORATORS.contains(&name(by))) {
+            if !self.names_of(decorators).iter().all(|by| has_word(CLASS_DECORATORS, by)) {
                 // The name can stand for another class, and the code inside still belongs to this one.
                 self.b.facts.decls[decl].flags |= Flags::LOOSE;
                 self.classes.entry(path).and_modify(|own| own.is_open = true);
@@ -419,9 +387,10 @@ impl<'s> Python<'_, 's> {
         if own.new.is_some() {
             return own.new.filter(|_| are(&["bytes", "float", "int", "object", "str", "tuple", "type"]));
         }
-        let is_data = |by: &Node| first_part(*by).is_some_and(|by| last_name(self.b, by) == "dataclass");
         let is_made = !bases.is_empty() && are(&["NamedTuple", "TypedDict"]);
-        if !is_made && !(decorators.iter().any(is_data) && are(&["ABC", "Generic", "Protocol", "object"])) {
+        if !is_made
+            && !(self.names_of(decorators).contains(&"dataclass") && are(&["ABC", "Generic", "Protocol", "object"]))
+        {
             return None;
         }
         let least = fields.iter().filter(|(_, tag)| !tag.marks.has(Marks::OPTIONAL)).count();

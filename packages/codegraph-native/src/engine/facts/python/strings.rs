@@ -83,7 +83,7 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
             "call" => {
                 let function = outer.child_by_field_name("function")?;
                 let name = function.child_by_field_name("attribute").unwrap_or(function);
-                is_first &= NAMING.contains(&&source[name.byte_range()]);
+                is_first &= has_word(NAMING, &source[name.byte_range()]);
             }
             _ => is_first = false,
         }
@@ -260,10 +260,10 @@ impl Python<'_, '_> {
     fn end_list(&mut self, is_closed: bool) {
         let own = self.variables.get(&(Builder::module_scope(), Name::new(LIST))).filter(|_| is_closed);
         let target = own.map_or(ExportTarget::Open, |own| ExportTarget::Own(*own));
-        self.give(LIST, target);
+        self.export(LIST, target);
     }
 
-    fn give(&mut self, name: &str, target: ExportTarget) {
+    fn export(&mut self, name: &str, target: ExportTarget) {
         let name = Some(self.b.name(name));
         self.b.facts.exports.push(Export { name, target, type_only: false, is_kept: false });
     }
@@ -295,7 +295,7 @@ impl Python<'_, '_> {
                 self.node(node);
                 let module = node.child_by_field_name("object").filter(|module| module.kind() == "identifier");
                 let Some(module) = module.map(|module| self.b.name(self.b.text(module))) else { return false };
-                self.give(LIST, ExportTarget::Local(module));
+                self.export(LIST, ExportTarget::Local(module));
                 true
             }
             "identifier" => {
@@ -312,7 +312,7 @@ impl Python<'_, '_> {
     /// `T = TypeVar("T")`: a type checker wants the string to be the name of the variable. Gives the place of the string.
     pub(super) fn repeating(&self, variable: Node, value: Node, decl: DeclId) -> Option<(usize, DeclId)> {
         let function = value.child_by_field_name("function").filter(|_| value.kind() == "call")?;
-        self.known_as(function).filter(|name| NAMING.contains(name))?;
+        self.known_as(function).filter(|name| has_word(NAMING, name))?;
         let given = value.child_by_field_name("arguments")?;
         let first = first_part(given)?;
         (self.b.source[quoted(first)?] == *self.b.text(variable)).then(|| (first.start_byte(), decl))

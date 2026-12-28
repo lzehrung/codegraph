@@ -63,6 +63,11 @@ fn merged(mut orders: Vec<VecDeque<Above>>) -> Option<Vec<Above>> {
     None
 }
 
+/// Whether every class in an order is one of the project.
+fn is_whole(order: &[Above]) -> bool {
+    !order.contains(&Above::Outside) && !order.contains(&Above::Either)
+}
+
 /// The class that a value or a name of this type has.
 fn class_of(ty: &Ty) -> Option<ThingKey> {
     match ty {
@@ -149,7 +154,7 @@ impl<'g> Resolver<'g> {
         if has(&order, one) || is_own(&self.python_order(one), other) || is_met() {
             return Some(true);
         }
-        (!order.contains(&Above::Outside) && !order.contains(&Above::Either)).then_some(false)
+        is_whole(&order).then_some(false)
     }
 
     /// Whether what the classes give an attribute says all that it can hold. Nothing if a class from outside can add to it.
@@ -163,7 +168,7 @@ impl<'g> Resolver<'g> {
         if is_unknown || on_class.map(|item| self.type_of_item(*item)).any(decides) {
             return Some(false);
         }
-        (!order.contains(&Above::Outside) && !order.contains(&Above::Either)).then_some(true)
+        is_whole(&order).then_some(true)
     }
 
     /// Whether code can set an attribute without the syntax for it.

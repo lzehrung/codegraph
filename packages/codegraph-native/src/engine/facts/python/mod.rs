@@ -116,25 +116,23 @@ pub(crate) fn skim(_: &str, _: &mut Builder) {}
 const COPYING: [&str; 2] = ["evolve", "replace"];
 
 /// What makes a type or a variable of types. A type checker wants its first argument to be the name of the variable.
-const NAMING: [&str; 13] = [
-    "Enum",
-    "Flag",
-    "IntEnum",
-    "IntFlag",
-    "NamedTuple",
-    "NewType",
-    "ParamSpec",
-    "StrEnum",
-    "TypeAliasType",
-    "TypeVar",
-    "TypeVarTuple",
-    "TypedDict",
-    "namedtuple",
-];
+const NAMING: &str =
+    "Enum Flag IntEnum IntFlag NamedTuple NewType ParamSpec StrEnum TypeAliasType TypeVar TypeVarTuple \
+                      TypedDict namedtuple";
 
 /// The modules that have them, and `Protocol`.
 const KNOWN_MODULES: [&str; 8] =
     ["attr", "attrs", "collections", "copy", "dataclasses", "enum", "typing", "typing_extensions"];
+
+/// What code can have from them.
+fn known_names() -> impl Iterator<Item = &'static str> {
+    COPYING.into_iter().chain(NAMING.split(' ')).chain(["Protocol"])
+}
+
+/// Whether a list of words has this one.
+fn has_word(words: &str, word: &str) -> bool {
+    words.split(' ').any(|each| each == word)
+}
 
 /// What the strings around the current place are.
 #[derive(Clone, Copy, PartialEq)]
@@ -158,6 +156,7 @@ struct Receiver {
 }
 
 /// What a class says before its body.
+#[derive(Default)]
 struct Class<'s> {
     name: &'s str,
     bases: Vec<TermId>,
@@ -351,12 +350,7 @@ impl<'s> Python<'_, 's> {
         };
         let Some(object) = node.child_by_field_name("object") else { return known(node).flatten() };
         let name = last_name(self.b, node);
-        COPYING
-            .iter()
-            .chain(&NAMING)
-            .chain(&["Protocol"])
-            .copied()
-            .find(|each| known(object) == Some(None) && *each == name)
+        known_names().find(|each| known(object) == Some(None) && *each == name)
     }
 
     /// The name at a node. Python takes several spellings for one.

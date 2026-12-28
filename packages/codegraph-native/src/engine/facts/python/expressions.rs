@@ -14,52 +14,13 @@ const PLAIN: [(&str, Literal); 7] = [
 ];
 
 /// What takes types between brackets wherever it stands.
-const TYPE_FORMS: [&str; 30] = [
-    "Annotated",
-    "AsyncGenerator",
-    "AsyncIterable",
-    "AsyncIterator",
-    "Awaitable",
-    "Callable",
-    "ClassVar",
-    "Coroutine",
-    "Dict",
-    "Final",
-    "FrozenSet",
-    "Generator",
-    "Iterable",
-    "Iterator",
-    "List",
-    "Literal",
-    "Mapping",
-    "MutableMapping",
-    "Optional",
-    "Sequence",
-    "Set",
-    "Tuple",
-    "Type",
-    "Union",
-    "dict",
-    "frozenset",
-    "list",
-    "set",
-    "tuple",
-    "type",
-];
+const TYPE_FORMS: &str = "Annotated AsyncGenerator AsyncIterable AsyncIterator Awaitable Callable ClassVar Coroutine Dict Final \
+                          FrozenSet Generator Iterable Iterator List Literal Mapping MutableMapping Optional Sequence Set Tuple \
+                          Type Union dict frozenset list set tuple type";
 
 /// Others that hold what code gives them.
-const HOLDING: [&str; 10] = [
-    "Collection",
-    "ContextVar",
-    "DefaultDict",
-    "Deque",
-    "Namespace",
-    "OrderedDict",
-    "Queue",
-    "SimpleNamespace",
-    "defaultdict",
-    "deque",
-];
+const HOLDING: &str =
+    "Collection ContextVar DefaultDict Deque Namespace OrderedDict Queue SimpleNamespace defaultdict deque";
 
 /// What sets or deletes an attribute by its name.
 const SETTERS: [&str; 4] = ["__delattr__", "__setattr__", "delattr", "setattr"];
@@ -199,7 +160,7 @@ impl<'s> Python<'_, 's> {
     /// `list` as a written type is one of anything: `list[Any]`.
     fn of_anything(&mut self, name: Node, term: TermId) -> TermId {
         let name = self.b.text(name);
-        if self.strings != Strings::Types || !TYPE_FORMS.contains(&name) && !HOLDING.contains(&name) {
+        if self.strings != Strings::Types || !has_word(TYPE_FORMS, name) && !has_word(HOLDING, name) {
             return term;
         }
         let args = self.b.list(&[Builder::unknown()]);
@@ -358,7 +319,7 @@ impl<'s> Python<'_, 's> {
         }
         let of = self.node(value);
         let args = parts_of(node, "subscript");
-        if value.kind() != "call" && TYPE_FORMS.contains(&last_name(self.b, value)) {
+        if value.kind() != "call" && has_word(TYPE_FORMS, last_name(self.b, value)) {
             // `Handler = Callable[["Request"], None]` is a written type as well.
             return self.within(Strings::Types, |python| python.type_arguments(value, of, args));
         }
@@ -457,7 +418,7 @@ impl<'s> Python<'_, 's> {
             return self.given.push((name, Builder::unknown()));
         }
         let facts = &self.b.facts;
-        let is_copying = |decl: DeclId| COPY_HOOKS.split(' ').any(|name| name == facts.text(facts.decls[decl].name));
+        let is_copying = |decl: DeclId| has_word(COPY_HOOKS, facts.text(facts.decls[decl].name));
         // What a copy holds is up to whoever makes one.
         if facts.scopes_from(self.b.scope()).filter_map(|(_, scope)| scope.decl).any(is_copying) {
             return;

@@ -115,7 +115,7 @@ impl Python<'_, '_> {
         if KNOWN_MODULES.contains(&from) {
             let known = if let ImportKind::Named(name) = kind {
                 let is_it = |each: &&str| **each == *self.b.facts.text(name);
-                COPYING.iter().chain(&NAMING).chain(&["Protocol"]).copied().find(is_it).map(Some)
+                known_names().find(is_it).map(Some)
             } else {
                 Some(None)
             };
