@@ -194,8 +194,8 @@ async function effectiveOwnerOptions(options: ResolvedSharedOwnerOptions): Promi
 }
 
 /**
- * The owner executes the compiled module graph, including its worker and CLI entrypoints. Files are listed in a fixed
- * order and hashed concurrently, but folded into the digest in listing order, so the result does not depend on I/O timing.
+ * Hash the runtime bytes, including the CLI bundles the owner runs and the compiled files used by clients and workers.
+ * Fixed listing order makes the result independent of how the concurrent reads finish.
  */
 export async function compiledRuntimeIdentity(packageRoot: string): Promise<string> {
   const dist = path.join(packageRoot, "dist");

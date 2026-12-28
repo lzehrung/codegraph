@@ -313,7 +313,7 @@ describe("shared MCP owner", () => {
     60_000,
   );
 
-  it("requires an explicit restart after same-version transitive runtime code changes", async () => {
+  it("requires an explicit restart after a same-version owner bundle byte changes", async () => {
     const root = await makeRoot();
     const scratch = path.join(packageRoot, ".vitest");
     await fs.mkdir(scratch, { recursive: true });
@@ -329,14 +329,14 @@ describe("shared MCP owner", () => {
       if (!isPlainRecord(original) || typeof original.url !== "string") throw new Error("Owner endpoint missing.");
       const first = await newClient(original.url);
       clients.push(first);
-      expect((await first.listTools()).tools.some((tool) => tool.name === "get_file")).toBe(true);
-
-      // Change valid transitive implementation code, not package/native versions or the owner entrypoint.
-      await fs.appendFile(path.join(runtime, "dist", "mcp", "tools.js"), "\nlistCodegraphMcpTools = () => [];\n");
+      const originalTools = (await first.listTools()).tools;
+      expect(originalTools.some((tool) => tool.name === "get_file")).toBe(true);
+      // Keep package/native versions unchanged and change exactly one byte of the executing bundle.
+      await fs.appendFile(path.join(runtime, "dist", "bin", "cli-commands.js"), "\n");
       await expect(ensureInAnotherProcess(options, module)).rejects.toThrow("incompatible");
       const registry = JSON.parse(await fs.readFile(path.join(root, ".codegraph", "server.json"), "utf8")) as unknown;
       expect(registry).toMatchObject({ pid: original.pid, ownerIdentity: original.identity });
-      expect((await first.listTools()).tools.some((tool) => tool.name === "get_file")).toBe(true);
+      expect((await first.listTools()).tools).toEqual(originalTools);
 
       await execFileAsync(process.execPath, [cli, "server", "stop", "--root", root], { windowsHide: true });
       const replacement = await ensureInAnotherProcess(options, module);
@@ -346,7 +346,7 @@ describe("shared MCP owner", () => {
       expect(replacement.identity).not.toBe(original.identity);
       const restarted = await newClient(replacement.url);
       clients.push(restarted);
-      expect((await restarted.listTools()).tools).toEqual([]);
+      expect((await restarted.listTools()).tools).toEqual(originalTools);
     } finally {
       await Promise.allSettled(clients.map((client) => client.close()));
       await execFileAsync(process.execPath, [cli, "server", "stop", "--root", root], { windowsHide: true }).catch(
