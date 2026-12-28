@@ -55,7 +55,6 @@ pub(super) static RULES: Rules = Rules {
     outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
     built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),
     calls_fields: false,
-    keeps_first_value: true,
     renames_imports: true,
     reach: &[
         // Where nobody knows what `import *` brings along.

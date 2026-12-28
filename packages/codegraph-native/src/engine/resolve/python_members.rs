@@ -168,8 +168,8 @@ const CLOSED: [&str; 24] = [
     "str",
 ];
 
-/// A copy, to which code can add something else than to the first one.
-fn copied(ty: Ty) -> Ty {
+/// A value of which nobody knows what it holds, because code can add to it from here on.
+fn grown(ty: Ty) -> Ty {
     match ty {
         Ty::Sequence(_) => Ty::Sequence(Rc::new(Ty::Unknown)),
         Ty::Map(..) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
@@ -376,7 +376,7 @@ impl<'g> Resolver<'g> {
             match args.range().len() {
                 _ if is_spread => Ty::Unknown,
                 0 | 1 => value,
-                _ => self.one_of([value, given(1)].into_iter()),
+                _ => self.one_of([value, grown(given(1))].into_iter()),
             }
         };
         if let Some(of) = name.of {
@@ -390,7 +390,7 @@ impl<'g> Resolver<'g> {
                     return Some(or_default(value.as_ref().clone()))
                 }
                 Ty::Sequence(each) if is(&["pop", "popleft"]) => return Some(each.as_ref().clone()),
-                list @ (Ty::Map(..) | Ty::Sequence(_)) if is(&["copy"]) => return Some(copied(list)),
+                list @ (Ty::Map(..) | Ty::Sequence(_)) if is(&["copy"]) => return Some(grown(list)),
                 _ => {}
             }
         }
@@ -402,7 +402,7 @@ impl<'g> Resolver<'g> {
             // The rules for syntax have an answer for every call in a method.
             _ if is(&["super", "getattr"]) || is(&MAKING) => Ty::Unknown,
             _ if is(&["cast"]) => given(0).value(),
-            _ if is(&["copy", "deepcopy"]) => copied(given(0)),
+            _ if is(&["copy", "deepcopy"]) => grown(given(0)),
             // With more arguments, it makes a class.
             _ if is(&["type"]) && args.range().len() == 1 => given(0).type_name(),
             _ if is(&["type"]) => Ty::Unknown,

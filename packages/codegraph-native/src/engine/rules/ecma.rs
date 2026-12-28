@@ -55,7 +55,6 @@ pub(super) static RULES: Rules = Rules {
     built_in_call: |_, _, _, _| None,
     // A property may hold any of several functions.
     calls_fields: false,
-    keeps_first_value: false,
     renames_imports: true,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),

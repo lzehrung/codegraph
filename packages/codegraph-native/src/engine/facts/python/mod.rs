@@ -193,8 +193,8 @@ struct Python<'b, 's> {
     known: HashMap<NameId, Option<&'static str>>,
     /// What the function around has asked for its class, so that its written type says too little: `isinstance(it, Box)`.
     narrowed: Vec<&'s str>,
-    /// The attributes that code gives a value for an object that can be of any class, and the values. What a class says of
-    /// such an attribute without writing a type is only a start.
+    /// The attributes that code gives a value for an object that can be a module, and the values. What the module says of
+    /// such a variable without writing a type is only a start.
     given: Vec<(NameId, TermId)>,
     /// Where the string starts that has to repeat the name of a variable.
     repeated: Option<(usize, DeclId)>,
@@ -368,22 +368,20 @@ impl<'s> Python<'_, 's> {
     /// Takes note of a value that a variable or an attribute gets. Of several, those count on which its values agree.
     fn gains(&mut self, decl: DeclId, value: TermId, is_first: bool) {
         let Decl { typing, scope, container, .. } = self.b.facts.decls[decl];
-        let is_in_class = self.b.facts.scopes[scope].kind == ScopeKind::Type && self.receiver.is_none();
-        let is_enum = is_in_class && self.classes.get(&container).is_some_and(|class| class.is_enum);
-        let is_outer = matches!(self.b.facts.scopes[scope].kind, ScopeKind::Type | ScopeKind::Module);
-        if is_outer && !is_enum {
+        let around = self.b.facts.scopes[scope].kind;
+        if around == ScopeKind::Module {
             self.b.facts.decls[decl].flags |= Flags::LOOSE;
         }
-        if is_in_class && self.classes.get(&container).is_some_and(|class| !class.bases.is_empty()) {
-            // The code of a class above can mean this one.
-            let name = self.b.facts.decls[decl].name;
-            self.given.push((name, value));
-        }
+        let is_member = around == ScopeKind::Type;
+        let is_enum = is_member && self.receiver.is_none() && self.classes.get(&container).is_some_and(|it| it.is_enum);
         let typing = match typing {
+            Typing::Written(_) => typing,
             _ if is_enum => Typing::Value(self.b.term(Term::This { class: container, instance: true })),
+            // Any code that has the object can give it another value, and only a type says of which class.
+            _ if is_member => Typing::Unknown,
             _ if is_first => Typing::Value(value),
             Typing::Value(known) => Typing::Value(self.any(&[known, value])),
-            known => known,
+            Typing::Unknown => typing,
         };
         self.typing(decl, typing);
     }

@@ -13,7 +13,6 @@ const PLAIN: [(&str, Literal); 7] = [
     ("true", Literal::Bool),
 ];
 
-/// Functions of the language that make a list or a set that code can add to.
 /// What takes types between brackets wherever it stands.
 const TYPE_FORMS: [&str; 30] = [
     "Annotated",

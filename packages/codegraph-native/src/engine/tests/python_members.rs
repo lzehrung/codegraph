@@ -8,7 +8,7 @@ use crate::engine::answers::{rename_references, Purpose};
 /// A class in another file with one member of each kind.
 const KIT: &str =
     "class Row:|>def save(self):|>>return 1|class Base:|>limit = 1|>note: str|>def __init__(self, row: Row):|\
->>self.row = row|>>self.rows: list[Row] = []|>>self.pairs: dict[str, Row] = {}|>>self.both: tuple[int, Row] = 1, row|\
+>>self.row: Row = row|>>self.rows: list[Row] = []|>>self.pairs: dict[str, Row] = {}|>>self.both: tuple[int, Row] = 1, row|\
 >def run(self) -> \"Row\":|>>return self.row|>@property|>def one(self) -> Row:|>>return self.row|\
 >@classmethod|>def make(cls, size):|>>return cls(size)|>def copy(self) -> Self:|>>return self";
 
@@ -102,7 +102,6 @@ fn renamed(program: &str, quote: &str) -> String {
 fn a_value_has_no_type_that_the_program_can_change() {
     let save = "kit.py:2:9 save";
     let unknown = "Unresolved(UnknownReceiver)";
-    let also = |other: &str| format!("{save} + {other}");
     let two = "class Row2:|>def save(self): pass";
     let cases = [
         // Code can add to a list or a map from wherever it likes, unless a type says what it holds.
@@ -125,6 +124,15 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("{'a': Row()}.get('a').save".to_string(), save.to_string()),
         ("{'a': Row()}.get(*some).save".to_string(), unknown.to_string()),
         ("getattr(Row(), 'one', Row()).save".to_string(), unknown.to_string()),
+        // Whoever gets the container can add to it: a copy, a part of another value, or what a call hands back.
+        ("rows = [Row()].copy()|rows[0].save".to_string(), unknown.to_string()),
+        ("rows = [Row()][:]|rows[0].save".to_string(), unknown.to_string()),
+        ("rows = {}.setdefault('a', [Row()])|rows[0].save".to_string(), unknown.to_string()),
+        ("rows = (1, [Row()])[1]|rows[0].save".to_string(), unknown.to_string()),
+        ("for rows in [[Row()]]:|>rows[0].save".to_string(), unknown.to_string()),
+        ("rows = (lambda: [Row()])()|rows[0].save".to_string(), unknown.to_string()),
+        ("type(Row())().save".to_string(), save.to_string()),
+        ("type('New', (Row2,), {})().save".to_string(), unknown.to_string()),
         // A class says what its operators give.
         ("(-Row()).save".to_string(), unknown.to_string()),
         ("(Row() == 1).save".to_string(), unknown.to_string()),
@@ -132,10 +140,18 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("it = Row()|it += 1|it.save".to_string(), unknown.to_string()),
         ("(Row() is None).save".to_string(), "External".to_string()),
         ("('%s' % Row()).save".to_string(), "External".to_string()),
-        // Some code gives an attribute of the name another value.
-        ("def g(it):|>it.row = Base(1)|Base(1).row.save".to_string(), also(unknown)),
-        ("def g(it):|>it.row = 1|Base(1).row.save".to_string(), save.to_string()),
-        ("class Own(Base):|>row = Base(1)|Base(1).row.save".to_string(), also(unknown)),
+        // Any code can give an attribute another value, unless a type says which ones.
+        ("Base(1).row.save".to_string(), save.to_string()),
+        ("class Own:|>def __init__(self): self.mine = Row()|Own().mine.save".to_string(), unknown.to_string()),
+        ("class Own:|>mine = Row()|Own.mine.save".to_string(), unknown.to_string()),
+        ("class Own:|>mine: Row = Row()|Own.mine.save".to_string(), save.to_string()),
+        // For the variable of a module, there has to be code that does so.
+        ("mine = Row()|def g(it): it.other = Base(1)|mine.save".to_string(), save.to_string()),
+        ("mine = Row()|def g(it): it.mine = Base(1)|mine.save".to_string(), unknown.to_string()),
+        ("mine = Row()|def g(it): it.mine += 1|mine.save".to_string(), unknown.to_string()),
+        ("mine = Row()|def g(it): it.mine = None|mine.save".to_string(), save.to_string()),
+        // A decorator can give another class.
+        ("@wrap|class Own(Row): pass|Own().save".to_string(), unknown.to_string()),
     ];
     let wrong = cases.iter().filter_map(|(job, expected)| {
         let found = meant(job, ".|save");

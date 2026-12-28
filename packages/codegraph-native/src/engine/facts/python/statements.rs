@@ -100,6 +100,10 @@ impl<'s> Python<'_, 's> {
         if left.kind() != "identifier" {
             let target = self.node(left);
             self.b.set_usage(target, Usage::Write);
+            if let Some(name) = left.child_by_field_name("attribute") {
+                let name = self.b.spelled(name).1;
+                self.given.push((name, Builder::unknown()));
+            }
             self.node(right);
             return;
         }
@@ -164,9 +168,6 @@ impl<'s> Python<'_, 's> {
             self.given.push((spelled, source));
             return None;
         };
-        if self.classes.get(&class).is_some_and(|class| !class.bases.is_empty()) {
-            self.given.push((spelled, source));
-        }
         let spot = (body, self.b.facts.name(spelled));
         let known = self.attributes.get(&spot).or(self.variables.get(&spot)).copied();
         if known.is_some() || self.b.binds(body, spot.1) {
