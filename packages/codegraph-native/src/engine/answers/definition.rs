@@ -63,9 +63,10 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
 fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> Option<UseId> {
     let offset = facts.lines.offset(line, column)?;
     let is_found = |id: &UseId| matches!(results.of(*id), Resolution::Several(_)) || results.open(*id).is_none();
-    // What a token declares by naming something says nothing about that: `(box.Size, 1)`.
+    // The member that a tuple gets from what stands in it says nothing about that: `(box.Size, 1)`.
+    let is_copy = |flags: Flags| flags.has(Flags::UNLISTED) && flags.has(Flags::OPTIONAL);
     let repeats = |id: &UseId| match facts.uses[*id].place {
-        Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::UNLISTED) => {
+        Place::Declaration(decl) if is_copy(facts.decls[decl].flags) => {
             facts.uses_at(offset).any(|other| results.open(other).is_some())
         }
         _ => false,
@@ -100,6 +101,9 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         }
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
+            // `using Near = Kit.Box;`: only there the name is something itself.
+            let is_declared = matches!(facts.uses[id].place, Place::Declaration(_));
+            let target = if is_declared { target } else { target.unaliased(generation) };
             let target = target.fitting(generation, facts.uses[id].usage);
             let via = taken(generation, file, facts, id).map(|mut taken| {
                 // A package has no file of its own. Unlike a barrel, it takes its place from the declaration.

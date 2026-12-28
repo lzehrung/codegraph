@@ -600,7 +600,8 @@ impl<'s> CSharp<'_, 's> {
         found.decls.push(decl);
         let property = self.record.as_ref().filter(|(.., written)| !written.contains(&self.b.text(name)));
         if let Some((body, path)) = property.map(|(body, path, _)| (*body, *path)) {
-            // The type has a property of the name as well, unless it gets the same one from a type above it.
+            // The type has a property of the name as well, unless it gets the same one from a type above it. A listing shows that.
+            self.b.facts.decls[decl].flags |= Flags::UNLISTED;
             let flags = Flags::MEMBER | Flags::OPTIONAL;
             let property = self.b.declare_at(name, label, DeclKind::Variable, flags, body, path);
             self.typing(property, self.b.facts.decls[decl].typing);

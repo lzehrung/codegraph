@@ -17,7 +17,7 @@ mod renames;
 mod things;
 
 use super::facts::{
-    is_overload, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, TermId, Usage, UseId,
+    is_overload, name_in, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, Usage, UseId,
 };
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
@@ -30,6 +30,9 @@ pub(crate) use members::Related;
 pub(crate) use modules::{module_references, ModuleName};
 pub(crate) use references::{references, rename_references, Doubt, DoubtKind, Purpose, References, Site};
 
+/// How many names that stand for each other are followed.
+const MAX_NAMES: usize = 16;
+
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Declared {
@@ -38,6 +41,12 @@ pub(crate) struct Declared {
 }
 
 impl Declared {
+    /// What it stands for in the end, if it only gives something another name.
+    fn unaliased(self, generation: &Generation) -> Self {
+        let next = |at: &Self| named_by(generation, *at);
+        std::iter::successors(Some(self), next).take(MAX_NAMES).last().unwrap_or(self)
+    }
+
     /// The declarations that the result of a use in `file` stands for.
     fn all<'g>(
         generation: &'g Generation,
@@ -176,13 +185,11 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
     }
 }
 
-/// The name that a called or written type comes down to: `(*kit.Box[int])` is `Box`.
-fn name_in(facts: &FileFacts, term: TermId) -> Option<UseId> {
-    match facts.terms[term] {
-        Term::Name(name) => Some(name),
-        Term::Pointer(inner) | Term::Dereference(inner) | Term::Applied { base: inner, .. } => name_in(facts, inner),
-        _ => None,
-    }
+/// What a declaration stands for that only gives something another name.
+fn named_by(generation: &Generation, other: Declared) -> Option<Declared> {
+    let facts = generation.facts(other.file)?;
+    let name = facts.stands_for(&facts.decls[other.decl])?;
+    Declared::all(generation, other.file, generation.results(other.file)?, name).next()
 }
 
 pub(crate) fn is_type(kind: DeclKind) -> bool {

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::facts::{ExportTarget, Family, FileFacts, ImportKind, Place, WHOLE};
+use super::facts::{ExportTarget, Family, FileFacts, Flags, ImportKind, Place, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
 use super::parallel;
 use super::resolve::{ImportResults, ImportTarget};
@@ -145,13 +145,17 @@ pub(crate) fn renames<'f>(
     renamed_in_clauses(facts, leads).chain(renamed_by_itself(facts))
 }
 
-/// Those of declarations that no clause names: `exports.other = function name() {}`.
+/// Those of declarations that no clause names: `exports.other = function name() {}` and `using other = Kit.name;`.
 fn renamed_by_itself(facts: &FileFacts) -> impl Iterator<Item = (Name, Name, bool)> + use<'_> {
     let own = facts.exports.iter().filter_map(|(_, export)| {
         let ExportTarget::Own(decl) = export.target else { return None };
         Some((facts.name(facts.decls[decl].name), facts.name(export.name?), true))
     });
-    own.filter(|(known, given, _)| known != given)
+    let others = facts.decls.iter().filter_map(|(_, decl)| {
+        let name = facts.uses[facts.stands_for(decl)?].name;
+        Some((facts.name(name), facts.name(decl.name), !decl.flags.has(Flags::REPLACED)))
+    });
+    own.filter(|(known, given, _)| known != given).chain(others)
 }
 
 /// Those that a clause gives, which needs no details of the file.

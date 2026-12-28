@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::members::{are_wanted, files_that_see, form, Form};
 use super::renames::{new_name_obstacles, obstacles};
-use super::things::{block_name, keep_way, same, together};
+use super::things::{block_name, keep_way, other_names, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Usage, Use,
@@ -217,6 +217,9 @@ fn find(
             found.doubts.extend(others.doubts);
             found.obstacles.extend(others.obstacles);
         }
+        // The uses of `import { box as near }` lead to `box` by themselves, unlike those of `using Near = Kit.Box;`.
+        let has_others = purpose == Purpose::Read && !facts.rules().renames_imports;
+        let others = if has_others { other_names(generation, &targets) } else { Vec::new() };
         let decls = named(generation, &targets, name);
         let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
         found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
@@ -235,6 +238,9 @@ fn find(
         let own = facts.tags.iter().filter(|(_, tag)| tag.parameter == Some(target.decl));
         known_as.extend(own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)));
         known_as.extend(facts.also.iter().filter(|(decl, _)| *decl == target.decl).map(|(_, word)| facts.name(*word)));
+        let spelled = |each: &Declared| Some(generation.facts(each.file)?.name(each.get(generation)?.name));
+        known_as.extend(others.iter().filter_map(spelled));
+        targets.extend(others);
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             spellings(generation, name, modules, &mut known_as, &mut public);

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::definition::data_behind;
-use super::{is_type, name_in, qualifier, Declared, Through};
+use super::{is_type, name_in, named_by, qualifier, Declared, Through};
 use crate::engine::facts::{
     BaseKind, Builder, Decl, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Usage, UseId,
     EXPORTS_PATH,
@@ -135,10 +135,7 @@ impl<'g> FileGraph<'g> {
             };
             let targets = || Declared::all(self.generation, self.file, results, id);
             // An alias stands for something else, mostly from another file.
-            let is_alias = |target: Declared| {
-                let is_one = |decl: &Decl| decl.flags.has(Flags::ALIAS) && decl.flags.has(Flags::UNLISTED);
-                target.get(self.generation).is_some_and(is_one)
-            };
+            let is_alias = |target: Declared| facts.stands_for(&facts.decls[target.decl]).is_some();
             // Most names are neither called nor taken from another file, and leave no edge.
             let is_call = matches!(each.usage, Usage::Call(_) | Usage::Construct(_));
             if is_from_here && !is_call && !targets().next().is_some_and(is_alias) {
@@ -240,10 +237,7 @@ impl<'g> FileGraph<'g> {
                     facts.scopes[decl.scope].decl.filter(|_| facts.scopes[decl.scope].kind == ScopeKind::Type)?;
                 return Some(Declared { decl: around, ..*at });
             }
-            let Typing::Written(term) = decl.typing else { return None };
-            let is_name = decl.flags.has(Flags::ALIAS) && decl.flags.has(Flags::UNLISTED);
-            let name = name_in(facts, term).filter(|_| is_name)?;
-            Declared::all(self.generation, at.file, self.generation.results(at.file)?, name).next()
+            named_by(self.generation, *at)
         };
         std::iter::successors(Some(target), next).take(16).last().unwrap_or(target)
     }

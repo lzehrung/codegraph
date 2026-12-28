@@ -513,7 +513,8 @@ impl CSharp<'_, '_> {
             for part in member.iter().filter(|part| part.is_named()) {
                 let value = self.node(*part);
                 if let Some(name) = last_name(*part).filter(|_| member.len() == 1) {
-                    self.part_of(inside, name, Typing::Value(value));
+                    let decl = self.part_of(inside, name, Typing::Value(value));
+                    self.b.facts.decls[decl].flags |= Flags::OPTIONAL;
                 }
             }
         }
@@ -537,7 +538,11 @@ impl CSharp<'_, '_> {
                 } else if gives_names {
                     value = self.node(part);
                     let last = last_name(part).filter(|name| self.b.text(*name) != "_");
-                    named = named.or_else(|| Some(self.item_of(inside, last?, each.len() + 1)));
+                    named = named.or_else(|| {
+                        let decls = self.item_of(inside, last?, each.len() + 1);
+                        decls.iter().for_each(|decl| self.b.facts.decls[*decl].flags |= Flags::OPTIONAL);
+                        Some(decls)
+                    });
                 } else {
                     let apart = self.value_of("object");
                     value = if part.kind() == "tuple_expression" { self.wanting(apart, part) } else { self.node(part) };

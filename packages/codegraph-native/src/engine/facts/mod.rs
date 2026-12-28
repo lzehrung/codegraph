@@ -420,7 +420,8 @@ impl Flags {
     pub(crate) const GUARDED: Self = Self(1 << 18);
     /// A class with such a member or one with a `#`.
     pub(crate) const NOMINAL: Self = Self(1 << 19);
-    /// Written with `?`, so that a value of the type can lack it.
+    /// Written with `?`, so that a value of the type can lack it, or made along by a form that names something else, such as the
+    /// `Size` of `(box.Size, 1)`.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
     /// The text writes a mark in front of the name that is no part of it: `@class` in C#.
     pub(crate) const MARKED: Self = Self(1 << 21);
@@ -1055,6 +1056,15 @@ pub(crate) fn is_inner(decl: &Decl) -> bool {
     decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER | Flags::EXPORTED)
 }
 
+/// The name that a called or written type comes down to: `(*kit.Box[int])` is `Box`.
+pub(crate) fn name_in(facts: &FileFacts, term: TermId) -> Option<UseId> {
+    match facts.terms[term] {
+        Term::Name(name) => Some(name),
+        Term::Pointer(inner) | Term::Dereference(inner) | Term::Applied { base: inner, .. } => name_in(facts, inner),
+        _ => None,
+    }
+}
+
 /// Whether anything can lead other files to the declaration. An object can come from a class inside a function.
 pub(crate) fn is_reachable(decl: &Decl) -> bool {
     !is_inner(decl) || decl.kind == DeclKind::Class
@@ -1233,6 +1243,16 @@ impl FileFacts {
         let around = self.uses[id].opened.into_iter().flat_map(|scope| self.scopes_from(scope));
         let between = around.take_while(move |(scope, _)| Some(*scope) != bound);
         between.filter_map(|(_, scope)| Some((scope.kind, scope.opening?)))
+    }
+
+    /// The name of what a declaration only gives another name, as in `using Near = Kit.Box;`. A type of that form that a listing
+    /// shows is one of its own.
+    pub(crate) fn stands_for(&self, decl: &Decl) -> Option<UseId> {
+        let is_name = decl.flags.has(Flags::ALIAS) && decl.flags.has(Flags::UNLISTED);
+        match decl.typing {
+            Typing::Written(term) if is_name => name_in(self, term),
+            _ => None,
+        }
     }
 
     /// A scope and those around it, from the inside out.
