@@ -1,6 +1,8 @@
 // The ways in which Python code gets a member from a class, a name from a module and an argument by its label. A program is
 // one choice of each. `fee` is worth 7 and its rival `rate` 20, so code that finds the wrong one prints something else.
 
+import { libraryPrograms } from "./python-library.mjs";
+
 const indent = (lines) => lines.map((line) => `    ${line}`);
 const define = (head, body) => [`${head}:`, ...indent(body.length ? body : ["pass"])];
 const NAMES = ["price", "rate", "len", "fee"];
@@ -797,4 +799,5 @@ export function* pythonPrograms() {
   yield* each(value, VALUE, MEMBER, PLACED);
   yield* each(spelled, SPELLED, SPELLED_WHERE);
   yield* each(privately, PRIVATE_LIST, PRIVATE_BEFORE, PRIVATE_BEHIND);
+  yield* libraryPrograms({ program, define });
 }
