@@ -35,9 +35,8 @@ impl<'g> Resolver<'g> {
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
             Term::Construct(of, args) => match self.constructed(part(of)) {
-                // What a class from outside makes can have what it is given, now or later: `new Vue({ methods })`, `new Map()`.
-                Ty::Outside(_) if self.is_given(at, args) => Ty::Unknown,
-                Ty::Outside(Origin::Open) => Ty::Outside(Origin::Carrier),
+                // What a class from outside makes can have what it is given: `new Vue({ methods })`.
+                Ty::Outside(_) | Ty::Applied(..) if self.is_given(at, args) => Ty::Unknown,
                 Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
@@ -458,6 +457,8 @@ impl<'g> Resolver<'g> {
         let ty = self.eval(at.at(base));
         let outside =
             matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
+        // `new Set<Row>()`: the class alone says that it holds something, and the types say what.
+        let is_made = !self.rules.applies_types && matches!(ty, Ty::Sequence(_) | Ty::Promised(_));
         let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
         if !outside && self.rules.applies_types {
             let args = args.into();
@@ -466,7 +467,7 @@ impl<'g> Resolver<'g> {
                 of => Ty::Applied(Rc::new(of), args),
             };
         }
-        if !outside || !args.iter().any(Ty::touches_project) {
+        if !is_made && (!outside || !args.iter().any(Ty::touches_project)) {
             return ty;
         }
         let at = at.at(base);
@@ -485,7 +486,7 @@ impl<'g> Resolver<'g> {
             (_, Ty::Plain) => Some(all),
             (Ty::Plain, _) => Some(next),
             _ if self.is_same(&all, &next) => Some(all),
-            (Ty::Outside(Origin::Unread), _) | (_, Ty::Outside(Origin::Unread)) => None,
+            _ if [&all, &next].iter().any(|ty| matches!(ty, Ty::Outside(Origin::Unread) | Ty::Applied(..))) => None,
             _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
             _ => None,
         });

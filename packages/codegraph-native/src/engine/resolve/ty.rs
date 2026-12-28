@@ -165,8 +165,9 @@ impl<'g> Ty<'g> {
 
     /// Whether an ECMAScript type has only members that nothing in the project declares.
     pub(super) fn is_of_platform(&self) -> bool {
-        !matches!(self, Self::Outside(Origin::Handed))
-            && matches!(self, Self::Outside(_) | Self::Plain | Self::Sequence(_) | Self::Map(..) | Self::Promised(_))
+        let of = if let Self::Applied(of, _) = self { of } else { self };
+        !matches!(of, Self::Outside(Origin::Handed))
+            && matches!(of, Self::Outside(_) | Self::Plain | Self::Sequence(_) | Self::Map(..) | Self::Promised(_))
     }
 
     /// Whether the type mentions, or may mention, a declaration of the project.

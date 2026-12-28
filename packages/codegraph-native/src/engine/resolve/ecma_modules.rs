@@ -1,11 +1,12 @@
 //! Which file an ECMAScript specifier means: a path beside the file, a mapping of the compiler, or a package.
 
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use super::ty::Module;
 use super::*;
 use crate::engine::facts::{Family, Import, ImportKind, Language};
-use crate::engine::name::hash_of;
+use crate::engine::name::{hash_of, names, HashedSet};
 use crate::engine::tables::ecma_manifest::{best_match, mapped_places, Condition, Mappings};
 use crate::engine::tables::{directory_of, join, Config, Json, Manifest, Package, Standing, DATA};
 
@@ -32,54 +33,18 @@ const DECLARED: [(&str, &[&str]); 3] = [(".d.ts", &[".js", ".jsx"]), (".d.mts", 
 
 /// Whether a module from outside is code that nobody here reads, and neither one of Node itself nor plain data.
 pub(super) fn is_unread(from: &str) -> bool {
-    !from.starts_with("node:") && !from.ends_with(".json") && !BUILT_IN.contains(&from.split_at(end_of_package(from)).0)
+    let (package, _) = from.split_at(end_of_package(from));
+    !from.starts_with("node:") && !from.ends_with(".json") && !BUILT_IN.contains(&Name::new(package))
 }
 
 /// The modules of Node itself.
-const BUILT_IN: [&str; 42] = [
-    "assert",
-    "async_hooks",
-    "buffer",
-    "child_process",
-    "cluster",
-    "console",
-    "constants",
-    "crypto",
-    "dgram",
-    "diagnostics_channel",
-    "dns",
-    "domain",
-    "events",
-    "fs",
-    "http",
-    "http2",
-    "https",
-    "inspector",
-    "module",
-    "net",
-    "os",
-    "path",
-    "perf_hooks",
-    "process",
-    "punycode",
-    "querystring",
-    "readline",
-    "repl",
-    "stream",
-    "string_decoder",
-    "timers",
-    "tls",
-    "trace_events",
-    "tty",
-    "url",
-    "util",
-    "v8",
-    "vm",
-    "wasi",
-    "worker_threads",
-    "zlib",
-    "sys",
-];
+static BUILT_IN: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
+    names(
+        "assert async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns
+         domain events fs http http2 https inspector module net os path perf_hooks process punycode querystring
+         readline repl stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib",
+    )
+});
 
 /// How many configs one of them can take in. Ordinary ones take in two or three.
 const MAX_CONFIGS: u32 = 64;
@@ -463,7 +428,7 @@ impl<'g> Resolver<'g> {
     /// manifest there is no such tool, so a name that a package can have is taken for one unless the project has such a path.
     fn is_of_package(&self, directory: &str, name: &str, has_unread_config: bool) -> bool {
         let (package, _) = name.split_at(end_of_package(name));
-        if name.contains(':') || BUILT_IN.contains(&package) {
+        if name.contains(':') || BUILT_IN.contains(&Name::new(package)) {
             return true;
         }
         if name.starts_with(['~', '#', '/']) || name.starts_with("@/") {
