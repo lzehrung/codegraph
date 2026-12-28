@@ -63,7 +63,14 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
 fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> Option<UseId> {
     let offset = facts.lines.offset(line, column)?;
     let is_found = |id: &UseId| matches!(results.of(*id), Resolution::Several(_)) || results.open(*id).is_none();
-    let answered = facts.uses_at(offset).find(is_found);
+    // What a token declares by naming something says nothing about that: `(box.Size, 1)`.
+    let repeats = |id: &UseId| match facts.uses[*id].place {
+        Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::UNLISTED) => {
+            facts.uses_at(offset).any(|other| results.open(other).is_some())
+        }
+        _ => false,
+    };
+    let answered = facts.uses_at(offset).find(|id| is_found(id) && !repeats(id));
     // Nobody can open the type from outside that a literal is for, but its member here.
     let is_key = |id: UseId| matches!(facts.uses[id].place, Place::Key(_));
     let is_outside = answered.is_some_and(|id| is_key(id) && results.of(id) == Resolution::External);
@@ -75,9 +82,7 @@ fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> 
 pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer<'_> {
     let outcome = generation.file(file).outcome;
     let (Outcome::Read, Some((facts, results))) = (outcome, generation.facts(file).zip(generation.results(file)))
-    else {
-        return Answer::Unavailable(outcome);
-    };
+    else { return Answer::Unavailable(outcome) };
     let Some(id) = role_at(facts, results, line, column) else { return Answer::Nothing };
     let shown = results.set(id).and_then(|set| set.targets.first());
     let module = ModuleName::all(file, facts, results, id).first().copied();

@@ -68,6 +68,8 @@ pub(crate) enum DoubtKind {
     Tag,
     /// A module that exports the declaration exports the new name already.
     Exported,
+    /// The settings of a project have the name in them.
+    Configured,
 }
 
 impl DoubtKind {
@@ -100,6 +102,7 @@ impl DoubtKind {
             Self::Quoted(_) => 14,
             Self::Tag => 15,
             Self::Exported => 16,
+            Self::Configured => 17,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
@@ -160,8 +163,29 @@ pub(super) fn places(generation: &Generation, target: Declared) -> Vec<Site> {
     find(generation, target, Purpose::Read, 1, None, OnceCell::from(false)).sites
 }
 
-pub(crate) fn rename_references(generation: &Generation, target: Declared, name: &str, threads: usize) -> References {
-    find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new())
+pub(crate) fn rename_references(generation: &Generation, asked: Declared, name: &str, threads: usize) -> References {
+    let target = spelled_like(generation, asked).unwrap_or(asked);
+    let mut found = find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new());
+    if target != asked {
+        found.twins.retain(|twin| *twin != asked);
+        found.twins.push(target);
+    }
+    found
+}
+
+/// The type of a constructor that is spelled like it, and so only gets another name together with the type.
+fn spelled_like(generation: &Generation, asked: Declared) -> Option<Declared> {
+    let (facts, decl) = generation.facts(asked.file).zip(asked.get(generation))?;
+    let owner = facts.scopes[decl.scope].decl.filter(|_| decl.flags.has(Flags::MEMBER))?;
+    let is_own = facts.name(decl.name) == Name::new(facts.text(decl.name));
+    let is_like = !is_own && facts.text(facts.decls[owner].name) == facts.text(decl.name);
+    is_like.then_some(Declared { decl: owner, ..asked })
+}
+
+/// The declarations among some that are known by a name. The constructors of a type go with it under one of their own.
+fn named<'g>(generation: &'g Generation, among: &[Declared], name: Name) -> Vec<&'g Decl> {
+    let known = among.iter().filter_map(|each| generation.facts(each.file).zip(each.get(generation)));
+    known.filter(|(facts, decl)| facts.name(decl.name) == name).map(|(_, decl)| decl).collect()
 }
 
 fn find(
@@ -193,7 +217,7 @@ fn find(
             found.doubts.extend(others.doubts);
             found.obstacles.extend(others.obstacles);
         }
-        let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
+        let decls = named(generation, &targets, name);
         let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
         found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
             // `exports.run = function run() {}`: others find the function under the name of the export.
@@ -209,11 +233,7 @@ fn find(
         let mut public = known_as.clone();
         // A call can name a parameter in another way than its function does: `func send(to port: Int)`.
         let own = facts.tags.iter().filter(|(_, tag)| tag.parameter == Some(target.decl));
-        let labels: Vec<_> = own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)).collect();
-        // It can also pass the new name already, or run a method that overrides this one. Nobody looks for that yet.
-        let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
-        found.obstacles.extend(labels.contains(&name).then_some(linked));
-        known_as.extend(labels);
+        known_as.extend(own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)));
         known_as.extend(facts.also.iter().filter(|(decl, _)| *decl == target.decl).map(|(_, word)| facts.name(*word)));
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
@@ -248,7 +268,7 @@ fn find(
         targets.extend(fields);
     }
     let is_global = !facts.is_module && !one_file;
-    let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
+    let unlike = unlike(named(generation, &targets, name));
     let targets: HashSet<_> = targets.into_iter().collect();
     let form_of = |each: &Declared| form(generation.facts(each.file)?, each.get(generation)?);
     let is_in_literal = targets.iter().all(|each| form_of(each) == Some(Form::Object));
@@ -870,6 +890,7 @@ impl Search<'_> {
             // has the name of the block.
             let is_renamed = match (each.place, place) {
                 (Place::Declaration(_), Place::Declaration(_)) | (Place::Also(_), _) | (_, Place::Also(_)) => true,
+                (Place::Excluded(_), _) => true,
                 (Place::Declaration(decl), _) | (_, Place::Declaration(decl)) => {
                     facts.decls[decl].flags.has(Flags::EMBEDDED) && self.targets.contains(&Declared { file, decl })
                 }

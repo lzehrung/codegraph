@@ -126,6 +126,17 @@ impl FileFacts {
         behind.take_while(|other| other.flags.has(Flags::TYPE_PARAMETER)).count()
     }
 
+    /// The name that a declaration has with another spelling. That of a generic type can say how many types it is given.
+    pub(crate) fn known_as(&self, id: DeclId, text: &str) -> Name {
+        let own = self.decls[id].name;
+        let count = if self.name(own) == Name::new(self.text(own)) { 0 } else { self.type_parameters(id) };
+        if count == 0 {
+            Name::new(text)
+        } else {
+            Name::new(&format!("{text}`{count}"))
+        }
+    }
+
     pub(crate) fn name_shape(&self, id: UseId) -> NameShape {
         let each = &self.uses[id];
         let of = if let Place::Member(of) | Place::Also(of) = each.place { Some(of) } else { None };

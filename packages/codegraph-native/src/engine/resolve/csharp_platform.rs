@@ -661,7 +661,7 @@ impl<'g> Resolver<'g> {
     /// The type of a member of a type, for what that one was given.
     fn of_member(&self, ty: &Ty<'g>, symbol: Symbol) -> Ty<'g> {
         let Some(item) = self.item_of(symbol) else { return Ty::Unknown };
-        let given: Vec<_> = self.arguments(ty, &item, item.name).into_iter().collect();
+        let given: Vec<_> = self.arguments(ty, &item).into_iter().collect();
         self.type_of_item(item).with_each(&given)
     }
 

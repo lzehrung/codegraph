@@ -32,7 +32,7 @@ use super::facts::{
     Use, UseId, GLOBAL_PATH,
 };
 use super::name::{hash_of, HashedMap, Name};
-use super::rules::{Memory, Relation, Rules};
+use super::rules::{At, Memory, Reach, Relation, Rules};
 use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
 #[cfg(test)]
@@ -443,26 +443,34 @@ fn opened(facts: &FileFacts, results: &FileResults) -> (HashSet<UseId>, HashSet<
     (names, loads.filter(|import| !known.contains(import)).collect())
 }
 
-/// The first of some names behind a dot that means something else as soon as it is spelled `name`, and some members are,
-/// which only `then` knows.
-pub(crate) fn changed_behind_dot(
+/// The first of some uses that means something else as soon as some declarations have another name, which only `then` knows.
+pub(crate) fn changed(
     file: FileId,
     facts: &FileFacts,
     (now, then): (Reader, Reader),
-    name: Name,
     mut uses: impl Iterator<Item = UseId>,
 ) -> Option<UseId> {
     let (now, then) = (Resolver::new(file, facts, now), Resolver::new(file, facts, then));
-    let parted = |resolver: &Resolver, found| resolver.parted(std::iter::once(found));
+    // The number of a set means nothing to another resolver.
+    let meant = |resolver: &Resolver, found| match found {
+        Resolution::OneOf(set) => (Vec::new(), Vec::new(), Some(resolver.sets.borrow()[set as usize].clone())),
+        found => {
+            let (targets, others) = resolver.parted(std::iter::once(found));
+            (targets, others, None)
+        }
+    };
+    // Where a bare name can be a member, the lookup of each name says all that there is to know about it.
+    let is_whole = facts.rules().reaches(At::Bare, Reach::Member);
     uses.find(|id| {
-        let each = &facts.uses[*id];
-        let Place::Member(of) = each.place else { return false };
-        let found = then.behind_dot(each, of, name);
+        if !is_whole && !matches!(facts.uses[*id].place, Place::Member(_)) {
+            return false;
+        }
+        let found = then.resolve(*id);
         // What a module exports is no member, so nothing finds it here.
-        let is_known = found.is_found() || matches!(found, Resolution::Ambiguous(_));
+        let is_known = is_whole || found.is_found() || matches!(found, Resolution::Ambiguous(_));
         // A value that nobody follows can be of a type that gets both, unless the family has compared the types.
         let is_unseen = facts.rules().related.is_none() && matches!(found, Resolution::Unresolved(_));
-        is_unseen && !found.is_missing() || is_known && parted(&now, now.resolve(*id)) != parted(&then, found)
+        is_unseen && !found.is_missing() || is_known && meant(&now, now.resolve(*id)) != meant(&then, found)
     })
 }
 
@@ -540,9 +548,16 @@ impl<'g> Resolver<'g> {
         resolution
     }
 
+    /// What a use is called, or will be once somebody has given what it means another name.
+    fn name_of(&self, id: UseId) -> Name {
+        match self.reader.renamed {
+            Some(renamed) if renamed.sites.contains(&(self.file, id)) => renamed.new,
+            _ => self.facts.name(self.facts.uses[id].name),
+        }
+    }
+
     fn look_up(&self, id: UseId) -> Resolution {
-        let each = &self.facts.uses[id];
-        let name = self.facts.name(each.name);
+        let (each, name) = (&self.facts.uses[id], self.name_of(id));
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
@@ -914,6 +929,7 @@ impl<'g> Resolver<'g> {
                 Opening::Unsaid => Ty::Unknown,
             };
             let NameShape { name, usage, .. } = at.name(id);
+            let name = if at.is_own() { self.name_of(id) } else { name };
             let found = self.member(&ty, name, usage, at.file());
             if found == Resolution::Unresolved(Reason::MayBeHidden) {
                 is_hidden = true;

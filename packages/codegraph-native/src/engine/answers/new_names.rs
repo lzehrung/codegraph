@@ -23,8 +23,8 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
-use crate::engine::resolve::{changed_behind_dot, ImportTarget, Module};
-use crate::engine::rules::Relation;
+use crate::engine::resolve::{changed, ImportTarget, Module};
+use crate::engine::rules::{At, Reach, Relation, Sharing};
 use crate::engine::tables::{FileId, Given, Modules, Renamed, Symbol, ThingKey};
 use crate::engine::work::{count, Work};
 
@@ -43,7 +43,7 @@ pub(super) fn conflicts(
     let mut found = in_types(generation, &own, new);
     if found.is_empty() && !is_taken {
         found.extend(inherited(generation, &each, new));
-        found.extend(behind_dots(generation, &own, sites, (old, new)));
+        found.extend(read_again(generation, &own, sites, (old, new)));
         found.extend(behind_interfaces(generation, &own, new));
     }
     found.extend(in_scopes(generation, &each, sites, new));
@@ -61,7 +61,11 @@ pub(super) fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = Use
 
 /// The members with a name, and the type parameters, which stand in one table with them: those in some files, and all that
 /// other files can see.
-fn members_of<'g>(generation: &'g Generation, name: Name, mut files: Vec<FileId>) -> Vec<(FileId, UseId, &'g Decl)> {
+pub(super) fn members_of<'g>(
+    generation: &'g Generation,
+    name: Name,
+    mut files: Vec<FileId>,
+) -> Vec<(FileId, UseId, &'g Decl)> {
     files.extend(generation.mentions().of([About::Name(name)]));
     generation.mentions().sort(&mut files);
     let known = files.into_iter().filter_map(|file| Some((file, generation.facts(file)?)));
@@ -109,26 +113,34 @@ fn inherited(generation: &Generation, targets: &[Declared], name: Name) -> Optio
     })
 }
 
-/// A name behind a dot that would not mean what it means now: a use of the member that finds another one by the new name, or
-/// a use of that name that finds the member, because the type before the dot gets both from other types.
-fn behind_dots(
+/// A use that would not mean what it means now: one of the member that finds another one by the new name, or one of that
+/// name that finds the member, because the type before the dot gets both from other types.
+fn read_again(
     generation: &Generation,
     own: &[(FileId, &Decl)],
     sites: &[Site],
     (old, new): (Name, Name),
 ) -> Option<Doubt> {
-    let members = own.iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER));
+    let is_program = generation.facts(own.first()?.0)?.rules().sharing == Sharing::Program;
+    // The namespaces of a program have its types like members.
+    let members =
+        own.iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER) || is_program && !decl.flags.has(Flags::LOCAL));
     let members: HashSet<_> = members.map(|(file, decl)| Symbol { file: *file, stable: decl.stable }).collect();
     let files = generation.mentions().of([About::Name(new)]);
-    if members.is_empty() || files.is_empty() {
+    // Any value of an outside type can have a member that nobody here writes, and it counts before a function of the project.
+    let is_extension = own.iter().any(|(_, decl)| decl.flags.has(Flags::EXTENSION));
+    let is_spelled = !files.is_empty();
+    if members.is_empty() || !is_spelled && !is_extension {
         return None;
     }
-    let renamed = Renamed { members, old, new };
+    let renamed = Renamed { members, old, new, sites: sites.iter().map(|site| (site.file, site.at)).collect() };
     let changed = |(file, uses): (FileId, Vec<UseId>)| {
         let (now, mut then) = (generation.reader(), generation.reader());
         then.renamed = Some(&renamed);
-        let at = changed_behind_dot(file, generation.facts(file)?, (now, then), new, uses.into_iter())?;
-        Some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) })
+        let at = changed(file, generation.facts(file)?, (now, then), uses.into_iter())?;
+        // Nobody here spells a name that only something from outside can have.
+        let kind = if is_spelled { DoubtKind::Captured } else { DoubtKind::Outside };
+        Some(Doubt { kind, file, at: Some(at) })
     };
     let own = sites.chunk_by(|one, other| one.file == other.file);
     let own = own.map(|part| (part[0].file, part.iter().map(|site| site.at).collect()));
@@ -315,7 +327,9 @@ fn in_scopes(generation: &Generation, own: &[Declared], sites: &[Site], name: Na
     if let Some((file, _)) = rooms.keys().filter(is_given).min() {
         return Some(Doubt { kind: DoubtKind::Taken, file: *file, at: None });
     }
-    let meaning = meaning.filter(|_| !rooms.is_empty())?;
+    // Where a bare name can be a member, a variable of the new name takes it over.
+    let has_bare_members = generation.facts(own.first()?.file)?.rules().reaches(At::Bare, Reach::Member);
+    let meaning = meaning.filter(|_| has_bare_members || !rooms.is_empty())?;
     files.extend(sites.iter().map(|site| site.file));
     generation.mentions().sort(&mut files);
     let captured = |file, at| Some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) });

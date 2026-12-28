@@ -215,9 +215,13 @@ impl Row {
                 rows.extend(is_replacing.then(|| (Key::Replacing.into(), Row::Open)));
                 let names = manifest.factories().iter().flat_map(|factory| factory.split('.').enumerate());
                 rows.extend(names.map(|(at, name)| (Key::Factory(Name::new(name), at > 0).into(), Row::Open)));
-                let keys = [Some(Key::Manifest(rules.key(path))), manifest.name(path).map(Key::Named)];
+                let mut keys: Vec<KeyHash> =
+                    manifest.names(path).into_iter().map(|name| Key::Named(name).into()).collect();
+                keys.push(Key::Manifest(rules.key(path)).into());
+                keys.sort_unstable();
+                keys.dedup();
                 let manifest = Arc::new(manifest);
-                rows.extend(keys.into_iter().flatten().map(|key| (key.into(), Row::Manifest(manifest.clone()))));
+                rows.extend(keys.into_iter().map(|key| (key, Row::Manifest(manifest.clone()))));
             }
             None => {}
         }

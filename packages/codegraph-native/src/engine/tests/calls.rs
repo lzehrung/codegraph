@@ -267,7 +267,7 @@ fn no_rename_of_a_name_that_calls_can_use_is_safe() {
     for (kit, site) in [(SEND, "kit.py:2:12 port"), ("def send(port, /):|>return port", "kit.py:2:12 port")] {
         let now = engine(&[("kit.py", kit)]).now();
         let found = uses_of(&now, "kit.py", &code(kit), "send(|port", Purpose::Rename);
-        let doubt = (kit == SEND).then_some("Linked kit.py");
+        let doubt = (kit == SEND).then_some("Linked kit.py:1:10 port");
         assert_eq!(found, [Some(site), doubt].into_iter().flatten().collect::<Vec<_>>());
     }
 }

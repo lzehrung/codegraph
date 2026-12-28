@@ -126,7 +126,7 @@ impl<'g> Resolver<'g> {
         }
         match (receiver, self.item_behind(resolution)) {
             (Some(receiver), Some(item)) => {
-                let known = || self.member_type(&item, name.name, std::iter::once(receiver.clone()));
+                let known = || self.member_type(&item, std::iter::once(receiver.clone()));
                 match item.typing {
                     Typing::Unknown => known(),
                     Typing::Written(term) | Typing::Value(term) => {
@@ -135,9 +135,7 @@ impl<'g> Resolver<'g> {
                 }
             }
             // A type can have the member from one that it gives arguments: `class Users : Store<User>`.
-            (None, Some(item)) if item.flags.has(Flags::MEMBER) => {
-                self.member_type(&item, name.name, self.types_around(at, id))
-            }
+            (None, Some(item)) if item.flags.has(Flags::MEMBER) => self.member_type(&item, self.types_around(at, id)),
             _ => self.type_of(resolution),
         }
     }
@@ -151,26 +149,24 @@ impl<'g> Resolver<'g> {
     }
 
     /// The type of a member for whoever has it through one of these.
-    fn member_type(&self, item: &Item<'g>, name: Name, mut receivers: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+    fn member_type(&self, item: &Item<'g>, mut receivers: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
         let ty = self.type_of_item(*item);
         if !self.rules.applies_types || !ty.is_generic() {
             return ty;
         }
-        receivers
-            .find_map(|receiver| self.arguments(&receiver, item, name))
-            .map_or(ty.clone(), |own| ty.with_each(&[own]))
+        receivers.find_map(|receiver| self.arguments(&receiver, item)).map_or(ty.clone(), |own| ty.with_each(&[own]))
     }
 
     /// The type arguments for the types that a member of a receiver is written with, and the number of the parameter that
     /// takes the first one. They can also stand in what the type of the receiver extends. What it only promotes belongs to
     /// another declaration.
-    pub(super) fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>, name: Name) -> Option<(usize, Rc<[Ty<'g>]>)> {
+    pub(super) fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>) -> Option<(usize, Rc<[Ty<'g>]>)> {
         let receiver = receiver.clone().dereferenced();
         let (of, args) = if let Ty::Applied(of, args) = &receiver { (&**of, Some(args)) } else { (&receiver, None) };
         let (key, symbol) = of.thing()?;
         if let (Ty::Named { .. }, Some(symbol), Some(args)) = (of, symbol, args) {
             let item = self.item_of(symbol)?;
-            let is_own = member.path == of_name(path_of(item.path, name));
+            let is_own = member.path == of_name(path_of(item.path, member.name));
             if is_own && self.unit_of(member.symbol.file) == self.unit_of(symbol.file) {
                 return Some((item.first_type_parameter(), args.clone()));
             }
@@ -184,7 +180,7 @@ impl<'g> Resolver<'g> {
         above.find_map(|base| {
             let ty = self.eval_value(base.written);
             let ty = args.map_or(ty.clone(), |args| ty.with(args));
-            self.bounded(None, || self.arguments(&ty, member, name))
+            self.bounded(None, || self.arguments(&ty, member))
         })
     }
 

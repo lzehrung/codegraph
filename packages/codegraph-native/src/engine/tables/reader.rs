@@ -22,15 +22,17 @@ pub(crate) struct Reader<'g> {
     reads: RefCell<HashedSet<KeyHash>>,
     own: RefCell<HashedSet<Given>>,
     ends: RefCell<HashedMap<Given, Ends>>,
-    /// Members that have a new name as well for this reader.
+    /// Declarations that have a new name as well for this reader.
     pub renamed: Option<&'g Renamed>,
 }
 
-/// Members that somebody wants to give another name.
+/// Declarations that somebody wants to give another name.
 pub(crate) struct Renamed {
     pub members: HashSet<Symbol>,
     pub old: Name,
     pub new: Name,
+    /// The uses that take it with them.
+    pub sites: HashSet<(FileId, UseId)>,
 }
 
 /// What a result rests on. It holds as long as all of this is found again.
@@ -138,18 +140,28 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
-        let mut known: Candidates = self.rows(Key::Member(ty, meaning, name)).collect();
+    /// The declarations under a key with a name, and those that somebody wants to give the name.
+    fn named(&self, name: Name, key: impl Fn(Name) -> Key) -> Candidates {
+        let mut known: Candidates = self.rows(key(name)).collect();
         if let Some(Renamed { members, old, .. }) = self.renamed.filter(|renamed| renamed.new == name) {
-            let own: Candidates = self.rows(Key::Member(ty, meaning, *old)).collect();
+            let own: Candidates = self.rows(key(*old)).collect();
             known.found.extend(own.found.into_iter().filter(|each| members.contains(&each.symbol)));
         }
         known
     }
 
+    pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
+        self.named(name, |name| Key::Member(ty, meaning, name))
+    }
+
     /// The functions of a name that can stand behind the dot of a value of another type.
     pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {
-        self.rows(Key::Extension(unit, name)).collect()
+        self.named(name, |name| Key::Extension(unit, name))
+    }
+
+    /// Whether the settings of a project have the name of a declaration in them.
+    pub(crate) fn is_in_settings(&self, name: Name) -> bool {
+        self.rows(Key::Named(ManifestName::Used(name))).next().is_some()
     }
 
     /// The facts of a file whose rows lead into them. Whatever others can learn there is part of the print of the row.

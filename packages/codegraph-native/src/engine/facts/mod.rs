@@ -282,7 +282,7 @@ pub(crate) struct Scope {
     pub container: TypePath,
     /// Written with `=>`, which callers of the graph are told about functions without a name.
     pub is_arrow: bool,
-    /// Checked by the compiler but never called, such as the body of a Go blank function.
+    /// Checked by the compiler but never run, such as the body of a Go blank function or the names in documentation.
     pub is_discarded: bool,
     /// The function or class this is the body of; nothing for a function literal.
     pub decl: Option<DeclId>,
@@ -422,6 +422,8 @@ impl Flags {
     pub(crate) const NOMINAL: Self = Self(1 << 19);
     /// Written with `?`, so that a value of the type can lack it.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
+    /// The text writes a mark in front of the name that is no part of it: `@class` in C#.
+    pub(crate) const MARKED: Self = Self(1 << 21);
     /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
     /// language itself starts it, like `init` in Go.
     pub(crate) const REPLACED: Self = Self(1 << 22);
@@ -438,6 +440,10 @@ impl Flags {
     pub(crate) const VALUE_TYPE: Self = Self(1 << 27);
     /// Only code inside of the type that declares it can name it.
     pub(crate) const PRIVATE: Self = Self(1 << 28);
+    /// Takes the place of a member of a type above: `override`.
+    pub(crate) const OVERRIDES: Self = Self(1 << 29);
+    /// Other projects do not see it: `internal`.
+    pub(crate) const INTERNAL: Self = Self(1 << 31);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0

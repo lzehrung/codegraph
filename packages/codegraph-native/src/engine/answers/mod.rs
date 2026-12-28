@@ -2,6 +2,7 @@
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
 mod definition;
+mod dependencies;
 pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod go_structs;
@@ -22,6 +23,7 @@ use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{declared_at, definition, Answer};
+pub(crate) use dependencies::{dependencies, Dependency};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use members::Related;
 pub(crate) use modules::{module_references, ModuleName};

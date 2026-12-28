@@ -319,13 +319,11 @@ impl EngineGeneration {
         let (files, word) = (files.iter().map(|file| FileId(*file)), Name::new(&word));
         guarded(|| {
             let generation = &self.generation.aside();
-            match base {
-                Some(base) => {
-                    let news = generation.news_since(&base.generation, files);
-                    columns::modules(generation, news.into_iter(), word)
-                }
-                None => columns::modules(generation, files, word),
-            }
+            let files = match base {
+                Some(base) => generation.news_since(&base.generation, files),
+                None => files.collect(),
+            };
+            columns::modules(generation, &files, word, self.threads)
         })
     }
 

@@ -13,6 +13,7 @@ use super::mentions::{said, Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
 use super::resolve::{has_member, resolve_file, resolve_imports, FileResults, ImportResults};
+use super::rules::Sharing;
 use super::tables::{
     ChangedKeys, Contribution, FileId, FileState, KeyHash, Modules, News, Passed, Passes, PathKey, PathRules, Reader,
     Row, Tables, UnitId,
@@ -594,13 +595,18 @@ impl Generation {
     }
 
     /// The files among these whose modules say something else than in `base`: another text, or imports that lead
-    /// elsewhere. Another spelling of a path is news for whoever names it, so then all of them do.
+    /// elsewhere, or names where a file has no imports. Another spelling of a path is news for whoever names it, so then all of them do.
     pub(crate) fn news_since(&self, base: &Self, files: impl Iterator<Item = FileId>) -> Vec<FileId> {
         let is_respelled = self.files.iter().zip(&base.files).any(|(file, old)| file.path != old.path);
         let is_same = |id: &FileId| {
             let has_code = |old: &SourceFile| old.code() == self.file(*id).code();
+            let leads_alike = || {
+                let has_imports = self.head(*id).is_none_or(|facts| facts.rules().sharing != Sharing::Program);
+                has_imports || is_kept(&base.results, &self.results, id.index())
+            };
             // Where the imports lead is only taken over together with the text.
-            base.files.get(id.index()).is_some_and(has_code) && is_kept(&base.imports, &self.imports, id.index())
+            let is_same_text = base.files.get(id.index()).is_some_and(has_code);
+            is_same_text && is_kept(&base.imports, &self.imports, id.index()) && leads_alike()
         };
         files.filter(|id| is_respelled || !is_same(id)).collect()
     }

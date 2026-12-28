@@ -318,6 +318,9 @@ impl<'s> Builder<'s> {
         container: TypePath,
     ) -> DeclId {
         let span = self.spelled_range(node);
+        if self.source[node.byte_range()].starts_with('@') && !self.facts.text(name).starts_with('@') {
+            flags |= Flags::MARKED;
+        }
         if self.facts.scopes[scope].kind == ScopeKind::Namespace {
             // Whoever reaches the namespace can go on to the name.
             flags |= Flags::EXPORTED;

@@ -167,7 +167,7 @@ impl<'g> Resolver<'g> {
             return Some(false);
         }
         let owner = self.type_at(near.symbol.file, near.container);
-        let mut given: Vec<_> = owner.and_then(|owner| self.arguments(&owner, &far, name)).into_iter().collect();
+        let mut given: Vec<_> = owner.and_then(|owner| self.arguments(&owner, &far)).into_iter().collect();
         // The type parameters of both are the same ones.
         let same: Rc<[_]> = (0..count).map(|at| Ty::Outside(Origin::Named(Name::new(&format!("`{at}"))))).collect();
         given.push((far.first_type_parameter(), same.clone()));
@@ -647,8 +647,8 @@ impl<'g> Resolver<'g> {
         let (each, at) = (&self.facts.uses[id], self.own(call.callee));
         let name = self.facts.name(each.name);
         let owner = match each.place {
-            Place::Member(of) => self.arguments(&self.eval_value(self.own(of)), item, name),
-            _ => self.types_around(at, id).find_map(|ty| self.arguments(&ty, item, name)),
+            Place::Member(of) => self.arguments(&self.eval_value(self.own(of)), item),
+            _ => self.types_around(at, id).find_map(|ty| self.arguments(&ty, item)),
         };
         let mut given: Vec<_> = owner.into_iter().collect();
         let (count, first) = (item.type_parameters(), item.first_type_parameter());

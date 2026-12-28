@@ -37,7 +37,7 @@ use crate::engine::tables::{FileId, DATA};
 use crate::engine::work::{count, Work};
 
 /// A type by its file and its path there. Not every type has a declaration.
-type Holder = (FileId, TypePath);
+pub(super) type Holder = (FileId, TypePath);
 
 /// How many types behind each other are followed.
 const MAX_DEPTH: u32 = 32;
@@ -190,7 +190,7 @@ fn gives(base: &Base, is_static: bool) -> bool {
 }
 
 /// The types around one that have the member too, step by step.
-struct Kin<'g> {
+pub(super) struct Kin<'g> {
     generation: &'g Generation,
     family: Family,
     is_static: bool,
@@ -203,12 +203,23 @@ struct Kin<'g> {
 }
 
 impl<'g> Kin<'g> {
-    fn new(generation: &'g Generation, family: Family) -> Self {
+    pub(super) fn new(generation: &'g Generation, family: Family) -> Self {
         let (seen, open, having) = (HashMap::new(), Vec::new(), RefCell::default());
         Self { generation, family, is_static: false, threads: 1, seen, open, having }
     }
 
-    fn enter(&mut self, holder: Holder, is_whole: bool) {
+    pub(super) fn with(self, threads: usize) -> Self {
+        Self { threads, ..self }
+    }
+
+    /// The next of the types that somebody has entered, or of those below them.
+    pub(super) fn next_below(&mut self, doubts: &mut Vec<Doubt>) -> Option<Holder> {
+        let (holder, _) = self.open.pop()?;
+        self.enter_extending(holder, doubts);
+        Some(holder)
+    }
+
+    pub(super) fn enter(&mut self, holder: Holder, is_whole: bool) {
         let was = self.seen.get(&holder).copied();
         if was.is_none_or(|was| is_whole && !was) {
             self.seen.insert(holder, is_whole);

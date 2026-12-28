@@ -63,12 +63,17 @@ impl Manifest {
     }
 
     /// The name under which others import what the manifest at a path stands for.
-    pub(super) fn name(&self, path: &str) -> Option<ManifestName> {
+    pub(super) fn names(&self, path: &str) -> Vec<ManifestName> {
         match self {
-            Self::GoModule(module) => Some(ManifestName::Module(Name::new(&module.path))),
-            Self::Package(package) => package.name.as_deref().map(|name| ManifestName::Package(Name::new(name))),
-            Self::Unread if path.ends_with("/package.json") => Some(ManifestName::AnyPackage),
-            _ => None,
+            Self::GoModule(module) => vec![ManifestName::Module(Name::new(&module.path))],
+            Self::Package(package) => package.name.iter().map(|name| ManifestName::Package(Name::new(name))).collect(),
+            Self::Unread if path.ends_with("/package.json") => vec![ManifestName::AnyPackage],
+            Self::Usings(usings) => {
+                let words =
+                    usings.iter().flat_map(|using| using.split(|each: char| !each.is_alphanumeric() && each != '_'));
+                words.map(|word| ManifestName::Used(Name::new(word))).collect()
+            }
+            _ => Vec::new(),
         }
     }
 }
@@ -82,4 +87,6 @@ pub(crate) enum ManifestName {
     Package(Name),
     /// A Node package whose name nobody could read.
     AnyPackage,
+    /// Something that code declares and that the manifest uses.
+    Used(Name),
 }
