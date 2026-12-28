@@ -628,6 +628,17 @@ class Own(Mid):|>def run(self): pass|class Free(Base):|>def stop(self): pass";
     assert!(renamed(&format!("{private}|Own()._Top__go()"), "class Top:\n    def |__go").contains("OpenUse"));
 }
 
+/// `_Account__limit` is how code outside of the class `Account` spells its `__limit`.
+#[test]
+fn a_new_name_does_not_spell_a_private_one() {
+    let text = "class Account:\n    def __limit(self): pass\n    def pay(self): pass\n";
+    let now = Fixture::new(&[("job.py", text)]).now();
+    for (name, is_refused) in [("_Account__limit", true), ("_limit", false), ("_Account_limit", false)] {
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, "job.py", text, "def |pay"), name, 1));
+        assert_eq!(found.iter().any(|line| line.starts_with("Captured")), is_refused, "{name} {found:?}");
+    }
+}
+
 #[test]
 fn a_label_names_what_creates_a_value() {
     let cases = [

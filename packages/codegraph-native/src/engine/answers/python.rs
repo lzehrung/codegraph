@@ -114,7 +114,12 @@ pub(crate) fn new_name_obstacle(
     sites: &[Site],
     name: &str,
 ) -> Option<Doubt> {
-    let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target));
+    // Whoever writes `_Account__limit` means `__limit` of the class `Account`.
+    let spells = || {
+        let at = generation.facts(target.file)?.declaring_use(target.decl);
+        python::behind_class(name).map(|_| Doubt { kind: DoubtKind::Captured, file: target.file, at })
+    };
+    let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
     let found = found.or_else(|| apart(generation, targets, sites, name)).or_else(|| shown(generation, target, sites));
     let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
     let found = found.or_else(|| beside(generation, targets, sites));
