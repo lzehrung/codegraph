@@ -1,6 +1,8 @@
 //! The edges of the detailed symbol graph. Its nodes are the declarations and imports of the modules themselves.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::definition::data_behind;
 use super::{is_type, name_in, qualifier, Declared, Through};
@@ -66,25 +68,31 @@ pub(crate) enum Extent {
     Members,
 }
 
-/// How many files are open at a time, together with those that they lead to.
-const AT_ONCE: usize = 256;
-
 /// The edges that start in `files`, file by file. What members of related types mean to each other is left to the
 /// pass over the finished graph, which also sees the files of other engines.
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
-    let mut whole = Graph::default();
-    for files in files.chunks(AT_ONCE) {
-        let generation = &generation.aside();
-        let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
-            let mut part =
-                FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashedSet::default() };
-            part.collect();
-            part.graph
-        });
-        for part in parts {
-            whole.edges.extend(part.edges);
-            whole.outer_calls.extend(part.outer_calls);
+    let view = Mutex::new(Arc::new(generation.aside()));
+    let latest = || view.lock().unwrap_or_else(PoisonError::into_inner);
+    // Whoever starts the largest file last keeps all other threads waiting, so it goes first.
+    let mut order: Vec<_> = files.iter().copied().enumerate().collect();
+    order.sort_by_key(|(_, file)| Reverse(generation.head(*file).map_or(0, FileFacts::bytes_at_rest)));
+    let mut parts = parallel::map(&order, parallel::threads_for(files.len(), threads), |&(place, file)| {
+        let generation = latest().clone();
+        let mut part =
+            FileGraph { generation: &generation, file, extent, graph: Graph::default(), seen: HashedSet::default() };
+        part.collect();
+        // Nobody waits for the others. A view that has opened much goes with the last file that still reads it.
+        let mut latest = latest();
+        if let Some(next) = generation.settled().filter(|_| Arc::ptr_eq(&latest, &generation)) {
+            *latest = Arc::new(next);
         }
+        (place, part.graph)
+    });
+    parts.sort_unstable_by_key(|(place, _)| *place);
+    let mut whole = Graph::default();
+    for (_, part) in parts {
+        whole.edges.extend(part.edges);
+        whole.outer_calls.extend(part.outer_calls);
     }
     whole
 }

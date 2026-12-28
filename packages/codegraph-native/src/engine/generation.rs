@@ -205,10 +205,6 @@ pub(crate) struct Generation {
 /// them each time takes ten times as long as the answers.
 pub(crate) const MOST_OPEN: usize = 32 << 20;
 
-/// An update leaves such a part of the room open, which is all of a project with 5 MB of source. With the whole room, a
-/// project of 27 MB takes 90 MB more, and no answer comes measurably sooner.
-const OF_UPDATE: usize = 4;
-
 /// Files with all that they say at hand.
 struct Open {
     files: Lazy<FileFacts>,
@@ -282,16 +278,23 @@ impl Generation {
         Self { state: Arc::new(state), opened, before: vec![Arc::new(before)], room }
     }
 
+    /// The room for what an update leaves open, and for a look at many files. All of a project with 5 MB of source fits in.
+    /// With the whole room, one of 27 MB takes 90 MB more, and no answer comes measurably sooner.
+    fn small_room(&self) -> usize {
+        self.room / 4
+    }
+
     /// A view of the same state for a look at many files. What it opens goes with it.
     pub(crate) fn aside(&self) -> Self {
         let before = std::iter::once(&self.opened).chain(&self.before).cloned().collect();
-        Self { state: self.state.clone(), opened: Arc::new(Open::new(self.files.len())), before, room: self.room }
+        let (state, opened) = (self.state.clone(), Arc::new(Open::new(self.files.len())));
+        Self { state, opened, before, room: self.small_room() }
     }
 
     /// The view for the next question, if this one has used up its room.
     pub(crate) fn settled(&self) -> Option<Self> {
         let is_full = self.opened.bytes.load(Ordering::Relaxed) > self.room;
-        is_full.then(|| Self { before: vec![self.opened.clone()], ..self.aside() })
+        is_full.then(|| Self { before: vec![self.opened.clone()], room: self.room, ..self.aside() })
     }
 
     pub(crate) fn empty(rules: PathRules, room: usize) -> Self {
@@ -368,7 +371,7 @@ impl Generation {
                 let id = FileId(index as u32);
                 let is_left = file.has_facts_of(self.files.get(index)) && open.get(id).is_none();
                 let Some((head, facts)) = file.facts.as_ref().zip(last.get(id)).filter(|_| is_left) else { continue };
-                if open.has_room(head.bytes_at_rest(), self.room / OF_UPDATE) {
+                if open.has_room(head.bytes_at_rest(), self.small_room()) {
                     open.files[index].get_or_init(|| facts.clone());
                 }
             }
@@ -582,7 +585,7 @@ impl Generation {
         });
         file.outcome = problem.map_or(Outcome::Read, Outcome::Failed);
         let at_rest = facts.to_rest();
-        let stays = open.has_room(at_rest.as_slice().len(), self.room / OF_UPDATE);
+        let stays = open.has_room(at_rest.as_slice().len(), self.small_room());
         file.take_facts(&facts, at_rest);
         if stays {
             open.files[change.file.index()].get_or_init(|| Arc::new(facts));
