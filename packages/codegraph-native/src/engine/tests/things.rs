@@ -484,6 +484,15 @@ fn a_type_and_a_function_of_one_name_are_no_variants() {
     assert_eq!(twins("fast.go:7:6 Open"), "[\"slow.go:7:6 Open\"]");
 }
 
+/// Each clause of a type switch narrows the type of the variable, and declares none of its own.
+#[test]
+fn a_clause_that_narrows_a_type_declares_nothing() {
+    let switch = "package kit\n\nfunc run(value any) int {\n\tswitch it := value.(type) {\n\tcase int:\n\t\treturn it\n\t}\n\treturn 0\n}\n";
+    let now = Fixture::new(&[("go.mod", "module kit\n"), ("kit.go", switch)]).now();
+    let line = everything(&now).into_iter().find(|line| line.starts_with("kit.go:4:9 it used")).unwrap();
+    assert!(line.ends_with("doubts [] twins []"), "{line}");
+}
+
 /// A lookup of a name that many blocks add to must not look at all of them. A list goes through every file with the name.
 #[test]
 fn too_many_blocks_of_one_name_leave_a_doubt() {

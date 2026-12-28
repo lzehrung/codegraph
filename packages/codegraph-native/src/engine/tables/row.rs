@@ -33,6 +33,8 @@ pub(crate) enum Row {
         inside: Option<PathKey>,
     },
     Space(PathKey),
+    /// A part of a namespace, by its stable identity.
+    Namespace(u64),
     Decl {
         stable: u64,
         kind: DeclKind,
@@ -131,6 +133,11 @@ fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec
 }
 
 impl Row {
+    /// Whether all files that have such a row say the same, so that a new one is no news for those who asked.
+    pub(super) fn is_one_for_all(&self) -> bool {
+        matches!(self, Self::Space(_) | Self::Namespace(_))
+    }
+
     /// What a listed file contributes. `facts` is nothing for a file of another engine and for one without a text.
     pub(crate) fn of_file(
         rules: &PathRules,
@@ -152,7 +159,8 @@ impl Row {
             let place = language.and_then(|language| match language.rules().sharing {
                 Sharing::Package => Some(directory),
                 Sharing::Scripts => Some(rules.key(&rules.root)),
-                Sharing::File => None,
+                // Whoever finds no name there takes it for one of a package.
+                Sharing::Program | Sharing::File => None,
             });
             rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
             return Contribution::new(rows);
@@ -160,6 +168,7 @@ impl Row {
         let package = facts.package.map(|name| facts.name(name));
         let unit = match facts.rules().sharing {
             Sharing::Package => UnitId::package(directory, package.unwrap_or(Name::new(""))),
+            Sharing::Program => UnitId::program(facts.language.family()),
             Sharing::Scripts | Sharing::File => UnitId::file(file),
         };
         let conditions = (facts.rules().conditions)(path, facts.build_tag.as_ref());
@@ -278,11 +287,18 @@ impl Rows<'_> {
             let name = facts.name(decl.name);
             // Nobody finds a declaration by its name that is replaced or inside a function, but an export can mean it, or a
             // term that was written before.
-            let is_replaced = decl.flags.has(Flags::REPLACED) || decl.flags.has(Flags::LOCAL) && !member;
+            let is_replaced = decl.flags.has(Flags::REPLACED)
+                || decl.flags.has(Flags::TYPE_PARAMETER)
+                || decl.flags.has(Flags::LOCAL) && !member;
             // A Go method stands at the top of its file and still belongs to its type.
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             let is_private = scope == ScopeKind::Namespace && !decl.flags.has(Flags::EXPORTED);
-            for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private) {
+            // Thousands of files can have a part of one, and whoever names it asks for no more than the first.
+            let is_space = decl.kind == DeclKind::Namespace && facts.rules().sharing == Sharing::Program;
+            if is_space {
+                self.push(Key::Namespace(self.type_key(decl.container), name), Row::Namespace(decl.stable));
+            }
+            for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
                 if decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::LOOSE) {
                     // Nobody knows what has the name in the end.
@@ -296,6 +312,9 @@ impl Rows<'_> {
                     let ty = self.type_key(meant.path);
                     let flags = meant.flags | conditional;
                     let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                    if decl.flags.has(Flags::EXTENSION) {
+                        self.push(Key::Extension(self.unit, name), row.clone());
+                    }
                     if decl.container & GLOBAL_PATH != 0 && has_parts(facts, &facts.scopes[decl.scope]) {
                         let all = ThingKey::new(UnitId::global(), self.file, decl.container);
                         self.push(Key::Member(all, meaning, name), row.clone());

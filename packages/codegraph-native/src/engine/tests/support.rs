@@ -235,7 +235,7 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
             place(generation, symbol.file, decl.span.start, facts.text(decl.name))
         }
         Resolution::Several(set) | Resolution::OneOf(set) => {
-            let Set { targets, rest } = &generation.results(file).unwrap().sets[set as usize];
+            let Set { targets, rest, .. } = &generation.results(file).unwrap().sets[set as usize];
             let rest = rest.filter(|_| matches!(resolution, Resolution::Several(_)));
             let each = targets.iter().map(|target| Resolution::from(*target)).chain(rest);
             let shown = each.map(|each| describe(generation, file, each)).collect::<Vec<_>>().join(" + ");

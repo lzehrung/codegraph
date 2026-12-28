@@ -158,8 +158,11 @@ pub(crate) fn related(
 /// What the token of a declaration declares: `constructor(private store: Store)` makes a field and a parameter.
 pub(super) fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ {
     let near = [id.index().checked_sub(1), Some(id.index()), Some(id.index() + 1)].into_iter().flatten();
-    let is_same =
-        move |at: &usize| facts.decls.as_slice().get(*at).is_some_and(|decl| decl.span == facts.decls[id].span);
+    let is_same = move |at: &usize| {
+        let both = facts.decls.as_slice().get(*at).map(|decl| [decl, &facts.decls[id]]);
+        // What only narrows a type is no declaration of its own.
+        both.is_some_and(|both| both[0].span == both[1].span && both.iter().all(|decl| decl.narrows.is_none()))
+    };
     near.filter(is_same).map(DeclId::new)
 }
 

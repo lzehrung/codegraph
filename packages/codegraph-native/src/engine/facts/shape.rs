@@ -210,7 +210,7 @@ impl<'f> Printer<'f> {
             Term::Loaded(import) => self.add(self.facts.import_shape(import)),
             Term::This { class, instance } => self.add((class, instance)),
             Term::Literal(literal) => self.add(literal),
-            Term::Inline(path) => self.add(path),
+            Term::Inline(path) | Term::Space(path) => self.add(path),
             Term::Function(signature) => self.signature(signature),
             Term::Element { of, part } => {
                 self.add(part);

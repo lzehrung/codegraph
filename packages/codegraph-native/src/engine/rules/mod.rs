@@ -20,8 +20,8 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Roles, TermId, Usage,
-    UseId,
+    is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Roles,
+    TermId, Usage, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
@@ -47,6 +47,9 @@ impl Family {
 pub(crate) enum Sharing {
     /// The files of a directory with the same package clause.
     Package,
+    /// All files of the family. What stands in a namespace has its path in front, so that no two files need to know of each
+    /// other to add to one.
+    Program,
     /// None, except that every file sees the names of a script, which is a file that is no module.
     Scripts,
     /// None. Whoever wants a name of another file asks that file.
@@ -120,12 +123,15 @@ pub(crate) struct Rules {
     pub skim: fn(&str, &mut Builder),
     /// Which kinds of nodes matter before any rule reads the tree? Every named token that is not listed is a name.
     pub kinds: &'static [(Kind, &'static [&'static str])],
+    /// Which symbols of `#if` hold in the build that is read? Nothing in a language where a text is all one build.
+    pub symbols: Option<fn(&str) -> bool>,
     /// What stands between the quotes of a string without holes? Nothing for any other node.
     pub quoted: fn(Node) -> Option<Range<usize>>,
     /// What is the one spelling of a name that can be written with other characters?
     pub normal: Option<fn(Cow<'_, str>) -> Cow<'_, str>>,
-    /// Do types have names of their own, so that a value of the same spelling is something else?
-    pub has_type_names: bool,
+    /// Do types have names of their own, so that a value of the same spelling is something else? Then this is which of the
+    /// two code names behind `new`.
+    pub type_names: Option<Meaning>,
     /// Do type arguments take the place of the type parameters in a declaration?
     pub applies_types: bool,
     /// Which files share the names at the top of a file?

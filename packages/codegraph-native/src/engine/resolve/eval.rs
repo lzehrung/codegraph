@@ -66,6 +66,9 @@ impl<'g> Resolver<'g> {
             Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
             Term::Loaded(import) => self.loaded(at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
+            Term::Space(path) => {
+                self.type_key(at.file(), path).map_or(Ty::Unknown, |key| Ty::Inline(key, None).type_name())
+            }
         }
     }
 
@@ -90,7 +93,9 @@ impl<'g> Resolver<'g> {
         let name = at.name(id);
         // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
         let receiver = name.of.map(|of| self.eval_value(at.at(of)));
-        if let Some(outside @ Ty::Outside(_)) = receiver {
+        // The project can have a function for the values of an outside type.
+        let is_added = || at.is_own() && matches!(self.meaning(at, id), Resolution::Target(_) | Resolution::OneOf(_));
+        if let Some(outside @ Ty::Outside(_)) = receiver.clone().filter(|_| !is_added()) {
             let is_given = self.facts.is_untyped && self.reader.is_given(name.name);
             return if is_given { Ty::Unknown } else { outside };
         }
@@ -175,15 +180,25 @@ impl<'g> Resolver<'g> {
             return self.resolve(id);
         }
         let name = at.name(id);
-        if let (Bound::Here(_) | Bound::Import(_) | Bound::Outer, Some(found)) = (name.bound, self.opened(at, id)) {
-            return found;
+        let mut is_hidden = false;
+        if matches!(name.bound, Bound::Here(_) | Bound::Import(_) | Bound::Outer) {
+            let (found, hides) = self.opened(at, id);
+            if let Some(found) = found {
+                return if hides { self.unless_hidden(found) } else { found };
+            }
+            is_hidden = hides;
         }
-        match (name.of, name.bound) {
+        let found = match (name.of, name.bound) {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
             (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
             (None, Bound::Import(import)) => (self.rules.imported)(self, at, import, name.usage),
             (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
+        };
+        if is_hidden {
+            self.unless_hidden(found)
+        } else {
+            found
         }
     }
 
@@ -192,8 +207,10 @@ impl<'g> Resolver<'g> {
             Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
             Resolution::Target(symbol) => self.item_of(symbol).map_or(Ty::Unknown, |item| self.type_of_item(item)),
             Resolution::Several(set) => {
-                let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
-                let each = targets.iter().map(|target| Resolution::from(*target)).chain(rest);
+                let Set { targets, rest, is_one } = self.sets.borrow()[set as usize].clone();
+                // Whoever has one part of a type has all of it.
+                let count = if is_one { 1 } else { targets.len() };
+                let each = targets[..count].iter().map(|target| Resolution::from(*target)).chain(rest);
                 let types = each.map(|each| match each {
                     Resolution::External => Ty::Outside(self.origin()),
                     each => self.type_of(each),

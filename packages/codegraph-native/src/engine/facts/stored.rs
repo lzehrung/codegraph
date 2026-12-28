@@ -159,6 +159,9 @@ impl Stored for Names {
         let starts = std::iter::once(&0).chain(&self.ends);
         self.ends.iter().zip(starts).for_each(|(end, start)| (end - start).put(out));
         out.extend_from_slice(self.texts.as_bytes());
+        // Of a few names the text is not all that they are known by.
+        let is_other = |(id, name): &(NameId, Name)| Name::new(self.text(*id)) != *name;
+        self.iter().filter(is_other).map(|(id, name)| (id.index() as u32, name.0)).collect::<Vec<_>>().put(out);
     }
 
     fn take(from: &mut &[u8]) -> Option<Self> {
@@ -171,6 +174,9 @@ impl Stored for Names {
             let (text, others) = texts.split_at_checked(len as usize)?;
             names.push(Name::new(text), text);
             texts = others;
+        }
+        for (at, known) in Vec::<(u32, u64)>::take(from)? {
+            *names.names.get_mut(at as usize)? = Name(known);
         }
         names.shrink();
         Some(names)
@@ -461,7 +467,7 @@ stored_fields! {
         passes_on, is_untyped, shares, note
     }
     Details {
-        scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, given, derived,
+        scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, also, given, derived,
         by_stable
     }
 }
@@ -489,7 +495,7 @@ stored_variants! {
         10 Dereference(term), 11 Either(left, right), 12 Await(term), 13 Function(signature), 14 Inline(path),
         15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),
-        25 ConstraintOf { base, index }
+        25 ConstraintOf { base, index }, 26 Space(path)
     }
     BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }

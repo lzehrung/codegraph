@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use super::{At, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
-use crate::engine::facts::{ecma, Decl, Flags, Kind, Usage};
+use crate::engine::facts::{ecma, Decl, Flags, Kind, Meaning, Usage};
 use crate::engine::generation::Generation;
 use crate::engine::resolve;
 
@@ -24,9 +24,10 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["optional_parameter", "pair", "required_parameter"]),
         (Kind::BLOCK, &["ambient_declaration", "module"]),
     ],
+    symbols: None,
     quoted: ecma::quoted,
     normal: None,
-    has_type_names: true,
+    type_names: Some(Meaning::VALUE),
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
     sharing: Sharing::Scripts,

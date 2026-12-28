@@ -3,6 +3,7 @@
 //! A language module walks the tree once and fills a [`FileFacts`]. Resolving, updates and answers only read facts, so
 //! the tree is dropped as soon as they are built, and equal text always gives equal facts.
 
+mod arms;
 mod builder;
 mod docs;
 pub(crate) mod ecma;
@@ -40,7 +41,7 @@ pub(crate) use tokens::{Kind, Roles};
 pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
 
-    use super::{Arc, FileFacts, Place, Roles, Rules, Term};
+    use super::{Arc, FileFacts, Language, Place, Roles, Rules, Term};
 
     pub(crate) use super::builder::{Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
@@ -67,6 +68,14 @@ pub(crate) mod testing {
         static DEFECT: RefCell<Option<Defect>> = const { RefCell::new(None) };
         static RULES: Cell<Option<fn(&str) -> FileFacts>> = const { Cell::new(None) };
         static TABLE: Cell<Option<&'static Rules>> = const { Cell::new(None) };
+    }
+
+    /// The text that the rules of a language read, with blanks for what the build leaves out.
+    pub(crate) fn read_arms(language: Language, source: &str) -> String {
+        let grammar = crate::languages::language_for_id(language.id()).unwrap();
+        let tree = crate::parser_pool::parse_source(source, language.id(), &grammar).unwrap();
+        let active = language.rules().symbols.and_then(|has| super::arms::active(source, tree.root_node(), has));
+        active.map_or(source.to_string(), |(text, _)| text)
     }
 
     /// Runs `work` as if every text were written in the language that `rules` read.
@@ -321,7 +330,7 @@ impl DeclKind {
     /// What the name of such a declaration stands for, unless its content says otherwise.
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
-            _ if !rules.has_type_names => Meaning::VALUE,
+            _ if rules.type_names.is_none() => Meaning::VALUE,
             Self::Interface | Self::Type => Meaning::TYPE,
             Self::Class => Meaning::VALUE | Meaning::TYPE,
             Self::Enum => Meaning::ANY,
@@ -420,6 +429,8 @@ impl Flags {
     pub(crate) const PART: Self = Self(1 << 23);
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
     pub(crate) const VARIANT: Self = Self(1 << 24);
+    /// A function that is called behind a dot on a value of a type that does not declare it.
+    pub(crate) const EXTENSION: Self = Self(1 << 25);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -553,7 +564,8 @@ impl Usage {
     /// The meanings under which a name in such a place is looked up.
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
-            _ if !rules.has_type_names => Meaning::VALUE,
+            _ if rules.type_names.is_none() => Meaning::VALUE,
+            Self::Construct(_) => rules.type_names.unwrap_or(Meaning::VALUE),
             Self::Type => Meaning::TYPE,
             Self::Qualifier => Meaning::NAMESPACE,
             Self::Either => Meaning::ANY,
@@ -769,6 +781,8 @@ pub(crate) enum Term {
     Loaded(ImportId),
     /// The object that holds the exports of the module itself.
     Exports,
+    /// The namespace with this path, in whichever files its parts stand.
+    Space(TypePath),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -987,6 +1001,8 @@ pub(crate) struct Details {
     pub documented: Vec<(NameId, bool)>,
     /// The names that strings spell, by which code can look for a member.
     pub quotes: Vec<(NameId, Span)>,
+    /// Other words that code can write for a declaration. Of a word that nobody understood, no more is known.
+    pub also: Vec<(DeclId, NameId)>,
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,
@@ -1009,6 +1025,11 @@ impl DerefMut for FileFacts {
     fn deref_mut(&mut self) -> &mut Details {
         &mut self.details
     }
+}
+
+/// Whether it only says how to call something of the same name that has a body.
+pub(crate) fn is_overload(decl: &Decl) -> bool {
+    decl.flags.has(Flags::SIGNATURE) && decl.flags.has(Flags::PART)
 }
 
 /// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in

@@ -1,7 +1,7 @@
 //! The identities and questions that may cross a file border.
 
 use super::{ManifestName, PathKey};
-use crate::engine::facts::{is_own_file, of_values, Meaning, TypePath};
+use crate::engine::facts::{is_own_file, of_values, Family, Meaning, TypePath};
 use crate::engine::name::{hash_of, Name};
 
 /// The number a path keeps for the life of the engine, also while the file is deleted, so that restoring a file makes
@@ -31,6 +31,11 @@ impl UnitId {
     /// Declarations every file sees without an import.
     pub(crate) fn global() -> Self {
         Self(hash_of("global"))
+    }
+
+    /// All files of a family that share one table of names.
+    pub(crate) fn program(family: Family) -> Self {
+        Self(hash_of(("program", family as u8)))
     }
 }
 
@@ -74,6 +79,10 @@ pub(crate) enum Key {
     Bases(ThingKey),
     /// The blocks that add to a type or a namespace of this name, wherever it stands.
     Adding(Name),
+    /// The functions of a name that values of other types have as well ([`crate::engine::facts::Flags::EXTENSION`]).
+    Extension(UnitId, Name),
+    /// The first part of a namespace that another one holds.
+    Namespace(ThingKey, Name),
     /// Kind, written type and signature of a declaration.
     Item(Symbol),
     /// Whether code gives a value to a name spelled like this, for an object or a scope that nobody knows.

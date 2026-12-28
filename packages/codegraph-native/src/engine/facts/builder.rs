@@ -136,9 +136,15 @@ impl<'s> Builder<'s> {
     }
 
     pub(crate) fn name(&mut self, text: &str) -> NameId {
-        let name = Name::new(text);
+        self.name_as(text, text)
+    }
+
+    /// The number of a name that is known by more than its text says: `Box<T>` is another type than `Box`.
+    pub(crate) fn name_as(&mut self, known: &str, text: &str) -> NameId {
+        let name = Name::new(known);
+        let key = if known == text { name } else { Name(hash_of((known, text))) };
         let names = Arc::get_mut(&mut self.facts.names).expect(UNSHARED);
-        *self.names.entry(name).or_insert_with(|| names.push(name, text))
+        *self.names.entry(key).or_insert_with(|| names.push(name, text))
     }
 
     /// The number of a name, if the file has it.
@@ -316,7 +322,9 @@ impl<'s> Builder<'s> {
             // Whoever reaches the namespace can go on to the name.
             flags |= Flags::EXPORTED;
         }
-        if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
+        // The parts of a type share its parameters.
+        let is_own = flags.has(Flags::TYPE_PARAMETER) && !flags.has(Flags::PART);
+        if is_own || self.is_inside_code(scope) {
             // Only something that exports it from there can give it to others.
             let shown = if flags.has(Flags::MEMBER) { 0 } else { Flags::EXPORTED.0 };
             flags = Flags(flags.0 & !shown) | Flags::LOCAL;
@@ -344,7 +352,10 @@ impl<'s> Builder<'s> {
             narrows: None,
             implementation: None,
         });
-        if !flags.has(Flags::MEMBER) && kind != DeclKind::Label {
+        // Where all files share their names, another one can have a nearer declaration than this file has.
+        let is_shared =
+            self.facts.rules().sharing == Sharing::Program && !flags.has(Flags::LOCAL | Flags::TYPE_PARAMETER);
+        if !flags.has(Flags::MEMBER) && kind != DeclKind::Label && !is_shared {
             self.bind(decl);
         }
         self.push_use(name, span, Place::Declaration(decl), Usage::Write);
@@ -457,6 +468,11 @@ impl<'s> Builder<'s> {
         self.push_use(name, span, place, usage)
     }
 
+    /// [`Self::add_use`] for a name from [`Self::name_as`].
+    pub(crate) fn add_use_as(&mut self, node: Node, name: NameId, place: Place, usage: Usage) -> UseId {
+        self.push_use(name, self.spelled_range(node), place, usage)
+    }
+
     /// [`Self::add_use`] for a name that a form can leave out.
     pub(crate) fn add_name(&mut self, node: Option<Node>, place: Place, usage: Usage) {
         if let Some(node) = node {
@@ -471,7 +487,7 @@ impl<'s> Builder<'s> {
         self.lacking.insert(range.start, roles);
     }
 
-    fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {
+    pub(super) fn push_use(&mut self, name: NameId, span: Span, place: Place, usage: Usage) -> UseId {
         let (scope, lexical, opened) = (self.scope, Lexical::Free, None);
         if self.flow.is_on && matches!(place, Place::Bare | Place::KeyOrName(_)) {
             self.flow.read(span.start, self.facts.name(name), scope, &self.facts);
@@ -591,12 +607,12 @@ fn find_implementations(facts: &mut FileFacts) {
     let is_shared = |decl: &Decl| decl.narrows.is_none() && !is_inner(decl);
     let key = |decl: &Decl| (path_of(decl.container, facts.name(decl.name)), decl.kind);
     let shared = || facts.decls.iter().filter(|(_, decl)| is_shared(decl));
-    let overloads: Vec<_> = shared().filter(|(_, decl)| decl.flags.has(Flags::SIGNATURE)).collect();
+    let overloads: Vec<_> = shared().filter(|(_, decl)| is_overload(decl)).collect();
     let mut found: HashMap<_, Option<DeclId>> = overloads.iter().map(|(_, decl)| (key(decl), None)).collect();
     if found.is_empty() {
         return;
     }
-    for (id, decl) in shared().filter(|(_, decl)| !decl.flags.has(Flags::SIGNATURE)) {
+    for (id, decl) in shared().filter(|(_, decl)| !is_overload(decl)) {
         if let Some(implementation) = found.get_mut(&key(decl)) {
             implementation.get_or_insert(id);
         }

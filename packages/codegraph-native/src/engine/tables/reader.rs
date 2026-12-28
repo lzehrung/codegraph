@@ -147,6 +147,11 @@ impl<'g> Reader<'g> {
         known
     }
 
+    /// The functions of a name that can stand behind the dot of a value of another type.
+    pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {
+        self.rows(Key::Extension(unit, name)).collect()
+    }
+
     /// The facts of a file whose rows lead into them. Whatever others can learn there is part of the print of the row.
     fn told(modules: &'g dyn Modules, file: FileId, told: &Told, term: impl Fn(&FileFacts) -> TermId) -> Written<'g> {
         let facts = modules.facts(file).expect("only a file with facts has such rows");
@@ -277,6 +282,14 @@ impl<'g> Reader<'g> {
     pub(crate) fn space(&self, directory: PathKey, name: Name) -> Option<PathKey> {
         self.rows(Key::Space(directory, name)).find_map(|(_, row)| match row {
             Row::Space(inside) => Some(*inside),
+            _ => None,
+        })
+    }
+
+    /// A namespace in another one.
+    pub(crate) fn namespace(&self, around: ThingKey, name: Name) -> Option<Symbol> {
+        self.rows(Key::Namespace(around, name)).find_map(|(file, row)| match row {
+            Row::Namespace(stable) => Some(Symbol { file, stable: *stable }),
             _ => None,
         })
     }

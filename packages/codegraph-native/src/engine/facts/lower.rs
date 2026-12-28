@@ -2,7 +2,7 @@
 
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
-use super::{FileFacts, Language, ScopeKind};
+use super::{arms, FileFacts, Language, ScopeKind};
 use crate::engine::text::Span;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -56,6 +56,14 @@ pub(crate) struct Beside {
     pub is_stored: bool,
 }
 
+impl Beside {
+    /// A name that nobody knows more about.
+    pub(super) fn new(name: &str, span: Span) -> Self {
+        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored) = Default::default();
+        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored }
+    }
+}
+
 /// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other
 /// things, nothing else of it has the language.
 pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
@@ -78,7 +86,13 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
         return Err(LowerError::TooLarge);
     }
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
-    let tree = parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse)?;
+    let parse = |source: &str| parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse);
+    let mut tree = parse(source)?;
+    let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), has));
+    let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));
+    if active.is_some() {
+        tree = parse(source)?;
+    }
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
@@ -87,6 +101,7 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
         builder.leave();
     }
     builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
+    builder.beside(left_out);
     if let Some(script) = script {
         builder.surround(script);
     }

@@ -214,6 +214,7 @@ fn find(
         let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
         found.obstacles.extend(labels.contains(&name).then_some(linked));
         known_as.extend(labels);
+        known_as.extend(facts.also.iter().filter(|(decl, _)| *decl == target.decl).map(|(_, word)| facts.name(*word)));
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             spellings(generation, name, modules, &mut known_as, &mut public);

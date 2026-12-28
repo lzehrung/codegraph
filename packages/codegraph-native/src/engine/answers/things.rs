@@ -40,10 +40,9 @@ fn linked(generation: &Generation, with: Declared) -> Doubt {
 pub(super) fn same(generation: &Generation, target: Declared) -> Related {
     let mut found = Related::default();
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return found };
-    if makes_one(facts) {
-        let own = facts.namesakes(target.decl).into_iter().chain(of_token(facts, target.decl));
-        found.members.extend(own.map(|decl| Declared { decl, ..target }));
-    }
+    let alike = if makes_one(facts) { facts.namesakes(target.decl) } else { Vec::new() };
+    let own = alike.into_iter().chain(of_token(facts, target.decl));
+    found.members.extend(own.map(|decl| Declared { decl, ..target }));
     let is_unknown_elsewhere = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::REPLACED);
     if !is_unknown_elsewhere && decl.kind != DeclKind::Label {
         beside(generation, target, &mut found);
@@ -60,7 +59,7 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
     let (rules, reader, name) = (facts.rules(), generation.reader(), facts.name(decl.name));
     let is_shared = !is_own_file(decl.container)
         && match rules.sharing {
-            Sharing::Package => true,
+            Sharing::Package | Sharing::Program => true,
             Sharing::Scripts => !facts.is_module,
             Sharing::File => false,
         };

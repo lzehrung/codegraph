@@ -14,7 +14,9 @@ mod references;
 mod renames;
 mod things;
 
-use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, TermId, Usage, UseId};
+use super::facts::{
+    is_overload, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, TermId, Usage, UseId,
+};
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
@@ -108,7 +110,7 @@ impl Declared {
     /// The one of several overloads that takes as many arguments as a use passes. One with a body answers for all.
     fn fitting(self, generation: &Generation, usage: Usage) -> Self {
         let (Usage::Call(Some(count)), Some(facts)) = (usage, generation.facts(self.file)) else { return self };
-        let is_signature = |decl: DeclId| facts.decls[decl].flags.has(Flags::SIGNATURE);
+        let is_signature = |decl: DeclId| is_overload(&facts.decls[decl]);
         if !facts.rules().has_overloads || !is_signature(self.decl) {
             return self;
         }
@@ -165,6 +167,7 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
     match left.rules().sharing {
         _ if one == other => true,
         Sharing::Package => generation.unit(one) == generation.unit(other),
+        Sharing::Program => true,
         Sharing::Scripts => !left.is_module && !right.is_module,
         Sharing::File => false,
     }

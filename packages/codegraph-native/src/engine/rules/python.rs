@@ -24,6 +24,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["attribute"]),
         (Kind::STATEMENT, &["expression_statement"]),
     ],
+    symbols: None,
     quoted: python::quoted,
     // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
     normal: Some(|name| match python::behind_class(&name) {
@@ -31,7 +32,7 @@ pub(super) static RULES: Rules = Rules {
         None if name.is_ascii() => name,
         None => name.nfkc().collect::<String>().into(),
     }),
-    has_type_names: false,
+    type_names: None,
     applies_types: true,
     sharing: Sharing::File,
     conditions: |_, _| Vec::new(),
