@@ -8,7 +8,7 @@ Every reported site, including in a partial reference list, must belong to the t
 
 A safe preview must still compile and pass the checks below. Every identifier spelling either name must keep its binding in every file, even if no edit touched it. A new error or changed binding is `falseSafe`; `unknownReasons` counts undecidable cases. The checker retains receiver type evidence from the original program, so changed runtime dispatch is not proved equivalent.
 
-As well as fresh names, the judge tries available names in the same or an intervening scope, free reads, sibling modules and star imports, a builtin and a keyword. Equal spellings are asked once. It challenges all small declarations and 24 hash-selected declarations in each pinned project. Flask and the fixtures get isolated checks. CPython groups disjoint previews and checks up to five hash-selected grouped requests again alone; the isolated verdict wins. Its audit measures misses in that sample, not in all groups.
+As well as fresh names, the judge tries available names in the same or an intervening scope, free reads, sibling modules and star imports, a builtin and a keyword. Equal spellings are asked once. It challenges all small declarations and 24 hash-selected declarations in each pinned project. Flask, httpx and the fixtures get isolated checks. CPython groups disjoint previews and checks up to five hash-selected grouped requests again alone; the isolated verdict wins. Its audit measures misses in that sample, not in all groups.
 
 In the CPython sample on the current engine, all five isolated controls agreed with the grouped checks: zero missed false-safe renames in five. Across the 585 checked previews, stale string exports, broken overrides and split bindings accounted for 39 false-safe renames.
 
@@ -138,13 +138,13 @@ A preview that Codegraph calls safe is applied by itself to a copy. For the tabl
 
 ## Inputs and files
 
-- `answers/`: the verdicts, 44 gzip files and `manifest.json`, 698 kB. Two generations are byte-identical. `manifest.json` records the commit and digest of each input, and the errors that mypy reports.
+- `answers/`: the verdicts, 45 gzip files and `manifest.json`, 780 kB. Two generations are byte-identical. `manifest.json` records the commit and digest of each input, and the errors that mypy reports.
 - `main-838.json.gz` (60 kB): the baseline report, with every failure under `reports` and the grouping by cause under `causes`.
-- Projects: `src` of Flask and the CPython selection of `scripts/benchmarks/corpus.json` (`asyncio`, `concurrent`, `email`, `importlib`, `json`, `logging`, `unittest` and eight single modules), every Python scenario under `tests/edge-corpus/python` and `tests/samples`, and the 18 projects in `cases/`.
+- Projects: `src` of Flask, the package of httpx (typed code whose attributes get their class from parameters and calls; the tables above do not have it) and the CPython selection of `scripts/benchmarks/corpus.json` (`asyncio`, `concurrent`, `email`, `importlib`, `json`, `logging`, `unittest` and eight single modules), every Python scenario under `tests/edge-corpus/python` and `tests/samples`, and the 18 projects in `cases/`.
 
 ## Commands
 
-The judge needs `python3` 3.13 with `mypy==1.19.1` on `PATH`. mypy only reads source: it runs without plugins, settings or installed packages of the machine. `<pinned-corpora>` holds clean checkouts of `flask` and `cpython` at the commits in `scripts/benchmarks/corpus.json`.
+The judge needs `python3` 3.13 with `mypy==1.19.1` on `PATH`. mypy only reads source: it runs without plugins, settings or installed packages of the machine. `<pinned-corpora>` holds clean checkouts of `flask`, `httpx` and `cpython` at the commits in `scripts/benchmarks/corpus.json`.
 
 ```sh
 node scripts/accuracy/python/generate.mjs <pinned-corpora>

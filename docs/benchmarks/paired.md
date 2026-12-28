@@ -12,7 +12,7 @@ npm run heavy -- --exclusive -- npm run bench:paired -- /checkouts/base /checkou
   --corpus-dir /data/corpora --output /data/results/paired.json
 ```
 
-The corpus covers `hono`, `humanizer`, `okio`, `cjson`, `flask`, `cpython` (selected `Lib/` modules, not the full standard library), `rubocop`, `guzzle`, `gin`, `ripgrep`, `kingfisher` (directory `Kingfisher`), and `zls`. Entries with `accuracyId` reuse [`scripts/accuracy/corpus.json`](../../scripts/accuracy/corpus.json).
+The corpus covers `hono`, `humanizer`, `okio`, `cjson`, `flask`, `httpx`, `cpython` (selected `Lib/` modules, not the full standard library), `rubocop`, `guzzle`, `gin`, `ripgrep`, `kingfisher` (directory `Kingfisher`), and `zls`. Entries with `accuracyId` reuse [`scripts/accuracy/corpus.json`](../../scripts/accuracy/corpus.json).
 
 Flags:
 
