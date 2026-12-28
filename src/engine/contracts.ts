@@ -93,8 +93,6 @@ export type EngineGeneration = {
   graph(files: Uint32Array, membersOnly: boolean): EngineGraphColumns;
   /** Names the sources of this engine. What it keeps of a text means nothing to another build. */
   builtFrom(): string;
-  /** How many files are open, of which each takes three times the memory of a closed one. For tests. */
-  opened(): number;
   /** Names every text that the answers follow, also of manifests that are not listed. */
   texts(): string;
   /** What a store needs to know these files again without their texts, or nothing for one that has to be read again. */

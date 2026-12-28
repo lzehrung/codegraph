@@ -7,7 +7,7 @@ use crate::engine::answers::{definition, graph, references, Answer, Declared, Ex
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::with_broken_rule;
 use crate::engine::facts::{lower, Language, LowerError};
-use crate::engine::generation::{Generation, Outcome};
+use crate::engine::generation::{Generation, Outcome, MOST_OPEN};
 use crate::engine::tables::PathRules;
 use crate::engine::update::{Listing, Reading, Update};
 
@@ -91,7 +91,7 @@ fn a_file_that_nobody_can_read_keeps_lists_open() {
 #[test]
 fn a_file_with_replaced_bytes_keeps_lists_open() {
     let user = "export function use() { const run = 1; return run }\n";
-    let base = Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case: false }));
+    let base = Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case: false }, MOST_OPEN));
     let listing = |signature: &str| {
         let each = |(path, signature): (&str, &str)| Listing {
             path: format!("/p/{path}").into(),

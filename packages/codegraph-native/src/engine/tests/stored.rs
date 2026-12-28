@@ -62,6 +62,10 @@ const FILES: [(&str, &str); 9] = [
     ("use.ts", "import { send, type Mail } from \"./lib\";\nconst mail: Mail = { to: \"a\" };\nsend(mail.to);\n"),
 ];
 
+fn opened(generation: &Generation) -> Vec<String> {
+    generation.opened().map(|id| generation.file(id).path["/p/".len()..].to_string()).collect()
+}
+
 fn project() -> Fixture {
     Fixture::new(&FILES)
 }
@@ -159,12 +163,8 @@ fn a_question_opens_only_the_files_that_it_needs() {
         ("other.ts", "import { open } from './lib'\nopen().size\n"),
         ("user.ts", "import { open } from './lib'\nopen().size\n"),
     ];
-    let project = Fixture::new(&files);
+    let project = Fixture::with_room(&files, false, 0);
     let (reopened, _) = reopen(&project, &kept(&project.now()));
-    let opened = |generation: &Generation| {
-        let path = |id| generation.file(id).path["/p/".len()..].to_string();
-        generation.opened().map(path).collect::<Vec<_>>()
-    };
     let size = |generation: &Generation| ask(generation, "user.ts", files[3].1, "open().|size");
     for state in [project.now(), reopened] {
         state.imports(file_id(&state, "other.ts")).unwrap();
@@ -172,25 +172,44 @@ fn a_question_opens_only_the_files_that_it_needs() {
         assert_eq!(state.mentions().of([About::Name(Name::new("size"))]).len(), 3);
         // The graph opens the files for itself.
         assert_eq!(graph(&state, state.listed(), Extent::All, 1).outer_calls.len(), 2);
-        assert!(opened(&state).is_empty() && state.settled(0).is_none());
+        assert!(opened(&state).is_empty() && state.settled().is_none());
         assert_eq!(size(&state), ["box.ts:1:24 size"]);
         // What was worked out before stays, so only the two ends of the answer are needed.
         assert_eq!(opened(&state), ["box.ts", "user.ts"]);
-        assert!(state.settled(1 << 20).is_none());
         // The next view still has them, and the one after that only what somebody needed in between.
-        let next = state.settled(0).unwrap();
+        let next = state.settled().unwrap();
         assert_eq!(opened(&next), ["box.ts", "user.ts"]);
         next.facts(file_id(&next, "user.ts")).unwrap();
-        let last = next.settled(0).unwrap();
+        let last = next.settled().unwrap();
         assert_eq!(opened(&last), ["user.ts"]);
         assert_eq!(size(&last), size(&state));
     }
 }
 
+/// Whoever has just read files, or edited one of them, asks about them next.
+#[test]
+fn files_stay_open_while_there_is_room() {
+    let files = [("a.ts", "export const a = 1\n"), ("b.ts", "export const b = 2\n"), ("c.ts", "export const c = 3\n")];
+    let small = Fixture::new(&files).edit("b.ts", Some("export const b = 4\n"));
+    assert_eq!(opened(&small), ["a.ts", "b.ts", "c.ts"]);
+    // A question about them uses no further room, and is no reason for a new view.
+    assert!(everything(&small).len() > 3 && small.settled().is_none());
+    // A view has room for eight files, and an update leaves a fourth of that.
+    let eight = 8 * small.head(file_id(&small, "a.ts")).unwrap().bytes_at_rest();
+    let mut large = Fixture::with_room(&files, false, eight);
+    assert_eq!(opened(&large.now()), ["a.ts", "b.ts"]);
+    let edited = large.edit("c.ts", Some("export const c = 5\n"));
+    assert_eq!(opened(&edited), ["a.ts", "c.ts"]);
+    // What questions have asked for goes on before what was only open.
+    edited.facts(file_id(&edited, "b.ts")).unwrap();
+    assert_eq!(opened(&large.edit("c.ts", Some("export const c = 6\n"))), ["b.ts", "c.ts"]);
+    assert_eq!(everything(&large.now()), everything(&large.fresh()));
+}
+
 /// Nobody knows how long an earlier state stays, so what a later one opens must not hang on it.
 #[test]
 fn each_state_opens_files_for_itself() {
-    let mut project = project();
+    let mut project = Fixture::with_room(&FILES, false, 0);
     let first = project.now();
     let before = everything(&first);
     let second = project.edit("types.ts", Some("export interface Mail { to: string; copy: string }\n"));

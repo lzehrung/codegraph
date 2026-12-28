@@ -97,10 +97,8 @@ impl SourceFile {
     }
 
     /// Takes over what the text says. At hand stays only what others ask of every file.
-    fn take_facts(&mut self, mut facts: FileFacts, at_rest: AtRest) {
-        self.said = said(&facts);
-        facts.leave_details(at_rest);
-        self.facts = Some(Arc::new(facts));
+    fn take_facts(&mut self, facts: &FileFacts, at_rest: AtRest) {
+        (self.said, self.facts) = (said(facts), Some(Arc::new(facts.closed(at_rest))));
     }
 
     /// What a store keeps of the file, in the order of [`Kept::from_bytes`] and behind its sum. Nothing for one that
@@ -190,22 +188,52 @@ pub(crate) struct State {
     outdated: Option<Outdated>,
 }
 
-/// A state as questions see it, with the files that they have opened. An open file takes three times the memory of a
-/// closed one, so whoever has asked much goes on with a new view of the same state ([`Self::settled`]). An older view
-/// lives as long as a question works on it.
+/// A state as questions see it, with the files that are open. An open file takes three times the memory of a closed one, so
+/// whoever has asked much goes on with a new view of the same state ([`Self::settled`]). An older view lives as long as a
+/// question works on it.
 pub(crate) struct Generation {
     state: Arc<State>,
-    opened: Lazy<FileFacts>,
-    /// How many bytes those files have when they are closed.
-    read: AtomicUsize,
-    /// What the view before this one had opened. Questions come back to popular files, and the others go with this view.
-    before: Lazy<FileFacts>,
+    /// What questions to this view have asked for.
+    opened: Arc<Open>,
+    /// What was open when it began: files that the update has just read, or popular ones. The others go with this view.
+    before: Vec<Arc<Open>>,
+    /// How many bytes of closed files can stay open for the next view.
+    room: usize,
 }
 
-/// So many bytes can be open for the next question, half of them in each of the last two views. Twenty lists of uses open
-/// about 6 MB of the 42 that 2,000 files have. But whoever asks about every declaration of a project comes back to nearly
-/// all files, and opening them each time takes ten times as long as the answers.
-pub(crate) const MOST_OPEN: usize = 64 << 20;
+/// See [`Generation::room`]. Whoever asks about every declaration of a project comes back to nearly all files, and opening
+/// them each time takes ten times as long as the answers.
+pub(crate) const MOST_OPEN: usize = 32 << 20;
+
+/// An update leaves such a part of the room open, which is all of a project with 5 MB of source. With the whole room, a
+/// project of 27 MB takes 90 MB more, and no answer comes measurably sooner.
+const OF_UPDATE: usize = 4;
+
+/// Files with all that they say at hand.
+struct Open {
+    files: Lazy<FileFacts>,
+    /// How many bytes they have when they are closed.
+    bytes: AtomicUsize,
+}
+
+impl Open {
+    fn new(files: usize) -> Self {
+        Self { files: (0..files).map(|_| OnceLock::new()).collect(), bytes: AtomicUsize::new(0) }
+    }
+
+    fn get(&self, id: FileId) -> Option<&Arc<FileFacts>> {
+        self.files.get(id.index())?.get()
+    }
+
+    /// Whether a file fits in without going over the `room`. From then on it counts.
+    fn has_room(&self, bytes: usize, room: usize) -> bool {
+        let fits = self.bytes.fetch_add(bytes, Ordering::Relaxed) + bytes <= room;
+        if !fits {
+            self.bytes.fetch_sub(bytes, Ordering::Relaxed);
+        }
+        fits
+    }
+}
 
 impl Deref for Generation {
     type Target = State;
@@ -249,24 +277,25 @@ impl UpdateStats {
 }
 
 impl Generation {
-    fn of(state: Arc<State>) -> Self {
-        let opened = (0..state.files.len()).map(|_| OnceLock::new()).collect();
-        Self { state, opened, read: AtomicUsize::new(0), before: Vec::new() }
+    fn new(state: State, before: Open, room: usize) -> Self {
+        let opened = Arc::new(Open::new(state.files.len()));
+        Self { state: Arc::new(state), opened, before: vec![Arc::new(before)], room }
     }
 
-    /// The same state with all files closed.
-    pub(crate) fn closed(&self) -> Self {
-        Self::of(self.state.clone())
+    /// A view of the same state for a look at many files. What it opens goes with it.
+    pub(crate) fn aside(&self) -> Self {
+        let before = std::iter::once(&self.opened).chain(&self.before).cloned().collect();
+        Self { state: self.state.clone(), opened: Arc::new(Open::new(self.files.len())), before, room: self.room }
     }
 
-    /// The view for the next question, if this one has used up its half of the `most` bytes that can be open.
-    pub(crate) fn settled(&self, most: usize) -> Option<Self> {
-        let is_full = self.read.load(Ordering::Relaxed) > most / 2;
-        is_full.then(|| Self { before: self.opened.clone(), ..self.closed() })
+    /// The view for the next question, if this one has used up its room.
+    pub(crate) fn settled(&self) -> Option<Self> {
+        let is_full = self.opened.bytes.load(Ordering::Relaxed) > self.room;
+        is_full.then(|| Self { before: vec![self.opened.clone()], ..self.aside() })
     }
 
-    pub(crate) fn empty(rules: PathRules) -> Self {
-        Self::of(Arc::new(State {
+    pub(crate) fn empty(rules: PathRules, room: usize) -> Self {
+        let state = State {
             number: 0,
             numbers: Arc::default(),
             files: Vec::new(),
@@ -280,7 +309,8 @@ impl Generation {
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
             outdated: None,
-        }))
+        };
+        Self::new(state, Open::new(0), room)
     }
 
     /// About how many bytes it holds when everything was asked.
@@ -306,7 +336,8 @@ impl Generation {
         if threads > 1 {
             order.sort_by_key(|change| Reverse(size(change)));
         }
-        let built = parallel::map(&order, threads, |change| self.build(rules, change));
+        let open = Open::new(numbers.len());
+        let built = parallel::map(&order, threads, |change| self.build(rules, change, &open));
         let mut stats = UpdateStats { facts_us: started.elapsed().as_micros() as u32, ..UpdateStats::default() };
         let (mut files, mut weight) = (self.files.clone(), self.weight);
         let mut states = Vec::with_capacity(built.len());
@@ -331,7 +362,18 @@ impl Generation {
         let imports = carry_over(&self.imports, files.len(), |index, old| {
             files[index].has_facts_of(self.files.get(index)) && !touched(&old.reads, &changed)
         });
-        let mut next = Self::of(Arc::new(State {
+        // Whoever has edited one file goes on with the others, first with those that questions have asked for.
+        for last in std::iter::once(&self.opened).chain(&self.before) {
+            for (index, file) in files.iter().enumerate() {
+                let id = FileId(index as u32);
+                let is_left = file.has_facts_of(self.files.get(index)) && open.get(id).is_none();
+                let Some((head, facts)) = file.facts.as_ref().zip(last.get(id)).filter(|_| is_left) else { continue };
+                if open.has_room(head.bytes_at_rest(), self.room / OF_UPDATE) {
+                    open.files[index].get_or_init(|| facts.clone());
+                }
+            }
+        }
+        let state = State {
             number: self.number + 1,
             numbers,
             files,
@@ -345,7 +387,8 @@ impl Generation {
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
             outdated: None,
-        }));
+        };
+        let mut next = Self::new(state, open, self.room);
         let news = LazyCell::new(|| self.news(&next));
         let results = carry_over(&self.results, next.files.len(), |index, old| {
             let is_same = next.files[index].has_facts_of(self.files.get(index));
@@ -462,10 +505,11 @@ impl Generation {
 
     /// A project at the same place without files.
     pub(crate) fn emptied(&self) -> Self {
-        Self::empty(self.rules().clone())
+        Self::empty(self.rules().clone(), self.room)
     }
 
-    fn build(&self, rules: &PathRules, change: &Change) -> (SourceFile, Contribution) {
+    /// Reads one file. It stays `open` if there is room for it, because whoever has just read a file asks about it next.
+    fn build(&self, rules: &PathRules, change: &Change, open: &Open) -> (SourceFile, Contribution) {
         let mut file = SourceFile {
             path: change.path.clone(),
             language: change.language,
@@ -482,7 +526,7 @@ impl Generation {
                 (file.outcome, file.is_utf8, file.text) = (*outcome, *is_utf8, *text);
                 let facts = FileFacts::from_rest(at_rest);
                 let rows = Row::of_file(rules, change.file, &change.path, change.language, Some(&facts));
-                file.take_facts(facts, at_rest.clone());
+                file.take_facts(&facts, at_rest.clone());
                 return (file, rows);
             }
             ChangeKind::NoText => (None, None),
@@ -538,7 +582,11 @@ impl Generation {
         });
         file.outcome = problem.map_or(Outcome::Read, Outcome::Failed);
         let at_rest = facts.to_rest();
-        file.take_facts(facts, at_rest);
+        let stays = open.has_room(at_rest.as_slice().len(), self.room / OF_UPDATE);
+        file.take_facts(&facts, at_rest);
+        if stays {
+            open.files[change.file.index()].get_or_init(|| Arc::new(facts));
+        }
         (file, rows)
     }
 
@@ -572,11 +620,15 @@ impl Generation {
     pub(crate) fn facts(&self, id: FileId) -> Option<&FileFacts> {
         let head = self.head(id)?;
         let open = || {
-            self.read.fetch_add(head.bytes_at_rest(), Ordering::Relaxed);
-            let before = self.before.get(id.index()).and_then(OnceLock::get);
-            before.cloned().unwrap_or_else(|| Arc::new(head.opened()))
+            self.opened.bytes.fetch_add(head.bytes_at_rest(), Ordering::Relaxed);
+            self.at_hand(id).cloned().unwrap_or_else(|| Arc::new(head.opened()))
         };
-        Some(self.opened[id.index()].get_or_init(open))
+        Some(self.opened.files[id.index()].get_or_init(open))
+    }
+
+    /// The facts of a file that is open here.
+    fn at_hand(&self, id: FileId) -> Option<&Arc<FileFacts>> {
+        self.opened.get(id).or_else(|| self.before.iter().find_map(|open| open.get(id)))
     }
 
     /// The same without the details, for which no file has to be open.
@@ -585,12 +637,9 @@ impl Generation {
     }
 
     /// The files that are open here.
+    #[cfg(test)]
     pub(crate) fn opened(&self) -> impl Iterator<Item = FileId> + '_ {
-        let is_open = |index: &usize| {
-            let mut views = [&self.opened, &self.before].into_iter().filter_map(|files| files.get(*index));
-            views.any(|facts| facts.get().is_some())
-        };
-        (0..self.opened.len()).filter(is_open).map(|index| FileId(index as u32))
+        (0..self.files.len()).map(|index| FileId(index as u32)).filter(|id| self.at_hand(*id).is_some())
     }
 
     /// The results of one file, worked out on the first request.

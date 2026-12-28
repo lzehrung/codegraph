@@ -220,7 +220,7 @@ impl EngineGeneration {
     /// Answers a question, and closes the files that it and those before it have opened if they are many.
     fn answer<T>(&mut self, question: impl FnOnce(&Generation) -> T) -> Result<T> {
         let answer = guarded(|| question(&self.generation));
-        if let Some(settled) = self.generation.settled(MOST_OPEN) {
+        if let Some(settled) = self.generation.settled() {
             self.generation = Arc::new(settled);
         }
         answer
@@ -255,7 +255,7 @@ impl EngineGeneration {
     /// A project without files, from which every other generation comes.
     #[napi(factory)]
     pub fn empty(root: String, fold_case: bool) -> Self {
-        let generation = Generation::empty(PathRules { root: root.into(), fold_case });
+        let generation = Generation::empty(PathRules { root: root.into(), fold_case }, MOST_OPEN);
         Self { generation: Arc::new(generation), work: UpdateStats::default(), threads: 0, told: 0 }
     }
 
@@ -313,7 +313,7 @@ impl EngineGeneration {
     pub fn modules(&self, files: Uint32Array, word: String, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
         let (files, word) = (files.iter().map(|file| FileId(*file)), Name::new(&word));
         guarded(|| {
-            let generation = &self.generation.closed();
+            let generation = &self.generation.aside();
             match base {
                 Some(base) => {
                     let news = generation.news_since(&base.generation, files);
@@ -331,7 +331,7 @@ impl EngineGeneration {
         let threads = parallel::threads_for(files.len(), self.threads);
         self.answer(|generation| {
             // Nobody asks soon again for all that a walk through many files has seen.
-            let own = if files.len() > 1 { Some(generation.closed()) } else { None };
+            let own = if files.len() > 1 { Some(generation.aside()) } else { None };
             let generation = own.as_ref().unwrap_or(generation);
             parallel::map(&files, threads, |file| generation.facts(*file).is_some());
             columns::declarations(generation, files.iter().copied())
@@ -353,12 +353,6 @@ impl EngineGeneration {
         let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
         let extent = if members_only { Extent::Members } else { Extent::All };
         guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, extent, self.threads)))
-    }
-
-    /// How many files are open, of which each takes three times the memory of a closed one. For tests.
-    #[napi]
-    pub fn opened(&self) -> u32 {
-        self.generation.opened().count() as u32
     }
 
     /// Names the sources of this engine. What it keeps of a text means nothing to another build.

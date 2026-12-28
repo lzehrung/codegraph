@@ -7,7 +7,7 @@ use crate::engine::answers::{
     graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
 };
 use crate::engine::facts::{Beside, FileFacts, Language, Script, UseId};
-use crate::engine::generation::{Generation, UpdateStats};
+use crate::engine::generation::{Generation, UpdateStats, MOST_OPEN};
 use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
 use crate::engine::tables::{FileId, PathRules};
 use crate::engine::text::Span;
@@ -22,6 +22,7 @@ pub(super) fn on_deep_stack(work: impl FnOnce() + Send + 'static) {
 pub(super) struct Fixture {
     now: Arc<Generation>,
     fold_case: bool,
+    room: usize,
     files: BTreeMap<String, String>,
     pub last: UpdateStats,
 }
@@ -108,9 +109,15 @@ impl Fixture {
 
     /// A project on a file system that may take two spellings of a path for one file.
     pub(super) fn on_disk(files: &[(&str, &str)], fold_case: bool) -> Self {
+        Self::with_room(files, fold_case, MOST_OPEN)
+    }
+
+    /// A project in which so many bytes of closed files can stay open for the next question.
+    pub(super) fn with_room(files: &[(&str, &str)], fold_case: bool, room: usize) -> Self {
         let mut fixture = Self {
-            now: Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case })),
+            now: Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case }, room)),
             fold_case,
+            room,
             files: files.iter().map(|(path, text)| (format!("/p/{path}"), text.to_string())).collect(),
             last: UpdateStats::default(),
         };
@@ -121,7 +128,7 @@ impl Fixture {
     /// The same files, none of them read yet, in an engine that never saw another state.
     pub(super) fn unread(&self) -> Self {
         let rules = PathRules { root: "/p".into(), fold_case: self.fold_case };
-        Self { now: Arc::new(Generation::empty(rules)), ..self.clone() }
+        Self { now: Arc::new(Generation::empty(rules, self.room)), ..self.clone() }
     }
 
     /// Writes a file, or deletes it, and makes the next generation.

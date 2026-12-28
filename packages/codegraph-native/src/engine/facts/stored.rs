@@ -289,9 +289,9 @@ impl FileFacts {
         self.at_rest().map_or(0, |at_rest| at_rest.as_slice().len())
     }
 
-    /// Leaves the details to the bytes that have them.
-    pub(crate) fn leave_details(&mut self, at_rest: AtRest) {
-        self.details = Later { read: OnceLock::new(), at_rest: Some(at_rest) };
+    /// The same with the details left to the bytes that have them.
+    pub(crate) fn closed(&self, at_rest: AtRest) -> Self {
+        Self { details: Later { read: OnceLock::new(), at_rest: Some(at_rest) }, ..self.clone() }
     }
 
     /// The bytes that have the details, if they are not here.

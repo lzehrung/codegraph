@@ -74,7 +74,7 @@ const AT_ONCE: usize = 256;
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
     let mut whole = Graph::default();
     for files in files.chunks(AT_ONCE) {
-        let generation = &generation.closed();
+        let generation = &generation.aside();
         let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
             let mut part =
                 FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashedSet::default() };

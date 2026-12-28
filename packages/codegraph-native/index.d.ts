@@ -36,8 +36,6 @@ export declare class EngineGeneration {
   spellingCandidates(name: string): Uint32Array
   /** The edges that start in these files. Without `members_only` they include the names that functions import. */
   graph(files: Uint32Array, membersOnly: boolean): GraphColumns
-  /** How many files are open, of which each takes three times the memory of a closed one. For tests. */
-  opened(): number
   /** Names the sources of this engine. What it keeps of a text means nothing to another build. */
   builtFrom(): string
   /** Names every text that the answers follow, also of manifests that are not listed. */
