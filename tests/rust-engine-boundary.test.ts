@@ -84,9 +84,9 @@ const SCRIPT = 'import { send } from "./api";\nsend();\n';
 describe("the files of the Rust engine", () => {
   it("belong to families that it reads as a whole", () => {
     const ported = new Map<string, Set<boolean>>();
-    for (const { id, rustEngineManifests } of getAllLanguages()) {
+    for (const { id, rustEngineManifests, isOnTrial } of getAllLanguages()) {
       const family = dependencyFamilyOfLanguage(id);
-      ported.set(family, (ported.get(family) ?? new Set()).add(!!rustEngineManifests));
+      ported.set(family, (ported.get(family) ?? new Set()).add(!!rustEngineManifests && !isOnTrial));
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
     expect([...ported].filter(([, each]) => each.has(true)).map(([family]) => family)).toEqual(["js", "go"]);

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::{
     Clause, Contribution, Ends, ExportRow, FileId, Given, Key, KeyHash, Manifest, ManifestName, Modules, Package,
-    PathRules, Row, Symbol, Tables, ThingKey, Told, UnitId,
+    PathKey, PathRules, Row, Symbol, Tables, ThingKey, Told, UnitId,
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
@@ -130,9 +130,9 @@ impl<'g> Reader<'g> {
         self.rows(Key::Name(unit, meaning, name)).collect()
     }
 
-    /// The import that binds the name in a module.
-    pub(crate) fn binding(&self, unit: UnitId, name: Name) -> Option<&'g ImportShape> {
-        self.rows(Key::Binding(unit, name)).find_map(|(_, row)| match row {
+    /// The imports that bind the name in a module: several if each does on a way of its own.
+    pub(crate) fn bindings(&self, unit: UnitId, name: Name) -> impl Iterator<Item = &'g ImportShape> + use<'g> {
+        self.rows(Key::Binding(unit, name)).filter_map(|(_, row)| match row {
             Row::Import(import) => Some(import.as_ref()),
             _ => None,
         })
@@ -259,6 +259,31 @@ impl<'g> Reader<'g> {
             Row::Open => Some(Standing::Closed(file)),
             _ => None,
         })
+    }
+
+    /// The files that a directory gives to imports under a name, each with its rank and, for a package, its directory.
+    pub(crate) fn modules(
+        &self,
+        directory: PathKey,
+        name: Name,
+    ) -> impl Iterator<Item = (FileId, u8, Option<PathKey>)> + use<'g> {
+        self.rows(Key::Module(directory, name)).filter_map(|(file, row)| match row {
+            Row::Module { rank, inside } => Some((file, *rank, *inside)),
+            _ => None,
+        })
+    }
+
+    /// The directory of a name in another one, for imports that go on from there.
+    pub(crate) fn space(&self, directory: PathKey, name: Name) -> Option<PathKey> {
+        self.rows(Key::Space(directory, name)).find_map(|(_, row)| match row {
+            Row::Space(inside) => Some(*inside),
+            _ => None,
+        })
+    }
+
+    /// Whether imports can have this name for anything in the project.
+    pub(crate) fn has_module(&self, name: Name) -> bool {
+        self.rows(Key::AnyModule(name)).next().is_some()
     }
 
     /// The file at a path, and its language if this engine owns it.

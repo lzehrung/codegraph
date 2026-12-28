@@ -19,6 +19,7 @@ import { mapLimit } from "../util/concurrency.js";
 import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { readGoManifests } from "../util/resolution/go.js";
+import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
 import { addBlocks, scriptOf } from "./components.js";
@@ -115,6 +116,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     await Promise.all([
       readGoManifests(directoriesOf(root, listed, "go-module"), readFound),
       readNodeManifests(root, listed, readFound, workspace),
+      readPythonManifests(directoriesOf(root, listed, "python-project"), readFound),
     ])
   ).flat();
   clock("engine-manifests");

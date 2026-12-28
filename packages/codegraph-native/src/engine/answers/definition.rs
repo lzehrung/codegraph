@@ -33,7 +33,7 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
     if let Some(module) = qualifier(facts, results, id) {
         return match results.modules(module).next()? {
             Module::File(from) | Module::Package(_, from) => Some(Taken { from, name: own }),
-            Module::Globals => None,
+            Module::Globals | Module::Directory(_) => None,
         };
     }
     let (target, name) = match facts.uses[id].place {

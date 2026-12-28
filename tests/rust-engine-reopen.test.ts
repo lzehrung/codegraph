@@ -11,21 +11,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
 import type { EngineGeneration } from "../src/engine/contracts.js";
 import { selectEngine } from "../src/engine/selection.js";
-import { engineViewOf } from "../src/engine/view.js";
 import {
   buildProjectIndexIncremental,
   buildSymbolGraphDetailed,
-  findReferences,
-  goToDefinition,
   type BuildOptions,
   type BuildReport,
-  type ProjectIndex,
-  type SymbolGraph,
 } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/runtime.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { everything } from "./helpers/engine-answers.js";
 import { cacheFolder, loadOtherAddon } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
@@ -73,29 +69,6 @@ function commit(): void {
   runGit(root, ["commit", "-m", "start"]);
 }
 
-/** What an index says: its modules in their order, its graphs, where each name leads, and who uses each declaration. */
-async function everything(index: ProjectIndex, graph: SymbolGraph): Promise<string[]> {
-  const lines: string[] = [];
-  const add = (label: string, value: unknown): void => {
-    lines.push(`${label} ${JSON.stringify(value).replaceAll(normalizePath(root), "")}`);
-  };
-  add("engine", [...(engineViewOf(index)?.numbers.keys() ?? [])]);
-  add("file graph", [[...index.graph.nodes].sort(), index.graph.edges.map((edge) => JSON.stringify(edge)).sort()]);
-  for (const module of index.byFile.values()) {
-    add("module", module);
-    for (const def of module.locals) add(`uses of ${def.localName}`, await findReferences(index, { def }));
-    if (!/\.(?:go|ts|py|vue)$/.test(module.file)) continue;
-    for (const [line, text] of (await fsp.readFile(module.file, "utf8")).split("\n").entries()) {
-      for (const word of text.matchAll(/\w+/g)) {
-        const place = { file: module.file, line: line + 1, column: word.index + 1 };
-        add(`${word[0]} at ${line + 1}`, await goToDefinition(index, place));
-      }
-    }
-  }
-  add("graph", [...graph.nodes.values(), ...graph.edges]);
-  return lines;
-}
-
 /** One new process. `read` has the sources of the engine whose text it had to read, `isBuilt` whether it indexed again. */
 async function open(opts: BuildOptions = {}): Promise<{ said: string[]; read: string[]; isBuilt: boolean }> {
   const report: BuildReport = { timings: {} };
@@ -111,12 +84,12 @@ async function open(opts: BuildOptions = {}): Promise<{ said: string[]; read: st
   const session = createAgentSession({ root, buildOptions: { ...BUILD, cache: "disk", ...opts } });
   const { symbolGraph } = await session.loadProject();
   session.invalidate();
-  return { said: await everything(index, symbolGraph), read: read.sort(), isBuilt };
+  return { said: await everything(root, index, symbolGraph), read: read.sort(), isBuilt };
 }
 
 async function fresh(): Promise<string[]> {
   const index = await buildProjectIndexIncremental(root, { ...BUILD, cache: "off" });
-  return await everything(index, await buildSymbolGraphDetailed(index, { logLevel: "silent" }));
+  return await everything(root, index, await buildSymbolGraphDetailed(index, { logLevel: "silent" }));
 }
 
 /** Indexes the project while one file reads as something else. */

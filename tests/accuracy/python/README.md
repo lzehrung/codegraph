@@ -164,6 +164,8 @@ The old baseline used the following sample and timings:
 | Default         |         594 of 6,551 |                         47 |  7 minutes |
 | `--all-renames` |       6,551 of 6,551 |                        512 | 60 minutes |
 
+The Rust engine learns Python behind a switch that only tests and this judge set: `CODEGRAPH_RUST_PYTHON=1` before the scorer. A name for a whole module is no declaration, so its other uses are accepted in a list and never required.
+
 Each worker has a private mypy cache. The fixtures use at most ten workers with a 1 GiB limit each; the pinned projects use at most four with a 3 GiB limit. Workers restart after a bounded number of builds or when memory crosses half the limit. A worker above the limit stops the score.
 
 ## Limits

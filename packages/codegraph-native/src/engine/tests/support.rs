@@ -32,6 +32,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "ts" | "mts" | "cts" => Some(Language::TypeScript),
         "tsx" => Some(Language::Tsx),
         "js" | "jsx" | "mjs" | "cjs" | "part" => Some(Language::JavaScript),
+        "py" | "pyi" => Some(Language::Python),
         _ => None,
     }
 }
@@ -74,8 +75,8 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
 }
 
 fn is_manifest(path: &str) -> bool {
-    const NAMES: [&str; 6] =
-        ["go.mod", "go.work", "node_modules", "package.json", "tsconfig.base.json", "tsconfig.json"];
+    const NAMES: [&str; 7] =
+        ["go.mod", "go.work", "node_modules", "package.json", "pyproject.toml", "tsconfig.base.json", "tsconfig.json"];
     NAMES.iter().any(|name| path.ends_with(&format!("/{name}")))
 }
 

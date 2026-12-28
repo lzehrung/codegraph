@@ -208,7 +208,8 @@ export interface GraphColumns {
 /**
  * `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
  * for one that spells the given word. The note is what TypeScript gave with the script of the file.
- * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
+ * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. The kind 5
+ * is a package around another import, on which the file does not depend by itself. What
  * other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
  * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
  * of [`GraphColumns`], with a line of 0 when the name is missing.

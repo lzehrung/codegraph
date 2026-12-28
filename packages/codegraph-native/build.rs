@@ -10,7 +10,10 @@ fn main() {
         println!("cargo:rerun-if-changed={input}");
     }
     source_files(Path::new("src"), &mut files);
-    let mut files: Vec<_> = files.into_iter().map(|file| file.to_str().unwrap().replace('\\', "/")).collect();
+    let mut files: Vec<_> = files
+        .into_iter()
+        .map(|file| file.to_str().unwrap().replace('\\', "/"))
+        .collect();
     files.sort();
     let mut hash = 0xcbf29ce484222325_u64;
     for file in files {

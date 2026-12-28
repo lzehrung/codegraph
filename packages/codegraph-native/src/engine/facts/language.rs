@@ -9,6 +9,7 @@ pub(crate) enum Language {
     JavaScript,
     TypeScript,
     Tsx,
+    Python,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -17,12 +18,14 @@ pub(crate) enum Language {
 pub(crate) enum Family {
     Go,
     Ecma,
+    Python,
 }
 
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
-pub(crate) const LANGUAGES: [Language; 4] = [Language::Go, Language::JavaScript, Language::TypeScript, Language::Tsx];
+pub(crate) const LANGUAGES: [Language; 5] =
+    [Language::Go, Language::JavaScript, Language::TypeScript, Language::Tsx, Language::Python];
 
 impl Language {
     pub(crate) fn from_id(id: &str) -> Option<Self> {
@@ -35,6 +38,7 @@ impl Language {
             Self::JavaScript => "js",
             Self::TypeScript => "ts",
             Self::Tsx => "tsx",
+            Self::Python => "python",
         }
     }
 
@@ -42,6 +46,7 @@ impl Language {
         match self {
             Self::Go => Family::Go,
             Self::JavaScript | Self::TypeScript | Self::Tsx => Family::Ecma,
+            Self::Python => Family::Python,
         }
     }
 

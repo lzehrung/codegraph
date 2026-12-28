@@ -1,0 +1,245 @@
+//! What stands against a new name in Python.
+
+use std::collections::HashSet;
+
+use super::members::{self, Related};
+use super::new_names::uses_of;
+use super::{Declared, Doubt, DoubtKind, How, Site};
+use crate::engine::facts::{
+    python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
+};
+use crate::engine::generation::Generation;
+use crate::engine::mentions::About;
+use crate::engine::name::{HashedSet, Name};
+use crate::engine::resolve::python_members::has_other_names;
+use crate::engine::resolve::python_names::BUILTINS;
+use crate::engine::resolve::{ImportTarget, Module};
+use crate::engine::tables::FileId;
+use crate::engine::work::{count, Work};
+
+/// Python looks for some names itself, and nothing says yet who else has a member.
+pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
+    let name = facts.text(decl.name);
+    if name.starts_with("__") && name.ends_with("__") {
+        return Some(DoubtKind::Fixed);
+    }
+    // A type checker wants the same parameters from each `@overload` and the code behind them.
+    let function = facts.scopes[decl.scope].decl.filter(|_| decl.flags.has(Flags::PARAMETER));
+    if let Some(function) = function.map(|function| &facts.decls[function]).filter(|each| each.flags.has(Flags::PART)) {
+        let mut parts = facts.decls.iter().filter(|(_, each)| each.path == function.path);
+        if parts.any(|(_, each)| each.flags.has(Flags::SIGNATURE)) {
+            return Some(DoubtKind::Linked);
+        }
+    }
+    None
+}
+
+/// The members that have to take a new name together with these. Only the code of its own class sees a private one.
+pub(crate) fn related(
+    generation: &Generation,
+    targets: &[Declared],
+    new_name: Option<Name>,
+    threads: usize,
+) -> Related {
+    let is_private = |target: &Declared| {
+        let facts = generation.facts(target.file)?;
+        let name = facts.text(target.get(generation)?.name);
+        Some(python::is_private(name))
+    };
+    if targets.iter().any(|target| is_private(target) == Some(true)) {
+        return Related::default();
+    }
+    members::related(generation, targets, new_name, threads)
+}
+
+/// A member of another class with the name, if one of the two stands in a `Protocol`, for which every value with the same
+/// members can stand.
+pub(crate) fn alike(generation: &Generation, targets: &HashSet<Declared>, files: &[FileId], _: usize) -> Vec<Doubt> {
+    let known = |target: &Declared| Some((generation.facts(target.file)?, target.get(generation)?));
+    let own: Vec<_> = targets.iter().filter_map(known).filter(|(_, decl)| decl.flags.has(Flags::MEMBER)).collect();
+    let Some((facts, decl)) = own.first() else { return Vec::new() };
+    let name = facts.name(decl.name);
+    let is_written = own.iter().any(|(_, decl)| decl.flags.has(Flags::SIGNATURE));
+    let others = files.iter().filter_map(|file| Some((*file, generation.facts(*file)?))).flat_map(|(file, facts)| {
+        let named = facts.uses.iter().filter(move |(_, each)| facts.name(each.name) == name);
+        named.filter_map(move |(id, each)| match each.place {
+            Place::Declaration(decl) => Some((Declared { file, decl }, id, facts.decls[decl].flags)),
+            _ => None,
+        })
+    });
+    let mut others = others.filter(|(other, _, flags)| flags.has(Flags::MEMBER) && !targets.contains(other));
+    let tied = others.find(|(.., flags)| is_written || flags.has(Flags::SIGNATURE));
+    tied.map(|(other, at, _)| Doubt { kind: DoubtKind::Alike, file: other.file, at: Some(at) }).into_iter().collect()
+}
+
+/// What the new name of something would mean elsewhere, or no longer mean.
+pub(crate) fn new_name_obstacle(
+    generation: &Generation,
+    target: Declared,
+    targets: &HashSet<Declared>,
+    sites: &[Site],
+    name: &str,
+) -> Option<Doubt> {
+    // Whoever writes `_Account__limit` means `__limit` of the class `Account`.
+    let spells = || {
+        let at = generation.facts(target.file)?.declaring_use(target.decl);
+        python::behind_class(name).map(|_| Doubt { kind: DoubtKind::Captured, file: target.file, at })
+    };
+    let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
+    let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
+    let found = found.or_else(|| {
+        // A class above, of which nobody knows the names, can have the new one.
+        let mut each: Vec<_> = targets.iter().filter_map(|each| Some((*each, each.get(generation)?))).collect();
+        each.sort_unstable_by_key(|(each, _)| (each.file, each.decl.index()));
+        each.into_iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER)).find_map(|(each, decl)| {
+            let facts = generation.facts(each.file)?;
+            let at = facts.declaring_use(each.decl);
+            has_other_names(each.file, facts, generation.reader(), decl.container).then_some(Doubt {
+                kind: DoubtKind::Outside,
+                file: each.file,
+                at,
+            })
+        })
+    });
+    let is_unbound = |site: &&Site| {
+        let Some(facts) = generation.facts(site.file) else { return false };
+        let each = &facts.uses[site.at];
+        let is_open = match each.lexical {
+            Lexical::Free => true,
+            // Such an import only runs for a type checker.
+            Lexical::Import(import) => facts.imports[import].type_only,
+            Lexical::Among(among) => {
+                let among = &facts.among[among];
+                // Such an import may have nothing of the name.
+                among.is_open || among.each.iter().any(|each| matches!(each, Binder::Star(_) | Binder::MaybeStar(_)))
+            }
+            _ => false,
+        };
+        is_open && each.place == Place::Bare
+    };
+    // Where nothing has bound the name yet, one of the language would answer in its place.
+    let taken = || sites.iter().find(is_unbound).filter(|_| BUILTINS.contains(&Name::new(name)));
+    found.or_else(|| taken().map(|site| Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) }))
+}
+
+/// What code directly in the body of a class means by a bare name, before it asks the file: the names of the class. No
+/// function inside of it does that.
+fn in_class_bodies(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site], name: Name) -> Option<Doubt> {
+    let body_around = |facts: &FileFacts, at: UseId| {
+        let mut around = facts.scopes_from(facts.uses[at].scope).filter(|_| facts.uses[at].place == Place::Bare);
+        // The head of a function is read where the function stands.
+        let (body, _) = around.find(|(_, scope)| scope.kind != ScopeKind::Head)?;
+        (facts.scopes[body].kind == ScopeKind::Type).then_some(body)
+    };
+    let captured = |file, at| Some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) });
+    let mut own: Vec<_> = targets.iter().collect();
+    own.sort_unstable_by_key(|each| (each.file, each.decl.index()));
+    for target in own {
+        let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+        if decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::OPTIONAL) {
+            let at = uses_of(facts, name).find(|at| body_around(facts, *at) == Some(decl.scope));
+            if let Some(at) = at {
+                return captured(target.file, at);
+            }
+        }
+    }
+    sites.iter().find_map(|site| {
+        let facts = generation.facts(site.file)?;
+        let body = body_around(facts, site.at)?;
+        let mut others = facts.declared_in(facts.scopes[body].container, name);
+        let has_it = others.any(|other| !facts.decls[other].flags.has(Flags::OPTIONAL));
+        if has_it {
+            captured(site.file, site.at)
+        } else {
+            None
+        }
+    })
+}
+
+/// `account._Account__limit` has the name of the class in that of its member.
+fn mangled(generation: &Generation, target: Declared) -> Option<Doubt> {
+    let facts = generation.facts(target.file)?;
+    let class = target.get(generation).filter(|decl| decl.kind == DeclKind::Class)?;
+    let path = class.path;
+    let class = facts.text(class.name).trim_start_matches('_').encode_utf16().count();
+    let own = facts.decls.iter().filter(|(_, decl)| decl.container == path).map(|(_, decl)| decl.name);
+    let mut own = own.filter(|name| python::is_private(facts.text(*name)));
+    own.find_map(|name| {
+        let (length, name) = (class + 1 + facts.text(name).encode_utf16().count(), facts.name(name));
+        generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
+            let there = generation.facts(file)?;
+            let is_one = |each: &Use| (each.span.end - each.span.start) as usize == length;
+            let at = there.uses.iter().find(|(_, each)| there.name(each.name) == name && is_one(each))?.0;
+            Some(Doubt { kind: DoubtKind::SharedToken, file, at: Some(at) })
+        })
+    })
+}
+
+/// `import *` can bring the new name to a file that means something else by it, or leave it out because it is private.
+fn brought_along(generation: &Generation, target: Declared, sites: &[Site], name: &str) -> Option<Doubt> {
+    let decl = target.get(generation)?;
+    if decl.scope != Builder::module_scope() || decl.flags.has(Flags::MEMBER) {
+        return None;
+    }
+    let starred = sites.iter().find(|site| name.starts_with('_') && site.how == How::StarImport);
+    if let Some(site) = starred {
+        return Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) });
+    }
+    let wanted = Name::new(name);
+    let mut modules = vec![target.file];
+    let mut at = 0;
+    while let Some(module) = modules.get(at).copied() {
+        at += 1;
+        for file in generation.mentions().of([About::Takes(module)]) {
+            let (facts, leads) = (generation.facts(file)?, generation.imports(file)?);
+            let is_star = |id| leads.targets_of(id).any(|lead| lead == ImportTarget::File(module));
+            let mut stars = facts.imports.iter().filter(|(_, import)| import.kind == ImportKind::Star);
+            if !stars.any(|(id, _)| is_star(id)) || modules.contains(&file) {
+                continue;
+            }
+            modules.push(file);
+            let own = facts.uses.iter().find(|(_, each)| facts.name(each.name) == wanted);
+            if let Some((id, _)) = own {
+                return Some(Doubt { kind: DoubtKind::Captured, file, at: Some(UseId::new(id.index())) });
+            }
+        }
+    }
+    None
+}
+
+/// A place that uses a module as a value from which others can take one of these names of some modules. Each module of
+/// the family gives away all that it has.
+pub(crate) fn held(generation: &Generation, own: &[FileId], names: &HashedSet<Name>) -> Option<Doubt> {
+    let mentions = generation.mentions();
+    let (mut ways, mut open) = (own.iter().copied().collect::<HashSet<_>>(), own.to_vec());
+    while let Some(way) = open.pop() {
+        for file in mentions.of([About::Takes(way)]) {
+            let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };
+            count(Work::ClausesSeen, facts.imports.len());
+            let is_taken = |kind| match kind {
+                ImportKind::Star => true,
+                ImportKind::Named(name) => names.contains(&facts.name(name)),
+                _ => false,
+            };
+            let is_way = |target| target == ImportTarget::File(way);
+            let taken = facts.imports.iter().filter(|(_, import)| is_taken(import.kind));
+            for (_, import) in taken.filter(|(id, _)| leads.targets_of(*id).any(is_way)) {
+                // In the body of a class, an import gives the class a member.
+                if facts.scopes[import.scope].kind == ScopeKind::Type {
+                    return Some(Doubt { kind: DoubtKind::HandedOn, file, at: None });
+                }
+                if ways.insert(file) {
+                    open.push(file);
+                }
+            }
+        }
+    }
+    let holding = mentions.of(ways.iter().map(|way| About::Holds(*way)));
+    generation.resolve(&holding, 1);
+    holding.into_iter().find_map(|file| {
+        let mut handed_on = generation.results(file)?.handed_on.iter();
+        let is_way = |module: &Module| matches!(module, Module::File(file) if ways.contains(file));
+        let (at, _) = handed_on.find(|(_, module)| is_way(module))?;
+        Some(Doubt { kind: DoubtKind::HandedOn, file, at: Some(*at) })
+    })
+}

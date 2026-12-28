@@ -9,6 +9,7 @@ mod graph;
 pub(crate) mod members;
 mod modules;
 mod new_names;
+pub(crate) mod python;
 mod references;
 mod renames;
 mod things;
@@ -165,6 +166,7 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
         _ if one == other => true,
         Sharing::Package => generation.unit(one) == generation.unit(other),
         Sharing::Scripts => !left.is_module && !right.is_module,
+        Sharing::File => false,
     }
 }
 

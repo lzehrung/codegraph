@@ -39,6 +39,16 @@ pub(crate) struct Reaching {
     since: usize,
 }
 
+impl Binder {
+    fn star(self) -> Option<ImportId> {
+        if let Self::Star(id) | Self::MaybeStar(id) = self {
+            Some(id)
+        } else {
+            None
+        }
+    }
+}
+
 impl Reaching {
     fn nothing(since: usize) -> Self {
         Self { each: Rc::default(), is_open: false, can_lack: true, since }
@@ -49,25 +59,36 @@ impl Reaching {
     }
 
     fn is_part_of(&self, other: &Self) -> bool {
-        self.each.iter().all(|binder| other.each.contains(binder))
+        self.each.iter().all(|binder| binder.star().is_some() || other.each.contains(binder))
     }
 
     /// What holds where ways meet. Without any, nobody has said what holds.
     fn join<'r>(sets: impl IntoIterator<Item = &'r Self>) -> Self {
         let mut all = Self { can_lack: false, ..Self::nothing(usize::MAX) };
-        let mut each = Vec::new();
+        let (mut each, mut stars) = (Vec::new(), Vec::new());
+        let mut ways = 0;
         for set in sets {
+            ways += 1;
             all.is_open |= set.is_open;
             all.can_lack |= set.can_lack;
             all.since = all.since.min(set.since);
             for binder in set.each.iter() {
                 count(Work::PartsCompared, 1 + each.len());
-                if !each.contains(binder) {
-                    each.push(*binder);
+                match binder.star() {
+                    Some(star) => stars.push((star, *binder)),
+                    None if !each.contains(binder) => each.push(*binder),
+                    None => {}
                 }
             }
-            all.is_open |= each.len() > MAX_EACH;
+            let is_more = each.len() > MAX_EACH;
+            all.is_open |= is_more;
             each.truncate(MAX_EACH);
+        }
+        // They stand behind all others, so one that a way lacks may bring nothing.
+        while let Some(&(star, first)) = stars.first() {
+            let is_sure = stars.iter().filter(|(_, other)| *other == Binder::Star(star)).count() == ways;
+            each.push(if is_sure { first } else { Binder::MaybeStar(star) });
+            stars.retain(|(other, _)| *other != star);
         }
         all.is_open |= each.is_empty() && !all.can_lack;
         all.each = each.into();
@@ -157,6 +178,10 @@ impl Flow {
     fn way(&self, undo: usize) -> Way {
         count(Work::PartsCompared, self.undo.len() - undo);
         self.undo[undo..].iter().map(|(spot, _)| (*spot, self.now[spot].clone())).collect()
+    }
+
+    pub(crate) fn is_bound(&self, spot: &Spot) -> bool {
+        self.now.contains_key(spot)
     }
 
     pub(crate) fn delete(&mut self, scope: ScopeId, name: Name) {
@@ -306,16 +331,28 @@ impl Flow {
         let file = Builder::module_scope();
         self.exit(file);
         for (spot, chain) in bindings {
-            let end = Reaching::join(self.ends.get(spot).into_iter().chain(self.elsewhere.get(spot)));
-            for binder in chain.iter().filter(|_| spot.0 == file) {
+            let bound: Vec<_> = self.ends.get(spot).into_iter().chain(self.elsewhere.get(spot)).collect();
+            // `name: Type` says that there is one, and gives it no value.
+            let is_note = bound.is_empty();
+            let end = Reaching::join(bound);
+            let is_public = spot.0 == file || facts.scopes[spot.0].kind == ScopeKind::Type;
+            for binder in chain.iter().filter(|_| is_public) {
+                // The parts of one thing stand beside each other.
+                let is_part = matches!(binder, Binder::Decl(id) if facts.decls[id].flags.has(Flags::PART));
                 let (standing, flag) = match (end.each.contains(&binder), end.is_open) {
+                    _ if is_note => (Standing::Sole, Flags::default()),
+                    (_, true) => (Standing::Shared, Flags::VARIANT | Flags::LOOSE),
+                    (is_here, false) if is_here && end.each.len() == 1 || is_part => (Standing::Sole, Flags::default()),
+                    (true, false) => (Standing::Shared, Flags::VARIANT),
                     (false, false) => (Standing::Replaced, Flags::REPLACED),
-                    (true, false) if end.each.len() == 1 => (Standing::Sole, Flags::default()),
-                    _ => (Standing::Shared, Flags::VARIANT),
                 };
                 match binder {
-                    Binder::Import(id) => facts.imports[id].standing = standing,
+                    Binder::Import(id) => {
+                        facts.imports[id].standing = standing;
+                        facts.imports[id].is_rebound |= end.is_open;
+                    }
                     Binder::Decl(id) => facts.decls[id].flags |= flag,
+                    Binder::Star(_) | Binder::MaybeStar(_) => {}
                 }
             }
             self.ends.insert(*spot, end);
@@ -371,28 +408,51 @@ impl Builder<'_> {
         }
     }
 
-    /// Runs rules whose bindings count only later, because the text writes the name first: `name = value`.
-    pub(crate) fn hold<T>(&mut self, rules: impl FnOnce(&mut Self) -> T) -> (T, Held) {
-        let outer = self.flow.held.replace(Vec::new());
-        let result = rules(self);
-        (result, replace(&mut self.flow.held, outer).unwrap_or_default())
+    /// Lets the names of the file mean what an import of all names brings along under them, if it does. It can bring those
+    /// that `takes` says.
+    pub(crate) fn bring_along(&mut self, star: ImportId, takes: impl Fn(&str) -> bool) {
+        let is_taken = |spot: &Spot| spot.0 == Self::module_scope() && takes(self.facts.text(self.names[&spot.1]));
+        let bound = self.flow.now.iter().filter(|(spot, _)| is_taken(spot));
+        let bound: Vec<_> = bound.map(|(spot, set)| (*spot, set.clone())).collect();
+        for (spot, set) in bound {
+            let each = set.each.iter().copied().chain([Binder::Star(star)]).collect();
+            self.flow.set(spot, Reaching { each, ..set });
+        }
+    }
+
+    /// Keeps bindings back that count only later, because the text writes the name first: `name = value`. What this gives
+    /// is for [`Self::held`].
+    pub(crate) fn hold(&mut self) -> Option<Held> {
+        self.flow.held.replace(Vec::new())
+    }
+
+    /// The bindings that were kept back since.
+    pub(crate) fn held(&mut self, outer: Option<Held>) -> Held {
+        replace(&mut self.flow.held, outer).unwrap_or_default()
     }
 
     pub(crate) fn release(&mut self, held: Held) {
         held.into_iter().for_each(|(spot, binder)| self.follow(spot, binder));
     }
 
-    /// Reads code that runs again and again, and what follows it unless something breaks out.
-    pub(crate) fn repeat(&mut self, is_endless: bool, body: impl FnOnce(&mut Self), after: impl FnOnce(&mut Self)) {
+    /// Starts with code that runs again and again.
+    pub(crate) fn start_loop(&mut self) {
         let inside = self.flow.branch();
         self.flow.loops.push(inside);
-        body(self);
-        let breaks = self.flow.end_loop(&self.facts);
-        let mut branch = self.flow.branch();
+    }
+
+    /// Goes on with what follows a loop unless something breaks out of it, up to [`Self::leave_loop`].
+    pub(crate) fn end_loop(&mut self, is_endless: bool) -> Branch {
+        let ways = self.flow.end_loop(&self.facts);
+        let branch = Branch { ways, ..self.flow.branch() };
         self.flow.is_dead |= is_endless;
-        after(self);
-        self.flow.end_way(&mut branch);
-        branch.ways.extend(breaks);
+        branch
+    }
+
+    pub(crate) fn leave_loop(&mut self, mut branch: Branch) {
+        // The way without a break is the one that a reader is shown.
+        let way = self.flow.take_back(&branch);
+        branch.ways.splice(0..0, way);
         self.flow.join(branch, true);
     }
 }

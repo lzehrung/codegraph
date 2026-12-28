@@ -49,6 +49,8 @@ impl Kind {
     pub(crate) const ROLES: Self = Self(1 << 11);
     /// Can hold declarations that add to something elsewhere. Every name in it, however deep, can have several roles.
     pub(crate) const BLOCK: Self = Self(1 << 12);
+    /// What stands between its parts is no code, and the grammar has no token for it.
+    pub(crate) const HOLES: Self = Self(1 << 13);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -195,6 +197,9 @@ impl<'t> Walk<'_, 't> {
             let node = cursor.node();
             let kind = self.kinds.get(usize::from(node.kind_id())).copied().unwrap_or_default();
             let before = self.comments_before(node, kind);
+            if self.is_below(Kind::HOLES) {
+                covered = covered.max(node.start_byte());
+            }
             if node.is_error() || node.is_missing() {
                 if node.start_byte() >= broken {
                     self.found.errors.push(node.byte_range());
@@ -203,7 +208,8 @@ impl<'t> Walk<'_, 't> {
             }
             let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node) } else { None };
             let name = text.and_then(|text| Some((text, self.roles(node)?)));
-            if name.is_none() && cursor.goto_first_child() {
+            // Some grammars make an escape in a text a token of its own.
+            if name.is_none() && !kind.has(Kind::TEXT) && cursor.goto_first_child() {
                 let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
                 self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run: None, row: None });
                 if self.around.len() > MAX_DEPTH {
@@ -230,7 +236,9 @@ impl<'t> Walk<'_, 't> {
                     self.text(covered..root.end_byte());
                     return Ok(());
                 }
-                self.around.pop();
+                let level = self.around.pop();
+                let whole = level.filter(|level| level.kind.has(Kind::HOLES));
+                covered = covered.max(whole.map_or(0, |level| level.node.end_byte()));
             }
         }
     }
@@ -270,7 +278,7 @@ impl<'t> Walk<'_, 't> {
     }
 
     fn roles(&self, node: Node<'t>) -> Option<Roles> {
-        (self.rules.roles)(node, &mut self.around.iter().rev().map(|level| level.node))
+        (self.rules.roles)(node, &mut self.around.iter().rev().map(|level| level.node), self.source)
     }
 
     fn is_below(&self, kind: Kind) -> bool {
@@ -391,7 +399,7 @@ impl Builder<'_> {
             let lacking = || self.lacking.get(&range.start).copied().filter(|_| !is_lost).unwrap_or_default();
             let place = needed.open(served).and_then(|_| needed.open(served | lacking()));
             if let Some(place) = place {
-                let name = self.name(&canonical(&self.source[range]));
+                let name = self.name(&self.facts.rules().spelled(canonical(&self.source[range])));
                 open.push(Open { place, usage: Usage::Read, span, name, is_spaced });
             }
             // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
