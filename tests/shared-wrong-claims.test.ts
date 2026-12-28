@@ -639,6 +639,28 @@ describe("a component's markup", () => {
     expect(names).toEqual({ vCaret: "unaccounted_occurrence" });
   });
 
+  it.each([
+    ["calls it", "effect", "<button on:click={() => $effect()}>Run</button>"],
+    ["calls a method of its value", "state", "<p>{$state.id()}</p>"],
+    ["calls a method that a rune has too", "state", "<p>{$state.snapshot()}</p>"],
+    ["passes it something", "derived", '<p>{$derived(" Hello ")}</p>'],
+    ["reads it", "state", "<p>{$state.title}</p>"],
+  ])("reads a Svelte store with the name of a rune where the markup %s", async (_label, name, markup) => {
+    const store = `import { writable } from "svelte/store";\nexport const ${name} = writable({});\n`;
+    const files = {
+      "stores.ts": store,
+      "Imported.svelte": `<script lang="ts">\nimport { ${name} } from "./stores";\n</script>\n${markup}\n`,
+      "Own.svelte": `<script lang="ts">\n${store.replace("export ", "")}</script>\n${markup}\n`,
+    };
+    for (const site of [
+      { file: "stores.ts", line: 2, token: name },
+      { file: "Own.svelte", line: 3, token: name },
+    ]) {
+      expect(await coverageOf(files, site), site.file).toBe("partial");
+      expect(await renaming(files, site, ["fresh"]), site.file).toEqual({ fresh: "unaccounted_occurrence" });
+    }
+  });
+
   it("reads a component tag in either spelling", async () => {
     const files = {
       "card.ts": "export const MyCard = { name: 'card' };\n",

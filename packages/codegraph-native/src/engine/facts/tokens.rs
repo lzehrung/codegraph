@@ -408,7 +408,11 @@ impl Builder<'_> {
     /// Adds what the text around a script says to what the script has said.
     pub(super) fn surround(&mut self, script: &Script) {
         let mut open = Vec::new();
-        for Beside { name, span, is_bare, is_member } in &script.beside {
+        self.scope = self.part.unwrap_or(self.scope);
+        for Beside { name, span, is_bare, is_member, is_stored } in &script.beside {
+            if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
+                continue;
+            }
             let (name, span) = (self.name(name), *span);
             let roles = [
                 is_bare.then_some((Place::Bare, Usage::Perhaps)),

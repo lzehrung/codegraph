@@ -37,7 +37,8 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
 }
 
 /// The script of a `.part` file. Its lines that start with `<` are something else and use each of their words: behind a
-/// dot as a member, elsewhere as a name, and in a line that starts with `<<` also as a member. Behind `<?` nobody knows.
+/// dot as a member, elsewhere as a name, and in a line that starts with `<<` also as a member. Behind a `$` it is a store,
+/// and behind `<?` nobody knows.
 /// What stands between a line `<>` and the next such line has a scope of its own.
 fn script_in(path: &str, source: &str) -> Option<Script> {
     if !path.ends_with(".part") {
@@ -56,7 +57,8 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
             let span = Span { start: at, end: at + name.len() as u32 };
             let is_bare = before != '.' && !line.starts_with("<?");
             let is_member = before == '.' || line.starts_with("<<");
-            beside.extend((!name.is_empty()).then(|| Beside { name: name.into(), span, is_bare, is_member }));
+            let (is_stored, name) = (before == '$', name.to_string());
+            beside.extend((!name.is_empty()).then(|| Beside { name, span, is_bare, is_member, is_stored }));
             before = word.chars().last().unwrap();
             at += word.len() as u32;
         }

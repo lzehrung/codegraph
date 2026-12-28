@@ -11,7 +11,7 @@ use super::flow::Flow;
 use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
 use super::*;
-use crate::engine::name::{hash_of, HashedMap};
+use crate::engine::name::{hash_of, HashedMap, HashedSet};
 use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::text::Utf16Offsets;
 
@@ -53,6 +53,8 @@ pub(crate) struct Builder<'s> {
     pub(super) scope: ScopeId,
     /// See [`Script::part`].
     pub(super) part: Option<ScopeId>,
+    /// The names of variables that start their own value behind a `$`: `state` in `const state = $state(0)`.
+    pub(super) made: HashedSet<Name>,
     /// Where the node starts that was read last.
     at: usize,
     containers: Vec<Container>,
@@ -105,6 +107,7 @@ impl<'s> Builder<'s> {
             lacking: HashedMap::default(),
             scope,
             part: None,
+            made: HashedSet::default(),
             at: 0,
             containers: Vec::new(),
         }
