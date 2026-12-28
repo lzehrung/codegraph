@@ -17,12 +17,15 @@ sealed partial class Project
         var unknown = before.Where(row => row.Symbol is null && row.Reason is not ("language" or "preprocessor"))
             .Select(row => row.Name).ToHashSet(StringComparer.Ordinal);
         var contracts = Contracts(reader, before, Original);
-        var diagnostics = Diagnostics(compilation).Select(diagnostic => DiagnosticKey(diagnostic, Original)).ToLookup(key => key);
+        var told = Diagnostics(compilation).ToArray();
+        var diagnostics = told.Select(diagnostic => DiagnosticKey(diagnostic, Original)).ToLookup(key => key);
+        var broken = told.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => PlaceOf(diagnostic, Original)).ToHashSet();
         var results = new Verdict[input.Renames!.Length][];
         // Each request is applied by itself. Compilation snapshots share the unedited syntax trees.
         Parallel.For(0, results.Length, new ParallelOptions { MaxDegreeOfParallelism = 2 }, i =>
         {
-            results[i] = input.Renames[i].Select(rename => CheckOne(rename, expected, unknown, contracts, diagnostics)).ToArray();
+            results[i] = input.Renames[i].Select(rename => CheckOne(rename, expected, unknown, contracts, diagnostics, broken)).ToArray();
         });
         return results;
     }
@@ -30,7 +33,7 @@ sealed partial class Project
     static Offset Original(Offset place) => place;
 
     Verdict CheckOne(Rename rename, (Offset Place, string Role, string Identity)[] expected, HashSet<string> unknown,
-        HashSet<string> contracts, ILookup<string, string> diagnostics)
+        HashSet<string> contracts, ILookup<string, string> diagnostics, HashSet<Offset?> broken)
     {
         if (rename.Edits.Length == 0) return new Verdict("falseSafe", "no-edits");
         var changed = (SyntaxTree[])trees.Clone();
@@ -56,13 +59,23 @@ sealed partial class Project
         var renamedWord = Identifier(rename.Next);
         Regex? renamedInMessage = renamedWord.Length == 0 ? null : new Regex(
             $@"(?<![\p{{L}}\p{{Nd}}_]){Regex.Escape(renamedWord)}(?![\p{{L}}\p{{Nd}}_])");
+        // An old message or the name of an outside member can have the new name in it already, or the renamed one.
+        string Before(string text) => renamedInMessage?.Replace(text, _ => rename.Name) ?? text;
         var added = Diagnostics(project).Where(diagnostic =>
         {
-            var key = DiagnosticKey(diagnostic, Inverse, renamedInMessage, rename.Name);
-            occurrences.TryGetValue(key, out var count);
-            occurrences[key] = count + 1;
-            return count >= diagnostics[key].Count();
+            var said = DiagnosticKey(diagnostic, Inverse);
+            foreach (var key in new[] { said, Before(said) })
+            {
+                occurrences.TryGetValue(key, out var count);
+                if (count >= diagnostics[key].Count()) continue;
+                occurrences[key] = count + 1;
+                return false;
+            }
+            return true;
         }).ToArray();
+        // Code that did not compile before says nothing about the edit.
+        if (added.Length != 0 && added.All(diagnostic => broken.Contains(PlaceOf(diagnostic, Inverse))))
+            return new Verdict("unknown", "error-before-and-after");
         if (added.Length != 0)
             return new Verdict("falseSafe", "new-diagnostic", added.Take(8).Select(diagnostic => ProblemOf(diagnostic, changed)).ToArray());
 
@@ -75,10 +88,12 @@ sealed partial class Project
             // into a property plus its value. Compare the binding within that replacement, not
             // a spelling at a fixed column. The other tokens retain their exact positions.
             var matches = atOldPlace[place];
-            if (!matches.Any(row => SameRole(role, row.Role) && row.Symbol is not null && Key(reader, row.Symbol, Inverse) == identity))
+            bool IsSame(string key) => key == identity || Before(key) == identity;
+            if (!matches.Any(row => SameRole(role, row.Role) && row.Symbol is not null && IsSame(Key(reader, row.Symbol, Inverse))))
                 return new Verdict("falseSafe", "changed-binding", At: Position(trees, place));
         }
-        if (!contracts.SetEquals(Contracts(reader, after, Inverse))) return new Verdict("falseSafe", "changed-contract");
+        var links = Contracts(reader, after, Inverse).Select(link => contracts.Contains(link) ? link : Before(link));
+        if (!contracts.SetEquals(links)) return new Verdict("falseSafe", "changed-contract");
         var target = Locate(trees, rename.At);
         if (!atOldPlace[target].Any(row => row.Role == "decl" && row.Name == Identifier(rename.Next)))
             return new Verdict("unknown", "rename-target-not-confirmed");
@@ -92,15 +107,16 @@ sealed partial class Project
     static bool SameRole(string original, string changed) => (original == "decl") == (changed == "decl");
     static string Identifier(string name) => SyntaxFactory.ParseToken(name).ValueText;
 
-    string DiagnosticKey(Diagnostic diagnostic, Func<Offset, Offset> map, Regex? renamed = null, string old = "")
+    Offset? PlaceOf(Diagnostic diagnostic, Func<Offset, Offset> map)
     {
-        var location = diagnostic.Location;
-        var file = location.SourceTree?.FilePath;
-        var span = location.SourceSpan;
-        var place = file is not null && files.TryGetValue(file, out var i) ? map(new Offset(i, span.Start)).ToString() : file;
-        var message = diagnostic.GetMessage(CultureInfo.InvariantCulture);
-        if (renamed is not null) message = renamed.Replace(message, _ => old);
-        return $"{diagnostic.Id}:{place}:{message}";
+        var file = diagnostic.Location.SourceTree?.FilePath;
+        return file is not null && files.TryGetValue(file, out var i) ? map(new Offset(i, diagnostic.Location.SourceSpan.Start)) : null;
+    }
+
+    string DiagnosticKey(Diagnostic diagnostic, Func<Offset, Offset> map)
+    {
+        var place = PlaceOf(diagnostic, map)?.ToString() ?? diagnostic.Location.SourceTree?.FilePath;
+        return $"{diagnostic.Id}:{place}:{diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
     }
 
     static string Key(BindingReader reader, ISymbol symbol, Func<Offset, Offset> map)

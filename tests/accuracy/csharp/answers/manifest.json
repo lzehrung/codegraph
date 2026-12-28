@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roslyn": "5.9.0.0",
-  "judgeSha256": "6faf10f780252d2da70343899e212a5110f3405060d728b1c72910159516fe1a",
+  "judgeSha256": "a8d36f6d13b6fc2d50c8407e992f4316fa24cc63b76e127890949f7c04ec2067",
   "sets": [
     {
       "id": "accuracy-csharp-cases-bindings",

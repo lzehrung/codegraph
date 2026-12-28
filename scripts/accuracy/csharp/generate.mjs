@@ -2,9 +2,17 @@
 import { encodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
 import { packText, writeChanged } from "../shared/files.mjs";
 import { inputRevision, textDigest } from "../shared/projects.mjs";
-import { positionKey } from "../shared/scorer.mjs";
 import { requireEveryForm } from "./forms.mjs";
-import { ANSWERS, FORMS, inputSha, judgeSha, projectInput, projects, runJudge } from "./projects.mjs";
+import {
+  ANSWERS,
+  declarationRecords,
+  FORMS,
+  inputSha,
+  judgeSha,
+  projectInput,
+  projects,
+  runJudge,
+} from "./projects.mjs";
 
 const [pinned, destination = ANSWERS, only, ...extra] = process.argv.slice(2);
 if (!pinned || extra.length) {
@@ -27,21 +35,7 @@ const sets = [];
 for (const [i, project] of selected.entries()) {
   const { sites, diagnostics, conditionalChanges } = result[i];
   if (project.dir === FORMS) requireEveryForm(kinds, result[i]);
-  const declarations = sites
-    .filter(({ role, targets }) => role === "decl" && targets.length)
-    .map(({ at, targets }) => ({
-      at,
-      optional: targets.filter((target) => positionKey(target) !== positionKey(at)),
-      dropped: [],
-    }));
-  const records = new Map(declarations.map((record) => [positionKey(record.at), record]));
-  for (const site of sites) {
-    for (const target of site.optionalTargets) {
-      records.get(positionKey(target))?.dropped.push(site.at);
-      const key = positionKey(target);
-      if (!site.targets.some((place) => positionKey(place) === key)) site.alternates.push(target);
-    }
-  }
+  const declarations = declarationRecords(sites);
   const text = encodeAnswers({ tools: { roslyn }, files: project.files, sites, declarations });
   const packed = packText(text);
   const file = `${project.id}.json.gz`;

@@ -109,6 +109,11 @@ export async function runningPrograms({ programs, run, requireAll = false }, isW
   return running.filter(({ before, prints = before }) => before !== undefined && before === prints);
 }
 
+/** Whether a program does what it did. One that prints the name of something has to print the new one. */
+function isKept({ before, named }, now, name, next) {
+  return now === before || (named === name && now === before.replace(name, next));
+}
+
 /** What the engine behind `ask` offers for each program, and the offers that change what the program does. */
 export async function judge(ask, programs, run) {
   const answers = await ask(programs);
@@ -120,7 +125,7 @@ export async function judge(ask, programs, run) {
   for (const { program, at, name, next, files } of offers) {
     const now = after.get(JSON.stringify(files)) ?? null;
     const offer = { id: program.id, at, name, next, before: program.before, after: now, files };
-    (now === program.before ? right : wrong).push(offer);
+    (isKept(program, now, name, next) ? right : wrong).push(offer);
   }
   return { asked: answers.reduce((sum, each) => sum + each.asked, 0), right, wrong };
 }

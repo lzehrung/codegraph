@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tsImport } from "tsx/esm/api";
 import { CSHARP_IMAGE, compileCsharp } from "../../maintainer/compile-corpus.mjs";
 import { git, REPO, requireRegularInput, textDigest, withTempTree } from "../shared/projects.mjs";
+import { positionKey } from "../shared/scorer.mjs";
 import { formSources } from "./forms.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -120,7 +121,7 @@ async function matrixProjects() {
 function formProject() {
   const sources = formSources();
   const files = sources.map(({ file }) => file);
-  return { id: "forms", dir: FORMS, files, sources, view: { ...NOMINAL, exe: true } };
+  return { id: "forms", dir: FORMS, files, sources, view: { ...NOMINAL, exe: true }, isApart: true };
 }
 
 export async function projects(pinned, { matrix = true, repros = false } = {}) {
@@ -194,6 +195,26 @@ export const judgeSha = () =>
         .map((file) => [file, fs.readFileSync(path.join(HERE, file), "utf8")]),
     ]),
   );
+
+/** What a list of each declaration may hold and must not lack. Names that can stand for one more get it as an alternate. */
+export function declarationRecords(sites) {
+  const declarations = sites
+    .filter(({ role, targets }) => role === "decl" && targets.length)
+    .map(({ at, targets }) => ({
+      at,
+      optional: targets.filter((target) => positionKey(target) !== positionKey(at)),
+      dropped: [],
+    }));
+  const records = new Map(declarations.map((record) => [positionKey(record.at), record]));
+  for (const site of sites) {
+    for (const target of site.optionalTargets) {
+      records.get(positionKey(target))?.dropped.push(site.at);
+      const key = positionKey(target);
+      if (!site.targets.some((place) => positionKey(place) === key)) site.alternates.push(target);
+    }
+  }
+  return declarations;
+}
 
 export function runJudge(request, judge = HERE) {
   return withTempTree(async (root) => {

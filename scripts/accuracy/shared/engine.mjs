@@ -75,7 +75,11 @@ export function withEngine(engine, source, { table, files, support }, callback) 
       async definition(at) {
         const req = request(at);
         if (!req) return null;
-        if (!contexts.has(req.file)) contexts.set(req.file, await engine.ensureParsedContextForIndex(index, req.file));
+        if (!contexts.has(req.file)) {
+          // A file can be too deep for a tree on this side. The Rust engine answers without one.
+          const context = await engine.ensureParsedContextForIndex(index, req.file).catch(() => undefined);
+          contexts.set(req.file, context);
+        }
         const result = await engine.goToDefinition(index, req, contexts.get(req.file));
         return result.status === "ok" ? remember(result.definition) : null;
       },

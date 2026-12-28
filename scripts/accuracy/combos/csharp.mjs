@@ -68,6 +68,171 @@ const MEMBERS = [
     value: "Read(new Quote())",
     named: "IQuote.Fee",
   },
+  {
+    id: "constructors",
+    source:
+      "partial class Quote { static Quote() { Start = 3; } static int Start; int fee; public Quote(int fee) { this.fee = fee; } }",
+    part: "partial class Quote { public Quote() : this(fee: 4) { } public int Read() => fee + Start; }",
+    value: "new Quote().Read()",
+    named: "Quote",
+  },
+  {
+    id: "constructor above",
+    source: "class Base { public int Fee; public Base(int fee) => Fee = fee; }",
+    part: "class Quote : Base { public Quote() : base(fee: 7) { } }",
+    value: "new Quote().Fee",
+    named: "Quote.Fee",
+  },
+  {
+    id: "attribute",
+    source:
+      "class FeeAttribute : System.Attribute { public int Price; public FeeAttribute(int price) => Price = price; }",
+    part: "[Fee(3, Price = 7)] class Quote { public static int Read() => ((FeeAttribute)System.Attribute.GetCustomAttribute(typeof(Quote), typeof(FeeAttribute))!).Price; }",
+    value: "Quote.Read()",
+    named: "FeeAttribute",
+  },
+  {
+    id: "explicit interface",
+    source:
+      "interface IQuote { int Fee(int most); } class Quote : IQuote { int IQuote.Fee(int most) => most; public int Fee(int most) => 0; }",
+    value: "((IQuote)new Quote()).Fee(most: 7)",
+    named: "IQuote.Fee",
+  },
+  {
+    id: "interface for an inherited member",
+    source: "class Base { public int Fee() => 7; } interface IQuote { int Fee(); }",
+    part: "class Quote : Base, IQuote { public int Price() => 0; }",
+    value: "((IQuote)new Quote()).Fee()",
+    named: "Quote.Fee",
+  },
+  {
+    id: "default interface member",
+    source: "interface IQuote { int Fee() => 4; } class Quote : IQuote { public int Fee() => 7; }",
+    value: "((IQuote)new Quote()).Fee()",
+    named: "IQuote.Fee",
+  },
+  {
+    id: "partial method",
+    source: "partial class Quote { int fee; partial void Fill(int by); public int Fee() { Fill(by: 7); return fee; } }",
+    part: "partial class Quote { partial void Fill(int by) { fee = by; } }",
+    value: "new Quote().Fee()",
+    named: "Quote.Fee",
+  },
+  {
+    id: "deconstruction",
+    source: "class Quote { public void Deconstruct(out int fee, out int price) { fee = 7; price = 0; } }",
+    setup: "var (one, two) = new Quote();",
+    value: "one + two",
+    named: "Quote.Deconstruct",
+  },
+  {
+    id: "record parts",
+    source: "record Quote(int Fee, int Price) { public int Twice => Fee * 2; }",
+    setup: "var (one, two) = new Quote(Price: 1, Fee: 3);",
+    value: "new Quote(3, 2) is (3, 2) ? one + two + new Quote(1, 2) { Fee = 0 }.Twice + 3 : 0",
+    named: "Quote.Fee",
+  },
+  {
+    id: "collection",
+    source:
+      "class Quote : System.Collections.IEnumerable { public int Fee; public void Add(int by) => Fee += by; public System.Collections.IEnumerator GetEnumerator() => null!; }",
+    value: "new Quote { 3, 4 }.Fee",
+    named: "Quote.Add",
+  },
+  {
+    id: "enumerator",
+    source: "class Quote { public Row GetEnumerator() => new(); }",
+    part: "class Row { int fee; public bool MoveNext() => fee++ < 7; public int Current => 1; }",
+    setup: "int sum = 0; foreach (var each in new Quote()) sum += each;",
+    value: "sum",
+    named: "Quote.GetEnumerator",
+  },
+  {
+    id: "disposal",
+    source: "ref struct Quote { public static int Fee; public void Dispose() => Fee = 7; }",
+    setup: "using (var quote = new Quote()) { }",
+    value: "Quote.Fee",
+    named: "Quote.Dispose",
+  },
+  {
+    id: "query of its own",
+    source:
+      "class Quote { public int Fee = 7; public Quote Select(System.Func<int, int> made) { Fee = made(Fee); return this; } }",
+    value: "(from fee in new Quote() select fee).Fee",
+    named: "Quote.Select",
+  },
+  {
+    id: "overloads",
+    source:
+      "class Quote { public int Fee(object any) => 7; public int Price(int size) => 4; public int Fee(string text) => 1; }",
+    value: "new Quote().Fee(1)",
+    named: "Quote.Fee",
+  },
+  {
+    id: "extension beside a member",
+    source:
+      "class Quote { public int Price(object any) => 4; } static class Extensions { public static int Fee(this Quote quote, int by) => by; }",
+    value: "new Quote().Fee(7)",
+    named: "Extensions.Fee",
+  },
+  {
+    id: "hidden member",
+    source:
+      "class Base { public int Fee() => 7; public int Price() => 1; } class Quote : Base { public new int Price() => 4; }",
+    value: "new Quote().Fee()",
+    named: "Quote.Fee",
+  },
+  {
+    id: "field and parameter",
+    source: "class Quote { int Fee = 5; public int Read(int Price) => Fee + Price; }",
+    value: "new Quote().Read(Price: 2)",
+    named: "Quote.Read",
+  },
+  {
+    id: "tuple",
+    source: "class Quote { public (int Fee, int Price) Both => (3, 4); }",
+    value: "new Quote().Both.Fee + new Quote().Both.Item2",
+    named: "Quote.Both",
+  },
+  {
+    id: "reflection",
+    source: "class Quote { public int Fee => 7; public int Price => 1; }",
+    value: '(int)typeof(Quote).GetProperty("Fee")!.GetValue(new Quote())!',
+    named: "Quote.Fee",
+  },
+  {
+    id: "dynamic",
+    source: "public class Quote { public int Fee => 7; public int Price => 1; }",
+    setup: "dynamic quote = new Quote();",
+    value: "(int)quote.Fee",
+    named: "Quote.Fee",
+  },
+  {
+    id: "serialization",
+    source: "public class Quote { public int Fee { get; set; } public int Price { get; set; } }",
+    value: 'System.Text.Json.JsonSerializer.Deserialize<Quote>("{\\"Fee\\":7}")!.Fee',
+    named: "Quote.Fee",
+  },
+  {
+    id: "nested type",
+    source: "class Quote { public class Fee { public int Size = 7; } public Fee Price() => new Fee(); }",
+    value: "new Quote().Price().Size + new Quote.Fee().Size - 7",
+    named: "Quote.Fee",
+  },
+  {
+    id: "namespace beside a type",
+    source: "namespace Shop.Prices { class Quote { public int Fee() => 7; } } namespace Shop { class Value { } }",
+    using: "using Shop.Prices;",
+    value: "new Quote().Fee()",
+    named: "Quote.Fee",
+  },
+  {
+    id: "type above with a type parameter",
+    source: "class Shelf<T> { public T Fee = default!; public T Price(T most) => most; } class Quote : Shelf<int> { }",
+    setup: "var quote = new Quote { Fee = 3 };",
+    value: "quote.Fee + quote.Price(most: 4)",
+    named: "Quote.Fee",
+  },
 ];
 const USES = {
   direct: (value) => `return (${value}).ToString();`,
@@ -95,6 +260,7 @@ export function* csharpPrograms() {
         names: ["Price", "Fee", "Value"],
         runner: "RunCase",
         prints: kind === "nameof" ? `7:${suffix}` : "7",
+        ...(kind === "nameof" && { named: suffix }),
       };
     }
   }

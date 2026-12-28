@@ -44,6 +44,7 @@ The runtime generator ran 50 programs and replayed all 575 safe previews. Ten no
 
 - [`forms.mjs`](../../../scripts/accuracy/csharp/forms.mjs) makes one small program for each form of syntax, because no two projects have all of them. Each program has a type `Box` and a decoy `Lid` with the same members, both under names that no other program has. Roslyn says which kinds of syntax exist, and generating the answers fails for a kind that has neither a program nor a stated reason.
 - `--packages` hides sets of files of the two large projects, six of each, as if a package that nobody reads had them. A name of theirs is then an outside name, and a complete list still has to be complete. No set uses a file outside of it, so the rest means what it meant before.
+- [`programs.json.gz`](programs.json.gz) holds the 793 programs that the other tests of C# write and that compile, each with what Roslyn says about its names. [`programs.test.ts`](programs.test.ts) asks the Rust engine about all of them in memory. No name may lead elsewhere, and no complete list may lack a use. `score.mjs <dist> <pinned-corpora> <report.json.gz> programs` also asks for new names for all of their declarations, free ones and taken ones, and lets Roslyn check each rename that the engine calls safe. `programs.mjs [more.json]` judges the names again and adds others.
 
 ## What the judge knows
 
@@ -70,7 +71,7 @@ node node_modules/vitest/vitest.mjs run tests/accuracy/csharp/scorer.test.ts --m
 
 The Rust engine learns C# behind a switch that only tests and this judge set: `CODEGRAPH_RUST_CSHARP=1` before the scorer.
 
-Without `--all-renames`, the daily scorer samples fresh rename questions on large projects before asking Codegraph. Every offered safe preview is still checked by itself. Use `small`, `humanizer` or `ncalc` to run a single set; the claim gate expects the same sets on both sides. Maintainers use the heavy lock for corpus runs.
+Without `--all-renames`, the daily scorer samples fresh rename questions on large projects before asking Codegraph. Every offered safe preview is still checked by itself. Use `small`, `programs`, `humanizer` or `ncalc` to run a single set; the claim gate expects the same sets on both sides. Maintainers use the heavy lock for corpus runs.
 
 For a repro-only run, pass a separate answer directory and `repros` to `generate.mjs`, then pass `repros <answer-directory>` to `score.mjs`.
 

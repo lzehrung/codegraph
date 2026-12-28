@@ -8,18 +8,21 @@ import { git, textDigest } from "../shared/projects.mjs";
 import { positionKey } from "../shared/scorer.mjs";
 import { prepareViewScore } from "../shared/view-scorer.mjs";
 import { packageSets, withoutFiles } from "./packages.mjs";
+import { BATCH, readPrograms, VIEW } from "./programs.mjs";
 import { ANSWERS, inputSha, judgeSha, projectInput, projects, runJudge, withSource } from "./projects.mjs";
 
 const ALL = "--all-renames";
 const PACKAGES = "--packages";
 /** How many sets of files of a large project play the package. */
 const MOST_SETS = 6;
+/** A container has nine minutes, which is enough for this many checks of a large project. */
+const CHECKS = 300;
 const sampleRenames = !process.argv.includes(ALL);
 const args = process.argv.slice(2).filter((arg) => arg !== ALL && arg !== PACKAGES);
 const [dist, pinned, output, only, answers = ANSWERS, ...extra] = args;
 if (!dist || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id|small|repros] [answers] [--all-renames] [--packages]",
+    "Usage: node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id|small|repros|programs] [answers] [--all-renames] [--packages]",
   );
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(answers, "manifest.json"), "utf8"));
@@ -32,7 +35,8 @@ const sets = manifest.sets.filter(({ id }) => {
   if (repros) return available.has(id);
   return !only || only === id || (only === "small" && !available.get(id)?.commit);
 });
-if (!sets.length) throw new Error("No matching C# answer sets.");
+const ofTests = only === "programs";
+if (!sets.length && !ofTests) throw new Error("No matching C# answer sets.");
 
 function challenges(sites) {
   const declarations = Map.groupBy(
@@ -50,7 +54,14 @@ function challenges(sites) {
       }, undefined)?.name;
     const otherMember = members.find((member) => member !== name);
     const use = uses.find((place) => byPlace.get(positionKey(place))?.role !== "cref");
-    return { nearby: candidate(at), nearUse: use && candidate(use), member: otherMember, keyword: "class" };
+    const known = { nearby: candidate(at), nearUse: use && candidate(use), member: otherMember, keyword: "class" };
+    if (!ofTests) return known;
+    // These programs have many declarations on a line. The next two are the ones that a new name can meet.
+    const own = declarations.get(at[0]) ?? [];
+    const next = own.findIndex((site) => positionKey(site.at) === positionKey(at)) + 1;
+    const others = [...own.slice(next), ...own.slice(0, next)].map((site) => site.name);
+    const [beside, behind] = new Set(others.filter((other) => other !== name && /^[A-Za-z_]\w*$/.test(other)));
+    return { ...known, keyword: undefined, beside, behind };
   };
 }
 
@@ -75,6 +86,36 @@ async function scorePackages(project, input, data) {
   return { ...total, problems };
 }
 
+/**
+ * What the compiler has to check for the renames of a project, and which of them each part has. Generated programs know
+ * nothing of each other, so each is compiled alone.
+ */
+function partsOf({ input, isApart }) {
+  const back = (place) => place;
+  if (!isApart) {
+    const parts = [];
+    for (let start = 0; start < input.renames.length; start += CHECKS) {
+      const renames = input.renames.slice(start, start + CHECKS);
+      parts.push({ input: { ...input, renames }, own: renames.map((_, at) => start + at), back });
+    }
+    return parts;
+  }
+  const byFile = Map.groupBy(input.renames.keys(), (at) => input.renames[at][0].at[0]);
+  return Array.from(byFile, ([file, own]) => {
+    // An edit in another program has no place here, which the compiler calls a mistake.
+    const place = ([of, ...rest]) => [of === file ? 0 : 1, ...rest];
+    const renames = own.map((at) =>
+      input.renames[at].map((rename) => ({
+        ...rename,
+        at: place(rename.at),
+        edits: rename.edits.map((edit) => ({ ...edit, start: place(edit.start), end: place(edit.end) })),
+      })),
+    );
+    const part = { ...input, id: `${input.id}-${file}`, sources: [input.sources[file]], renames };
+    return { input: part, own, back: ([, ...rest]) => [file, ...rest] };
+  });
+}
+
 const started = performance.now();
 const pending = [];
 const reports = [];
@@ -82,26 +123,34 @@ async function flush() {
   const working = pending.splice(0);
   const active = working.filter(({ input }) => input.renames.length);
   if (active.length) {
-    const { roslyn, result } = await runJudge({ action: "rename", projects: active.map(({ input }) => input) });
-    if (manifest.roslyn !== roslyn || result.length !== active.length)
-      throw new Error("Unexpected C# rename judge response.");
-    active.forEach(({ deferred }, i) =>
-      deferred.resolve(
-        result[i].map((group) =>
-          group.map(({ result: verdict, at: changedAt, why, errors }) => ({
-            verdict,
-            ...(changedAt && { changedAt }),
-            ...(why && { why }),
-            ...(errors && { errors }),
-          })),
-        ),
-      ),
-    );
+    const parts = active.flatMap((project) => partsOf(project).map((part) => ({ ...part, project })));
+    // The small projects share one container.
+    const runs = active.some(({ commit }) => commit) ? parts.map((part) => [part]) : [parts];
+    const result = [];
+    for (const run of runs) {
+      const answer = await runJudge({ action: "rename", projects: run.map(({ input }) => input) });
+      if (manifest.roslyn !== answer.roslyn || answer.result.length !== run.length)
+        throw new Error("Unexpected C# rename judge response.");
+      result.push(...answer.result);
+    }
+    const verdicts = new Map(active.map((project) => [project, []]));
+    for (const [i, { own, back, project }] of parts.entries()) {
+      for (const [k, group] of result[i].entries()) {
+        verdicts.get(project)[own[k]] = group.map(({ result: verdict, at: changedAt, why, errors }) => ({
+          verdict,
+          ...(changedAt && { changedAt: back(changedAt) }),
+          ...(why && { why }),
+          ...(errors && { errors: errors.map((error) => (error.at ? { ...error, at: back(error.at) } : error)) }),
+        }));
+      }
+    }
+    for (const project of active) project.deferred.resolve(verdicts.get(project));
   }
   for (const { input, deferred, finish, commit, packages } of working) {
     if (!input.renames.length) deferred.resolve([]);
     const score = await finish();
     reports.push({ project: input.id, commit, ...score, ...(packages && { packages }) });
+    if (ofTests) continue;
     console.log(
       `${input.id}: ${JSON.stringify(score.counts)}, ${score.refCounts.falseComplete} false complete, ` +
         `${score.renameCounts.falseSafe - score.safeApartFromTestLimit.falseSafe} false safe in ${score.safe} safe offers ` +
@@ -110,18 +159,33 @@ async function flush() {
   }
 }
 
-for (const set of sets) {
-  const project = available.get(set.id);
-  if (!project) throw new Error(`No source files for ${set.id}.`);
-  const input = projectInput(project);
-  if (inputSha(input) !== set.inputSha256) throw new Error(`Source changed for ${set.id}; regenerate the answers.`);
-  const encoded = readPacked(path.join(answers, `${set.id}.json.gz`), ANSWER_LIMIT);
-  if (textDigest(encoded) !== set.answerSha256) throw new Error(`Answers for ${set.id} do not match the manifest.`);
-  const data = decodeAnswers(encoded);
+/** What is scored: projects with the answers that are stored for them. */
+function* stored() {
+  if (ofTests) {
+    for (const [at, { texts, ...data }] of readPrograms().entries()) {
+      const sources = data.files.map((file, index) => ({ file, text: texts[index] }));
+      const project = { id: `program-${at}`, files: data.files, sources, view: VIEW };
+      yield { project, input: projectInput(project), data };
+    }
+    return;
+  }
+  for (const set of sets) {
+    const project = available.get(set.id);
+    if (!project) throw new Error(`No source files for ${set.id}.`);
+    const input = projectInput(project);
+    if (inputSha(input) !== set.inputSha256) throw new Error(`Source changed for ${set.id}; regenerate the answers.`);
+    const encoded = readPacked(path.join(answers, `${set.id}.json.gz`), ANSWER_LIMIT);
+    if (textDigest(encoded) !== set.answerSha256) throw new Error(`Answers for ${set.id} do not match the manifest.`);
+    yield { project, input, data: decodeAnswers(encoded), commit: set.commit };
+  }
+}
+
+for (const { project, input, data, commit } of stored()) {
   // There is no identifier at `new` or `[`. Keep their compiler answers for
   // analysis and rename checks, but do not ask the engine to navigate punctuation.
   data.sites = data.sites.filter(({ role }) => role !== "implicit");
   const deferred = Promise.withResolvers();
+  const isLarge = Boolean(project.commit) || !!project.isApart;
   const finish = await withSource(project, input, (root) =>
     withEngine(engine, root, { table: data.files, files: project.files, support: [] }, (probe) =>
       prepareViewScore(data, probe, undefined, {
@@ -130,16 +194,16 @@ for (const set of sets) {
           return deferred.promise;
         },
         candidates: challenges(data.sites),
-        sampleChallenges: Boolean(project.commit),
-        sampleRenames: Boolean(project.commit) && sampleRenames,
+        sampleChallenges: isLarge,
+        sampleRenames: isLarge && sampleRenames,
       }),
     ),
   );
   const isJudgedInParts = project.commit && process.argv.includes(PACKAGES);
   const packages = isJudgedInParts ? await scorePackages(project, input, data) : undefined;
-  pending.push({ input, deferred, finish, commit: set.commit, packages });
-  console.log(`${input.id}: probed engine, ${input.renames.length} isolated compiler checks queued`);
-  if (project.commit) await flush();
+  pending.push({ input, isApart: project.isApart, deferred, finish, commit, packages });
+  if (!ofTests) console.log(`${input.id}: probed engine, ${input.renames.length} isolated compiler checks queued`);
+  if (project.commit || pending.length === BATCH) await flush();
 }
 await flush();
 writeReport(output, {
@@ -148,4 +212,12 @@ writeReport(output, {
   roslyn: manifest.roslyn,
   reports,
 });
+if (ofTests) {
+  const total = {};
+  for (const { counts, refCounts, renameCounts, challenges: asked } of reports) {
+    for (const [key, count] of Object.entries({ ...counts, ...refCounts, ...renameCounts, ...asked }))
+      total[key] = (total[key] ?? 0) + count;
+  }
+  console.log(`programs: ${JSON.stringify(total)}`);
+}
 console.log(`${reports.length} projects, ${((performance.now() - started) / 1000).toFixed(1)} s`);
