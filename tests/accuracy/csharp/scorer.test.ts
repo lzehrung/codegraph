@@ -22,8 +22,14 @@ function load(input: (typeof inputs)[number]) {
   return decodeAnswers(text);
 }
 
-/** `user.cs` uses a type and a method of `kit.cs`, which has a second part and a base in two other files. */
-const PARTS = {
+type Answers = {
+  files: string[];
+  sites: { at: number[]; name: string; role: string; targets: number[][]; alternates: number[][] }[];
+  declarations: { at: number[]; optional: number[][]; dropped: number[][] }[];
+};
+
+/** `user.cs` uses a type of `kit.cs`, which has a second part in one other file and a base in the next. */
+const PARTS: Answers = {
   files: ["user.cs", "kit.cs", "part.cs", "base.cs", "far.cs"],
   sites: [
     { at: [0, 1, 7], name: "User", role: "decl", targets: [[0, 1, 7]], alternates: [] },
@@ -75,7 +81,7 @@ describe("files that play a package", () => {
   });
 
   it("leaves an outside name where a hidden file had the target", () => {
-    const { sites, declarations } = withoutFiles(PARTS, new Set([1, 2, 3]));
+    const { sites, declarations }: Answers = withoutFiles(PARTS, new Set([1, 2, 3]));
     const targets = Object.fromEntries(sites.map((site) => [`${site.name}:${site.at[1]}`, site.targets]));
     expect(targets).toEqual({ "User:1": [[0, 1, 7]], "Kit:2": [], "User:3": [[0, 1, 7]], "Far:1": [[4, 1, 7]] });
     expect(declarations.map(({ at }) => at)).toEqual([[0, 1, 7]]);
