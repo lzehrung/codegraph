@@ -93,8 +93,50 @@ fn a_name_around_a_script_can_be_a_member() {
     let card = "import type { Item } from './types'\nlet item: Item\n<item.size>\n<<label>\n";
     let now = Fixture::new(&[("types.ts", types), ("Card.part", card)]).now();
     assert_eq!(read(&now, "types.ts", types, "|size"), ["OpenUse(UnknownReceiver) Card.part:3:7 size"]);
-    assert_eq!(read(&now, "types.ts", types, "|label:"), ["OpenUse(UnknownReceiver) Card.part:4:3 label"]);
+    assert_eq!(read(&now, "types.ts", types, "|label:"), ["OpenUse(NoSuchMember) Card.part:4:3 label"]);
     assert!(read(&now, "types.ts", types, "; |port").is_empty());
+
+    // A tag is a key only if the script has one of the name.
+    let kit = "export const kit = { label: 2 }\n";
+    for (key, is_key) in [("label", true), ("title", false)] {
+        let card = format!("<label/>\nimport {{ kit }} from './kit'\nconst own = {{ ...kit, {key}: 1 }}\n");
+        let now = Fixture::new(&[("kit.ts", kit), ("Card.part", &card)]).now();
+        assert_eq!(!read(&now, "kit.ts", kit, "{ |label").is_empty(), is_key, "{key}");
+    }
+
+    // Also one of a literal without a type, but none of a module, unless the script has a module in hand.
+    let kit = "export const label = 1\nexport const kit = { label: 2 }\nexport default 1\n";
+    let doubt = ["OpenUse(NoSuchMember) Card.part:1:3 label"];
+    let page = ("Page.part", "<p>\nconst own = 1\n");
+    for (script, is_shown) in [
+        ("import { kit } from './kit'\nconst own = [kit, window]", false),
+        ("import * as all from './kit'\nconst own = all.kit", false),
+        ("import * as all from './kit'\nconst own = { ...all }", true),
+        ("import * as all from './index'\nconst own = { ...all }", true),
+        ("import * as all from './index'\nimport { kit } from './kit'\nimport Page from './Page.part'\nconst own = { Page }", false),
+    ] {
+        let card = format!("<<label>\n{script}\n");
+        let now = Fixture::new(&[("kit.ts", kit), ("index.ts", "export * from './kit'\n"), ("Card.part", &card), page]).now();
+        assert_eq!(read(&now, "kit.ts", kit, "{ |label"), doubt, "{script}");
+        assert_eq!(!read(&now, "kit.ts", kit, "const |label").is_empty(), is_shown, "{script}");
+    }
+    // A file that cannot see the type of the literal has none of its values.
+    let now = Fixture::new(&[("kit.ts", kit), ("Card.part", "<<label>\nconst own = 1\n")]).now();
+    assert!(read(&now, "kit.ts", kit, "{ |label").is_empty());
+    // A clause that gives it another name leaves a rename alone, but not the list.
+    let index = "export { label as go } from './kit'\n";
+    let card = "<<go>\nimport * as all from './index'\nuse({ ...all })\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("index.ts", index), ("Card.part", card)]).now();
+    let sites = ["index.ts:1:10 label", "index.ts:1:19 go"];
+    let doubt = "OpenUse(NoSuchMember) Card.part:1:3 go";
+    assert_eq!(read(&now, "kit.ts", kit, "const |label"), [sites[0], sites[1], doubt]);
+    assert_eq!(uses_of(&now, "kit.ts", kit, "const |label", Purpose::Rename), [sites[0]]);
+
+    let card = "<Card label=1 -label own.label>\nimport type { kit } from './kit'\n";
+    let now = Fixture::new(&[("kit.ts", kit), ("Card.part", card)]).now();
+    assert_eq!(read(&now, "kit.ts", kit, "const |label"), ["OpenUse(UnknownReceiver) Card.part:1:26 label"]);
+    let places = ["(NoSuchMember) Card.part:1:7", "(NoSuchMember) Card.part:1:16", "(UnknownReceiver) Card.part:1:26"];
+    assert_eq!(read(&now, "kit.ts", kit, "{ |label"), places.map(|place| format!("OpenUse{place} label")));
 }
 
 #[test]
@@ -270,8 +312,8 @@ fn a_part_of_a_script_exports_its_own_declarations() {
         export interface Row { id: number }\n<p>\n";
     let user = "import { label, width, size, type Row } from './Card.part'\nlabel + width\nsize\n\
         export const read = (row: Row) => row.id\n";
-    // Who writes a component as a tag can set what it exports.
-    let page = "<<label>\nimport Card from './Card.part'\n";
+    // Who writes a component as a tag can set what it exports. Who only has such a name says nothing about it.
+    let page = "<Card label=1>\nimport Card from './Card.part'\n<<label>\n";
     let now = Fixture::new(&[("Card.part", card), ("user.ts", user), ("Page.part", page)]).now();
     for (quote, expected) in [
         ("\n|label", "Card.part:3:12 label"),
@@ -283,7 +325,7 @@ fn a_part_of_a_script_exports_its_own_declarations() {
     }
     let sites = ["Card.part:5:10 wide", "Card.part:5:18 width", "user.ts:1:17 width", "user.ts:2:9 width"];
     assert_eq!(read(&now, "Card.part", card, "const |wide"), sites);
-    let sites = ["user.ts:1:10 label", "user.ts:2:1 label", "OpenUse(UnknownReceiver) Page.part:1:3 label"];
+    let sites = ["user.ts:1:10 label", "user.ts:2:1 label", "OpenUse(NoSuchMember) Page.part:1:7 label"];
     assert_eq!(read(&now, "Card.part", card, "let |label"), sites);
 }
 

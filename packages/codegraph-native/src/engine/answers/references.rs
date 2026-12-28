@@ -9,8 +9,8 @@ use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Use, UseId,
-    EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Usage, Use,
+    UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
@@ -797,12 +797,34 @@ impl Search<'_> {
             Place::Member(_) => At::Dot,
             Place::Key(_) => At::Key,
             Place::Address(_) => return true,
+            Place::Argument(_) if self.is_shown_around(file, facts.name(each.name), each.usage) => At::Dot,
             Place::Argument(_) => At::Label,
             Place::Bare if !matches!(each.lexical, Lexical::Import(_)) => At::Bare,
             Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
             _ => return false,
         };
-        !rules.reaches(at, own) || self.is_in_type && matches!(at, At::Dot | At::Key) && !self.is_seen_from(file, facts)
+        let is_property = matches!(at, At::Dot | At::Key | At::Label);
+        !rules.reaches(at, own) || self.is_in_type && is_property && !self.is_seen_from(file, facts)
+    }
+
+    /// Whether a property that the text around a script names can be something that a module exports.
+    fn is_shown_around(&self, file: FileId, name: Name, usage: Usage) -> bool {
+        let (generation, own) = (self.generation, [self.target.file]);
+        match usage {
+            // `<Card title="one">` sets the `export let title` of the component.
+            Usage::Write => generation.facts(self.target.file).is_some_and(FileFacts::stands_for_itself),
+            // The script can have taken over all that a module has: `methods: { ...actions }`.
+            Usage::Perhaps => {
+                // A clause on the way that gives another name only matters for the list.
+                let gives = |module| {
+                    let follows = generation.passed().follows(generation, Given { module, name }, &own);
+                    follows.is_some_and(|is_same| is_same || self.purpose != Purpose::Rename)
+                };
+                let mut handed_on = generation.results(file).into_iter().flat_map(|results| results.handed_on.iter());
+                handed_on.any(|(_, module)| matches!(*module, Module::File(module) if gives(module)))
+            }
+            _ => false,
+        }
     }
 
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {

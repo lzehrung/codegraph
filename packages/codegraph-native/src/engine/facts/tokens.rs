@@ -409,17 +409,21 @@ impl Builder<'_> {
     pub(super) fn surround(&mut self, script: &Script) {
         let mut open = Vec::new();
         self.scope = self.part.unwrap_or(self.scope);
-        for Beside { name, span, is_bare, is_member, is_stored } in &script.beside {
+        let written = self.facts.names.len();
+        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored } in &script.beside {
             if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
                 continue;
             }
             let (name, span) = (self.name(name), *span);
+            let is_key = *is_key || *is_own_key && name.index() < written;
             let roles = [
                 is_bare.then_some((Place::Bare, Usage::Perhaps)),
                 is_member.then_some((Place::Member(Self::unknown()), Usage::Read)),
-                (!is_bare && !is_member).then_some((Place::Unplaced, Usage::Read)),
+                is_key.then_some((Place::Argument(Self::unknown()), Usage::Perhaps)),
+                is_set.then_some((Place::Argument(Self::unknown()), Usage::Write)),
             ];
-            let roles = roles.into_iter().flatten();
+            let is_unknown = roles.iter().all(Option::is_none);
+            let roles = roles.into_iter().chain([is_unknown.then_some((Place::Unplaced, Usage::Read))]).flatten();
             open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced: false }));
         }
         open.sort_by_key(|each| each.span.start);

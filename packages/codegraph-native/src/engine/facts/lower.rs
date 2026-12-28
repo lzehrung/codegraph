@@ -37,15 +37,21 @@ pub(crate) struct Script {
 }
 
 /// A name that the text around a script uses. Nobody reads that text, so the name may stand for something and proves
-/// nothing. If it can be neither of the two below, nobody knows what it is.
+/// nothing. If it can be nothing of what is below, nobody knows what it is.
 #[derive(Clone, Debug)]
 pub(crate) struct Beside {
     pub name: String,
     pub span: Span,
     /// Whether it can be what the script binds to it.
     pub is_bare: bool,
-    /// Whether it can be the member of some object.
+    /// Whether it can be the member of some object, as behind a dot.
     pub is_member: bool,
+    /// Whether it can be a property of the object that the file stands for, or the key of a literal. No module has those.
+    pub is_key: bool,
+    /// The same for a name that is nothing of the kind unless the script writes it: `<label>` with `components: { label }`.
+    pub is_own_key: bool,
+    /// Whether it sets a property of another such file, which that one may export.
+    pub is_set: bool,
     /// Whether it stands behind a `$`, and so is nothing if the script has no such name or makes it of the same `$name`.
     pub is_stored: bool,
 }
