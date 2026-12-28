@@ -404,7 +404,7 @@ impl<'g> Resolver<'g> {
             _ if is(&["cast"]) => given(0).value(),
             _ if is(&["copy", "deepcopy"]) => grown(given(0)),
             // With more arguments, it makes a class.
-            _ if is(&["type"]) && args.range().len() == 1 => given(0).type_name(),
+            _ if is(&["type"]) && args.range().len() == 1 => grown(given(0)).type_name(),
             _ if is(&["type"]) => Ty::Unknown,
             _ if is(&["next"]) => or_default(each(given(0))),
             // `iter(function, last)`

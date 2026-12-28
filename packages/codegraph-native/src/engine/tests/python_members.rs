@@ -133,6 +133,7 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("rows = (lambda: [Row()])()|rows[0].save".to_string(), unknown.to_string()),
         ("type(Row())().save".to_string(), save.to_string()),
         ("type('New', (Row2,), {})().save".to_string(), unknown.to_string()),
+        ("rows = type([Row()])(others)|rows[0].save".to_string(), unknown.to_string()),
         // A class says what its operators give.
         ("(-Row()).save".to_string(), unknown.to_string()),
         ("(Row() == 1).save".to_string(), unknown.to_string()),
@@ -149,9 +150,12 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("mine = Row()|def g(it): it.other = Base(1)|mine.save".to_string(), save.to_string()),
         ("mine = Row()|def g(it): it.mine = Base(1)|mine.save".to_string(), unknown.to_string()),
         ("mine = Row()|def g(it): it.mine += 1|mine.save".to_string(), unknown.to_string()),
+        ("mine = Row()|def g(it): [0 for it.mine in others]|mine.save".to_string(), unknown.to_string()),
         ("mine = Row()|def g(it): it.mine = None|mine.save".to_string(), save.to_string()),
         // A decorator can give another class.
         ("@wrap|class Own(Row): pass|Own().save".to_string(), unknown.to_string()),
+        ("@wrap|class Own(Row):|>def go(self): self.save".to_string(), save.to_string()),
+        ("@final|class Own(Row): pass|Own().save".to_string(), save.to_string()),
     ];
     let wrong = cases.iter().filter_map(|(job, expected)| {
         let found = meant(job, ".|save");
@@ -267,6 +271,8 @@ class Own(Mid):|>def run(self): pass|class Free(Base):|>def stop(self): pass";
     assert!(renamed(outside, "def |run").contains("Outside"));
     let by_text = "class Own:|>def run(self): pass|getattr(Own(), 'run')()";
     assert_eq!(renamed(by_text, "def |run"), "Quoted");
+    let by_key = "class Row:|>def __init__(self): self.size = 1|vars(Row()).update(size=2)";
+    assert!(renamed(by_key, "self.|size").contains("Quoted"));
     // Python itself calls it.
     assert!(renamed("class Own:|>def __len__(self): return 1", "def |__len__").contains("Fixed"));
     // Each class has private names of its own, unless other code spells the class into them.

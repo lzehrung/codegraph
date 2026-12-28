@@ -188,10 +188,15 @@ impl Python<'_, '_> {
         Builder::unknown()
     }
 
-    /// `__all__.append("name")` and `__all__.extend(["name"])`
+    /// `__all__.append("name")`, `__all__.extend(["name"])` and `__all__.remove("name")`
     pub(super) fn extend_list(&mut self, method: Node, given: Node) -> TermId {
-        let is_known = matches!(last_name(self.b, method), "append" | "extend");
+        let name = last_name(self.b, method);
+        let is_known = matches!(name, "append" | "extend");
         let is_closed = parts(given).fold(true, |all, entry| self.entries(entry) && all);
+        if matches!(name, "clear" | "pop" | "remove") {
+            // Nobody works out which entries are left.
+            self.b.facts.exports = Default::default();
+        }
         self.end_list(is_closed && is_known);
         Builder::unknown()
     }

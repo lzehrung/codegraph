@@ -75,6 +75,7 @@ fn the_last_import_of_all_names_that_brings_one_counts() {
         ("a.py", "def run(): pass\ndef _own(): pass\ndef both(): pass\n"),
         ("b.py", "__all__ = [\"both\", \"_own\"]\ndef run(): pass\ndef _own(): pass\ndef both(): pass\n"),
         ("c.py", "__all__ = [name for name in dir()]\ndef both(): pass\n"),
+        ("d.py", "__all__ = [\"both\"]\n__all__.remove(\"both\")\ndef both(): pass\n"),
     ];
     let at = |user: &str, name: &str| meant(&kit, &format!("{user}\n{name}\n"), &format!("\n|{name}\n"));
     assert_eq!(at("from b import *\nfrom a import *", "both"), "a.py:3:5 both");
@@ -82,6 +83,8 @@ fn the_last_import_of_all_names_that_brings_one_counts() {
     // The list leaves one out, and takes a private one along.
     assert_eq!(at("from a import *\nfrom b import *", "run"), "a.py:1:5 run");
     assert_eq!(at("from b import *", "_own"), "b.py:3:5 _own");
+    assert_eq!(at("from d import *", "both"), "one of d.py:3:5 both");
+    assert_eq!(at("from a import *\nfrom d import *", "both"), "a.py:3:5 both + one of d.py:3:5 both");
     assert_eq!(at("from a import *", "_own"), "External");
     assert_eq!(at("def run(): pass\nfrom a import *", "run"), "a.py:1:5 run");
     assert_eq!(at("from a import *\ndef run(): pass", "run"), "app/user.py:2:5 run");

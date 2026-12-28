@@ -180,7 +180,8 @@ impl<'g> Resolver<'g> {
             match self.python_brings(file, from, name, seen) {
                 Some(found) if found.is_found() || matches!(found, Resolution::Module(_)) => {
                     some.get_or_insert((Vec::new(), id)).0.push(found);
-                    if is_sole {
+                    // Where nobody knows the whole list, an earlier one can still count.
+                    if is_sole && !matches!(found, Resolution::OneOf(_)) {
                         break;
                     }
                 }

@@ -331,7 +331,7 @@ impl<'s> Python<'_, 's> {
             return self.typing(decl, Typing::Value(source));
         }
         if !node.kind().contains("pattern") && !matches!(node.kind(), "tuple" | "list" | "list_splat") {
-            self.node(node);
+            self.target(node, source);
             return;
         }
         for (index, part) in (0..).zip(parts(node)) {
@@ -495,7 +495,12 @@ impl<'s> Python<'_, 's> {
                     return (Builder::unknown(), Tag::default());
                 };
                 let id = self.b.add_use(name, label, Usage::Read);
-                let label = Some(self.b.facts.uses[id].name);
+                let Use { name: label, span, .. } = self.b.facts.uses[id];
+                if matches!(form, "dict" | "update") {
+                    // It is a key, which code can have as a string: `vars(box).update(size=1)`.
+                    self.b.facts.quotes.push((label, span));
+                }
+                let label = Some(label);
                 let context = context(self.b.text(name));
                 (self.within(context, |python| python.node(value)), Tag { label, ..Tag::default() })
             }

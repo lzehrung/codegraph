@@ -19,8 +19,19 @@ const DECORATORS: [&str; 12] = [
 ];
 
 /// The same for a class.
-const CLASS_DECORATORS: [&str; 7] =
-    ["dataclass", "dataclass_transform", "deprecated", "final", "runtime_checkable", "total_ordering", "unique"];
+const CLASS_DECORATORS: [&str; 11] = [
+    "attrs",
+    "dataclass",
+    "dataclass_transform",
+    "define",
+    "deprecated",
+    "final",
+    "frozen",
+    "runtime_checkable",
+    "s",
+    "total_ordering",
+    "unique",
+];
 
 /// Methods that get the class without saying so.
 const CLASS_METHODS: [&str; 3] = ["__class_getitem__", "__init_subclass__", "__new__"];
@@ -327,13 +338,8 @@ impl<'s> Python<'_, 's> {
             new: None,
         };
         self.classes.insert(path, own);
-        let is_same = |by: &Node| {
-            let by = first_part(*by).map_or("", |by| last_name(self.b, by));
-            CLASS_DECORATORS.contains(&by)
-        };
-        let is_other = decl.is_some_and(|decl| self.b.facts.decls[decl].stable != FileFacts::first_stable(path));
-        if is_other || !decorators.iter().all(is_same) {
-            // Another class before it has the name and shares its members, or a decorator can give another class.
+        if decl.is_some_and(|decl| self.b.facts.decls[decl].stable != FileFacts::first_stable(path)) {
+            // Another class before it has the name, and shares its members.
             self.b.base(path, BaseKind::Joins, Builder::unknown(), None);
         }
         for base in node.child_by_field_name("superclasses").into_iter().flat_map(parts) {
@@ -352,6 +358,11 @@ impl<'s> Python<'_, 's> {
         self.b.release(held);
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = self.created(node, decorators, path);
+            let name = |by: &Node| first_part(*by).map_or("", |by| last_name(self.b, by));
+            if !decorators.iter().all(|by| CLASS_DECORATORS.contains(&name(by))) {
+                // The name can stand for another class, and the code inside still belongs to this one.
+                self.b.facts.decls[decl].flags |= Flags::LOOSE;
+            }
         }
     }
 
