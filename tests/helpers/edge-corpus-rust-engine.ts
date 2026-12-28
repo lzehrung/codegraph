@@ -67,6 +67,9 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
   "The tag of a component gives the prop its value, so another file uses the name in its markup.": [
     "svelte/stores/Row.svelte:3 @coverage amount: expected complete, observed partial",
   ],
+  "A class and the one that it extends give a Python attribute values of different classes, and either can run last.": [
+    "python/receiver-guards/subclass-overrides-init-attr/main.py:9 @goto subclass_overrides_init_attr: expected tests/edge-corpus/python/receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4, observed not_found",
+  ],
   "A Python variable is one thing. Its first write declares it, and the list has every other one.": [
     "python/attribute-defaults/models.py:2 @coverage normalized_default: expected partial, observed complete",
     "python/attribute-defaults/models.py:6 @coverage normalized_write: expected partial, observed complete",
