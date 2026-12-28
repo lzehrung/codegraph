@@ -56,57 +56,65 @@ impl Ecma<'_, '_> {
         self.b.leave();
     }
 
-    /// `namespace A.B {}` and `declare module "x" {}`. Only a plain name is one that code here can use.
+    /// `declare module "x" {}`, and `namespace A.B {}`, which is short for `namespace A { export namespace B {} }`.
     pub(super) fn namespace(&mut self, node: Node) {
-        let name = node.child_by_field_name("name").filter(|name| name.kind() == "identifier");
-        let decl = name.map(|name| self.b.declare(name, DeclKind::Namespace, Flags::PART));
-        let added = self.b.last_added();
-        let body = node.child_by_field_name("body");
-        if let Some(decl) = decl.filter(|_| body.is_none_or(holds_types_only)) {
-            self.b.facts.decls[decl].meaning = Meaning::NAMESPACE;
-            if let Some(added) = added {
-                self.b.facts.uses[added].usage = Usage::Qualifier;
-            }
-        }
-        // What stands in `declare module "./other"` belongs to that module, so the file depends on it.
-        let from = node.child_by_field_name("name").filter(|name| name.kind() == "string");
-        let module = from.map(|from| {
+        let (name, body) = (node.child_by_field_name("name"), namespace_body(node));
+        if let Some(from) = name.filter(|name| name.kind() == "string") {
+            // What stands in `declare module "./other"` belongs to that module, so the file depends on it.
             let module = self.load(self.string(from), ImportKind::Effect, Form::clause(true));
             self.address(Some(from), Some(module));
-            self.b.term(Term::Loaded(module))
-        });
-        // `A.B` is the `B` in every part of `A`. A string that is no path can name a module that only such blocks declare.
-        let far = from.map(|from| self.string(from)).filter(|from| !from.starts_with('.'));
-        let dotted = node.child_by_field_name("name").filter(|name| name.kind() == "nested_identifier");
-        let inside = |path, name: &str| of_name(path_of(path, Name::new(name.trim())));
-        let path = match (far, dotted) {
-            (Some(from), _) => inside(GLOBAL_PATH, &format!("\"{from}\"")),
-            (_, Some(name)) => self.b.text(name).split('.').fold(self.b.container(), inside),
-            _ => self.b.path_or_unnamed(decl),
-        };
-        self.names_in(node, body, path, decl, module);
+            let module = self.b.term(Term::Loaded(module));
+            // A string that is no path can name a module that only such blocks declare.
+            let far = Some(self.string(from)).filter(|from| !from.starts_with('.'));
+            let far = far.map(|from| of_name(path_of(GLOBAL_PATH, Name::new(&format!("\"{from}\"")))));
+            let path = far.unwrap_or_else(|| self.b.unnamed_path());
+            if let Some(body) = body {
+                self.block(node, body, path, module);
+            }
+            return;
+        }
+        let outwards = std::iter::successors(name, |name| name.child_by_field_name("object"));
+        let mut names: Vec<_> = outwards.map(|name| name.child_by_field_name("property").unwrap_or(name)).collect();
+        names.reverse();
+        for name in &names {
+            let decl = self.b.declare(*name, DeclKind::Namespace, Flags::PART);
+            if body.is_none_or(holds_types_only) {
+                self.b.facts.decls[decl].meaning = Meaning::NAMESPACE;
+                if let Some(added) = self.b.last_added() {
+                    self.b.facts.uses[added].usage = Usage::Qualifier;
+                }
+            }
+            let whole = Span { end: self.b.span(body.unwrap_or(node)).end, ..self.b.span(node) };
+            let scope = self.b.enter(ScopeKind::Namespace, whole);
+            self.b.facts.scopes[scope].decl = Some(decl);
+            self.b.enter_container(self.b.facts.decls[decl].path);
+        }
+        if let Some(body) = body {
+            self.names_in(node, body);
+            self.last_body = Some(body.id());
+        }
+        for _ in names {
+            self.b.leave_container();
+            self.b.leave();
+        }
     }
 
-    /// Reads the body of the namespace `node`. One without a declaration is a block that adds to a module, or to what
-    /// nobody knows.
-    pub(super) fn names_in(
-        &mut self,
-        node: Node,
-        body: Option<Node>,
-        path: TypePath,
-        decl: Option<DeclId>,
-        module: Option<TermId>,
-    ) {
-        let Some(body) = body else { return };
-        let scope = self.b.enter(ScopeKind::Namespace, self.b.span(node));
-        self.b.facts.scopes[scope].decl = decl;
-        match decl {
-            Some(_) => self.b.enter_container(path),
-            None => self.b.enter_block(path, Some(module.unwrap_or(Builder::unknown()))),
-        }
-        // Without `export` or `declare` in front it is code, and there the other parts only see what this one exports.
-        let is_code = std::iter::successors(Some(node), Node::parent)
-            .all(|around| !matches!(around.kind(), "ambient_declaration" | "export_statement"));
+    /// A block that adds to what `module` stands for, which can be something that nobody knows.
+    pub(super) fn block(&mut self, node: Node, body: Node, path: TypePath, module: TermId) {
+        self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        self.b.enter_block(path, Some(module));
+        self.names_in(node, body);
+        self.b.leave_container();
+        self.b.leave();
+    }
+
+    /// Reads the body of the namespace or the block `node`, whose scope was just entered.
+    fn names_in(&mut self, node: Node, body: Node) {
+        let scope = self.b.scope();
+        // In code the other parts only see what this one exports. A file that describes code from elsewhere has `declare`
+        // somewhere around the names, or `export` in front of the whole statement.
+        let around: Vec<_> = std::iter::successors(Some(node), Node::parent).map(|each| each.kind()).collect();
+        let is_code = !around.contains(&"ambient_declaration") && !around.ends_with(&["export_statement", "program"]);
         for part in parts(body) {
             let first = self.b.facts.decls.len();
             self.node(part);
@@ -114,8 +122,6 @@ impl Ecma<'_, '_> {
             let own = self.b.facts.decls.as_mut_slice()[first..].iter_mut();
             own.filter(|decl| is_private && decl.scope == scope).for_each(|decl| decl.flags.0 &= !Flags::EXPORTED.0);
         }
-        self.b.leave_container();
-        self.b.leave();
     }
 
     pub(super) fn type_parameters(&mut self, node: Node) {
@@ -296,7 +302,7 @@ impl Ecma<'_, '_> {
     /// What stands before the dot in a written type.
     fn qualifier(&mut self, node: Node) -> TermId {
         let names = node.child_by_field_name("object").zip(node.child_by_field_name("property"));
-        let Some((object, name)) = names.filter(|_| node.kind() == "nested_identifier") else {
+        let Some((object, name)) = names else {
             let term = self.node(node);
             self.b.set_usage(term, Usage::Qualifier);
             return term;

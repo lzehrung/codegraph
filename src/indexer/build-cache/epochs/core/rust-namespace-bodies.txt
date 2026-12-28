@@ -1,0 +1,1 @@
+Read the body of a TypeScript namespace that stands on the line behind its name.

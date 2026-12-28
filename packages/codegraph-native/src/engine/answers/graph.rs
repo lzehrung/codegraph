@@ -166,7 +166,9 @@ impl<'g> FileGraph<'g> {
             let Some(&(owner, decl)) = parts.get(before.saturating_sub(1)) else { continue };
             let Some(name) = name_in(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, name).next();
-            let Some(target) = target else { continue };
+            // What a block declares for the first time is all that its own name leads to.
+            let is_itself = |target: &Declared| target.file == self.file && facts.decls[target.decl].path == decl.path;
+            let Some(target) = target.filter(|target| !is_itself(target)) else { continue };
             let label = match base.kind {
                 BaseKind::Embeds if decl.kind != DeclKind::Interface => EdgeLabel::Implements,
                 BaseKind::Implements => EdgeLabel::Implements,

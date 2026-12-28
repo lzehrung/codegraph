@@ -465,7 +465,7 @@ fn an_edit_of_a_module_costs_what_depends_on_it() {
     costs.push(cost(&mut project, "size.ts", None));
     costs.push(cost(&mut project, "lone.ts", None));
     let expected = [
-        [0, 0, 4, 51],
+        [0, 0, 4, 55],
         [1, 1, 1, 2],
         [1, 1, 1, 4],
         [1, 1, 1, 2],

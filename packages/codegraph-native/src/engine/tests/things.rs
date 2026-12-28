@@ -187,6 +187,38 @@ fn a_block_adds_to_one_side_of_a_class() {
     }
 }
 
+/// A block can give a name of its module another meaning. Nobody follows that, so the uses are a doubt for both. A type that
+/// nothing adds to leaves its name to a value of the platform.
+#[test]
+fn a_block_can_give_a_name_another_meaning() {
+    let kit = "export namespace Kit { export type Row = 1 }\nexport class Box {}\nexport function make() {}\nexport type Date = 1\nexport namespace Own { export type Row = 1 }\n";
+    let more = "declare module './kit' {\n  namespace Kit { const one: 1 }\n  namespace Box { type Wide = 1 }\n  namespace make { type Wide = 1 }\n  namespace Own { interface New {} interface New {} }\n}\nexport {}\n";
+    let user = "import { Kit, Box, make, Date } from './kit'\nKit.one\nlet wide: Box.Wide, other: make.Wide, row: Kit.Row\nnew Date()\n";
+    let mut project = Fixture::new(&[("kit.ts", kit), ("more.ts", more), ("use.ts", user)]);
+    let now = project.now();
+    for (quote, name, own, added) in [
+        ("\n|Kit", " |Kit", "OpenUse(Unsupported) use.ts:2:1 Kit", "OpenUse(Unsupported) use.ts:2:1 Kit"),
+        ("wide: |Box", " |Box", "Linked more.ts:3:13 Box", "OpenUse(Unsupported) use.ts:3:11 Box"),
+        ("other: |make", " |make", "Linked more.ts:4:13 make", "OpenUse(Unsupported) use.ts:3:28 make"),
+    ] {
+        assert_eq!(ask(&now, "use.ts", user, quote), ["Unresolved(Unsupported)"], "{quote}");
+        for (path, text, doubt) in [("kit.ts", kit, own), ("more.ts", more, added)] {
+            let uses = uses_of(&now, path, text, name, Purpose::Read);
+            assert!(uses.iter().any(|each| each == doubt), "{path}: {uses:?}");
+        }
+    }
+    assert_eq!(ask(&now, "use.ts", user, "row: Kit.|Row"), ["kit.ts:1:36 Row"]);
+    assert_eq!(ask(&now, "use.ts", user, "new |Date"), ["External"]);
+    assert_eq!(uses_of(&now, "kit.ts", kit, "|Date", Purpose::Rename), ["use.ts:1:26 Date"]);
+    // What a block declares for the first time extends nothing, and neither does the second part of it.
+    assert!(!everything(&now).iter().any(|line| line.contains(" Extends ")));
+    for (text, found) in [(None, "External"), (Some(more), "Unresolved(Unsupported)")] {
+        after_each(&mut project, "more.ts", &[text], |project| {
+            assert_eq!(ask(&project.now(), "use.ts", user, "\n|Kit"), [found], "{text:?}");
+        });
+    }
+}
+
 /// Parts of a type can write one member more than once. A lookup shows the first one, and all of them have its uses.
 #[test]
 fn a_member_that_several_parts_write_is_one() {
