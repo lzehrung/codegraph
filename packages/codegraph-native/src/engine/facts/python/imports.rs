@@ -24,6 +24,7 @@ impl Python<'_, '_> {
             self.b.add_use(*word, Place::Address(Some(id)), Usage::Read);
             if let Some(alias) = alias.filter(|_| at == last) {
                 self.b.add_use(alias, Place::ImportAlias(id), Usage::Either);
+                self.beside_child(alias);
             }
         }
     }
@@ -57,6 +58,7 @@ impl Python<'_, '_> {
             let id = self.bind_import(&from, kind, alias.unwrap_or(name), if is_same { alias } else { Some(name) });
             self.b.add_use(name, Place::Import(id), Usage::Either);
             self.b.add_name(alias, if is_same { Place::Import(id) } else { Place::ImportAlias(id) }, Usage::Either);
+            self.beside_child(alias.unwrap_or(name));
         }
     }
 
@@ -73,12 +75,13 @@ impl Python<'_, '_> {
             let kind = if at + 1 == words.len() { ImportKind::Effect } else { ImportKind::Around };
             let id = self.load(&from, kind, words[at]);
             self.b.add_use(words[at], Place::Address(Some(id)), Usage::Read);
-        }
-        if let Some(child) = words.first().filter(|_| dots == ".") {
-            // In a package, `from .child import name` gives `child` a new value. Nobody here knows whether this is one.
-            let name = self.b.spelled(*child).1;
-            if self.b.has_declared(path_of(ROOT_PATH, self.b.facts.name(name))) {
-                self.b.add_use(*child, Place::Unplaced, Usage::Read);
+            if at == 0 && dots == "." {
+                // In a package, `from .child import name` gives `child` a new value. Nobody here knows whether this is one.
+                let name = self.b.spelled(words[at]).1;
+                self.children.insert(name);
+                if self.b.has_declared(path_of(ROOT_PATH, self.b.facts.name(name))) {
+                    self.b.add_use(words[at], Place::Unplaced, Usage::Read);
+                }
             }
         }
         if words.is_empty() {

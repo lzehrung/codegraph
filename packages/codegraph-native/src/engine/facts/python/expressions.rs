@@ -477,10 +477,21 @@ impl<'s> Python<'_, 's> {
             let is_own = given.first().is_some_and(|first| self.b.known(self.b.text(*first)) == Some(receiver.name));
             return is_own.then_some(Term::This { class: receiver.class, instance: true });
         }
-        let class = self.receiver.filter(|_| self.b.text(function) == "super")?.class;
+        let class = self.receiver.filter(|_| self.b.text(function) == "super" && !self.has_other_super())?.class;
         let name = self.classes.get(&class)?.name;
         let is_own = given.is_empty() || matches!(given, [first, _] if self.b.text(*first) == name);
         is_own.then(|| self.super_of(class))
+    }
+
+    /// Whether the text gives `super` a meaning of its own.
+    fn has_other_super(&self) -> bool {
+        let Some(id) = self.b.known("super") else { return false };
+        let name = self.b.facts.name(id);
+        // A method does not see the names of its class.
+        let around = self.b.facts.scopes_from(self.b.scope()).filter(|(_, scope)| scope.kind != ScopeKind::Type);
+        around.map(|(scope, _)| scope).any(|scope| self.variables.contains_key(&(scope, name)))
+            || self.b.has_declared(path_of(ROOT_PATH, name))
+            || self.b.facts.imports.iter().any(|(_, import)| import.local == Some(id))
     }
 
     /// A value that only has what a class gets from others.

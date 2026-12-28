@@ -196,6 +196,11 @@ impl<'s> Builder<'s> {
         self.facts.scopes.push(scope)
     }
 
+    /// Goes on in a scope around the current one or back in it, and says where the code stood.
+    pub(super) fn go_on_in(&mut self, scope: ScopeId) -> ScopeId {
+        std::mem::replace(&mut self.scope, scope)
+    }
+
     pub(crate) fn step_into(&mut self, scope: ScopeId) {
         self.scope = scope;
         if self.flow.is_on {

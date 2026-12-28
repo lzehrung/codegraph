@@ -12,9 +12,10 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
+use crate::engine::resolve::python::has_name;
 use crate::engine::resolve::python_names::BUILTINS;
 use crate::engine::resolve::{ImportTarget, Module};
-use crate::engine::tables::FileId;
+use crate::engine::tables::{FileId, Symbol};
 use crate::engine::work::{count, Work};
 
 /// Python looks for some names itself, and nothing says yet who else has a member.
@@ -219,6 +220,7 @@ fn brought_along(generation: &Generation, target: Declared, sites: &[Site], name
     if let Some(site) = starred {
         return Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) });
     }
+    let symbol = Symbol { file: target.file, stable: decl.stable };
     let (wanted, old) = (Name::new(name), generation.facts(target.file)?.name(decl.name));
     let mut modules = vec![target.file];
     let mut at = 0;
@@ -237,6 +239,11 @@ fn brought_along(generation: &Generation, target: Declared, sites: &[Site], name
                 continue;
             }
             modules.push(file);
+            let has = |name| has_name(file, facts, generation.reader(), name, symbol);
+            if is_star && has(old).1 && has(wanted).0 {
+                // The order of the imports decides which of the two others get.
+                return Some(Doubt { kind: DoubtKind::Exported, file, at: None });
+            }
             let own = facts.uses.iter().find(|(_, each)| is_star && facts.name(each.name) == wanted);
             if let Some((id, _)) = own {
                 return Some(Doubt { kind: DoubtKind::Captured, file, at: Some(UseId::new(id.index())) });

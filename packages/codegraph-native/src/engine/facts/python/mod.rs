@@ -79,6 +79,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         b: builder,
         variables: HashedMap::default(),
         attributes: HashedMap::default(),
+        is_generic: false,
+        children: HashedSet::default(),
         outer: HashedMap::default(),
         overloads: HashedSet::default(),
         strings: Strings::Values,
@@ -172,6 +174,10 @@ struct Python<'b, 's> {
     variables: HashedMap<(ScopeId, Name), DeclId>,
     /// The attributes that methods give a class, by the scope of its body.
     attributes: HashedMap<(ScopeId, Name), DeclId>,
+    /// The parameters around the current place are those of a function with type parameters.
+    is_generic: bool,
+    /// The names of modules beside this one that the text imports something from: `from .child import name`.
+    children: HashedSet<NameId>,
     /// The scope that `nonlocal name` leads to, or nothing if one of several binds the name later in the text.
     outer: HashedMap<(ScopeId, Name), Option<ScopeId>>,
     /// The names whose last function was an `@overload`, so that the next one belongs to it.
@@ -248,12 +254,30 @@ impl<'s> Python<'_, 's> {
     fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> Option<DeclId> {
         let name = self.b.spelled(node).1;
         let home = self.home(name)?;
+        self.beside_child(node);
         let decl = self.b.declare_in(node, kind, flags | home.flags, home.scope, home.container);
         if home.flags.has(Flags::MEMBER) {
             // The names of a class are bare names in its own body.
             self.b.bind(decl);
         }
         Some(decl)
+    }
+
+    /// Doubts a name that only some ways through the code give another value than a module of the package that was imported.
+    fn beside_child(&mut self, node: Node) {
+        const SOMETIMES: [&str; 6] =
+            ["for_statement", "if_statement", "match_statement", "try_statement", "while_statement", "with_statement"];
+        if self.children.is_empty() {
+            return;
+        }
+        let name = self.b.spelled(node).1;
+        let is_public = self.home(name).is_some_and(|home| home.scope == Builder::module_scope());
+        if is_public && self.children.contains(&name) {
+            let mut around = std::iter::successors(node.parent(), Node::parent);
+            if around.any(|node| SOMETIMES.contains(&node.kind())) {
+                self.b.add_use(node, Place::Unplaced, Usage::Read);
+            }
+        }
     }
 
     /// Gives a name a value. This says which variable that is, and whether the write declares it.

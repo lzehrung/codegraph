@@ -204,8 +204,10 @@ impl Linker<'_> {
                 if self.open.contains(&spot) {
                     return Lexical::Unsure;
                 }
-                // Whoever reads a written type does so when the body of the class has run.
+                // A written type can name a class that the body declares later. A variable of the name is not in force yet.
+                let is_type = |binder: &Binder| matches!(binder, Binder::Decl(id) if self.facts.decls[*id].kind == DeclKind::Class);
                 let late = flow.ends.get(&spot).filter(|_| is_class && wanted.usage == Usage::Type);
+                let late = late.filter(|set| set.each.iter().all(is_type));
                 let set = flow.seen(&spot, scope.kind, wanted.span.start, function);
                 if let Some(set) = set.or_else(|| late.cloned()) {
                     // A name with one binding is that or nothing, whatever leads here. Only a class asks further out.

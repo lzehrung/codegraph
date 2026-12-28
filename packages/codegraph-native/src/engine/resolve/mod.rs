@@ -11,7 +11,7 @@ mod eval;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
-mod python;
+pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;

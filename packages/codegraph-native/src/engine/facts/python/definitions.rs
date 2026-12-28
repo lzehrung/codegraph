@@ -84,7 +84,9 @@ impl<'s> Python<'_, 's> {
         }
         let scope = self.b.open(ScopeKind::Function, whole);
         let class = class.filter(|_| !is_static).map(|class| (class, is_class));
+        self.is_generic = node.child_by_field_name("type_parameters").is_some();
         let (signature, own) = self.held(|python| python.signature(parameters, scope, class));
+        self.is_generic = false;
         if is_code_behind {
             // A label in a call names a parameter of one of the overloads.
             let own = self.b.facts.tags.iter_mut().rev().take_while(|(at, _)| *at >= signature.params.start);
@@ -243,7 +245,15 @@ impl<'s> Python<'_, 's> {
         let spot = (scope, self.name_at(name));
         self.variables.insert(spot, decl);
         let ty = node.child_by_field_name("type").map(|ty| self.annotation(ty));
-        self.field(node, "value");
+        if self.is_generic {
+            // What it is set to does not see the type parameters.
+            let around = self.b.facts.scopes[self.b.scope()].parent.unwrap_or(Builder::module_scope());
+            let head = self.b.go_on_in(around);
+            self.field(node, "value");
+            self.b.go_on_in(head);
+        } else {
+            self.field(node, "value");
+        }
         let (ty, marks) = match (ty, class) {
             (None, Some((class, is_class))) => {
                 (self.b.term(Term::This { class, instance: !is_class }), marks | Marks::RECEIVER)
@@ -376,7 +386,9 @@ impl<'s> Python<'_, 's> {
 
     fn base(&mut self, node: Node, class: TypePath) {
         if node.kind() != "keyword_argument" {
-            let term = self.node(node);
+            // `Base["Row"]`
+            let strings = if node.kind() == "subscript" { Strings::Types } else { self.strings };
+            let term = self.within(strings, |python| python.node(node));
             let name = last_name(self.b, node.child_by_field_name("value").unwrap_or(node));
             // These only say what kind of class it is.
             let is_protocol = name == "Protocol" || self.known_as(node) == Some("Protocol");

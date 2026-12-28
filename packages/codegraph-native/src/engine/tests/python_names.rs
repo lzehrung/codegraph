@@ -172,6 +172,86 @@ fn a_name_in_a_stub_and_in_its_source_is_one() {
     }
 }
 
+/// The other places that a rename changes, or `refused`. The first `|` in the files marks the declaration.
+fn renamed(files: &[(&str, &str)]) -> String {
+    let (path, marked) = files.iter().find(|(_, text)| text.contains('|')).unwrap();
+    let plain: Vec<_> = files.iter().map(|(path, text)| (*path, text.replacen('|', "", 1))).collect();
+    let plain: Vec<_> = plain.iter().map(|(path, text)| (*path, &**text)).collect();
+    let line = marked.lines().find(|line| line.contains('|')).unwrap();
+    let text = marked.replacen('|', "", 1);
+    let found = uses_of(&Fixture::new(&plain).now(), path, &text, line, Purpose::Rename);
+    let is_doubt = |line: &String| line.split(' ').next().is_some_and(|word| !word.contains(':'));
+    if found.iter().any(is_doubt) {
+        return "refused".into();
+    }
+    let places = found.iter().map(|line| line.rsplit_once(' ').unwrap().0.rsplit_once(':').unwrap().0);
+    places.collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_module_of_a_package_competes_with_what_the_package_binds() {
+    let hit = ("pkg/child.py", "def |hit(): pass\n");
+    let user = |text| ("user.py", text);
+    let cases: [(&[(&str, &str)], &str); 8] = [
+        // The import gives `child` a new value.
+        (&[hit, ("pkg/__init__.py", "def child(): pass\nfrom .child import hit\nchild.hit()\n")], "refused"),
+        (&[hit, ("pkg/__init__.py", "from .child import hit\nif c:\n    child = 2\nchild.hit()\n")], "refused"),
+        // `child` is the module if there is no other one.
+        (
+            &[
+                hit,
+                ("pkg/__init__.py", "from .child import hit\ntry:\n    import other as child\nexcept E:\n    pass\n"),
+                user("import pkg\npkg.child.hit()\n"),
+            ],
+            "refused",
+        ),
+        (&[hit, ("pkg/__init__.py", "from .child import hit\n"), user("from pkg import *\nchild.hit()\n")], "refused"),
+        // The usual forms are certain.
+        (
+            &[hit, ("pkg/__init__.py", "from .child import hit\n"), user("import pkg.child\npkg.child.hit()\n")],
+            "pkg/__init__.py:1 user.py:2",
+        ),
+        (&[hit, ("pkg/__init__.py", "from .child import hit as child\nchild()\n")], "pkg/__init__.py:1"),
+        // A star before the use gives the name, and one behind it does not.
+        (&[("kit.py", "def |open(): pass\n"), user("from kit import *\nopen()\n")], "user.py:2"),
+        (&[("kit.py", "def |open(): pass\n"), user("open()\nfrom kit import *\n")], "refused"),
+    ];
+    for (files, expected) in cases {
+        assert_eq!(renamed(files), expected, "{files:?}");
+    }
+}
+
+#[test]
+fn a_package_does_not_pass_on_the_list_of_another() {
+    let inner = ("pkg/inner.py", "__all__ = ['run', '_hidden']\ndef run(): pass\n_hidden = 1\n");
+    let files = [("pkg/__init__.py", "from .inner import *\n"), inner];
+    assert_eq!(meant(&files, "from pkg import *\nrun()\n", "|run()"), "pkg/inner.py:2:5 run");
+}
+
+#[test]
+fn a_name_belongs_to_the_scope_that_python_gives_it() {
+    let cases = [
+        // `:=` in what a parameter is set to writes the variable around.
+        ("|size = 0\ndef f():\n    global size\n    def g(a=(size := 1)): pass\n", "a.py:3 a.py:4"),
+        // A type can name a class that the body declares later, and no variable.
+        ("class A:\n    def f(self, a: 'Row'): pass\n    class |Row: pass\n", "a.py:2"),
+        ("class |Row: pass\nclass A:\n    def f(self, a: Row): pass\n    Row = 1\n", "a.py:3"),
+        // What a parameter is set to does not see the type parameters.
+        ("class |T: pass\ndef f[T](a: T, b=T): pass\n", "a.py:2"),
+        ("class |T: pass\ndef f[T](a: T): pass\n", ""),
+        // Only the `super` of the language leads to the classes above.
+        ("class A:\n    def |go(self): pass\nclass B(A):\n    def f(self): super().go()\n", "a.py:4"),
+        ("class A:\n    def |go(self): pass\nclass B(A):\n    def f(self, super): super().go()\n", "refused"),
+        (
+            "from k import super\nclass A:\n    def |go(self): pass\nclass B(A):\n    def f(self): super().go()\n",
+            "refused",
+        ),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(renamed(&[("a.py", text)]), expected, "{text}");
+    }
+}
+
 #[test]
 fn an_update_gives_what_a_fresh_build_gives() {
     let files = [

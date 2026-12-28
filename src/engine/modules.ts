@@ -202,7 +202,11 @@ export function decodeModules(
         });
       }
       if (binding) module.imports.push(binding);
-      if (kind !== AROUND) addEdge(from, target, columns.imports[importAt + 6] === 1);
+      // Of an outside `a.b`, only the last part says what the file needs.
+      const next = importAt + IMPORT_WORDS;
+      const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
+      const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);
+      if (kind !== AROUND && !isAround) addEdge(from, target, columns.imports[importAt + 6] === 1);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];

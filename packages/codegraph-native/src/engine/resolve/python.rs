@@ -8,7 +8,7 @@ use super::python_modules::PythonTarget;
 use super::python_names::{BUILTINS, MODULE_NAMES};
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::Standing;
+use crate::engine::facts::{ImportShape, Standing};
 use crate::engine::tables::ExportRow;
 
 /// The names of modules that a lookup is in the middle of.
@@ -22,6 +22,12 @@ enum Listed {
     Perhaps,
     /// The module has no list.
     Never,
+}
+
+/// Whether a module has a name when it has run, and whether that can be this declaration.
+pub(crate) fn has_name(file: FileId, facts: &FileFacts, reader: Reader, name: Name, of: Symbol) -> (bool, bool) {
+    let found = Resolver::new(file, facts, reader).python_own(file, name, &mut Seen::new());
+    (found.is_some(), found.is_some_and(|found| !matches!(found, Resolution::Target(it) if it != of)))
 }
 
 impl<'g> Resolver<'g> {
@@ -133,12 +139,20 @@ impl<'g> Resolver<'g> {
         };
         let mut found: Vec<_> = self.thing(&own.found, Reason::SeveralMembers).into_iter().collect();
         found.extend(imports.iter().map(|import| self.python_bound(file, &import.from, import.kind, seen)));
+        let is_bound = !found.is_empty();
+        if let Some(child) = self.python_child(self.python_file(file), name).filter(|_| is_bound) {
+            // Whoever loads a module of a package later gives the package its name. The package itself did so before.
+            let leads_there = |import: &ImportShape| self.python_lead(file, &import.from) == child;
+            let can_be_it = if is_sole {
+                let mut own = self.facts.imports.iter();
+                own.any(|(_, import)| self.python_lead(self.file, &import.from) == child)
+                    && !self.reader.imports(file).any(leads_there)
+            } else {
+                !imports.iter().any(|import| leads_there(import))
+            };
+            found.extend(can_be_it.then(|| child.module()));
+        }
         if !is_sole {
-            let is_bound = !found.is_empty();
-            // Without the binding, the name can stand for the module of a package that somebody has loaded.
-            let child = self.python_child(self.python_file(file), name).filter(|_| is_bound);
-            let is_other = |child: &PythonTarget| imports.iter().all(|it| self.python_lead(file, &it.from) != *child);
-            found.extend(child.filter(is_other).map(PythonTarget::module));
             let brought = self.python_starred(file, name, seen).map(|(brought, _)| brought);
             // Of a module that nobody here has read, a name that is bound anyway comes in no list.
             found.extend(brought.filter(|brought| !is_bound || brought.is_found()));
