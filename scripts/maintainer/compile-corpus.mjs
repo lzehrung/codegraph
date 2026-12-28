@@ -20,6 +20,11 @@ export const IMAGES = {
   rust: "rust@sha256:0b0ea86881537b3f645aace7e8e39556289f8787db057317c8d4978548213b9e",
 };
 
+// The offline Roslyn judge ships with the SDK. It needs neither a dependency
+// volume nor MSBuild evaluation of the corpus.
+export const CSHARP_IMAGE =
+  "mcr.microsoft.com/dotnet/sdk@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60";
+
 const KINDS = {
   go: {
     lockFiles: ["go.mod", "go.sum", "go.work", "go.work.sum"],
@@ -84,10 +89,6 @@ const SEALED = [
   "no-new-privileges",
   "--pids-limit",
   "1024",
-  "--memory",
-  "8g",
-  "--memory-swap",
-  "8g",
   "--cpus",
   "6",
   "--read-only",
@@ -100,7 +101,7 @@ const SEALED = [
 ];
 
 function envArgs(kind) {
-  return KINDS[kind].env.flatMap((entry) => ["-e", entry]);
+  return (KINDS[kind]?.env ?? []).flatMap((entry) => ["-e", entry]);
 }
 
 // Volume names carry the image digest and a hash of the lock files, so changed dependencies never reuse a volume.
@@ -189,6 +190,7 @@ function dockerFailure(result) {
 // One sealed container run, bounded in time. Stopping it kills the container, not only the docker client.
 async function runSealed(spawn, request) {
   const { archive, image, kind, mount, network, script, signal, timeoutMs, docker, answerLimit, extraEnv } = request;
+  const memory = request.memory ?? "8g";
   const name = `codegraph-corpus-${randomBytes(6).toString("hex")}`;
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(new Error("timed out")), timeoutMs);
@@ -200,9 +202,12 @@ async function runSealed(spawn, request) {
     "--name",
     name,
     ...SEALED,
+    "--memory",
+    memory,
+    "--memory-swap",
+    memory,
     ...network,
-    "-v",
-    mount,
+    ...(mount ? ["-v", mount] : []),
     ...envArgs(kind),
     ...extraEnv.flatMap((entry) => ["-e", entry]),
     image,
@@ -220,6 +225,44 @@ async function runSealed(spawn, request) {
     clearTimeout(timer);
     signal?.removeEventListener("abort", interrupt);
   }
+}
+
+export async function compileCsharp(input, judge, { signal } = {}) {
+  input = path.resolve(input);
+  judge = path.resolve(judge);
+  const name = "request.json";
+  const project = "Judge.csproj";
+  const sources = fs.readdirSync(judge).filter((file) => file.endsWith(".cs"));
+  for (const [dir, files] of [
+    [input, [name]],
+    [judge, [project, ...sources]],
+  ]) {
+    for (const file of files) {
+      if (!/^[\w.]+$/.test(file)) throw new Error(`Invalid C# judge input filename: ${file}`);
+      const stat = fs.lstatSync(path.join(dir, file));
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Not a regular C# judge input: ${file}`);
+    }
+  }
+  const docker = (args) => execute(nodeSpawn, "docker", args);
+  const result = await runSealed(nodeSpawn, {
+    archive: ["-cf", "-", "-C", input, `./${name}`, "-C", judge, ...[project, ...sources].map((file) => `./${file}`)],
+    image: CSHARP_IMAGE,
+    kind: "csharp",
+    memory: "3g",
+    network: ["--network", "none", "--platform", "linux/amd64", "--pull", "never"],
+    script: `${UNPACK} && dotnet build Judge.csproj --nologo -v quiet --disable-build-servers -o /work/judge >&2 &&
+      dotnet /work/judge/Judge.dll request.json`,
+    extraEnv: ["DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_PROCESSOR_COUNT=4"],
+    signal,
+    timeoutMs: COMPILE_TIMEOUT_MS,
+    docker,
+    answerLimit: 64 * 1024 * 1024,
+  });
+  const failure = result.archiveFailure || dockerFailure(result) || result.stopped;
+  if (failure) throw new Error(`C# sandbox: ${failure}\n${result.output}`);
+  if (result.status !== 0) throw new Error(`C# judge failed (exit ${result.status}):\n${result.output}`);
+  if (result.overflow) throw new Error("C# answer data exceeded its size limit.");
+  return JSON.parse(result.answer);
 }
 
 export async function compileCorpus(argv, deps = {}) {
