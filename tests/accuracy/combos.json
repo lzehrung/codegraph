@@ -33,7 +33,22 @@
     "method, export x | export { x as default } from | import x, element",
     "other name, export default x | export { default as x } from | lib = await import(), shorthand key",
     "other name, { ...all } | require().x; { x: y } | x = require().x, shorthand key",
-    "property, { ...all } | { x } = require(); exports.x = x | { x } = await import(), plain"
+    "property, { ...all } | { x } = require(); exports.x = x | { x } = await import(), plain",
+    "class with fields, argument of new | a package keeps it | import { x as y }, property of a subclass",
+    "class with methods, argument | a package keeps it | import * as lib, taken apart",
+    "object with methods, method of a subclass | a package keeps it | lib = require(), property",
+    "class with fields, result of a callback | a package keeps it | { x: y } = require(), property of an object",
+    "class with fields, argument | a package keeps it | import { x }, the name itself",
+    "class with fields, argument of new | a package keeps it | x = require(), taken apart",
+    "class with fields, argument of new | a package keeps it | x = require().x, taken apart",
+    "class with fields, argument of new | a package keeps it | { x } = require(), property of a subclass",
+    "class with fields, result of a callback | a package keeps it | require().x, taken apart",
+    "object with functions, assigned property | a package keeps it | lib = await import() at the top, awaited result",
+    "class with methods, promise | a package keeps it | { x } = await import() at the top, element",
+    "class with fields, argument | a package keeps it | require().x, loop over it",
+    "object with functions, argument | a package keeps it | require().x, result",
+    "class with fields, argument | a package keeps it | require().x, argument of a callback",
+    "object with functions, argument | a package keeps it | require().x, result of a method"
   ],
   "go": [
     "field, alias | rival beside, method | interface of rate",

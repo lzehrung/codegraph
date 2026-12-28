@@ -107,7 +107,7 @@ The runners reject mismatched `dist` and native addons before trusting engine re
 
 ### Combine the forms of a name
 
-Two forms can be right alone and wrong together, such as a name from `require()` that `module.exports = { name }` publishes again. `scripts/accuracy/combos` makes small programs from every combination: how JavaScript files publish a name, pass it on, take it and use it, how a Go type gets a member from another one, and how a Python class, module or call finds a member, a name or a parameter. It applies each rename that an engine calls safe, and runs the program before and after:
+Two forms can be right alone and wrong together, such as a name from `require()` that `module.exports = { name }` publishes again. `scripts/accuracy/combos` makes small programs from every combination: how JavaScript files publish a name, pass it on, take it and use it, how a package gets a value and gives it back, how a Go type gets a member from another one, and how a Python class, module or call finds a member, a name or a parameter. It applies each rename that an engine calls safe, and runs the program before and after:
 
 ```sh
 npm run build
@@ -116,7 +116,7 @@ node scripts/accuracy/combos/combos.mjs dist <report.json>
 
 It runs Go in the sealed container of `corpus:compile` and Python with `python3` on this machine, and takes about 30 minutes for both engines. `--engine`, `--language` and `--every <n>` select less. A new form is one entry of a table in `javascript.mjs`, `go.mjs` or `python.mjs`, and meets all others.
 
-`tests/accuracy/combos.test.ts` keeps about 110 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
+`tests/accuracy/combos.test.ts` keeps about 130 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
 
 ## Local checks and CI
 

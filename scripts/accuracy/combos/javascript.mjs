@@ -204,6 +204,17 @@ const TAKEN = Object.entries(IMPORTED).flatMap(([end, forms]) =>
   })),
 );
 
+/** A CommonJS file that waits for something leaves a promise behind. */
+function entry(file, end, lines) {
+  const isWaiting = end === "js" && lines.some((line) => line.includes("await "));
+  const text = isWaiting
+    ? ["const main = async () => {", ...lines.map((line) => `  ${line}`), "};", "module.exports = main();"]
+    : lines;
+  return { files: { [file]: text }, entry: { file, runAs: `app.${end}` }, names: NAMES };
+}
+const written = (files) =>
+  Object.fromEntries(Object.entries(files).map(([file, text]) => [file, `${text.join("\n")}\n`]));
+
 function program([declared, { make, read }], [end, published, publish], middle, { id: taken, end: last, take }, used) {
   const files = { [`source.${end}`]: publish(["Fee", "Cost"].map((name) => ({ name, ...make(name) }))) };
   let from = `./source.${end}`;
@@ -225,18 +236,94 @@ function program([declared, { make, read }], [end, published, publish], middle, 
     found.top ?? [],
     `console.log(${[found.value, ...others, "Total()"].join(", ")});`,
   ];
-  const lines = [...top, ...body.flat()];
-  const isWaiting = last === "js" && top.some((line) => line.includes("await "));
-  const app = `app.${found.isElement ? "jsx" : last}`;
-  files[app] = isWaiting
-    ? ["const main = async () => {", ...lines.map((line) => `  ${line}`), "};", "module.exports = main();"]
-    : lines;
+  const app = entry(`app.${found.isElement ? "jsx" : last}`, last, [...top, ...body.flat()]);
   return {
+    ...app,
     id: [`${declared}, ${published}`, middle?.id ?? "-", `${taken}, ${way}`].join(" | "),
-    files: Object.fromEntries(Object.entries(files).map(([file, text]) => [file, `${text.join("\n")}\n`])),
-    entry: { file: app, runAs: `app.${last}` },
-    names: NAMES,
+    files: written({ ...files, ...app.files }),
     prints: ["Fee", ...rest, "Total"].map((name) => WORTH[name]).join(" "),
+  };
+}
+
+/** Something whose members have the names. */
+const ITEMS = {
+  "object with methods": "{ Fee() { return 7; }, Cost() { return 20; } }",
+  "object with functions": "{ Fee: () => 7, Cost: () => 20 }",
+  "class with methods": "new (class Item { Fee() { return 7; } Cost() { return 20; } })()",
+  "class with fields": "new (class Item { Fee = () => 7; Cost = () => 20; })()",
+};
+
+/** A package that no engine reads. It keeps one thing, which it is given in some way and gives back in another. */
+const KEEPER = [
+  "const state = {}, items = [];",
+  "let current;",
+  "function keep(item) { current = state.item = items[0] = item; }",
+  "const keepResult = (make) => keep(make());",
+  "const keepLater = async (item) => keep(await item);",
+  "class Keeper { constructor(item) { keep(item ?? this.make()); } }",
+  "const get = () => state.item;",
+  "const load = async () => { await null; return state.item; };",
+  "const each = (use) => use(state.item);",
+  "class Holder { item = state.item; get() { return state.item; } }",
+];
+const KEPT = ["state", "items", "keep", "keepResult", "keepLater", "Keeper", "get", "load", "each", "Holder"];
+const PACKAGE = {
+  "node_modules/outside/package.json": ['{ "exports": { "require": "./index.js", "import": "./index.mjs" } }'],
+  "node_modules/outside/index.js": [
+    ...KEEPER,
+    `module.exports = { ${KEPT.join(", ")}, get current() { return current; } };`,
+  ],
+  "node_modules/outside/index.mjs": [...KEEPER, `export { ${KEPT.join(", ")}, current };`],
+};
+
+/** Each takes one name from the package. `lib` gives the expression for it. */
+const HANDED_OVER = {
+  argument: ["keep", (lib) => `${lib}(item);`],
+  "argument of new": ["Keeper", (lib) => `new (${lib})(item);`],
+  "result of a callback": ["keepResult", (lib) => `${lib}(() => item);`],
+  "assigned property": ["state", (lib) => `${lib}.item = item;`],
+  "method of a subclass": ["Keeper", (lib) => `new (class extends ${lib} { make() { return item; } })();`],
+  promise: ["keepLater", (lib) => `${lib}(Promise.resolve(item));`],
+};
+const GIVEN_BACK = {
+  property: ["state", (lib, say) => [`${say(`${lib}.item`)};`]],
+  "taken apart": ["state", (lib, say) => [`const { item } = ${lib};`, `${say("item")};`]],
+  element: ["items", (lib, say) => [`${say(`${lib}[0]`)};`]],
+  "loop over it": ["items", (lib, say) => [`for (const item of ${lib}) ${say("item")};`]],
+  "the name itself": ["current", (lib, say) => [`${say(lib)};`]],
+  result: ["get", (lib, say) => [`${say(`${lib}()`)};`]],
+  "awaited result": ["load", (lib, say) => [`${say(`(await ${lib}())`)};`]],
+  "argument of a callback": ["each", (lib, say) => [`${lib}((item) => ${say("item")});`]],
+  "property of an object": ["Holder", (lib, say) => [`${say(`new (${lib})().item`)};`]],
+  "result of a method": ["Holder", (lib, say) => [`${say(`new (${lib})().get()`)};`]],
+  "property of a subclass": [
+    "Holder",
+    (lib, say) => [`class Own extends ${lib} { say() { ${say("this.item")}; } }`, "new Own().say();"],
+  ],
+};
+
+function kept([declared, item], [given, [handed, give]], { id: taken, end, take }, [back, [got, form]]) {
+  const from = (name) => take("outside", [name]);
+  const [giver, taker] = [from(handed), from(got)];
+  const source = `source.${end}`;
+  const isWaiting = giver.top?.some((line) => line.includes("await "));
+  if (isWaiting && end === "js") return undefined;
+  const say = (x) => `console.log(${x}.Fee(), ${x}.Cost(), Total())`;
+  const app = entry(`app.${end}`, end, [
+    end === "js" ? `require("./${source}");` : `import "./${source}";`,
+    ...(taker.top ?? []),
+    `const Total = () => ${WORTH.Total};`,
+    ...form(taker.use(got), say),
+  ]);
+  return {
+    ...app,
+    id: [`${declared}, ${given}`, "a package keeps it", `${taken}, ${back}`].join(" | "),
+    files: written({
+      ...PACKAGE,
+      [source]: [...(giver.top ?? []), `const item = ${item};`, give(giver.use(handed))],
+      ...app.files,
+    }),
+    prints: [WORTH.Fee, WORTH.Cost, WORTH.Total].join(" "),
   };
 }
 
@@ -264,10 +351,19 @@ function* combined() {
   }
 }
 
+/** Every way into the package meets every way out of it and every import. The items take turns. */
+function* keptOutside() {
+  const items = Object.entries(ITEMS);
+  let turn = 0;
+  for (const given of Object.entries(HANDED_OVER))
+    for (const taken of TAKEN)
+      for (const back of Object.entries(GIVEN_BACK)) yield kept(items[turn++ % items.length], given, taken, back);
+}
+
 /** Each program once. Two forms can come out the same: a function without a name has no short form as a key. */
 export function javascriptPrograms() {
   const known = new Map();
-  for (const each of combined()) {
+  for (const each of [...combined(), ...keptOutside()]) {
     const text = JSON.stringify(each?.files);
     if (each && !known.has(text)) known.set(text, each);
   }

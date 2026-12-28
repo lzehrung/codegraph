@@ -3,13 +3,9 @@
 use std::sync::LazyLock;
 
 use super::Name;
-use crate::engine::name::HashedSet;
+use crate::engine::name::{names, HashedSet};
 
 type Names = LazyLock<HashedSet<Name>>;
-
-fn names(text: &str) -> HashedSet<Name> {
-    text.split_whitespace().map(Name::new).collect()
-}
 
 /// The names of the module `builtins`.
 pub(crate) static BUILTINS: Names = LazyLock::new(|| names(BUILTIN_TEXT));
