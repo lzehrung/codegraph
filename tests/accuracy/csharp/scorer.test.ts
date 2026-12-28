@@ -10,7 +10,7 @@ import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 
 const manifest = JSON.parse(readFileSync(path.join(ANSWERS, "manifest.json"), "utf8"));
 const inputs = (await projects(undefined, { matrix: false }))
-  .filter(({ dir }) => dir?.startsWith(`${CASES}/`))
+  .filter((project) => "dir" in project && project.dir.startsWith(`${CASES}/`))
   .map(projectInput);
 
 function load(input: (typeof inputs)[number]) {
