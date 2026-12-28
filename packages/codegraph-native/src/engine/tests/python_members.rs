@@ -2,7 +2,7 @@
 //! gives.
 
 use super::order::{code, engine};
-use super::support::{ask, declared_in, everything, listed_as, uses_of};
+use super::support::{ask, declared_in, everything, listed_as, uses_of, Fixture};
 use crate::engine::answers::{rename_references, Purpose};
 
 /// A class in another file with one member of each kind.
@@ -329,7 +329,10 @@ fn an_update_of_a_class_reaches_those_that_build_on_it() {
         ("top.py", "Top = 1"),
         ("top.py", top),
     ];
-    let mut project = engine(&files);
+    // No file stays open, so each question reads what it needs from the bytes that an update has left.
+    let texts = files.map(|(path, short)| (path, code(short)));
+    let mut project = Fixture::with_room(&texts.each_ref().map(|(path, text)| (*path, text.as_str())), false, 0);
+    assert_eq!(everything(&project.now()), everything(&engine(&files).now()));
     for (path, text) in steps {
         let old = everything(&project.now());
         let now = project.edit(path, Some(&code(text)));

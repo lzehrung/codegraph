@@ -278,7 +278,9 @@ fn an_update_gives_what_a_fresh_build_gives() {
         ("helper.py", Some("from kit.tools import run\n")),
         ("kit.py", Some(RUN)),
     ];
-    let mut project = Fixture::new(&files);
+    // No file stays open, so each question reads what it needs from the bytes that an update has left.
+    let mut project = Fixture::with_room(&files, false, 0);
+    assert_eq!(everything(&project.now()), everything(&Fixture::new(&files).now()));
     for (path, text) in steps {
         let old = everything(&project.now());
         let now = project.edit(path, text);
