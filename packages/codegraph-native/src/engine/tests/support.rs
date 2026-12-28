@@ -244,7 +244,7 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
         let results = generation.results(file).unwrap();
         for (id, each) in facts.uses.iter() {
             let from = place(generation, file, each.span.start, facts.text(each.name));
-            lines.push(format!("{from} -> {}", describe(generation, file, results.uses[id.index()])));
+            lines.push(format!("{from} -> {}", describe(generation, file, results.of(id))));
         }
         let imports = generation.imports(file).unwrap();
         let leads = imports.targets.iter().map(|target| Some(*target)).chain(imports.exports.iter().copied());
@@ -301,7 +301,7 @@ pub(super) fn ask(generation: &Generation, path: &str, source: &str, quote: &str
     let file = file_id(generation, path);
     let facts = generation.facts(file).unwrap();
     let results = generation.results(file).unwrap();
-    facts.uses_at(offset).map(|id| describe(generation, file, results.uses[id.index()])).collect()
+    facts.uses_at(offset).map(|id| describe(generation, file, results.of(id))).collect()
 }
 
 /// The places that use the declaration at the character after the `|` in `quote`, then whatever keeps the list from

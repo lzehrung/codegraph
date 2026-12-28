@@ -282,8 +282,9 @@ fn a_module_of_another_language_is_not_searched_by_the_rules_of_this_one() {
     let user = "import { x } from './util.go'\nx()\n";
     let now = Fixture::new(&[("test.ts", user), ("util.go", "package util\n\nfunc x() {}\n")]).now();
     assert_eq!(ask(&now, "test.ts", user, "|x()"), ["Unresolved(Unsupported)"]);
-    let results = now.results(file_id(&now, "test.ts")).unwrap();
-    assert!(!results.uses.iter().any(|each| describe(&now, file_id(&now, "test.ts"), *each).contains("util.go:")));
+    let file = file_id(&now, "test.ts");
+    let (mut uses, results) = (now.facts(file).unwrap().uses.ids(), now.results(file).unwrap());
+    assert!(!uses.any(|id| describe(&now, file, results.of(id)).contains("util.go:")));
 }
 
 #[test]

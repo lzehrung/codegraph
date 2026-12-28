@@ -414,7 +414,7 @@ fn twice_the_arguments_take_about_twice_the_work() {
                 let kit = format!("def send({params}):|>return 1");
                 let project = engine(&[("kit.ts", &kit), ("job.ts", &format!("from kit import send|{calls}"))]);
                 let now = project.now();
-                let resolved = || now.results(super::support::file_id(&now, "job.ts")).unwrap().uses.len();
+                let resolved = || now.results(super::support::file_id(&now, "job.ts")).is_some();
                 counted(resolved).1.get(&Work::PartsCompared).copied().unwrap_or(0)
             });
             assert!(steps[0] > 0 && !grows_faster(steps), "{name}: {steps:?}");

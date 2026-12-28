@@ -67,12 +67,11 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         return Answer::Unavailable(outcome);
     };
     let Some(offset) = facts.lines.offset(line, column) else { return Answer::Nothing };
-    let is_found =
-        |id: &UseId| matches!(results.uses[id.index()], Resolution::Several(_)) || results.open(*id).is_none();
+    let is_found = |id: &UseId| matches!(results.of(*id), Resolution::Several(_)) || results.open(*id).is_none();
     let answered = facts.uses_at(offset).find(is_found);
     // Nobody can open the type from outside that a literal is for, but its member here.
     let is_key = |id: UseId| matches!(facts.uses[id].place, Place::Key(_));
-    let is_outside = answered.is_some_and(|id| is_key(id) && results.uses[id.index()] == Resolution::External);
+    let is_outside = answered.is_some_and(|id| is_key(id) && results.of(id) == Resolution::External);
     let own = facts.uses_at(offset).find(|id| is_outside && matches!(facts.uses[*id].place, Place::Declaration(_)));
     let Some(id) = own.or(answered).or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
     let shown = results.set(id).and_then(|set| set.targets.first());
@@ -81,7 +80,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         let is_way = |way: &Taken| module.import.is_none() && way.from != module.file;
         return Answer::Module(module, taken(generation, file, facts, id).filter(is_way));
     }
-    match results.uses[id.index()] {
+    match results.of(id) {
         Resolution::External | Resolution::Module(_) => {
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }

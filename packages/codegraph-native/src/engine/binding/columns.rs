@@ -167,7 +167,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             BuildTag::Other(_) | BuildTag::Test => None,
         });
         heads.extend([file.0, outcome, loads, facts.errors.len() as u32]);
-        let is_spelled = facts.names.iter().any(|(_, text)| text.name == word);
+        let is_spelled = facts.names.iter().any(|(_, name)| name == word);
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
         let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
         heads.extend([tag.map_or(0, |tag| tag + 1), marks, note]);

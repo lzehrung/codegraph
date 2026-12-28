@@ -89,7 +89,7 @@ impl Source {
         let mut keys = self.said.to_vec();
         if !self.is_utf8 {
             // Where bytes were replaced, any name can have stood.
-            keys.extend(facts.names.iter().map(|(_, text)| KeyHash::from(About::Name(text.name))));
+            keys.extend(facts.names.iter().map(|(_, name)| KeyHash::from(About::Name(name))));
             keys.push(About::Replaced(self.family).into());
         }
         if let Some(leads) = &self.leads {
@@ -132,7 +132,7 @@ fn names(facts: &FileFacts) -> impl Iterator<Item = Name> + use<'_> {
     for name in facts.documented.iter().map(|(name, _)| name).chain(quoted) {
         is_open[name.index()] = true;
     }
-    facts.names.iter().filter(move |(id, _)| is_open[id.index()]).map(|(_, text)| text.name)
+    facts.names.iter().filter(move |(id, _)| is_open[id.index()]).map(|(_, name)| name)
 }
 
 /// The names that the imports and exports of a file give to what has another one: the name, the new one, and whether it

@@ -629,7 +629,7 @@ impl Search<'_> {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
         // Looking up each name once is much faster than looking up every use.
-        let is_known: Vec<_> = facts.names.iter().map(|(_, text)| self.known_as.contains(&text.name)).collect();
+        let is_known: Vec<_> = facts.names.iter().map(|(_, name)| self.known_as.contains(&name)).collect();
         let mut named = facts.uses.iter().filter(|(_, each)| is_known[each.name.index()]);
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
@@ -690,8 +690,7 @@ impl Search<'_> {
                 }
             }
             // An outside type can hold what every file gets: `declare global { interface Window { app: App } }`.
-            let is_held =
-                self.is_in_type && results.uses[id.index()] == Resolution::External && self.seeing().is_none();
+            let is_held = self.is_in_type && results.of(id) == Resolution::External && self.seeing().is_none();
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
             if meant.is_some() {
                 gathered.is_kept |= is_keeping && matches!(each.place, Place::Bare | Place::ExportAlias(_));

@@ -152,7 +152,7 @@ pub(crate) mod testing {
     }
 }
 
-pub(crate) type NameId = Id<NameText>;
+pub(crate) type NameId = Id<Names>;
 pub(crate) type ScopeId = Id<Scope>;
 pub(crate) type DeclId = Id<Decl>;
 pub(crate) type UseId = Id<Use>;
@@ -162,10 +162,46 @@ pub(crate) type ImportId = Id<Import>;
 pub(crate) type ExportId = Id<Export>;
 pub(crate) type AmongId = Id<Among>;
 
-#[derive(Debug)]
-pub(crate) struct NameText {
-    pub name: Name,
-    pub text: Box<str>,
+/// The names of a file, each once. A string of its own for each would take four times the room.
+#[derive(Debug, Default)]
+pub(crate) struct Names {
+    names: Vec<Name>,
+    /// All of them behind one another.
+    texts: String,
+    /// Where each text ends.
+    ends: Vec<u32>,
+}
+
+impl Names {
+    pub(crate) fn push(&mut self, name: Name, text: &str) -> NameId {
+        self.names.push(name);
+        self.texts.push_str(text);
+        self.ends.push(self.texts.len() as u32);
+        Id::new(self.names.len() - 1)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (NameId, Name)> + '_ {
+        self.names.iter().enumerate().map(|(index, name)| (Id::new(index), *name))
+    }
+
+    pub(crate) fn name(&self, id: NameId) -> Name {
+        self.names[id.index()]
+    }
+
+    fn text(&self, id: NameId) -> &str {
+        let start = id.index().checked_sub(1).map_or(0, |before| self.ends[before]);
+        &self.texts[start as usize..self.ends[id.index()] as usize]
+    }
+
+    fn shrink(&mut self) {
+        self.names.shrink_to_fit();
+        self.texts.shrink_to_fit();
+        self.ends.shrink_to_fit();
+    }
 }
 
 /// The identity of a type inside its unit: the hash of its path of names. It leaves out the file, so every
@@ -272,6 +308,16 @@ pub(crate) enum DeclKind {
 }
 
 impl DeclKind {
+    /// The side of its path that a declaration of the kind stands for: what its values have, or what is behind its name.
+    fn side(self, path: TypePath) -> TypePath {
+        let has_values = matches!(self, Self::Class | Self::Interface | Self::Type);
+        if has_values {
+            of_values(path)
+        } else {
+            of_name(path)
+        }
+    }
+
     /// What the name of such a declaration stands for, unless its content says otherwise.
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
@@ -883,8 +929,8 @@ pub(crate) enum BuildTag {
 pub(crate) struct FileFacts {
     pub language: Language,
     pub lines: LineStarts,
-    /// The same ones for an open file and a closed one, because most of the strings are here.
-    pub names: Arc<Arena<NameText>>,
+    /// The same ones for an open file and a closed one.
+    pub names: Arc<Names>,
     pub bases: Vec<Base>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
@@ -978,11 +1024,11 @@ impl FileFacts {
     }
 
     pub(crate) fn name(&self, id: NameId) -> Name {
-        self.names[id].name
+        self.names.name(id)
     }
 
     pub(crate) fn text(&self, id: NameId) -> &str {
-        &self.names[id].text
+        self.names.text(id)
     }
 
     pub(crate) fn list(&self, list: List) -> &[TermId] {

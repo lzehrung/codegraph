@@ -132,7 +132,7 @@ impl<'s> Builder<'s> {
     pub(crate) fn name(&mut self, text: &str) -> NameId {
         let name = Name::new(text);
         let names = Arc::get_mut(&mut self.facts.names).expect(UNSHARED);
-        *self.names.entry(name).or_insert_with(|| names.push(NameText { name, text: text.into() }))
+        *self.names.entry(name).or_insert_with(|| names.push(name, text))
     }
 
     /// The number of a name, if the file has it.
@@ -293,9 +293,7 @@ impl<'s> Builder<'s> {
             let shown = if flags.has(Flags::MEMBER) { 0 } else { Flags::EXPORTED.0 };
             flags = Flags(flags.0 & !shown) | Flags::LOCAL;
         }
-        let has_values = matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type);
-        let side = if has_values { of_values } else { of_name };
-        let path = side(path_of(container, self.facts.name(name)));
+        let path = kind.side(path_of(container, self.facts.name(name)));
         // Names inside code are counted apart, so that no body changes the identity of what others can name.
         let is_inner = flags.has(Flags::LOCAL) && !flags.has(Flags::MEMBER);
         let stable = self.numbered(if is_inner { hash_of((path, "inner")) } else { path });
@@ -310,7 +308,7 @@ impl<'s> Builder<'s> {
             scope,
             container,
             // Two local types may share a name in different blocks, so each keeps its own members.
-            path: if flags.has(Flags::LOCAL) { side(own_file_path(stable)) } else { path },
+            path: if flags.has(Flags::LOCAL) { kind.side(own_file_path(stable)) } else { path },
             stable,
             visible_from: 0,
             typing: Typing::Unknown,
@@ -539,7 +537,7 @@ fn own_parameters(facts: &mut FileFacts) {
     for function in decls.ids() {
         let Decl { signature: Some(signature), stable, .. } = decls[function] else { continue };
         for parameter in tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter) {
-            decls[parameter].stable = hash_of((stable, names[decls[parameter].name].name));
+            decls[parameter].stable = hash_of((stable, names.name(decls[parameter].name)));
         }
     }
 }

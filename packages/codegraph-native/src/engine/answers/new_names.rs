@@ -54,7 +54,7 @@ pub(super) fn conflicts(
 /// The uses of a name in one file.
 pub(super) fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = UseId> + '_ {
     count(Work::NamesSeen, facts.names.len());
-    let id = facts.names.iter().find(|(_, text)| text.name == name).map(|(id, _)| id);
+    let id = facts.names.iter().find(|(_, each)| *each == name).map(|(id, _)| id);
     let uses = id.into_iter().flat_map(|_| facts.uses.iter());
     uses.filter(move |(_, each)| Some(each.name) == id).map(|(id, _)| id)
 }

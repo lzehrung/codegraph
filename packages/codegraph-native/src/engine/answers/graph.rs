@@ -105,7 +105,7 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
-            let is_from_here = match results.uses[id.index()] {
+            let is_from_here = match results.of(id) {
                 Resolution::Local(_) => true,
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,

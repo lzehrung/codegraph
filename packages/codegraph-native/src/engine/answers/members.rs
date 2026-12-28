@@ -250,7 +250,7 @@ impl<'g> Kin<'g> {
         };
         let Some(results) = self.generation.results(file) else { return open };
         let mut found = Behind::default();
-        found.is_outside = results.uses[id.index()] == Resolution::External;
+        found.is_outside = results.of(id) == Resolution::External;
         found.is_open = results.open(id).is_some();
         for each in Declared::all(self.generation, file, results, id) {
             let Some(decl) = each.get(self.generation) else { continue };
