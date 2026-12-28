@@ -92,9 +92,14 @@ impl CSharp<'_, '_> {
         }
     }
 
-    /// `from each in all let size = each.Size select size`
+    /// `from each in all let size = each.Size select size`. What a variable comes from does not see it yet.
     pub(super) fn query(&mut self, node: Node) {
-        for part in parts(node) {
+        self.clauses(node, &parts(node).collect::<Vec<_>>());
+    }
+
+    fn clauses(&mut self, node: Node, all: &[Node]) {
+        for (at, part) in all.iter().enumerate() {
+            let part = *part;
             match part.kind() {
                 "from_clause" | "join_clause" => {
                     let mut name = None;
@@ -109,6 +114,12 @@ impl CSharp<'_, '_> {
                             }
                             _ => {
                                 self.node(inside);
+                                // The first of these is what it comes from.
+                                let end = self.b.span(inside).end;
+                                let decl = name.map(|name| &mut self.b.facts.decls[name]);
+                                if let Some(decl) = decl.filter(|decl| decl.visible_from == 0) {
+                                    decl.visible_from = end;
+                                }
                             }
                         }
                     }
@@ -119,11 +130,17 @@ impl CSharp<'_, '_> {
                     let value = inside.next().map(|value| self.node(value));
                     if let Some((name, value)) = name.zip(value) {
                         self.typing(name, Typing::Value(value));
+                        self.b.facts.decls[name].visible_from = self.b.span(part).end;
                     }
                 }
-                // `into groups`
+                // `into groups` starts again with this variable alone.
                 "identifier" => {
-                    self.local(part, Typing::Unknown);
+                    let span = Span { start: self.b.span(part).start, end: self.b.span(node).end };
+                    let scope = self.b.open(ScopeKind::Block, span);
+                    return self.within(scope, |csharp| {
+                        csharp.local(part, Typing::Unknown);
+                        csharp.clauses(node, &all[at + 1..]);
+                    });
                 }
                 _ => {
                     self.node(part);

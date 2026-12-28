@@ -51,9 +51,8 @@ impl CSharp<'_, '_> {
                 Builder::unknown()
             }
             "with_expression" => {
-                let mut each = parts(node);
-                let of = each.next().map_or(Builder::unknown(), |of| self.node(of));
-                for set in each {
+                let (of, sets) = self.subject(node, "with_initializer");
+                for set in sets {
                     let mut inside = parts(set);
                     inside.next().map(|key| self.key(key, of, Usage::Write));
                     self.all(inside);
@@ -151,6 +150,13 @@ impl CSharp<'_, '_> {
         }
     }
 
+    /// What stands in front of the parts of a kind, and these parts. The grammar has no node for `this`.
+    fn subject<'t>(&mut self, node: Node<'t>, kind: &str) -> (TermId, Vec<Node<'t>>) {
+        let (of, each): (Vec<_>, Vec<_>) = parts(node).partition(|part| part.kind() != kind);
+        let of = if of.is_empty() { self.this() } else { self.node(of[0]) };
+        (of, each)
+    }
+
     fn this(&mut self) -> TermId {
         self.owner.map_or(Builder::unknown(), |class| self.b.term(Term::This { class, instance: true }))
     }
@@ -193,7 +199,7 @@ impl CSharp<'_, '_> {
     fn behind_question(&mut self, node: Node, usage: Usage) -> TermId {
         let of = node.child_by_field_name("condition").map_or(Builder::unknown(), |of| self.before_dot(of));
         let of = self.b.term(Term::Dereference(of));
-        let Some(last) = parts(node).nth(1) else { return Builder::unknown() };
+        let Some(last) = parts(node).last() else { return Builder::unknown() };
         match (last.kind(), first_part(last)) {
             ("member_binding_expression", Some(name)) => self.method_name(name, Place::Member(of), usage),
             _ => {
@@ -303,21 +309,24 @@ impl CSharp<'_, '_> {
     /// `new { Size = 1, box.Name }` makes a type of its own with these members. The last name of a value is one as well.
     fn anonymous(&mut self, node: Node) -> TermId {
         let inside = self.b.unnamed_path();
-        let mut each = parts(node).peekable();
-        while let Some(part) = each.next() {
-            let after = &self.b.source[part.end_byte()..];
-            let is_name = part.kind() == "identifier" && after.trim_start().starts_with('=');
-            if let Some(value) = each.next_if(|_| is_name) {
-                let flags = Flags::MEMBER | Flags::UNLISTED;
-                let decl = self.b.declare_in(part, DeclKind::Variable, flags, self.b.scope(), inside);
-                let value = self.node(value);
-                self.typing(decl, Typing::Value(value));
-                continue;
+        let all = (0..node.child_count() as u32).filter_map(|at| node.child(at)).filter(|each| !each.is_extra());
+        let all: Vec<_> = all.skip_while(|each| each.kind() != "{").collect();
+        for member in all.split(|each| matches!(each.kind(), "{" | "," | "}")) {
+            if let [name, is, value] = member {
+                if is.kind() == "=" {
+                    let flags = Flags::MEMBER | Flags::UNLISTED;
+                    let decl = self.b.declare_in(*name, DeclKind::Variable, flags, self.b.scope(), inside);
+                    let value = self.node(*value);
+                    self.typing(decl, Typing::Value(value));
+                    continue;
+                }
             }
-            let value = self.node(part);
-            let last = if part.kind() == "identifier" { Some(part) } else { part.child_by_field_name("name") };
-            if let Some(name) = last.filter(|name| name.kind() == "identifier") {
-                self.part_of(inside, name, Typing::Value(value));
+            for part in member.iter().filter(|part| part.is_named()) {
+                let value = self.node(*part);
+                let last = if part.kind() == "identifier" { Some(*part) } else { part.child_by_field_name("name") };
+                if let Some(name) = last.filter(|name| name.kind() == "identifier" && member.len() == 1) {
+                    self.part_of(inside, name, Typing::Value(value));
+                }
             }
         }
         self.b.term(Term::Inline(inside))
@@ -354,10 +363,9 @@ impl CSharp<'_, '_> {
     }
 
     fn switch(&mut self, node: Node) -> TermId {
-        let mut each = parts(node);
-        let input = each.next().map_or(Builder::unknown(), |of| self.node(of));
+        let (input, arms) = self.subject(node, "switch_expression_arm");
         let mut values = Vec::new();
-        for arm in each {
+        for arm in arms {
             self.in_block(arm, |csharp| {
                 let inside: Vec<_> = parts(arm).collect();
                 let Some((value, before)) = inside.split_last() else { return };

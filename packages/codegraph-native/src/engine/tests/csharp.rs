@@ -447,3 +447,61 @@ fn a_project_file_brings_names() {
         ]
     );
 }
+
+/// The grammar has no node for `this`, so whatever stands beside it must not take its place.
+#[test]
+fn what_stands_beside_this_keeps_its_meaning() {
+    let text = "record Box(int Wide) {
+void Fill(int size, int part) {
+var made = this with { Wide = size };
+var picked = this switch { Box one => one, _ => null };
+var several = new { All = this, part = size, size };
+var asked = this?.Wide;
+Fill(this, size);
+}
+void Fill(Box box, int size) { }
+}
+";
+    let (size, part) = ("a.cs:2:15 size", "a.cs:2:25 part");
+    check(
+        &[],
+        text,
+        &[
+            ("Wide = |size }", size),
+            ("{ |Box one", "a.cs:1:8 Box"),
+            ("=> |one", "a.cs:4:32 one"),
+            ("part = |size, size", size),
+            // A property of the new object as well.
+            ("part = size, |size", "a.cs:2:15 size and a.cs:5:46 size"),
+            ("this, |size)", size),
+        ],
+    );
+    let now = Fixture::new(&[("a.cs", text)]).now();
+    assert_eq!(uses_of(&now, "a.cs", text, "int |part", Purpose::Read), Vec::<String>::new(), "{part}");
+}
+
+/// A query can give a variable the name of what it comes from.
+#[test]
+fn what_a_query_takes_does_not_see_its_variable() {
+    let text = "class Box { int[] all; int[] rest; void Fill() {
+var found = from all in all where all > 1 let rest = rest[all] group all by rest into all select all;
+var both = from one in all join all in all on one equals all select all;
+} }
+";
+    let (all, rest) = ("one of a.cs:1:19 all", "one of a.cs:1:30 rest");
+    let places = [
+        ("from all in |all where", all),
+        ("where |all", "a.cs:2:18 all"),
+        ("= |rest[", rest),
+        ("rest[|all]", "a.cs:2:18 all"),
+        ("group |all", "a.cs:2:18 all"),
+        ("by |rest", "a.cs:2:47 rest"),
+        ("into all select |all", "a.cs:2:87 all"),
+        ("one in |all", all),
+        ("join all in |all", all),
+        ("on |one", "a.cs:3:17 one"),
+        ("equals |all", "a.cs:3:33 all"),
+        ("equals all select |all", "a.cs:3:33 all"),
+    ];
+    check(&[], text, &places);
+}
