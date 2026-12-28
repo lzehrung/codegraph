@@ -261,7 +261,8 @@ Set how much code the workflow checks, which lanes run, and how long each can wo
   rounds on a hot-path edit, a non-overlapping parsed, read, stat, or SQL count range, or when counts
   were not collected or could not be compared. `performance: "skip"` suppresses timing only.
   Each timed project is measured for a cold build, a no-change update, a one-file update, a graph
-  build, and `findReferences` at 25 declarations that the base build samples.
+  build, and `findReferences` at 25 declarations that the base build samples. The one-file update adds an
+  uncalled declaration to a median-sized source file.
 - The cache lane runs for an actual change in cache, discovery, path identity, resolver, session, MCP,
   or watcher code; edits to persisted type files; a prior cache blocker; or `cache: "force"`. Added
   and removed runtime lines also trigger it when they mention `WeakMap`, `memo`, or `cache`

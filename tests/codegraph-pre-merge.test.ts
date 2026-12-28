@@ -286,7 +286,8 @@ ${options.timingFailure ? 'console.error("timing probe failed"); process.exit(1)
 const [checkout, project, operation, , workload] = argv;
 const ms = checkout === ${JSON.stringify(baseline)} ? 10 : 12;
 const sites = operation === "prepare" ? [checkout] : JSON.parse(fs.readFileSync(workload, "utf8")).sites;
-console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(project + "/main.py", "utf8"), sites }));
+const touch = { file: "main.py", append: "\\ny = 1\\n" };
+console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(project + "/main.py", "utf8"), sites, touch }));
 `,
     );
   }
@@ -1212,16 +1213,16 @@ it("locks only snapshot builds, ledgers, and one timing session containing five 
     const expectedInput =
       operation === "one-file-update"
         ? [
-            "x = 1\n\n",
-            "x = 1\n\n",
+            "x = 1\n\ny = 1\n",
+            "x = 1\n\ny = 1\n",
             "x = 1\n",
             "x = 1\n",
-            "x = 1\n\n",
-            "x = 1\n\n",
+            "x = 1\n\ny = 1\n",
+            "x = 1\n\ny = 1\n",
             "x = 1\n",
             "x = 1\n",
-            "x = 1\n\n",
-            "x = 1\n\n",
+            "x = 1\n\ny = 1\n",
+            "x = 1\n\ny = 1\n",
           ]
         : Array.from({ length: 10 }, () => "x = 1\n");
     expect(measured.map(({ result }) => result.input)).toEqual(expectedInput);

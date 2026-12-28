@@ -1423,14 +1423,14 @@ async function timingRunner() {
     pathToFileURL(path.join(checkouts.base, "dist", "util", "project-files.js")).href,
   );
   const timings = [];
-  for (const { id, directory: corpus, buildOptions } of corpora) {
+  for (const { id, directory: corpus, buildOptions, touchExtension } of corpora) {
     const directory = path.join(path.dirname(planFile), id);
     fs.mkdirSync(directory);
-    timings.push(...(await timeProject(id, corpus, buildOptions, directory)));
+    timings.push(...(await timeProject(id, corpus, buildOptions, touchExtension, directory)));
   }
   fs.writeFileSync(evidence, JSON.stringify({ timings }));
 
-  async function timeProject(corpusId, corpus, buildOptions, directory) {
+  async function timeProject(corpusId, corpus, buildOptions, touchExtension, directory) {
     const project = path.join(directory, "project");
     const caches = path.join(directory, "cache");
     const evidenceFile = path.join(directory, "timings.json");
@@ -1444,21 +1444,19 @@ async function timingRunner() {
           file === corpus || (!excluded.has(path.basename(file)) && !fs.lstatSync(file).isSymbolicLink()),
       });
       const files = await listProjectFiles(project, undefined, buildOptions.discovery);
-      const [file] = files;
       const corpusFiles = files.length;
-      if (!file) throw new Error(`The timing copy of ${corpusId} has no eligible file to edit.`);
-      const edited = path.resolve(project, file);
+      const workload = path.join(directory, "workload.json");
+      fs.writeFileSync(workload, JSON.stringify({ buildOptions, touchExtension }));
+      // The base build picks the edited file and the reference positions once, and both builds use them.
+      const prepare = [measure, checkouts.base, project, "prepare", path.join(caches, "prepare"), workload];
+      const prepared = execFileSync(process.execPath, prepare, { cwd: project, encoding: "utf8", windowsHide: true });
+      const { sites, touch } = JSON.parse(prepared.trim().split("\n").at(-1));
+      fs.writeFileSync(workload, JSON.stringify({ buildOptions, sites, touch }));
+      const edited = path.resolve(project, touch.file);
       const relative = path.relative(project, edited);
       if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`))
         throw new Error("The timing edit must be inside the project copy.");
       const bytes = fs.statSync(edited).size;
-      const workload = path.join(directory, "workload.json");
-      fs.writeFileSync(workload, JSON.stringify({ buildOptions, touchExtension: path.extname(file) }));
-      // Both builds answer the reference timing at the same positions, which the base build samples once.
-      const prepare = [measure, checkouts.base, project, "prepare", path.join(caches, "prepare"), workload];
-      const prepared = execFileSync(process.execPath, prepare, { cwd: project, encoding: "utf8", windowsHide: true });
-      const { sites } = JSON.parse(prepared.trim().split("\n").at(-1));
-      fs.writeFileSync(workload, JSON.stringify({ buildOptions, sites }));
       function sample(side, operation, name, warmup = false) {
         const cache = path.join(caches, name, side);
         const argv = ["--expose-gc", measure, checkouts[side], project, operation, cache, workload];
@@ -1476,9 +1474,9 @@ async function timingRunner() {
         const times = { base: [], head: [] };
         for (let round = 0; round < rounds; round++) {
           if (edit) {
-            // Toggle the same byte in both builds' view of the project before each timed incremental update.
+            // Toggle the same declaration in both builds' view of the project before each timed incremental update.
             if (round % 2) fs.truncateSync(edited, bytes);
-            else fs.appendFileSync(edited, "\n");
+            else fs.appendFileSync(edited, touch.append);
           }
           const order = round % 2 ? ["head", "base"] : sides;
           for (const side of order) times[side].push(sample(side, command, operation));
