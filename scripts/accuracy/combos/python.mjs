@@ -534,6 +534,81 @@ const BESIDE = {
   "own fee": { lines: ["fee = 5"], more: "fee" },
 };
 
+/** How code gets `pay` under the name `other`. `it` has it, and nothing says what `it` is where code calls it. */
+const PAY = define("def pay(fee, tip=1)", [BODY]);
+const TILL = define("class Till", define("def pay(self, fee, tip=1)", [BODY]));
+const SUM = define("class Till", define("def __init__(self, fee, tip=1)", ["self.sum = fee * 10 + tip"]));
+const IT = (other) => `SimpleNamespace(other=${other})`;
+const HELD = {
+  "under its own name": { lines: TILL, it: "Till()", name: "pay" },
+  "and another function has the other name": {
+    lines: [...PAY, ...define("class Box", define("def other(self, fee)", ["return pay(fee=fee)"]))],
+    it: "Box()",
+  },
+  "in a variable": { lines: [...PAY, "other = pay"], it: IT("other") },
+  "set on a value": { lines: [...PAY, "box = SimpleNamespace()", "box.other = pay"], it: "box" },
+  "in the body of a class": { lines: [...PAY, ...define("class Box", ["other = staticmethod(pay)"])], it: "Box()" },
+  "beside its own name in a class": {
+    lines: [...TILL, ...define("class Own(Till)", ["other = Till.pay"])],
+    it: "Own()",
+  },
+  "as an argument": { lines: PAY, it: IT("pay") },
+  "as a method of a value": { lines: [...TILL, "till = Till()"], it: IT("till.pay") },
+  "from a function": { lines: [...PAY, ...define("def made()", ["return pay"])], it: IT("made()") },
+  "from the function around it": {
+    lines: define("def made()", [...PAY, "return pay"]),
+    it: IT("made()"),
+  },
+  "from a list": { lines: PAY, it: IT("[pay][0]") },
+  "from a map": { lines: PAY, it: IT('{"x": pay}["x"]') },
+  "from a loop": { lines: [...PAY, "for other in [pay]:", "    pass"], it: IT("other") },
+  "from a choice": { lines: PAY, it: IT("(pay if len([1]) else None)") },
+  "with a name inside": { lines: [...PAY, "print(len([other := pay]))"], it: IT("other") },
+  "from an import": { from: ["from kit import pay as other"], kit: PAY, it: IT("other") },
+  "from a module": { from: ["import kit"], kit: ["from last import pay as other"], last: PAY, it: "kit" },
+  "from a star": { from: ["from kit import *"], kit: PAY, it: IT("pay") },
+  "from a partial function": { lines: PAY, it: IT("partial(pay)") },
+  "from a decorator": {
+    lines: ["kept = []", ...define("def keep(run)", ["kept.append(run)", "return run"]), "@keep", ...PAY],
+    it: IT("kept[0]"),
+  },
+  "by a string": { from: ["import kit"], kit: PAY, it: IT('getattr(kit, "pay")') },
+  "through all labels": { lines: [...PAY, ...define("def other(**more)", ["return pay(**more)"])], it: IT("other") },
+  "through a function without a name": { lines: PAY, it: IT("lambda **more: pay(**more)") },
+  "as a class": { lines: SUM, it: IT("Till"), after: ".sum" },
+  "as the class of a value": { lines: SUM, it: IT("type(Till(1))"), after: ".sum" },
+  "as the class of itself": {
+    lines: define("class Till", [
+      ...define("def __init__(self, fee)", ["self.sum = fee"]),
+      ...define("def more(self)", [`return ${IT("self.__class__")}`]),
+    ]),
+    it: "Till(1).more()",
+    after: ".sum",
+  },
+  "as a value that code can call": {
+    lines: define("class Till", define("def __call__(self, fee)", ["return fee"])),
+    it: IT("Till()"),
+  },
+};
+const CALLING = {
+  "by its name": (name) => `it.${name}(fee=7)`,
+  "by its name and a label more": (name) => `it.${name}(tip=2, fee=7)`,
+  "as an entry": (name) => `[it.${name}][0](fee=7)`,
+  "by a string": (name) => `getattr(it, "${name}")(fee=7)`,
+  "from a map": (name) => `it.${name}(**{"fee": 7})`,
+};
+const held = ([kept, { from = [], lines = [], it, name = "other", after = "", kit, last }], [called, call]) => {
+  const main = [
+    "from functools import partial",
+    "from types import SimpleNamespace",
+    ...from,
+    ...lines,
+    ...define("def run(it)", [`return ${call(name)}${after}`]),
+    `print(run(${it}))`,
+  ];
+  return program([`function kept ${kept}`, `called ${called}`], { main, kit, last });
+};
+
 function label([called, { lines, callee, after = "", more, isShort }], [given, give], [beside, other]) {
   if (isShort && given !== "label") return undefined;
   const reads = [`${give(callee)}${after}`, more, other.more, "len([1])"].filter(Boolean).join(", ");
@@ -882,6 +957,7 @@ function* each(make, ...tables) {
 /** Some of these stop with a mistake, because the forms do not fit together. */
 export function* pythonPrograms() {
   yield* each(label, CALLED, GIVEN, BESIDE);
+  yield* each(held, HELD, CALLING);
   yield* each(member, MEMBER, GOTTEN, RIVAL, USED);
   yield* each(name, DECLARED, LISTED, PASSED, TAKEN, AROUND);
   yield* each(value, VALUE, MEMBER, PLACED);
