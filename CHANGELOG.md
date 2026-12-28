@@ -9,6 +9,34 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-28
+
+### Changed
+
+- The first search in a project is faster, because the search index is written in batches.
+- Agent sessions and MCP servers need less memory. A session keeps only the newest state of the index instead of one for each edit, and an object for a declaration is made only when something reads it. In larger projects, the Rust engine keeps most files in a compact form until a question needs them. Native worker threads start only when other languages have at least 1 MB of source to parse.
+- `search` and `explore` give an overloaded TypeScript function one result instead of one for each signature, so a small `--limit` leaves room for other matches. The result is the declaration with the body, and it matches the words of every signature's docstring.
+- The Rust engine also reads the scripts of Vue and Svelte components, and it reads JavaScript and TypeScript in projects that have Vue, Svelte or Astro files. Such a project gets the same definitions, references, call edges and rename previews as any other. The name of an imported component opens the file of the component. A name that the markup or the styles of a component use keeps its references `partial` and its rename unsafe, as before. This now includes what a Svelte tag sets behind an arrow function, as in `<Card onclose={() => close()} {title} />`, Vue attributes with hyphens (`card-title` for `cardTitle`), a Vue binding without a value (`:card-title`), and names behind a brace in quotes (`{'}'}`). A rename in a component no longer accepts a reserved word. Of two scripts in one component, each has its own names: a rename in `<script setup>` no longer touches an export of the other script with the same name.
+- Stdio MCP now waits for the first tool call before starting a shared project server if a saved search index is available. New projects still warm up at launch. The server exits after about one quiet minute, so the next call may take longer. It keeps the 30-minute timeout without a disk cache or while it holds a SQLite artifact path not supplied by `--artifact`. Clients with different warmup settings can share a server. HTTP servers keep their previous defaults.
+
+### Fixed
+
+- A question sent through the Node.js MCP bridge no longer fails with "fetch failed" when the shared server exits at that moment. The bridge connects to a new server.
+- `import lib from "./lib.js"` of a CommonJS file leads to that file, and `lib.run` to its export `run`. A rename of an export is no longer called safe where `lib` itself is used as a value.
+- In TypeScript, code in `namespace App.Parts { ... }` finds the names of `App`, and `App` and `Parts` are symbols of their own. Before, a rename of `App.Box` was called safe although it left such a use behind, so the program no longer compiled. A name that a nested namespace keeps for itself is no longer taken for the one around it in another part of that namespace.
+- `refs` at a property of an object literal lists what `goto` opens there: the property of the type that the literal has, or for the short form `{ count }` the variable `count`. Since 3.14.0 it listed only the place itself.
+- A `declare module "./app"` block can give a name of that module a value or a namespace that the module itself does not have. References of the name are now partial and its rename is unsafe. An interface that such a block declares for the first time no longer has an `extends` edge to itself.
+- References are no longer called complete when Vue uses a variable such as `vFocus` as the directive `v-focus`, or when an Astro page takes a declaration by the name that an export clause gives it. A rename of `vFocus` is no longer called safe there.
+- In TypeScript, a `namespace App` whose `{` stands on the next line holds the names in its body. Before, a use such as `App.Box` was not found, and a rename of `Box` was called safe without it.
+- Fan-in and fan-out in hotspots, cycles, and impact reports count each neighboring file once, as documented. A file that imported a type and a value from another one in two statements counted twice.
+- In TypeScript, a type behind three or more namespaces that only hold types is found, as in `row: App.Data.Rows.Row`. Before, the references of `Row` were called complete and its rename safe without that use.
+- TypeScript code without semicolons is read right where a line starts with a name such as `in_use`, `in2` or `instanceof_x`. The parser took the start of the name for the operator `in` or `instanceof`, so definitions and references on that line and the one before it were missing.
+
+### Internal
+
+- Waiting timing jobs of the maintainer's lock run together and no longer hold back other jobs right away.
+- The pre-merge review keeps a lane that reports `incomplete` for any reason, lists it with its reason and ends `incomplete` instead of failing and dropping the other lanes' results. Its timing session also times `findReferences`. The one-file timing there and in `bench:paired` adds a declaration to a median-sized source file instead of editing whichever file is listed first or appending a comment.
+
 ## [3.14.1] - 2026-12-28
 
 ### Changed
@@ -1507,7 +1535,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.14.1...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.15.0...HEAD
+[3.15.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.15.0
 [3.14.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.1
 [3.14.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.0
 [3.13.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.13.0
