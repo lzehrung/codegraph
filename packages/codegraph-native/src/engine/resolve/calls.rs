@@ -64,8 +64,11 @@ impl<'g> Resolver<'g> {
         });
         let others = matches.others.iter().map(|ty| match ty {
             Ty::Outside(_) => Resolution::External,
-            // It can take what the type declares under this name.
-            Ty::TypeName(ty) => self.perhaps(self.member(ty, label, Usage::Read, self.file)),
+            // It can take what the type declares under this name. Without that, something else takes it.
+            Ty::TypeName(ty) => match self.perhaps(self.member(ty, label, Usage::Read, self.file)) {
+                Resolution::Unresolved(Reason::NoSuchMember) => unknown,
+                found => found,
+            },
             _ => unknown,
         });
         self.whichever(named.chain(others)).unwrap_or(Resolution::Unresolved(Reason::NoSuchMember))
@@ -102,8 +105,14 @@ impl<'g> Resolver<'g> {
             // `partial(send, port=1)`: an outside function can call what it is given, with the labels that it gets.
             let is_outside = found.others.iter().any(|ty| matches!(ty, Ty::Outside(_)));
             let mut by_place = at.list(args).zip(&found.args).filter(|(_, tag)| tag.label.is_none());
-            let is_callable = |ty| matches!(ty, Ty::Function(_, _, Some(_)) | Ty::TypeName(_));
-            if is_outside && by_place.any(|(arg, _)| is_callable(self.eval(arg))) {
+            let is_member = |arg: Written| matches!(arg.term(), Term::Name(name) if arg.name(name).of.is_some());
+            // It can also copy a value of the project, and give what a label names another value.
+            let is_callable = |arg| match self.eval(arg) {
+                Ty::Function(_, _, Some(_)) | Ty::TypeName(_) | Ty::Named { .. } | Ty::Inline(..) => true,
+                // A method that nobody has found can be one as well.
+                ty => matches!(ty, Ty::Unknown) && is_member(arg),
+            };
+            if is_outside && by_place.any(|(arg, _)| is_callable(arg)) {
                 found.others.push(Ty::Unknown);
             }
         }

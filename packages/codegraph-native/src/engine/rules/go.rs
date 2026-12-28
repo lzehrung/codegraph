@@ -1,16 +1,11 @@
 //! What Go answers.
 
-use std::sync::LazyLock;
-
 use super::{At, Reach, Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
-use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Lead, Origin, Reason, Resolution, Ty};
+use crate::engine::resolve::{ImportTarget, Lead, Origin, Ty};
 use crate::engine::tables::go_condition::{conditions_of, relation};
 use crate::engine::tables::Passes;
-
-static NO_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
 
 pub(super) static RULES: Rules = Rules {
     lower: go::lower,
@@ -23,6 +18,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     // No string is a name.
     quoted: |_| None,
+    normal: None,
     has_type_names: false,
     applies_types: true,
     sharing: Sharing::Package,
@@ -31,23 +27,26 @@ pub(super) static RULES: Rules = Rules {
     relation: |reader, one, other| relation(reader.conditions(one), reader.conditions(other)),
     constructor: None,
     telling_decls: 2,
-    import_target: |resolver, import| Lead::only(resolver.go_import_target(import)),
-    // Go has no export clauses, so nobody asks.
-    export_target: |_, _| Lead::only(ImportTarget::Missing),
-    imported: |resolver, import, _| resolver.go_import(import),
-    // Every import counts for the whole file, and no second one can have its name.
-    written_import: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+    import_target: |resolver, import, _| {
+        Lead::only(import.map_or(ImportTarget::Missing, |import| resolver.go_import_target(import)))
+    },
+    imported: |resolver, at, import, _| resolver.go_import(at, import),
+    // No order decides between the file and a dot import, so nobody asks.
+    brought: |_, _, _| None,
+    module_name: |_| None,
+    holds: None,
     // A package gives away nothing but its own declarations.
     passes: |_| Passes::NOTHING,
-    exported: |_, _| Resolution::Unresolved(Reason::Unsupported),
+    exported: None,
     free: |resolver, id, name, usage| resolver.go_free(id, name, usage),
     outer: |resolver, file, name, usage| resolver.go_outer(file, name, usage).0,
     member: |resolver, receiver, name, _, from| resolver.go_member(receiver, name, from),
     key: |resolver, id, name, of| resolver.go_key(id, name, of),
-    outside: |resolver, at, id, _| resolver.go_outside(at, id),
-    outside_applied: |_, _, _| Ty::Outside(Origin::Carrier),
+    outside: |resolver, at, id, _, args| match args {
+        [] => resolver.go_outside(at, id),
+        _ => Ty::Outside(Origin::Carrier),
+    },
     built_in_call: |resolver, at, callee, args| resolver.go_built_in_call(at, callee, args),
-    holds_types: false,
     calls_fields: true,
     renames_imports: false,
     reach: &[
@@ -55,19 +54,15 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[]),
         // A lower-case name of another package is out of reach behind a dot. Nobody uses that yet, so it stays a doubt.
     ],
-    has_module_values: false,
-    is_shown: Some(go::is_exported),
     related: None,
     unproven: answers::go::unproven,
-    opaque_package_doubts: true,
-    new_name_obstacle: None,
+    new_name_obstacle: |generation, target, _, sites, name| answers::go::hidden(generation, target, sites, name),
     parted: Some(answers::go_structs::parted),
-    has_export_clauses: false,
     has_overloads: false,
-    frameworks: &[],
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_, _, _| Vec::new(),
-    global_objects: &NO_NAMES,
+    held: None,
+    global_objects: None,
     given_names: |_| &[],
-    roles: go::roles,
+    roles: |node, around, _| go::roles(node, around),
 };

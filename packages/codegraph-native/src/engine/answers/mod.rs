@@ -9,6 +9,7 @@ mod graph;
 pub(crate) mod members;
 mod modules;
 mod new_names;
+pub(crate) mod python;
 mod references;
 mod renames;
 mod things;
@@ -39,7 +40,7 @@ impl Declared {
         results: &'g FileResults,
         id: UseId,
     ) -> impl Iterator<Item = Self> + use<'g> {
-        let (one, several) = match results.uses[id.index()] {
+        let (one, several) = match results.of(id) {
             Resolution::Local(decl) => (Some(Self { file, decl }), &[][..]),
             Resolution::Target(symbol) => (Self::of_symbol(generation, symbol), &[][..]),
             Resolution::Several(set) => (None, &results.sets[set as usize].targets[..]),
@@ -150,7 +151,7 @@ fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseI
     let Place::Member(of) = facts.uses[id].place else { return None };
     let Term::Name(module) = facts.terms[of] else { return None };
     // The graph asks for every use, and few names stand for several things.
-    let is_module = match results.uses[module.index()] {
+    let is_module = match results.of(module) {
         Resolution::Module(_) => true,
         Resolution::Several(_) => results.modules(module).next().is_some(),
         _ => false,
@@ -165,6 +166,7 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
         _ if one == other => true,
         Sharing::Package => generation.unit(one) == generation.unit(other),
         Sharing::Scripts => !left.is_module && !right.is_module,
+        Sharing::File => false,
     }
 }
 

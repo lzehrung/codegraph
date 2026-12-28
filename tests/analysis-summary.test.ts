@@ -423,6 +423,7 @@ describe("analysis summary", () => {
       },
     ],
   ])("keeps a file counted as parser-degraded when %s and a rebuild reuses its module", async (_title, scenario) => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-partial-extraction-", {
       ...scenario.files,
       "src/small.ts": "export const small = 1;\n",
@@ -488,6 +489,7 @@ describe("analysis summary", () => {
     "counts a skipped file and a %s component with a failed style block as two skipped files when a rebuild reuses their modules",
     async (framework) => {
       const component = `src/Comp.${framework}`;
+      useTypeScriptEngine("parser fault injection");
       const root = await createProject("cg-analysis-mixed-failure-", {
         "src/big.ts": oversizedSource(),
         [component]: componentSource(framework, "styleQueryMarker"),

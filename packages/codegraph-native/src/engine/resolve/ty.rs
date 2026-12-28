@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use crate::engine::facts::{DeclKind, SignatureId, TypePath};
-use crate::engine::tables::{FileId, Symbol, ThingKey, UnitId, Written};
+use crate::engine::tables::{FileId, PathKey, Symbol, ThingKey, UnitId, Written};
 
 /// Something an import can bind as a whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -11,6 +11,8 @@ pub(crate) enum Module {
     /// A Go package and one of its files.
     Package(UnitId, FileId),
     File(FileId),
+    /// A directory that imports go on from, and that has no file of its own.
+    Directory(PathKey),
     /// The object whose members are the names that every ECMAScript file sees.
     Globals,
 }
@@ -66,7 +68,7 @@ pub(crate) enum Ty<'g> {
         index: usize,
         constraint: Rc<Ty<'g>>,
     },
-    /// A generic Go type or function with what its parameters stand for.
+    /// A generic type or function with what its parameters stand for, or a list that has a type at each place.
     Applied(Rc<Ty<'g>>, Rc<[Ty<'g>]>),
 }
 
@@ -171,6 +173,7 @@ impl<'g> Ty<'g> {
                 ty.touches_project()
             }
             Self::Map(key, value) => key.touches_project() || value.touches_project(),
+            Self::Applied(of, args) => of.touches_project() || args.iter().any(Self::touches_project),
             _ => true,
         }
     }

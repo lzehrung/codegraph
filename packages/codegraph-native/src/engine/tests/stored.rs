@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::accounting::every_source;
 use super::support::{ask, everything, file_id, language_of, on_deep_stack, Fixture};
+use crate::engine::answers::{graph, Extent};
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::{with_broken_rule, ROOT_PATH};
 use crate::engine::facts::{
@@ -11,6 +12,8 @@ use crate::engine::facts::{
     Tag,
 };
 use crate::engine::generation::{Generation, Kept};
+use crate::engine::mentions::About;
+use crate::engine::name::Name;
 
 const MAIL: &str = "export interface Mail { to: string }\n";
 
@@ -26,14 +29,10 @@ fn stored(bytes: &[Option<Vec<u8>>]) -> Vec<Option<Bytes>> {
 
 /// The next process: it gets `bytes` in place of the texts, and reads what they leave open.
 pub(super) fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Generation>, Vec<usize>) {
-    reopen_stored(project, &stored(bytes))
-}
-
-fn reopen_stored(project: &Fixture, bytes: &[Option<Bytes>]) -> (Arc<Generation>, Vec<usize>) {
     let mut next = project.unread();
     let mut started = next.start();
     assert_eq!(started.update.stale().len(), bytes.len());
-    started.update.restore(bytes, 2);
+    started.update.restore(&stored(bytes), 2);
     let stale = started.update.stale().to_vec();
     started.texts = stale.iter().map(|at| started.texts[*at].clone()).collect();
     let (generation, stats) = next.take_over(&started);
@@ -41,7 +40,7 @@ fn reopen_stored(project: &Fixture, bytes: &[Option<Bytes>]) -> (Arc<Generation>
     (generation, stale)
 }
 
-const FILES: [(&str, &str); 9] = [
+const FILES: [(&str, &str); 12] = [
     ("go.mod", "module example.com/kit\n"),
     ("fast.go", "//go:build fast\n\npackage kit\n\nfunc speed() int { return 1 }\n"),
     (
@@ -59,9 +58,23 @@ const FILES: [(&str, &str); 9] = [
         "declare module \"./types\" {\n  interface Mail { copy: string }\n}\n\
          export type Both = import(\"./types\").Mail & { id: string };\nexport default { own: 1 };\n",
     ),
+    ("post/__init__.py", "send = None\nif not send:\n    from .box import *\nsend\n"),
+    (
+        "post/box.py",
+        "__all__ = ['Mail', 'send']\n\nclass Mail:\n    to: str = ''\n\ndef send(mail: Mail) -> Mail:\n    return mail\n",
+    ),
+    (
+        "post/main.py",
+        "import post.box\nfrom post import box\nsend = 1\nfrom .box import *\nfirst, second = (box.Mail(), 2)\n\
+         for each in [box.Mail()]:\n    send(each).to\nfirst.to\npost.box.send(first)\n",
+    ),
     ("types.ts", MAIL),
     ("use.ts", "import { send, type Mail } from \"./lib\";\nconst mail: Mail = { to: \"a\" };\nsend(mail.to);\n"),
 ];
+
+fn opened(generation: &Generation) -> Vec<String> {
+    generation.opened().map(|id| generation.file(id).path["/p/".len()..].to_string()).collect()
+}
 
 fn project() -> Fixture {
     Fixture::new(&FILES)
@@ -73,7 +86,7 @@ fn the_facts_of_every_fixture_come_back_as_they_were() {
     on_deep_stack(|| {
         for path in every_source() {
             let text = std::fs::read_to_string(&path).unwrap();
-            let (facts, _) = lower(path.to_str().and_then(language_of).unwrap(), &text);
+            let (facts, _) = lower(path.to_str().and_then(language_of).unwrap(), &text, None);
             assert!(comes_back(&facts), "{}", path.display());
         }
     });
@@ -92,7 +105,7 @@ fn comes_back<T: Stored + std::fmt::Debug>(value: &T) -> bool {
 #[test]
 fn an_import_and_a_base_stand_where_their_statement_does() {
     let lines = |language: Language, source: &str| {
-        let (facts, _) = lower(language, source);
+        let (facts, _) = lower(language, source, None);
         let line = |place| facts.lines.line_and_column(place).0;
         let imports: Vec<_> = facts.imports.iter().map(|(_, import)| line(import.place)).collect();
         let bases: Vec<_> = facts.bases.iter().map(|base| (line(base.place), facts.scopes[base.scope].kind)).collect();
@@ -109,7 +122,7 @@ fn an_import_and_a_base_stand_where_their_statement_does() {
 /// Neither language makes these together, and most of them not at all.
 #[test]
 fn facts_that_no_language_records_yet_come_back_as_they_were() {
-    let (mut facts, _) = lower(Language::TypeScript, "import { port } from './server'\nstart(port)\n");
+    let (mut facts, _) = lower(Language::TypeScript, "import { port } from './server'\nstart(port)\n", None);
     let (term, name) = (Id::new(3), facts.imports[Id::new(0)].local);
     facts.imports[Id::new(0)].standing = Standing::Replaced;
     facts.tags = vec![
@@ -151,26 +164,68 @@ fn a_project_from_a_store_is_the_one_that_was_read() {
     assert_eq!(everything(&reopened), everything(&project.fresh()));
 }
 
-/// Whoever opens a project asks about few of its files. The details of all others stay in the store.
+/// Most questions are about few files. All others stay closed, also one that has just been read.
 #[test]
-fn a_file_from_a_store_is_opened_by_the_first_question_that_needs_it() {
+fn a_question_opens_only_the_files_that_it_needs() {
     let files = [
         ("box.ts", "export interface Box { size: number }\n"),
         ("lib.ts", "import { Box } from './box'\nexport declare function open(): Box\n"),
         ("other.ts", "import { open } from './lib'\nopen().size\n"),
         ("user.ts", "import { open } from './lib'\nopen().size\n"),
     ];
-    let project = Fixture::new(&files);
-    let bytes = stored(&kept(&project.now()));
-    let (reopened, _) = reopen_stored(&project, &bytes);
-    // The details that somebody has read need their bytes no more.
-    let is_open = |bytes: &Option<Bytes>| Arc::strong_count(bytes.as_ref().unwrap()) == 1;
-    let opened = || files.iter().zip(&bytes).filter(|(_, bytes)| is_open(bytes)).map(|((path, _), _)| *path);
-    assert_eq!(opened().count(), 0);
-    reopened.imports(file_id(&reopened, "other.ts")).unwrap();
-    assert_eq!(opened().count(), 0);
-    assert_eq!(ask(&reopened, "user.ts", files[3].1, "open().|size"), ["box.ts:1:24 size"]);
-    assert_eq!(opened().collect::<Vec<_>>(), ["box.ts", "lib.ts", "user.ts"]);
+    let project = Fixture::with_room(&files, false, 0);
+    let (reopened, _) = reopen(&project, &kept(&project.now()));
+    let size = |generation: &Generation| ask(generation, "user.ts", files[3].1, "open().|size");
+    for state in [project.now(), reopened] {
+        state.imports(file_id(&state, "other.ts")).unwrap();
+        // Which files have a name is known without any of them.
+        assert_eq!(state.mentions().of([About::Name(Name::new("size"))]).len(), 3);
+        // The graph opens the files for itself.
+        assert_eq!(graph(&state, state.listed(), Extent::All, 1).outer_calls.len(), 2);
+        assert!(opened(&state).is_empty() && state.settled().is_none());
+        assert_eq!(size(&state), ["box.ts:1:24 size"]);
+        // What was worked out before stays, so only the two ends of the answer are needed.
+        assert_eq!(opened(&state), ["box.ts", "user.ts"]);
+        // The next view still has them, and the one after that only what somebody needed in between.
+        let next = state.settled().unwrap();
+        assert_eq!(opened(&next), ["box.ts", "user.ts"]);
+        next.facts(file_id(&next, "user.ts")).unwrap();
+        let last = next.settled().unwrap();
+        assert_eq!(opened(&last), ["user.ts"]);
+        assert_eq!(size(&last), size(&state));
+    }
+}
+
+/// Whoever has just read files, or edited one of them, asks about them next.
+#[test]
+fn files_stay_open_while_there_is_room() {
+    let files = [("a.ts", "export const a = 1\n"), ("b.ts", "export const b = 2\n"), ("c.ts", "export const c = 3\n")];
+    let small = Fixture::new(&files).edit("b.ts", Some("export const b = 4\n"));
+    assert_eq!(opened(&small), ["a.ts", "b.ts", "c.ts"]);
+    // A question about them uses no further room, and is no reason for a new view.
+    assert!(everything(&small).len() > 3 && small.settled().is_none());
+    // A view has room for eight files, and an update leaves a fourth of that.
+    let eight = 8 * small.head(file_id(&small, "a.ts")).unwrap().bytes_at_rest();
+    let mut large = Fixture::with_room(&files, false, eight);
+    assert_eq!(opened(&large.now()), ["a.ts", "b.ts"]);
+    let edited = large.edit("c.ts", Some("export const c = 5\n"));
+    assert_eq!(opened(&edited), ["a.ts", "c.ts"]);
+    // What questions have asked for goes on before what was only open.
+    edited.facts(file_id(&edited, "b.ts")).unwrap();
+    assert_eq!(opened(&large.edit("c.ts", Some("export const c = 6\n"))), ["b.ts", "c.ts"]);
+    assert_eq!(everything(&large.now()), everything(&large.fresh()));
+}
+
+/// Nobody knows how long an earlier state stays, so what a later one opens must not hang on it.
+#[test]
+fn each_state_opens_files_for_itself() {
+    let mut project = Fixture::with_room(&FILES, false, 0);
+    let first = project.now();
+    let before = everything(&first);
+    let second = project.edit("types.ts", Some("export interface Mail { to: string; copy: string }\n"));
+    assert_eq!((first.opened().count(), second.opened().count()), (11, 0));
+    assert_eq!(everything(&second), everything(&project.fresh()));
+    assert_eq!(everything(&first), before);
 }
 
 #[test]

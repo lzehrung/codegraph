@@ -2,12 +2,10 @@
 
 use super::fit::Project;
 use super::growth::grows_faster;
-use super::python::lower;
 use super::stored::{kept, reopen};
 use super::support::{everything, uses_of, Fixture};
 use crate::engine::answers::Purpose;
-use crate::engine::facts::testing::with_rules;
-use crate::engine::facts::{self, Binder, Language, Lexical};
+use crate::engine::facts::{self, Binder, FileFacts, Language, Lexical};
 use crate::engine::generation::Generation;
 use crate::engine::resolve::resolve_file;
 use crate::engine::tables::{FileId, Reader};
@@ -22,14 +20,19 @@ pub(super) fn code(short: &str) -> String {
     short.split('|').map(line).collect()
 }
 
+pub(super) fn lower(source: &str) -> FileFacts {
+    facts::lower(Language::Python, source, None).0
+}
+
 /// The lines that bind the name in each `use(name)`, with a question mark if it can be something else as well, and `none`
 /// if the file does not bind it there.
 fn seen(source: &str) -> String {
-    let facts = lower(source);
+    let (facts, error) = facts::lower(Language::Python, source, None);
+    assert_eq!(error, None);
     let line = |binder: &Binder| {
         let place = match *binder {
             Binder::Decl(id) => facts.decls[id].span.start,
-            Binder::Import(id) => facts.imports[id].place,
+            Binder::Import(id) | Binder::Star(id) | Binder::MaybeStar(id) => facts.imports[id].place,
         };
         facts.lines.line_and_column(place).0.to_string()
     };
@@ -118,7 +121,7 @@ const PLACES: [(&str, &str); 57] = [
     ("def f():|>import a as x|>def g():|>>use(x)|>return g|>import b as x", "2"),
     ("def f():|>return 1|>def g():|>>import a as x|>>import b as x|>>use(x)", "5"),
     // A word that no rule reads could bind the name.
-    ("import a as x|y = f'{x}'|use(x)", "1?"),
+    ("import a as x|y = f'{x}'|use(x)", "1"),
 ];
 
 #[test]
@@ -153,12 +156,12 @@ const KIT: &str = "from a import Repo|box = Repo()|box.save()|from b import Repo
 
 #[test]
 fn a_value_keeps_the_binding_that_its_name_had_when_it_was_made() {
-    let users = [("/box.ts", "from kit import box|box.save()"), ("/last.ts", "from kit import Repo|Repo().save()")];
-    let kit = [("/a.ts", REPO), ("/b.ts", REPO), ("/c.ts", REPO), ("/kit.ts", KIT)];
+    let users = [("/box.py", "from kit import box|box.save()"), ("/last.py", "from kit import Repo|Repo().save()")];
+    let kit = [("/a.py", REPO), ("/b.py", REPO), ("/c.py", REPO), ("/kit.py", KIT)];
     let mut project = project(&[&kit[..], &users].concat());
     let targets = |project: &Project| [3, 4, 5].map(|file| project.targets(file, "save"));
     let expected = |first: &str| {
-        let (first, second) = (format!("/{first}.ts:2"), "/b.ts:2".to_string());
+        let (first, second) = (format!("/{first}.py:2"), "/b.py:2".to_string());
         [vec![(3, first.clone()), (5, second.clone())], vec![(2, first)], vec![(2, second)]]
     };
     assert_eq!(targets(&project), expected("a"));
@@ -167,7 +170,7 @@ fn a_value_keeps_the_binding_that_its_name_had_when_it_was_made() {
     };
     let (of_box, of_last) = (reads(&project, 4), reads(&project, 5));
     // Whoever asks for the value hears of the import, and whoever only asks for the name does not.
-    let changed = project.put("/kit.ts", lower(&code(&KIT.replace("from a", "from c"))));
+    let changed = project.put("/kit.py", lower(&code(&KIT.replace("from a", "from c"))));
     assert!(of_box.iter().any(|key| changed.contains(key)));
     assert!(!of_last.iter().any(|key| changed.contains(key)));
     assert_eq!(targets(&project), expected("c"));
@@ -175,66 +178,57 @@ fn a_value_keeps_the_binding_that_its_name_had_when_it_was_made() {
 
 #[test]
 fn a_member_is_looked_up_in_each_module_that_a_name_can_be() {
-    let modules = [("/base.ts", SEND), ("/a.ts", SEND), ("/b.ts", SEND)];
+    let modules = [("/base.py", SEND), ("/a.py", SEND), ("/b.py", SEND)];
     let sends = |job: &str| {
         let line = job.split('|').count() as u32;
-        let found = project(&[&modules[..], &[("/job.ts", job)]].concat()).targets(3, "send");
+        let found = project(&[&modules[..], &[("/job.py", job)]].concat()).targets(3, "send");
         found.into_iter().find(|(at, _)| *at == line).unwrap().1
     };
     let arms = "def job(c):|>import base as codec|>if c:|>>import a as codec|>else:|>>import b as codec|>codec.send(1)";
-    assert_eq!(sends(arms), "/a.ts:1 + /b.ts:1");
+    assert_eq!(sends(arms), "/a.py:1 + /b.py:1");
     let swapped =
         arms.replace("import a", "import _").replace("import b as", "import a as").replace("import _", "import b");
-    assert_eq!(sends(&swapped), "/b.ts:1 + /a.ts:1");
-    assert_eq!(sends("import base as codec|if c:|>import a as codec|codec.send(1)"), "/base.ts:1 + /a.ts:1");
+    assert_eq!(sends(&swapped), "/b.py:1 + /a.py:1");
+    assert_eq!(sends("import base as codec|if c:|>import a as codec|codec.send(1)"), "/base.py:1 + /a.py:1");
     // The name itself stands for either module.
-    let codec = project(&[&modules[..], &[("/job.ts", arms)]].concat()).targets(3, "codec");
+    let codec = project(&[&modules[..], &[("/job.py", arms)]].concat()).targets(3, "codec");
     assert_eq!(codec.last().unwrap().1, "Module(File(FileId(1))) + Module(File(FileId(2)))");
     // Whatever is unknown counts more than something outside the project.
-    assert_eq!(sends("if c:|>from os import send|else:|>from a import send|send(1)"), "/a.ts:1 + External");
-    assert_eq!(sends("if c:|>from os import send|else:|>from gone import send|send(1)"), "Unresolved(MissingModule)");
+    assert_eq!(sends("if c:|>from os import send|else:|>from a import send|send(1)"), "/a.py:1 + External");
+    assert_eq!(sends("if c:|>from os import send|else:|>from .gone import send|send(1)"), "Unresolved(MissingModule)");
     let elsewhere = "import a as codec|def f():|>global codec|>import b as codec|codec.send(1)";
-    assert_eq!(sends(elsewhere), "/a.ts:1 + Unresolved(UnknownReceiver)");
+    assert_eq!(sends(elsewhere), "/a.py:1 + Unresolved(UnknownReceiver)");
     // One of them can be a module that nobody finds.
     assert_eq!(
-        sends("import a as codec|if c:|>import gone as codec|codec.send(1)"),
-        "/a.ts:1 + Unresolved(UnknownReceiver)"
+        sends("import a as codec|if c:|>from . import gone as codec|codec.send(1)"),
+        "/a.py:1 + Unresolved(UnknownReceiver)"
     );
     // The method sees the import of the file and not the one of its class.
-    assert_eq!(sends("from a import send|class Box:|>from b import send|>def run(self):|>>send(1)"), "/a.ts:1");
+    assert_eq!(sends("from a import send|class Box:|>from b import send|>def run(self):|>>send(1)"), "/a.py:1");
 }
 
 #[test]
 fn a_variable_that_both_arms_write_is_one_declaration() {
-    let project = project(&[("/a.ts", "def job(c):|>if c:|>>port = 1|>else:|>>port = 2|>return port")]);
-    assert_eq!(project.targets(0, "port"), [3, 5, 6].map(|line| (line, "/a.ts:3".to_string())));
+    let project = project(&[("/a.py", "def job(c):|>if c:|>>port = 1|>else:|>>port = 2|>return port")]);
+    assert_eq!(project.targets(0, "port"), [3, 5, 6].map(|line| (line, "/a.py:3".to_string())));
 }
 
 #[test]
 fn a_set_names_the_declarations_inside_a_function() {
     let job = "def job(c):|>def run():|>>return 1|>if c:|>>run = 2|>return run";
-    assert_eq!(project(&[("/a.ts", job)]).targets(0, "run").last().unwrap().1, "/a.ts:2 + /a.ts:5");
+    assert_eq!(project(&[("/a.py", job)]).targets(0, "run").last().unwrap().1, "/a.py:2 + /a.py:5");
 }
 
 #[test]
 fn others_find_what_a_name_is_when_the_file_has_run() {
     let from_kit = |kit: &str, name: &str| {
         let user = format!("from kit import {name}|{name}");
-        let files = [("/a.ts", REPO), ("/b.ts", REPO), ("/kit.ts", kit), ("/user.ts", &user)];
+        let files = [("/a.py", REPO), ("/b.py", REPO), ("/kit.py", kit), ("/user.py", &user)];
         project(&files).targets(3, name).last().unwrap().1.clone()
     };
-    assert_eq!(from_kit("def run():|>return 1|def run():|>return 2", "run"), "/kit.ts:3");
-    assert_eq!(from_kit("from a import Repo|from b import Repo", "Repo"), "/b.ts:1");
-    assert_eq!(from_kit("from a import Repo|def Repo():|>return 1", "Repo"), "/kit.ts:2");
-    // No file can name one of several to another yet, so none of them is claimed.
-    let arms = [
-        "if c:|>from a import Repo|else:|>from b import Repo",
-        "if c:|>from a import Repo|else:|>def Repo():|>>return 1",
-    ];
-    for kit in arms.into_iter().chain(["if c:|>def Repo():|>>return 1|else:|>def Repo():|>>return 2"]) {
-        let found = from_kit(kit, "Repo");
-        assert!(found.starts_with("Ambiguous") || found.starts_with("Unresolved"), "{kit}: {found}");
-    }
+    assert_eq!(from_kit("def run():|>return 1|def run():|>return 2", "run"), "/kit.py:3");
+    assert_eq!(from_kit("from a import Repo|from b import Repo", "Repo"), "/b.py:1");
+    assert_eq!(from_kit("from a import Repo|def Repo():|>return 1", "Repo"), "/kit.py:2");
 }
 
 const JOB: &str =
@@ -248,53 +242,49 @@ pub(super) fn engine(files: &[(&str, &str)]) -> Fixture {
 
 #[test]
 fn a_use_stands_in_the_list_of_each_binding_and_no_rename_of_one_is_safe() {
-    with_rules(lower, || {
-        let modules = ["base.ts", "a.ts", "b.ts", "c.ts"].map(|path| (path, SEND));
-        let mut project = engine(&[&modules[..], &[("job.ts", JOB)]].concat());
-        let uses = |now: &Generation, path, purpose| uses_of(now, path, &code(SEND), "def |send", purpose);
-        let (now, site) = (project.now(), "job.ts:7:11 send".to_string());
-        // Both arms replace `base`, so its list is empty and complete.
-        for (path, expected) in [("base.ts", vec![]), ("a.ts", vec![site.clone()]), ("b.ts", vec![site.clone()])] {
-            assert_eq!(uses(&now, path, Purpose::Read), expected, "{path}");
-            let obstacle = expected.iter().map(|site| format!("SharedToken {site}"));
-            let renamed: Vec<_> = expected.iter().cloned().chain(obstacle).collect();
-            assert_eq!(uses(&now, path, Purpose::Rename), renamed, "{path}");
-        }
-        // Two imports of one function can give it two names.
-        let twice = "def job(c):|>if c:|>>from a import send|>else:|>>from a import send as send|>send(1)";
-        let renamed = uses(&project.edit("job.ts", Some(&code(twice))), "a.ts", Purpose::Rename);
-        assert!(renamed.contains(&"SharedToken job.ts:6:5 send".to_string()), "{renamed:?}");
-        // Another import in one arm moves the use to another list, for a fresh engine and for one with a store as well.
-        let now = project.edit("job.ts", Some(&code(&JOB.replace("import b", "import c"))));
-        assert_eq!(uses(&now, "b.ts", Purpose::Read), [""; 0]);
-        assert_eq!(uses(&now, "c.ts", Purpose::Read), [site]);
-        assert_eq!(everything(&now), everything(&project.fresh()));
-        let (reopened, stale) = reopen(&project, &kept(&now));
-        assert!(stale.is_empty());
-        assert_eq!(everything(&reopened), everything(&now));
-    });
+    let modules = ["base.py", "a.py", "b.py", "c.py"].map(|path| (path, SEND));
+    let mut project = engine(&[&modules[..], &[("job.py", JOB)]].concat());
+    let uses = |now: &Generation, path, purpose| uses_of(now, path, &code(SEND), "def |send", purpose);
+    let (now, site) = (project.now(), "job.py:7:11 send".to_string());
+    // Both arms replace `base`, so its list is empty and complete.
+    for (path, expected) in [("base.py", vec![]), ("a.py", vec![site.clone()]), ("b.py", vec![site.clone()])] {
+        assert_eq!(uses(&now, path, Purpose::Read), expected, "{path}");
+        let obstacle = expected.iter().map(|site| format!("SharedToken {site}"));
+        let renamed: Vec<_> = expected.iter().cloned().chain(obstacle).collect();
+        assert_eq!(uses(&now, path, Purpose::Rename), renamed, "{path}");
+    }
+    // Two imports of one function can give it two names.
+    let twice = "def job(c):|>if c:|>>from a import send|>else:|>>from a import send as send|>send(1)";
+    let renamed = uses(&project.edit("job.py", Some(&code(twice))), "a.py", Purpose::Rename);
+    assert!(renamed.contains(&"SharedToken job.py:6:5 send".to_string()), "{renamed:?}");
+    // Another import in one arm moves the use to another list, for a fresh engine and for one with a store as well.
+    let now = project.edit("job.py", Some(&code(&JOB.replace("import b", "import c"))));
+    assert_eq!(uses(&now, "b.py", Purpose::Read), [""; 0]);
+    assert_eq!(uses(&now, "c.py", Purpose::Read), [site]);
+    assert_eq!(everything(&now), everything(&project.fresh()));
+    let (reopened, stale) = reopen(&project, &kept(&now));
+    assert!(stale.is_empty());
+    assert_eq!(everything(&reopened), everything(&now));
 }
 
 #[test]
 fn a_name_that_can_be_something_else_leaves_other_lists_open() {
-    with_rules(lower, || {
-        // `run` means the function below. Nobody proves that it is not called before.
-        let job = "from a import send|def run():|>return send(1)|def send(deep):|>return 2";
-        let inner = format!("def job():|>{}", job.replace('|', "|>"));
-        for (job, import, site) in [(job, "1:15", "3:12"), (&inner, "2:19", "4:16")] {
-            let project = engine(&[("a.ts", SEND), ("job.ts", job)]);
-            let uses = |path, short, purpose| uses_of(&project.now(), path, &code(short), "def |send", purpose);
-            let (import, site) = (format!("job.ts:{import} send"), format!("job.ts:{site} send"));
-            assert_eq!(uses("a.ts", SEND, Purpose::Read), [import, format!("OpenUse(SeveralMembers) {site}")]);
-            assert_eq!(uses("job.ts", job, Purpose::Read), [site.clone()]);
-            assert_eq!(uses("job.ts", job, Purpose::Rename), [site.clone(), format!("SharedToken {site}")]);
-        }
-        // If `go` fails, the function is still in force in the end.
-        let job = "def job():|>try:|>>def send(one):|>>>return 1|>>go()|>>from a import send|>finally:|>>send(3)";
-        let now = engine(&[("a.ts", SEND), ("job.ts", job)]).now();
-        let uses = uses_of(&now, "job.ts", &code(job), "def |send", Purpose::Read);
-        assert_eq!(uses, ["OpenUse(SeveralMembers) job.ts:8:9 send"]);
-    });
+    // `run` means the function below. Nobody proves that it is not called before.
+    let job = "from a import send|def run():|>return send(1)|def send(deep):|>return 2";
+    let inner = format!("def job():|>{}", job.replace('|', "|>"));
+    for (job, import, site) in [(job, "1:15", "3:12"), (&inner, "2:19", "4:16")] {
+        let project = engine(&[("a.py", SEND), ("job.py", job)]);
+        let uses = |path, short, purpose| uses_of(&project.now(), path, &code(short), "def |send", purpose);
+        let (import, site) = (format!("job.py:{import} send"), format!("job.py:{site} send"));
+        assert_eq!(uses("a.py", SEND, Purpose::Read), [import, format!("OpenUse(SeveralMembers) {site}")]);
+        assert_eq!(uses("job.py", job, Purpose::Read), [site.clone()]);
+        assert_eq!(uses("job.py", job, Purpose::Rename), [site.clone(), format!("SharedToken {site}")]);
+    }
+    // If `go` fails, the function is still in force in the end.
+    let job = "def job():|>try:|>>def send(one):|>>>return 1|>>go()|>>from a import send|>finally:|>>send(3)";
+    let now = engine(&[("a.py", SEND), ("job.py", job)]).now();
+    let uses = uses_of(&now, "job.py", &code(job), "def |send", Purpose::Read);
+    assert_eq!(uses, ["OpenUse(SeveralMembers) job.py:8:9 send"]);
 }
 
 #[test]
@@ -330,7 +320,7 @@ fn twice_the_code_takes_about_twice_the_work() {
 #[test]
 fn a_language_that_binds_a_name_once_has_no_sets() {
     let source = "let x = 1; if (x) { x = 2 }\nfunction f() { return x }\n";
-    let facts = facts::lower(Language::TypeScript, source).0;
+    let facts = facts::lower(Language::TypeScript, source, None).0;
     assert!(facts.among.iter().next().is_none());
     assert!(facts.uses.iter().all(|(_, each)| !matches!(each.lexical, Lexical::Among(_))));
 }

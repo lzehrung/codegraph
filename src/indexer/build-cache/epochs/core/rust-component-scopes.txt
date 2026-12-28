@@ -1,0 +1,1 @@
+Record the scope of a second script in a component, the stores that it reads and calls, its directives, and where its markup can name a property, also in quotes.

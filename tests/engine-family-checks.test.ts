@@ -28,7 +28,8 @@ function withEngine(
     spawnSync(process.execPath, [script, "--root", root, ...args], { encoding: "utf8", windowsHide: true });
   try {
     fs.mkdirSync(path.join(root, "scripts"));
-    for (const [file, text] of Object.entries({ "facts/language.rs": LANGUAGES, ...files })) write(file, text);
+    const all = { "facts/language.rs": LANGUAGES, "rules/mod.rs": "struct Rules {\n}\n", ...files };
+    for (const [file, text] of Object.entries(all)) write(file, text);
     test(run, write);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -39,6 +40,40 @@ describe("family checks in the shared code of the Rust engine", () => {
   it("holds for this repository", () => {
     const result = spawnSync(process.execPath, [script, "--check"], { encoding: "utf8", windowsHide: true });
     expect(result.status, result.stderr).toBe(0);
+  });
+
+  it("keeps a question only while two families answer it, or one that is still to come", () => {
+    const questions = ["lower: fn(),", "quoted: fn(&str) -> bool,", "names: &'static [&'static str],"];
+    const table = (quoted: string, names: string): string =>
+      `static RULES: Rules = Rules {\n    lower: own::lower,\n    quoted: ${quoted},\n    names: ${names},\n};\n`;
+    const files = {
+      "rules/mod.rs": `struct Rules {\n    /// What?\n${questions.map((each) => `    pub ${each}\n`).join("")}}\n`,
+      "rules/go.rs": table("|_| false", "&[]"),
+      "rules/ecma.rs": table("|text| text.is_empty()", '&[\n        "one",\n    ]'),
+    };
+    withEngine(files, (run, write) => {
+      const wait = (waiting: Record<string, Record<string, string>>): void =>
+        write(
+          "../../../../scripts/engine-family-baseline.json",
+          JSON.stringify({ schemaVersion: 1, waiting, sites: [] }),
+        );
+      const problems = (): string[] => String(run("--check").stderr).match(/^\w+: .*$/gm) ?? [];
+      expect(problems()).toEqual(["quoted: answered by 1 of 2 families", "names: answered by 1 of 2 families"]);
+      wait({ elm: { quoted: "Texts.", names: "Names." } });
+      expect(problems()).toEqual([]);
+      // The family is there, and answers one of the two.
+      write("rules/elm.rs", table("|_| false", '&["two"]'));
+      expect(problems()).toEqual([
+        "quoted: answered by 1 of 3 families",
+        "names: waits for elm, but two families answer it",
+      ]);
+      wait({ elm: { lower: "Trees.", other: "Gone." } });
+      expect(problems()).toEqual([
+        "lower: waits for elm, but two families answer it",
+        "quoted: answered by 1 of 3 families",
+        "other: nobody asks it",
+      ]);
+    });
   });
 
   it("finds every way to ask for the language, and nothing else", () => {

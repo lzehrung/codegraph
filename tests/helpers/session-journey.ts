@@ -22,6 +22,7 @@ import * as watcher from "../../src/mcp/project-watcher.js";
 import { serveCodegraphMcp } from "../../src/mcp/server.js";
 import { isPlainRecord } from "../../src/util/guards.js";
 import { normalizePath, toProjectDisplayPath } from "../../src/util/paths.js";
+import { mapLimit } from "../../src/util/concurrency.js";
 import { mkTmpDir } from "./filesystem.js";
 import { runGit } from "./git.js";
 
@@ -441,10 +442,12 @@ async function execHeld(command: string[], env: NodeJS.ProcessEnv, hold: Hold): 
 }
 
 function cli(root: string, cacheDir: string): Client {
-  const reportFile = path.join(cacheDir, "command-report.json");
+  // Questions run side by side, so each needs a report of its own.
+  let reports = 0;
   return {
     async ask(question, unreadable, hold) {
       const { kind, at } = question;
+      const reportFile = path.join(cacheDir, `${kind}-report-${reports++}.json`);
       let args: string[];
       switch (kind) {
         case "goto":
@@ -486,7 +489,6 @@ function cli(root: string, cacheDir: string): Client {
         "--json",
       ];
       const reportsEngine = kind === "graph" || kind === "search";
-      if (reportsEngine) await fs.rm(reportFile, { force: true });
       const result = hold
         ? await execHeld(command, env, hold)
         : await exec(process.execPath, command, { env, windowsHide: true, timeout: 15_000 }).catch((error: unknown) => {
@@ -576,6 +578,10 @@ export async function runJourney(journey: Journey): Promise<void> {
         tools.report(events);
       }
       const cold = sessionAt(root, "off");
+      const answerOf = async (client: ClientName, api: Client, question: Question) =>
+        await api.ask(question, step.unreadable).catch((error: unknown) => {
+          throw new Error(`${step.name}/${client}/${question.kind} ${question.at}: ${String(error)}`, { cause: error });
+        });
       const difference = (
         question: Question,
         client: Finding["client"],
@@ -615,7 +621,9 @@ export async function runJourney(journey: Journey): Promise<void> {
               ];
             }),
           );
-        for (const question of step.ask) {
+        // The first command updates the index on disk. The others only read it, each in a process of its own.
+        let commands: Promise<Reply[]> | undefined;
+        for (const [asked, question] of step.ask.entries()) {
           const expected = [...question.want].sort();
           const control = projectReply(root, question, await libraryQuery(root, cold, question), "library");
           difference(question, "cold", { ...control, freshness: "cold" }, expected, false);
@@ -624,11 +632,8 @@ export async function runJourney(journey: Journey): Promise<void> {
             ["stdio", tools],
             ["cli", commandLine],
           ] as const) {
-            const answer = await api.ask(question, step.unreadable).catch((error: unknown) => {
-              throw new Error(`${step.name}/${client}/${question.kind} ${question.at}: ${String(error)}`, {
-                cause: error,
-              });
-            });
+            const answer =
+              (client === "cli" && (await commands)?.[asked - 1]) || (await answerOf(client, api, question));
             if (wantedFamilies && answer.families) {
               expect(answer.families, `ENGINE_ROUTE ${step.name}/${client}/${question.kind}`).toEqual(wantedFamilies);
             }
@@ -640,6 +645,8 @@ export async function runJourney(journey: Journey): Promise<void> {
               difference(question, client, answer, expected, false);
             }
           }
+          commands ??= mapLimit(step.ask.slice(1), 3, async (later) => await answerOf("cli", commandLine, later));
+          commands.catch(() => undefined);
         }
         for (const [client, agent] of [
           ["cold", cold],

@@ -23,9 +23,10 @@ import {
   type PhysicalPath,
 } from "./paths.js";
 import { isRelativePathInside, matchesDiscoveryGlob } from "./discovery-path.js";
-import { findGitLocation } from "./repository-anchor.js";
+import { DEFAULT_PROJECT_MANIFESTS, findGitLocation } from "./repository-anchor.js";
 
 export { isRelativePathInside, matchesDiscoveryGlob } from "./discovery-path.js";
+export { DEFAULT_PROJECT_MANIFESTS } from "./repository-anchor.js";
 import {
   PROJECT_FILE_DEFINITIONS,
   type ProjectFileDefinition,
@@ -82,70 +83,6 @@ export const DEFAULT_PROJECT_FILE_IGNORES = [
   "**/Pods/**",
   // `terraform init` copies remote modules and provider plugins here; they are not project source.
   "**/.terraform/**",
-];
-
-export const DEFAULT_PROJECT_MANIFESTS = [
-  "package.json",
-  "package-lock.json",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-  "bun.lockb",
-  "pnpm-workspace.yaml",
-  "lerna.json",
-  "nx.json",
-  "turbo.json",
-  "tsconfig.json",
-  "jsconfig.json",
-  "requirements.txt",
-  "requirements.in",
-  "pyproject.toml",
-  "Pipfile",
-  "Pipfile.lock",
-  "poetry.lock",
-  "setup.py",
-  "setup.cfg",
-  "Cargo.toml",
-  "Cargo.lock",
-  "rust-toolchain",
-  "rust-toolchain.toml",
-  "go.mod",
-  "go.sum",
-  "go.work",
-  "Gemfile",
-  "Gemfile.lock",
-  "*.gemspec",
-  "pom.xml",
-  "mvnw",
-  "build.gradle",
-  "build.gradle.kts",
-  "settings.gradle",
-  "settings.gradle.kts",
-  "gradle.properties",
-  "gradlew",
-  "*.csproj",
-  "*.fsproj",
-  "*.vbproj",
-  "*.sln",
-  "Directory.Build.props",
-  "Directory.Build.targets",
-  "global.json",
-  "composer.json",
-  "composer.lock",
-  "Package.swift",
-  "Package.resolved",
-  "CMakeLists.txt",
-  "CMakePresets.json",
-  "CMakeUserPresets.json",
-  "Makefile",
-  "makefile",
-  "GNUmakefile",
-  "configure.ac",
-  "configure.in",
-  "meson.build",
-  "meson_options.txt",
-  "conanfile.txt",
-  "conanfile.py",
-  "vcpkg.json",
 ];
 
 export const DEFAULT_PROJECT_PATTERNS = [

@@ -9,7 +9,7 @@ use crate::engine::facts::{ExportTarget, Family, FileFacts, ImportId, ImportKind
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{FileResults, ImportTarget, Module};
+use crate::engine::resolve::{FileResults, ImportTarget, Module, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
@@ -76,9 +76,11 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
             if is_it {
                 found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
             }
+            let is_candidate =
+                || results.candidates(id).is_none_or(|set| set.targets.contains(&Target::File(module.file)));
             let kind = match results.open(id) {
                 _ if (is_it || can_be) && facts.is_broken(each.span) => DoubtKind::SyntaxError,
-                Some(reason) if can_be => DoubtKind::of(reason),
+                Some(reason) if can_be && is_candidate() => DoubtKind::of(reason),
                 _ => continue,
             };
             found.doubts.push(Doubt { kind, file, at: Some(id) });
@@ -93,6 +95,17 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
     found
 }
 
+/// Whether an import of a file that leads nowhere asks for a module of this name.
+fn misses(generation: &Generation, file: FileId, name: Name) -> bool {
+    let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return true };
+    count(Work::ClausesSeen, facts.imports.len());
+    facts.imports.iter().any(|(id, import)| {
+        let is_taken = matches!(import.kind, ImportKind::Named(taken) if facts.name(taken) == name);
+        let is_last = || import.from.rsplit('.').next().is_some_and(|word| Name::new(word) == name);
+        (is_taken || is_last()) && leads.targets_of(id).any(|target| target == ImportTarget::Missing)
+    })
+}
+
 /// The files that can name a module, the names it has there, and those of them that exports give it. An export hands it on
 /// under a name that goes on from there like the one of any declaration.
 fn ways_to_file(
@@ -104,7 +117,9 @@ fn ways_to_file(
     let mentions = generation.mentions();
     let mut files = mentions.of([About::Takes(module), About::Runs(module), About::PassesOn(module)]);
     // An import that finds no package can lead to every file.
-    let astray = mentions.of([About::Strays(family)]).into_iter();
+    let own = (family.rules().module_name)(&generation.file(module).path).map(|own| Name::new(own.name));
+    let can_mean = |file: &FileId| own.is_none_or(|own| misses(generation, *file, own));
+    let astray = mentions.of([About::Strays(family)]).into_iter().filter(can_mean);
     doubts.extend(astray.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }));
     let (mut names, mut public, mut held) = (Names::default(), Names::default(), Names::default());
     for &file in &files {
@@ -113,7 +128,14 @@ fn ways_to_file(
         let is_it = |target: ImportTarget| target == ImportTarget::File(module);
         let is_whole = |kind| matches!(kind, ImportKind::Namespace | ImportKind::Whole);
         let all = facts.imports.iter().filter(|(id, each)| is_whole(each.kind) && leads.targets_of(*id).any(is_it));
-        let here: HashSet<_> = all.filter_map(|(_, import)| import.local).collect();
+        let taken = leads.holds.iter().filter(|(_, held)| *held == module).map(|(id, _)| *id);
+        let here: HashSet<_> = all.map(|(id, _)| id).chain(taken).filter_map(|id| facts.imports[id].local).collect();
+        // Without clauses, others can take each of them from here.
+        for name in here.iter().filter(|_| facts.rules().exported.is_none()).map(|name| facts.name(*name)) {
+            names.insert(name);
+            public.insert(name);
+            spellings(generation, name, vec![file], &mut names, &mut public);
+        }
         for (id, export) in facts.exports.iter() {
             let is_given = match &export.target {
                 ExportTarget::Local(name) => here.contains(name),
@@ -125,10 +147,13 @@ fn ways_to_file(
             names.insert(name);
             public.insert(name);
             spellings(generation, name, vec![file], &mut names, &mut public);
-            doubts.extend(unfollowed(generation, file, false));
+            doubts.extend(unfollowed(generation, file));
         }
         held.extend(here.into_iter().map(|name| facts.name(name)));
     }
+    // Behind a dot, a package has its modules by the names that they have.
+    names.extend(own);
+    public.extend(own);
     files.extend(mentions.of(names.iter().map(|name| About::Name(*name))));
     files.retain(|file| generation.facts(*file).is_some_and(|it| it.language.family() == family && !it.is_opaque));
     mentions.sort(&mut files);

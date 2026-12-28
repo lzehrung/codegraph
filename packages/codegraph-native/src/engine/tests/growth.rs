@@ -407,6 +407,27 @@ fn asked(project: &Fixture, path: &str) -> [usize; 3] {
     [files.len(), found.sites.len(), counts[&Work::UsesSeen]]
 }
 
+/// Something can want the type of each literal around a key. Asking for them in turn must not ask for the inner ones again.
+#[test]
+fn a_key_deep_in_literals_costs_little_more_than_a_shallow_one() {
+    let steps = |depth: usize| {
+        let nested = |size: usize| {
+            many(depth, |at| format!("{{ k{at}: ")) + &format!("{{ size: {size} }}{}", " }".repeat(depth))
+        };
+        let text = format!("export const all = {}\nother({})\n", nested(1), nested(2));
+        let now = Fixture::new(&[("a.ts", text.as_str())]).now();
+        let file = file_id(&now, "a.ts");
+        let facts = now.facts(file).unwrap();
+        let decl = facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == "size").unwrap().0;
+        let (found, counts) = counted(|| references(&now, Declared { file, decl }, Purpose::Read, 1));
+        assert!(found.doubts.is_empty(), "{:?}", found.doubts);
+        counts.values().sum::<usize>()
+    };
+    // Twice the literals in a file with twice the names.
+    let [shallow, deep] = [6, 12].map(steps);
+    assert!(deep < shallow * 5, "{shallow} {deep}");
+}
+
 #[test]
 fn an_edit_of_a_go_file_costs_what_depends_on_it() {
     let size = "package kit\n\nfunc size() int { return 1 }\n";

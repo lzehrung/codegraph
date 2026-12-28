@@ -18,12 +18,17 @@ import {
   findReferences,
   goToDefinition,
   resolveExport,
+  symbolId,
   type BuildOptions,
   type BuildReport,
   type ModuleIndex,
   type ProjectIndex,
+  type Pos,
+  type Range,
   type SymbolDef,
 } from "../src/index.js";
+import { dependencyFamilyOfLanguage } from "../src/indexer/dependency-recorder.js";
+import { getAllLanguages } from "../src/languages/registry.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
 import { __resetNativeTreeSitterBindingForTests, getCurrentNativeBindingOrigin } from "../src/native/runtime.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
@@ -60,14 +65,16 @@ function declared(index: ProjectIndex, name: string): SymbolDef {
   return found;
 }
 
+const placesOf = (root: string, found: readonly { file: string; range: Range }[]): string[] =>
+  found.map(({ file, range: { start } }) => {
+    return `${normalizePath(path.relative(root, file))}:${start.line}:${start.column}`;
+  });
+
 /** Whether the list of uses is complete, then every use as `file:line:column`. */
 async function uses(root: string, index: ProjectIndex, name: string): Promise<string[]> {
   const found = await findReferences(index, { def: declared(index, name) });
   if (found.status !== "ok") return [found.reason];
-  const places = found.references.map(({ file, range: { start } }) => {
-    return `${normalizePath(path.relative(root, file))}:${start.line}:${start.column}`;
-  });
-  return [found.referenceCoverage.state, ...places.sort()];
+  return [found.referenceCoverage.state, ...placesOf(root, found.references).sort()];
 }
 
 const API = "export function send(): void {}\nsend();\n";
@@ -75,32 +82,40 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
-  it.each([
-    ["App.vue", `<script lang="ts">\n${SCRIPT}</script>\n`],
-    ["App.svelte", `<script lang="ts">\n${SCRIPT}</script>\n`],
-    ["App.astro", `---\n${SCRIPT}---\n`],
-  ])("do not include one half of a family: %s", async (component, text) => {
-    const root = await project({ "api.ts": API, "main.go": GO, [component]: text });
-    const [today, rust] = [await build(root, "typescript"), await build(root, "rust")];
-    expect(engineFileOf(rust, at(root, "main.go"))).toBeDefined();
-    expect(engineFileOf(rust, at(root, "api.ts"))).toBeUndefined();
-    expect(await uses(root, rust, "send")).toEqual(await uses(root, today, "send"));
-    expect(await uses(root, rust, "run")).toEqual(["complete", "main.go:3:6", "main.go:5:15"]);
+  it("belong to families that it reads as a whole", () => {
+    const ported = new Map<string, Set<boolean>>();
+    for (const { id, rustEngineManifests, isOnTrial } of getAllLanguages()) {
+      const family = dependencyFamilyOfLanguage(id);
+      ported.set(family, (ported.get(family) ?? new Set()).add(!!rustEngineManifests && !isOnTrial));
+    }
+    expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
+    expect([...ported].filter(([, each]) => each.has(true)).map(([family]) => family)).toEqual(["js", "go"]);
   });
 
-  it("include scripts again once the last component is gone", async () => {
-    const root = await project({ "api.ts": API, "page.ts": SCRIPT, "App.vue": `<script>\n${SCRIPT}</script>\n` });
-    expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
-    await fsp.rm(path.join(root, "App.vue"));
-    const index = await build(root, "rust");
-    expect(engineFileOf(index, at(root, "api.ts"))).toBeDefined();
-    expect(await uses(root, index, "send")).toEqual([
-      "complete",
-      "api.ts:1:17",
-      "api.ts:2:1",
-      "page.ts:1:10",
-      "page.ts:2:1",
-    ]);
+  it("stand beside Astro pages, whose script nobody reads", async () => {
+    const script = `import { send, type Mail } from "./api";\nimport Card from "./Card.astro";\nsend();\n`;
+    const page = `---\n${script}---\n<Card />\n<style>@import "./page.css";</style>\n`;
+    const root = await project({
+      "api.ts": `${API}export function quiet(): void {}\nfunction hidden(): void {}\nhidden();\nexport type Mail = 1;\n`,
+      "decoy.ts": "export function send(): void {}\n",
+      "main.ts": 'import Card from "./Card.astro";\nexport { Card };\n',
+      "page.astro": page,
+      "Card.astro": "<slot />\n",
+      "page.css": "p {}\n",
+    });
+    const [today, rust] = [await build(root, "typescript"), await build(root, "rust")];
+    expect(engineFileOf(rust, at(root, "api.ts"))).toBeDefined();
+    expect(engineFileOf(rust, at(root, "page.astro"))).toBeUndefined();
+    const edges = ({ graph }: ProjectIndex): unknown => shown(root, [...graph.edges].sort(byText));
+    expect(edges(rust)).toEqual(edges(today));
+    expect(edges(rust)).toHaveLength(4);
+    for (const index of [today, rust]) {
+      // The page imports the module and spells two of its names.
+      expect((await uses(root, index, "send"))[0]).toBe("partial");
+      expect((await uses(root, index, "Mail"))[0]).toBe("partial");
+      expect((await uses(root, index, "quiet"))[0]).toBe("complete");
+      expect(await uses(root, index, "hidden")).toEqual(["complete", "api.ts:4:10", "api.ts:5:1"]);
+    }
   });
 
   it("are read again when their family changes its engine, whatever the other one stored", async () => {
@@ -117,20 +132,19 @@ describe("the files of the Rust engine", () => {
       const { byFile, graph } = await build(root, "rust", opts);
       return shown(root, [[...byFile.values()], [...graph.nodes].sort(), graph.edges.map((edge) => edge).sort(byText)]);
     };
-    const steps: (() => Promise<void>)[] = [
-      async () => {},
-      async () => {
-        await fsp.rm(path.join(root, "App.vue"));
-        await fsp.rm(path.join(root, "gone.ts"));
-      },
-      async () => await fsp.writeFile(path.join(root, "App.vue"), files["App.vue"]),
-      async () => await fsp.rm(path.join(root, "App.vue")),
+    // Only the other engine follows a hint.
+    const elsewhere = { graph: { resolutionHints: ["."] } };
+    const steps: [step: () => Promise<void>, opts: BuildOptions][] = [
+      [async () => {}, elsewhere],
+      [async () => await fsp.rm(path.join(root, "gone.ts")), {}],
+      [async () => await fsp.rm(path.join(root, "App.vue")), elsewhere],
+      [async () => await fsp.writeFile(path.join(root, "App.vue"), files["App.vue"]), {}],
     ];
-    for (const [at, step] of steps.entries()) {
+    for (const [at, [step, opts]] of steps.entries()) {
       await step();
-      const cold = await read(BUILD);
-      expect(await read({ ...BUILD, cache: "disk" }), `disk cache, step ${at}`).toEqual(cold);
-      expect(await read({ ...BUILD, cache: "memory" }), `memory cache, step ${at}`).toEqual(cold);
+      const cold = await read({ ...BUILD, ...opts });
+      expect(await read({ ...BUILD, ...opts, cache: "disk" }), `disk cache, step ${at}`).toEqual(cold);
+      expect(await read({ ...BUILD, ...opts, cache: "memory" }), `memory cache, step ${at}`).toEqual(cold);
     }
   });
 
@@ -138,6 +152,424 @@ describe("the files of the Rust engine", () => {
     const root = await project({ "api.ts": API });
     const index = await build(root, "rust", { ...BUILD, graph: { resolutionHints: ["."] } });
     expect(engineViewOf(index)).toBeUndefined();
+  });
+});
+
+describe("a list that a place asks for", () => {
+  it.each(ENGINES)("is about what go-to-definition opens there (engine '%s')", async (engine) => {
+    const lines = {
+      "a.ts": [
+        "export interface Theme { color: string }",
+        'const color = "red";',
+        "export const theme: Theme = { color };",
+        "export const box = { color };",
+        "export const name = theme.color + color;",
+        "export function run(a: string): void;",
+        "export function run(a: unknown): void {}",
+        "export const shade = box.color;",
+      ],
+      "a.go": [
+        "package a",
+        "type Base struct{ ID int }",
+        "type Kit struct{ Base }",
+        "func id(kit Kit) int { return kit.Base.ID }",
+      ],
+    };
+    const text = Object.entries(lines).map(([file, each]) => [file, `${each.join("\n")}\n`]);
+    const root = await project({ "go.mod": "module a\n\ngo 1.22\n", ...Object.fromEntries(text) });
+    const index = await build(root, engine);
+    const asked = async (request: { file: string } & Pos): Promise<string[]> => {
+      const found = await findReferences(index, { ...request, file: at(root, request.file) });
+      return found.status === "ok" ? placesOf(root, [found.definition, ...found.references]) : [found.reason];
+    };
+    // The variable, and never only the property that the token declares as well.
+    const variable = ["a.ts:2:7", "a.ts:3:31", "a.ts:4:22", "a.ts:5:35"];
+    expect((await asked({ file: "a.ts", line: 3, column: 31 })).slice(1)).toEqual(variable);
+    expect(await asked({ file: "a.ts", line: 4, column: 22 })).toEqual(["a.ts:2:7", ...variable]);
+    // The signature itself, although go-to-definition opens the implementation.
+    expect((await asked({ file: "a.ts", line: 6, column: 17 }))[0]).toBe("a.ts:6:17");
+    // An embedded field has no other name to ask by. The TypeScript engine lists its type as well.
+    const field = ["a.go:3:18", "a.go:4:35"];
+    const embedded = engine === "rust" ? ["a.go:3:18", ...field] : ["a.go:2:6", "a.go:2:6", ...field];
+    expect(await asked({ file: "a.go", line: 3, column: 18 })).toEqual(embedded);
+
+    // Whoever asks by the symbol of the property still gets the property, which the TypeScript engine does not find.
+    const shade = await goToDefinition(index, { file: at(root, "a.ts"), line: 8, column: 26 });
+    const found = shade.status === "ok" && (await findReferences(index, { def: shade.definition }));
+    const property = engine === "rust" && ["a.ts:4:22", "a.ts:8:26"];
+    expect(found && found.status === "ok" && placesOf(root, found.references)).toEqual(property);
+  });
+});
+
+describe("a component", () => {
+  const script = `
+import { send, type Mail } from "./api";
+import RowItem from "./RowItem.EXT";
+const count = 1;
+const quiet = 2;
+const mail: Mail = { title: "x", size: 1 };
+send(quiet + mail.size);
+`;
+  const API = "export interface Mail { title: string; size: number }\nexport function send(size: number): void {}\n";
+  const FORMS: Record<string, string> = {
+    vue: `<template>
+  <!-- \u{1F642} count quiet -->
+  <p @click="send">{{ count }} quiet {{ mail.title }}</p>
+  <row-item class="size" />
+</template>
+<script setup lang="ts">${script}</script>
+<style>p { color: red; }</style>
+`,
+    svelte: `<!-- \u{1F642} count quiet -->
+<p on:click={send}>{count} quiet {mail.title}</p>
+<RowItem />
+<script lang="ts">${script}</script>
+<style>.size { color: red; }</style>
+`,
+  };
+  const DECOY = "const count = 1;\nfunction send() {}\nsend();\ncount;\nexport {};\n";
+  const component = async (extension: string, text = FORMS[extension]!): Promise<string> =>
+    await project({
+      "api.ts": API,
+      [`Card.${extension}`]: text.replace("EXT", extension),
+      [`RowItem.${extension}`]: "<script>\nexport const size = 1;\n</script>\n",
+      "decoy.ts": DECOY,
+      "app.ts": `import Card from "./Card.${extension}";\nexport const all = [Card];\n`,
+    });
+  /** The list of a declaration, by its name or its place, and the first place that keeps it open. */
+  async function listed(root: string, index: ProjectIndex, file: string, name: string | Pos): Promise<string[]> {
+    const { locals } = index.byFile.get(fileIdentityKey(at(root, file)))!;
+    const def = locals.find(({ localName }) => localName === name)!;
+    const found = await findReferences(index, typeof name === "string" ? { def } : { file: at(root, file), ...name });
+    if (found.status !== "ok") return [found.reason];
+    const place = (each: { file: string; range: Range }): string =>
+      `${normalizePath(path.relative(root, each.file))}:${each.range.start.line}:${each.range.start.column}`;
+    const { state, unaccountedOccurrence: open } = found.referenceCoverage;
+    const places = found.references.map(place).sort(byPlace);
+    return [open ? `${state} ${place(open)}` : state, ...places];
+  }
+  const byPlace = new Intl.Collator("en", { numeric: true }).compare;
+
+  it.each([
+    ["a plain attribute", '<Card title="x" />'],
+    ["a binding", "<Card bind:title={value} />"],
+    ["a shorthand", "<Card {title} />"],
+    ["an attribute behind an arrow function", "<Card onclose={() => (value = '')} title={value} />"],
+    [
+      "one behind a whole body",
+      '<Card\n  on:close={() => {\n    if (value > 1) close({ all: 1 });\n  }}\n  title="x"\n/>',
+    ],
+    ["one behind an attachment", '<Card {@attach (node) => use(node)} title="x" />'],
+    ["one behind a brace that nothing closes", '<!-- one { --><Card title="x" />'],
+    ["a dynamic component", '<svelte:component this={Card} title="x" />'],
+    ["a snippet", "<Card>{#snippet title()}x{/snippet}</Card>"],
+    ["nothing", "<Card onclose={() => (value = '')} />{title} the title = none", "complete"],
+    ["an element of any name", '<svelte:element this="b" title="x" />', "complete"],
+  ])("finds what a Svelte tag sets in a component: %s", async (_form, markup, state = "partial") => {
+    const page = `<script lang="ts">\nimport Card from "./Card.svelte";\nlet value, title;\n</script>\n${markup}\n`;
+    const props = "export interface Props { title: string }\n";
+    const card = (script: string): string =>
+      `<script lang="ts">\n${script}\nconst size = title.length;\n</script>{size}\n`;
+    const legacy = await project({ "Card.svelte": card("export let title = '';"), "Page.svelte": page });
+    expect((await listed(legacy, await build(legacy, "rust"), "Card.svelte", "title"))[0]).toMatch(state);
+    const runes = card('import type { Props } from "./props";\nconst { title }: Props = $props();');
+    const typed = await project({ "props.ts": props, "Card.svelte": runes, "Page.svelte": page });
+    const session = createAgentSession({ root: typed, buildOptions: BUILD, freshness: { policy: "manual" } });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const preview = await previewRenameInSnapshot(await session.loadProject(), {
+      root: typed,
+      handle: "symbol:props.ts:title:1:26",
+      newName: "fresh",
+    });
+    expect(preview.safe).toBe(state === "complete");
+  });
+
+  it.each([
+    ["a property by its bare name", "vue", "<b>{{ title }}</b>", "title: string", "partial"],
+    ["one with hyphens", "vue", '<Card card-title="x" />', "cardTitle: string", "partial"],
+    ["an event with hyphens", "vue", '<Card @card-title="go" />', "cardTitle: []", "partial"],
+    ["one of a dynamic component", "vue", '<component :is="go" title="x" />', "title: string", "partial"],
+    ["the variable of a directive", "vue", "<input v-title />", "vTitle: string", "complete"],
+    ["an element of the page", "vue", "<svg><title>x</title></svg>", "title: string", "complete"],
+    ["a modifier", "vue", '<b @click.title="go">x</b>', "title: string", "complete"],
+    ["a part of a name", "vue", '<b :aria-title="1">x</b>', "title: string", "complete"],
+    ["a value from a slot", "svelte", '<b slot="all" let:title>x</b>', "title: string", "partial"],
+    ["the class of an element", "svelte", "<b class:title={go}>x</b>", "title: string", "complete"],
+    ["a pattern", "svelte", "{#each go() as { title }}x{/each}", "title: string", "partial"],
+    ["the key of an object", "svelte", "<b use:go={{ title: 1 }}>x</b>", "title: string", "partial"],
+    ["a variable", "svelte", "<b>{title}</b>", "title: string", "complete"],
+    ["a variable in front of quotes", "svelte", "<b>{title + go()['size']}</b>", "title: string", "complete"],
+    ["one beside quotes", "svelte", "<b class={go('size')}>{'}'} {title}</b>", "title: string", "complete"],
+    ["a name in quotes", "svelte", "<b>{go()['title']}</b>", "title: string", "partial"],
+    ["a name in the text of a template", "svelte", "<b>{go()[`a ${1} title`]}</b>", "title: string", "partial"],
+  ])("reads %s in the markup of %s: %s", async (_form, extension, markup, member, state) => {
+    const script = 'import type { All } from "./all";\nfunction go(all?: All) {}';
+    const text = `<script setup lang="ts">\n${script}\n</script>\n<template>${markup}</template>\n`;
+    const root = await project({
+      "all.ts": `export interface All { ${member} }\n`,
+      "values.ts": "export const title = 1;\nexport const cardTitle = 2;\nexport const vTitle = 3;\n",
+      [`Card.${extension}`]: extension === "vue" ? text : text.replaceAll(/ setup|<.?template>/g, ""),
+    });
+    const index = await build(root, "rust");
+    expect((await listed(root, index, "all.ts", { line: 1, column: 24 }))[0]).toMatch(state);
+    expect((await listed(root, index, "values.ts", member.split(":")[0]!))[0]).toBe("complete");
+  });
+
+  it.each([
+    ["Card.svelte", "<a href={`https://kit.dev/${kit.title}`}>x</a>"],
+    ["Card.vue", '<template><a :href="`https://kit.dev/${kit.title}`">x</a></template>'],
+  ])("reads a member of a module behind an address (%s)", async (file, markup) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const root = await project({
+      "kit.ts": "export const title = 1;\nexport const size = 2;\n",
+      [file]: `<script${setup}>\nimport * as kit from "./kit";\n</script>\n${markup}\n`,
+    });
+    const index = await build(root, "rust");
+    expect((await listed(root, index, "kit.ts", "title"))[0]).toMatch("partial");
+    expect((await listed(root, index, "kit.ts", "size"))[0]).toBe("complete");
+  });
+
+  it.each([
+    ['<Card title={2} aria-title="x" on:title={go} />', "complete"],
+    ["<Card {title} />", "partial"],
+    ["<Card size={title} />", "partial"],
+    ["<Card {...pick(all-title)} />", "partial"],
+    ["<input bind:title />", "partial"],
+  ])("tells what a tag sets from the variable that it reads: %s", async (markup, state) => {
+    const script = 'import Card from "kit";\nlet title = 1;\nconst go = () => title;';
+    const root = await project({ "Page.svelte": `<script lang="ts">\n${script}\n</script>\n${markup}\n` });
+    expect((await listed(root, await build(root, "rust"), "Page.svelte", "title"))[0]).toMatch(state);
+  });
+
+  it("reads a Svelte store behind `$`, and no variable that a rune of its name has made", async () => {
+    const script = [
+      "const count = make();",
+      "const query = $derived(create());",
+      "const _hidden = make();",
+      "const { ...props }: Props = $props();",
+      "const derived = $derived.by(() => $count);",
+      "let state: Row[] = $state<Row[]>([]);",
+    ];
+    const markup = "<p>{$query.data} {$_hidden} costs $props</p>";
+    const card = `<script lang="ts">\n${script.join("\n")}\n</script>\n${markup}\n`;
+    const root = await project({ "Card.svelte": card, "Row.vue": card });
+    const rust = await build(root, "rust");
+    const stores: Record<string, string> = { count: "6:36", query: "9:6", _hidden: "9:20" };
+    for (const name of ["count", "query", "_hidden", "props", "derived", "state"]) {
+      const line = script.findIndex((text) => new RegExp(`^(?:const|let) (?:{ ...)?${name}\\b`).test(text));
+      const place = `${line + 2}:${script[line]!.indexOf(name) + 1}`;
+      const state = stores[name] ? `partial Card.svelte:${stores[name]}` : "complete";
+      expect(await listed(root, rust, "Card.svelte", name), name).toEqual([state, `Card.svelte:${place}`]);
+      expect(await listed(root, rust, "Row.vue", name), name).toEqual(["complete", `Row.vue:${place}`]);
+    }
+  });
+
+  it("says nothing with a rune about a name that the component does not have", async () => {
+    const card = `<script lang="ts">
+let { size } = $props();
+let count = $state(0);
+$effect(() => console.log(count * size));
+</script>
+<p>{$state.snapshot(count)}</p>
+`;
+    const names = ["state", "props", "effect"];
+    const root = await project({
+      "Card.svelte": card,
+      "global.js": names.map((name) => `var ${name}s = 1, ${name} = 1;\n`).join(""),
+      "kit.ts": names.map((name) => `export const ${name} = 1;\n`).join(""),
+      "use.ts": `import { ${names.join(", ")} } from "./kit";\nexport const all = [${names.join(", ")}];\n`,
+    });
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    for (const file of ["global.js", "kit.ts"]) {
+      for (const name of names) {
+        expect((await listed(root, snapshot.index, file, name))[0], `${file} ${name}`).toBe("complete");
+        const def = snapshot.index.byFile
+          .get(fileIdentityKey(at(root, file)))!
+          .locals.find(({ localName }) => localName === name)!;
+        const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
+        expect(preview.safe, `${file} ${name}`).toBe(true);
+      }
+    }
+  });
+
+  it.each([
+    ["vue", '<script lang="ts">', '<script setup lang="ts">', "<template><p>{{ inside }}</p></template>"],
+    ["svelte", '<script module lang="ts">', '<script lang="ts">', "<p>{inside}</p>"],
+    ["svelte", '<script context="module">', "<script>", "<p>{inside}</p>"],
+  ])("gives each of two scripts its own names (%s, %s)", async (extension, shared, instance, markup) => {
+    const once = `${shared}\nexport const title = "Catalog";\nexport const heading = title;\n</script>\n`;
+    const each = `${instance}\nconst title = String(Date.now());\nconst inside = title + heading;\n</script>\n`;
+    const file = `Card.${extension}`;
+    const root = await project({
+      [file]: once + each + markup,
+      "use.ts": `import { title } from "./${file}";\nexport const page = title;\n`,
+    });
+    const rust = await build(root, "rust");
+    const outer = ["complete", `${file}:2:14`, `${file}:3:24`, "use.ts:1:10", "use.ts:2:21"];
+    expect(await listed(root, rust, file, { line: 3, column: 24 })).toEqual(outer);
+    expect(await listed(root, rust, "use.ts", { line: 2, column: 21 })).toEqual(outer);
+    const own = ["complete", `${file}:6:7`, `${file}:7:16`];
+    expect(await listed(root, rust, file, { line: 7, column: 16 })).toEqual(own);
+    expect(await listed(root, rust, file, "heading")).toEqual(["complete", `${file}:3:14`, `${file}:7:24`]);
+
+    // Neither rename touches the other one.
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const renamed = async (line: number): Promise<unknown[]> => {
+      const { locals } = snapshot.index.byFile.get(fileIdentityKey(at(root, file)))!;
+      const def = locals.find(({ localName, range }) => localName === "title" && range.start.line === line)!;
+      const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
+      return [preview.safe, ...preview.edits.map((edit) => `${edit.file}:${edit.range.start.line}`)];
+    };
+    expect(await renamed(2)).toEqual([true, `${file}:2`, `${file}:3`, "use.ts:1", "use.ts:2"]);
+    expect(await renamed(6)).toEqual([true, `${file}:6`, `${file}:7`]);
+  });
+
+  it.each(["vue", "svelte"])("is read in its script and doubted around it (%s)", async (extension) => {
+    const root = await component(extension);
+    const card = `Card.${extension}`;
+    const text = (await fsp.readFile(path.join(root, card), "utf8")).replaceAll("\n", "\r\n");
+    await fsp.writeFile(path.join(root, card), text);
+    const lines = text.split("\r\n");
+    const spot = (line: string, name: string): string => {
+      const at = lines.findIndex((each) => each.includes(line));
+      return `${card}:${at + 1}:${lines[at]!.indexOf(name) + 1}`;
+    };
+    const [today, rust] = [await build(root, "typescript"), await build(root, "rust")];
+    expect(engineFileOf(rust, at(root, card))).toBeDefined();
+    const markup = extension === "vue" ? "@click" : "on:click";
+    const lists = {
+      count: [`partial ${spot(markup, "count")}`, spot("const count", "count")],
+      quiet: ["complete", spot("const quiet", "quiet"), spot("quiet + mail", "quiet")],
+      mail: [`partial ${spot(markup, "mail")}`, spot("const mail", "mail"), spot("quiet + mail", "mail")],
+    };
+    for (const [name, list] of Object.entries(lists)) {
+      expect(await listed(root, rust, card, name), name).toEqual(list);
+      expect((await listed(root, today, card, name))[0], name).toBe(list[0]);
+    }
+    const sends = ["api.ts:2:17", spot("import { send", "send"), spot("send(quiet", "send")];
+    expect(await listed(root, rust, "api.ts", "send")).toEqual([`partial ${spot(markup, "send")}`, ...sends]);
+    expect((await listed(root, rust, "api.ts", "title"))[0]).toBe(`partial ${spot(markup, "title")}`);
+    expect(await listed(root, rust, "decoy.ts", "count")).toEqual(["complete", "decoy.ts:1:7", "decoy.ts:4:1"]);
+
+    // Whoever imports the component gets its file, and the tag may be a use of it.
+    const [, line, column] = spot("import RowItem", "RowItem").split(":").map(Number);
+    const file = at(root, card);
+    const row = await goToDefinition(rust, { file, line: line!, column: column! });
+    expect(row).toMatchObject({ definition: { file: at(root, `RowItem.${extension}`), kind: "module" } });
+    const named = await findReferences(rust, { file, line: line!, column: column! });
+    const tag = extension === "vue" ? "<row-item" : "<RowItem";
+    const place = {
+      line: Number(spot(tag, tag).split(":")[1]),
+      column: lines.find((each) => each.includes(tag))!.indexOf(tag) + 2,
+    };
+    expect(named).toMatchObject({
+      referenceCoverage: { state: "partial", unaccountedOccurrence: { file, range: { start: place } } },
+    });
+
+    // A new name reaches every place in the script, and is refused where the markup has the old one.
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const rename = async (name: string) => {
+      const def = declared(snapshot.index, name);
+      return await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
+    };
+    const safe = await rename("quiet");
+    expect([safe.safe, safe.edits.map(({ range }) => `${range.start.line}:${range.start.column}`)]).toEqual([
+      true,
+      lists.quiet.slice(1).map((each) => each.slice(card.length + 1)),
+    ]);
+    for (const name of ["count", "mail", "send", "title"]) expect((await rename(name)).safe, name).toBe(false);
+  });
+
+  it("has two scripts, or one in another file", async () => {
+    const root = await project({
+      "Card.vue": `<script
+  src="./logic"
+></script>
+<script lang="ts">
+export type Size = "s";
+export function helper(): Size { return "s"; }
+</script>
+<script setup lang="ts">
+const size: Size = helper();
+defineExpose({ size });
+</script>
+`,
+      "logic.ts": "export default {};\n",
+      "app.ts": 'import Card, { helper } from "./Card.vue";\nhelper();\nexport { Card };\n',
+    });
+    const index = await build(root, "rust");
+    expect(await listed(root, index, "Card.vue", "Size")).toEqual([
+      "complete",
+      "Card.vue:5:13",
+      "Card.vue:6:27",
+      "Card.vue:9:13",
+    ]);
+    expect(await listed(root, index, "Card.vue", "helper")).toEqual([
+      "complete",
+      "app.ts:1:16",
+      "app.ts:2:1",
+      "Card.vue:6:17",
+      "Card.vue:9:20",
+    ]);
+    const logic = await findReferences(index, { file: at(root, "Card.vue"), line: 2, column: 9 });
+    expect(logic).toMatchObject({
+      references: [{ file: at(root, "Card.vue"), range: { start: { line: 2, column: 8 } } }],
+      referenceCoverage: { state: "complete" },
+    });
+    const edges = index.graph.edges.map(({ to }) => (to.type === "file" ? to.path : to.name));
+    expect(edges.sort()).toEqual([at(root, "Card.vue"), at(root, "logic.ts")]);
+  });
+
+  it("holds plain JavaScript without a language, whose members the markup reads", async () => {
+    const script = "export default {\n  data() {\n    return { open: false, hidden: 1 };\n  },\n};\n";
+    const root = await project({
+      "Card.vue": `<template><p v-if="open" /></template>\n<script>\n${script}</script>\n`,
+    });
+    const index = await build(root, "rust");
+    const open = await listed(root, index, "Card.vue", { line: 5, column: 14 });
+    expect(open).toEqual(["partial Card.vue:1:20", "Card.vue:5:14"]);
+    const hidden = await listed(root, index, "Card.vue", { line: 5, column: 27 });
+    expect(hidden).toEqual(["complete", "Card.vue:5:27"]);
+  });
+
+  it("names the properties that it gives another one", async () => {
+    const root = await project({
+      "Row.svelte": '<script lang="ts">\nexport let label: string;\nexport let other = 1;\n</script>\n',
+      "Card.svelte": '<script>\nimport Row from "./Row.svelte";\n</script>\n<Row label="one" />\n<p title="other" />\n',
+    });
+    const index = await build(root, "rust");
+    expect((await listed(root, index, "Row.svelte", "label"))[0]).toBe("partial Card.svelte:4:6");
+    expect(await listed(root, index, "Row.svelte", "other")).toEqual(["complete", "Row.svelte:3:12"]);
+  });
+
+  it("leaves a doubt about everything that nobody can read", async () => {
+    const style = '<style>@import "./card.css";</style>\n';
+    const deep = `const deep = ${"[".repeat(4000)}${"]".repeat(4000)};`;
+    const files = { "api.ts": API, "card.css": "p {}\n" };
+    for (const text of [
+      `${style}<script>\nimport { send } from "./api";\nsend(1);\n`,
+      `${style}<script>\nimport { send } from "./api";\nsend(1);\n${deep}\n</script>\n`,
+      `${style}<script>\nlet x = 1;\n</script>\n<template>\n<p @click="send">\n`,
+    ]) {
+      const root = await project({ ...files, "Card.vue": text });
+      const index = await build(root, "rust");
+      expect((await listed(root, index, "api.ts", "send"))[0], text.slice(0, 90)).toMatch(
+        /^partial Card\.vue:\d+:\d+$/,
+      );
+      expect((await listed(root, index, "api.ts", "size"))[0]).toBe("complete");
+      const edges = index.graph.edges.map(({ to }) => (to.type === "file" ? to.path : to.name));
+      expect(edges).toContain(at(root, "card.css"));
+    }
+  });
+
+  it("can have another extension", async () => {
+    const root = await project({ "api.ts": API, "Card.page": FORMS.vue!.replace("EXT", "page") });
+    const index = await build(root, "rust", { ...BUILD, languageExtensions: { ".page": "vue" } });
+    expect((await listed(root, index, "Card.page", "quiet"))[0]).toBe("complete");
+    expect((await listed(root, index, "Card.page", "count"))[0]).toBe("partial Card.page:3:23");
   });
 });
 

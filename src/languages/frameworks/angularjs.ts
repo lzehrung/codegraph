@@ -1,6 +1,9 @@
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../types.js";
 import { ECMASCRIPT_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
 
+/** The object through which every script uses AngularJS. */
+export const ANGULAR_JS_GLOBAL = "angular";
+
 const ANGULAR_JS_IDENTIFIER_PATTERN = new RegExp(ECMASCRIPT_IDENTIFIER_SOURCE, "uy");
 const ANGULAR_JS_IDENTIFIER_PART_PATTERN = new RegExp(
   String.raw`(?:${ECMASCRIPT_IDENTIFIER_SOURCE})|[$_\p{ID_Continue}\u200c\u200d]`,
@@ -259,7 +262,7 @@ function isAngularJsGlobalPropertyAccess(tokens: AngularJsToken[], angularIndex:
 function parseAngularJsModuleStart(tokens: AngularJsToken[], start: number): number | undefined {
   const angularToken = tokens[start];
   const previous = tokens[start - 1]?.value;
-  if (angularToken?.kind !== "identifier" || angularToken.value !== "angular") {
+  if (angularToken?.kind !== "identifier" || angularToken.value !== ANGULAR_JS_GLOBAL) {
     return undefined;
   }
   // Allow only known globals (`window.angular`); keep rejecting unrelated `*.angular`.

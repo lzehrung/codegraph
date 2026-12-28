@@ -8,6 +8,7 @@ import {
   type DuplicateSuggestion,
   type DuplicateTarget,
 } from "../duplicates.js";
+import { visitLocals } from "../engine/modules.js";
 import { isDeclaredSymbol } from "../indexer/declarations.js";
 import { findReferences } from "../indexer/navigation.js";
 import type { BuildOptions, ImportBindingRole, ReferenceCoverage, Reference, SymbolDef } from "../indexer/types.js";
@@ -60,7 +61,7 @@ import {
   resolveAgentSnapshotFile,
 } from "./normalize.js";
 import { createRequestSession, type AgentProjectSnapshot, type AgentSession } from "./session.js";
-import { buildSymbolLookup, declaredSymbolDef, symbolDefsInFile, type SymbolLookup } from "./symbol-lookup.js";
+import { declaredSymbolDef, definitionWithId, localExportIds, symbolDefsInFile } from "./symbol-lookup.js";
 import { formatAgentFollowUpAsCli, type AgentFollowUp, toolFollowUp } from "./follow-ups.js";
 import { compareStrings } from "../util/strings.js";
 
@@ -226,9 +227,8 @@ export async function explainCodegraphTargetWithSession(
   request: AgentExplainTarget,
 ): Promise<AgentExplanation> {
   const snapshot = await session.loadProject();
-  const lookup = buildSymbolLookup(snapshot);
-  const resolved = resolveTarget(snapshot, lookup, request.target);
-  return await buildExplanation(snapshot, lookup, resolved, request, session);
+  const resolved = resolveTarget(snapshot, request.target);
+  return await buildExplanation(snapshot, resolved, request, session);
 }
 
 /**
@@ -239,8 +239,7 @@ export async function resolveCodegraphTargetWithSession(
   request: { target: string },
 ): Promise<AgentExplanationTarget> {
   const snapshot = await session.loadProject();
-  const lookup = buildSymbolLookup(snapshot);
-  const resolved = resolveTarget(snapshot, lookup, request.target);
+  const resolved = resolveTarget(snapshot, request.target);
   if (resolved.kind === "not_found") {
     return { kind: "not_found", label: resolved.label };
   }
@@ -347,7 +346,7 @@ export function formatAgentExplanation(explanation: AgentExplanation): string {
   return lines.join("\n");
 }
 
-function resolveTarget(snapshot: AgentProjectSnapshot, lookup: SymbolLookup, target: string): ResolvedExplainTarget {
+function resolveTarget(snapshot: AgentProjectSnapshot, target: string): ResolvedExplainTarget {
   const fileHandle = parseAgentFileHandle(target);
   const chunkHandle = parseAgentChunkHandle(target);
   const graphHandle = parseAgentGraphHandle(target);
@@ -356,19 +355,19 @@ function resolveTarget(snapshot: AgentProjectSnapshot, lookup: SymbolLookup, tar
   if (file) return { kind: "file", file };
 
   if (target.startsWith("symbol:")) {
-    const resolvedSymbolHandle = resolveSymbolHandle(snapshot, lookup, target);
+    const resolvedSymbolHandle = resolveSymbolHandle(snapshot, target);
     if (resolvedSymbolHandle) return resolvedSymbolHandle;
   }
 
   if (target.startsWith("sql:")) {
-    const resolvedSqlHandle = resolveSqlHandle(snapshot, lookup, target);
+    const resolvedSqlHandle = resolveSqlHandle(snapshot, target);
     if (resolvedSqlHandle) return resolvedSqlHandle;
   }
 
-  const exactSymbol = findSymbolByName(snapshot, lookup, target);
+  const exactSymbol = findSymbolByName(snapshot, target);
   if (exactSymbol) return exactSymbol;
 
-  const sqlObject = findSqlObjectByName(snapshot, lookup, target);
+  const sqlObject = findSqlObjectByName(snapshot, target);
   if (sqlObject) return sqlObject;
 
   return { kind: "not_found", label: target };
@@ -376,7 +375,6 @@ function resolveTarget(snapshot: AgentProjectSnapshot, lookup: SymbolLookup, tar
 
 function resolveSymbolHandle(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   handle: string,
 ): Extract<ResolvedExplainTarget, { kind: "symbol" }> | null {
   const parsed = parseAgentSymbolHandle(handle);
@@ -386,10 +384,9 @@ function resolveSymbolHandle(
     const def = findHandleDefinition(snapshot, parsed, file);
     if (def) return symbolTarget(def, snapshot.symbolGraph.nodes.get(defNodeId(def)));
     for (const node of snapshot.symbolGraph.nodes.values()) {
-      const nodeDef = declaredSymbolDef(lookup, node.id);
-      if (!nodeDef || isAgentSqlObjectNode(node)) continue;
-      if (normalizePath(node.file) !== file) continue;
-      if (node.name !== parsed.name) continue;
+      if (node.name !== parsed.name || isAgentSqlObjectNode(node) || normalizePath(node.file) !== file) continue;
+      const nodeDef = declaredSymbolDef(snapshot, node.id);
+      if (!nodeDef) continue;
       if (nodeDef.range.start.line !== parsed.line || nodeDef.range.start.column !== parsed.column) continue;
       return symbolTarget(nodeDef, node);
     }
@@ -397,7 +394,7 @@ function resolveSymbolHandle(
   }
 
   const id = handle.slice("symbol:".length);
-  const def = declaredSymbolDef(lookup, id);
+  const def = declaredSymbolDef(snapshot, id);
   return def ? symbolTarget(def, snapshot.symbolGraph.nodes.get(id)) : null;
 }
 
@@ -418,56 +415,55 @@ function findHandleDefinition(
 
 function resolveSqlHandle(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   handle: string,
 ): Extract<ResolvedExplainTarget, { kind: "sql_object" }> | null {
   const parsed = parseAgentSqlHandle(handle);
   if (!parsed) return null;
 
   for (const node of snapshot.symbolGraph.nodes.values()) {
-    const def = lookup.defById.get(node.id);
-    if (!def || !isAgentSqlObjectNode(node)) continue;
-    if (
-      node.name === parsed.name &&
-      normalizeAgentFilePath(snapshot.root, node.file) === parsed.file &&
-      def.range.start.line === parsed.line
-    ) {
-      return { kind: "sql_object", def, node };
-    }
+    if (node.name !== parsed.name || !isAgentSqlObjectNode(node)) continue;
+    if (normalizeAgentFilePath(snapshot.root, node.file) !== parsed.file) continue;
+    const def = definitionWithId(snapshot, node.id);
+    if (def?.range.start.line === parsed.line) return { kind: "sql_object", def, node };
   }
   return null;
 }
 
 function findSymbolByName(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   name: string,
 ): Extract<ResolvedExplainTarget, { kind: "symbol" }> | null {
   // A Swift extension header carries the type's name but names no symbol: the type it extends is the answer.
   const namesSymbol = (node: SymbolNode): boolean => {
     if (isAgentSqlObjectNode(node) || node.name !== name) return false;
-    const def = lookup.defById.get(node.id);
+    const def = definitionWithId(snapshot, node.id);
     return !def || isDeclaredSymbol(def);
   };
   const matches = [...snapshot.symbolGraph.nodes.values()].filter(namesSymbol).sort(compareSymbolNodes);
   const node = matches[0];
   if (node) {
-    const def = lookup.defById.get(node.id);
+    const def = definitionWithId(snapshot, node.id);
     if (def) return symbolTarget(def, node);
   }
 
-  const namesDeclaredSymbol = (def: SymbolDef): boolean => {
-    if (isSqlFilePath(def.file, snapshot.index.languageExtensions)) return false;
-    return def.localName === name && isDeclaredSymbol(def);
-  };
-  const defMatches = [...lookup.defById.values()].filter(namesDeclaredSymbol).sort(compareSymbolDefs);
-  const def = defMatches[0];
+  const defMatches: SymbolDef[] = [];
+  for (const module of snapshot.index.byFile.values()) {
+    if (isSqlFilePath(module.file, snapshot.index.languageExtensions)) continue;
+    visitLocals(
+      module,
+      (def) => {
+        if (isDeclaredSymbol(def)) defMatches.push(def);
+      },
+      (localName) => localName === name,
+    );
+  }
+  const first = defMatches.sort(compareSymbolDefs)[0];
+  const def = first && definitionWithId(snapshot, defNodeId(first));
   return def ? symbolTarget(def, snapshot.symbolGraph.nodes.get(defNodeId(def))) : null;
 }
 
 function findSqlObjectByName(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   name: string,
 ): Extract<ResolvedExplainTarget, { kind: "sql_object" }> | null {
   const exactMatches = [...snapshot.symbolGraph.nodes.values()]
@@ -475,7 +471,7 @@ function findSqlObjectByName(
     .sort(compareSymbolNodes);
   const exactNode = exactMatches[0];
   if (exactNode) {
-    const def = lookup.defById.get(exactNode.id);
+    const def = definitionWithId(snapshot, exactNode.id);
     return def ? { kind: "sql_object", def, node: exactNode } : null;
   }
 
@@ -487,7 +483,7 @@ function findSqlObjectByName(
   if (matches.length !== 1) return null;
   const node = matches[0];
   if (!node) return null;
-  const def = lookup.defById.get(node.id);
+  const def = definitionWithId(snapshot, node.id);
   return def ? { kind: "sql_object", def, node } : null;
 }
 
@@ -523,7 +519,6 @@ function basename(name: string): string {
 
 async function buildExplanation(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   resolved: ResolvedExplainTarget,
   request: AgentExplainTarget,
   session: AgentSession,
@@ -559,7 +554,7 @@ async function buildExplanation(
 
   const file = resolved.kind === "file" ? resolved.file : normalizePath(resolved.def.file);
   const relFile = normalizeAgentFilePath(snapshot.root, file);
-  const allSymbols = collectFileSymbols(snapshot, lookup, file);
+  const allSymbols = collectFileSymbols(snapshot, file);
   const boundedSymbols = boundAgentList(allSymbols, maxSymbols);
   const dependencies = collectDependencies(snapshot, file, maxDependencies, "forward");
   const reverseDependencies = collectDependencies(snapshot, file, maxDependencies, "reverse");
@@ -570,7 +565,7 @@ async function buildExplanation(
       : await collectReferenceContext(snapshot, resolved.def, maxReferences, maxSnippets, true);
   const references = referenceContext.references;
   const snippets = referenceContext.snippets;
-  const relatedSqlObjects = await collectRelatedSqlObjects(snapshot, lookup, resolved, file, maxRelatedSqlObjects);
+  const relatedSqlObjects = await collectRelatedSqlObjects(snapshot, resolved, file, maxRelatedSqlObjects);
   const duplicates = await collectDuplicateContext(snapshot, session, resolved, relFile, maxDuplicates);
   const followUps = collectFollowUps(snapshot, resolved, boundedSymbols.items, relFile, duplicates.items);
   const changedContext = await collectChangedContext(request);
@@ -701,20 +696,17 @@ function explainTarget(
   };
 }
 
-function collectFileSymbols(
-  snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
-  file: string,
-): AgentExplanationSymbol[] {
+function collectFileSymbols(snapshot: AgentProjectSnapshot, file: string): AgentExplanationSymbol[] {
   const moduleIndex = snapshot.index.byFile.get(fileIdentityKey(file));
   if (!moduleIndex) return [];
+  const exportedIds = localExportIds(moduleIndex);
   return moduleIndex.locals
     .filter(isDeclaredSymbol)
     .map((local) => ({
       name: local.localName,
       kind: local.kind,
       range: local.range,
-      exported: lookup.exportedIds.has(defNodeId(local)),
+      exported: exportedIds.has(defNodeId(local)),
     }))
     .sort((left, right) => {
       const lineDelta = left.range.start.line - right.range.start.line;
@@ -932,7 +924,6 @@ function snippetFromReference(snapshot: AgentProjectSnapshot, reference: Referen
 
 async function collectRelatedSqlObjects(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   resolved: Exclude<ResolvedExplainTarget, { kind: "not_found" }>,
   file: string,
   limit: number,
@@ -941,7 +932,7 @@ async function collectRelatedSqlObjects(
     return emptyAgentBoundedList();
   }
 
-  const sqlObjects = collectSqlObjectNodes(snapshot, lookup);
+  const sqlObjects = collectSqlObjectNodes(snapshot);
   const targetName = resolved.kind === "sql_object" ? (resolved.node?.name ?? resolved.def.localName) : undefined;
   const related = new Map<string, AgentExplanationSqlObject>();
   const addRelated = (object: SqlObjectNodeInfo, relation: string): void => {
@@ -987,7 +978,7 @@ type SqlObjectNodeInfo = {
   def?: SymbolDef;
 };
 
-function collectSqlObjectNodes(snapshot: AgentProjectSnapshot, lookup: SymbolLookup): SqlObjectNodeInfo[] {
+function collectSqlObjectNodes(snapshot: AgentProjectSnapshot): SqlObjectNodeInfo[] {
   return [...snapshot.symbolGraph.nodes.values()]
     .filter((node) => isAgentSqlObjectNode(node))
     .map((node) => {
@@ -997,7 +988,7 @@ function collectSqlObjectNodes(snapshot: AgentProjectSnapshot, lookup: SymbolLoo
         kind: node.kind,
         file: normalizePath(node.file),
       };
-      const def = lookup.defById.get(node.id);
+      const def = definitionWithId(snapshot, node.id);
       return def ? { ...base, def } : base;
     });
 }

@@ -616,6 +616,9 @@ describe("a component's markup", () => {
     ["a Svelte brace", "App.svelte", "<p>{format(total)}</p>\n"],
     ["a Svelte handler", "App.svelte", "<p on:click={() => format(1)}>x</p>\n"],
     ["a Svelte action", "App.svelte", "<p use:format>x</p>\n"],
+    ["a Svelte action with a value", "App.svelte", "<p title='x' use:format={total}>x</p>\n"],
+    ["a Svelte transition with a value", "App.svelte", "<p transition:format={{ total }}>x</p>\n"],
+    ["the name of a bound attribute", "App.vue", "<template>\n  <p :[all.format]='1'>x</p>\n</template>\n"],
   ])("leaves a list partial for a use in %s", async (_label, file, markup) => {
     expect(await coverageOf({ ...helpers, [file]: script + markup }, target)).toBe("partial");
   });
@@ -623,10 +626,101 @@ describe("a component's markup", () => {
   it("keeps a list complete for words in the text of a page", async () => {
     const files = {
       ...helpers,
-      "App.vue": `${script}<template>\n  <!-- {{ format(total) }} -->\n  <p title="format">format the {{ total }}</p>\n</template>\n`,
+      "App.vue": `${script}<template>\n  <!-- {{ format(total) }} -->\n  <p title="format">format the {{ total }}</p>\n  <Card aria-format="x" @click.format="total" />\n</template>\n`,
       "App.svelte": `${script}<!-- {format} -->\n<p title="format">format the {total}</p>\n`,
     };
     expect(await coverageOf(files, target)).toBe("complete");
+  });
+
+  it.each([
+    ["App.svelte", "<p title={state}>{state} {row.name}</p>{#each [1] as state}<i>{state}</i>{/each}\n"],
+    ["App.svelte", "<Card onclose={() => close()} {state} />\n"],
+    ["App.vue", '<template><p :title="state">{{ state }}</p></template>\n'],
+    ["App.vue", '<template><Card :state="1" @close="state" /></template>\n'],
+  ])("says nothing about a function of another module that a name in %s is spelled like: %s", async (file, markup) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const files = {
+      "state.ts": "export function state() {\n  return 1;\n}\n",
+      [file]: `<script${setup} lang="ts">\nimport Card from "kit";\nlet state = 0;\nconsole.log(state, Card);\n</script>\n${markup}`,
+    };
+    const site = { file: "state.ts", line: 1, token: "state" };
+    expect(await coverageOf(files, site)).toBe("complete");
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: "safe" });
+  });
+
+  it.each([
+    ["in quotes", "App.svelte", '<p on:click={() => panel["save"]()}>x</p>\n'],
+    ["in the quotes of a question", "App.svelte", "<p>{'save' in panel}</p>\n"],
+    ["in the quotes of an argument", "App.svelte", "<p>{pick(panel, `save`)}</p>\n"],
+    ["in quotes", "App.vue", "<template><p @click=\"panel['save']()\">{{ panel['save'] }}</p></template>\n"],
+    ["behind a comment", "App.svelte", "<p>{panel./* now */ save()}</p>\n"],
+    ["on the line behind a comment", "App.svelte", "<p>{panel // now\n  .save()}</p>\n"],
+  ])("leaves a member open for its name %s in %s: %s", async (_label, file, markup) => {
+    const script = "class Panel {\n  save() {}\n}\nconst panel = new Panel();\nconst pick = (all, key) => all[key];\n";
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const files = { [file]: `<script${setup}>\n${script}</script>\n${markup}` };
+    const site = { file, line: 3, token: "save" };
+    expect(await coverageOf(files, site)).toBe("partial");
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: "unaccounted_occurrence" });
+  });
+
+  it.each([
+    ["a period in a comment", "App.svelte", "<p on:click={() => {\n  // All set.\n  isOpen();\n}}>x</p>\n", "partial"],
+    [
+      "a period in a comment",
+      "App.vue",
+      '<template><p @click="\n  // All set.\n  isOpen();\n">x</p></template>\n',
+      "partial",
+    ],
+    ["a brace in quotes", "App.svelte", "<b>{'}'}</b><i>{isOpen()}</i>\n", "partial"],
+    ["the colon of a short binding", "App.vue", "<template><Card :is-open /></template>\n", "partial"],
+    ["no colon, or in front of a value", "App.vue", '<template><Card is-open :is-open="1" /></template>\n', "complete"],
+  ])("reads a variable behind %s in %s: %s", async (_label, file, markup, state) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const script = 'import Card from "kit";\nconst isOpen = () => Card;\n';
+    const files = { [file]: `<script${setup} lang="ts">\n${script}</script>\n${markup}` };
+    const site = { file, line: 3, token: "isOpen" };
+    expect(await coverageOf(files, site)).toBe(state);
+    const answer = state === "complete" ? "safe" : "unaccounted_occurrence";
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: answer });
+  });
+
+  it("reads the directive that Vue names after a variable", async () => {
+    const script = "<script setup>\nconst vFocus = {};\nconst vIdle = {};\nconst focusTrap = {};\n</script>\n";
+    const files = { "App.vue": `${script}<template>\n  <input v-focus />v-idle <p title="v-idle" />\n</template>\n` };
+    expect(await coverageOf(files, { file: "App.vue", line: 2, token: "vFocus" })).toBe("partial");
+    expect(await coverageOf(files, { file: "App.vue", line: 3, token: "vIdle" })).toBe("complete");
+    expect(await coverageOf(files, { file: "App.vue", line: 4, token: "focusTrap" })).toBe("complete");
+    const options = {
+      "focus.ts": "export const focus = {};\n",
+      "App.vue":
+        '<script>\nimport { focus } from "./focus";\nexport default { directives: { focus } };\n</script>\n<template><input v-focus /></template>\n',
+    };
+    expect(await coverageOf(options, { file: "focus.ts", line: 1, token: "focus" })).toBe("partial");
+    const names = await renaming(files, { file: "App.vue", line: 2, token: "vFocus" }, ["vCaret"]);
+    expect(names).toEqual({ vCaret: "unaccounted_occurrence" });
+  });
+
+  it.each([
+    ["calls it", "effect", "<button on:click={() => $effect()}>Run</button>"],
+    ["calls a method of its value", "state", "<p>{$state.id()}</p>"],
+    ["calls a method that a rune has too", "state", "<p>{$state.snapshot()}</p>"],
+    ["passes it something", "derived", '<p>{$derived(" Hello ")}</p>'],
+    ["reads it", "state", "<p>{$state.title}</p>"],
+  ])("reads a Svelte store with the name of a rune where the markup %s", async (_label, name, markup) => {
+    const store = `import { writable } from "svelte/store";\nexport const ${name} = writable({});\n`;
+    const files = {
+      "stores.ts": store,
+      "Imported.svelte": `<script lang="ts">\nimport { ${name} } from "./stores";\n</script>\n${markup}\n`,
+      "Own.svelte": `<script lang="ts">\n${store.replace("export ", "")}</script>\n${markup}\n`,
+    };
+    for (const site of [
+      { file: "stores.ts", line: 2, token: name },
+      { file: "Own.svelte", line: 3, token: name },
+    ]) {
+      expect(await coverageOf(files, site), site.file).toBe("partial");
+      expect(await renaming(files, site, ["fresh"]), site.file).toEqual({ fresh: "unaccounted_occurrence" });
+    }
   });
 
   it("reads a component tag in either spelling", async () => {
@@ -635,7 +729,49 @@ describe("a component's markup", () => {
       "App.vue":
         '<script setup>\nimport { MyCard } from "./card";\n</script>\n<template>\n  <my-card />\n</template>\n',
     };
-    expect(await coverageOf(files, { file: "card.ts", line: 1, token: "MyCard" })).toBe("partial");
+    const site = { file: "card.ts", line: 1, token: "MyCard" };
+    expect(await coverageOf(files, site)).toBe("partial");
+    // A brace in the text of a page is none of code.
+    const braces = files["App.vue"].replace("<my-card />", "<b>{</b><my-card /><b>}</b>");
+    expect(await coverageOf({ ...files, "App.vue": braces }, site)).toBe("partial");
+  });
+});
+
+describe("a page that takes a name from a module on the way", () => {
+  const data = "export const name = 1;\nexport const other = 2;\n";
+  const site = { file: "data.ts", line: 1, token: "name" };
+
+  it.each([
+    ["the name itself", "{ name }", 'export * from "./data";\n', "partial"],
+    ["its alias", "{ title }", 'export { name as title } from "./data";\n', "partial"],
+    [
+      "the alias of an alias",
+      "{ head }",
+      'export { name as title } from "./data";\nexport { title as head } from "./index";\n',
+      "partial",
+    ],
+    ["a default", "it", 'export { name as default } from "./data";\n', "partial"],
+    ["the alias of another name", "{ title }", 'export { name, other as title } from "./data";\n', "complete"],
+    ["another name", "{ other }", 'export { name as title, other } from "./data";\n', "complete"],
+  ])("leaves its list open only for %s", async (_label, taken, index, expected) => {
+    const files = {
+      "data.ts": data,
+      "index.ts": index,
+      "Page.astro": `---\nimport ${taken} from "./index";\n---\n<h1>Home</h1>\n`,
+    };
+    expect(await coverageOf(files, site)).toBe(expected);
+  });
+
+  it("lets a rename keep the name that a clause gives", async () => {
+    const files = (index: string, taken: string) => ({
+      "data.ts": data,
+      "index.ts": index,
+      "Page.astro": `---\nimport { ${taken} } from "./index";\n---\n<h1>Home</h1>\n`,
+    });
+    const alias = files('export { name as title } from "./data";\n', "title");
+    expect(await renaming(alias, site, ["fresh"])).toEqual({ fresh: "safe" });
+    const direct = files('export * from "./data";\n', "name");
+    expect(await renaming(direct, site, ["fresh"])).toEqual({ fresh: "unresolved_reference" });
   });
 });
 

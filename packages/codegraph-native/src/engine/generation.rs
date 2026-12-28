@@ -2,12 +2,14 @@
 
 use std::cell::LazyCell;
 use std::cmp::Reverse;
+use std::ops::Deref;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use super::facts::{lower, words_of, Bytes, FileFacts, Language, LowerError, Stored, TypePath};
-use super::mentions::{Importers, Mentions, Outdated, Source};
+use super::facts::{lower, words_of, AtRest, Bytes, FileFacts, Language, LowerError, Script, Stored, TypePath};
+use super::mentions::{said, Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
 use super::resolve::{has_member, resolve_file, resolve_imports, FileResults, ImportResults};
@@ -64,7 +66,10 @@ pub(crate) struct SourceFile {
     /// What TypeScript uses to see whether the text on disk changed.
     pub signature: Option<Arc<str>>,
     pub outcome: Outcome,
-    pub facts: Option<Arc<FileFacts>>,
+    /// See [`Generation::head`].
+    facts: Option<Arc<FileFacts>>,
+    /// See [`said`].
+    said: Arc<[KeyHash]>,
     /// False for a file whose text holds U+FFFD in place of bytes that are no UTF-8.
     pub is_utf8: bool,
     text: u64,
@@ -91,17 +96,23 @@ impl SourceFile {
         self.outcome.code()
     }
 
+    /// Takes over what the text says. At hand stays only what others ask of every file.
+    fn take_facts(&mut self, facts: &FileFacts, at_rest: AtRest) {
+        (self.said, self.facts) = (said(facts), Some(Arc::new(facts.closed(at_rest))));
+    }
+
     /// What a store keeps of the file, in the order of [`Kept::from_bytes`] and behind its sum. Nothing for one that
     /// has to be read again.
     pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
         // Written out, so that somebody has to say of a new field whether it is a part of what is kept.
-        let Self { path: _, language: _, signature: _, outcome, facts, is_utf8, text } = self;
-        let facts = facts.as_ref().filter(|_| outcome.is_reusable())?;
-        let mut bytes = vec![0; size_of::<u64>()];
+        let Self { path: _, language: _, signature: _, outcome, facts, said: _, is_utf8, text } = self;
+        let facts = facts.as_ref().filter(|_| outcome.is_reusable())?.at_rest()?.as_slice();
+        let mut bytes = Vec::with_capacity(facts.len() + 3 * size_of::<u64>());
+        bytes.resize(size_of::<u64>(), 0);
         (outcome.code() as u8).put(&mut bytes);
         is_utf8.put(&mut bytes);
         text.put(&mut bytes);
-        facts.put(&mut bytes);
+        bytes.extend_from_slice(facts);
         let (sum, rest) = bytes.split_at_mut(size_of::<u64>());
         sum.copy_from_slice(&hash_of(&*rest).to_le_bytes());
         Some(bytes)
@@ -114,9 +125,7 @@ pub(crate) struct Kept {
     outcome: Outcome,
     is_utf8: bool,
     text: u64,
-    bytes: Bytes,
-    /// Where the facts start in them.
-    at: usize,
+    facts: AtRest,
 }
 
 impl Kept {
@@ -131,7 +140,8 @@ impl Kept {
         let reusable = [Outcome::Read, Outcome::Failed(LowerError::TooDeep), Outcome::Failed(LowerError::TooLarge)];
         let outcome = reusable.into_iter().find(|outcome| outcome.code() == code)?;
         let (is_utf8, text) = Stored::take(&mut rest)?;
-        Some(Self { outcome, is_utf8, text, bytes: bytes.clone(), at: all.len() - rest.len() })
+        let facts = AtRest { bytes: bytes.clone(), at: all.len() - rest.len() };
+        Some(Self { outcome, is_utf8, text, facts })
     }
 }
 
@@ -146,7 +156,7 @@ pub(crate) struct Change {
 }
 
 pub(crate) enum ChangeKind {
-    Text(String),
+    Text(String, Option<Script>),
     /// From a store, in place of the text.
     Kept(Kept),
     NoText,
@@ -155,7 +165,8 @@ pub(crate) enum ChangeKind {
     Gone,
 }
 
-pub(crate) struct Generation {
+/// One immutable state of the project, in which all files are closed: most of what they say is only there as bytes.
+pub(crate) struct State {
     pub number: u64,
     /// The number of every path that this generation or one before it listed.
     numbers: Arc<HashedMap<PathKey, FileId>>,
@@ -175,6 +186,57 @@ pub(crate) struct Generation {
     mentions: OnceLock<Mentions>,
     /// What an earlier generation had there.
     outdated: Option<Outdated>,
+}
+
+/// A state as questions see it, with the files that are open. An open file takes three times the memory of a closed one, so
+/// whoever has asked much goes on with a new view of the same state ([`Self::settled`]). An older view lives as long as a
+/// question works on it.
+pub(crate) struct Generation {
+    state: Arc<State>,
+    /// What questions to this view have asked for.
+    opened: Arc<Open>,
+    /// What was open when it began: files that the update has just read, or popular ones. The others go with this view.
+    before: Vec<Arc<Open>>,
+    /// How many bytes of closed files can stay open for the next view.
+    room: usize,
+}
+
+/// See [`Generation::room`]. Whoever asks about every declaration of a project comes back to nearly all files, and opening
+/// them each time takes ten times as long as the answers.
+pub(crate) const MOST_OPEN: usize = 32 << 20;
+
+/// Files with all that they say at hand.
+struct Open {
+    files: Lazy<FileFacts>,
+    /// How many bytes they have when they are closed.
+    bytes: AtomicUsize,
+}
+
+impl Open {
+    fn new(files: usize) -> Self {
+        Self { files: (0..files).map(|_| OnceLock::new()).collect(), bytes: AtomicUsize::new(0) }
+    }
+
+    fn get(&self, id: FileId) -> Option<&Arc<FileFacts>> {
+        self.files.get(id.index())?.get()
+    }
+
+    /// Whether a file fits in without going over the `room`. From then on it counts.
+    fn has_room(&self, bytes: usize, room: usize) -> bool {
+        let fits = self.bytes.fetch_add(bytes, Ordering::Relaxed) + bytes <= room;
+        if !fits {
+            self.bytes.fetch_sub(bytes, Ordering::Relaxed);
+        }
+        fits
+    }
+}
+
+impl Deref for Generation {
+    type Target = State;
+
+    fn deref(&self) -> &State {
+        &self.state
+    }
 }
 
 /// Below this many files, numbers of deleted ones are not worth a fresh start.
@@ -211,8 +273,32 @@ impl UpdateStats {
 }
 
 impl Generation {
-    pub(crate) fn empty(rules: PathRules) -> Self {
-        Self {
+    fn new(state: State, before: Open, room: usize) -> Self {
+        let opened = Arc::new(Open::new(state.files.len()));
+        Self { state: Arc::new(state), opened, before: vec![Arc::new(before)], room }
+    }
+
+    /// The room for what an update leaves open, and for a look at many files. All of a project with 5 MB of source fits in.
+    /// With the whole room, one of 27 MB takes 90 MB more, and no answer comes measurably sooner.
+    fn small_room(&self) -> usize {
+        self.room / 4
+    }
+
+    /// A view of the same state for a look at many files. What it opens goes with it.
+    pub(crate) fn aside(&self) -> Self {
+        let before = std::iter::once(&self.opened).chain(&self.before).cloned().collect();
+        let (state, opened) = (self.state.clone(), Arc::new(Open::new(self.files.len())));
+        Self { state, opened, before, room: self.small_room() }
+    }
+
+    /// The view for the next question, if this one has used up its room.
+    pub(crate) fn settled(&self) -> Option<Self> {
+        let is_full = self.opened.bytes.load(Ordering::Relaxed) > self.room;
+        is_full.then(|| Self { before: vec![self.opened.clone()], room: self.room, ..self.aside() })
+    }
+
+    pub(crate) fn empty(rules: PathRules, room: usize) -> Self {
+        let state = State {
             number: 0,
             numbers: Arc::default(),
             files: Vec::new(),
@@ -226,7 +312,8 @@ impl Generation {
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
             outdated: None,
-        }
+        };
+        Self::new(state, Open::new(0), room)
     }
 
     /// About how many bytes it holds when everything was asked.
@@ -247,12 +334,13 @@ impl Generation {
         let threads = parallel::threads_for(changes.len(), threads);
         let started = Instant::now();
         // Whoever starts the largest text last keeps all other threads waiting, so it goes first.
-        let size = |change: &Change| if let ChangeKind::Text(text) = &change.kind { text.len() } else { 0 };
+        let size = |change: &Change| if let ChangeKind::Text(text, _) = &change.kind { text.len() } else { 0 };
         let mut order: Vec<_> = changes.iter().collect();
         if threads > 1 {
             order.sort_by_key(|change| Reverse(size(change)));
         }
-        let built = parallel::map(&order, threads, |change| self.build(rules, change));
+        let open = Open::new(numbers.len());
+        let built = parallel::map(&order, threads, |change| self.build(rules, change, &open));
         let mut stats = UpdateStats { facts_us: started.elapsed().as_micros() as u32, ..UpdateStats::default() };
         let (mut files, mut weight) = (self.files.clone(), self.weight);
         let mut states = Vec::with_capacity(built.len());
@@ -260,7 +348,7 @@ impl Generation {
         built.sort_unstable_by_key(|(change, _)| change.file);
         for (change, (file, rows)) in built {
             let old = files.get(change.file.index());
-            let is_read = matches!(change.kind, ChangeKind::Text(_));
+            let is_read = matches!(change.kind, ChangeKind::Text(..));
             stats.lowered += u32::from(is_read && file.facts.is_some() && !file.has_facts_of(old));
             weight = weight + file.weight() - old.map_or(0, SourceFile::weight);
             states.push((change.file, FileState { path: file.path.clone(), rows }));
@@ -277,7 +365,18 @@ impl Generation {
         let imports = carry_over(&self.imports, files.len(), |index, old| {
             files[index].has_facts_of(self.files.get(index)) && !touched(&old.reads, &changed)
         });
-        let mut next = Self {
+        // Whoever has edited one file goes on with the others, first with those that questions have asked for.
+        for last in std::iter::once(&self.opened).chain(&self.before) {
+            for (index, file) in files.iter().enumerate() {
+                let id = FileId(index as u32);
+                let is_left = file.has_facts_of(self.files.get(index)) && open.get(id).is_none();
+                let Some((head, facts)) = file.facts.as_ref().zip(last.get(id)).filter(|_| is_left) else { continue };
+                if open.has_room(head.bytes_at_rest(), self.small_room()) {
+                    open.files[index].get_or_init(|| facts.clone());
+                }
+            }
+        }
+        let state = State {
             number: self.number + 1,
             numbers,
             files,
@@ -292,8 +391,9 @@ impl Generation {
             mentions: OnceLock::new(),
             outdated: None,
         };
+        let mut next = Self::new(state, open, self.room);
         let news = LazyCell::new(|| self.news(&next));
-        next.results = carry_over(&self.results, next.files.len(), |index, old| {
+        let results = carry_over(&self.results, next.files.len(), |index, old| {
             let is_same = next.files[index].has_facts_of(self.files.get(index));
             // What modules give is asked for again, and the results only fall if the answer is another one.
             let holds = is_same && !touched(&old.reads.keys, &changed) && news.leaves(&old.reads, &next);
@@ -301,7 +401,10 @@ impl Generation {
             stats.dropped_results += u32::from(!holds);
             holds
         });
-        next.outdated = self.outdated(&next);
+        let outdated = self.outdated(&next);
+        drop(news);
+        let state = Arc::get_mut(&mut next.state).expect("nobody else has the state yet");
+        (state.results, state.outdated) = (results, outdated);
         (next, stats)
     }
 
@@ -340,10 +443,11 @@ impl Generation {
 
     /// What decides about a file in [`Self::mentions`], or nothing for one that this engine does not read.
     fn source(&self, id: FileId) -> Option<Source> {
-        let SourceFile { language, facts, is_utf8, .. } = self.files.get(id.index())?;
+        let SourceFile { language, facts, said, is_utf8, .. } = self.files.get(id.index())?;
         let has_clauses = facts.as_ref().is_some_and(|facts| facts.rules().renames_imports);
         let leads = if has_clauses { self.imports(id).cloned() } else { None };
-        Some(Source { family: (*language)?.family(), facts: facts.clone(), leads, is_utf8: *is_utf8 })
+        let (facts, said) = (facts.clone(), said.clone());
+        Some(Source { family: (*language)?.family(), facts, said, leads, is_utf8: *is_utf8 })
     }
 
     /// Which units import from which.
@@ -404,31 +508,31 @@ impl Generation {
 
     /// A project at the same place without files.
     pub(crate) fn emptied(&self) -> Self {
-        Self::empty(self.rules().clone())
+        Self::empty(self.rules().clone(), self.room)
     }
 
-    fn build(&self, rules: &PathRules, change: &Change) -> (SourceFile, Contribution) {
+    /// Reads one file. It stays `open` if there is room for it, because whoever has just read a file asks about it next.
+    fn build(&self, rules: &PathRules, change: &Change, open: &Open) -> (SourceFile, Contribution) {
         let mut file = SourceFile {
             path: change.path.clone(),
             language: change.language,
             signature: change.signature.clone(),
             outcome: Outcome::Gone,
             facts: None,
+            said: Arc::default(),
             is_utf8: change.is_utf8,
             text: 0,
         };
-        let text = match &change.kind {
-            ChangeKind::Text(text) => Some(text.as_str()),
-            ChangeKind::Kept(Kept { outcome, is_utf8, text, bytes, at }) => {
-                let stored = &mut &(**bytes).as_ref()[*at..];
-                let mut facts = FileFacts::take(stored).expect("the sum says that this engine wrote them");
+        let (text, script) = match &change.kind {
+            ChangeKind::Text(text, script) => (Some(text.as_str()), script.as_ref()),
+            ChangeKind::Kept(Kept { outcome, is_utf8, text, facts: at_rest }) => {
+                (file.outcome, file.is_utf8, file.text) = (*outcome, *is_utf8, *text);
+                let facts = FileFacts::from_rest(at_rest);
                 let rows = Row::of_file(rules, change.file, &change.path, change.language, Some(&facts));
-                // Others find in the rows what they need of the file, and nobody asks most files for more.
-                facts.leave_details(bytes.clone(), *at);
-                let (outcome, is_utf8, text, facts) = (*outcome, *is_utf8, *text, Some(Arc::new(facts)));
-                return (SourceFile { outcome, is_utf8, text, facts, ..file }, rows);
+                file.take_facts(&facts, at_rest.clone());
+                return (file, rows);
             }
-            ChangeKind::NoText => None,
+            ChangeKind::NoText => (None, None),
             ChangeKind::Gone => return (file, Contribution::default()),
             ChangeKind::Foreign => {
                 file.outcome = Outcome::Foreign;
@@ -461,24 +565,31 @@ impl Generation {
             if let Some(facts) = &same.facts {
                 // A new time stamp on the same text. The facts, and with them every result, stay the same objects.
                 file.outcome = same.outcome;
-                file.facts = Some(facts.clone());
-                return (file, rows_of(Some(facts)));
+                (file.facts, file.said) = (Some(facts.clone()), same.said.clone());
+                let is_moved = file.path != same.path;
+                let rows = if is_moved { rows_of(self.facts(change.file)) } else { self.tables.rows_of(change.file) };
+                return (file, rows);
             }
         }
         count(Work::FactsBuilt, 1);
         // A bug in one lowering must cost one file, not the project.
         let lowered = catch_unwind(AssertUnwindSafe(|| {
-            let (facts, problem) = lower(language, text);
+            let (facts, problem) = lower(language, text, script);
             let rows = rows_of(Some(&facts));
             (facts, problem, rows)
         }));
         let (facts, problem, rows) = lowered.unwrap_or_else(|_| {
-            let facts = words_of(language, text);
+            let facts = words_of(language, text, script);
             let rows = rows_of(Some(&facts));
             (facts, Some(LowerError::Failed), rows)
         });
         file.outcome = problem.map_or(Outcome::Read, Outcome::Failed);
-        file.facts = Some(Arc::new(facts));
+        let at_rest = facts.to_rest();
+        let stays = open.has_room(at_rest.as_slice().len(), self.small_room());
+        file.take_facts(&facts, at_rest);
+        if stays {
+            open.files[change.file.index()].get_or_init(|| Arc::new(facts));
+        }
         (file, rows)
     }
 
@@ -508,8 +619,30 @@ impl Generation {
         &self.listed
     }
 
+    /// What a file says. The first question that needs it opens the file.
     pub(crate) fn facts(&self, id: FileId) -> Option<&FileFacts> {
+        let head = self.head(id)?;
+        let open = || {
+            self.opened.bytes.fetch_add(head.bytes_at_rest(), Ordering::Relaxed);
+            self.at_hand(id).cloned().unwrap_or_else(|| Arc::new(head.opened()))
+        };
+        Some(self.opened.files[id.index()].get_or_init(open))
+    }
+
+    /// The facts of a file that is open here.
+    fn at_hand(&self, id: FileId) -> Option<&Arc<FileFacts>> {
+        self.opened.get(id).or_else(|| self.before.iter().find_map(|open| open.get(id)))
+    }
+
+    /// The same without the details, for which no file has to be open.
+    pub(crate) fn head(&self, id: FileId) -> Option<&FileFacts> {
         self.files.get(id.index())?.facts.as_deref()
+    }
+
+    /// The files that are open here.
+    #[cfg(test)]
+    pub(crate) fn opened(&self) -> impl Iterator<Item = FileId> + '_ {
+        (0..self.files.len()).map(|index| FileId(index as u32)).filter(|id| self.at_hand(*id).is_some())
     }
 
     /// The results of one file, worked out on the first request.
@@ -531,7 +664,7 @@ impl Generation {
 
     /// Where the imports of one file lead.
     pub(crate) fn imports(&self, id: FileId) -> Option<&Arc<ImportResults>> {
-        let facts = self.facts(id)?;
+        let facts = self.head(id)?;
         let resolve = || Arc::new(resolve_imports(id, facts, Reader::new(&self.tables, self)));
         Some(self.imports[id.index()].get_or_init(resolve))
     }
@@ -540,7 +673,7 @@ impl Generation {
     /// each import, and where one leads to a file of [`Self::beside`].
     pub(crate) fn sought(&self) -> Vec<String> {
         let imports =
-            || self.listed.iter().filter_map(|file| Some((self.facts(*file)?.language.family(), self.imports(*file)?)));
+            || self.listed.iter().filter_map(|file| Some((self.head(*file)?.language.family(), self.imports(*file)?)));
         let (mut known, mut asked) = (HashedSet::default(), HashedSet::default());
         let in_vain = imports().flat_map(|(family, imports)| imports.sought.iter().map(move |place| (family, place)));
         // Many files import the same module.

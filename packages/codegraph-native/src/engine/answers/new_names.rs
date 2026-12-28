@@ -54,7 +54,7 @@ pub(super) fn conflicts(
 /// The uses of a name in one file.
 pub(super) fn uses_of(facts: &FileFacts, name: Name) -> impl Iterator<Item = UseId> + '_ {
     count(Work::NamesSeen, facts.names.len());
-    let id = facts.names.iter().find(|(_, text)| text.name == name).map(|(id, _)| id);
+    let id = facts.names.iter().find(|(_, each)| *each == name).map(|(id, _)| id);
     let uses = id.into_iter().flat_map(|_| facts.uses.iter());
     uses.filter(move |(_, each)| Some(each.name) == id).map(|(id, _)| id)
 }
@@ -380,7 +380,7 @@ fn in_modules(generation: &Generation, targets: &HashSet<Declared>, (old, new): 
     };
     let own: HashSet<_> = targets.iter().filter(is_exported).copied().collect();
     let facts = own.iter().next().and_then(|each| generation.facts(each.file));
-    if facts.is_none_or(|facts| !facts.rules().has_export_clauses) {
+    if facts.is_none_or(|facts| facts.rules().exported.is_none()) {
         return Vec::new();
     }
     let ways = ways_out(generation, &own, old);

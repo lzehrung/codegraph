@@ -17,7 +17,7 @@ import {
   type AgentProjectSnapshot,
   type AgentSession,
 } from "./session.js";
-import { buildSymbolLookup, type SymbolLookup } from "./symbol-lookup.js";
+import { definitionWithId } from "./symbol-lookup.js";
 
 export type TypeHierarchyRequest = {
   root: string;
@@ -89,10 +89,9 @@ export async function findImplementationsWithSession(
     ...(request.limit !== undefined ? { limit: request.limit } : {}),
   });
   if (result.status !== "ok") throw new Error(result.reason);
-  const lookup = buildSymbolLookup(snapshot);
   const provenance = semanticProvenance(snapshot);
   const implementations = result.implementations.flatMap((match): ImplementationEntry[] => {
-    const def = lookup.defById.get(match.symbolId);
+    const def = definitionWithId(snapshot, match.symbolId);
     if (!def) return [];
     return [
       {
@@ -129,9 +128,8 @@ async function runTypeHierarchy(
     ...(request.limit !== undefined ? { limit: request.limit } : {}),
   });
   if (result.status !== "ok") throw new Error(result.reason);
-  const lookup = buildSymbolLookup(snapshot);
   const provenance = semanticProvenance(snapshot);
-  const relations = typeHierarchyRelations(snapshot, lookup, result.relations, provenance);
+  const relations = typeHierarchyRelations(snapshot, result.relations, provenance);
   return {
     ...responseEnvelope(snapshot, freshness, result.limit, result.omitted),
     target: semanticSymbolFromDef(snapshot, resolved.def),
@@ -142,12 +140,11 @@ async function runTypeHierarchy(
 
 export function typeHierarchyRelations(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   matches: readonly TypeHierarchyRelationMatch[],
   provenance: SemanticProvenance,
 ): TypeHierarchyRelation[] {
   return matches.flatMap((match): TypeHierarchyRelation[] => {
-    const def = lookup.defById.get(match.targetId);
+    const def = definitionWithId(snapshot, match.targetId);
     if (!def) return [];
     return [
       {

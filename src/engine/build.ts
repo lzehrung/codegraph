@@ -3,13 +3,15 @@ import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
-import { engineFactsStore, type EngineFactsStore } from "../indexer/build-cache/module-cache.js";
+import { engineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
-import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
+import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
+import { prepareSourceInput } from "../languages/file-prep.js";
+import { ANGULAR_JS_GLOBAL, extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { getLanguageById } from "../languages/registry.js";
+import { sfcFrameworkForLanguage } from "../languages/sfc.js";
 import type { LanguageDefinition } from "../languages/types.js";
 import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { parseJsonc } from "../util/comments.js";
@@ -17,8 +19,10 @@ import { mapLimit } from "../util/concurrency.js";
 import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { readGoManifests } from "../util/resolution/go.js";
+import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
+import { addBlocks, scriptOf } from "./components.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import {
   decodeDeclarations,
@@ -112,12 +116,15 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     await Promise.all([
       readGoManifests(directoriesOf(root, listed, "go-module"), readFound),
       readNodeManifests(root, listed, readFound, workspace),
+      readPythonManifests(directoriesOf(root, listed, "python-project"), readFound),
     ])
   ).flat();
   clock("engine-manifests");
   const update = origin.update(
     listed.map(({ file, language, signature }) => {
-      return { path: file, ...(language ? { language } : {}), ...(signature ? { signature } : {}) };
+      // Which language the script of a component has, only its text says.
+      const listedAs = language && sfcFrameworkForLanguage(language) ? "js" : language;
+      return { path: file, ...(listedAs ? { language: listedAs } : {}), ...(signature ? { signature } : {}) };
     }),
   );
   const staleFiles = (): OwnedFile[] => Array.from(update.stale(), (at) => listed[at]!).filter(isOwned);
@@ -172,11 +179,14 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   }
   const finished = update.finish(
     sources.map(({ text }) => text),
+    sources.map(({ text }, at) => (text === null ? undefined : scriptOf(stale[at]!.file, stale[at]!.language, text))),
     signed,
     sources.map(({ isUtf8 }) => isUtf8),
     manifests,
     threads,
   );
+  // What follows keeps this function alive until the index is finished, but not the text of the whole project.
+  sources = [];
   clock("engine-commit");
   // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
   // of a listed file that it would find later. The earlier state may have led to some that are gone, and whoever loses
@@ -202,20 +212,25 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
   const view = createView(engine, generation, listed, base);
-  await addAngularJsFacts(view, base, async (file) => knownText?.(file) ?? decodeBytes(await readBytes(file)).text);
+  await mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, opts));
+  const readText = async (file: string): Promise<string | null> =>
+    knownText?.(file) ?? decodeBytes(await readBytes(file)).text;
+  await addAngularJsFacts(view, base, readText, opts?.languageExtensions);
   clock("engine-modules");
-  /** Keeps what this build read. Facts under a signature have to be those of the content that it names. */
-  const keepFacts = (to: EngineFactsStore): void => {
-    if (stale.length) {
-      const numbers = generation.files();
-      const facts = generation.keep(staleAt.map((at) => numbers[at]!));
-      for (const [at, each] of stale.entries()) {
-        const own = signed[at] ? facts[at] : undefined;
-        if (own) rekeyed.push({ ...each, facts: own });
+  /** What this build read. Facts under a signature have to be those of the content that it names. */
+  function* factsRead(): Generator<OwnedFile & { facts: Uint8Array }> {
+    yield* rekeyed;
+    const numbers = generation.files();
+    for (let from = 0; from < stale.length; from += KEPT_AT_ONCE) {
+      const facts = generation.keep(staleAt.slice(from, from + KEPT_AT_ONCE).map((at) => numbers[at]!));
+      for (const [at, own] of facts.entries()) {
+        if (!own) continue;
+        if (signed[from + at]) yield { ...stale[from + at]!, facts: own };
+        // The collector would free what a large project has here long after the last row is written.
+        if (own.buffer.byteLength === own.byteLength) own.buffer.transfer(0);
       }
     }
-    to.keep(rekeyed);
-  };
+  }
   const rows = new Map(Array.from(view.files.values(), (row) => [row.module.file, row]));
   return {
     rows,
@@ -235,7 +250,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
         cache.misses += stale.length;
       }
       for (const { file } of stale) {
-        const { module, failure, fallbackReason } = rows.get(file)!;
+        const { module, failure, degraded, fallbackReason } = rows.get(file)!;
         if (failure) recordFileFailure(report, file, failure);
         const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
         if (!support) continue;
@@ -246,23 +261,23 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
           ...(fallbackReason ? { fallbackReason } : {}),
           ...(failure ? { error: failure } : {}),
         });
-        if (module.parserDegraded) {
-          recordParserBackendDegradation(report, {
-            file,
-            languageId: support.id,
-            nativeError: failure ?? "The source contains bytes that are not UTF-8",
-          });
-        }
+        if (degraded) recordParserBackendDegradation(report, { file, languageId: support.id, nativeError: degraded });
       }
     },
     publish: (index) => {
       attachEngineView(index, view);
       // Another build may have finished in between. Its state is as good a start for the next one.
       if (history && history.newest === base) history.newest = view;
-      if (store) keepFacts(store);
+      if (store && stale.length + rekeyed.length) store.keep(factsRead());
     },
   };
 }
+
+/** How many files a walk decodes at a time. More saves no time, and the engine reads the details of all of them. */
+const MOST_AHEAD = 256;
+
+/** How many files write their facts at a time: enough for all threads, and little memory. */
+const KEPT_AT_ONCE = 64;
 
 /** The text of a stale file, or null for none, and whether the bytes of the file are UTF-8. */
 type Source = { text: string | null; isUtf8: boolean };
@@ -379,29 +394,52 @@ function createView(
   }
   const pathOf = (number: number): string => paths.get(number) ?? generation.path(number);
   const decoded = new Map<number, EngineDeclarations>();
-  // Each question about a new file decodes as many others as there are by then. So one question stays small, and whoever
-  // walks through a project needs few of them.
+  // Whoever walks through a project asks for one file after the other, and each step reads further ahead. So the walk
+  // needs few questions, and one from elsewhere decodes no file but its own.
+  let order: number[] = [];
+  let next = -1;
+  let ahead = 1;
   const declarationsOf = (number: number): EngineDeclarations => {
     const known = decoded.get(number);
     if (known) return known;
-    const wanted = new Set([number]);
-    for (const other of files.keys()) {
-      if (wanted.size > decoded.size) break;
-      if (!decoded.has(other)) wanted.add(other);
-    }
+    if (!order.length) order = [...files.keys()];
+    const isStep = order[next] === number;
+    ahead = isStep ? Math.min(2 * ahead, MOST_AHEAD) : 1;
+    const wanted = isStep ? order.slice(next, next + ahead).filter((each) => !decoded.has(each)) : [number];
+    next = isStep ? next + ahead : order.indexOf(number) + 1;
     decodeDeclarations(generation.declarations(Uint32Array.from(wanted)), pathOf, (at, each) => decoded.set(at, each));
+    while (decoded.has(order[next]!)) next += 1;
     return decoded.get(number)!;
   };
-  const news = new Map<number, EngineModule>();
-  const columns = generation.modules(Uint32Array.from(numbers.values()), base?.generation);
-  decodeModules(columns, pathOf, (number, module) => news.set(number, module));
   const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);
-  for (const number of numbers.values()) {
-    const row = news.get(number) ?? base!.files.get(number)!;
+  for (const [number, row] of modulesOf(generation, numbers, pathOf, base)) {
     readListsFrom(row.module, lists);
     files.set(number, row);
   }
   return { binding, generation, files, numbers, declarationsOf };
+}
+
+/**
+ * The owned files, of which those that say what they said in `base` keep their row. This is no part of `createView`,
+ * because whatever a view keeps of that function would keep `base` as well, and through it every state before.
+ */
+function modulesOf(
+  generation: EngineGeneration,
+  numbers: ReadonlyMap<string, number>,
+  pathOf: (number: number) => string,
+  base: EngineView | undefined,
+): Map<number, EngineModule> {
+  const rows = new Map<number, EngineModule>();
+  const news = new Map<number, EngineModule>();
+  const decode = (files: Iterable<number>, before?: EngineGeneration): void => {
+    const columns = generation.modules(Uint32Array.from(files), ANGULAR_JS_GLOBAL, before);
+    decodeModules(columns, pathOf, (number, module) => news.set(number, module));
+  };
+  decode(numbers.values(), base?.generation);
+  // Where the blocks of a component lead also follows from other files, so its module is a new one each time.
+  decode([...numbers.values()].filter((number) => !news.has(number) && base!.files.get(number)!.note));
+  for (const number of numbers.values()) rows.set(number, news.get(number) ?? base!.files.get(number)!);
+  return rows;
 }
 
 /**
@@ -412,17 +450,18 @@ async function addAngularJsFacts(
   { files, generation }: EngineView,
   base: EngineView | undefined,
   readSource: (file: string) => Promise<string | null>,
+  languageExtensions: LanguageExtensionMap | undefined,
 ): Promise<void> {
   const users = [...files].filter(([number, row]) => row.hasAngular && row !== base?.files.get(number));
   await mapLimit(users, READ_CONCURRENCY, async ([number, { module }]) => {
     const known = base?.files.get(number);
-    const source = await readSource(module.file);
-    const support = supportForFileWithoutHeaderSample(module.file);
-    if (source === null || !support || !generation.holds(number, source)) return;
-    const isKept = !!known && !!base?.generation.holds(number, source);
+    const text = await readSource(module.file);
+    if (text === null || !generation.holds(number, text)) return;
+    const isKept = !!known && !!base?.generation.holds(number, text);
+    const { source, sup } = await prepareSourceInput(module.file, { source: text, languageExtensions });
     const facts = isKept
       ? known.module.angularJsFacts
-      : extractAngularJsFileFacts(source, parseSyntaxTree(source, support).tree ?? undefined);
+      : extractAngularJsFileFacts(source, parseSyntaxTree(source, sup).tree ?? undefined);
     if (facts) module.angularJsFacts = facts;
   });
 }

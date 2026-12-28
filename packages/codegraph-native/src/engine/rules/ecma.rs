@@ -25,6 +25,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::BLOCK, &["ambient_declaration", "module"]),
     ],
     quoted: ecma::quoted,
+    normal: None,
     has_type_names: true,
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
@@ -34,22 +35,24 @@ pub(super) static RULES: Rules = Rules {
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Unknown },
     constructor: None,
     telling_decls: 1,
-    import_target: |resolver, import| resolver.ecma_import_target(import),
-    export_target: |resolver, from| resolver.ecma_export_target(from),
-    imported: |resolver, import, usage| resolver.ecma_import(import, usage),
-    written_import: |resolver, at, import, usage| resolver.ecma_written_import(at, import, usage),
+    import_target: |resolver, import, from| resolver.ecma_import_target(import, from),
+    imported: |resolver, at, import, usage| resolver.ecma_import(at, import, usage),
+    // `export *` gives names to other files, and none to this one.
+    brought: |_, _, _| None,
+    module_name: |_| None,
+    holds: None,
     passes: |resolver| resolver.ecma_passes(),
-    exported: |resolver, export| resolver.ecma_exported(export),
+    exported: Some(|resolver, export| resolver.ecma_exported(export)),
     // The scopes of the file hold its own names and those of its imports.
     free: |resolver, _, name, usage| resolver.ecma_global(name, usage),
     outer: |resolver, file, name, usage| resolver.ecma_outer(file, name, usage),
     member: |resolver, receiver, name, usage, _| resolver.ecma_member(receiver, name, usage),
     key: |resolver, id, name, of| resolver.ecma_key(id, name, of),
-    outside: |resolver, at, id, receiver| resolver.ecma_outside(at, id, receiver),
-    outside_applied: |resolver, base, args| resolver.ecma_outside_applied(base, args),
+    outside: |resolver, at, id, receiver, args| match args {
+        [] => resolver.ecma_outside(at, id, receiver),
+        _ => resolver.ecma_applied(at.file(), at.name(id), args),
+    },
     built_in_call: |_, _, _, _| None,
-    // `const Alias = Class`
-    holds_types: true,
     // A property may hold any of several functions.
     calls_fields: false,
     renames_imports: true,
@@ -60,27 +63,23 @@ pub(super) static RULES: Rules = Rules {
         // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global object.
         (At::Dot, &[Reach::Shown, Reach::Global, Reach::Member]),
         (At::Key, &[Reach::Member]),
-        (At::Label, &[]),
+        // No call has labels, but the markup of a component sets and reads its properties by their names.
+        (At::Label, &[Reach::Member]),
     ],
-    has_module_values: true,
-    is_shown: None,
     related: Some(answers::members::related),
     unproven: answers::ecma::unproven,
-    opaque_package_doubts: false,
-    new_name_obstacle: Some(other_form),
+    new_name_obstacle: |generation, _, targets, sites, name| other_form(generation, targets, sites, name),
     parted: Some(answers::members::alike),
-    has_export_clauses: true,
     has_overloads: true,
-    // AngularJS
-    frameworks: &["angular"],
     files_behind: resolve::ecma_modules::files_behind,
-    global_objects: &resolve::ecma::GLOBAL_OBJECTS,
+    held: None,
+    global_objects: Some(&resolve::ecma::GLOBAL_OBJECTS),
     // Node runs a file inside of a function with these parameters, unless its end says that it is a module.
     given_names: |path| match path.rsplit('.').next() {
         Some("mjs" | "mts") => &[],
         _ => &["__dirname", "__filename", "exports", "module", "require"],
     },
-    roles: ecma::roles,
+    roles: |node, around, _| ecma::roles(node, around),
 };
 
 /// `<Button />` with a new name in lower case is an element of the page and no component, and a signature `new()` the

@@ -59,6 +59,7 @@ export function collect(id, options, texts) {
 // The language service's reference list and rename for every declared name,
 // stored as differences from what the site table already implies.
 function declarationAnswers(judge, declared, uses, sites, at) {
+  const wholes = new Set(judge.wholes().map((file) => positionKey(at([file, 1, 1]))));
   const identifierAt = new Set(sites.map((site) => positionKey(site.at)));
   return declared.map(({ site, file, offset, node }) => {
     const own = positionKey(site.at);
@@ -68,13 +69,20 @@ function declarationAnswers(judge, declared, uses, sites, at) {
     }));
     const listed = keyed(located.map((ref) => ref.p));
     listed.delete(own);
-    const strings = located.filter((ref) => ref.kind === "string" && !identifierAt.has(positionKey(ref.p)));
+    // A string can name the property that `{ name }` takes, and never the variable that it declares.
+    const isVariable = ts.isBindingElement(node.parent) && !node.parent.propertyName;
+    const isString = (ref) => ref.kind === "string" && !identifierAt.has(positionKey(ref.p));
+    const strings = isVariable ? [] : located.filter(isString);
+    // The name of a component stands for its file, so every other name of that file is one of its uses. The service does
+    // not follow `export { default as Card }`.
+    const whole = site.targets.find((target) => wholes.has(positionKey(target)));
+    const named = whole ? (uses.get(positionKey(whole)) ?? []) : [];
     const derived = keyed(uses.get(own) ?? []);
     const required = keyed([...derived.values()].filter((p) => listed.has(positionKey(p))));
     for (const ref of strings) required.set(positionKey(ref.p), ref.p);
     const record = {
       at: site.at,
-      optional: [...listed].filter(([key]) => !required.has(key)).map(([, p]) => p),
+      optional: [...keyed([...listed.values(), ...named])].filter(([key]) => !required.has(key)).map(([, p]) => p),
       strings: strings.map((ref) => ref.p),
       dropped: [...derived].filter(([key]) => !listed.has(key)).map(([, p]) => p),
     };
@@ -82,7 +90,7 @@ function declarationAnswers(judge, declared, uses, sites, at) {
     const rename = judge.rename(file, offset);
     if (rename.refused) return { ...record, rename: "refused" };
     if (rename.external) return { ...record, rename: "external" };
-    if (judge.hasUnseenBase(node)) return { ...record, rename: "unknown" };
+    if (rename.failed || judge.hasUnseenBase(node)) return { ...record, rename: "unknown" };
     const edits = new Map(
       rename.locations.map((edit) => {
         const p = at(judge.position(edit.file, edit.offset));

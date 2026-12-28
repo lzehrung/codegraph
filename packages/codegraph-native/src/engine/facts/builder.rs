@@ -11,7 +11,7 @@ use super::flow::Flow;
 use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
 use super::*;
-use crate::engine::name::{hash_of, HashedMap};
+use crate::engine::name::{hash_of, HashedMap, HashedSet};
 use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::text::Utf16Offsets;
 
@@ -37,11 +37,13 @@ struct Container {
     adds_to: Option<TermId>,
 }
 
+const UNSHARED: &str = "nobody has the names of a file that is still being read";
+
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
     offsets: Utf16Offsets<'s>,
     pub facts: FileFacts,
-    names: HashedMap<Name, NameId>,
+    pub(super) names: HashedMap<Name, NameId>,
     pub(super) docs: Docs,
     pub(super) bindings: Bindings,
     pub(crate) flow: Flow,
@@ -49,6 +51,10 @@ pub(crate) struct Builder<'s> {
     /// The roles that a name does not have although the syntax allows them, by its start.
     pub(super) lacking: HashedMap<usize, Roles>,
     pub(super) scope: ScopeId,
+    /// See [`Script::part`].
+    pub(super) part: Option<ScopeId>,
+    /// The names of variables that start their own value behind a `$`: `state` in `const state = $state(0)`.
+    pub(super) made: HashedSet<Name>,
     /// Where the node starts that was read last.
     at: usize,
     containers: Vec<Container>,
@@ -78,7 +84,7 @@ impl<'s> Builder<'s> {
             facts: FileFacts {
                 language,
                 lines,
-                names: Arena::default(),
+                names: Arc::default(),
                 bases: Vec::new(),
                 imports: Arena::default(),
                 exports: Arena::default(),
@@ -90,6 +96,7 @@ impl<'s> Builder<'s> {
                 passes_on: false,
                 shares: false,
                 is_untyped: false,
+                note: None,
                 details: Later::from(Details { scopes, terms, ..Details::default() }),
             },
             names: HashedMap::default(),
@@ -99,6 +106,8 @@ impl<'s> Builder<'s> {
             path_counts: HashedMap::default(),
             lacking: HashedMap::default(),
             scope,
+            part: None,
+            made: HashedSet::default(),
             at: 0,
             containers: Vec::new(),
         }
@@ -128,7 +137,8 @@ impl<'s> Builder<'s> {
 
     pub(crate) fn name(&mut self, text: &str) -> NameId {
         let name = Name::new(text);
-        *self.names.entry(name).or_insert_with(|| self.facts.names.push(NameText { name, text: text.into() }))
+        let names = Arc::get_mut(&mut self.facts.names).expect(UNSHARED);
+        *self.names.entry(name).or_insert_with(|| names.push(name, text))
     }
 
     /// The number of a name, if the file has it.
@@ -144,15 +154,34 @@ impl<'s> Builder<'s> {
         Id::new(0)
     }
 
+    /// The scope that a statement of the file stands in: that of the part with one of its own, or the module.
+    pub(super) fn scope_of(&self, statement: Node) -> ScopeId {
+        let is_inside = |part: &ScopeId| self.facts.scopes[*part].span.contains(self.span(statement));
+        self.part.filter(is_inside).unwrap_or(Self::module_scope())
+    }
+
+    /// Whether no function, block or namespace holds what stands directly in a scope.
+    pub(super) fn is_top(&self, scope: ScopeId) -> bool {
+        scope == Self::module_scope() || self.part == Some(scope)
+    }
+
     /// The scope that a hoisted name belongs to: the innermost function, namespace or module.
     pub(crate) fn function_scope(&self) -> ScopeId {
         let is_one = |kind| matches!(kind, ScopeKind::Function | ScopeKind::Namespace);
         let mut scopes = self.facts.scopes_from(self.scope);
-        scopes.find(|(_, each)| is_one(each.kind)).map_or(Self::module_scope(), |(id, _)| id)
+        scopes.find(|(id, each)| is_one(each.kind) || self.is_top(*id)).map_or(Self::module_scope(), |(id, _)| id)
     }
 
     /// Where a bare name can be a member, a function opens some type until the rule says which, or that there is none.
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
+        let scope = self.open(kind, span);
+        self.step_into(scope);
+        scope
+    }
+
+    /// Makes a scope inside the current one, for rules that stay outside a little longer: the value of a parameter is worked
+    /// out where the function stands.
+    pub(crate) fn open(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
         let (parent, container) = (Some(self.scope), self.container());
         let body = span.start;
         let is_open = kind == ScopeKind::Function && self.facts.rules().reaches(At::Bare, Reach::Member);
@@ -167,11 +196,14 @@ impl<'s> Builder<'s> {
             body,
             opening: is_open.then_some(Opening::Unsaid),
         };
-        self.scope = self.facts.scopes.push(scope);
+        self.facts.scopes.push(scope)
+    }
+
+    pub(crate) fn step_into(&mut self, scope: ScopeId) {
+        self.scope = scope;
         if self.flow.is_on {
-            self.flow.enter(kind);
+            self.flow.enter(self.facts.scopes[scope].kind);
         }
-        self.scope
     }
 
     pub(crate) fn leave(&mut self) {
@@ -280,16 +312,16 @@ impl<'s> Builder<'s> {
         container: TypePath,
     ) -> DeclId {
         let span = self.spelled_range(node);
-        if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
-            flags |= Flags::LOCAL;
-        }
         if self.facts.scopes[scope].kind == ScopeKind::Namespace {
             // Whoever reaches the namespace can go on to the name.
             flags |= Flags::EXPORTED;
         }
-        let has_values = matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type);
-        let side = if has_values { of_values } else { of_name };
-        let path = side(path_of(container, self.facts.name(name)));
+        if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
+            // Only something that exports it from there can give it to others.
+            let shown = if flags.has(Flags::MEMBER) { 0 } else { Flags::EXPORTED.0 };
+            flags = Flags(flags.0 & !shown) | Flags::LOCAL;
+        }
+        let path = kind.side(path_of(container, self.facts.name(name)));
         // Names inside code are counted apart, so that no body changes the identity of what others can name.
         let is_inner = flags.has(Flags::LOCAL) && !flags.has(Flags::MEMBER);
         let stable = self.numbered(if is_inner { hash_of((path, "inner")) } else { path });
@@ -304,7 +336,7 @@ impl<'s> Builder<'s> {
             scope,
             container,
             // Two local types may share a name in different blocks, so each keeps its own members.
-            path: if flags.has(Flags::LOCAL) { side(own_file_path(stable)) } else { path },
+            path: if flags.has(Flags::LOCAL) { kind.side(own_file_path(stable)) } else { path },
             stable,
             visible_from: 0,
             typing: Typing::Unknown,
@@ -397,7 +429,7 @@ impl<'s> Builder<'s> {
         (first, scope != Self::module_scope())
     }
 
-    fn binds(&self, scope: ScopeId, name: Name) -> bool {
+    pub(super) fn binds(&self, scope: ScopeId, name: Name) -> bool {
         self.bindings.contains_key(&(scope, name))
     }
 
@@ -411,7 +443,7 @@ impl<'s> Builder<'s> {
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
         let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
         let span = self.byte_span(&range);
-        let name = canonical(&self.source[range]);
+        let name = self.facts.rules().spelled(canonical(&self.source[range]));
         (span, self.name(&name))
     }
 
@@ -464,7 +496,6 @@ impl<'s> Builder<'s> {
     }
 
     /// [`Self::list`] for items that can say more than their term.
-    #[allow(dead_code, reason = "neither language of this phase needs it to tell what a call means")]
     pub(crate) fn tagged(&mut self, items: &[(TermId, Tag)]) -> List {
         let list = self.list(&items.iter().map(|(term, _)| *term).collect::<Vec<_>>());
         let said = (list.start..).zip(items).filter(|(_, (_, tag))| *tag != Tag::default());
@@ -506,15 +537,16 @@ impl<'s> Builder<'s> {
         let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
         let named: HashSet<_> = in_sets.chain(in_calls).collect();
         let in_tables = |id: DeclId, decl: &Decl| {
-            let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label) && !decl.flags.has(Flags::MEMBER);
-            !(variable && decl.flags.has(Flags::LOCAL)) || named.contains(&Binder::Decl(id))
+            let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label);
+            // The text around a script can name what a part of it declares.
+            !(variable && is_inner(decl)) || self.part == Some(decl.scope) || named.contains(&Binder::Decl(id))
         };
         let nameable = self.facts.decls.iter().filter(|(id, decl)| in_tables(*id, decl) && decl.narrows.is_none());
         self.facts.by_stable = nameable.map(|(id, decl)| (decl.stable, id)).collect();
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
         find_implementations(&mut self.facts);
         self.facts.passes_on = passes_on(&self.facts);
-        self.facts.names.shrink();
+        Arc::get_mut(&mut self.facts.names).expect(UNSHARED).shrink();
         self.facts.scopes.shrink();
         self.facts.decls.shrink();
         self.facts.uses.shrink();
@@ -532,8 +564,10 @@ fn own_parameters(facts: &mut FileFacts) {
     let (names, Details { decls, tags, signatures, .. }) = (&facts.names, &mut *facts.details);
     for function in decls.ids() {
         let Decl { signature: Some(signature), stable, .. } = decls[function] else { continue };
-        for parameter in tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter) {
-            decls[parameter].stable = hash_of((stable, names[decls[parameter].name].name));
+        let own = tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter);
+        // A call of a class can name a member by its label, which keeps its own.
+        for parameter in own.filter(|own| decls[*own].flags.has(Flags::PARAMETER)).collect::<Vec<_>>() {
+            decls[parameter].stable = hash_of((stable, names.name(decls[parameter].name)));
         }
     }
 }

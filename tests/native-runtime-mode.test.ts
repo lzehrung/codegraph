@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { runCliOrThrow } from "./helpers/cli.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { buildProjectIndex, type BuildReport } from "../src/index.js";
 import { collectModuleSpecifiersFromSource } from "../src/graphs.js";
@@ -129,6 +130,7 @@ describe("required native runtime", () => {
   });
 
   it("counts a failed native extraction once per file, including single-file component blocks", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await mkTmpDir("cg-native-failure-count-");
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n");
     await fsp.writeFile(

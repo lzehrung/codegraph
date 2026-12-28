@@ -90,3 +90,25 @@ export function toRelativeEdge(projectRoot: string, edge: Edge): Edge {
     ...(edge.includeForm ? { includeForm: edge.includeForm } : {}),
   };
 }
+
+/**
+ * How many different files and packages each file depends on, and how many files depend on it. Several edges to one
+ * neighbor count once, such as a type import beside a value import.
+ */
+export function countNeighbors(
+  edges: readonly Edge[],
+  keyOf: (file: string) => string = (file) => file,
+): { fanIn: Map<string, number>; fanOut: Map<string, number> } {
+  const neighbors = new Map<string, Set<string>>();
+  const fanIn = new Map<string, number>();
+  for (const { from, to } of edges) {
+    const file = keyOf(from);
+    const target = to.type === "file" ? keyOf(to.path) : `external:${to.name}`;
+    const known = neighbors.get(file);
+    if (known?.has(target)) continue;
+    if (known) known.add(target);
+    else neighbors.set(file, new Set([target]));
+    if (to.type === "file") fanIn.set(target, (fanIn.get(target) ?? 0) + 1);
+  }
+  return { fanIn, fanOut: new Map(Array.from(neighbors, ([file, known]) => [file, known.size])) };
+}

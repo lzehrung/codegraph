@@ -9,17 +9,18 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
-    ScopeKind, SignatureId, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    BuildTag, Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
+    ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
-use crate::engine::name::{HashedMap, HashedSet};
+use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
-/// `files`: [file, outcome, imports, errors, build tag, marks]. The marks are 1 for a file with export clauses, and 2
-/// for one that names a framework.
-/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
+/// `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
+/// for one that spells the given word. The note is what TypeScript gave with the script of the file.
+/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. The kind 5
+/// is a package around another import, on which the file does not depend by itself. What
 /// other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
 /// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
 /// of [`GraphColumns`], with a line of 0 when the name is missing.
@@ -104,17 +105,20 @@ fn target(target: ImportTarget) -> [u32; 2] {
     }
 }
 
-pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>) -> ModuleColumns {
+pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>, word: Name) -> ModuleColumns {
     let mut strings = Strings::default();
     let mut rows: [Vec<u32>; 3] = Default::default();
     for file in files {
         let [heads, imports, errors] = &mut rows;
         let outcome = generation.file(file).code();
-        let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
-            heads.extend([file.0, outcome, 0, 0, 0, 0]);
+        let Some((facts, targets)) = generation.head(file).zip(generation.imports(file)) else {
+            heads.extend([file.0, outcome, 0, 0, 0, 0, 0]);
             continue;
         };
-        let loaded = loaded_names(facts);
+        // Few files load anything, and the others need not be opened.
+        let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
+        let opened = if is_loading { generation.facts(file) } else { None };
+        let loaded = opened.map(loaded_names).unwrap_or_default();
         for (id, import) in facts.imports.iter() {
             let name = loaded.get(&id);
             let (kind, imported) = match import.kind {
@@ -125,6 +129,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
                 ImportKind::Default => (2, None),
                 ImportKind::Star => (3, None),
                 ImportKind::Effect | ImportKind::Dynamic => (4, None),
+                ImportKind::Around => (5, None),
             };
             let local = import.local.or(name.map(|decl| decl.name)).map_or(0, |name| strings.add(facts.text(name)) + 1);
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
@@ -146,6 +151,8 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let exported = facts.exports.iter().filter_map(|(id, export)| {
             Some((named(id)?, targets.exports[id.index()].unwrap_or(ImportTarget::Missing), export.type_only))
         });
+        // The address of the file itself is empty, and leads to no other one.
+        let exported = exported.filter(|(from, ..)| !from.is_empty());
         let mut loads = facts.imports.len() as u32;
         for (from, other, type_only) in others.chain(passed_on).chain(exported) {
             loads += 1;
@@ -162,10 +169,11 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             BuildTag::Other(_) | BuildTag::Test => None,
         });
         heads.extend([file.0, outcome, loads, facts.errors.len() as u32]);
-        let rules = facts.rules();
-        let is_named = |name: &&str| facts.names.iter().any(|(_, text)| *text.text == **name);
-        let marks = u32::from(rules.has_export_clauses) | u32::from(rules.frameworks.iter().any(is_named)) << 1;
-        heads.extend([tag.map_or(0, |tag| tag + 1), marks]);
+        let is_spelled = facts.names.iter().any(|(_, name)| name == word);
+        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
+        let marks = marks | u32::from(facts.rules().renames_imports) << 2;
+        let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
+        heads.extend([tag.map_or(0, |tag| tag + 1), marks, note]);
     }
     let [files, imports, errors] = rows.map(Uint32Array::from);
     ModuleColumns { strings: strings.list, files, imports, errors }
@@ -173,9 +181,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
 
 /// The variables that `const kit = await import("./kit")` makes a name of a whole module, like `import * as kit`.
 fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
-    // Few files load anything, and the others need not read their terms again.
-    let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
-    let named = facts.decls.iter().filter(|_| is_loading).filter_map(|(_, decl)| {
+    let named = facts.decls.iter().filter_map(|(_, decl)| {
         let Typing::Value(value) = decl.typing else { return None };
         let Term::Await(loaded) = facts.terms[value] else { return None };
         let Term::Loaded(import) = facts.terms[loaded] else { return None };
@@ -233,7 +239,8 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
         let before = exports.len();
         exported(facts, targets, &mut strings, exports);
         let count = ((exports.len() - before) / 8) as u32;
-        heads.extend([file.0, listed, count, u32::from(facts.rules().has_export_clauses)]);
+        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(facts.rules().renames_imports) << 1;
+        heads.extend([file.0, listed, count, marks]);
     }
     let [files, decls, exports] = rows.map(Uint32Array::from);
     DeclarationColumns { strings: strings.list, files, decls, exports }
@@ -269,7 +276,10 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
 }
 
 fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
-    if !facts.rules().has_export_clauses {
+    if facts.rules().exported.is_none() && facts.rules().renames_imports {
+        return given_away(facts, leads, strings, rows);
+    }
+    if facts.rules().exported.is_none() {
         // Every package-level name and method can be reached from other files of the package.
         let shared = |decl: &Decl| {
             let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);
@@ -301,6 +311,8 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
         let (mut lead, mut type_only) = (leads.exports[id.index()], export.type_only);
         let (kind, decl, from, imported) = match &export.target {
             ExportTarget::Open => continue,
+            // What stands for the file as a whole is no entry of its list.
+            ExportTarget::Namespace { from } if from.is_empty() => continue,
             ExportTarget::Own(decl) => (0, decl.index() as u32 + 1, 0, 0),
             ExportTarget::Local(own) => match declared.get(&facts.name(*own)) {
                 // The index finds a type by its name where that is what others see and no clause exports it.
@@ -340,6 +352,34 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
     }
     for base in facts.bases.iter().filter(|base| base.of == EXPORTS_PATH) {
         spread(facts, leads, base.term, strings, rows);
+    }
+}
+
+/// All names at the top of a file that others can take from it without a clause: what it declares and what it imports.
+fn given_away<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+    let is_top = |scope: Id<_>| scope == Builder::module_scope();
+    let is_given = |decl: &Decl| {
+        is_top(decl.scope)
+            && !decl.flags.has(Flags::MEMBER | Flags::REPLACED | Flags::SIGNATURE)
+            && decl.narrows.is_none()
+    };
+    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_given(decl)) {
+        rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+    }
+    for (id, import) in facts.imports.iter().filter(|(_, import)| is_top(import.scope)) {
+        let lead = leads.targets[id.index()];
+        let is_module = || leads.holds.iter().any(|(own, module)| *own == id && ImportTarget::File(*module) == lead);
+        let (kind, imported) = match import.kind {
+            _ if import.standing == Standing::Replaced => continue,
+            ImportKind::Named(name) if !is_module() => (2, strings.add(facts.text(name)) + 1),
+            ImportKind::Named(_) | ImportKind::Namespace => (3, 0),
+            ImportKind::Star => (4, 0),
+            _ => continue,
+        };
+        let name = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+        rows.extend([kind, name, 0, strings.add(&import.from) + 1, imported]);
+        rows.extend(target(lead));
+        rows.push(u32::from(import.type_only));
     }
 }
 
@@ -396,14 +436,13 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
     let mut edges = Vec::with_capacity(graph.edges.len() * 12);
     for edge in &graph.edges {
         edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
-        let is_overridable = edge.from.get(generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
-        edges.extend([edge.label as u32, u32::from(is_overridable)]);
-        let site = edge.site.zip(generation.facts(edge.from.file)).map(|(span, facts)| range(facts, span));
+        edges.extend([edge.label as u32, u32::from(edge.is_overridable)]);
+        let site = edge.site.zip(generation.head(edge.from.file)).map(|(span, facts)| range(facts, span));
         edges.extend(site.unwrap_or_default());
     }
     let mut calls = Vec::with_capacity(graph.outer_calls.len() * 16);
     for call in &graph.outer_calls {
-        let Some(facts) = generation.facts(call.file) else { continue };
+        let Some(facts) = generation.head(call.file) else { continue };
         let (span, origin) = match call.origin {
             Origin::Module => (Span { start: 0, end: facts.lines.len() }, 0),
             Origin::Anonymous(span, is_arrow) => (span, 1 + u32::from(is_arrow)),
@@ -470,7 +509,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    14
+    17
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

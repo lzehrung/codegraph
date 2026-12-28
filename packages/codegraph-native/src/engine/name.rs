@@ -12,7 +12,12 @@ pub(crate) struct Name(pub u64);
 
 impl Name {
     pub(crate) fn new(text: &str) -> Self {
-        Self(hash_of(text))
+        Self(hash_of(text) & !1 | u64::from(text.starts_with('_')))
+    }
+
+    /// Whether the text starts with an underscore, by which some languages keep a name to its own module.
+    pub(crate) fn is_underscored(self) -> bool {
+        self.0 & 1 == 1
     }
 }
 

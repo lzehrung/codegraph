@@ -1,4 +1,27 @@
 {
   "schemaVersion": 1,
+  "waiting": {
+    "rust": {
+      "brought": "`use kit::*` gives way to a name of the module.",
+      "module_name": "`mod kit` is `kit.rs` or `kit/mod.rs`.",
+      "holds": "`use kit::tools` binds a module or a type.",
+      "passes": "`pub use kit::*`.",
+      "exported": "`pub use kit::Row as Line`."
+    },
+    "ruby": {
+      "constructor": "`Box.new` runs `initialize`.",
+      "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
+      "held": "`Kit.public_send(name)`, and a module as a value."
+    },
+    "csharp": {
+      "has_type_names": "A place for a type sees only types: `Color Color`.",
+      "normal": "An accent can be a character of its own.",
+      "has_overloads": "`Show(int)` and `Show(string)`."
+    },
+    "kotlin": {
+      "conditions": "A source set decides which files a build has.",
+      "calls_fields": "A property with a function type runs when it is called."
+    }
+  },
   "sites": []
 }

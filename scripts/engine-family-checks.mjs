@@ -6,6 +6,9 @@
  * A file belongs to a family if a directory or the file has a name of the family as its first word: `facts/go/types.rs`,
  * `resolve/go_imports.rs`. All others are shared, apart from the lists of what exists and the tests. The kinds of nodes
  * that a grammar has are a language in disguise, so shared code that builds facts must not name them either.
+ *
+ * What one family alone answers is no question for the others, so each question needs two of them. One that waits for a
+ * family that the engine does not read yet stands in the baseline with that family and its reason, until the family comes.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -25,6 +28,9 @@ const SOURCE_FILE =
 
 /** What a kind or a field of a node is called in every grammar: `type_identifier`. */
 const NODE_KIND = /^"(?:[a-z]+(?:_[a-z]+)+|identifier|string)"$/;
+
+/** An answer that decides nothing: none, or a function that looks at nothing that it is given. */
+const NEUTRAL = /^(?:None|false|&\[\]|\|_(?:, _)*\| .*[^{])$/;
 
 /** The names, strings and marks of a Rust text, without comments and without what only tests compile. */
 function tokensOf(text) {
@@ -123,6 +129,31 @@ function findSites(root) {
   });
 }
 
+/** What is wrong with the questions: too few families answer one, or one waits for a family without a need. */
+function findLonelyQuestions(root, waiting) {
+  const rules = path.join(root, ENGINE, "rules");
+  const read = (file) => fs.readFileSync(path.join(rules, file), "utf8");
+  const [table] = /struct Rules \{[\s\S]*?^\}/m.exec(read("mod.rs"));
+  const questions = Array.from(table.matchAll(/^ {4}pub (\w+):/gm), ([, question]) => question);
+  const files = walk(rules).filter((file) => file !== "mod.rs");
+  const families = new Map(files.map((file) => [path.basename(file, ".rs"), read(file)]));
+  const nextFor = (question) => Object.keys(waiting).find((family) => Object.hasOwn(waiting[family], question));
+  const isAnswered = (question) => (text) => {
+    const [, answer] = new RegExp(`^ {4}${question}: (.*?),?$`, "m").exec(text) ?? [];
+    return answer !== undefined && !NEUTRAL.test(answer);
+  };
+  const gone = Object.values(waiting).flatMap(Object.keys);
+  return [
+    ...questions.flatMap((question) => {
+      const count = [...families.values()].filter(isAnswered(question)).length;
+      const next = nextFor(question);
+      if (count > 1) return next ? [`${question}: waits for ${next}, but two families answer it`] : [];
+      return next && !families.has(next) ? [] : [`${question}: answered by ${count} of ${families.size} families`];
+    }),
+    ...gone.filter((question) => !questions.includes(question)).map((question) => `${question}: nobody asks it`),
+  ];
+}
+
 /** Equal lines of a file are one entry with a count, so that moved code keeps its entry. */
 function grouped(sites) {
   const entries = new Map();
@@ -137,17 +168,18 @@ function grouped(sites) {
 }
 
 function readBaseline(file) {
-  if (!fs.existsSync(file)) return undefined;
+  if (!fs.existsSync(file)) return { waiting: {} };
   const baseline = JSON.parse(fs.readFileSync(file, "utf8"));
   if (baseline.schemaVersion !== 1 || !Array.isArray(baseline.sites))
     throw new Error("Invalid engine family baseline.");
-  return new Map(baseline.sites.map((site) => [`${site.file}\0${site.code}`, site]));
+  const sites = new Map(baseline.sites.map((site) => [`${site.file}\0${site.code}`, site]));
+  return { sites, waiting: baseline.waiting ?? {} };
 }
 
 function compare(root, write) {
   const file = path.join(root, BASELINE);
   const current = grouped(findSites(root));
-  const baseline = readBaseline(file);
+  const { sites: baseline, waiting } = readBaseline(file);
   const isNew = ([key, entry]) => entry.count > (baseline?.get(key)?.count ?? 0);
   const added = baseline || !write ? [...current].filter(isNew).map(([, entry]) => entry) : [];
   if (added.length) {
@@ -157,9 +189,16 @@ function compare(root, write) {
         "Ask a question of rules/mod.rs that every family answers, or move the code to a file of the family.",
     );
   }
+  const lonely = findLonelyQuestions(root, waiting);
+  if (lonely.length) {
+    throw new Error(
+      `Questions of ${ENGINE}/rules/mod.rs that have too few answers, or wait for no reason:\n${lonely.join("\n")}\n` +
+        `Move what one family alone answers to its files, or name in "waiting" of ${BASELINE} who answers next, and why.`,
+    );
+  }
   if (write) {
     const sites = [...current.values()].map(({ file: name, code, count }) => ({ file: name, code, count }));
-    fs.writeFileSync(file, `${JSON.stringify({ schemaVersion: 1, sites }, null, 2)}\n`);
+    fs.writeFileSync(file, `${JSON.stringify({ schemaVersion: 1, waiting, sites }, null, 2)}\n`);
     return console.log(`Wrote the engine family baseline: ${sites.length} entries.`);
   }
   const retired = [...(baseline ?? [])].filter(([key, entry]) => entry.count > (current.get(key)?.count ?? 0));

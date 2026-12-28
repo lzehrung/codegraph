@@ -62,6 +62,24 @@ export const NATIVE_WORKER_AUTO_FILE_THRESHOLD = 32;
 // Aim for roughly half a MiB per worker, while keeping at least two for parallel extraction.
 const NATIVE_WORKER_BYTES_PER_THREAD = 500 * 1024;
 
+/**
+ * Source bytes below which the pool costs more than it saves. Median of seven alternating cold builds, in milliseconds,
+ * without workers and with four, for languages that the Rust engine does not read:
+ *
+ * |    KB | files                | none | four | peak MB     |
+ * | ----- | -------------------- | ---- | ---- | ----------- |
+ * |   590 | 107 Python (Flask)   |  782 |  786 | 186 and 339 |
+ * |   801 | 82 Python (CPython)  |  580 |  639 | 177 and 328 |
+ * |   801 | 219 Ruby (RuboCop)   |  476 |  583 | 172 and 314 |
+ * |  1204 | 323 Ruby (RuboCop)   |  702 |  614 | 181 and 342 |
+ * |  1232 | 113 Python (CPython) |  775 |  636 | 187 and 336 |
+ * |  2347 | 145 PHP (Guzzle)     | 1666 | 1059 | 288 and 462 |
+ */
+export const NATIVE_WORKER_AUTO_BYTES = 2 * NATIVE_WORKER_BYTES_PER_THREAD;
+
+/** What a build has to parse outside the Rust engine. */
+type NativeWorkerWork = { fileCount: number; sourceBytes: number };
+
 type NativeWorkerPool = {
   run(task: NativeExtractTask | { tasks: NativeExtractTask[] }): Promise<unknown>;
   destroy(): Promise<void>;
@@ -73,13 +91,13 @@ export type WorkerPoolSetupResult = {
   startTime: number;
 };
 
-export function shouldEnableNativeWorkers(opts: BuildOptions | undefined, fileCount?: number): boolean {
+export function shouldEnableNativeWorkers(opts: BuildOptions | undefined, work: NativeWorkerWork): boolean {
   // Piscina starts a worker eagerly, so even an explicit request needs no pool without work.
-  if (fileCount === 0) return false;
+  if (!work.fileCount) return false;
   if (!isNativeTreeSitterAvailable()) return false;
   if (opts?.useNativeWorkers === false) return false;
   if (opts?.useNativeWorkers === true) return true;
-  return (fileCount ?? 0) >= NATIVE_WORKER_AUTO_FILE_THRESHOLD;
+  return work.fileCount >= NATIVE_WORKER_AUTO_FILE_THRESHOLD && work.sourceBytes >= NATIVE_WORKER_AUTO_BYTES;
 }
 
 /**
@@ -109,7 +127,7 @@ export function nativeWorkerWork(
   files: readonly string[],
   languageExtensions: LanguageExtensionMap | undefined,
   signatures: ReadonlyMap<string, { size: number }>,
-): { fileCount: number; sourceBytes: number } {
+): NativeWorkerWork {
   let fileCount = 0;
   let sourceBytes = 0;
   for (const file of files) {
@@ -173,9 +191,9 @@ function recordWorkerPoolError(report: WorkerPoolReport | undefined, error: Erro
 
 export async function setupWorkerPool(
   opts: BuildOptions | undefined,
-  work: { fileCount: number; sourceBytes: number },
+  work: NativeWorkerWork,
 ): Promise<WorkerPoolSetupResult> {
-  const shouldUseWorkers = shouldEnableNativeWorkers(opts, work.fileCount);
+  const shouldUseWorkers = shouldEnableNativeWorkers(opts, work);
   const report: WorkerPoolReport | undefined =
     shouldUseWorkers || opts?.useNativeWorkers !== undefined
       ? {

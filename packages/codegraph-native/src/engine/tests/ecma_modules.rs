@@ -338,11 +338,30 @@ fn a_required_module_is_bound_like_an_imported_one() {
     assert_eq!(at("const { size, ...rest } = require('./lib')\nuse(rest.run)\n"), run);
     assert_eq!(at("use(require('./lib').run)\n"), run);
     assert_eq!(at("async function go() { const lib = await import('./lib'); use(lib.run) }\n"), run);
+    // The first function gets what the promise holds, and another promise holds something else.
+    assert_eq!(at("import('./lib').then((lib) => use(lib.run))\n"), run);
+    assert_eq!(at("import('./lib').then(({ size, ...rest }) => use(rest.run))\n"), run);
+    for other in ["import('./lib').then(go, (lib) => use(lib.run))\n", "lib.then((lib) => use(lib.run))\n"] {
+        assert_eq!(at(other), "Unresolved(UnknownReceiver)", "{other}");
+    }
     // The name is known in the function only.
     assert_eq!(at("function go() { const { run } = require('./lib') }\nuse(run)\n"), "External");
     // Nobody knows what a name stands for that gets another value. An `import` is never set again.
     assert_eq!(at("let run = require('./lib').run\nrun = 1\nuse(run)\n"), "Ambiguous(SeveralMembers)");
     assert_eq!(at("import { run } from './lib'\nfor (run of []) {}\nuse(run)\n"), run);
+}
+
+/// The names of such a file are global, whatever a block for another module in it imports and exports.
+#[test]
+fn a_block_for_a_module_does_not_make_its_file_one() {
+    let block =
+        "declare module 'kit' {\n  import type { Mail } from './mail'\n  const it: Mail\n  export default it\n}\n";
+    let globals = format!("declare const flag: boolean\n{block}");
+    let user = "import './mail'\nflag\n";
+    let now =
+        Fixture::new(&[("globals.d.ts", &globals), ("mail.ts", "export type Mail = 1\n"), ("user.ts", user)]).now();
+    assert_eq!(ask(&now, "user.ts", user, "|flag"), ["globals.d.ts:1:15 flag"]);
+    assert_eq!(uses_of(&now, "globals.d.ts", &globals, "|flag", Purpose::Read), ["user.ts:2:1 flag"]);
 }
 
 #[test]
@@ -387,12 +406,61 @@ fn a_script_module_hands_out_what_its_syntax_proves() {
         "Unresolved(UnknownReceiver)"
     );
     // `exports` of its own is not the module's.
-    assert_eq!(at("function go(exports) { exports.run = 1 }\n", "run"), "Unresolved(UnknownName)");
+    for own in ["function go(exports) { exports.run = 1 }\n", "const exports = {}\nexports.run = 1\n"] {
+        assert_eq!(at(own, "run"), "Unresolved(UnknownName)", "{own}");
+        let loader = format!("const require = createRequire(__filename)\n{own}");
+        assert_eq!(at(&loader, "run"), "Unresolved(UnknownName)", "{loader}");
+    }
     // The name can be a variable of the function.
     let inner = "function go() { exports.run = run; function run() {} }\nfunction run() {}\n";
-    assert_eq!(at(inner, "run"), "Unresolved(Unsupported)");
+    assert_eq!(at(inner, "run"), "app/lib.js:1:45 run");
     // Which of two values the module has depends on the way through the program.
     assert_eq!(at("module.exports = { run: 1 }\nmodule.exports = go()\n", "run"), "Unresolved(UnknownReceiver)");
+}
+
+/// Old modules stand in a function, which keeps their names from the browser's. What they export is found as if it was not
+/// there, also after an edit inside of it.
+#[test]
+fn a_function_around_a_module_hides_nothing_that_it_exports() {
+    let user = "const kit = require('./lib')\nkit.run()\nconst { run } = kit\nrun()\nuse(kit)\n";
+    let mut project = Fixture::new(&[("lib.js", ""), ("user.js", user)]);
+    let mut said = |lib: String| {
+        let now = project.edit("lib.js", Some(&lib));
+        assert_eq!(everything(&now), everything(&project.fresh()), "{lib}");
+        let uses = uses_of(&now, "lib.js", &lib, &lib.replacen("run", "|run", 1), Purpose::Rename);
+        (ask(&now, "user.js", user, "|kit ="), ask(&now, "user.js", user, ".|run"), uses)
+    };
+    for module in [
+        "class Kit { run() {} }\nmodule.exports = new Kit()",
+        "class Kit { go() {} run() {} }\nmodule.exports = new Kit()",
+        "class Base { run() {} }\nclass Kit extends Base {}\nconst kit = new Kit()\nmodule.exports = kit",
+        "const kit = { run() {} }\nmodule.exports = kit",
+        "const run = () => 1\nmodule.exports = { run }",
+        "function kit() {}\nmodule.exports = kit\nmodule.exports.run = () => 1",
+        "function run() {}\nexports.run = run",
+        "var run = () => 1\nvar run = () => 2\nexports.run = run",
+    ] {
+        let plain = said(format!("\n{module}\n"));
+        assert!(plain.1[0].starts_with("lib.js:"), "{plain:?}");
+        for (before, after) in [
+            ("(function () {", "})()"),
+            ("(() => {", "})()"),
+            ("!function () {", "}.call(this)"),
+            ("if (typeof module === 'object') {", "}"),
+            ("define((require, exports, module) => {", "})"),
+            ("(function (make) { make(module, exports) })(function (module, exports) {", "})"),
+        ] {
+            assert_eq!(said(format!("{before}\n{module}\n{after}\n")), plain, "{before} {module}");
+        }
+    }
+}
+
+/// Every file sees the names at the top of a script, and none that a function in it keeps, although an export leads there.
+#[test]
+fn a_function_in_a_script_shares_no_name_with_other_files() {
+    let lib = "(() => { function run() {} module.exports = run })()\n";
+    let now = Fixture::new(&[("lib.ts", lib), ("user.ts", "run()\n")]).now();
+    assert_eq!(ask(&now, "user.ts", "run()\n", "|run"), ["External"]);
 }
 
 /// A `require` that the file declares loads whatever it was written for.
@@ -453,14 +521,11 @@ fn an_export_that_does_not_lead_back_leaves_its_list_open() {
         uses_of(&now, "lib.js", &lib, marked, Purpose::Read)
     };
     for lib in [
-        // A name that only a function or a block knows.
-        "function set() { class |Job {} module.exports = Job }\nset()\n",
-        "if (typeof module === 'object') { class |Job {} exports = module.exports = Job }\n",
-        "function set(|Job) { module.exports = Job }\nset(class {})\n",
-        "(() => { let |run = 1; exports.run = run })()\n",
-        "(() => { function |go() {} module.exports = { run: 1, go } })()\n",
+        // Two functions that each set it.
+        "(() => { class |Job {} module.exports = Job })()\n(() => { class Job {} module.exports = Job })()\n",
+        "(() => { function run() {} exports.run = run })()\n(() => { function |run() {} exports.run = run })()\n",
         // A name that an exported expression reads.
-        "function set() { class |Job {} module.exports = new Job() }\nset()\n",
+        "function set() { function |Job() {} module.exports = new Job() }\nset()\n",
         "function set(|run) { exports.run = run.bind(null) }\nset(() => {})\n",
         "class |Job {}\nmodule.exports = now ? Job : null\n",
         "class |Job {}\nmodule.exports = (Job)\n",
@@ -480,6 +545,15 @@ fn an_export_that_does_not_lead_back_leaves_its_list_open() {
     }
     let whole = ["user.js:1:7 Job", "user.js:2:5 Job"];
     let named = ["user.js:3:9 run", "user.js:4:1 run"];
+    // So does one that only the function or the block knows.
+    for (lib, end) in [
+        ("function set() { class |Job {} module.exports = Job }\nset()\n", "1:48"),
+        ("if (typeof module === 'object') { class |Job {} exports = module.exports = Job }\n", "1:75"),
+        ("function set(|Job) { module.exports = Job }\nset(class {})\n", "1:38"),
+        ("(function () { const |Job = class {}; module.exports = Job }).call(this)\n", "1:55"),
+    ] {
+        assert_eq!(uses(lib), [&format!("lib.js:{end} Job"), whole[0], whole[1]], "{lib}");
+    }
     // A name of the module that a function or a block exports leads back.
     let found = uses("class |Job {}\nfunction set() { module.exports = Job }\nset()\n");
     assert_eq!(found, ["lib.js:2:35 Job", whole[0], whole[1]]);
@@ -493,6 +567,7 @@ fn an_export_that_does_not_lead_back_leaves_its_list_open() {
     assert_eq!(found[found.len() - 2..], named);
     // An object of a class of the module is not the class, and what a function in the expression reads stays there.
     assert_eq!(uses("class |Job {}\nmodule.exports = new Job()\n"), ["lib.js:2:22 Job"]);
+    assert_eq!(uses("(() => { class |Job {} module.exports = new Job() })()\n"), ["lib.js:1:44 Job"]);
     assert_eq!(uses("(() => { let |size = 1; module.exports = make(() => size) })()\n"), ["lib.js:1:52 size"]);
     // What a function that is a value holds is its own.
     assert_eq!(uses("exports.run = function () { let |go = 1; go }\n"), ["lib.js:1:41 go"]);
@@ -814,5 +889,30 @@ fn a_comment_can_refer_to_a_file() {
     {
         project.edit(path, text);
         assert_eq!(everything(&project.now()), everything(&project.fresh()), "{path} {text:?}");
+    }
+}
+
+/// Node gives the object of all exports to whoever imports a CommonJS file by its default.
+#[test]
+fn the_default_of_a_commonjs_module_is_all_that_it_exports() {
+    let user = "import lib from './lib'\nlib.run()\nuse(lib)\n";
+    let at = |lib: &str, quote: &str| meant(&[("app/lib.js", lib)], user, quote);
+    for (lib, run) in [
+        ("exports.run = () => 1\n", "app/lib.js:1:9 run"),
+        ("module.exports.run = () => 1\n", "app/lib.js:1:16 run"),
+        ("module.exports = { size: 1, run() {} }\n", "app/lib.js:1:29 run"),
+        ("function run() {}\nmodule.exports = { run }\n", "app/lib.js:1:10 run"),
+    ] {
+        assert_eq!([at(lib, "(|lib"), at(lib, "lib.|run")], ["module app/lib.js", run], "{lib}");
+    }
+    // A module of clauses has a default or none, and a CommonJS file can say itself what it is.
+    for (lib, expected) in [
+        ("export const run = 1\n", "Unresolved(UnknownName)"),
+        ("export const run = 1\nexports.size = 2\n", "Unresolved(UnknownName)"),
+        ("export default 1\n", "app/lib.js:1:1 default"),
+        ("module.exports = class Kit { run() {} }\n", "app/lib.js:1:24 Kit"),
+        ("exports.run = 1\nexports.default = 2\n", "app/lib.js:2:9 default"),
+    ] {
+        assert_eq!(at(lib, "(|lib"), expected, "{lib}");
     }
 }

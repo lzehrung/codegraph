@@ -1197,6 +1197,46 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a default import of a CommonJS file": {
+    why: "Node gives the object of all exports to whoever imports such a file by its default.",
+    files: {
+      "lib.js": "exports.run = function () {};\n",
+      "use.js": 'import lib from "./lib";\nlib.run();\n',
+    },
+    uses: [
+      {
+        file: "use.js",
+        line: 2,
+        token: "lib",
+      },
+      {
+        file: "use.js",
+        line: 2,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.js",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["not_found"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib.js:1:1", "lib.js:1:9"],
+      kinds: ["module", "function"],
+      references: ["complete lib.js:1:9 use.js:2:5"],
+      safe: [true],
+      calls: [],
+    },
+  },
   "a declaration with overloads": {
     why: "The overloads of a function are one thing: they share their uses, their export and a new name.",
     files: {
@@ -1461,41 +1501,6 @@ export const ENGINE_DIFFERENCES = table({
       kinds: ["variable"],
       references: ["complete a.ts:3:3 a.ts:5:36"],
       safe: [true],
-      calls: [],
-    },
-  },
-  "an export inside a function": {
-    why: "Nobody proves that the function runs, so the answer is cautious.",
-    files: {
-      "lib.js": "(function () {\n  function Box() {}\n  module.exports = Box;\n})();\n",
-      "use.js": 'const Box = require("./lib");\nnew Box();\n',
-    },
-    uses: [
-      {
-        file: "use.js",
-        line: 2,
-        token: "Box",
-      },
-    ],
-    declarations: [
-      {
-        file: "lib.js",
-        line: 2,
-        token: "Box",
-      },
-    ],
-    typescript: {
-      gotos: ["lib.js:2:12"],
-      kinds: ["default"],
-      references: ["complete lib.js:2:12 lib.js:3:20 use.js:1:7 use.js:2:5"],
-      safe: [true],
-      calls: [],
-    },
-    rust: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial lib.js:2:12 lib.js:3:20"],
-      safe: [false],
       calls: [],
     },
   },

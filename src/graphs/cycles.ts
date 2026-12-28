@@ -149,7 +149,6 @@ export function findDetailedCycles(
     const internalEdges: CycleInternalEdge[] = [];
     const entryEdges: CycleInternalEdge[] = [];
     let internalEdgeCount = 0;
-    let fanInFromOutside = 0;
 
     for (const nodeIndex of component) {
       for (const edge of incomingFileEdges[nodeIndex]!) {
@@ -157,12 +156,12 @@ export function findDetailedCycles(
           internalEdgeCount += 1;
           internalEdges.push(edge);
         } else {
-          fanInFromOutside += 1;
           entryEdges.push(edge);
         }
       }
     }
 
+    const fanInFromOutside = new Set(entryEdges.map((edge) => edge.from)).size;
     const priorityScore = files.length * 3 + fanInFromOutside * 2 + internalEdgeCount;
     const couplingForEdge = (edge: CycleInternalEdge): number =>
       options.symbolCoupling?.get(`${edge.from} -> ${edge.to}`) ?? 0;

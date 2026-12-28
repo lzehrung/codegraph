@@ -53,7 +53,7 @@ import { clearMemoryJsonCandidates } from "./json-candidates.js";
 import type { EngineHistory, EngineView } from "../../engine/view.js";
 import { lruMapGet } from "../../util/lru-map.js";
 
-import { getImplementationFingerprint } from "./options.js";
+import { CORE_ALGORITHM_EPOCH, getImplementationFingerprint } from "./options.js";
 
 // v9: Java static member and owner facts restrict static star imports.
 const PARSED_CACHE_VERSION = 9;
@@ -1166,8 +1166,8 @@ export type EngineFactsStore = {
     exact: (Uint8Array | undefined)[];
     unsigned?: ReadonlyMap<string, RawEngineFacts>;
   };
-  /** Keeps the facts of files in place of what was kept of them before. */
-  keep(files: readonly (EngineFactsFile & { facts: Uint8Array })[]): void;
+  /** Keeps the facts of files in place of what was kept of them before. Each is written before it asks for the next. */
+  keep(files: Iterable<EngineFactsFile & { facts: Uint8Array }>): void;
 };
 
 /**
@@ -1182,7 +1182,9 @@ export function engineFactsStore(
 ): EngineFactsStore | undefined {
   if (opts?.cache !== "disk") return undefined;
   const { toRelative } = createRootPathMapper(projectRoot);
-  const keyOf = ({ language, signature }: EngineFactsFile): string => `${signature}:${language}:${engineBuild}`;
+  // TypeScript takes a component apart before the engine reads its script, so the facts follow this code as well.
+  const keyOf = ({ language, signature }: EngineFactsFile): string =>
+    `${signature}:${language}:${engineBuild}:${CORE_ALGORITHM_EPOCH}`;
   const attempt = (use: () => void): void => {
     try {
       use();
@@ -1220,7 +1222,6 @@ export function engineFactsStore(
       return { exact, ...(unsigned ? { unsigned } : {}) };
     },
     keep: (files) => {
-      if (!files.length) return;
       attempt(() => {
         const cache = getDiskModuleCache(projectRoot, opts);
         const now = Date.now();

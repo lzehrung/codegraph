@@ -6,10 +6,11 @@ use std::sync::Arc;
 use crate::engine::answers::{
     graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
 };
-use crate::engine::facts::{Language, UseId};
-use crate::engine::generation::{Generation, UpdateStats};
+use crate::engine::facts::{Beside, FileFacts, Language, Script, UseId};
+use crate::engine::generation::{Generation, UpdateStats, MOST_OPEN};
 use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
 use crate::engine::tables::{FileId, PathRules};
+use crate::engine::text::Span;
 use crate::engine::update::{Listing, Reading, Update};
 
 /// Runs `work` with the stack that the engine gives its own workers, but without its optimizations.
@@ -21,6 +22,7 @@ pub(super) fn on_deep_stack(work: impl FnOnce() + Send + 'static) {
 pub(super) struct Fixture {
     now: Arc<Generation>,
     fold_case: bool,
+    room: usize,
     files: BTreeMap<String, String>,
     pub last: UpdateStats,
 }
@@ -30,14 +32,58 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "go" => Some(Language::Go),
         "ts" | "mts" | "cts" => Some(Language::TypeScript),
         "tsx" => Some(Language::Tsx),
-        "js" | "jsx" | "mjs" | "cjs" => Some(Language::JavaScript),
+        "js" | "jsx" | "mjs" | "cjs" | "part" => Some(Language::JavaScript),
+        "py" | "pyi" => Some(Language::Python),
         _ => None,
     }
 }
 
+/// The script of a `.part` file. Its lines that start with `<` are something else and use each of their words: behind a
+/// dot as a member, behind a `-` as a key, elsewhere as a name, in a line that starts with `<<` also as a key, and in front
+/// of a `/` as one if the script writes it. In front of a `=` it sets something, behind a `$` it is a store, and behind `<?`
+/// nobody knows.
+/// What stands between a line `<>` and the next such line has a scope of its own.
+fn script_in(path: &str, source: &str) -> Option<Script> {
+    if !path.ends_with(".part") {
+        return None;
+    }
+    let (mut text, mut beside, mut at) = (String::new(), Vec::new(), 0);
+    for line in source.split_inclusive('\n') {
+        if !line.starts_with('<') {
+            text.push_str(line);
+            at += line.len() as u32;
+            continue;
+        }
+        let mut before = ' ';
+        for word in line.split_inclusive(|each: char| !each.is_alphanumeric()) {
+            let name = word.trim_end_matches(|each: char| !each.is_alphanumeric());
+            let span = Span { start: at, end: at + name.len() as u32 };
+            let is_bare = before != '.' && before != '-' && !line.starts_with("<?");
+            let is_member = before == '.';
+            let is_key = before == '-' || line.starts_with("<<");
+            let (is_set, is_stored) = (word.ends_with('='), before == '$');
+            let is_own_key = word.ends_with('/');
+            if !name.is_empty() {
+                let name = name.to_string();
+                beside.push(Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored });
+            }
+            before = word.chars().last().unwrap();
+            at += word.len() as u32;
+        }
+        text.push_str(&" ".repeat(line.trim_end().len()));
+        text.push_str(&line[line.trim_end().len()..]);
+    }
+    let part = source.split_once("\n<>\n").map(|(before, own)| {
+        let (start, length) = (before.len() + "\n<>\n".len(), own.find("\n<").map_or(own.len(), |at| at + 1));
+        Span { start: start as u32, end: (start + length) as u32 }
+    });
+    let note = Some(format!("note on {} bytes", source.len()).into());
+    Some(Script { language: Language::TypeScript, text, part, beside, note })
+}
+
 fn is_manifest(path: &str) -> bool {
-    const NAMES: [&str; 6] =
-        ["go.mod", "go.work", "node_modules", "package.json", "tsconfig.base.json", "tsconfig.json"];
+    const NAMES: [&str; 7] =
+        ["go.mod", "go.work", "node_modules", "package.json", "pyproject.toml", "tsconfig.base.json", "tsconfig.json"];
     NAMES.iter().any(|name| path.ends_with(&format!("/{name}")))
 }
 
@@ -70,9 +116,15 @@ impl Fixture {
 
     /// A project on a file system that may take two spellings of a path for one file.
     pub(super) fn on_disk(files: &[(&str, &str)], fold_case: bool) -> Self {
+        Self::with_room(files, fold_case, MOST_OPEN)
+    }
+
+    /// A project in which so many bytes of closed files can stay open for the next question.
+    pub(super) fn with_room(files: &[(&str, &str)], fold_case: bool, room: usize) -> Self {
         let mut fixture = Self {
-            now: Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case })),
+            now: Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case }, room)),
             fold_case,
+            room,
             files: files.iter().map(|(path, text)| (format!("/p/{path}"), text.to_string())).collect(),
             last: UpdateStats::default(),
         };
@@ -83,7 +135,7 @@ impl Fixture {
     /// The same files, none of them read yet, in an engine that never saw another state.
     pub(super) fn unread(&self) -> Self {
         let rules = PathRules { root: "/p".into(), fold_case: self.fold_case };
-        Self { now: Arc::new(Generation::empty(rules)), ..self.clone() }
+        Self { now: Arc::new(Generation::empty(rules, self.room)), ..self.clone() }
     }
 
     /// Writes a file, or deletes it, and makes the next generation.
@@ -139,8 +191,8 @@ impl Fixture {
         // This stands where bytes were no text.
         let is_utf8 = |text: &str| !text.contains('\u{FFFD}');
         let reading = |index: &usize| {
-            let text = sources[*index].1;
-            Reading { text: read(text), is_signed: true, is_utf8: is_utf8(text) }
+            let (path, text) = sources[*index];
+            Reading { text: read(text), script: script_in(path, text), is_signed: true, is_utf8: is_utf8(text) }
         };
         let texts = update.stale().iter().map(reading).collect();
         let manifests = manifests.into_iter().map(|(path, text)| (path.as_str().into(), read(text))).collect();
@@ -213,7 +265,7 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
         let results = generation.results(file).unwrap();
         for (id, each) in facts.uses.iter() {
             let from = place(generation, file, each.span.start, facts.text(each.name));
-            lines.push(format!("{from} -> {}", describe(generation, file, results.uses[id.index()])));
+            lines.push(format!("{from} -> {}", describe(generation, file, results.of(id))));
         }
         let imports = generation.imports(file).unwrap();
         let leads = imports.targets.iter().map(|target| Some(*target)).chain(imports.exports.iter().copied());
@@ -250,6 +302,9 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
     lines.extend(
         graph.outer_calls.iter().map(|call| format!("{:?} calls {} at {:?}", call.origin, at(call.to), call.at)),
     );
+    // What all states share has no details, because there they would stay.
+    let mut heads = generation.listed().iter().filter_map(|id| generation.head(*id));
+    assert!(!heads.any(FileFacts::is_opened));
     lines
 }
 
@@ -267,18 +322,22 @@ pub(super) fn ask(generation: &Generation, path: &str, source: &str, quote: &str
     let file = file_id(generation, path);
     let facts = generation.facts(file).unwrap();
     let results = generation.results(file).unwrap();
-    facts.uses_at(offset).map(|id| describe(generation, file, results.uses[id.index()])).collect()
+    facts.uses_at(offset).map(|id| describe(generation, file, results.of(id))).collect()
 }
 
 /// The places that use the declaration at the character after the `|` in `quote`, then whatever keeps the list from
 /// being complete, and for a rename whatever else stands against it.
 pub(super) fn uses_of(generation: &Generation, path: &str, source: &str, quote: &str, purpose: Purpose) -> Vec<String> {
+    listed_as(generation, &references(generation, declared_in(generation, path, source, quote), purpose, 1))
+}
+
+/// The declaration at the character after the `|` in `quote`.
+pub(super) fn declared_in(generation: &Generation, path: &str, source: &str, quote: &str) -> Declared {
     let offset = offset_of(path, source, quote);
     let file = file_id(generation, path);
     let facts = generation.facts(file).unwrap();
     let declared = facts.decls.iter().find(|(_, decl)| decl.span.start == offset).map(|(id, _)| id);
-    let target = Declared { file, decl: declared.unwrap_or_else(|| panic!("{quote} declares nothing")) };
-    listed_as(generation, &references(generation, target, purpose, 1))
+    Declared { file, decl: declared.unwrap_or_else(|| panic!("{quote} declares nothing")) }
 }
 
 /// The places of a list, then whatever keeps it from being complete and stands against a new name.

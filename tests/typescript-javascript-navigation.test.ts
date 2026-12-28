@@ -2522,7 +2522,9 @@ describe("TypeScript and JavaScript navigation", () => {
         line: 2,
         column: columnOf(use, 2, "W"),
       });
-      expect(result.status).toBe("not_found");
+      // The default is the object of all exports, and none of them.
+      const kind = result.status === "ok" ? result.definition.kind : result.status;
+      expect(kind).toBe(byEngine("a default import of a CommonJS file", "not_found", "module"));
 
       for (const graph of [await buildSymbolGraph(fixture.index), await buildSymbolGraphDetailed(fixture.index)]) {
         const importNode = [...graph.nodes.values()].find(
@@ -2751,21 +2753,20 @@ describe("TypeScript and JavaScript navigation", () => {
     const use = ['const W = require("./widget");', "function run() { return new W().render(); }", ""].join("\n");
     const fixture = await project({ "widget.js": widget, "use.js": use });
     try {
-      const isFollowed = byEngine("an export inside a function", true, false);
       const module = fixture.index.byFile.get(fileIdentityKey(fixture.file("widget.js")));
       const exported = module?.exports.map((entry) =>
         entry.type === "local" ? [entry.exportedAs, entry.target.range.start.line] : [entry.type],
       );
-      expect(exported).toEqual(isFollowed ? [["default", 3]] : []);
+      expect(exported).toEqual([["default", 3]]);
 
       const result = await goToDefinition(fixture.index, {
         file: fixture.file("use.js"),
         line: 2,
         column: columnOf(use, 2, "render"),
       });
-      // Whoever is cautious finds nothing, and never the class outside.
-      const target = result.status === "ok" ? result.definition.range.start.index : result.status;
-      expect(target).toBe(isFollowed ? tokenIndex(widget, 3, "render") : "not_found");
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") return;
+      expect(result.definition.range.start.index).toBe(tokenIndex(widget, 3, "render"));
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
     }

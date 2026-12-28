@@ -10,6 +10,9 @@ export type EngineListedFile = { path: string; language?: string; signature?: st
 /** A manifest without a text exists and could not be read. */
 export type EngineManifest = { path: string; text?: string };
 
+/** What of a text is script, in a file that holds something else as well (`EngineScript` in the binding). */
+export type EngineScript = { language: string; text: string; names: string[]; places: Uint32Array; note?: string };
+
 /** What it took to make a generation. */
 export type EngineWork = {
   lowered: number;
@@ -80,8 +83,8 @@ export type EngineGeneration = {
    * any other answer it can seek further paths.
    */
   beside(files: string[], closed: string[]): EngineGeneration | null;
-  /** Leaves out the files that say what they said in `base`. */
-  modules(files: Uint32Array, base?: EngineGeneration): EngineModuleColumns;
+  /** Marks the files that spell `word`, and leaves out those that say what they said in `base`. */
+  modules(files: Uint32Array, word: string, base?: EngineGeneration): EngineModuleColumns;
   /** The rest of what an index shows of these files, which is most of it. */
   declarations(files: Uint32Array): EngineDeclarationColumns;
   /** Files with a spelling that can name a declaration outside their own local scopes. */
@@ -93,7 +96,7 @@ export type EngineGeneration = {
   /** Names every text that the answers follow, also of manifests that are not listed. */
   texts(): string;
   /** What a store needs to know these files again without their texts, or nothing for one that has to be read again. */
-  keep(files: Uint32Array): (Uint8Array | null | undefined)[];
+  keep(files: Uint32Array): (Uint8Array<ArrayBuffer> | null | undefined)[];
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean;
   definition(file: number, line: number, column: number): EngineDefinition;
@@ -109,12 +112,14 @@ export type EngineUpdate = {
   /** Takes what `keep` once gave for the stale files, in their order. What came through is not stale any more. */
   restore(found: (Uint8Array | undefined)[], threads: number): void;
   /**
-   * Makes the next generation from one text for each stale file, or null for one that could not be read. `signed` says
-   * whether each text is the content that the signature of its file names. The file is read again next time otherwise.
+   * Makes the next generation from one text for each stale file, or null for one that could not be read. `scripts` say
+   * what of a text is script, unless all of it is. `signed` says whether each text is the content that the signature of
+   * its file names. The file is read again next time otherwise.
    * `utf8` says whether the bytes of each file are UTF-8.
    */
   finish(
     texts: (string | null)[],
+    scripts: (EngineScript | undefined)[],
     signed: boolean[],
     utf8: boolean[],
     manifests: EngineManifest[],

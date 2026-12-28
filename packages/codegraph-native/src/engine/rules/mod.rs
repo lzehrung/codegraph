@@ -4,11 +4,14 @@
 //! of them in a file of its own, so a new family cannot leave one out, and a new question cannot leave out a family. An
 //! answer is plain data wherever it can be, and a function only where families do different work.
 //!
-//! What only one family would ever answer differently is no question for the others. Its lowering states a fact instead.
+//! What only one family would ever answer differently is no question for the others. Its lowering states a fact instead. So
+//! `scripts/engine-family-checks.mjs` wants two families that answer each question with more than nothing.
 
 mod ecma;
 mod go;
+mod python;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -34,6 +37,7 @@ impl Family {
         match self {
             Self::Go => &go::RULES,
             Self::Ecma => &ecma::RULES,
+            Self::Python => &python::RULES,
         }
     }
 }
@@ -45,6 +49,16 @@ pub(crate) enum Sharing {
     Package,
     /// None, except that every file sees the names of a script, which is a file that is no module.
     Scripts,
+    /// None. Whoever wants a name of another file asks that file.
+    File,
+}
+
+/// Under which name a directory gives a file to imports.
+pub(crate) struct ModuleName<'p> {
+    pub directory: &'p str,
+    pub name: &'p str,
+    /// Of two files with one name, the lower one counts.
+    pub rank: u8,
 }
 
 /// How two files stand to each other that declare one name in one place.
@@ -93,9 +107,10 @@ pub(crate) enum Reach {
 pub(crate) struct Memory {
     pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
+    pub python: resolve::python_modules::Memory,
 }
 
-type NewNameObstacle = fn(&Generation, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
+type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 
 #[cfg_attr(test, derive(Clone, Copy))]
 pub(crate) struct Rules {
@@ -107,6 +122,8 @@ pub(crate) struct Rules {
     pub kinds: &'static [(Kind, &'static [&'static str])],
     /// What stands between the quotes of a string without holes? Nothing for any other node.
     pub quoted: fn(Node) -> Option<Range<usize>>,
+    /// What is the one spelling of a name that can be written with other characters?
+    pub normal: Option<fn(Cow<'_, str>) -> Cow<'_, str>>,
     /// Do types have names of their own, so that a value of the same spelling is something else?
     pub has_type_names: bool,
     /// Do type arguments take the place of the type parameters in a declaration?
@@ -122,19 +139,21 @@ pub(crate) struct Rules {
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
     pub telling_decls: usize,
-    /// Where does an import lead, in every build?
-    pub import_target: fn(&Resolver, ImportId) -> Lead<ImportTarget>,
-    /// Where does the module lead that an export clause of the file names?
-    pub export_target: fn(&Resolver, &str) -> Lead<ImportTarget>,
-    /// What does a name mean that an import binds, or that an import clause takes?
-    pub imported: fn(&Resolver, ImportId, Usage) -> Resolution,
-    /// The same for a name in a term from any file of the family, where asking that file for the name gives another
-    /// answer.
-    pub written_import: fn(&Resolver, Written, ImportId, Usage) -> Resolution,
+    /// Where does an import lead, in every build? Without one, an export clause names the module.
+    pub import_target: fn(&Resolver, Option<ImportId>, &str) -> Lead<ImportTarget>,
+    /// What does a name mean that an import binds, or that an import clause takes? The term is one from the same file.
+    pub imported: fn(&Resolver, Written, ImportId, Usage) -> Resolution,
+    /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
+    pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
+    /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.
+    pub module_name: fn(&str) -> Option<ModuleName>,
+    /// Which modules does an import bind that takes a name? Nothing where only a path can name one.
+    pub holds: Option<fn(&Resolver, ImportId) -> Vec<FileId>>,
     /// What does a file give to others, and which of it comes from elsewhere?
     pub passes: fn(&Resolver) -> Passes,
-    /// What does an entry of an export clause stand for?
-    pub exported: fn(&Resolver, ExportId) -> Resolution,
+    /// What does an entry of an export clause stand for? Without such clauses every declaration that is not local is an
+    /// export.
+    pub exported: Option<fn(&Resolver, ExportId) -> Resolution>,
     /// What does a bare name mean that the file does not bind?
     pub free: fn(&Resolver, UseId, Name, Usage) -> Resolution,
     /// What does a bare name mean at the top of any file of the family?
@@ -143,14 +162,11 @@ pub(crate) struct Rules {
     pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, FileId) -> Resolution,
     /// What does the key in a literal mean, whose type the term is?
     pub key: fn(&Resolver, UseId, Name, TermId) -> Resolution,
-    /// What is known about the type of a name from outside the project, and of its receiver?
-    pub outside: for<'g> fn(&Resolver<'g>, Written<'g>, UseId, Option<&Ty<'g>>) -> Ty<'g>,
-    /// What does an outside generic type give for arguments that mention the project?
-    pub outside_applied: for<'g> fn(&Resolver<'g>, Written<'g>, &[Ty<'g>]) -> Ty<'g>,
+    /// What is known about the type of a name from outside the project? It can stand behind a receiver, or be applied to
+    /// types that mention the project.
+    pub outside: for<'g> fn(&Resolver<'g>, Written<'g>, UseId, Option<&Ty<'g>>, &[Ty<'g>]) -> Ty<'g>,
     /// What does a call of a function of the language itself give? Nothing if the callee is another one.
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
-    /// Can a variable hold a type itself, and not only values of it?
-    pub holds_types: bool,
     /// Does the graph count the call of what a field holds as a call of the field, and not only as a use?
     pub calls_fields: bool,
     /// Can an import or an export give a declaration another name?
@@ -158,41 +174,43 @@ pub(crate) struct Rules {
     /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name
     /// that can be a member is open in every function whose rule does not say what the function opens.
     pub reach: &'static [(At, &'static [Reach])],
-    /// Can code use a module as a value, and take any of its names from there?
-    pub has_module_values: bool,
-    /// If the spelling of a name decides whether others see it: do they see this one?
-    pub is_shown: Option<fn(&str) -> bool>,
-    /// Does a skipped file in a package leave a doubt even when its skimmed text lacks the name?
-    pub opaque_package_doubts: bool,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
-    /// Is the proposed spelling one that a use cannot have?
-    pub new_name_obstacle: Option<NewNameObstacle>,
+    /// Is the proposed spelling one that a use cannot have, or that hides the declaration from a use?
+    pub new_name_obstacle: NewNameObstacle,
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
     /// both write the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,
-    /// Does a file say in clauses what it exports? Without them every declaration that is not local is an export.
-    pub has_export_clauses: bool,
     /// Are functions of one name in one place overloads of each other?
     pub has_overloads: bool,
-    /// Which names of a framework make Node read a text once more?
-    pub frameworks: &'static [&'static str],
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
     /// the first ones that both can mean is listed?
     pub files_behind: fn(&str, &str, usize) -> Vec<String>,
-    /// Which names does the platform use for the object that holds all global names?
-    pub global_objects: &'static LazyLock<HashedSet<Name>>,
+    /// Where does code use one of these modules as a value, or one that takes one of the names from there, so that others can
+    /// have the names behind any dot? Nobody asks where a module only gives what a clause of it says.
+    pub held: Option<fn(&Generation, &[FileId], &HashedSet<Name>) -> Option<Doubt>>,
+    /// Which names does the platform use for the object that holds all global names? Nothing if code cannot use that object
+    /// or a module as a value, and take any name from there.
+    pub global_objects: Option<&'static LazyLock<HashedSet<Name>>>,
     /// Which names does the platform give to the top of the file at a path, so that no declaration can have them there?
     pub given_names: fn(&str) -> &'static [&'static str],
     /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no
-    /// name there. The nodes around it come from the inside out.
-    pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> Option<Roles>,
+    /// name there. The nodes around it come from the inside out, and the last argument is the whole text.
+    pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>, &str) -> Option<Roles>,
 }
 
 impl Rules {
+    pub(crate) fn spelled<'t>(&self, name: Cow<'t, str>) -> Cow<'t, str> {
+        if let Some(normal) = self.normal {
+            normal(name)
+        } else {
+            name
+        }
+    }
+
     pub(crate) fn reaches(&self, at: At, what: Reach) -> bool {
         self.reach.iter().find(|(each, _)| *each == at).is_none_or(|(_, all)| all.contains(&what))
     }

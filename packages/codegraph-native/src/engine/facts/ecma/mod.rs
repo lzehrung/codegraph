@@ -106,6 +106,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         loaders: Vec::new(),
         last_body: None,
         factory: None,
+        handed: None,
         has_documented_types: false,
         keys: Vec::new(),
         key_owner: None,
@@ -130,8 +131,15 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         const DIRECT: [&str; 4] =
             ["assignment_expression", "call_expression", "lexical_declaration", "variable_declaration"];
         ecma.is_statement = content.is_some_and(|content| DIRECT.contains(&content.kind()));
+        let (scope, first) = (ecma.b.scope_of(statement), ecma.b.facts.exports.len());
+        ecma.b.scope = scope;
         ecma.node(statement);
+        if scope != Builder::module_scope() {
+            // Nobody else sees the names of a part, so what it exports leads to the declaration itself.
+            ecma.exporting.extend((first..ecma.b.facts.exports.len()).map(|at| (Id::new(at), scope)));
+        }
     }
+    ecma.b.scope = Builder::module_scope();
     ecma.settle_loads();
     ecma.settle_exports();
     ecma.settle_values();
@@ -322,6 +330,8 @@ struct Ecma<'b, 's> {
     last_body: Option<usize>,
     /// The last argument of a `define` that is being read, by the id of its node.
     factory: Option<usize>,
+    /// The next function that gets a known value for its first parameter, by the id of its node, with the value.
+    handed: Option<(usize, TermId)>,
     /// Whether some comment of the file gives a type.
     has_documented_types: bool,
     /// The type parameters that stand for the keys of a type, by their names.
@@ -587,7 +597,6 @@ impl Ecma<'_, '_> {
     }
 
     fn import(&mut self, node: Node) {
-        self.b.facts.is_module = true;
         let clause = parts(node).find(|part| part.kind() == "import_require_clause");
         if let Some((clause, name)) = clause.zip(clause.and_then(first_part)) {
             // `import name = require("./other")`
@@ -675,10 +684,9 @@ impl Ecma<'_, '_> {
 
     fn export(&mut self, node: Node) {
         // A namespace exports its names to those who go through it, which its container already says.
-        if self.b.scope() != Builder::module_scope() {
+        if !self.b.is_top(self.b.scope()) {
             return self.children(node);
         }
-        self.b.facts.is_module = true;
         let from = node.child_by_field_name("source").map(|source| self.string(source));
         let is_default = has_token(node, "default");
         let type_only = self.is_of_types(node);
@@ -758,11 +766,10 @@ impl Ecma<'_, '_> {
         let first = self.b.facts.decls.len();
         self.node(node);
         for index in first..self.b.facts.decls.len() {
-            let decl = &mut self.b.facts.decls[Id::new(index)];
-            if decl.scope != Builder::module_scope() || decl.flags.has(Flags::MEMBER) {
+            let Decl { name, scope, flags, .. } = self.b.facts.decls[Id::new(index)];
+            if !self.b.is_top(scope) || flags.has(Flags::MEMBER) {
                 continue;
             }
-            let name = decl.name;
             let public = if is_default { self.b.name("default") } else { name };
             let target = ExportTarget::Local(name);
             // The overloads of a function are one export.

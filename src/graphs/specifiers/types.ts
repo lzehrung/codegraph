@@ -10,4 +10,6 @@ export type CollectModuleSpecifiersOptions = {
   file?: string;
   logLevel?: LogLevel;
   report?: BuildReport;
+  /** Hears of a source whose specifiers nobody could read, which is not one without any. */
+  onDegraded?: () => void;
 };

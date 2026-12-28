@@ -88,11 +88,11 @@
       "id": "edge-corpus-typescript-grammar-forms",
       "source": "tests/edge-corpus/typescript/grammar-forms",
       "commit": "3753ccf78bee7693ac9871e737ddfbccf4fe9526",
-      "inputSha256": "80eb3e286fa6bbb242913207924f71a27e41b7ad1dca74e6be8b522f48939df8",
-      "answerSha256": "8e82868c25c48edf4a074a6d72f1713bb1a1f8f0cca1e88ebb479932054c9de3",
-      "sourceFiles": 11,
-      "identifiers": 160,
-      "declarations": 85,
+      "inputSha256": "35ca1323433981386ed472bf3d593fd2d9cc56a0224da0bc71551e8ae9dd6795",
+      "answerSha256": "e283c412d1fb23a9883dd1fd3b26fc65a1c2c58c9192aa22ab0126bbeab11fae",
+      "sourceFiles": 12,
+      "identifiers": 193,
+      "declarations": 100,
       "diagnostics": {
         "2304": 1,
         "2318": 2
@@ -789,6 +789,20 @@
       "diagnostics": {}
     },
     {
+      "id": "samples-svelte",
+      "source": "tests/samples/svelte",
+      "commit": "bce06bcc49949d83675748a030642f8591de2f91",
+      "inputSha256": "a8e3dca45bf7604dc8b27a3c70583193e53bf4b5dca9d04579d6ffd3c561256c",
+      "answerSha256": "03f0a4404864c3a7de6d769d6d948dbb8764d75f70c0e17b19025a43fcfb0ad9",
+      "sourceFiles": 9,
+      "identifiers": 19,
+      "declarations": 9,
+      "diagnostics": {
+        "2304": 1,
+        "2305": 2
+      }
+    },
+    {
       "id": "samples-tsx",
       "source": "tests/samples/tsx",
       "commit": "155362c42f91d9202c4e80e9e74439baa9318a63",
@@ -817,6 +831,19 @@
       }
     },
     {
+      "id": "samples-vue",
+      "source": "tests/samples/vue",
+      "commit": "bce06bcc49949d83675748a030642f8591de2f91",
+      "inputSha256": "83ade29635c026f2510761cb1ece80399f4fee04282360b1f10845c4dd261a03",
+      "answerSha256": "155e203347be13be995dcf4901d223dfb4777ffbf0437afa57c02584d20e456f",
+      "sourceFiles": 9,
+      "identifiers": 16,
+      "declarations": 8,
+      "diagnostics": {
+        "2305": 2
+      }
+    },
+    {
       "id": "semver",
       "source": "semver",
       "commit": "a25789b09b1192fa8414c35f2cd679ae2e1d5192",
@@ -839,6 +866,37 @@
         "7053": 1,
         "18047": 21,
         "18048": 8
+      }
+    },
+    {
+      "id": "vitepress",
+      "source": "vitepress",
+      "commit": "82705dd4c47e349ca05fab497283b5fa618f43b7",
+      "inputSha256": "bce632f0d2d0ff578629548333362cb9e8ab33b8f8548ec899f64b3f7a9147b1",
+      "answerSha256": "bde217d878b64a27c4b6aee380969a01d150684e6a102bbd01e19be0be4a1a28",
+      "sourceFiles": 163,
+      "identifiers": 20571,
+      "declarations": 5033,
+      "diagnostics": {
+        "2304": 62,
+        "2305": 2,
+        "2307": 331,
+        "2322": 2,
+        "2339": 38,
+        "2345": 4,
+        "2503": 3,
+        "2534": 1,
+        "2550": 2,
+        "2591": 31,
+        "2664": 2,
+        "2688": 1,
+        "2769": 1,
+        "4112": 2,
+        "7006": 185,
+        "7019": 5,
+        "7031": 16,
+        "18046": 5,
+        "18048": 1
       }
     },
     {
@@ -870,6 +928,31 @@
     {
       "id": "samples-pathological-syntax-errors",
       "source": "tests/samples/pathological/syntax-errors/partial-syntax.ts",
+      "reason": "syntax error"
+    },
+    {
+      "id": "samples-svelte",
+      "source": "tests/samples/svelte/sfc-blocks.svelte",
+      "reason": "syntax error"
+    },
+    {
+      "id": "samples-vue",
+      "source": "tests/samples/vue/sfc-blocks.vue",
+      "reason": "syntax error"
+    },
+    {
+      "id": "vitepress",
+      "source": "vitepress/template/.vitepress/config.js",
+      "reason": "syntax error"
+    },
+    {
+      "id": "vitepress",
+      "source": "vitepress/template/.vitepress/theme/Layout.vue",
+      "reason": "syntax error"
+    },
+    {
+      "id": "vitepress",
+      "source": "vitepress/template/.vitepress/theme/index.js",
       "reason": "syntax error"
     }
   ]

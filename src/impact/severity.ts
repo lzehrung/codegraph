@@ -1,5 +1,6 @@
 import type { FileId, Edge } from "../types.js";
 import { type ProjectIndex, type Reference } from "../indexer/types.js";
+import { countNeighbors } from "../util/graph-edges.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { ChangedSymbol, ImpactReason, SeverityWeights } from "./types.js";
 import { DEFAULT_SEVERITY_WEIGHTS } from "./types.js";
@@ -119,16 +120,12 @@ function getCachedFanInByFile(index: ProjectIndex): Map<FileId, number> {
 }
 
 export function buildDependencyStats(edges: Edge[]): DependencyStats {
-  const fanInByFile = new Map<FileId, number>();
   const reverseDeps = new Map<FileId, Edge[]>();
 
   for (const edge of edges) {
     if (edge.to.type !== "file") continue;
 
     const key = fileIdentityKey(edge.to.path);
-    const nextCount = (fanInByFile.get(key) ?? 0) + 1;
-    fanInByFile.set(key, nextCount);
-
     const incoming = reverseDeps.get(key);
     if (incoming) {
       incoming.push(edge);
@@ -137,7 +134,7 @@ export function buildDependencyStats(edges: Edge[]): DependencyStats {
     reverseDeps.set(key, [edge]);
   }
 
-  return { fanInByFile, reverseDeps };
+  return { fanInByFile: countNeighbors(edges, fileIdentityKey).fanIn, reverseDeps };
 }
 
 export function calculateSeverity(

@@ -41,6 +41,8 @@ pub(crate) struct ImportShape {
     pub kind: ImportKind<Name>,
     pub local: Option<Name>,
     pub by_require: bool,
+    /// Whether nothing else can have the name in the end.
+    pub is_sole: bool,
 }
 
 /// More terms than any written type has. The type of a larger table of data counts as unknown.
@@ -79,10 +81,11 @@ impl FileFacts {
     }
 
     pub(crate) fn import_shape(&self, id: ImportId) -> ImportShape {
-        let Import { from, local, by_require, is_rebound, kind, .. } = &self.imports[id];
+        let Import { from, local, by_require, is_rebound, kind, standing, .. } = &self.imports[id];
         // Nobody knows the value of a name that is set again.
         let kind = if *is_rebound { ImportKind::Dynamic } else { kind.shared(self) };
-        ImportShape { from: from.clone(), kind, local: local.map(|name| self.name(name)), by_require: *by_require }
+        let (local, is_sole) = (local.map(|name| self.name(name)), *standing == Standing::Sole);
+        ImportShape { from: from.clone(), kind, local, by_require: *by_require, is_sole }
     }
 
     /// Whether other files find exactly this import when they ask for its name.
@@ -111,7 +114,7 @@ impl FileFacts {
         let bound = match (each.place, each.lexical) {
             (Place::Member(_) | Place::Also(_), _) => Bound::Outer,
             (Place::Bare, Lexical::Local(decl)) if self.is_placeholder(decl) => Bound::Parameter(self.position(decl)),
-            (Place::Bare, Lexical::Local(decl)) if !self.decls[decl].flags.has(Flags::LOCAL) => {
+            (Place::Bare, Lexical::Local(decl)) if is_reachable(&self.decls[decl]) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)
             }
             (Place::Bare, Lexical::Import(import)) if is_told() && !self.is_found_by_name(import) => {

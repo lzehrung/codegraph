@@ -18,7 +18,7 @@ import {
   type AgentProjectSnapshot,
   type AgentSession,
 } from "./session.js";
-import { buildSymbolLookup, type SymbolLookup } from "./symbol-lookup.js";
+import { definitionWithId } from "./symbol-lookup.js";
 
 export type CallHierarchyRequest = {
   root: string;
@@ -87,9 +87,8 @@ async function runCallHierarchy(
   });
   if (result.status !== "ok") throw new Error(result.reason);
 
-  const lookup = buildSymbolLookup(snapshot);
   const provenance = semanticProvenance(snapshot);
-  const entries = callHierarchyEntries(snapshot, lookup, result.entries, provenance);
+  const entries = callHierarchyEntries(snapshot, result.entries, provenance);
   const contexts =
     direction === "incoming" && (request.includeCallerContexts ?? true)
       ? findCallerContexts(snapshot.symbolGraph, resolved.id)
@@ -98,7 +97,7 @@ async function runCallHierarchy(
     const file = normalizeAgentFilePath(snapshot.root, origin.file);
     const location = { file, range: origin.range, callsites: callsites.map((range) => ({ file, range })), provenance };
     if (origin.kind === "module") return { kind: "module", ...location };
-    const enclosing = origin.enclosingId ? lookup.defById.get(origin.enclosingId) : undefined;
+    const enclosing = origin.enclosingId ? definitionWithId(snapshot, origin.enclosingId) : undefined;
     const enclosingHandle = enclosing
       ? formatAgentSymbolHandle({
           file: normalizeAgentFilePath(snapshot.root, enclosing.file),
@@ -140,12 +139,11 @@ async function runCallHierarchy(
 
 export function callHierarchyEntries(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   matches: readonly CallHierarchyMatch[],
   provenance: SemanticProvenance,
 ): CallHierarchyEntry[] {
   return matches.flatMap((match): CallHierarchyEntry[] => {
-    const def = lookup.defById.get(match.symbolId);
+    const def = definitionWithId(snapshot, match.symbolId);
     if (!def) return [];
     return [
       {

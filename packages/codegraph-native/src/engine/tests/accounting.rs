@@ -48,15 +48,18 @@ const RESERVED: [&str; 26] = [
 ];
 
 /// Tokens whose text is no code.
-const TEXT: [&str; 21] = [
+const TEXT: [&str; 26] = [
     "comment",
     "escape_sequence",
+    "float",
     "float_literal",
+    "format_specifier",
     "hash_bang_line",
     "html_character_reference",
     "html_comment",
     "imaginary_literal",
     "int_literal",
+    "integer",
     "interpreted_string_literal",
     "interpreted_string_literal_content",
     "jsx_text",
@@ -67,7 +70,9 @@ const TEXT: [&str; 21] = [
     "regex_pattern",
     "rune_literal",
     "string",
+    "string_content",
     "string_fragment",
+    "string_start",
     "template_literal_type",
     "template_string",
 ];
@@ -81,7 +86,8 @@ fn words(text: &str) -> Vec<Range<usize>> {
         let escapes = joins && text[..at].ends_with("\\u") && each == '{';
         in_escape = escapes || in_escape && each != '}' && joins;
         let closes = joins && each == '}' && text[..at].rfind("\\u{").is_some_and(|open| !text[open..at].contains('}'));
-        let is_part = each.is_alphanumeric() || matches!(each, '_' | '$' | '#' | '\\' | '\u{200c}' | '\u{200d}');
+        let is_word = each.is_alphanumeric() || unicode_ident::is_xid_continue(each);
+        let is_part = is_word || matches!(each, '_' | '$' | '#' | '\\' | '\u{200c}' | '\u{200d}');
         if joins && (is_part || escapes || closes) {
             found.last_mut().unwrap().end = at + each.len_utf8();
         } else if is_part {
@@ -98,6 +104,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
+        Family::Python => !is_name,
     }
 }
 
@@ -164,7 +171,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let text = std::fs::read_to_string(path).unwrap();
             let grammar = language_for_id(language.id()).unwrap();
             let tree = parse_source(&text, language.id(), &grammar).unwrap();
-            let (facts, problem) = lower(language, &text);
+            let (facts, problem) = lower(language, &text, None);
             assert_eq!(problem, None, "{}", path.display());
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
@@ -190,7 +197,14 @@ fn every_name_in_a_text_is_accounted_for() {
             // expect, and the parser makes up a name without text where one is missing.
             let is_quoted =
                 |start: usize| [start.wrapping_sub(1), start].iter().any(|at| b"\"'`".contains(&text.as_bytes()[*at]));
-            let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start);
+            // So can a type between quotes, of which each word is a name. In `f"\\u{name}"` the walk sees an escape.
+            let is_text = |start: usize, end: usize| {
+                let leaf = tree.root_node().descendant_for_byte_range(start, end);
+                leaf.is_some_and(|leaf| {
+                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && leaf.byte_range() == (start..end)
+                })
+            };
+            let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start) || is_text(*start, *end);
             let invented = accounted.difference(&expected).filter(|at| !is_known(at));
             assert_eq!((show(expected.difference(&accounted).collect()), show(invented.collect())), (vec![], vec![]));
         }
@@ -225,7 +239,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         }
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
-            Family::Ecma => vec![None],
+            Family::Ecma | Family::Python => vec![None],
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -247,7 +261,7 @@ fn targets(generation: &Generation) -> BTreeMap<(String, usize), String> {
         let Some(facts) = generation.facts(file) else { continue };
         let results = generation.results(file).unwrap();
         for (id, each) in facts.uses.iter() {
-            let target = describe(generation, file, results.uses[id.index()]);
+            let target = describe(generation, file, results.of(id));
             // Whether it can be something else as well is the business of the lists.
             let is_known = |part: &&str| part.contains(':') || part.starts_with("module ");
             let known: Vec<_> = target.split(" + ").filter(is_known).collect();
@@ -330,6 +344,14 @@ impl Whole {
             let is_same = |meant: &String| meant.contains(&target) || !is_module && list(meant) == list(&target);
             // `:=` assigns to a name of the same block, and nobody knows of one in a statement that is not read.
             let is_reused = what == "receive_statement" && at.starts_with("short.go:7");
+            // The first write that is read declares a variable, wherever the text says that it has one already.
+            let is_write = ["assignment", "function_definition", "global_statement", "nonlocal_statement"]
+                .contains(&what)
+                && at.contains(".py:");
+            let is_reused =
+                is_reused || is_write && target.starts_with(at.rsplit_once(':').unwrap().0.split_once(':').unwrap().0);
+            // What can be one of several is an open question.
+            let is_reused = is_reused || target.starts_with("one of ");
             if !is_reused && !(is_module && hides_values) && !meant.any(is_same) {
                 wrong.push(format!("without {what}, {at} in {root} leads to {target}"));
             }
@@ -465,6 +487,9 @@ func id(shop Shop) int { return shop.Repo.ID + shop.Box.Value }
 fn a_forgotten_use_leaves_a_doubt() {
     let mut projects = Whole::all();
     projects.push(Whole::new("FORMS".into(), FORMS.map(|(path, text)| (path.into(), text.into())).into()));
+    // Every way in which a call names a parameter.
+    let calls = super::calls::PROGRAM.map(|(path, short)| (path.into(), super::order::code(short)));
+    projects.push(Whole::new("PROGRAM".into(), calls.into()));
     let found: BTreeSet<_> =
         projects.iter().flat_map(|project| project.sources().map(|(_, each, _)| each.id())).collect();
     assert_eq!(found, LANGUAGES.map(|each| each.id()).into(), "a language has no project among the fixtures");
@@ -490,21 +515,6 @@ fn wrong_when_forgotten(project: &Whole) -> Vec<String> {
         }
     }
     wrong
-}
-
-/// The same for a language in which a call can name a parameter. None of those that the engine reads is one yet.
-#[test]
-fn a_forgotten_label_leaves_a_doubt() {
-    with_table(super::python::table(), || {
-        with_rules(super::python::lower, || {
-            let files = super::calls::PROGRAM.map(|(path, short)| (path.to_string(), super::order::code(short)));
-            let project = Whole::new("PROGRAM".into(), files.into());
-            let labels = project.now.listed().iter().flat_map(|file| project.now.facts(*file).unwrap().uses.iter());
-            assert!(labels.filter(|(_, each)| matches!(each.place, Place::Argument(_))).count() > 12);
-            let wrong = wrong_when_forgotten(&project);
-            assert!(wrong.is_empty(), "{} wrong answers\n{}", wrong.len(), wrong.join("\n"));
-        })
-    });
 }
 
 /// Takes away what the family says about one place after the other.
@@ -575,7 +585,7 @@ fn a_string_that_can_be_the_name_of_a_member_is_a_doubt() {
         ("kit.ts", "export * as all from './kit'\n"),
         ("user.ts", "import * as kit from './kit'\nkit[1 ? 'all' : '']\n"),
     ];
-    assert_eq!(ask(&Fixture::new(&own).now(), "user.ts", own[1].1, "'|all"), ["Unresolved(SeveralMembers)"]);
+    assert_eq!(ask(&Fixture::new(&own).now(), "user.ts", own[1].1, "'|all"), ["one of module kit.ts"]);
     // The same goes for an object of the file itself, also inside a function.
     for (around, line) in [(["", ""], 2), (["function go(flag) {\n", "}\n"], 3)] {
         let lists = around.join("const lists = { one: [], two: [] }\nlists[flag ? 'one' : 'two'].push(1)\n");
@@ -637,12 +647,63 @@ fn every_way_to_write_a_use_is_found() {
     }
 }
 
+/// The compiler takes the key of a second literal for the one of the first if something wants a value of its type. Otherwise
+/// each of them has a property of its own.
+#[test]
+fn a_literal_whose_type_is_wanted_shares_its_keys() {
+    let take = "import { options, make } from './kit'\nfunction take(some: TYPE) {}\ntake({ size: 2 })\n";
+    let typed = |ty: &str| take.replace("TYPE", ty);
+    let kits = [
+        "export const options = { size: 1 }\n",
+        "export const options = { inner: { size: 1 } }\n",
+        "export const options = create({ size: 1 })\n",
+        "export const options = one ? { size: 1 } : [{ size: 1 }]\n",
+        "export function make() {\n  const made = { size: 1 }\n  return made\n}\n",
+        "export const options = { outer: { inner: { size: 1 } } }\n",
+        "export const options = { make() {\n  return { size: 1 }\n} }\n",
+        "export const options = { outer: { ...(one ? { size: 1 } : {}) } }\n",
+        "export const options = { made: run(() => {\n  const made = { size: 1 }\n  return made\n}) }\n",
+    ];
+    let rows = [
+        (kits[0], typed("Partial<typeof options>"), true),
+        (kits[0], typed("ReturnType<typeof make>"), false),
+        (kits[0], typed("object"), false),
+        (kits[1], typed("typeof options"), true),
+        (kits[1], typed("typeof options.inner"), true),
+        (kits[2], typed("typeof options"), true),
+        (kits[2], typed("object") + "options.start()\n", false),
+        (kits[2], typed("object") + "options({ size: 3 })\n", true),
+        (kits[3], typed("typeof options"), true),
+        (kits[4], typed("ReturnType<typeof make>"), true),
+        (kits[4], typed("object") + "make()\n", false),
+        (kits[5], typed("typeof options"), true),
+        (kits[5], typed("typeof make"), false),
+        (kits[6], typed("typeof options"), true),
+        (kits[7], typed("typeof options"), true),
+        (kits[7], typed("object"), false),
+        (kits[8], typed("typeof options"), true),
+        ("let options = { size: 1 }\noptions = { size: 2 }\n", String::new(), true),
+        ("let options = { size: 1 }\nother = { size: 2 }\n", String::new(), false),
+        ("function take(options = { size: 1 }) {}\ntake({ size: 2 })\n", String::new(), true),
+        ("const [state, setState] = useState({ size: 1 })\nsetState({ size: 2 })\n", String::new(), true),
+        ("const [state, setState] = useState({ size: 1 })\nother({ size: 2 })\n", String::new(), false),
+    ];
+    for (kit, user, is_wanted) in rows {
+        let found = used(&[("kit.ts", kit), ("use.ts", &user)], "|size", Purpose::Read);
+        assert_eq!(found.iter().any(|each| each.starts_with("OpenUse(")), is_wanted, "{kit}{user}{found:?}");
+    }
+}
+
 #[test]
 fn a_name_that_nobody_understands_keeps_lists_open() {
     let broken = [("a.ts", "function run() {}\nfunction walk() {}\nrun(")];
     assert_eq!(used(&broken, "|run()", Purpose::Read), ["SyntaxError a.ts:3:1 run"]);
     // The error is about one name, not about the file.
     assert_eq!(used(&broken, "|walk", Purpose::Read), [""; 0]);
+    // To read on, the parser puts a `?.` between the two and makes the second a member.
+    let guessed = [("a.ts", "function walk() {}\nlet in_use = 1\ndescribe_the_state()in_use")];
+    assert_eq!(used(&guessed, "|in_use = ", Purpose::Read), ["SyntaxError a.ts:3:21 in_use"]);
+    assert_eq!(used(&guessed, "|walk", Purpose::Read), [""; 0]);
     let user = "import { show } from 'outside'\nimport { Options } from './a'\nshow({ title: 'x', other: 1 })\nconst own = { title: 'y' }\nown.title";
     let options = [("a.ts", "export interface Options { title: string; size: number }"), ("b.ts", user)];
     assert_eq!(used(&options, "|title", Purpose::Read)[0], "OpenUse(UnknownReceiver) b.ts:3:8 title");

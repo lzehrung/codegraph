@@ -7,7 +7,7 @@ use crate::engine::answers::{definition, graph, references, Answer, Declared, Ex
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::with_broken_rule;
 use crate::engine::facts::{lower, Language, LowerError};
-use crate::engine::generation::{Generation, Outcome};
+use crate::engine::generation::{Generation, Outcome, MOST_OPEN};
 use crate::engine::tables::PathRules;
 use crate::engine::update::{Listing, Reading, Update};
 
@@ -46,14 +46,14 @@ fn one_limit_holds_for_every_way_to_nest() {
         (Language::Tsx, format!("const value = {}{}", "<a>".repeat(540), "</a>".repeat(540))),
     ];
     for (language, source) in cases {
-        let (facts, problem) = lower(language, &source);
+        let (facts, problem) = lower(language, &source, None);
         assert_eq!((problem, facts.is_opaque), (Some(LowerError::TooDeep), true), "{}", &source[..40]);
         // The same form at a depth that people write.
         let shallow = source.replace(&"{".repeat(540), "{{{").replace(&"}".repeat(540), "}}}");
-        assert!(shallow == source || lower(language, &shallow).1.is_none());
+        assert!(shallow == source || lower(language, &shallow, None).1.is_none());
     }
     let large = format!("{KIT}// {}", "x".repeat(8 * 1024 * 1024));
-    assert_eq!(lower(Language::TypeScript, &large).1, Some(LowerError::TooLarge));
+    assert_eq!(lower(Language::TypeScript, &large, None).1, Some(LowerError::TooLarge));
 }
 
 /// Three files nobody can read, each for its own reason.
@@ -91,7 +91,7 @@ fn a_file_that_nobody_can_read_keeps_lists_open() {
 #[test]
 fn a_file_with_replaced_bytes_keeps_lists_open() {
     let user = "export function use() { const run = 1; return run }\n";
-    let base = Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case: false }));
+    let base = Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case: false }, MOST_OPEN));
     let listing = |signature: &str| {
         let each = |(path, signature): (&str, &str)| Listing {
             path: format!("/p/{path}").into(),
@@ -105,6 +105,7 @@ fn a_file_with_replaced_bytes_keeps_lists_open() {
         let update = Update::new(base, listing(signature));
         let texts = update.stale().iter().map(|&at| Reading {
             text: Some([KIT, user][at].into()),
+            script: None,
             is_signed: true,
             is_utf8: is_utf8 || at == 0,
         });
@@ -281,8 +282,9 @@ fn a_module_of_another_language_is_not_searched_by_the_rules_of_this_one() {
     let user = "import { x } from './util.go'\nx()\n";
     let now = Fixture::new(&[("test.ts", user), ("util.go", "package util\n\nfunc x() {}\n")]).now();
     assert_eq!(ask(&now, "test.ts", user, "|x()"), ["Unresolved(Unsupported)"]);
-    let results = now.results(file_id(&now, "test.ts")).unwrap();
-    assert!(!results.uses.iter().any(|each| describe(&now, file_id(&now, "test.ts"), *each).contains("util.go:")));
+    let file = file_id(&now, "test.ts");
+    let (mut uses, results) = (now.facts(file).unwrap().uses.ids(), now.results(file).unwrap());
+    assert!(!uses.any(|id| describe(&now, file, results.of(id)).contains("util.go:")));
 }
 
 #[test]
@@ -312,8 +314,8 @@ fn what_broke_once_is_read_again() {
         signature: Some(signature.into()),
     });
     let update = Update::new(&failed, listing.to_vec());
-    let texts =
-        update.stale().iter().map(|&at| Reading { text: Some([KIT, user][at].into()), is_signed: true, is_utf8: true });
+    let read = |at: usize| Reading { text: Some([KIT, user][at].into()), script: None, is_signed: true, is_utf8: true };
+    let texts = update.stale().iter().map(|&at| read(at));
     let (touched, stats) = update.finish(texts.collect(), Vec::new(), 1).unwrap();
     assert_eq!(stats.lowered, 1);
     assert_eq!(everything(&touched), everything(&project.fresh()));

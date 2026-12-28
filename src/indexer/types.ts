@@ -346,7 +346,7 @@ export type BuildOptions = {
   parsedCacheMaxEntries?: number;
   logLevel?: LogLevel;
   keepParsed?: boolean;
-  /** Force native worker pool on/off. When unset, workers auto-enable at NATIVE_WORKER_AUTO_FILE_THRESHOLD. */
+  /** Force native worker pool on/off. When unset, a build starts workers for enough files and source bytes. */
   useNativeWorkers?: boolean;
   /** Override native extraction worker count. Automatic sizing uses parse work and reserves CPU capacity. */
   nativeThreads?: number;
@@ -536,7 +536,7 @@ export type EngineBuildReport = {
       files: number;
       fallback?: {
         files: number;
-        reason: "unported-family" | "shared-family" | "resolver-options" | "addon-unavailable";
+        reason: "unported-family" | "resolver-options" | "addon-unavailable";
       };
     }
   >;

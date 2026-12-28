@@ -2,7 +2,8 @@
 
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
-use super::{FileFacts, Language};
+use super::{FileFacts, Language, ScopeKind};
+use crate::engine::text::Span;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
@@ -21,15 +22,54 @@ pub(crate) enum LowerError {
     Failed,
 }
 
-/// The facts of a text, together with the reason if they are no more than its words.
-pub(crate) fn lower(language: Language, source: &str) -> (FileFacts, Option<LowerError>) {
-    match read(language, source) {
+/// What a file holds as script between other things.
+#[derive(Clone, Debug)]
+pub(crate) struct Script {
+    pub language: Language,
+    /// The text of the file with blanks in place of everything else, so that each place is the one in the file.
+    pub text: String,
+    /// A part of it with a scope of its own, which sees the names around it and shows nothing that it declares.
+    pub part: Option<Span>,
+    /// The names that the rest of the file uses, in their order.
+    pub beside: Vec<Beside>,
+    /// See [`FileFacts::note`].
+    pub note: Option<Box<str>>,
+}
+
+/// A name that the text around a script uses. Nobody reads that text, so the name may stand for something and proves
+/// nothing. If it can be nothing of what is below, nobody knows what it is.
+#[derive(Clone, Debug)]
+pub(crate) struct Beside {
+    pub name: String,
+    pub span: Span,
+    /// Whether it can be what the script binds to it.
+    pub is_bare: bool,
+    /// Whether it can be the member of some object, as behind a dot.
+    pub is_member: bool,
+    /// Whether it can be a property of the object that the file stands for, or the key of a literal. No module has those.
+    pub is_key: bool,
+    /// The same for a name that is nothing of the kind unless the script writes it: `<label>` with `components: { label }`.
+    pub is_own_key: bool,
+    /// Whether it sets a property of another such file, which that one may export.
+    pub is_set: bool,
+    /// Whether it stands behind a `$`, and so is nothing if the script has no such name or makes it of the same `$name`.
+    pub is_stored: bool,
+}
+
+/// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other
+/// things, nothing else of it has the language.
+pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
+    let read = match script {
+        Some(script) => read(script.language, &script.text, Some(script)),
+        None => read(language, source, None),
+    };
+    match read {
         Ok(facts) => (facts, None),
-        Err(error) => (words_of(language, source), Some(error)),
+        Err(error) => (words_of(language, source, script), Some(error)),
     }
 }
 
-fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
+fn read(language: Language, source: &str, script: Option<&Script>) -> Result<FileFacts, LowerError> {
     #[cfg(test)]
     if let Some(facts) = super::testing::read_by_rules(source) {
         return Ok(facts);
@@ -42,14 +82,22 @@ fn read(language: Language, source: &str) -> Result<FileFacts, LowerError> {
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
+    if let Some(span) = script.and_then(|script| script.part) {
+        builder.part = Some(builder.enter(ScopeKind::Block, span));
+        builder.leave();
+    }
     builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
+    if let Some(script) = script {
+        builder.surround(script);
+    }
     Ok(builder.finish())
 }
 
 /// What is known about a text that nobody could read: each of its words can be a name for anything. So a list stays
 /// open for the names that occur in it, and for no others.
-pub(crate) fn words_of(language: Language, source: &str) -> FileFacts {
-    let mut builder = Builder::new(language, source);
+pub(crate) fn words_of(language: Language, source: &str, script: Option<&Script>) -> FileFacts {
+    let mut builder = Builder::new(script.map_or(language, |script| script.language), source);
+    builder.facts.note = script.and_then(|script| script.note.clone());
     builder.facts.is_opaque = true;
     (language.rules().skim)(source, &mut builder);
     builder.read_tree(Tokens::of_text(source), |_| {});

@@ -396,7 +396,9 @@ fn a_name_from_another_module_in_each_build_means_all_of_them() {
     let whole = "import * as all from './index'\nimport('#kit').then(all)\n";
     let now = project(&[star, ("user.js", whole)]).now();
     let against = uses_of(&now, "web.js", WEB, "|run", Purpose::Rename);
-    assert_eq!(against, ["HandedOn user.js", "HandedOn user.js:2:21 all"]);
+    assert_eq!(against, ["HandedOn user.js:2:9 #kit"]);
+    let now = project(&[star, ("user.js", "import * as all from './index'\nuse(all)\n")]).now();
+    assert_eq!(uses_of(&now, "web.js", WEB, "|run", Purpose::Rename), ["HandedOn user.js:2:5 all"]);
 }
 
 /// A name can stand for a module that is another one in each build. Whoever has the name means something in each of them,

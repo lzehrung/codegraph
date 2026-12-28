@@ -106,6 +106,7 @@ dependencies = [
  "tree-sitter-typescript",
  "tree-sitter-zig",
  "unicode-ident",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -491,6 +492,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
 name = "tree-sitter"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -660,7 +667,7 @@ dependencies = [
 [[package]]
 name = "tree-sitter-typescript"
 version = "0.23.2"
-source = "git+https://github.com/lzehrung/tree-sitter-typescript?rev=e03b1053af373e3f6e7fea2288a06156ad052bb4#e03b1053af373e3f6e7fea2288a06156ad052bb4"
+source = "git+https://github.com/lzehrung/tree-sitter-typescript?rev=33290945a32126d2e2abe9efcbadc4c10949910b#33290945a32126d2e2abe9efcbadc4c10949910b"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -681,6 +688,15 @@ name = "unicode-ident"
 version = "1.0.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb9e6ca4f869e1180728b7950e35922a7fc6397f7b641499e8f3ef06e50dc83"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5033c97c4262335cded6d6fc3e5c18ab755e1a3dc96376350f3d8e9f009ad956"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

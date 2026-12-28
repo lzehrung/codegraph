@@ -73,8 +73,10 @@ impl From<About<'_>> for KeyHash {
 #[derive(Clone)]
 pub(crate) struct Source {
     pub family: Family,
-    /// Nothing for a file that nobody could read.
+    /// Without their details, or nothing for a file that nobody could read.
     pub facts: Option<Arc<FileFacts>>,
+    /// See [`said`].
+    pub said: Arc<[KeyHash]>,
     /// Where its imports lead, if the clauses of its family say more than its names do.
     pub leads: Option<Arc<ImportResults>>,
     pub is_utf8: bool,
@@ -83,28 +85,15 @@ pub(crate) struct Source {
 impl Source {
     /// Sorted, each key once.
     fn keys(&self) -> Vec<KeyHash> {
-        let mut keys = Vec::new();
-        match &self.facts {
-            Some(facts) => {
-                keys.extend(self.names(facts).map(|name| KeyHash::from(About::Name(name))));
-                let mut lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced).peekable();
-                keys.extend(lost.peek().map(|_| KeyHash::from(About::Unclear(self.family))));
-                keys.extend(lost.map(|(_, each)| KeyHash::from(About::Lost(facts.name(each.name)))));
-                keys.extend(facts.shares.then(|| KeyHash::from(About::Shares(self.family))));
-                if facts.is_opaque {
-                    keys.push(About::Opaque(self.family).into());
-                }
-            }
-            None => keys.push(About::Unread(self.family).into()),
-        }
-        if !self.is_utf8 && self.facts.is_some() {
+        let Some(facts) = &self.facts else { return vec![About::Unread(self.family).into()] };
+        let mut keys = self.said.to_vec();
+        if !self.is_utf8 {
+            // Where bytes were replaced, any name can have stood.
+            keys.extend(facts.names.iter().map(|(_, name)| KeyHash::from(About::Name(name))));
             keys.push(About::Replaced(self.family).into());
         }
-        if self.facts.as_ref().is_some_and(|facts| !facts.derived.is_empty()) {
-            keys.push(About::Derives(self.family).into());
-        }
-        if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
-            keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
+        if let Some(leads) = &self.leads {
+            keys.extend(renamed_in_clauses(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
             clauses(facts, leads, |about| keys.push(about.into()));
             let mut targets = leads.targets.iter().chain(leads.exports.iter().flatten());
             let is_lost = targets.any(|target| *target == ImportTarget::Missing);
@@ -114,28 +103,59 @@ impl Source {
         keys.dedup();
         keys
     }
+}
 
-    /// The names that a question about a declaration in another file has to look at here.
-    fn names<'f>(&self, facts: &'f FileFacts) -> impl Iterator<Item = Name> + use<'f> {
-        count(Work::NamesSeen, facts.names.len());
-        count(Work::UsesSeen, facts.uses.len());
-        // Where bytes were replaced, any name can have stood.
-        let mut is_open = vec![!self.is_utf8; facts.names.len()];
-        for (_, each) in facts.uses.iter() {
-            is_open[each.name.index()] |= !facts.is_confined(each);
-        }
-        let quoted = facts.quotes.iter().map(|(name, _)| name);
-        for name in facts.documented.iter().map(|(name, _)| name).chain(quoted) {
-            is_open[name.index()] = true;
-        }
-        facts.names.iter().filter(move |(id, _)| is_open[id.index()]).map(|(_, text)| text.name)
+/// What the details of a file have to do with anything, worked out while they are at hand. So the first question about
+/// uses need not read those of the whole project.
+pub(crate) fn said(facts: &FileFacts) -> Arc<[KeyHash]> {
+    let family = facts.language.family();
+    let mut keys: Vec<_> = names(facts).map(|name| KeyHash::from(About::Name(name))).collect();
+    let mut lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced).peekable();
+    keys.extend(lost.peek().map(|_| KeyHash::from(About::Unclear(family))));
+    keys.extend(lost.map(|(_, each)| KeyHash::from(About::Lost(facts.name(each.name)))));
+    keys.extend(facts.shares.then(|| KeyHash::from(About::Shares(family))));
+    keys.extend(facts.is_opaque.then(|| KeyHash::from(About::Opaque(family))));
+    keys.extend((!facts.derived.is_empty()).then(|| KeyHash::from(About::Derives(family))));
+    keys.extend(renamed_by_itself(facts).map(|(known, ..)| KeyHash::from(About::Renames(known))));
+    keys.into()
+}
+
+/// The names that a question about a declaration in another file has to look at here.
+fn names(facts: &FileFacts) -> impl Iterator<Item = Name> + use<'_> {
+    count(Work::NamesSeen, facts.names.len());
+    count(Work::UsesSeen, facts.uses.len());
+    let mut is_open = vec![false; facts.names.len()];
+    for (_, each) in facts.uses.iter() {
+        is_open[each.name.index()] |= !facts.is_confined(each);
     }
+    let quoted = facts.quotes.iter().map(|(name, _)| name);
+    for name in facts.documented.iter().map(|(name, _)| name).chain(quoted) {
+        is_open[name.index()] = true;
+    }
+    facts.names.iter().filter(move |(id, _)| is_open[id.index()]).map(|(_, name)| name)
 }
 
 /// The names that the imports and exports of a file give to what has another one: the name, the new one, and whether it
 /// is for other files. An import that takes the one value of a module spells no name for it. The module tells what it is
 /// ([`About::TakesValue`]), so it is only among these if that module cannot be found.
 pub(crate) fn renames<'f>(
+    facts: &'f FileFacts,
+    leads: &'f ImportResults,
+) -> impl Iterator<Item = (Name, Name, bool)> + use<'f> {
+    renamed_in_clauses(facts, leads).chain(renamed_by_itself(facts))
+}
+
+/// Those of declarations that no clause names: `exports.other = function name() {}`.
+fn renamed_by_itself(facts: &FileFacts) -> impl Iterator<Item = (Name, Name, bool)> + use<'_> {
+    let own = facts.exports.iter().filter_map(|(_, export)| {
+        let ExportTarget::Own(decl) = export.target else { return None };
+        Some((facts.name(facts.decls[decl].name), facts.name(export.name?), true))
+    });
+    own.filter(|(known, given, _)| known != given)
+}
+
+/// Those that a clause gives, which needs no details of the file.
+fn renamed_in_clauses<'f>(
     facts: &'f FileFacts,
     leads: &'f ImportResults,
 ) -> impl Iterator<Item = (Name, Name, bool)> + use<'f> {
@@ -149,12 +169,12 @@ pub(crate) fn renames<'f>(
             ImportKind::Whole if is_lost => whole,
             _ => return None,
         };
-        Some((known, facts.name(import.local?), false))
+        // Without clauses, a file gives away whatever it has.
+        Some((known, facts.name(import.local?), facts.rules().exported.is_none()))
     });
     let exported = facts.exports.iter().filter_map(|(_, export)| {
         let known = match &export.target {
             ExportTarget::Local(name) | ExportTarget::From { imported: name, .. } => *name,
-            ExportTarget::Own(decl) => facts.decls[*decl].name,
             _ => return None,
         };
         Some((facts.name(known), facts.name(export.name?), true))
@@ -168,7 +188,7 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
     let family = facts.language.family();
     let is_stray = |target: ImportTarget, from: &str| target == ImportTarget::Missing && !from.starts_with('.');
     for (id, import) in facts.imports.iter() {
-        let is_effect = import.kind == ImportKind::Effect;
+        let is_effect = matches!(import.kind, ImportKind::Effect | ImportKind::Around);
         for target in leads.targets_of(id) {
             if is_stray(target, &import.from) {
                 add(About::Strays(family));
@@ -191,6 +211,10 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
                 _ => {}
             }
         }
+    }
+    for (_, module) in &leads.holds {
+        add(About::Takes(*module));
+        add(About::Holds(*module));
     }
     if facts.exports.len() == 0 {
         return;

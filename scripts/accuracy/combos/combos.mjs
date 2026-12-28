@@ -12,6 +12,7 @@ import { writeReport } from "../shared/files.mjs";
 import { REPO, textDigest, withTempTree } from "../shared/projects.mjs";
 import { goPrograms } from "./go.mjs";
 import { javascriptPrograms } from "./javascript.mjs";
+import { pythonPrograms } from "./python.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
@@ -23,15 +24,16 @@ const PER_PROCESS = 100;
 const SHOWN = 20;
 
 /** Hands the items to processes that run a script of this directory, and gives all of their answers in order. */
-async function inProcesses(script, args, items, engine = ENGINES[0]) {
+async function inProcesses(script, args, items, engine = ENGINES[0], command = process.execPath) {
   const answers = [];
-  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine };
+  // The Rust engine only reads Python where somebody asks for that.
+  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine, CODEGRAPH_RUST_PYTHON: "1" };
   let next = 0;
   async function work() {
     while (next < items.length) {
       const first = next;
       next += PER_PROCESS;
-      const child = spawn(process.execPath, [path.join(HERE, script), ...args], {
+      const child = spawn(command, [path.join(HERE, script), ...args], {
         env,
         stdio: ["pipe", "pipe", "inherit"],
         windowsHide: true,
@@ -46,6 +48,12 @@ async function inProcesses(script, args, items, engine = ENGINES[0]) {
 }
 
 const runJavascript = (programs) => inProcesses("run-javascript.mjs", [], programs);
+
+/** Nothing for a program that stops with a mistake. */
+async function runPython(programs) {
+  const said = await inProcesses("run-python.py", [], programs, undefined, "python3");
+  return said.map((printed) => printed ?? undefined);
+}
 
 /** Nothing for a program that does not compile. */
 function runGo(programs) {
@@ -76,11 +84,12 @@ function runGo(programs) {
 export const LANGUAGES = {
   javascript: { programs: javascriptPrograms, run: runJavascript },
   go: { programs: goPrograms, run: runGo },
+  python: { programs: pythonPrograms, run: runPython },
 };
 
 /**
  * The programs of `tests/accuracy/combos.test.ts`: one for each way that once failed, and others until every form takes part.
- * `proven` holds, for each one in Go, the digests of its files after a rename that keeps what it prints.
+ * `proven` holds, for each one in Go and Python, the digests of its files after a rename that keeps what it prints.
  */
 export const readSample = () => JSON.parse(fs.readFileSync(SAMPLE, "utf8"));
 export const digestOf = (files) => textDigest(JSON.stringify(files)).slice(0, 12);
@@ -117,9 +126,9 @@ async function main() {
   const engines = ENGINES.filter((each) => (values.engine ?? each) === each);
   if (!dist || !output || extra.length || !engines.length) {
     throw new Error(
-      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go]\n" +
+      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample]\n" +
-        "--sample only judges the programs of the test, and stores which renames of the Go ones are proven.",
+        "--sample only judges the programs of the test, and stores which renames of those in Go and Python are proven.",
     );
   }
   const sample = readSample();
@@ -142,10 +151,10 @@ async function main() {
       for (const { id, at, name, next, before, after } of wrong.slice(0, SHOWN)) {
         console.log(`  ${id}: ${name} -> ${next} at ${at} gives ${after ?? "no program"} instead of ${before}`);
       }
-      if (values.sample && language === "go" && engine === "rust") {
+      if (values.sample && language !== "javascript" && engine === "rust") {
         const proven = Map.groupBy(right, ({ id }) => id);
         const digests = (id) => [...new Set((proven.get(id) ?? []).map(({ files }) => digestOf(files)))].sort();
-        sample.proven = Object.fromEntries(sample.go.map((id) => [id, digests(id).join(" ")]));
+        Object.assign(sample.proven, Object.fromEntries(sample[language].map((id) => [id, digests(id).join(" ")])));
         fs.writeFileSync(SAMPLE, `${JSON.stringify(sample, null, 2)}\n`);
       }
     }

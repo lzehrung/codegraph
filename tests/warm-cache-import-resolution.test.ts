@@ -2778,6 +2778,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(componentJsonRecoveryModes)(
     "recovers $framework JSON imports without changing embedded stylesheet resolution ($cache, $api)",
     async ({ framework, cache, api }) => {
+      if (cache === "disk") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-json-component-recovery-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
@@ -2854,7 +2855,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(componentResolverRecoveryModes)(
     "preserves component stylesheet binding kinds after $trigger recovery ($cache, $api)",
     async ({ cache, api, trigger }) => {
-      if (api === "scoped") useTypeScriptEngine("parsed files");
+      if (api === "scoped" || trigger === "missing") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-component-style-recovery-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
@@ -4074,7 +4075,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(projectionModes)(
     "matches cold edges and navigation across projection failures ($kind $scriptLanguage, $cache, $api, worker=$workers, nodeLimit=$nodeLimit)",
     async ({ kind, scriptLanguage, cache, api, workers, nodeLimit }) => {
-      if (kind === "js") useTypeScriptEngine("parsed files");
+      useTypeScriptEngine("syntax tree limits");
       const root = await mkTmpDir("cg-projection-edge-lifecycle-");
       const options = { cache, threads: 1, nativeThreads: 1, useNativeWorkers: workers, logLevel: "silent" as const };
       const originalFile = path.join(root, `Big.${kind}`);

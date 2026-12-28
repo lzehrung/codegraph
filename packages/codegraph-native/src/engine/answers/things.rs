@@ -58,7 +58,12 @@ pub(super) fn same(generation: &Generation, target: Declared) -> Related {
 fn beside(generation: &Generation, target: Declared, found: &mut Related) {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return };
     let (rules, reader, name) = (facts.rules(), generation.reader(), facts.name(decl.name));
-    let is_shared = !is_own_file(decl.container) && (rules.sharing != Sharing::Scripts || !facts.is_module);
+    let is_shared = !is_own_file(decl.container)
+        && match rules.sharing {
+            Sharing::Package => true,
+            Sharing::Scripts => !facts.is_module,
+            Sharing::File => false,
+        };
     let files = if is_shared { generation.mentions().of([About::Name(name)]) } else { vec![target.file] };
     let mut variants = Vec::new();
     for file in files {
@@ -66,7 +71,10 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
             continue;
         }
         let Some(them) = generation.facts(file) else { continue };
-        for other in them.declared_in(decl.container, name).filter(|id| Declared { file, decl: *id } != target) {
+        // What another one certainly replaces is none of them.
+        let is_other =
+            |id: &DeclId| Declared { file, decl: *id } != target && !them.decls[*id].flags.has(Flags::REPLACED);
+        for other in them.declared_in(decl.container, name).filter(is_other) {
             let (at, own) = (Declared { file, decl: other }, &them.decls[other]);
             match Tie::of(rules, &reader, (target.file, decl.flags), (file, own.flags)) {
                 Tie::Part => found.members.push(at),
@@ -88,7 +96,11 @@ fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution
     let facts = generation.facts(at.file)?;
     let also = UseId::new(facts.declaring_use(at.decl)?.index() + 1);
     let Place::Also(of) = facts.uses.as_slice().get(also.index())?.place else { return None };
-    Some((of, generation.results(at.file)?.uses[also.index()]))
+    // What a class gets from others stays theirs.
+    if matches!(facts.terms[of], Term::This { .. }) {
+        return None;
+    }
+    Some((of, generation.results(at.file)?.of(also)))
 }
 
 /// The name of a block that can add to a declaration or repeat it: the one of the type around a member. Nothing for a member
@@ -134,7 +146,7 @@ fn parts_in(generation: &Generation, file: FileId, name: Name, own: &[Declared])
     let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { return Vec::new() };
     let parts = uses_of(facts, name).filter_map(|also| {
         let decl = facts.declared_with(also)?;
-        let Resolution::Target(symbol) = results.uses[also.index()] else { return None };
+        let Resolution::Target(symbol) = results.of(also) else { return None };
         own.contains(&Declared::of_symbol(generation, symbol)?).then_some(Declared { file, decl })
     });
     parts.collect()

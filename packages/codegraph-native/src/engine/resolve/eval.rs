@@ -104,15 +104,15 @@ impl<'g> Resolver<'g> {
                 return self.type_of_item(Item::own(self.file, self.facts, decl));
             }
             Some(Lexical::Among(among)) => {
-                let Among { each, is_open } = &self.facts.among[among];
-                let types = each.iter().map(|binder| self.type_of(self.bound(*binder, name.usage)));
+                let (each, is_open) = self.each_of(among, name.name, name.usage);
+                let types = each.into_iter().map(|found| self.type_of(found));
                 return self.per_build(types.chain(is_open.then_some(Ty::Unknown)).collect());
             }
             _ => {}
         }
         let resolution = self.meaning(at, id);
         if resolution == Resolution::External {
-            return (self.rules.outside)(self, at, id, receiver.as_ref());
+            return (self.rules.outside)(self, at, id, receiver.as_ref(), &[]);
         }
         match (receiver, self.item_behind(resolution)) {
             (Some(receiver), Some(item)) => {
@@ -182,7 +182,7 @@ impl<'g> Resolver<'g> {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
             (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
-            (None, Bound::Import(import)) => (self.rules.written_import)(self, at, import, name.usage),
+            (None, Bound::Import(import)) => (self.rules.imported)(self, at, import, name.usage),
             (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
         }
     }
@@ -283,7 +283,8 @@ impl<'g> Resolver<'g> {
             },
             DeclKind::Variable => match item.typing {
                 Typing::Value(_) if flags.has(Flags::LOOSE) && self.reader.is_given(item.name) => Ty::Unknown,
-                Typing::Value(value) if self.rules.holds_types => self.eval(item.written(value)),
+                // `const Alias = Class`
+                Typing::Value(value) => self.eval(item.written(value)),
                 _ => typing(),
             },
             // Its name stands for another value later.
@@ -429,12 +430,17 @@ impl<'g> Resolver<'g> {
                 return if matches!(inner, Ty::Sequence(_) | Ty::Map(..)) { self.element(inner, part) } else { of };
             }
         }
+        if let (Ty::Applied(list, args), Part::Nth(at)) = (&of, part) {
+            if matches!(**list, Ty::Sequence(_)) {
+                return args.get(at as usize).cloned().unwrap_or(Ty::Unknown);
+            }
+        }
         match (self.structure(self.structure(of.value()).dereferenced()), part) {
             (Ty::PerBuild(types), _) => self.per_build(types.iter().map(|ty| self.element(ty.clone(), part)).collect()),
             (Ty::Sequence(_), Part::Key) => Ty::Plain,
             (Ty::Sequence(element) | Ty::Channel(element), _) => element.as_ref().clone(),
-            (Ty::Map(key, _), Part::Key) => key.as_ref().clone(),
             (Ty::Map(_, value), Part::Value) => value.as_ref().clone(),
+            (Ty::Map(key, _), _) => key.as_ref().clone(),
             (function @ Ty::Function(..), Part::Value) => function,
             (outside @ Ty::Outside(Origin::Closed | Origin::Open), _) => outside,
             (Ty::Plain, _) => Ty::Plain,
@@ -457,7 +463,9 @@ impl<'g> Resolver<'g> {
         if !outside || !args.iter().any(Ty::touches_project) {
             return ty;
         }
-        (self.rules.outside_applied)(self, at.at(base), &args)
+        let at = at.at(base);
+        let Term::Name(id) = at.term() else { return Ty::Outside(Origin::Carrier) };
+        (self.rules.outside)(self, at, id, None, &args)
     }
 
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
@@ -478,7 +486,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
-    fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+    pub(super) fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
         let mut parts = parts.filter(|part| !matches!(part, Ty::Plain)).peekable();
         if parts.peek().is_none() {
             return Ty::Plain;

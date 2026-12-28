@@ -91,6 +91,12 @@ pub(crate) enum Key {
     /// Files whose declarations nobody knows, by the place whose names they could add to.
     Unread(PathKey),
     Path(PathKey),
+    /// The files that a directory gives to imports under a name.
+    Module(PathKey, Name),
+    /// The directory of a name in another one, if some file below it can be imported.
+    Space(PathKey, Name),
+    /// Whether any directory has one of the two.
+    AnyModule(Name),
     /// What the manifest at a path says.
     Manifest(PathKey),
     /// The manifests that give a part of the project a name.

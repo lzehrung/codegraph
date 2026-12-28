@@ -1,4 +1,5 @@
 import type { FileId, Graph } from "../types.js";
+import { countNeighbors } from "../util/graph-edges.js";
 import { normalizePath } from "../util/paths.js";
 import { getFiniteNonNegativeLimit } from "./limits.js";
 
@@ -51,35 +52,14 @@ function insertLimitedHotspot(topHotspots: HotspotEntry[], entry: HotspotEntry, 
 }
 
 export function getHotspots(graph: Graph, options?: HotspotOptions): HotspotEntry[] {
-  const fanIn = new Map<string, number>();
-  const fanOut = new Map<string, number>();
   const normalizedRoots = normalizeHotspotRoots(options?.includeRoots ?? []);
   const limit = getFiniteNonNegativeLimit(options?.limit);
-  const scopedNodes = new Set<string>();
-
-  for (const node of graph.nodes) {
-    if (!isHotspotUnderRoots(node, normalizedRoots)) {
-      continue;
-    }
-    scopedNodes.add(node);
-    fanIn.set(node, 0);
-    fanOut.set(node, 0);
-  }
-
-  for (const edge of graph.edges) {
-    if (!scopedNodes.has(edge.from)) {
-      continue;
-    }
-    fanOut.set(edge.from, (fanOut.get(edge.from) || 0) + 1);
-    if (edge.to.type === "file" && scopedNodes.has(edge.to.path)) {
-      fanIn.set(edge.to.path, (fanIn.get(edge.to.path) || 0) + 1);
-    }
-  }
-
   if (limit === 0) {
     return [];
   }
 
+  const scopedNodes = new Set([...graph.nodes].filter((node) => isHotspotUnderRoots(node, normalizedRoots)));
+  const { fanIn, fanOut } = countNeighbors(graph.edges.filter((edge) => scopedNodes.has(edge.from)));
   const hotspots: HotspotEntry[] = [];
   for (const file of scopedNodes) {
     const fi = fanIn.get(file) || 0;

@@ -1,5 +1,5 @@
 import { engineModuleAt } from "../engine/navigation.js";
-import { defNodeId } from "../graphs/symbol-graph.js";
+import { isProjectSymbolExported } from "../indexer/declarations.js";
 import { parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
 import type { SymbolDef } from "../indexer/types.js";
 import { parseSourceLocationInput } from "../util/source-location.js";
@@ -7,7 +7,7 @@ import { formatAgentSymbolHandle, parseAgentSymbolHandle } from "./handles.js";
 import { normalizeAgentFilePath, resolveAgentSnapshotFile } from "./normalize.js";
 import type { AgentProjectSnapshot } from "./session.js";
 import { semanticProvenance, type SemanticSymbol } from "./semantic.js";
-import { buildSymbolLookup, symbolDefsInFile } from "./symbol-lookup.js";
+import { symbolDefsInFile } from "./symbol-lookup.js";
 
 export type ResolvedSemanticSymbol = {
   id: string;
@@ -94,7 +94,7 @@ export function semanticSymbolFromDef(
 ): SemanticSymbol {
   const file = normalizeAgentFilePath(snapshot.root, def.file);
   const name = options?.name ?? def.localName;
-  const exported = options?.exported ?? isExported(snapshot, def);
+  const exported = options?.exported ?? isProjectSymbolExported(snapshot.index, def.file, def);
   return {
     handle: formatAgentSymbolHandle({
       file,
@@ -110,10 +110,4 @@ export function semanticSymbolFromDef(
     exported,
     provenance: semanticProvenance(snapshot),
   };
-}
-
-function isExported(snapshot: AgentProjectSnapshot, def: SymbolDef): boolean {
-  const id = defNodeId(def);
-  const lookup = buildSymbolLookup(snapshot);
-  return lookup.exportedIds.has(id);
 }

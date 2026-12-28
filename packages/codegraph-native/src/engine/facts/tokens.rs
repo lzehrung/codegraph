@@ -49,6 +49,8 @@ impl Kind {
     pub(crate) const ROLES: Self = Self(1 << 11);
     /// Can hold declarations that add to something elsewhere. Every name in it, however deep, can have several roles.
     pub(crate) const BLOCK: Self = Self(1 << 12);
+    /// What stands between its parts is no code, and the grammar has no token for it.
+    pub(crate) const HOLES: Self = Self(1 << 13);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -190,10 +192,14 @@ impl<'t> Walk<'_, 't> {
         let mut cursor = root.walk();
         // Bytes that some token covers, and the end of the broken range around the current one.
         let (mut covered, mut broken) = (root.start_byte(), 0);
+        let mut is_guess = false;
         loop {
             let node = cursor.node();
             let kind = self.kinds.get(usize::from(node.kind_id())).copied().unwrap_or_default();
             let before = self.comments_before(node, kind);
+            if self.is_below(Kind::HOLES) {
+                covered = covered.max(node.start_byte());
+            }
             if node.is_error() || node.is_missing() {
                 if node.start_byte() >= broken {
                     self.found.errors.push(node.byte_range());
@@ -202,13 +208,18 @@ impl<'t> Walk<'_, 't> {
             }
             let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node) } else { None };
             let name = text.and_then(|text| Some((text, self.roles(node)?)));
-            if name.is_none() && cursor.goto_first_child() {
+            // Some grammars make an escape in a text a token of its own.
+            if name.is_none() && !kind.has(Kind::TEXT) && cursor.goto_first_child() {
                 let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
                 self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run: None, row: None });
                 if self.around.len() > MAX_DEPTH {
                     return Err(LowerError::TooDeep);
                 }
                 continue;
+            }
+            // The parser put a token before this one that is not there, and read this one to match.
+            if std::mem::replace(&mut is_guess, node.is_missing()) && node.start_byte() >= broken {
+                self.found.errors.push(node.byte_range());
             }
             self.text(covered..node.start_byte());
             if name.is_some() || kind.has(Kind::NAME) {
@@ -225,7 +236,9 @@ impl<'t> Walk<'_, 't> {
                     self.text(covered..root.end_byte());
                     return Ok(());
                 }
-                self.around.pop();
+                let level = self.around.pop();
+                let whole = level.filter(|level| level.kind.has(Kind::HOLES));
+                covered = covered.max(whole.map_or(0, |level| level.node.end_byte()));
             }
         }
     }
@@ -265,7 +278,7 @@ impl<'t> Walk<'_, 't> {
     }
 
     fn roles(&self, node: Node<'t>) -> Option<Roles> {
-        (self.rules.roles)(node, &mut self.around.iter().rev().map(|level| level.node))
+        (self.rules.roles)(node, &mut self.around.iter().rev().map(|level| level.node), self.source)
     }
 
     fn is_below(&self, kind: Kind) -> bool {
@@ -336,6 +349,7 @@ fn end_of_path<'s>(source: &'s str, range: &Range<usize>) -> impl Iterator<Item 
 
 struct Open {
     place: Place,
+    usage: Usage,
     span: Span,
     name: NameId,
     is_spaced: bool,
@@ -385,17 +399,59 @@ impl Builder<'_> {
             let lacking = || self.lacking.get(&range.start).copied().filter(|_| !is_lost).unwrap_or_default();
             let place = needed.open(served).and_then(|_| needed.open(served | lacking()));
             if let Some(place) = place {
-                let name = self.name(&canonical(&self.source[range]));
-                open.push(Open { place, span, name, is_spaced });
+                let name = self.name(&self.facts.rules().spelled(canonical(&self.source[range])));
+                open.push(Open { place, usage: Usage::Read, span, name, is_spaced });
             }
             // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
             for end in ends.filter(|_| place.is_some() || is_lost) {
                 let (span, name) = (self.byte_span(&end), self.name(&self.source[end]));
-                open.push(Open { place: Place::Unplaced, span, name, is_spaced: false });
+                open.push(Open { place: Place::Unplaced, usage: Usage::Read, span, name, is_spaced: false });
             }
         }
         if !open.is_empty() {
             add_uses(&mut self.facts, open);
+        }
+    }
+
+    /// Adds what the text around a script says to what the script has said.
+    pub(super) fn surround(&mut self, script: &Script) {
+        let mut open = Vec::new();
+        self.scope = self.part.unwrap_or(self.scope);
+        let written = self.facts.names.len();
+        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored } in &script.beside {
+            if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
+                continue;
+            }
+            let (name, span) = (self.name(name), *span);
+            let is_key = *is_key || *is_own_key && name.index() < written;
+            let roles = [
+                is_bare.then_some((Place::Bare, Usage::Perhaps)),
+                is_member.then_some((Place::Member(Self::unknown()), Usage::Read)),
+                is_key.then_some((Place::Argument(Self::unknown()), Usage::Perhaps)),
+                is_set.then_some((Place::Argument(Self::unknown()), Usage::Write)),
+            ];
+            let is_unknown = roles.iter().all(Option::is_none);
+            let roles = roles.into_iter().chain([is_unknown.then_some((Place::Unplaced, Usage::Read))]).flatten();
+            open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced: false }));
+        }
+        open.sort_by_key(|each| each.span.start);
+        add_uses(&mut self.facts, open);
+        if let Some(part) = self.part {
+            // The text around it sees what the part declares before the rest.
+            let is_around = |each: &&mut Use| each.usage == Usage::Perhaps && each.scope == Self::module_scope();
+            self.facts.uses.as_mut_slice().iter_mut().filter(is_around).for_each(|each| each.scope = part);
+        }
+        self.stand_for_itself();
+        self.facts.is_module = true;
+        self.facts.note = script.note.clone();
+    }
+
+    /// Whoever imports the file by itself gets it as a whole, unless an export says what stands for it.
+    pub(super) fn stand_for_itself(&mut self) {
+        let names = ["default", WHOLE].map(|name| Some(self.name(name)));
+        if self.facts.exports.iter().all(|(_, export)| !names.contains(&export.name)) {
+            let target = ExportTarget::Namespace { from: "".into() };
+            self.facts.exports.push(Export { name: names[0], target, type_only: false, is_kept: false });
         }
     }
 }
@@ -410,14 +466,14 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     starts.sort_unstable();
     let mut starts = starts.into_iter().peekable();
     let mut scope = ScopeId::new(0);
-    let mut add = |facts: &mut FileFacts, Open { place, span, name, is_spaced }: Open| {
+    let mut add = |facts: &mut FileFacts, Open { place, usage, span, name, is_spaced }: Open| {
         while let Some((_, started)) = starts.next_if(|(start, _)| *start <= span.start) {
             scope = ScopeId::new(started);
         }
         while let (false, Some(parent)) = (facts.scopes[scope].span.contains(span), facts.scopes[scope].parent) {
             scope = parent;
         }
-        let (usage, lexical, opened) = (Usage::Read, Lexical::Free, None);
+        let (lexical, opened) = (Lexical::Free, None);
         facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced });
     };
     for each in old.into_iter() {

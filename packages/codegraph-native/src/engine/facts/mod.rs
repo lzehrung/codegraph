@@ -6,13 +6,13 @@
 mod builder;
 mod docs;
 pub(crate) mod ecma;
-#[allow(dead_code, reason = "no language of this phase binds a name again")]
 mod flow;
 pub(crate) mod go;
 mod language;
 mod lexical;
 mod lower;
 mod lowering;
+pub(crate) mod python;
 mod shape;
 mod spelling;
 mod stored;
@@ -20,7 +20,7 @@ mod tokens;
 
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
@@ -29,9 +29,10 @@ use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
-pub(crate) use lower::{lower, words_of, LowerError};
+pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
-pub(crate) use stored::{Bytes, Stored};
+use stored::Later;
+pub(crate) use stored::{AtRest, Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
@@ -43,7 +44,7 @@ pub(crate) mod testing {
 
     pub(crate) use super::builder::{Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
-    pub(crate) use super::flow::Exit;
+    pub(crate) use super::flow::{Exit, Held};
     pub(crate) use super::tokens::{kinds_of, Tokens};
 
     /// The parts of a node as a list, for rules that pick them by their place.
@@ -151,7 +152,7 @@ pub(crate) mod testing {
     }
 }
 
-pub(crate) type NameId = Id<NameText>;
+pub(crate) type NameId = Id<Names>;
 pub(crate) type ScopeId = Id<Scope>;
 pub(crate) type DeclId = Id<Decl>;
 pub(crate) type UseId = Id<Use>;
@@ -161,10 +162,46 @@ pub(crate) type ImportId = Id<Import>;
 pub(crate) type ExportId = Id<Export>;
 pub(crate) type AmongId = Id<Among>;
 
-#[derive(Debug)]
-pub(crate) struct NameText {
-    pub name: Name,
-    pub text: Box<str>,
+/// The names of a file, each once. A string of its own for each would take four times the room.
+#[derive(Debug, Default)]
+pub(crate) struct Names {
+    names: Vec<Name>,
+    /// All of them behind one another.
+    texts: String,
+    /// Where each text ends.
+    ends: Vec<u32>,
+}
+
+impl Names {
+    pub(crate) fn push(&mut self, name: Name, text: &str) -> NameId {
+        self.names.push(name);
+        self.texts.push_str(text);
+        self.ends.push(self.texts.len() as u32);
+        Id::new(self.names.len() - 1)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (NameId, Name)> + '_ {
+        self.names.iter().enumerate().map(|(index, name)| (Id::new(index), *name))
+    }
+
+    pub(crate) fn name(&self, id: NameId) -> Name {
+        self.names[id.index()]
+    }
+
+    fn text(&self, id: NameId) -> &str {
+        let start = id.index().checked_sub(1).map_or(0, |before| self.ends[before]);
+        &self.texts[start as usize..self.ends[id.index()] as usize]
+    }
+
+    fn shrink(&mut self) {
+        self.names.shrink_to_fit();
+        self.texts.shrink_to_fit();
+        self.ends.shrink_to_fit();
+    }
 }
 
 /// The identity of a type inside its unit: the hash of its path of names. It leaves out the file, so every
@@ -271,6 +308,16 @@ pub(crate) enum DeclKind {
 }
 
 impl DeclKind {
+    /// The side of its path that a declaration of the kind stands for: what its values have, or what is behind its name.
+    fn side(self, path: TypePath) -> TypePath {
+        let has_values = matches!(self, Self::Class | Self::Interface | Self::Type);
+        if has_values {
+            of_values(path)
+        } else {
+            of_name(path)
+        }
+    }
+
     /// What the name of such a declaration stands for, unless its content says otherwise.
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
@@ -494,7 +541,11 @@ pub(crate) enum Usage {
     Either,
     /// The name of an element that refers to a value, not a built-in tag.
     ElementName,
-    /// A string that can be the name or another one: `object[flag ? "one" : "two"]`.
+    /// Named in a list of strings that says what the module gives away, or in one that has to repeat the name of its variable.
+    /// It takes a new name, and no reader is told about it.
+    Listed,
+    /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
+    /// in the text around a script.
     Perhaps,
 }
 
@@ -529,6 +580,10 @@ pub(crate) enum Lexical {
 pub(crate) enum Binder {
     Decl(DeclId),
     Import(ImportId),
+    /// `from kit import *`. If the module has the name, whatever stood for it before is gone.
+    Star(ImportId),
+    /// The same on some way only.
+    MaybeStar(ImportId),
 }
 
 /// The bindings of one name that can be in force where it is used.
@@ -598,7 +653,7 @@ impl Tag {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Marks(u8);
 
-#[allow(dead_code, reason = "neither language of this phase needs one to tell what a call means")]
+#[allow(dead_code, reason = "`BEHIND` waits for a language with functions behind the brackets")]
 impl Marks {
     /// The parameter has a value of its own.
     pub(crate) const OPTIONAL: Self = Self(1);
@@ -647,6 +702,10 @@ pub(crate) enum Literal {
 pub(crate) enum Part {
     Key,
     Value,
+    /// What a loop over it gives, which are the keys of a map.
+    Each,
+    /// What the name at this place takes: `first, second = pair`.
+    Nth(u32),
 }
 
 /// A written type or a value expression, reduced to what decides its members. One form serves both, because in many
@@ -750,7 +809,7 @@ pub(crate) enum BaseKind {
     Adds,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Base {
     pub of: TypePath,
     pub kind: BaseKind,
@@ -774,6 +833,8 @@ pub(crate) enum ImportKind<N = NameId> {
     Star,
     /// Nothing is bound.
     Effect,
+    /// The same for a package around the module of another import. It is named on the way, and nobody asks for more of it.
+    Around,
     /// The module is a value, from `require("x")` or `import("x")`, and nothing follows where the value goes.
     Dynamic,
 }
@@ -787,12 +848,13 @@ impl ImportKind {
             Self::Whole => ImportKind::Whole,
             Self::Star => ImportKind::Star,
             Self::Effect => ImportKind::Effect,
+            Self::Around => ImportKind::Around,
             Self::Dynamic => ImportKind::Dynamic,
         }
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Import {
     pub from: Box<str>,
     pub kind: ImportKind,
@@ -854,7 +916,7 @@ pub(crate) enum ExportTarget {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Export {
     /// The name other files use; absent for `export *`.
     pub name: Option<NameId>,
@@ -877,11 +939,12 @@ pub(crate) enum BuildTag {
 }
 
 /// What one text says. Here is what places the file among others and what an index shows of its imports.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct FileFacts {
     pub language: Language,
     pub lines: LineStarts,
-    pub names: Arena<NameText>,
+    /// The same ones for an open file and a closed one.
+    pub names: Arc<Names>,
     pub bases: Vec<Base>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
@@ -900,12 +963,11 @@ pub(crate) struct FileFacts {
     pub shares: bool,
     /// Whether nothing in the file says what a name may hold, so that it holds whatever code gives it.
     pub is_untyped: bool,
-    /// Facts from a store leave these there until somebody asks for one of them.
-    pub(super) details: Later<Details>,
+    /// What TypeScript found in the text around a script. The engine only keeps it with the rest that the text says.
+    pub note: Option<Box<str>>,
+    /// Most facts leave these at rest. See [`Later`].
+    pub(super) details: Later,
 }
-
-/// A value that its first use works out.
-pub(crate) type Later<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
 /// The rest of the facts, and most of them: what only questions about the code of the file need.
 #[derive(Debug, Default)]
@@ -950,9 +1012,14 @@ impl DerefMut for FileFacts {
 }
 
 /// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in
-/// its signature is used wherever the function is.
+/// its signature is used wherever the function is, and code in a function can export a name of it.
 pub(crate) fn is_inner(decl: &Decl) -> bool {
-    decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER)
+    decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER | Flags::EXPORTED)
+}
+
+/// Whether anything can lead other files to the declaration. An object can come from a class inside a function.
+pub(crate) fn is_reachable(decl: &Decl) -> bool {
+    !is_inner(decl) || decl.kind == DeclKind::Class
 }
 
 /// What a text between quotes says.
@@ -971,11 +1038,11 @@ impl FileFacts {
     }
 
     pub(crate) fn name(&self, id: NameId) -> Name {
-        self.names[id].name
+        self.names.name(id)
     }
 
     pub(crate) fn text(&self, id: NameId) -> &str {
-        &self.names[id].text
+        self.names.text(id)
     }
 
     pub(crate) fn list(&self, list: List) -> &[TermId] {
@@ -1003,6 +1070,11 @@ impl FileFacts {
     /// The stable identity of the first declaration with a path, in whichever file.
     pub(crate) fn first_stable(path: TypePath) -> u64 {
         numbered_path(path, 1)
+    }
+
+    /// Whether whoever imports the file by itself gets it as a whole, as with a component.
+    pub(crate) fn stands_for_itself(&self) -> bool {
+        self.exports.iter().any(|(_, each)| matches!(&each.target, ExportTarget::Namespace { from } if from.is_empty()))
     }
 
     /// The declaration at the token of a [`Place::Also`], which is the role before it. Nothing for any other place.
@@ -1100,7 +1172,12 @@ impl FileFacts {
 
     /// The named function around a scope. Code of an unnamed function belongs to the named one around it.
     pub(crate) fn enclosing_function(&self, scope: ScopeId) -> Option<DeclId> {
-        self.scopes_from(scope).find_map(|(_, each)| each.decl.filter(|_| each.kind == ScopeKind::Function))
+        self.scopes_from(scope).find_map(|(_, each)| match each.kind {
+            ScopeKind::Function => each.decl,
+            // What stands in front of the code of a function belongs to it.
+            ScopeKind::Head => each.decl.filter(|decl| self.decls[*decl].kind == DeclKind::Function),
+            _ => None,
+        })
     }
 
     /// The innermost function around a scope, which has no name if [`Self::enclosing_function`] finds nothing.

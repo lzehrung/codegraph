@@ -155,7 +155,7 @@ console.log(index.byFile.size, index.graph.edges.length);
 
 - `gitHead` accepts a Git ref, `"WORKTREE"`, `"STAGED"`, or `"INDEX"`.
 - `cache` defaults to `"off"` on index builders. Set `cache: "disk"` to persist reuse. See [Caching and graphs](./caching-and-graphs.md#cache-location) for directory precedence (`cacheDir`, `CODEGRAPH_CACHE_DIR`, `cacheLocation`, repo root, project root).
-- Native worker threads run automatically, at most four. Set `nativeThreads` for another count, or `useNativeWorkers: false` to turn them off.
+- Native worker threads run automatically, at most four, once at least 32 files with 1 MB of source need one. Files that the Rust engine reads never do. Set `nativeThreads` for another count, or `useNativeWorkers: false` to turn them off.
 - `supportForFile(path)` returns the language support Codegraph assigns to a file.
 
 ### Navigation and symbol lookup

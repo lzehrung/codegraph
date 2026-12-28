@@ -781,9 +781,12 @@ describe("the Rust engine behind its switch", () => {
     const file = `${normalizePath(root)}/a.ts`;
     const { engine } = selectEngine([file], undefined)!;
     const update = engine.EngineGeneration.empty(normalizePath(root), false).update([{ path: file, language: "ts" }]);
-    const finish = (texts: string[], signed: boolean[], utf8: boolean[]) => () =>
-      update.finish(texts, signed, utf8, [], 1);
+    const finish =
+      (texts: string[], signed: boolean[], utf8: boolean[], scripts = texts.map(() => undefined)) =>
+      () =>
+        update.finish(texts, scripts, signed, utf8, [], 1);
     for (const lists of [
+      finish(["x;"], [true], [true], []),
       finish(["x;", "y;"], [true], [true]),
       finish(["x;"], [true, false], [true]),
       finish(["x;"], [true], []),

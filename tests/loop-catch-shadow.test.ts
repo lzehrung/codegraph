@@ -451,9 +451,7 @@ it.each(["js", "jsx", "ts", "tsx", "vue", "svelte"] as const)(
       return result;
     };
 
-    // A component keeps its project with the TypeScript engine.
-    const isScript = language !== "vue" && language !== "svelte";
-    const isProven = !isScript || byEngine("a caught value", true, false);
+    const isProven = byEngine("a caught value", true, false);
 
     /** What the language proves when the variables are named `helper` (shadowed) or `helpex`. */
     const expected = (shadowed: boolean): Record<string, Answer> => {

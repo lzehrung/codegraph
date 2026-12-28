@@ -62,19 +62,10 @@ fn either(found: Option<Resolution>, next: Option<Resolution>) -> Option<Resolut
 }
 
 impl<'g> Resolver<'g> {
-    pub(crate) fn ecma_import(&self, import: ImportId, usage: Usage) -> Resolution {
-        let each = &self.facts.imports[import];
-        if each.is_rebound {
+    pub(crate) fn ecma_import(&self, at: Written, import: ImportId, usage: Usage) -> Resolution {
+        if at.is_own() && self.facts.imports[import].is_rebound {
             return Resolution::Ambiguous(Reason::SeveralMembers);
         }
-        let kind = each.kind.shared(self.facts);
-        let loading = Loading::of(kind, each.by_require);
-        self.each_meaning(usage, |meaning| {
-            self.imported(self.file, &each.from, loading, kind, meaning, &mut Vec::new())
-        })
-    }
-
-    pub(crate) fn ecma_written_import(&self, at: Written, import: ImportId, usage: Usage) -> Resolution {
         let (from, kind, by_require) = at.import(import);
         let loading = Loading::of(kind, by_require);
         self.each_meaning(usage, |meaning| self.imported(at.file(), from, loading, kind, meaning, &mut Vec::new()))
@@ -114,7 +105,7 @@ impl<'g> Resolver<'g> {
             },
             // Code gives the name another value as well.
             ImportKind::Dynamic => Resolution::Ambiguous(Reason::SeveralMembers),
-            ImportKind::Star | ImportKind::Effect => Resolution::NotAReference,
+            ImportKind::Star | ImportKind::Effect | ImportKind::Around => Resolution::NotAReference,
         }
     }
 
@@ -379,7 +370,7 @@ impl<'g> Resolver<'g> {
             if let Some(found) = self.thing(&own.found, Reason::SeveralMembers) {
                 return found;
             }
-            if let Some(import) = self.reader.binding(unit, name) {
+            if let Some(import) = self.reader.bindings(unit, name).next() {
                 let loading = Loading::of(import.kind, import.by_require);
                 return self.imported(file, &import.from, loading, import.kind, meaning, seen);
             }
@@ -602,24 +593,16 @@ impl<'g> Resolver<'g> {
         })
     }
 
-    pub(crate) fn ecma_outside_applied(&self, base: Written<'g>, args: &[Ty<'g>]) -> Ty<'g> {
-        let Term::Name(id) = base.term() else { return Ty::Outside(Origin::Carrier) };
-        match base.name(id) {
-            name if name.of.is_none() => self.ecma_applied(base.file(), name, args),
-            _ => Ty::Unknown,
-        }
-    }
-
     /// Whether an import can bind a bare name, so that the platform does not have to declare it.
     fn is_imported(&self, file: FileId, name: NameShape) -> bool {
-        let has_binding = |unit| self.reader.binding(unit, name.name).is_some();
+        let has_binding = |unit| self.reader.bindings(unit, name.name).next().is_some();
         matches!(name.bound, Bound::Import(_)) || self.unit_of(file).is_none_or(has_binding)
     }
 
     /// What applying an outside generic type to types of the project gives: `Promise<T>` and the array types are
     /// understood, and a class of the platform has members of its own. Everything else can pass on members of its
     /// arguments, so nothing is known: `Pick<T, K>`, or a type from a package.
-    fn ecma_applied(&self, file: FileId, name: NameShape, args: &[Ty<'g>]) -> Ty<'g> {
+    pub(crate) fn ecma_applied(&self, file: FileId, name: NameShape, args: &[Ty<'g>]) -> Ty<'g> {
         const PASS_ON: [&str; 14] = [
             "Awaited",
             "ConstructorParameters",
@@ -637,7 +620,7 @@ impl<'g> Resolver<'g> {
             "ThisType",
         ];
         let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
-        if self.is_imported(file, name) || is(&PASS_ON) {
+        if name.of.is_some() || self.is_imported(file, name) || is(&PASS_ON) {
             return Ty::Unknown;
         }
         let first = args.first().cloned().unwrap_or(Ty::Unknown);

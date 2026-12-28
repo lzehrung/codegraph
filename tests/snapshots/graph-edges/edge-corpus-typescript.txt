@@ -135,6 +135,9 @@ symbol grammar-forms/declare.ts::single@6:17 -[calls]-> grammar-forms/declare.ts
 symbol grammar-forms/import-types.ts::importActual@import -[importActual]-> grammar-forms/actual.ts::importActual@1:23
 symbol grammar-forms/import-types.ts::load@5:23 -[calls]-> grammar-forms/actual.ts::importActual@1:23 site=6:24
 symbol grammar-forms/import-types.ts::load@5:23 -[uses]-> grammar-forms/actual.ts::importActual@1:23
+symbol grammar-forms/line-starts.ts::count@9:17 -[calls]-> grammar-forms/line-starts.ts::instanceof_x@2:10 site=13:3
+symbol grammar-forms/line-starts.ts::in_change@6:3 -[member_of]-> grammar-forms/line-starts.ts::Progress@4:11
+symbol grammar-forms/line-starts.ts::total@5:3 -[member_of]-> grammar-forms/line-starts.ts::Progress@4:11
 symbol grammar-forms/other.ts::other@1:27 -[member_of]-> grammar-forms/other.ts::Square@1:18
 symbol grammar-forms/shapes.ts::side@1:27 -[member_of]-> grammar-forms/shapes.ts::Square@1:18
 symbol grammar-forms/type-consumer.ts::Square@import -[Square]-> grammar-forms/shapes.ts::Square@1:18

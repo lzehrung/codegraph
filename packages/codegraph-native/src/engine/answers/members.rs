@@ -22,12 +22,12 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use super::new_names::uses_of;
-use super::references::{references, Doubt, DoubtKind, Purpose};
+use super::references::{places, references, Doubt, DoubtKind, Purpose, Site};
 use super::things::{is_of_outside, same};
 use super::{is_type, name_in, Declared};
 use crate::engine::facts::{
     of_name, of_values, Base, BaseKind, Decl, DeclId, DeclKind, Family, FileFacts, Flags, Meaning, Place, ScopeKind,
-    Term, TermId, TypePath, Typing, UseId, EXPORTS_PATH,
+    Term, TermId, TypePath, Typing, Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -250,7 +250,7 @@ impl<'g> Kin<'g> {
         };
         let Some(results) = self.generation.results(file) else { return open };
         let mut found = Behind::default();
-        found.is_outside = results.uses[id.index()] == Resolution::External;
+        found.is_outside = results.of(id) == Resolution::External;
         found.is_open = results.open(id).is_some();
         for each in Declared::all(self.generation, file, results, id) {
             let Some(decl) = each.get(self.generation) else { continue };
@@ -364,6 +364,54 @@ impl<'g> Kin<'g> {
             }
         }
         Some(names)
+    }
+}
+
+/// Whether a key in another literal can mean one of these properties, because something wants a value of the type that
+/// their literal has: a parameter has it by default, a variable gets a second value, code names the type by what holds the
+/// literal (`typeof options`, `ReturnType<typeof make>`), or calls what a function made of it (`setState`).
+pub(super) fn are_wanted(generation: &Generation, properties: &HashSet<Declared>) -> bool {
+    properties.iter().any(|property| {
+        let Some(facts) = generation.facts(property.file) else { return false };
+        let around = || facts.scopes_from(facts.decls[property.decl].scope).map(|(_, scope)| scope);
+        let functions: Vec<_> = around().filter_map(|scope| scope.decl).collect();
+        let literals: Vec<_> = around().map(|scope| of_values(scope.container)).collect();
+        let value_of =
+            |decl: DeclId| if let Typing::Value(value) = facts.decls[decl].typing { Some(value) } else { None };
+        let is_wanted = |decl: DeclId| {
+            let is_made =
+                |value| matches!(facts.terms[value], Term::Call { .. } | Term::Element { .. } | Term::Item { .. });
+            let is_made = value_of(decl).is_some_and(is_made);
+            let is_given = |usage| usage == Usage::Write || is_made && matches!(usage, Usage::Call(_));
+            let is_in_one_file = |one: &Site, other: &Site| one.file == other.file;
+            places(generation, Declared { decl, ..*property }).chunk_by(is_in_one_file).any(|sites| {
+                let Some(facts) = generation.facts(sites[0].file) else { return false };
+                count(Work::PartsCompared, facts.terms.len());
+                let is_site = |of: TermId| sites.iter().any(|site| facts.terms[of] == Term::Name(site.at));
+                sites.iter().any(|site| is_given(facts.uses[site.at].usage))
+                    || facts.terms.iter().any(|(_, term)| matches!(term, Term::TypeOf(of) if is_site(*of)))
+            })
+        };
+        let is_holder = |decl: &DeclId| {
+            functions.contains(decl) || value_of(*decl).is_some_and(|value| holds(facts, value, &literals))
+        };
+        count(Work::PartsCompared, facts.decls.len());
+        let mut holders = facts.decls.ids().filter(is_holder);
+        holders.any(|decl| facts.decls[decl].flags.has(Flags::PARAMETER) || is_wanted(decl))
+    })
+}
+
+/// Whether a value can have the type of one of these literals, or hold one.
+fn holds(facts: &FileFacts, value: TermId, literals: &[TypePath]) -> bool {
+    let is_one = |value: &TermId| holds(facts, *value, literals);
+    match facts.terms[value] {
+        Term::Inline(own) => literals.contains(&of_values(own)),
+        Term::Await(of) | Term::Cast(of) | Term::Element { of, .. } | Term::Item { of, .. } => is_one(&of),
+        Term::Sequence(of) | Term::TypeOf(of) => is_one(&of),
+        Term::Call { args: list, .. } | Term::Construct(_, list) | Term::OneOf(list) => {
+            facts.list(list).iter().any(is_one)
+        }
+        _ => false,
     }
 }
 

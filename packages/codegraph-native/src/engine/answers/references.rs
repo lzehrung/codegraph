@@ -4,13 +4,13 @@
 use std::cell::OnceCell;
 use std::collections::HashSet;
 
-use super::members::{files_that_see, form, Form};
-use super::renames::{is_public, new_name_obstacles, obstacles};
+use super::members::{are_wanted, files_that_see, form, Form};
+use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, same, together};
 use super::{is_type, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, TermId, Typing,
-    Use, UseId, EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Usage, Use,
+    UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
@@ -152,11 +152,16 @@ pub(crate) enum Purpose {
 }
 
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
-    find(generation, target, purpose, threads, None)
+    find(generation, target, purpose, threads, None, OnceCell::new())
+}
+
+/// The places alone. Whether they are all is left open, so that this asks nothing about other declarations.
+pub(super) fn places(generation: &Generation, target: Declared) -> Vec<Site> {
+    find(generation, target, Purpose::Read, 1, None, OnceCell::from(false)).sites
 }
 
 pub(crate) fn rename_references(generation: &Generation, target: Declared, name: &str, threads: usize) -> References {
-    find(generation, target, Purpose::Rename, threads, Some(name))
+    find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new())
 }
 
 fn find(
@@ -165,6 +170,7 @@ fn find(
     purpose: Purpose,
     threads: usize,
     new_name: Option<&str>,
+    wanted: OnceCell<bool>,
 ) -> References {
     let mut found = References::default();
     let Some(facts) = generation.facts(target.file) else { return found };
@@ -213,11 +219,7 @@ fn find(
             spellings(generation, name, modules, &mut known_as, &mut public);
             let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
             if is_exported {
-                found.doubts.extend(unfollowed(generation, target.file, false));
-            }
-            // Code can take a name unseen from a module that is loaded as a value. Whoever spells it is a doubt already.
-            if purpose == Purpose::Rename && targets.iter().any(|each| is_public(generation, *each)) {
-                found.obstacles.extend(unfollowed(generation, target.file, true));
+                found.doubts.extend(unfollowed(generation, target.file));
             }
         }
         (targets, decls, one_file, known_as, public, way, Ways)
@@ -265,6 +267,8 @@ fn find(
         is_in_type,
         way,
         seeing: OnceCell::new(),
+        held: OnceCell::new(),
+        wanted,
     };
     let walked = search.walk(&files, &mut found);
     if purpose == Purpose::Rename {
@@ -355,8 +359,8 @@ fn source_module(generation: &Generation, site: &Site) -> Option<FileId> {
 fn units_that_see(generation: &Generation, file: FileId, decls: &[&Decl]) -> HashSet<Option<UnitId>> {
     let own = generation.unit(file);
     let mut units = HashSet::from([own]);
-    // Where the spelling decides who sees a name, it does so for members as well.
-    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().is_shown.is_some());
+    // In a package every declaration says itself whether others see it, also a member.
+    let hides_members = generation.facts(file).is_some_and(|facts| facts.rules().sharing == Sharing::Package);
     let shown = Flags::EXPORTED | Flags::PARAMETER | if hides_members { Flags::default() } else { Flags::MEMBER };
     if !decls.iter().any(|decl| decl.flags.has(shown)) {
         return units;
@@ -402,17 +406,11 @@ fn declared_beside(facts: &FileFacts, id: UseId) -> Option<DeclId> {
     (facts.decls[decl].flags.has(Flags::EMBEDDED) || before.is_some_and(is_key)).then_some(decl)
 }
 
-/// Files that can lead to what a module exports on a way that nobody follows: those that load it as a value, or all
-/// others.
-pub(super) fn unfollowed(generation: &Generation, module: FileId, as_value: bool) -> Vec<Doubt> {
+/// Files that can lead to what a module exports on a way that nobody follows.
+pub(super) fn unfollowed(generation: &Generation, module: FileId) -> Vec<Doubt> {
     let Some(own) = generation.facts(module) else { return Vec::new() };
     let mentions = generation.mentions();
     let mut files = Vec::new();
-    if as_value {
-        let files = mentions.of([About::Loads(module)]).into_iter();
-        let handed_on = files.filter(|file| hands_on_loaded(generation, *file, module));
-        return handed_on.map(|file| Doubt { kind: DoubtKind::HandedOn, file, at: None }).collect();
-    }
     // What `export = value` gives to `import * as value from` depends on the compiler's options.
     if own.exports.iter().any(|(_, export)| export.name.is_some_and(|name| own.text(name) == WHOLE)) {
         files = mentions.of([About::Holds(module)]);
@@ -423,47 +421,6 @@ pub(super) fn unfollowed(generation: &Generation, module: FileId, as_value: bool
     files.extend(starred.into_iter().filter(|file| passes_on_the_unknown(generation, *file)));
     mentions.sort(&mut files);
     files.into_iter().map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }).collect()
-}
-
-/// Whether a file does more with a module that it loads as a value than to take names from it, as in
-/// `const { name } = await import("./module")`.
-fn hands_on_loaded(generation: &Generation, file: FileId, module: FileId) -> bool {
-    let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return true };
-    count(Work::PartsCompared, facts.terms.len() + facts.decls.len());
-    count(Work::UsesSeen, facts.uses.len());
-    let before_dot = facts.uses.iter().filter_map(|(_, each)| match each.place {
-        Place::Member(of) => Some(of),
-        _ => None,
-    });
-    let before_dot: HashSet<_> = before_dot.map(|term| term.index()).collect();
-    let opened = before_dot.iter().filter_map(|term| match facts.terms[TermId::new(*term)] {
-        Term::Name(id) => Some(id.index()),
-        _ => None,
-    });
-    let opened: HashSet<_> = opened.collect();
-    // Whether the variable only stands before dots.
-    let is_only_opened = |decl: DeclId| {
-        let mut uses = facts.uses.iter().filter(|(_, each)| each.lexical == Lexical::Local(decl));
-        !facts.decls[decl].flags.has(Flags::EXPORTED) && uses.all(|(id, _)| opened.contains(&id.index()))
-    };
-    facts.terms.iter().any(|(load, term)| {
-        let Term::Loaded(import) = *term else { return false };
-        // `const { name } = require("./module")` takes names and no module.
-        let is_whole = facts.imports[import].kind == ImportKind::Dynamic;
-        if !is_whole || !leads.targets_of(import).any(|target| target == ImportTarget::File(module)) {
-            return false;
-        }
-        let value = if facts.imports[import].by_require { *term } else { Term::Await(load) };
-        let values: HashSet<_> =
-            facts.terms.iter().filter(|(_, term)| **term == value).map(|(id, _)| id.index()).collect();
-        let held = facts.decls.iter().filter(|(_, decl)| match decl.typing {
-            Typing::Value(term) => values.contains(&term.index()),
-            _ => false,
-        });
-        let mut held = held.map(|(decl, _)| decl).peekable();
-        let is_taken_apart = values.iter().any(|value| before_dot.contains(value));
-        !is_taken_apart && held.peek().is_none() || !held.all(is_only_opened)
-    })
 }
 
 /// Whether a file has `import * as name from` a module.
@@ -574,6 +531,10 @@ struct Search<'g> {
     way: Option<FileId>,
     /// The files that can have a value of the types around the targets, or nothing if all can.
     seeing: OnceCell<Option<HashSet<FileId>>>,
+    /// Whether a key in another literal can mean a target that stands in one.
+    wanted: OnceCell<bool>,
+    /// Whether code uses a module as a value that gives the targets to others.
+    held: OnceCell<bool>,
 }
 
 /// What only all files together decide.
@@ -634,7 +595,7 @@ impl Search<'_> {
             let lost = if is_unnamed { lost_takers(generation, target.file, HashedSet::default()) } else { Vec::new() };
             found.doubts.extend(lost.into_iter().filter(|doubt| doubt.at.is_some() || !files.contains(&doubt.file)));
             found.doubts.extend(unread.map(|file| Doubt { kind: DoubtKind::UnreadableFile, file, at: None }));
-            if facts.rules().opaque_package_doubts {
+            if facts.rules().sharing == Sharing::Package {
                 // A skim cannot see embedded owners or implicit interface satisfaction; keep exact witnesses where it can.
                 let named: HashSet<_> = found
                     .doubts
@@ -671,7 +632,7 @@ impl Search<'_> {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
         // Looking up each name once is much faster than looking up every use.
-        let is_known: Vec<_> = facts.names.iter().map(|(_, text)| self.known_as.contains(&text.name)).collect();
+        let is_known: Vec<_> = facts.names.iter().map(|(_, name)| self.known_as.contains(&name)).collect();
         let mut named = facts.uses.iter().filter(|(_, each)| is_known[each.name.index()]);
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
@@ -690,7 +651,7 @@ impl Search<'_> {
         }
         let is_rename = self.purpose == Purpose::Rename;
         let is_keeping = is_rename && self.generation.passes(file).keeps(self.name);
-        for (id, each) in named {
+        for (id, each) in named.filter(|(_, each)| is_rename || each.usage != Usage::Listed) {
             let doubt = |kind| Doubt { kind, file, at: Some(id) };
             if let Place::Declaration(decl) = each.place {
                 let is_member = matches!(form(facts, &facts.decls[decl]), Some(Form::Shape | Form::Class { .. }));
@@ -708,8 +669,11 @@ impl Search<'_> {
                     self.generation.facts(each.file).is_some_and(|there| block_name(there, each.decl) == block)
                 };
                 let is_member = facts.decls[part].flags.has(Flags::MEMBER);
-                let can_be = results.open(id).is_some() && (!is_member || self.targets.iter().any(is_held_alike));
-                if is_other || can_be {
+                // `self.name = value` in a class that has the name from another one is a use of that.
+                let is_inherited =
+                    matches!(each.place, Place::Also(of) if matches!(facts.terms[of], Term::This { .. }));
+                let can_be = !is_member || is_inherited || self.targets.iter().any(is_held_alike);
+                if is_other && !is_inherited || can_be && results.open(id).is_some() {
                     found.doubts.push(doubt(DoubtKind::Linked));
                 }
                 if !is_other {
@@ -732,8 +696,7 @@ impl Search<'_> {
                 }
             }
             // An outside type can hold what every file gets: `declare global { interface Window { app: App } }`.
-            let is_held =
-                self.is_in_type && results.uses[id.index()] == Resolution::External && self.seeing().is_none();
+            let is_held = self.is_in_type && results.of(id) == Resolution::External && self.seeing().is_none();
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
             if meant.is_some() {
                 gathered.is_kept |= is_keeping && matches!(each.place, Place::Bare | Place::ExportAlias(_));
@@ -770,7 +733,9 @@ impl Search<'_> {
                 let is_target = |role: &Use| matches!(role.place, Place::Declaration(decl) if self.targets.contains(&Declared { file, decl }));
                 let is_own = roles(facts, id).iter().any(is_target);
                 gathered.own_keys.extend(is_own.then(|| doubt(DoubtKind::OpenUse(reason))));
-                continue;
+                if is_own || !*self.wanted.get_or_init(|| are_wanted(self.generation, &self.targets)) {
+                    continue;
+                }
             }
             // A bare name can be a member after all, if an enum has parts in several files.
             let is_part = each.place == Place::Bare && results.candidates(id).is_some();
@@ -837,12 +802,57 @@ impl Search<'_> {
             Place::Member(_) => At::Dot,
             Place::Key(_) => At::Key,
             Place::Address(_) => return true,
+            Place::Argument(_) if self.is_shown_around(file, facts.name(each.name), each.usage) => At::Dot,
             Place::Argument(_) => At::Label,
             Place::Bare if !matches!(each.lexical, Lexical::Import(_)) => At::Bare,
             Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
             _ => return false,
         };
-        !rules.reaches(at, own) || self.is_in_type && matches!(at, At::Dot | At::Key) && !self.is_seen_from(file, facts)
+        // A name that only modules have can stand behind any value once some value is a module.
+        let is_held = || {
+            let held = rules.held.filter(|_| (own, at) == (Reach::Shown, At::Dot));
+            let own = || self.targets.iter().map(|each| each.file).collect::<Vec<_>>();
+            held.is_some_and(|held| {
+                let is_held = || held(self.generation, &own(), &self.known_as).is_some();
+                self.is_behind_unknown(file, facts, each) || *self.held.get_or_init(is_held)
+            })
+        };
+        let is_property = matches!(at, At::Dot | At::Key | At::Label);
+        !rules.reaches(at, own) && !is_held() || self.is_in_type && is_property && !self.is_seen_from(file, facts)
+    }
+
+    /// Whether what stands before the dot starts with a name that no rule understands, which can be the one of a module.
+    fn is_behind_unknown(&self, file: FileId, facts: &FileFacts, each: &Use) -> bool {
+        let Some(results) = self.generation.results(file) else { return true };
+        let mut at = each.place;
+        while let Place::Member(of) = at {
+            let Term::Name(before) = facts.terms[of] else { return facts.terms[of] == Term::Unknown };
+            at = facts.uses[before].place;
+            if results.of(before) == Resolution::Unresolved(Reason::Unsupported) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether a property that the text around a script names can be something that a module exports.
+    fn is_shown_around(&self, file: FileId, name: Name, usage: Usage) -> bool {
+        let (generation, own) = (self.generation, [self.target.file]);
+        match usage {
+            // `<Card title="one">` sets the `export let title` of the component.
+            Usage::Write => generation.facts(self.target.file).is_some_and(FileFacts::stands_for_itself),
+            // The script can have taken over all that a module has: `methods: { ...actions }`.
+            Usage::Perhaps => {
+                // A clause on the way that gives another name only matters for the list.
+                let gives = |module| {
+                    let follows = generation.passed().follows(generation, Given { module, name }, &own);
+                    follows.is_some_and(|is_same| is_same || self.purpose != Purpose::Rename)
+                };
+                let mut handed_on = generation.results(file).into_iter().flat_map(|results| results.handed_on.iter());
+                handed_on.any(|(_, module)| matches!(*module, Module::File(module) if gives(module)))
+            }
+            _ => false,
+        }
     }
 
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {

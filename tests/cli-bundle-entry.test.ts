@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { mkTmpDirSync } from "./helpers/filesystem.js";
 import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createStdioTransport } from "./helpers/stdio.js";
-import { NATIVE_WORKER_AUTO_FILE_THRESHOLD } from "../src/indexer/build-workers.js";
+import { NATIVE_WORKER_AUTO_BYTES, NATIVE_WORKER_AUTO_FILE_THRESHOLD } from "../src/indexer/build-workers.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -147,7 +147,9 @@ describe("bundled CLI entry", () => {
           JSON.stringify({ name: "bundle-workers", type: "module" }),
         );
         for (let index = 0; index < NATIVE_WORKER_AUTO_FILE_THRESHOLD; index += 1) {
-          fs.writeFileSync(path.join(fixtureRoot, `file-${index}.ts`), `export const value${index} = ${index};\n`);
+          const padding = `/*${"x".repeat(NATIVE_WORKER_AUTO_BYTES / NATIVE_WORKER_AUTO_FILE_THRESHOLD)}*/`;
+          const source = `export const value${index} = ${index};\n${padding}\n`;
+          fs.writeFileSync(path.join(fixtureRoot, `file-${index}.ts`), source);
         }
 
         const bundled = run(bundledCli, [
