@@ -49,8 +49,11 @@ export function createPairedPlan(corpus, settings) {
 // A declaration that nothing calls: unlike a comment, it changes the indexed facts.
 const TOUCH_DECLARATIONS = {
   ".c": "void codegraphBench(void) {}",
+  ".cpp": "void codegraphBench() {}",
   ".cs": "class CodegraphBench {}",
   ".go": "func codegraphBench() {}",
+  ".java": "class CodegraphBench {}",
+  ".js": "function codegraphBench() {}",
   ".kt": "fun codegraphBench() {}",
   ".php": "function codegraphBench() {}",
   ".py": "def codegraphBench(): pass",
@@ -58,6 +61,7 @@ const TOUCH_DECLARATIONS = {
   ".rs": "fn codegraphBench() {}",
   ".swift": "func codegraphBench() {}",
   ".ts": "function codegraphBench() {}",
+  ".tsx": "function codegraphBench() {}",
   ".zig": "fn codegraphBench() void {}",
 };
 const TEST_PATH =
