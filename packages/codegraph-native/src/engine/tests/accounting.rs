@@ -487,6 +487,9 @@ func id(shop Shop) int { return shop.Repo.ID + shop.Box.Value }
 fn a_forgotten_use_leaves_a_doubt() {
     let mut projects = Whole::all();
     projects.push(Whole::new("FORMS".into(), FORMS.map(|(path, text)| (path.into(), text.into())).into()));
+    // Every way in which a call names a parameter.
+    let calls = super::calls::PROGRAM.map(|(path, short)| (path.into(), super::order::code(short)));
+    projects.push(Whole::new("PROGRAM".into(), calls.into()));
     let found: BTreeSet<_> =
         projects.iter().flat_map(|project| project.sources().map(|(_, each, _)| each.id())).collect();
     assert_eq!(found, LANGUAGES.map(|each| each.id()).into(), "a language has no project among the fixtures");
@@ -512,21 +515,6 @@ fn wrong_when_forgotten(project: &Whole) -> Vec<String> {
         }
     }
     wrong
-}
-
-/// The same for a language in which a call can name a parameter. None of those that the engine reads is one yet.
-#[test]
-fn a_forgotten_label_leaves_a_doubt() {
-    with_table(super::python::table(), || {
-        with_rules(super::python::lower, || {
-            let files = super::calls::PROGRAM.map(|(path, short)| (path.to_string(), super::order::code(short)));
-            let project = Whole::new("PROGRAM".into(), files.into());
-            let labels = project.now.listed().iter().flat_map(|file| project.now.facts(*file).unwrap().uses.iter());
-            assert!(labels.filter(|(_, each)| matches!(each.place, Place::Argument(_))).count() > 12);
-            let wrong = wrong_when_forgotten(&project);
-            assert!(wrong.is_empty(), "{} wrong answers\n{}", wrong.len(), wrong.join("\n"));
-        })
-    });
 }
 
 /// Takes away what the family says about one place after the other.

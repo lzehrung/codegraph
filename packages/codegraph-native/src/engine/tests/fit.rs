@@ -80,7 +80,7 @@ impl Project {
     pub(super) fn put(&mut self, path: &'static str, facts: FileFacts) -> crate::engine::tables::ChangedKeys {
         let known = self.files.iter().position(|(each, _)| *each == path);
         let file = FileId(known.unwrap_or(self.files.len()) as u32);
-        let rows = Row::of_file(self.tables.rules(), file, path, Some(Language::TypeScript), Some(&facts));
+        let rows = Row::of_file(self.tables.rules(), file, path, Some(facts.language), Some(&facts));
         let facts = Arc::new(facts);
         let state = FileState { path: path.into(), rows };
         match known {
@@ -269,7 +269,7 @@ fn a_kotlin_lambda_opens_what_its_own_parameter_says() {
             "class Box {{ fun save() {{}} }}\nfun save() {{}}\nfun configure(n: Int = 1, block: {block}) {{}}\nfun main() {{ {call} }}\n"
         );
         let read = |source: &str| lower_with("kotlin", source, kotlin);
-        let found = with_table(super::python::table(), || {
+        let found = with_table(with_labels(), || {
             with_rules(read, || ask(&Fixture::new(&[("main.ts", &source)]).now(), "main.ts", &source, "{ |save()"))
         });
         assert_eq!(found, [expected], "{call} for a parameter of the type {block}");
@@ -300,6 +300,13 @@ fun main(stop: Server) { fun inner() { stop() } }
     assert_eq!(open, [start.clone(), start, stop]);
 }
 
+/// TypeScript, if a call of it could name a parameter.
+pub(super) fn with_labels() -> Rules {
+    let own = Language::TypeScript.rules();
+    let reach: Vec<_> = own.reach.iter().copied().chain([(At::Label, &[Reach::Parameter, Reach::Member][..])]).collect();
+    Rules { reach: reach.leak(), ..*own }
+}
+
 /// `send(port=1)` can name a parameter from another file. Where nobody finds out which one, it is a doubt for each of its
 /// name, also if no rule has thought of labels.
 #[test]
@@ -307,15 +314,15 @@ fn a_label_can_be_the_parameter_of_a_function_elsewhere() {
     const BARE: (At, &[Reach]) = (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]);
     let kit = "def send(port, size):\n  return port\n";
     let uses = |reach: &'static [(At, &'static [Reach])], job: &str, quote: &str| {
-        let now = || with_rules(super::python::lower, || Fixture::new(&[("kit.ts", kit), ("job.ts", job)]).now());
-        let table = Rules { reach, ..*Language::TypeScript.rules() };
-        with_table(table, || uses_of(&now(), "kit.ts", kit, quote, Purpose::Read))
+        let now = || Fixture::new(&[("kit.py", kit), ("job.py", job)]).now();
+        let table = Rules { reach, ..*Language::Python.rules() };
+        with_table(table, || uses_of(&now(), "kit.py", kit, quote, Purpose::Read))
     };
-    let (own, call) = ("kit.ts:2:10 port", "from kit import send\nport = 2\nsend(port=1)\n");
+    let (own, call) = ("kit.py:2:10 port", "from kit import send\nport = 2\nsend(port=1)\n");
     let jobs = [
-        (call, "OpenUse(NoSuchMember) job.ts:3:6 port"),
-        ("send(port=1\n", "SyntaxError job.ts:1:6 port"),
-        ("from kit import send # \u{FFFD}\n", "UnreadableFile job.ts"),
+        (call, "OpenUse(NoSuchMember) job.py:3:6 port"),
+        ("send(port=1\n", "SyntaxError job.py:1:6 port"),
+        ("from kit import send # \u{FFFD}\n", "UnreadableFile job.py"),
     ];
     let role = Roles::of(Place::Argument(Id::new(0)), &Arena::default());
     let forgotten = Defect::Forgets { source: call.into(), start: 35, role };
@@ -324,7 +331,7 @@ fn a_label_can_be_the_parameter_of_a_function_elsewhere() {
             assert_eq!(uses(reach, job, "(|port"), [own, doubt]);
         }
         let found = with_defect(forgotten.clone(), || uses(reach, call, "(|port"));
-        assert_eq!(found, [own, "OpenUse(Unsupported) job.ts:3:6 port"]);
+        assert_eq!(found, [own, "OpenUse(Unsupported) job.py:3:6 port"]);
         assert_eq!(uses(reach, call, "|size"), [""; 0]);
     }
     // In a language without labels only the function itself can name it.
