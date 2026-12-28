@@ -191,7 +191,8 @@ type TextualRenameScanInput = {
 const DEFAULT_MAX_RENAME_EDITS = 5_000;
 const MAX_RENAME_EDITS = 10_000;
 const renameExportIndexCache = new WeakMap<ProjectIndex, ReadonlyMap<string, readonly IndexedExportDeclaration[]>>();
-const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
+/** Keeps a byte order mark, because the places of an index count it. */
+const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function incompleteReferenceCoverageReason(coverage: ReferenceCoverage): string | undefined {
   if (coverage.state === "complete") return undefined;
   const reasons = (coverage.reasons ?? []).filter((reason) => reason !== "truncated");
