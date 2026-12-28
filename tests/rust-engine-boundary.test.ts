@@ -298,6 +298,10 @@ send(quiet + mail.size);
     ["a pattern", "svelte", "{#each go() as { title }}x{/each}", "title: string", "partial"],
     ["the key of an object", "svelte", "<b use:go={{ title: 1 }}>x</b>", "title: string", "partial"],
     ["a variable", "svelte", "<b>{title}</b>", "title: string", "complete"],
+    ["a variable in front of quotes", "svelte", "<b>{title + go()['size']}</b>", "title: string", "complete"],
+    ["one beside quotes", "svelte", "<b class={go('size')}>{'}'} {title}</b>", "title: string", "complete"],
+    ["a name in quotes", "svelte", "<b>{go()['title']}</b>", "title: string", "partial"],
+    ["a name in the text of a template", "svelte", "<b>{go()[`a ${1} title`]}</b>", "title: string", "partial"],
   ])("reads %s in the markup of %s: %s", async (_form, extension, markup, member, state) => {
     const script = 'import type { All } from "./all";\nfunction go(all?: All) {}';
     const text = `<script setup lang="ts">\n${script}\n</script>\n<template>${markup}</template>\n`;
@@ -309,6 +313,20 @@ send(quiet + mail.size);
     const index = await build(root, "rust");
     expect((await listed(root, index, "all.ts", { line: 1, column: 24 }))[0]).toMatch(state);
     expect((await listed(root, index, "values.ts", member.split(":")[0]!))[0]).toBe("complete");
+  });
+
+  it.each([
+    ["Card.svelte", "<a href={`https://kit.dev/${kit.title}`}>x</a>"],
+    ["Card.vue", '<template><a :href="`https://kit.dev/${kit.title}`">x</a></template>'],
+  ])("reads a member of a module behind an address (%s)", async (file, markup) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const root = await project({
+      "kit.ts": "export const title = 1;\nexport const size = 2;\n",
+      [file]: `<script${setup}>\nimport * as kit from "./kit";\n</script>\n${markup}\n`,
+    });
+    const index = await build(root, "rust");
+    expect((await listed(root, index, "kit.ts", "title"))[0]).toMatch("partial");
+    expect((await listed(root, index, "kit.ts", "size"))[0]).toBe("complete");
   });
 
   it.each([

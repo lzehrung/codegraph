@@ -648,6 +648,43 @@ describe("a component's markup", () => {
     expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: "safe" });
   });
 
+  it.each([
+    ["in quotes", "App.svelte", '<p on:click={() => panel["save"]()}>x</p>\n'],
+    ["in the quotes of a question", "App.svelte", "<p>{'save' in panel}</p>\n"],
+    ["in the quotes of an argument", "App.svelte", "<p>{pick(panel, `save`)}</p>\n"],
+    ["in quotes", "App.vue", "<template><p @click=\"panel['save']()\">{{ panel['save'] }}</p></template>\n"],
+    ["behind a comment", "App.svelte", "<p>{panel./* now */ save()}</p>\n"],
+    ["on the line behind a comment", "App.svelte", "<p>{panel // now\n  .save()}</p>\n"],
+  ])("leaves a member open for its name %s in %s: %s", async (_label, file, markup) => {
+    const script = "class Panel {\n  save() {}\n}\nconst panel = new Panel();\nconst pick = (all, key) => all[key];\n";
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const files = { [file]: `<script${setup}>\n${script}</script>\n${markup}` };
+    const site = { file, line: 3, token: "save" };
+    expect(await coverageOf(files, site)).toBe("partial");
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: "unaccounted_occurrence" });
+  });
+
+  it.each([
+    ["a period in a comment", "App.svelte", "<p on:click={() => {\n  // All set.\n  isOpen();\n}}>x</p>\n", "partial"],
+    [
+      "a period in a comment",
+      "App.vue",
+      '<template><p @click="\n  // All set.\n  isOpen();\n">x</p></template>\n',
+      "partial",
+    ],
+    ["a brace in quotes", "App.svelte", "<b>{'}'}</b><i>{isOpen()}</i>\n", "partial"],
+    ["the colon of a short binding", "App.vue", "<template><Card :is-open /></template>\n", "partial"],
+    ["no colon, or in front of a value", "App.vue", '<template><Card is-open :is-open="1" /></template>\n', "complete"],
+  ])("reads a variable behind %s in %s: %s", async (_label, file, markup, state) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const script = 'import Card from "kit";\nconst isOpen = () => Card;\n';
+    const files = { [file]: `<script${setup} lang="ts">\n${script}</script>\n${markup}` };
+    const site = { file, line: 3, token: "isOpen" };
+    expect(await coverageOf(files, site)).toBe(state);
+    const answer = state === "complete" ? "safe" : "unaccounted_occurrence";
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: answer });
+  });
+
   it("reads the directive that Vue names after a variable", async () => {
     const script = "<script setup>\nconst vFocus = {};\nconst vIdle = {};\nconst focusTrap = {};\n</script>\n";
     const files = { "App.vue": `${script}<template>\n  <input v-focus />v-idle <p title="v-idle" />\n</template>\n` };
