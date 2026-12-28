@@ -13,6 +13,7 @@ pub(super) static RULES: Rules = Rules {
     kinds: &[
         (Kind::NO_NAME, &csharp::NOT_NAMES),
         (Kind::OF_PARENT, &["identifier"]),
+        (Kind::HOLES, &["interpolation_format_clause"]),
         (Kind::ROLES, &["anonymous_object_creation_expression", "parameter", "tuple_expression"]),
     ],
     symbols: Some(csharp::has_symbol),

@@ -492,6 +492,14 @@ fn a_pattern_takes_a_value_apart() {
     assert_eq!(meant(&[BOXES], user), expected);
 }
 
+/// `N2` in a hole says how a number is written.
+#[test]
+fn a_format_is_no_name() {
+    let user =
+        "class User { const int N2 = 1; string Go(int size) => $\"{size:N2} {size,5:N2} {N2:N2}\" + $@\"{size:N2}\"; }";
+    assert_eq!(listed(&[], user, "int |N2"), ["a.cs:1:80 N2"]);
+}
+
 /// `using static` brings what a type declares itself, and nothing from a type above it.
 #[test]
 fn a_static_using_stops_at_the_type() {
