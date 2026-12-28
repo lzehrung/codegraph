@@ -510,8 +510,10 @@ impl<'g> Resolver<'g> {
                 Lexical::Local(decl) => Resolution::Local(decl),
                 _ => Resolution::NotAReference,
             },
-            // An export clause passes on everything that has the name.
-            Place::Bare if each.usage == Usage::Either => (self.rules.outer)(self, self.file, name, each.usage),
+            // An export clause passes on everything that has the name, unless only a part of the file sees it.
+            Place::Bare if each.usage == Usage::Either && !self.is_hidden(each.lexical) => {
+                (self.rules.outer)(self, self.file, name, each.usage)
+            }
             // The list is read when the file has run, wherever it stands.
             Place::Bare if each.usage == Usage::Listed && !matches!(each.lexical, Lexical::Local(_)) => {
                 (self.rules.outer)(self, self.file, name, each.usage)
@@ -533,6 +535,11 @@ impl<'g> Resolver<'g> {
                 }))
             }
         }
+    }
+
+    /// Whether the scopes of the file lead to a declaration that other files cannot see.
+    fn is_hidden(&self, lexical: Lexical) -> bool {
+        matches!(lexical, Lexical::Local(decl) if self.facts.decls[decl].flags.has(Flags::LOCAL))
     }
 
     /// What a use behind a dot means if it has this name.

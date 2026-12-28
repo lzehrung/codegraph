@@ -826,6 +826,7 @@ export async function findUnprovenNamedOccurrenceFile(
   resolveDefinition: ReferenceDefinitionResolver,
   callNames: readonly string[],
   onlyLabels: boolean,
+  isRename: boolean,
   checksStrings: boolean,
 ): Promise<ReferenceCoverage | undefined> {
   const family = dependencyFamilyOfLanguage(origin.sup.id);
@@ -836,7 +837,7 @@ export async function findUnprovenNamedOccurrenceFile(
     !definition.isMember &&
     originModule &&
     referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
-  const unread = fileLocal ? undefined : findUnreadScriptUse(index, definition);
+  const unread = fileLocal ? undefined : findUnreadScriptUse(index, definition, isRename);
   if (unread) return unreadScriptCoverage(unread);
   const reaches = reachesDefinition(index, definition);
   for (const entry of referenceModuleTable(index).entries) {

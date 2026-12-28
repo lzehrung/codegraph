@@ -54,9 +54,9 @@ function isCodeInTag(node: SyntaxNodeLike): boolean {
 
 /** The first place where the markup or styles of a component write `name` as code (`templateUses`). */
 export async function findTemplateUse(index: ProjectIndex, file: FileId, name: string): Promise<Range | undefined> {
-  // A component `MyCard` can also be written `<my-card>`.
+  // A component `MyCard` can also be written `<my-card>`, and a directive `vFocus` is written `v-focus`.
   const kebab = escapeRegExp(name.replace(/\B[A-Z]/g, "-$&").toLowerCase());
-  const spelled = `(?:${escapeRegExp(name)}|(?<=</?)${kebab})`;
+  const spelled = `(?:${escapeRegExp(name)}|(?<=</?|\\s(?=v-))${kebab})`;
   const pattern = new RegExp(`(?<!\\p{ID_Continue})${spelled}(?![\\p{ID_Continue}$])`, "gu");
   const { source, embeddedBlocks = [] } = await ensureParsedContextForIndex(index, file);
   for (const { text, start } of templateUses(embeddedBlocks, pattern)) {

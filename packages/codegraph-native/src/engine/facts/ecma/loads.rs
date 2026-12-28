@@ -403,6 +403,7 @@ impl Ecma<'_, '_> {
         self.publishes |= self.wholes > 1;
         let mut firsts = HashMap::new();
         let has_clauses = self.b.facts.exports.len() > self.exporting.len();
+        let is_published = !has_clauses && !self.exporting.is_empty();
         for (export, scope) in std::mem::take(&mut self.exporting) {
             // In a module of clauses the compiler reads no other exports.
             self.b.facts.exports[export].is_kept &= !has_clauses;
@@ -446,6 +447,9 @@ impl Ecma<'_, '_> {
         if let Some(of) = path.filter(|_| self.b.facts.exports.len() > 1) {
             let term = self.b.term(Term::Exports);
             self.b.base(of, BaseKind::Extends, term, None);
+        }
+        if is_published {
+            self.b.stand_for_itself();
         }
     }
 }

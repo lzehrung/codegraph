@@ -566,6 +566,12 @@ async function stopLiveServer(registry: CodegraphServerRegistry, health: ServerH
   await waitForServerStop(registry.url, registry.pid, SERVER_STOP_TIMEOUT_MS);
 }
 
+/**
+ * Limits V8's young generation in a server process. Node 24 lets it grow to 128 MB, which a server then holds although
+ * most of it is garbage.
+ */
+const SERVER_NODE_FLAGS = ["--max-semi-space-size=16"];
+
 async function spawnServerProcess(
   root: string,
   host: string,
@@ -590,7 +596,7 @@ async function spawnServerProcess(
 
   const startupDiagnostics = await createServerStartupDiagnostics(root);
   try {
-    const child = spawn(process.execPath, args, {
+    const child = spawn(process.execPath, [...SERVER_NODE_FLAGS, ...args], {
       detached: true,
       env: { ...process.env, [MCP_LIFECYCLE_HEALTH_TOKEN_ENV]: lifecycleCredential },
       stdio: ["ignore", "ignore", startupDiagnostics.fileDescriptor],
@@ -1167,7 +1173,7 @@ async function startSharedOwnerForRoot(
     credential = await createServerLifecycleCredential(root);
     const startupDiagnostics = await createServerStartupDiagnostics(root);
     diagnostics = startupDiagnostics;
-    child = spawn(process.execPath, [entryPath, "--codegraph-shared-owner"], {
+    child = spawn(process.execPath, [...SERVER_NODE_FLAGS, entryPath, "--codegraph-shared-owner"], {
       detached: true,
       env: { ...process.env, [MCP_LIFECYCLE_HEALTH_TOKEN_ENV]: credential.token },
       stdio: ["ignore", "ignore", startupDiagnostics.fileDescriptor, "ipc"],
