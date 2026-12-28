@@ -60,6 +60,16 @@ async function createRepo(): Promise<string> {
   return root;
 }
 
+function sidecarMetadata(projectSnapshotIdentity: string) {
+  return {
+    ...expectedQueryIndexVersionMetadata(),
+    projectSnapshotIdentity,
+    projectRootIdentity: "test-root",
+    createdByCodegraphVersion: "test",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
 function createSession(root: string, cache: "disk" | "memory" | "off" = "disk"): AgentSession {
   const session = createAgentSession({ root, buildOptions: { cache } });
   sessions.push(session);
@@ -1861,6 +1871,86 @@ describe("persistent query index", () => {
       ),
     };
   }
+
+  it("merges both text indexes after a first fill, and leaves them alone after an update", async () => {
+    const root = await createRepo();
+    const filePath = path.join(root, "query-merged.sqlite");
+    const chunks = (word: string) => Array.from({ length: 3_200 }, (_, at) => `${word} ${at} ${"filler ".repeat(20)}`);
+    const store = new QueryIndexStore(filePath);
+    const reader = new SqliteDatabase(filePath, { readonly: true });
+    const segments = () =>
+      ["chunk_search_idx", "chunk_compact_search_idx"].map(
+        (table) =>
+          (reader.prepare(`SELECT count(DISTINCT segid) AS count FROM ${table}`).get() as { count: number }).count,
+      );
+    try {
+      store.replaceFiles([preparedFile("src/first.ts", chunks("first"))], [], sidecarMetadata("first"));
+      expect(segments()).toEqual([1, 1]);
+      store.replaceFiles([preparedFile("src/second.ts", chunks("second"))], [], sidecarMetadata("second"));
+      for (const count of segments()) expect(count).toBeGreaterThan(1);
+    } finally {
+      reader.close();
+      store.close();
+    }
+  });
+
+  it.each(["an empty", "a filled"])(
+    "keeps %s sidecar as it was when a fill fails after its first batch",
+    async (state) => {
+      const root = await createRepo();
+      const store = new QueryIndexStore(path.join(root, "query-failed.sqlite"));
+      const seen = () => ({
+        files: [...store.sourceIdentities()],
+        metadata: store.metadata(),
+        probe: store.chunkTexts(store.ftsChunkCandidates("probe")),
+      });
+      try {
+        if (state === "a filled") {
+          store.replaceFiles([preparedFile("src/old.ts", ["Probe from old"])], [], sidecarMetadata("old"));
+        }
+        const before = seen();
+        const broken = preparedFile("src/new.ts", Array<string>(80).fill("Probe from new"));
+        broken.chunks[70] = { ...broken.chunks[70]!, ordinal: 0 };
+        expect(() => store.replaceFiles([broken], ["src/old.ts"], sidecarMetadata("new"))).toThrow(/UNIQUE/);
+        expect(seen()).toEqual(before);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  it("preserves chunk text and both FTS lookups across a first fill spanning files and an update", async () => {
+    const root = await createRepo();
+    const filePath = path.join(root, "query-batched.sqlite");
+    const first = preparedFile("src/first.ts", [...Array<string>(30).fill("filler"), "Probe from first"]);
+    const second = preparedFile("src/second.ts", [
+      "Probe fast path from second",
+      "Define fastpath",
+      ...Array<string>(32).fill("filler"),
+      "Probe final tail",
+    ]);
+    const store = new QueryIndexStore(filePath);
+    try {
+      store.replaceFiles([first, second], [], sidecarMetadata("first"));
+      expect(store.chunkTexts(store.ftsChunkCandidates("probe"))).toEqual([
+        "Probe from first",
+        "Probe fast path from second",
+        "Probe final tail",
+      ]);
+      const { candidates } = findQueryIndexChunkCandidates(store, ["fastpath"]);
+      expect(store.chunkTexts(candidates)).toEqual(["Define fastpath", "Probe fast path from second"]);
+      store.replaceFiles([preparedFile("src/second.ts", ["Probe changed"])], [], sidecarMetadata("edited"));
+    } finally {
+      store.close();
+    }
+    const reopened = new QueryIndexStore(filePath);
+    try {
+      expect(reopened.chunkTexts(reopened.ftsChunkCandidates("probe"))).toEqual(["Probe from first", "Probe changed"]);
+      expect(findQueryIndexChunkCandidates(reopened, ["fastpath"]).candidates).toEqual([]);
+    } finally {
+      reopened.close();
+    }
+  });
 
   it("resolves eligible file paths for indexable terms through the FTS index", async () => {
     const root = await createRepo();
