@@ -3,6 +3,7 @@ import com.sun.source.doctree.ReferenceTree;
 import com.sun.source.tree.*;
 import com.sun.source.util.*;
 import com.sun.tools.javac.api.BasicJavacTask;
+import com.sun.tools.javac.code.Symbol.PackageSymbol;
 import com.sun.tools.javac.parser.ScannerFactory;
 import com.sun.tools.javac.parser.Tokens.Token;
 import com.sun.tools.javac.parser.Tokens.TokenKind;
@@ -47,6 +48,7 @@ public final class JavaBindings {
     private final Map<String, Source> sources = new HashMap<>();
     private final Map<String, Place> kotlin = new HashMap<>();
     private final Map<Place, Site> sites = new LinkedHashMap<>();
+    private final Set<String> knownPackages = new HashSet<>();
     private final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
     private final Path root;
     private Trees trees;
@@ -144,13 +146,31 @@ public final class JavaBindings {
         return kotlin.isEmpty() ? null : kotlin.get(identity(element));
     }
 
+    private void recordPackage(Element element) {
+        PackageElement pkg = null;
+        if (element instanceof PackageSymbol pack && pack.exists()) pkg = pack;
+        else if (element instanceof TypeElement type && type.asType().getKind() != TypeKind.ERROR) {
+            pkg = elements.getPackageOf(type);
+        }
+        if (pkg == null) return;
+        String name = pkg.getQualifiedName().toString();
+        // javac can place a prefix such as java in the unnamed module while its
+        // attributed child (java.util.List) belongs to a named platform module.
+        while (!name.isEmpty() && knownPackages.add(name)) {
+            int dot = name.lastIndexOf('.');
+            if (dot < 0) break;
+            name = name.substring(0, dot);
+        }
+    }
+
     private void put(Place at, String name, String role, Element element) {
+        recordPackage(element);
         Place binding = role.equals("decl") ? at : target(element);
         boolean unresolved = binding == null && (element == null || element.asType().getKind() == TypeKind.ERROR
                 || element.getSimpleName().contentEquals("<any>")
-                || (element instanceof PackageElement pkg && elements.getPackageElement(pkg.getQualifiedName()) == null));
+                || (element instanceof PackageSymbol pkg && !pkg.exists()));
         String status = binding != null ? "project" : unresolved ? "unresolved" : "outside";
-        String identity = status.equals("outside") ? identity(element) : "";
+        String identity = (status.equals("outside") || element instanceof PackageElement) ? identity(element) : "";
         sites.put(at, new Site(at, name, role, binding == null ? List.of() : List.of(binding), status, identity));
     }
 
@@ -193,7 +213,7 @@ public final class JavaBindings {
                     bound(new DocTreePath(getCurrentPath(), node.getName()), node.getName().getName().toString(), "javadoc-param",
                             positions.getStartPosition(unit, comment, node.getName()),
                             positions.getEndPosition(unit, comment, node.getName()));
-                    return null;
+                    return super.visitParam(node, unused);
                 }
 
                 @Override public Void visitReference(ReferenceTree node, Void unused) {
@@ -343,8 +363,11 @@ public final class JavaBindings {
                     var place = site.targets.get(i);
                     extra.add(b64(place.file) + ":" + place.offset);
                 }
+                String status = site.status;
+                if (status.equals("unresolved") && site.identity.startsWith("package:")
+                        && knownPackages.contains(site.identity.substring("package:".length()))) status = "outside";
                 out.printf("S\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s%n", b64(site.at.file), site.at.offset,
-                        b64(site.spelling), site.role, site.status, target == null ? "" : b64(target.file),
+                        b64(site.spelling), site.role, status, target == null ? "" : b64(target.file),
                         target == null ? -1 : target.offset, b64(site.identity), extra);
             }
             boolean success = true;

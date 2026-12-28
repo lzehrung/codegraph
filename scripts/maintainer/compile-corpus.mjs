@@ -270,29 +270,30 @@ export async function compileCsharp(input, judge, { signal } = {}) {
 /** Run the independent JVM judge, with verified compiler jars and source as data. */
 export async function compileJvm(input, judge, libraries, { signal } = {}) {
   const archive = ["-cf", "-"];
-  function addFiles(root, directory, names) {
+  function verifyFiles(root, directory, names) {
     for (const name of names) {
       if (!name || name === "." || name === ".." || /[\\/:\r\n\0]/.test(name)) {
         throw new Error("Invalid JVM judge input filename.");
       }
       const relative = `${directory}/${name}`;
       const stat = fs.lstatSync(path.join(root, relative));
-      if (stat.isDirectory()) addFiles(root, relative, fs.readdirSync(path.join(root, relative)).sort());
-      else if (stat.isFile() && stat.nlink === 1) archive.push(relative);
-      else throw new Error("The JVM judge only accepts regular input files.");
+      if (stat.isDirectory()) verifyFiles(root, relative, fs.readdirSync(path.join(root, relative)));
+      else if (!stat.isFile() || stat.nlink !== 1) throw new Error("The JVM judge only accepts regular input files.");
     }
   }
-  archive.push("-C", path.dirname(input));
-  addFiles(path.dirname(input), ".", [path.basename(input)]);
-  archive.push("-C", judge);
-  addFiles(judge, ".", ["JavaBindings.java", "KotlinBindings.kt", "judge.sh"]);
-  const jars = fs.readdirSync(libraries).sort();
-  if (jars.length) {
-    const relative = path.basename(libraries);
-    const parent = path.dirname(libraries);
-    archive.push("-C", parent);
-    addFiles(parent, relative, jars);
-  }
+  // Archive validated directories as a single argument each. Large compilations
+  // and runtime batches can exceed Windows' command-line length with one arg per file.
+  const source = path.basename(input);
+  const sourceParent = path.dirname(input);
+  verifyFiles(sourceParent, ".", [source]);
+  archive.push("-C", sourceParent, `./${source}`);
+  const judgeFiles = ["JavaBindings.java", "KotlinBindings.kt", "judge.sh"];
+  verifyFiles(judge, ".", judgeFiles);
+  archive.push("-C", judge, ...judgeFiles);
+  const lib = path.basename(libraries);
+  const libParent = path.dirname(libraries);
+  verifyFiles(libParent, ".", [lib]);
+  archive.push("-C", libParent, `./${lib}`);
   const docker = (args) => execute(nodeSpawn, "docker", args);
   const result = await runSealed(nodeSpawn, {
     archive,

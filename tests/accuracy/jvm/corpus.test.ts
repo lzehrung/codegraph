@@ -64,8 +64,7 @@ describe("independent JVM source answers", () => {
   it.each(["Fees.java", "Charges.kt"])("does not lose known neighbors of missing dependencies in %s", (file) => {
     const { at, lookup } = fixture("missing-packages");
     const unknown = lookup(at(file, "gateway.quote()", "quote"));
-    expect(unknown?.unknown).toBe(true);
-    expect(unknown?.targets).toEqual([]);
+    expect(unknown).toMatchObject({ unknown: true, targets: [] });
     const declaration = file.endsWith("java") ? "int base()" : "fun base()";
     const local = at(file, declaration, "base");
     expect(lookup(at(file, "quote() + base()", "base"))?.targets).toEqual([local]);
@@ -73,12 +72,31 @@ describe("independent JVM source answers", () => {
   });
 
   it("keeps injected interface calls away from same-name decoys and the implementation declaration", () => {
-    const { at, uses, diagnostics } = fixture("applications");
+    const { at, lookup, uses, diagnostics } = fixture("applications");
     const find = at("shop/QuoteRepository.java", "Quote find(String code);", "find");
     expect(diagnostics).toEqual([]);
+    expect(lookup(at("shop/MemoryQuotes.java", "import java.util.List", "java"))).toMatchObject({
+      reason: "outside project",
+      targets: [],
+    });
     expect(uses.get(positionKey(find))).toEqual([
       at("shop/InvoiceService.java", "quotes.find(code)", "find"),
       at("shop/QuoteLoader.kt", "repository.find(code)", "find"),
     ]);
+  });
+
+  it("sees a static import and distinguishes constructor calls from type-only uses", () => {
+    const { at, lookup, uses } = fixture("java-navigation");
+    const client = "consumer/Client.java";
+    const service = "api/Service.java";
+    const utility = at("api/Extra.java", "String utility()", "utility");
+    const type = at(service, "class Service", "Service");
+    const ctor = at(service, "public Service()", "Service");
+    const construction = at(client, "new Service()", "Service");
+    expect(lookup(at(client, "import static api.Extra.utility", "utility"))?.targets).toEqual([utility]);
+    expect(lookup(at(client, "String util = utility()", "utility"))?.targets).toEqual([utility]);
+    expect(lookup(construction)?.targets).toEqual([type, ctor]);
+    expect(uses.get(positionKey(ctor))).toEqual([construction]);
+    expect(lookup(at(client, "Service service", "Service"))?.targets).toEqual([type]);
   });
 });
