@@ -222,7 +222,9 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         // Nobody knows the class itself.
         ("class Low(wrap(Own)):|>def go(self): self.mine.save", unknown),
         ("@wrap|class Low:|>def go(self):|>>self.one = Row()|>>self.one.save", unknown),
-        ("class Low(Outside):|>def go(self):|>>self.one = Row()|>>self.one.save", save),
+        // One from outside, which it extends, can set it as well.
+        ("class Low(Outside):|>def go(self):|>>self.one = Row()|>>self.one.save", open),
+        ("class Low(Outside):|>def go(self):|>>self.one: Row = Row()|>>self.one.save", save),
     ];
     let wrong = cases.iter().filter_map(|(more, expected)| {
         let found = meant(&format!("{own}{more}"), ".|save");

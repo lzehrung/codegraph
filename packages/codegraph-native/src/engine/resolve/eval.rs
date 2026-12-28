@@ -6,7 +6,7 @@ use std::rc::Rc;
 use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
-use crate::engine::tables::{FoundBase, Item};
+use crate::engine::tables::{FoundBase, Item, ThingKey};
 
 /// How many classes that give an attribute a value are looked at for one of its name. With more of them, it is in doubt.
 pub(crate) const MAX_GIVERS: usize = 256;
@@ -155,22 +155,20 @@ impl<'g> Resolver<'g> {
             // One that only ever is `None` says nothing.
             let says = |item: &&Item| item.kind != DeclKind::Variable || item.typing != Typing::Unknown;
             let types: Vec<_> = items.iter().filter(says).map(|item| self.type_of_item(*item)).collect();
-            if types.is_empty() {
-                Ty::Plain
-            } else {
-                self.common(types.into_iter()).unwrap_or(Ty::Unknown)
-            }
+            let none = if types.is_empty() { Ty::Plain } else { Ty::Unknown };
+            self.common(types.into_iter()).unwrap_or(none)
         };
         let ty = agreed(&items);
         let givers: Vec<_> = self.reader.givers(name).take(MAX_GIVERS).collect();
-        let is_extended =
-            symbol.and_then(|symbol| self.item_of(symbol)).is_none_or(|it| self.reader.is_extended(it.name));
+        let is_extended = symbol.and_then(|it| self.item_of(it)).is_none_or(|it| self.reader.is_extended(it.name));
         // Both can only be the bases of one class if each has some class below it.
         let can_meet = |called| is_extended && self.reader.is_extended(called);
         let met = givers.iter().filter(|(other, called, _)| stands_on(*other) != Some(false) || can_meet(*called));
         items.extend(met.filter_map(|(.., symbol)| self.item_of(*symbol)));
         let is_open = items.iter().any(|item| item.flags.has(Flags::OPEN)) || self.reader.is_worked_out(name);
-        let is_open = is_open || givers.len() == MAX_GIVERS || !self.is_same(&ty, &agreed(&items));
+        // Nobody knows either what a class from outside does that this one extends.
+        let is_closed = givers.len() < MAX_GIVERS && (self.rules.stands_on)(self, class, ThingKey(0)).is_some();
+        let is_open = is_open || !is_closed || !self.is_same(&ty, &agreed(&items));
         Some(if is_open { self.per_build([ty, Ty::Unknown].into()) } else { ty })
     }
 
