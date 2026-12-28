@@ -1,0 +1,434 @@
+//! Expressions and the terms they reduce to.
+
+use super::types::generic;
+use super::*;
+
+impl CSharp<'_, '_> {
+    pub(super) fn expression(&mut self, node: Node) -> TermId {
+        match node.kind() {
+            "identifier" => {
+                let place = self.place();
+                self.b.name_term(node, place, Usage::Read)
+            }
+            // No dot follows, so it is a method.
+            "generic_name" => {
+                let place = self.place();
+                self.method_name(node, place, Usage::Read)
+            }
+            "qualified_name" | "alias_qualified_name" => self.path(node, Usage::Type),
+            "member_access_expression" => self.behind_dot(node, Usage::Read, false),
+            "conditional_access_expression" => self.behind_question(node, Usage::Read),
+            "member_binding_expression" => {
+                let name = first_part(node);
+                name.map_or(Builder::unknown(), |name| {
+                    self.method_name(name, Place::Member(Builder::unknown()), Usage::Read)
+                })
+            }
+            "invocation_expression" => self.call(node),
+            "object_creation_expression" => self.creation(node),
+            "implicit_object_creation_expression" => {
+                for part in parts(node) {
+                    if part.kind() == "initializer_expression" {
+                        self.initializer(part, Builder::unknown());
+                    } else {
+                        self.arguments(Some(part), Builder::unknown());
+                    }
+                }
+                Builder::unknown()
+            }
+            "anonymous_object_creation_expression" => self.anonymous(node),
+            "array_creation_expression" | "stackalloc_expression" => {
+                let of = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                self.all(parts(node).skip(1));
+                self.b.term(Term::Cast(of))
+            }
+            "implicit_array_creation_expression" | "implicit_stackalloc_expression" => {
+                self.children(node);
+                Builder::unknown()
+            }
+            "initializer_expression" => {
+                self.children(node);
+                Builder::unknown()
+            }
+            "with_expression" => {
+                let mut each = parts(node);
+                let of = each.next().map_or(Builder::unknown(), |of| self.node(of));
+                for set in each {
+                    let mut inside = parts(set);
+                    inside.next().map(|key| self.key(key, of, Usage::Write));
+                    self.all(inside);
+                }
+                of
+            }
+            "assignment_expression" => {
+                let left = node.child_by_field_name("left");
+                let left = left.map_or(Builder::unknown(), |left| self.node(left));
+                self.b.set_usage(left, Usage::Write);
+                self.field(node, "right").unwrap_or(left)
+            }
+            "tuple_expression" => self.tuple(node),
+            "declaration_expression" => {
+                let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                node.child_by_field_name("name").map(|name| self.local(name, Typing::Written(ty)));
+                self.b.term(Term::Cast(ty))
+            }
+            "lambda_expression" | "anonymous_method_expression" => self.lambda(node),
+            "query_expression" => {
+                self.in_block(node, |csharp| csharp.query(node));
+                Builder::unknown()
+            }
+            "switch_expression" => self.switch(node),
+            "conditional_expression" => {
+                self.field(node, "condition");
+                let each =
+                    ["consequence", "alternative"].map(|field| self.field(node, field).unwrap_or(Builder::unknown()));
+                self.one_of(&each)
+            }
+            "is_pattern_expression" => {
+                let input = self.field(node, "expression").unwrap_or(Builder::unknown());
+                self.held_against(input, |csharp| csharp.field(node, "pattern"));
+                self.b.term(Term::Literal(Literal::Bool))
+            }
+            "is_expression" | "as_expression" => {
+                self.field(node, "left");
+                let ty = node.child_by_field_name("right").map_or(Builder::unknown(), |ty| self.ty(ty));
+                let term = if node.kind() == "as_expression" { Term::Cast(ty) } else { Term::Literal(Literal::Bool) };
+                self.b.term(term)
+            }
+            "cast_expression" => {
+                let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                self.field(node, "value");
+                self.b.term(Term::Cast(ty))
+            }
+            "refvalue_expression" => {
+                self.field(node, "value");
+                let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                self.b.term(Term::Cast(ty))
+            }
+            "typeof_expression" | "sizeof_expression" | "default_expression" => {
+                let ty = node.child_by_field_name("type").map(|ty| self.ty(ty));
+                match ty.filter(|_| node.kind() == "default_expression") {
+                    Some(ty) => self.b.term(Term::Cast(ty)),
+                    None => self.b.term(Term::Literal(Literal::Other)),
+                }
+            }
+            "await_expression" => {
+                let of = self.content(node);
+                self.b.term(Term::Await(of))
+            }
+            "element_access_expression" => {
+                let of = self.field(node, "expression").unwrap_or(Builder::unknown());
+                self.field(node, "subscript");
+                self.b.term(Term::Element { of, part: Part::Value })
+            }
+            "parenthesized_expression" | "checked_expression" | "ref_expression" => self.content(node),
+            "binary_expression" => self.binary(node),
+            "prefix_unary_expression" | "postfix_unary_expression" => {
+                let of = self.content(node);
+                if has_word(node, "++") || has_word(node, "--") {
+                    self.b.set_usage(of, Usage::Write);
+                }
+                // What an operator gives is for the type of the operand to say.
+                if has_word(node, "!") && node.kind() == "prefix_unary_expression" {
+                    self.b.term(Term::Literal(Literal::Bool))
+                } else {
+                    Builder::unknown()
+                }
+            }
+            "attribute" => self.attribute(node),
+            "argument" => self.argument(node, Builder::unknown()).0,
+            "interpolated_string_expression" | "string_literal" | "verbatim_string_literal" | "raw_string_literal" => {
+                self.children(node);
+                self.b.term(Term::Literal(Literal::String))
+            }
+            "integer_literal" | "real_literal" | "character_literal" => self.b.term(Term::Literal(Literal::Number)),
+            "boolean_literal" => self.b.term(Term::Literal(Literal::Bool)),
+            "null_literal" => self.b.term(Term::Literal(Literal::Nothing)),
+            "predefined_type" => self.predefined(node),
+            "this" => self.this(),
+            // Nobody described the form, so nobody knows what the names in it are.
+            _ => Builder::unknown(),
+        }
+    }
+
+    fn this(&mut self) -> TermId {
+        self.owner.map_or(Builder::unknown(), |class| self.b.term(Term::This { class, instance: true }))
+    }
+
+    fn one_of(&mut self, each: &[TermId]) -> TermId {
+        if each.contains(&Builder::unknown()) {
+            return Builder::unknown();
+        }
+        let list = self.b.list(each);
+        self.b.term(Term::OneOf(list))
+    }
+
+    /// Reads the name of a method, or of anything else that has no type arguments.
+    fn method_name(&mut self, node: Node, place: Place, usage: Usage) -> TermId {
+        let Some((name, list)) = generic(node) else { return self.b.name_term(node, place, usage) };
+        let base = self.b.name_term(name, place, usage);
+        self.applied(Some(list), base)
+    }
+
+    /// Reads what stands before a dot, where only a type can have type arguments.
+    fn before_dot(&mut self, node: Node) -> TermId {
+        match node.kind() {
+            "generic_name" => self.path(node, Usage::Type),
+            "member_access_expression" => self.behind_dot(node, Usage::Read, true),
+            "this" => self.this(),
+            _ => self.node(node),
+        }
+    }
+
+    fn behind_dot(&mut self, node: Node, usage: Usage, is_type: bool) -> TermId {
+        let of = node.child_by_field_name("expression").map_or(Builder::unknown(), |of| self.before_dot(of));
+        let Some(name) = node.child_by_field_name("name") else { return Builder::unknown() };
+        if is_type && name.kind() == "generic_name" {
+            return self.type_name(name, Place::Member(of), Usage::Type);
+        }
+        self.method_name(name, Place::Member(of), usage)
+    }
+
+    /// `box?.Size` and `boxes?[0]`
+    fn behind_question(&mut self, node: Node, usage: Usage) -> TermId {
+        let of = node.child_by_field_name("condition").map_or(Builder::unknown(), |of| self.before_dot(of));
+        let of = self.b.term(Term::Dereference(of));
+        let Some(last) = parts(node).nth(1) else { return Builder::unknown() };
+        match (last.kind(), first_part(last)) {
+            ("member_binding_expression", Some(name)) => self.method_name(name, Place::Member(of), usage),
+            _ => {
+                self.children(last);
+                self.b.term(Term::Element { of, part: Part::Value })
+            }
+        }
+    }
+
+    fn call(&mut self, node: Node) -> TermId {
+        let list = node.child_by_field_name("arguments");
+        let Some(function) = node.child_by_field_name("function") else { return Builder::unknown() };
+        if function.kind() == "identifier" && self.b.text(function) == "nameof" {
+            self.describe(function);
+            list.into_iter().for_each(|list| self.children(list));
+            return self.b.term(Term::Literal(Literal::String));
+        }
+        let call = self.b.term(Term::Unknown);
+        let usage = Usage::Call(count(list.map_or(0, |list| parts(list).count())));
+        let place = self.place();
+        let callee = match function.kind() {
+            "identifier" | "generic_name" => self.method_name(function, place, usage),
+            "member_access_expression" => self.behind_dot(function, usage, false),
+            "conditional_access_expression" => self.behind_question(function, usage),
+            _ => self.node(function),
+        };
+        let args = self.arguments(list, call);
+        self.b.facts.terms[call] = Term::Call { callee, args };
+        call
+    }
+
+    /// Reads the arguments of the call that is the term.
+    fn arguments(&mut self, list: Option<Node>, call: TermId) -> List {
+        let args: Vec<_> = list.into_iter().flat_map(parts).map(|each| self.argument(each, call)).collect();
+        self.b.tagged(&args)
+    }
+
+    fn argument(&mut self, node: Node, call: TermId) -> (TermId, Tag) {
+        if node.kind() != "argument" {
+            return (self.node(node), Tag::default());
+        }
+        let mut tag = Tag::default();
+        let mut value = node.child(0).filter(|only| only.kind() == "this").map_or(Builder::unknown(), |_| self.this());
+        for (field, part) in fields(node) {
+            if field == "name" {
+                let id = self.b.add_use(part, Place::Argument(call), Usage::Read);
+                tag.label = Some(self.b.facts.uses[id].name);
+            } else if is_product(node, part) {
+                // The grammar takes `Draw(width * height)` for the declaration of a pointer.
+                parts(part).for_each(|part| self.factor(part));
+            } else {
+                value = self.node(part);
+            }
+        }
+        (value, tag)
+    }
+
+    fn factor(&mut self, node: Node) {
+        match node.kind() {
+            "pointer_type" => parts(node).for_each(|part| self.factor(part)),
+            "qualified_name" => {
+                self.path(node, Usage::Read);
+            }
+            _ => {
+                self.node(node);
+            }
+        }
+    }
+
+    fn creation(&mut self, node: Node) -> TermId {
+        let call = self.b.term(Term::Unknown);
+        let list = node.child_by_field_name("arguments");
+        let usage = Usage::Construct(count(list.map_or(0, |list| parts(list).count())));
+        let of = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| match ty.kind() {
+            "identifier" | "generic_name" | "qualified_name" | "alias_qualified_name" => self.path(ty, usage),
+            _ => self.ty(ty),
+        });
+        let args = self.arguments(list, call);
+        self.b.facts.terms[call] = Term::Construct(of, args);
+        if let Some(initializer) = node.child_by_field_name("initializer") {
+            self.initializer(initializer, of);
+        }
+        call
+    }
+
+    /// `{ Size = 1, Inner = { Size = 2 } }`, where the names are members of the type that is the term. Other parts are
+    /// elements of a collection.
+    fn initializer(&mut self, node: Node, of: TermId) {
+        for part in parts(node) {
+            let set = part.child_by_field_name("left").zip(part.child_by_field_name("right"));
+            let Some((left, right)) = set.filter(|_| part.kind() == "assignment_expression") else {
+                self.node(part);
+                continue;
+            };
+            let key = match left.kind() {
+                "identifier" => self.key(left, of, Usage::Write),
+                _ => self.node(left),
+            };
+            if right.kind() == "initializer_expression" {
+                self.initializer(right, key);
+            } else {
+                self.node(right);
+            }
+        }
+    }
+
+    /// `new { Size = 1, box.Name }` makes a type of its own with these members. The last name of a value is one as well.
+    fn anonymous(&mut self, node: Node) -> TermId {
+        let inside = self.b.unnamed_path();
+        let mut each = parts(node).peekable();
+        while let Some(part) = each.next() {
+            let after = &self.b.source[part.end_byte()..];
+            let is_name = part.kind() == "identifier" && after.trim_start().starts_with('=');
+            if let Some(value) = each.next_if(|_| is_name) {
+                let flags = Flags::MEMBER | Flags::UNLISTED;
+                let decl = self.b.declare_in(part, DeclKind::Variable, flags, self.b.scope(), inside);
+                let value = self.node(value);
+                self.typing(decl, Typing::Value(value));
+                continue;
+            }
+            let value = self.node(part);
+            let last = if part.kind() == "identifier" { Some(part) } else { part.child_by_field_name("name") };
+            if let Some(name) = last.filter(|name| name.kind() == "identifier") {
+                self.part_of(inside, name, Typing::Value(value));
+            }
+        }
+        self.b.term(Term::Inline(inside))
+    }
+
+    /// `(width: 1, height)`
+    fn tuple(&mut self, node: Node) -> TermId {
+        let inside = self.b.unnamed_path();
+        let mut has_names = false;
+        for argument in parts(node) {
+            let name = argument.child_by_field_name("name");
+            let decl = name.map(|name| {
+                let flags = Flags::MEMBER | Flags::UNLISTED;
+                self.b.declare_in(name, DeclKind::Variable, flags, self.b.scope(), inside)
+            });
+            has_names |= decl.is_some();
+            let mut value = Builder::unknown();
+            for (_, part) in fields(argument).into_iter().filter(|(field, _)| *field != "name") {
+                if is_product(argument, part) {
+                    parts(part).for_each(|part| self.factor(part));
+                } else {
+                    value = self.node(part);
+                }
+            }
+            if let Some(decl) = decl {
+                self.typing(decl, Typing::Value(value));
+            }
+        }
+        if has_names {
+            self.b.term(Term::Inline(inside))
+        } else {
+            Builder::unknown()
+        }
+    }
+
+    fn switch(&mut self, node: Node) -> TermId {
+        let mut each = parts(node);
+        let input = each.next().map_or(Builder::unknown(), |of| self.node(of));
+        let mut values = Vec::new();
+        for arm in each {
+            self.in_block(arm, |csharp| {
+                let inside: Vec<_> = parts(arm).collect();
+                let Some((value, before)) = inside.split_last() else { return };
+                csharp.held_against(input, |csharp| csharp.all(before.iter().copied()));
+                values.push(csharp.node(*value));
+            });
+        }
+        self.one_of(&values)
+    }
+
+    fn binary(&mut self, node: Node) -> TermId {
+        let sides = ["left", "right"].map(|field| self.field(node, field).unwrap_or(Builder::unknown()));
+        match node.child_by_field_name("operator").map(|operator| operator.kind()) {
+            Some("??") => self.one_of(&sides),
+            Some("==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||") => self.b.term(Term::Literal(Literal::Bool)),
+            _ => Builder::unknown(),
+        }
+    }
+
+    /// `[Shape(1, Name = 2)]`. The type can be called `ShapeAttribute`, which counts first, or `Shape`.
+    fn attribute(&mut self, node: Node) -> TermId {
+        let Some(written) = node.child_by_field_name("name") else { return Builder::unknown() };
+        let list = parts(node).find(|part| part.kind() == "attribute_argument_list");
+        let usage = Usage::Construct(count(list.map_or(0, |list| parts(list).count())));
+        let last = written.child_by_field_name("name").unwrap_or(written);
+        let name = generic(last).map_or(last, |(name, _)| name);
+        let is_whole = self.b.text(name).ends_with("Attribute") || self.b.text(name).starts_with('@');
+        let of = if is_whole || written.kind() == "alias_qualified_name" {
+            self.path(written, usage)
+        } else {
+            let of = written.child_by_field_name("qualifier").map(|qualifier| self.path(qualifier, Usage::Qualifier));
+            let place = of.map_or(Place::Bare, Place::Member);
+            let types = generic(last).map(|(_, list)| list);
+            let (_, plain) = self.b.spelled(name);
+            let text = self.b.facts.text(plain).to_string();
+            let arity = types.map_or(String::new(), |list| format!("`{}", parts(list).count()));
+            let known = self.b.name_as(&format!("{text}Attribute{arity}"), &text);
+            let id = self.b.add_use_as(name, known, place, usage);
+            let short = self.b.name_as(&format!("{text}{arity}"), &text);
+            self.b.add_use_as(name, short, place, Usage::Perhaps);
+            let base = self.b.term(Term::Name(id));
+            self.applied(types, base)
+        };
+        let call = self.b.term(Term::Unknown);
+        let mut args = Vec::new();
+        for argument in list.into_iter().flat_map(parts) {
+            let inside: Vec<_> = parts(argument).collect();
+            match inside[..] {
+                [label, value] => {
+                    let id = self.b.add_use(label, Place::Argument(call), Usage::Read);
+                    let tag = Tag { label: Some(self.b.facts.uses[id].name), ..Tag::default() };
+                    args.push((self.node(value), tag));
+                }
+                [set] if set.kind() == "assignment_expression" => {
+                    set.child_by_field_name("left").map(|key| self.key(key, of, Usage::Write));
+                    self.field(set, "right");
+                }
+                _ => {
+                    self.children(argument);
+                    args.push((Builder::unknown(), Tag::default()));
+                }
+            }
+        }
+        let args = self.b.tagged(&args);
+        self.b.facts.terms[call] = Term::Construct(of, args);
+        call
+    }
+}
+
+/// Whether what the grammar takes for the declaration of a pointer is the product of two values.
+fn is_product(argument: Node, value: Node) -> bool {
+    let is_pointer = value.child_by_field_name("type").is_some_and(|ty| ty.kind() == "pointer_type");
+    value.kind() == "declaration_expression" && is_pointer && !has_word(argument, "out")
+}

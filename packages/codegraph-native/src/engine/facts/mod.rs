@@ -5,6 +5,7 @@
 
 mod arms;
 mod builder;
+pub(crate) mod csharp;
 mod docs;
 pub(crate) mod ecma;
 mod flow;

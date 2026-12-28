@@ -5,6 +5,7 @@
 //! did not change.
 
 mod calls;
+pub(crate) mod csharp;
 pub(crate) mod ecma;
 pub(crate) mod ecma_modules;
 mod eval;

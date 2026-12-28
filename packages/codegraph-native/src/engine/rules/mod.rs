@@ -7,6 +7,7 @@
 //! What only one family would ever answer differently is no question for the others. Its lowering states a fact instead. So
 //! `scripts/engine-family-checks.mjs` wants two families that answer each question with more than nothing.
 
+mod csharp;
 mod ecma;
 mod go;
 mod python;
@@ -38,6 +39,7 @@ impl Family {
             Self::Go => &go::RULES,
             Self::Ecma => &ecma::RULES,
             Self::Python => &python::RULES,
+            Self::CSharp => &csharp::RULES,
         }
     }
 }
@@ -111,6 +113,7 @@ pub(crate) struct Memory {
     pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,
+    pub csharp: resolve::csharp::Memory,
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;

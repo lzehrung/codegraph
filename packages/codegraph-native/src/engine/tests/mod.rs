@@ -2,6 +2,7 @@
 
 mod accounting;
 mod calls;
+mod csharp;
 mod ecma;
 mod ecma_modules;
 mod fit;

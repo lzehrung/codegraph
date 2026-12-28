@@ -9,7 +9,7 @@ use tree_sitter::Node;
 
 use super::support::{ask, describe, file_id, language_of, on_deep_stack, place, uses_of, Fixture};
 use crate::engine::answers::{is_type, module_references, references, Declared, ModuleName, Purpose, References};
-use crate::engine::facts::testing::{parts, with_defect, with_rules, with_table, Defect};
+use crate::engine::facts::testing::{parts, read_arms, with_defect, with_rules, with_table, Defect};
 use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, LANGUAGES};
 use crate::engine::generation::Generation;
 use crate::engine::rules::{At, Rules};
@@ -48,7 +48,8 @@ const RESERVED: [&str; 26] = [
 ];
 
 /// Tokens whose text is no code.
-const TEXT: [&str; 26] = [
+const TEXT: [&str; 36] = [
+    "character_literal_content",
     "comment",
     "escape_sequence",
     "float",
@@ -62,8 +63,14 @@ const TEXT: [&str; 26] = [
     "integer",
     "interpreted_string_literal",
     "interpreted_string_literal_content",
+    "interpolation_format_clause",
     "jsx_text",
     "number",
+    "preproc_arg",
+    "preproc_endregion",
+    "preproc_pragma",
+    "preproc_region",
+    "raw_string_content",
     "raw_string_literal",
     "raw_string_literal_content",
     "regex_flags",
@@ -72,9 +79,12 @@ const TEXT: [&str; 26] = [
     "string",
     "string_content",
     "string_fragment",
+    "string_literal_content",
+    "string_literal_encoding",
     "string_start",
     "template_literal_type",
     "template_string",
+    "verbatim_string_literal",
 ];
 
 /// The words of a text, escapes included.
@@ -98,22 +108,24 @@ fn words(text: &str) -> Vec<Range<usize>> {
 }
 
 fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
-    let is_name = leaf.kind().ends_with("identifier") || leaf.kind() == "label_name";
+    let is_name = leaf.kind().ends_with("identifier") || ["implicit_parameter", "label_name"].contains(&leaf.kind());
     match language.family() {
         Family::Go => leaf.kind() == "fallthrough_statement",
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
-        Family::Python => !is_name,
+        Family::Python | Family::CSharp => !is_name,
     }
 }
 
 /// Finds the words that need an account from the text, and only asks the tree what a word belongs to.
 fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize, usize)> {
-    // `<custom-element>` is one name of several words.
+    // `<custom-element>` is one name of several words, and `@class` one with a mark.
     let whole = |word: Range<usize>| {
         let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap().byte_range();
-        if text[leaf.clone()].contains('-') && text[leaf.clone()].split('-').all(|part| words(part).len() == 1) {
+        let is_marked = text[leaf.clone()].starts_with('@') && leaf.start + 1 == word.start;
+        let has_parts = text[leaf.clone()].contains('-');
+        if is_marked || has_parts && text[leaf.clone()].split('-').all(|part| words(part).len() == 1) {
             leaf
         } else {
             word
@@ -170,8 +182,10 @@ fn every_name_in_a_text_is_accounted_for() {
             let language = path.to_str().and_then(language_of).unwrap();
             let text = std::fs::read_to_string(path).unwrap();
             let grammar = language_for_id(language.id()).unwrap();
-            let tree = parse_source(&text, language.id(), &grammar).unwrap();
             let (facts, problem) = lower(language, &text, None);
+            // Of what a build leaves out, each word is an open name.
+            let text = read_arms(language, &text);
+            let tree = parse_source(&text, language.id(), &grammar).unwrap();
             assert_eq!(problem, None, "{}", path.display());
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
@@ -200,11 +214,23 @@ fn every_name_in_a_text_is_accounted_for() {
             // So can a type between quotes, of which each word is a name. In `f"\\u{name}"` the walk sees an escape.
             let is_text = |start: usize, end: usize| {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
+                // A word that means something in other places stands inside of the name that it is here.
+                let is_name = |node: Node| {
+                    ["identifier", "implicit_parameter"].contains(&node.kind()) && node.byte_range() == (start..end)
+                };
                 leaf.is_some_and(|leaf| {
-                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && leaf.byte_range() == (start..end)
+                    let is_part = leaf.parent().is_some_and(is_name);
+                    ["comment", "string_content"].contains(&leaf.kind()) || is_name(leaf) || is_part
                 })
             };
-            let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start) || is_text(*start, *end);
+            let is_blank = |start: usize, end: usize| text[start..end].trim().is_empty();
+            // The `value` of an accessor has no other place than the word that makes it.
+            let makes_value = |start: usize, end: usize| {
+                language == Language::CSharp && ["add", "init", "remove", "set"].contains(&&text[start..end])
+            };
+            let is_known = |(start, end): &&(usize, usize)| {
+                is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
+            };
             let invented = accounted.difference(&expected).filter(|at| !is_known(at));
             assert_eq!((show(expected.difference(&accounted).collect()), show(invented.collect())), (vec![], vec![]));
         }
@@ -240,6 +266,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python => vec![None],
+            Family::CSharp => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);

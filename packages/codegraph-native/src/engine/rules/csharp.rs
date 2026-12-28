@@ -1,0 +1,56 @@
+//! What C# answers.
+
+use super::{At, Reach, Rules, Sharing};
+use crate::engine::answers::DoubtKind;
+use crate::engine::facts::{csharp, Kind, Meaning};
+use crate::engine::resolve::csharp::relation;
+use crate::engine::resolve::{ImportTarget, Lead, Reason, Resolution};
+use crate::engine::tables::Passes;
+
+pub(super) static RULES: Rules = Rules {
+    lower: csharp::lower,
+    skim: csharp::skim,
+    kinds: &[(Kind::NO_NAME, &csharp::NOT_NAMES), (Kind::OF_PARENT, &["identifier"])],
+    symbols: Some(csharp::has_symbol),
+    // No string is a name.
+    quoted: |_| None,
+    normal: Some(csharp::normal),
+    // `new Size()` makes a type, also where a property has the name.
+    type_names: Some(Meaning::TYPE),
+    applies_types: true,
+    sharing: Sharing::Program,
+    conditions: |_, _| Vec::new(),
+    relation,
+    constructor: Some(csharp::CONSTRUCTOR),
+    // Each overload counts.
+    telling_decls: usize::MAX,
+    // A `using` is no import: it names a namespace or a type, whichever files have parts of it.
+    import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+    imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+    brought: |_, _, _| None,
+    module_name: |_| None,
+    holds: None,
+    passes: |_| Passes::NOTHING,
+    exported: None,
+    // The scopes around a name lead to everything in the project that it can mean.
+    free: |_, _, _, _| Resolution::External,
+    outer: |_, _, _, _| Resolution::External,
+    member: |resolver, receiver, name, usage, from| resolver.csharp_member(receiver, name, usage, from),
+    key: |resolver, id, name, of| resolver.csharp_key(id, name, of),
+    outside: |resolver, at, id, _, given| resolver.csharp_outside(at, id, given),
+    built_in_call: |_, _, _, _| None,
+    calls_fields: false,
+    renames_imports: false,
+    reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
+    related: None,
+    // Nobody checks yet what else a new name would change.
+    unproven: |_, _, _| Some(DoubtKind::Linked),
+    new_name_obstacle: |_, _, _, _, _| None,
+    parted: None,
+    has_overloads: true,
+    files_behind: |_, _, _| Vec::new(),
+    held: None,
+    global_objects: None,
+    given_names: |_| &[],
+    roles: |_, _, _| None,
+};
