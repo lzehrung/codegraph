@@ -4,7 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { Client } from "@modelcontextprotocol/client";
 import { mkTmpDirSync } from "./helpers/filesystem.js";
+import { createStdioTransport } from "./helpers/stdio.js";
 
 const cliPath = path.resolve(process.cwd(), "dist", "cli.js");
 const bundledCliPath = path.resolve(process.cwd(), "dist", "bin", "cli.js");
@@ -237,4 +239,55 @@ describe("CLI startup eager module loading", () => {
       expect(loaded.nodeModules, `unexpected load of ${name}`).not.toContain(name);
     }
   });
+
+  it("starts the shared stdio owner from the existing CLI bundles, not the compiled module tree", async () => {
+    const root = mkTmpDirSync("codegraph-eager-owner-");
+    fs.writeFileSync(path.join(root, "main.ts"), "export const area = 42;\n");
+    const preload = path.join(root, "observe-owner.mjs");
+    const loaded = path.join(root, "owner-modules.txt");
+    const dist = pathToFileURL(fs.realpathSync(path.dirname(cliPath))).href;
+    fs.writeFileSync(
+      preload,
+      `import { appendFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+if (process.argv[2] === "--codegraph-shared-owner") {
+  registerHooks({
+    load(url, context, nextLoad) {
+      if (url.startsWith(${JSON.stringify(`${dist}/`)})) {
+        appendFileSync(${JSON.stringify(loaded)}, url + "\\n");
+      }
+      return nextLoad(url, context);
+    },
+  });
+}
+`,
+    );
+    const env = { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
+    const client = new Client({ name: "owner-startup-test", version: "1" }, { versionNegotiation: { mode: "legacy" } });
+    const transport = createStdioTransport({
+      command: process.execPath,
+      args: [bundledCliPath, "mcp", "serve", "--stdio", "--root", root, "--no-warmup", "--no-watch"],
+      env,
+      stderr: "pipe",
+    });
+    try {
+      await client.connect(transport);
+      const result = await client.callTool({ name: "get_file", arguments: { file: "main.ts" } });
+      expect(result.isError).not.toBe(true);
+      expect(JSON.stringify(result.content)).toContain("area");
+      const modules = fs.readFileSync(loaded, "utf8").trim().split("\n");
+      expect(modules).toEqual([`${dist}/bin/cli.js`, `${dist}/bin/cli-commands.js`]);
+    } finally {
+      await client.close();
+      if (fs.existsSync(path.join(root, ".codegraph", "server.json"))) {
+        const stopped = spawnSync(process.execPath, [bundledCliPath, "server", "stop", "--root", root], {
+          env,
+          encoding: "utf8",
+          timeout: 30_000,
+          windowsHide: true,
+        });
+        expect(stopped.status, stopped.stderr).toBe(0);
+      }
+    }
+  }, 90_000);
 });

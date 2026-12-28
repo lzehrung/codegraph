@@ -53,7 +53,7 @@ const deferRareImports = {
   },
 };
 
-/** Leaves the startup code's one import of the commands as an import of their own bundle. */
+/** Routes the normal CLI and private owner entry to the same command bundle. */
 const importBundledCommands = {
   name: "codegraph-import-bundled-commands",
   setup(build) {
