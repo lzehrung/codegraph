@@ -173,10 +173,6 @@ impl Flow {
         self.undo[undo..].iter().map(|(spot, _)| (*spot, self.now[spot].clone())).collect()
     }
 
-    pub(crate) fn is_bound(&self, spot: &Spot) -> bool {
-        self.now.contains_key(spot)
-    }
-
     pub(crate) fn delete(&mut self, scope: ScopeId, name: Name) {
         let stars = (self.stars, self.stars, 0);
         self.set((scope, name), Reaching { stars, ..Reaching::nothing(self.log.len() + 1) });

@@ -92,9 +92,12 @@ impl<'s> Python<'_, 's> {
                 Term::Map(self.any(&keys), self.any(&values))
             }
             "binary_operator" if self.strings == Strings::Types => self.union(node),
-            "binary_operator" | "unary_operator" | "comparison_operator" => self.operator(node),
-            "boolean_operator" => self.alternatives(node, 1),
-            "conditional_expression" => return self.conditional(node),
+            // A class can say what each operator gives for its values.
+            "binary_operator" | "unary_operator" | "comparison_operator" => {
+                self.children(node);
+                Term::Unknown
+            }
+            "boolean_operator" | "conditional_expression" => self.alternatives(node),
             "await" => Term::Await(self.content(node)),
             kind => {
                 let Some((_, literal)) = PLAIN.iter().find(|(plain, _)| *plain == kind) else {
@@ -106,33 +109,6 @@ impl<'s> Python<'_, 's> {
             }
         };
         self.b.term(term)
-    }
-
-    /// A class can say what each operator gives for its values, so only one between literals is known.
-    fn operator(&mut self, node: Node) -> Term {
-        let values: Vec<_> = parts(node).map(|part| self.node(part)).collect();
-        let literal = |value: &TermId| match self.b.facts.terms[*value] {
-            Term::Literal(literal) => Some(literal),
-            _ => None,
-        };
-        let has = |signs: &[&str]| {
-            let mut cursor = node.walk();
-            let found = node.children(&mut cursor).any(|sign| !sign.is_named() && signs.contains(&sign.kind()));
-            found
-        };
-        let first = values.first().and_then(literal);
-        match (node.kind(), first) {
-            // `is` and `in` give a truth value, whatever stands there.
-            ("comparison_operator", _) if !has(&["<", "<=", "==", "!=", ">=", ">", "<>"]) => {
-                Term::Literal(Literal::Bool)
-            }
-            // `"text %s" % value`
-            ("binary_operator", Some(Literal::String)) if has(&["%"]) => Term::Literal(Literal::String),
-            (kind, Some(first)) if values.iter().all(|value| literal(value).is_some()) => {
-                Term::Literal(if kind == "comparison_operator" { Literal::Bool } else { first })
-            }
-            _ => Term::Unknown,
-        }
     }
 
     /// A value inside of another one.
@@ -210,41 +186,15 @@ impl<'s> Python<'_, 's> {
         Term::Union(self.b.list(&each))
     }
 
-    /// Reads parts of which those behind the first `certain` ones need not run.
-    fn alternatives(&mut self, node: Node, certain: usize) -> Term {
-        let mut values = Vec::new();
-        for (index, part) in parts(node).enumerate() {
-            let branch = (self.has_walrus && index >= certain).then(|| self.b.flow.branch());
-            values.push(self.node(part));
-            if let Some(mut branch) = branch {
-                self.b.flow.end_way(&mut branch);
-                self.b.flow.join(branch, false);
-            }
-        }
+    /// Parts of which one is the value.
+    fn alternatives(&mut self, node: Node) -> Term {
+        let values: Vec<_> = parts(node).map(|part| self.node(part)).collect();
         // The test of `one if test else other` is no value of it.
         if let [first, _, last] | [first, last] = values[..] {
             Term::OneOf(self.b.list(&[first, last]))
         } else {
             Term::Unknown
         }
-    }
-
-    /// `one if test else other`
-    fn conditional(&mut self, node: Node) -> TermId {
-        let all: Vec<_> = parts(node).collect();
-        let value = self.alternatives(node, 0);
-        // The test always runs, although the text has it in the middle.
-        if let Some(name) = all.get(1).filter(|test| self.has_walrus && test.kind() == "named_expression") {
-            if let Some(target) = name.child_by_field_name("name") {
-                let name = self.b.spelled(target).1;
-                let known = self.home(name).and_then(|home| {
-                    let spot = (home.scope, self.b.facts.name(name));
-                    Some((home.scope, *self.variables.get(&spot)?))
-                });
-                known.into_iter().for_each(|(scope, variable)| self.b.bind_in(scope, variable));
-            }
-        }
-        self.b.term(value)
     }
 
     /// `name := value`

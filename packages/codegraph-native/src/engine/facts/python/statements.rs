@@ -65,7 +65,8 @@ impl<'s> Python<'_, 's> {
         if let Some(((decl, _), right)) = written.zip(right).filter(|_| is_name && ty.is_none()) {
             self.outgrow(decl, right);
         }
-        if let Some(((decl, _), (written, ty))) = written.zip(ty) {
+        // An alias is what its value says.
+        if let Some(((decl, _), (written, ty))) = written.zip(ty).filter(|_| !is_alias) {
             self.typing(decl, Typing::Written(ty));
             self.field_of_class(decl, (written, ty), right);
         }
@@ -103,12 +104,13 @@ impl<'s> Python<'_, 's> {
             return;
         }
         let (written, held) = self.held(|python| python.write(left));
-        let added = if self.is_list(left) { self.list(right) } else { self.node(right) };
-        // The class of what was there before says what comes out, unless both are literals.
-        let was = written.map(|(decl, _)| self.b.facts.decls[decl].typing);
-        let is_plain = |value: TermId| matches!(self.b.facts.terms[value], Term::Literal(_));
-        let is_known = matches!(was, Some(Typing::Value(was)) if is_plain(was) && is_plain(added));
-        if let Some((decl, is_first)) = written.filter(|_| !is_known) {
+        if self.is_list(left) {
+            self.list(right)
+        } else {
+            self.node(right)
+        };
+        // The class of what was there before says what comes out.
+        if let Some((decl, is_first)) = written {
             self.gains(decl, Builder::unknown(), is_first);
         }
         self.b.release(held);
@@ -395,19 +397,13 @@ impl<'s> Python<'_, 's> {
     fn binding(&mut self, node: Node, is_caught: bool) {
         let Some(value) = first_part(node) else { return };
         let class = self.node(value);
-        let source = match (is_caught, value.kind()) {
-            (true, "tuple") => {
-                let Term::Applied { base, .. } = self.b.facts.terms[class] else { return };
-                let Term::Sequence(classes) = self.b.facts.terms[base] else { return };
-                self.b.term(Term::Cast(classes))
-            }
-            (true, _) => self.b.term(Term::Cast(class)),
-            _ => {
-                // A call of the method that belongs to these words. No program can have them as a label.
-                let label = Some(self.b.name(self.entered_by));
-                let args = self.b.tagged(&[(Builder::unknown(), Tag { label, ..Tag::default() })]);
-                self.b.term(Term::Call { callee: class, args })
-            }
+        let source = if is_caught {
+            self.b.term(if value.kind() == "tuple" { Term::Unknown } else { Term::Cast(class) })
+        } else {
+            // A call of the method that belongs to these words. No program can have them as a label.
+            let label = Some(self.b.name(self.entered_by));
+            let args = self.b.tagged(&[(Builder::unknown(), Tag { label, ..Tag::default() })]);
+            self.b.term(Term::Call { callee: class, args })
         };
         if let Some(alias) = node.child_by_field_name("alias") {
             self.target(alias, source);

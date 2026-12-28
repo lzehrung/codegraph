@@ -62,7 +62,7 @@ pub(super) static AROUND: Names =
     LazyLock::new(|| names("Annotated ClassVar Final InitVar NotRequired Optional ReadOnly Required"));
 
 /// Methods of lists and maps that give a part of them.
-pub(super) static OF_PARTS: Names = LazyLock::new(|| names("copy get items pop popleft setdefault values"));
+pub(super) static OF_PARTS: Names = LazyLock::new(|| names("get items pop popleft setdefault values"));
 
 /// Other classes from outside whose values keep what code gives them.
 pub(super) static HOLDING: Names =

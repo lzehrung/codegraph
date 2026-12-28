@@ -295,6 +295,16 @@ fn a_text_that_spells_the_way_to_a_name_keeps_it() {
     }
 }
 
+/// The texts of a `Literal` are values and say nothing about a function of the name.
+#[test]
+fn a_text_that_is_a_value_in_a_type_is_no_use() {
+    let own = "def go(): pass\n";
+    for user in ["Kind = Literal['go']", "def f(it: Literal['go']): pass", "Size = Annotated[int, 'go']"] {
+        let now = Fixture::new(&[("kit.py", own), ("app.py", &format!("from typing import *\n{user}\n"))]).now();
+        assert_eq!(uses_of(&now, "kit.py", own, "|go", Purpose::Read), [""; 0], "{user}");
+    }
+}
+
 /// Whoever loads a module by its name can have any of them.
 #[test]
 fn a_module_that_code_loads_by_its_name_keeps_its_names() {

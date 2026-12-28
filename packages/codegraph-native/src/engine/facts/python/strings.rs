@@ -188,7 +188,8 @@ impl Python<'_, '_> {
     fn exclude_words(&mut self, node: Node) {
         let Some(range) = quoted(node) else { return };
         for word in words(&self.b.source[range.clone()]) {
-            self.b.lacking.insert(range.start + word.start, Roles::ANY);
+            // To the syntax, `Kind = Literal["name"]` has a string as any other.
+            self.b.lacking.insert(range.start + word.start, Roles::ANY | Roles::KEY);
         }
     }
 
@@ -213,18 +214,9 @@ impl Python<'_, '_> {
             first_part(root).filter(|only| root.named_child_count() == 1 && only.kind() == "expression_statement");
         let ty = statement.and_then(first_part).filter(|ty| !ty.kind().ends_with("assignment"));
         let Some(ty) = ty else { return Builder::unknown() };
-        self.exclude_keywords(ty);
         // The words in it have their own roles now.
         self.b.lacks(node, Roles::KEY);
         self.node(ty)
-    }
-
-    /// The words of the language in such a type are no names, and only the words of the text are known without this.
-    fn exclude_keywords(&mut self, node: Node) {
-        if matches!(node.kind(), "none" | "true" | "false") {
-            self.b.lacks(node, Roles::ANY);
-        }
-        parts(node).for_each(|part| self.exclude_keywords(part));
     }
 
     /// Whether a name is `__all__` at the top of the file, the list of what `import *` takes.

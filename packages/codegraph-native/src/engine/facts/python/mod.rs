@@ -75,7 +75,6 @@ pub(crate) const NOT_NAMES: [&str; 23] = [
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     builder.follow_order();
     builder.facts.is_untyped = true;
-    let has_walrus = builder.source.contains(":=");
     let mut python = Python {
         b: builder,
         variables: HashedMap::default(),
@@ -96,7 +95,6 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         given: Vec::new(),
         repeated: None,
         is_for_types: false,
-        has_walrus,
     };
     python.children(root);
     python.settle_attributes();
@@ -209,8 +207,6 @@ struct Python<'b, 's> {
     repeated: Option<(usize, DeclId)>,
     /// Whether the code around only runs for a type checker.
     is_for_types: bool,
-    /// Whether some expression of the file can bind a name.
-    has_walrus: bool,
 }
 
 /// Where a name is bound, and what a declaration there says.
@@ -319,7 +315,7 @@ impl<'s> Python<'_, 's> {
             return Some((known, false));
         }
         // Until the variable has a value, a name in the body of a class is the one of the file: `date: date`.
-        let is_weak = self.b.flow.is_bound(&spot) || self.b.facts.scopes[scope].kind == ScopeKind::Type;
+        let is_weak = self.b.facts.scopes[scope].kind == ScopeKind::Type;
         let (written, held) = self.held(|python| python.write(node));
         if !is_weak {
             self.b.release(held);

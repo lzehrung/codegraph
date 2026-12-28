@@ -164,8 +164,7 @@ impl<'g> Resolver<'g> {
         let on_class = items.iter().filter(|item| item.kind == DeclKind::Variable && !item.flags.has(Flags::OPTIONAL));
         let has = |ty: &Ty<'g>, hook: &str| self.python_member(ty, Name::new(hook)).is_found();
         let decides = |ty: Ty<'g>| ["__get__", "__set__", "__set_name__"].iter().any(|hook| has(&ty, hook));
-        let is_unknown = order.contains(&Above::Unknown) || self.python_is_set(class, name);
-        if is_unknown || on_class.map(|item| self.type_of_item(*item)).any(decides) {
+        if self.python_is_set(class, name) || on_class.map(|item| self.type_of_item(*item)).any(decides) {
             return Some(false);
         }
         is_whole(&order).then_some(true)
@@ -316,7 +315,6 @@ impl<'g> Resolver<'g> {
             // These say nothing about what a value has.
             _ if args.is_empty() && is(&["Any", "object"]) => Ty::Unknown,
             _ if args.is_empty() && CLOSED.contains(&name) => Ty::Outside(Origin::Closed),
-            _ if args.is_empty() && MAKING.contains(&name) => Ty::Outside(Origin::Carrier),
             _ if args.is_empty() => Ty::Outside(self.python_origin(at, id, receiver)),
             _ if AROUND.contains(&name) => arg(0).as_written(),
             _ if is(&["Union"]) => self.one_of(args.iter().cloned()).as_written(),
@@ -429,7 +427,6 @@ impl<'g> Resolver<'g> {
                     return Some(or_default(value.as_ref().clone()))
                 }
                 Ty::Sequence(each) if is(&["pop", "popleft"]) => return Some(each.as_ref().clone()),
-                list @ (Ty::Map(..) | Ty::Sequence(_)) if is(&["copy"]) => return Some(grown(list)),
                 _ => {}
             }
         }

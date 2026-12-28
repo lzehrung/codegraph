@@ -36,6 +36,13 @@ fn a_member_belongs_to_what_is_known_of_the_value() {
         ("def f(it: 'Base'):|>it.row.save", ".|save", &save),
         ("def f(it: Union[Base, None]):|>it.one.save", ".|save", &save),
         ("def f(it: Union[Base, Row]):|>it.one", ".|one", &unknown),
+        ("Alias: TypeAlias = Row|def f(it: Alias):|>it.save", ".|save", &save),
+        ("Alias: TypeAlias = 'Row'|def f(it: Alias):|>it.save", ".|save", &save),
+        ("async def f(it: Awaitable[Row]):|>(await it).save", ".|save", &save),
+        ("cast(Row, it).save", ".|save", &save),
+        ("try: pass|except Row as it:|>it.save", ".|save", &save),
+        ("class Low(Row): pass|try: pass|except (Row, Low) as it:|>it.save", ".|save", &unknown),
+        ("cast('Row', it).save", ".|save", &save),
         // Nobody works out what a function gives that does not say so.
         ("Base.make(1).one", ".|one", &unknown),
         ("Base(1).copy().row", ".|row", &row),
@@ -140,8 +147,7 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("(Row() == 1).save".to_string(), unknown.to_string()),
         ("('a' + Row()).save".to_string(), unknown.to_string()),
         ("it = Row()|it += 1|it.save".to_string(), unknown.to_string()),
-        ("(Row() is None).save".to_string(), "External".to_string()),
-        ("('%s' % Row()).save".to_string(), "External".to_string()),
+        ("(Row() is None).save".to_string(), unknown.to_string()),
         ("Base(1).row.save".to_string(), save.to_string()),
         ("class Own:|>mine: Row = Row()|Own.mine.save".to_string(), save.to_string()),
         // For the variable of a module, there has to be code that does so.
@@ -312,6 +318,10 @@ fn a_package_that_nobody_has_read_can_give_what_is_ours() {
         ("import pickle|pickle.loads(text).save", unknown),
         ("eval('Row()').save", unknown),
         ("it: Row = lib.session.get(Row, 1)|it.save", "kit.py:2:9 save"),
+        ("open(path).save", outside),
+        ("class Own(lib.Base[str, Row]): pass|Own().save", outside),
+        ("from queue import Queue|def f(it: Queue):|>it.save", outside),
+        ("from queue import Queue|def f(it: Queue):|>it.get().save", unknown),
     ];
     let wrong = cases.iter().filter_map(|(job, expected)| {
         let found = meant(&format!("import lib|{job}"), ".|save");

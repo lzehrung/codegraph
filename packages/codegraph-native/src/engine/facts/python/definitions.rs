@@ -406,7 +406,7 @@ impl<'s> Python<'_, 's> {
         let is_field = scope == self.b.scope() && self.b.facts.scopes[scope].kind == ScopeKind::Type;
         let value = value.map(|value| (value, last_name(self.b, value) == "field"));
         let says = |word: &str| value.is_some_and(|(value, is_field)| is_field && self.b.text(value).contains(word));
-        if !is_field || self.b.text(written).contains("ClassVar") || says("init=False") {
+        if !is_field || self.b.text(written).contains("ClassVar") {
             return;
         }
         // `field()` without a default says nothing about one.
@@ -420,7 +420,7 @@ impl<'s> Python<'_, 's> {
 
     fn base(&mut self, node: Node, class: TypePath) {
         if node.kind() != "keyword_argument" {
-            // `Base["Row"]`
+            // `Base[Row]` is a written type.
             let strings = if node.kind() == "subscript" { Strings::Types } else { self.strings };
             let term = self.within(strings, |python| python.node(node));
             let name = last_name(self.b, node.child_by_field_name("value").unwrap_or(node));
