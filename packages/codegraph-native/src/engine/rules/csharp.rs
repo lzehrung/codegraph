@@ -1,7 +1,7 @@
 //! What C# answers.
 
 use super::{At, Reach, Rules, Sharing};
-use crate::engine::answers::DoubtKind;
+use crate::engine::answers;
 use crate::engine::facts::{csharp, Kind, Meaning};
 use crate::engine::resolve::csharp::relation;
 use crate::engine::resolve::{ImportTarget, Lead, Reason, Resolution};
@@ -13,6 +13,7 @@ pub(super) static RULES: Rules = Rules {
     kinds: &[
         (Kind::NO_NAME, &csharp::NOT_NAMES),
         (Kind::OF_PARENT, &["identifier"]),
+        (Kind::TEXT, &["raw_string_content", "string_literal_content"]),
         (Kind::HOLES, &["interpolation_format_clause"]),
         (Kind::ROLES, &["anonymous_object_creation_expression", "parameter", "tuple_expression"]),
     ],
@@ -50,10 +51,9 @@ pub(super) static RULES: Rules = Rules {
     calls_fields: false,
     renames_imports: false,
     reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
-    related: None,
-    // Nobody checks yet what else a new name would change.
-    unproven: |_, _, _| Some(DoubtKind::Linked),
-    new_name_obstacle: |_, _, _, _, _| None,
+    related: Some(answers::csharp::related),
+    unproven: answers::csharp::unproven,
+    new_name_obstacle: answers::csharp::new_name_obstacle,
     parted: None,
     has_overloads: true,
     files_behind: |_, _, _| Vec::new(),

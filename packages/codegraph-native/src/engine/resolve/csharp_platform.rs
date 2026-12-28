@@ -154,6 +154,46 @@ const OF_COLLECTIONS: &str =
     TrueForAll TryAdd TryCopyTo TryDequeue TryGetAlternateLookup TryGetKey TryGetValue TryPeek TryPop TryPopRange \
     TryRemove TryTake TryUpdate Union UnionWith ValueComparer Values WithComparer WithComparers";
 
+/// What texts, numbers and dates have besides that and besides what every sequence has.
+const OF_BASICS: &str =
+    "AddTicks CompareTo Date DateTime Day DayNumber DayOfWeek DayOfYear Days Deconstruct Divide Duration EndsWith \
+    EnumerateRunes GetDateTimeFormats GetTypeCode Hour Hours IsDaylightSavingTime IsNormalized Kind LocalDateTime \
+    Microsecond Microseconds Millisecond Milliseconds Minute Minutes Month Multiply Nanosecond Nanoseconds Negate \
+    Normalize Offset PadLeft PadRight ReplaceLineEndings Second Seconds Split StartsWith Substring Subtract Ticks \
+    TimeOfDay ToBinary ToByteArray ToCharArray ToDateTime ToFileTime ToFileTimeUtc ToLocalTime ToLongDateString \
+    ToLongTimeString ToLower ToLowerInvariant ToOADate ToOffset ToShortDateString ToShortTimeString ToTimeSpan \
+    ToUniversalTime ToUnixTimeMilliseconds ToUnixTimeSeconds ToUpper ToUpperInvariant TotalDays TotalHours \
+    TotalMicroseconds TotalMilliseconds TotalMinutes TotalNanoseconds TotalOffsetMinutes TotalSeconds Trim TrimEnd \
+    TrimStart TryFormat TryWriteBytes UtcDateTime UtcTicks Variant Version Year";
+
+/// Interfaces of the platform, and all that they ask for.
+const ASKED: [(&str, &str); 18] = [
+    ("IAsyncDisposable", "DisposeAsync"),
+    ("IAsyncEnumerable`1", "GetAsyncEnumerator"),
+    ("ICloneable", "Clone"),
+    ("IComparable IComparable`1", "CompareTo"),
+    ("IComparer IComparer`1", "Compare"),
+    ("ICustomFormatter", "Format"),
+    ("IDisposable", "Dispose"),
+    ("ICollection IDictionary IList", OF_COLLECTIONS),
+    ("IEnumerable", "GetEnumerator"),
+    ("IEnumerator IEnumerator`1", "Current Dispose MoveNext Reset"),
+    ("IEqualityComparer IEqualityComparer`1 IEquatable`1", "Equals GetHashCode"),
+    ("IFormatProvider", "GetFormat"),
+    ("IFormattable ISpanFormattable", "ToString TryFormat"),
+    ("INotifyPropertyChanged", "PropertyChanged"),
+    ("IObservable`1 IObserver`1", "OnCompleted OnError OnNext Subscribe"),
+    ("IParsable`1 ISpanParsable`1", "Parse TryParse"),
+    ("IProgress`1", "Report"),
+    ("IServiceProvider", "GetService"),
+];
+
+/// Classes of the platform that find nothing below them by its name.
+const HARMLESS: &str =
+    "ApplicationException ArgumentException ArgumentNullException ArgumentOutOfRangeException Attribute Comparer`1 \
+    EqualityComparer`1 EventArgs Exception FormatException IOException InvalidOperationException NotSupportedException \
+    SystemException object";
+
 /// What a method of every sequence gives back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gives {
@@ -280,6 +320,32 @@ pub(super) fn is_collection_without(ty: &Ty, name: Name) -> bool {
     is_one && !OF_OBJECT.contains(&name) && !ITEMS_OF_COLLECTIONS.contains(&name)
 }
 
+/// Whether a text, a number, a date or whatever is only known as an object can have a member of the name. Nothing for any
+/// other type.
+pub(super) fn basic_has(ty: &Ty, name: Name) -> Option<bool> {
+    let is_sequence = match kind(ty)?.0 {
+        Kind::Any | Kind::Text => METHOD_OF.contains_key(&name) || is_among(name, OF_COLLECTIONS),
+        Kind::Number | Kind::Value => false,
+        _ => return None,
+    };
+    Some(is_sequence || OF_OBJECT.contains(&name) || is_among(name, OF_BASICS))
+}
+
+/// Whether an interface from outside can ask for a member of the name. One that is not listed can ask for any.
+pub(super) fn can_ask(interface: Option<Name>, name: Name) -> bool {
+    let Some(interface) = interface else { return true };
+    if matches!(KIND_OF.get(&interface), Some(Kind::Lists | Kind::Map)) {
+        return ITEMS_OF_COLLECTIONS.contains(&name);
+    }
+    let known = ASKED.iter().find(|(names, _)| is_among(interface, names));
+    known.is_none_or(|(_, members)| is_among(name, members))
+}
+
+/// Whether nothing looks for the members of the classes below this one by their names.
+pub(super) fn is_harmless(origin: Origin) -> bool {
+    matches!(origin, Origin::Named(name) if is_among(name, HARMLESS))
+}
+
 /// What a function type of the platform gives back, and what it takes.
 pub(super) fn function_type<'t, 'g>(ty: &'t Ty<'g>) -> Option<(&'t Ty<'g>, &'t [Ty<'g>])> {
     match kind(ty)? {
@@ -336,7 +402,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The types directly above one, for the types that it was given itself.
-    fn csharp_above(&self, ty: &Ty<'g>) -> Vec<Ty<'g>> {
+    pub(super) fn csharp_above(&self, ty: &Ty<'g>) -> Vec<Ty<'g>> {
         let (of, given) = if let Ty::Applied(of, given) = ty { (of.as_ref(), Some(given)) } else { (ty, None) };
         let Some((key, symbol)) = of.thing() else { return Vec::new() };
         let first = || symbol.and_then(|symbol| self.item_of(symbol)).map(|item| item.first_type_parameter());
@@ -390,6 +456,13 @@ impl<'g> Resolver<'g> {
                     Fit::No
                 }
             }
+            // No number holds anything.
+            (value, wanted)
+                if matches!(kind(value), Some((Kind::Number | Kind::Value, _)))
+                    && (matches!(wanted, Ty::Sequence(_)) || self.csharp_is_list(wanted)) =>
+            {
+                Fit::No
+            }
             (value, wanted) if self.csharp_is_list(wanted) => {
                 let each = self.csharp_each(value);
                 let is_list =
@@ -408,6 +481,12 @@ impl<'g> Resolver<'g> {
                 Fit::Yes if self.is_value_type(value) == Some(false) => Fit::Yes,
                 fit => fit.min(Fit::Unknown),
             },
+            // `Box<Square>` is no `Box<Shape>`, but an interface can say that it takes the one for the other.
+            (Ty::Applied(of, given), Ty::Applied(other, asked)) if of.is_same(other) && of.thing().is_some() => {
+                let mut each = given.iter().zip(asked.iter());
+                let is_open = each.any(|(one, other)| self.csharp_takes(one, other, true) == Fit::Unknown);
+                unless(!is_open && matches!(**of, Ty::Named { kind: DeclKind::Class, .. }))
+            }
             _ => self.takes_above(value, wanted, is_receiver),
         }
     }
@@ -429,12 +508,14 @@ impl<'g> Resolver<'g> {
         }
         let above = self.csharp_above(value);
         let fits = above.iter().map(|base| self.bounded(Fit::Unknown, || self.csharp_takes(base, wanted, true)));
+        // Nothing extends a number, a text, an array or a function type.
+        let is_last = matches!(kind(wanted), Some((Kind::Number | Kind::Value | Kind::Text, _)))
+            || matches!(wanted, Ty::Sequence(_))
+            || taken_count(wanted).is_some();
         match fits.max() {
             Some(Fit::Same | Fit::Yes) => Fit::Yes,
             // A type of a package that stands above it can extend any other one there.
-            Some(Fit::Unknown) if !matches!(kind(wanted), Some((Kind::Number | Kind::Value | Kind::Text, _))) => {
-                Fit::Unknown
-            }
+            Some(Fit::Unknown) if !is_last => Fit::Unknown,
             _ if is_receiver => Fit::No,
             _ => Fit::Unknown,
         }
@@ -478,39 +559,6 @@ impl<'g> Resolver<'g> {
         let named = |ty: &Ty| if let Ty::Outside(Origin::Named(name)) = ty { Some(*name) } else { None };
         let (Some(of), Some(plain)) = (named(&value.clone().unapplied()), named(wanted)) else { return false };
         PLAIN.iter().any(|(one, other)| Name::new(one) == of && Name::new(other) == plain)
-    }
-
-    /// What an operator gives for operands of these types. Methods of `Math` widen numbers in the same way.
-    fn csharp_operated(&self, operator: Option<Name>, operands: &[Ty<'g>]) -> Ty<'g> {
-        let each: Vec<_> = operands.iter().map(|ty| self.csharp_plain(ty).dereferenced()).collect();
-        let [first, others @ ..] = &each[..] else { return Ty::Unknown };
-        let is_enum = matches!(first, Ty::Named { kind: DeclKind::Enum, .. });
-        let is_truth = matches!(first, Ty::Outside(Origin::Named(name)) if is(*name, &["bool"]));
-        if (is_enum || is_truth) && others.iter().all(|other| self.is_one_type(first, other)) {
-            return first.clone();
-        }
-        let is_sum = operator.is_some_and(|operator| is(operator, &["+"]));
-        if is_sum && each.iter().any(|ty| matches!(kind(ty), Some((Kind::Text, _)))) {
-            return platform("string", []);
-        }
-        if each.iter().any(Ty::touches_project) {
-            return operator.map_or(Ty::Unknown, |operator| self.own_operator(operator, &each));
-        }
-        let number = |ty: &Ty| match ty {
-            Ty::Outside(Origin::Named(name)) if matches!(kind(ty), Some((Kind::Number, _))) => Some(*name),
-            _ => None,
-        };
-        // Smaller numbers are made an `int` first.
-        let is_small = |name| is(name, &["byte", "char", "sbyte", "short", "ushort"]);
-        let numbers = each.iter().map(|ty| number(ty).map(|name| if is_small(name) { Name::new("int") } else { name }));
-        let wider = |one: Name, other: Name| match () {
-            _ if one == other || number_fit(other, one) == Fit::Yes => Some(one),
-            _ if number_fit(one, other) == Fit::Yes => Some(other),
-            _ => None,
-        };
-        let numbers: Option<Vec<_>> = numbers.collect();
-        let widest = numbers.and_then(|all| all.into_iter().map(Some).reduce(|one, other| wider(one?, other?))?);
-        Ty::Outside(widest.map_or(Origin::Closed, Origin::Named))
     }
 
     /// What a text, a number or a date has under a name, or its type.
@@ -709,17 +757,18 @@ impl<'g> Resolver<'g> {
 
     /// What a call gives back.
     pub(crate) fn csharp_called(&self, at: Written<'g>, callee: TermId, args: List) -> Ty<'g> {
+        // A query over anything but a collection can run a `Select` of the project, which gives whatever it likes.
+        if let Term::BuiltIn(_) = at.at(callee).term() {
+            let mut each = at.list(args).map(|value| self.eval_value(value));
+            let is_known = |of: &Ty<'g>| self.csharp_is_list(of) || !matches!(self.csharp_each(of), Ty::Unknown);
+            return each.next().filter(is_known).and(each.next()).unwrap_or(Ty::Unknown);
+        }
         let (of, types) = match at.at(callee).term() {
             Term::Applied { base, args } => (base, at.list(args).map(|ty| self.eval_value(ty)).collect()),
             _ => (callee, Vec::new()),
         };
         let (Term::Name(id), true) = (at.at(of).term(), at.is_own()) else {
-            return if let Term::BuiltIn(operator) = at.at(of).term() {
-                let operands: Vec<_> = at.list(args).map(|arg| self.eval_value(arg)).collect();
-                self.csharp_operated(Some(at.text_name(operator)), &operands)
-            } else {
-                self.given_by(&self.eval_value(at.at(callee)))
-            };
+            return self.given_by(&self.eval_value(at.at(callee)));
         };
         let NameShape { name, of: before, .. } = at.name(id);
         let found = self.meaning(at, id);
@@ -778,17 +827,8 @@ impl<'g> Resolver<'g> {
                 (Some(_), [only]) => return platform("IEnumerable`1", [only.clone()]),
                 _ => {}
             }
-            let args = || args.iter().map(|arg| self.eval_value(*arg));
-            match () {
-                _ if is_of("Enum") && is(name, &["GetName"]) => return platform("string", []),
-                _ if !is_of("Math") => {}
-                _ if is(name, &["Abs", "Ceiling", "Floor", "Round"]) => {
-                    return self.csharp_operated(None, &args().take(1).collect::<Vec<_>>())
-                }
-                _ if is(name, &["Clamp", "Max", "Min"]) => {
-                    return self.csharp_operated(None, &args().collect::<Vec<_>>())
-                }
-                _ => {}
+            if is_of("Enum") && is(name, &["GetName"]) {
+                return platform("string", []);
             }
         }
         if let (true, [only]) = (is(name, &["Cast", "OfType"]), types) {

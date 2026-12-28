@@ -123,6 +123,8 @@ pub(crate) const TOP: TypePath = ROOT_PATH | 1;
 
 /// What the constructors of a type are known by. No code writes the name of a type and means one of them without `new`.
 pub(crate) const CONSTRUCTOR: &str = ".ctor";
+/// The same for the destructor.
+pub(crate) const DESTRUCTOR: &str = "~";
 /// What `implicit operator` is known by, which makes a value of one type stand for one of another.
 pub(crate) const CONVERSION: &str = "implicit";
 /// The same for `box[0]`.
@@ -132,6 +134,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (owner, primary, record, program, room, words, before, lost_from, tested) = Default::default();
     let [input, base, wanted, result] = [Builder::unknown(); 4];
     let [is_interface, is_type, is_whole] = [false; 3];
+    let aliases = Vec::new();
     let mut csharp = CSharp {
         b: builder,
         owner,
@@ -148,6 +151,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         before,
         lost_from,
         tested,
+        aliases,
         is_type,
         is_whole,
     };
@@ -169,7 +173,11 @@ pub(crate) fn skim(_: &str, _: &mut Builder) {}
 /// The names of the members that stand in the body of a type.
 fn written_members<'t, 's>(ty: Node<'t>, source: &'s str) -> impl Iterator<Item = &'s str> + use<'t, 's> {
     let members = ty.child_by_field_name("body").into_iter().flat_map(parts);
-    members.filter_map(|member| member.child_by_field_name("name")).map(|name| &source[name.byte_range()])
+    let each = members.flat_map(|member| {
+        let fields = parts(member).filter(|part| part.kind() == "variable_declaration").flat_map(parts);
+        std::iter::once(member).chain(fields.filter(|field| field.kind() == "variable_declarator"))
+    });
+    each.filter_map(|member| member.child_by_field_name("name")).map(|name| &source[name.byte_range()])
 }
 
 /// What a name has to be accounted for as. The parameter of a record is a property too, unless the record writes that one
@@ -212,9 +220,13 @@ pub(crate) fn has_symbol(symbol: &str) -> bool {
             .is_some_and(|(major, minor)| [major, minor].iter().all(|each| each.parse::<u32>().is_ok()))
 }
 
-/// The one spelling of a name, which stands behind an `@` where it is a word of the language.
+/// The one spelling of a name, which stands behind an `@` where it is a word of the language. The compiler passes over
+/// characters that only say how others are written.
 pub(crate) fn normal(name: std::borrow::Cow<'_, str>) -> std::borrow::Cow<'_, str> {
+    const UNSEEN: [char; 5] = ['\u{ad}', '\u{200c}', '\u{200d}', '\u{200e}', '\u{200f}'];
+    let has_unseen = !name.is_ascii() && name.contains(UNSEEN);
     match name.strip_prefix('@') {
+        _ if has_unseen => name.trim_start_matches('@').replace(UNSEEN, "").into(),
         Some(rest) => rest.to_string().into(),
         None => name,
     }
@@ -252,6 +264,8 @@ struct CSharp<'b, 's> {
     lost_from: Option<u32>,
     /// Where the pattern starts that is being read. A name there without a dot is a type or a constant, which `TypeOf` says.
     tested: Option<usize>,
+    /// What the `using` directives read so far call by another name.
+    aliases: Vec<DeclId>,
     /// Whether the next node stands where only a type can.
     is_type: bool,
     /// Whether a name is looked for in the whole project from the top and nowhere else, as in a `using` before everything.
@@ -450,10 +464,12 @@ impl<'s> CSharp<'_, 's> {
         }
         let mut innermost = None;
         for name in names.iter().rev() {
-            let decl = self.b.declare(*name, DeclKind::Namespace, Flags::PART);
+            let decl = self.b.declare(*name, DeclKind::Namespace, Flags::PART | Flags::UNLISTED);
             let path = self.b.facts.decls[decl].path;
             // The next name in `A.B` already stands in `A`.
-            innermost = Some((path, self.enter_space(path, Span { start: self.b.span(*name).end, ..span })));
+            let scope = self.enter_space(path, Span { start: self.b.span(*name).end, ..span });
+            self.b.facts.scopes[scope].decl = Some(decl);
+            innermost = Some((path, scope));
         }
         if let Some((path, scope)) = innermost {
             self.space(items, path, scope);
@@ -487,12 +503,13 @@ impl<'s> CSharp<'_, 's> {
     /// Declares another name for a type or a namespace, which only its own file knows unless it is `global`.
     fn alias(&mut self, name: Node, is_global: bool, of: TermId) -> DeclId {
         let hidden = if is_global { Flags::default() } else { Flags::REPLACED };
-        let alias = self.b.declare(name, DeclKind::Type, Flags::ALIAS | hidden);
+        let alias = self.b.declare(name, DeclKind::Type, Flags::ALIAS | Flags::UNLISTED | hidden);
         self.b.facts.decls[alias].meaning = Meaning::ANY;
         if !is_global {
             self.b.bind(alias);
         }
         self.typing(alias, Typing::Written(of));
+        self.aliases.push(alias);
         alias
     }
 }

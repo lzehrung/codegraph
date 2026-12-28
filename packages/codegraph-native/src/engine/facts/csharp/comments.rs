@@ -51,7 +51,17 @@ impl CSharp<'_, '_> {
     pub(super) fn documented(&mut self, comments: &[Node], [head, scope]: [ScopeId; 2], of: Node) {
         for comment in comments {
             let (start, text) = (comment.start_byte(), self.b.text(*comment));
-            for (range, naming) in names_in(text) {
+            let names = names_in(text);
+            if names.is_empty() {
+                continue;
+            }
+            // Nothing runs there, so nothing depends on what it names.
+            let [head, scope] = [head, scope].map(|around| {
+                let own = self.within(around, |csharp| csharp.b.open(ScopeKind::Block, csharp.b.span(*comment)));
+                self.b.facts.scopes[own].is_discarded = true;
+                own
+            });
+            for (range, naming) in names {
                 let range = start + range.start..start + range.end;
                 self.within(if naming.is_some() { head } else { scope }, |csharp| match naming {
                     Some(is_type) => csharp.parameter_name(range, is_type, of),
@@ -95,7 +105,8 @@ impl CSharp<'_, '_> {
         let (path, params) = text.split_at(nameless.or(text.find('(')).unwrap_or(text.len()));
         let end = path.len();
         let count = (nameless.is_none() && !params.is_empty()).then(|| arguments(&params[1..]));
-        let (mut of, mut rest, mut callee, mut last) = (None, 0, Builder::unknown(), "");
+        let (mut of, mut rest, mut callee, mut last) = (None, 0, Builder::unknown(), None);
+        let mut made = Vec::new();
         while let Some(word) = words(&path[rest..]).next() {
             let word = rest + word.start..rest + word.end;
             rest = word.end;
@@ -120,17 +131,21 @@ impl CSharp<'_, '_> {
             let usage = if is_last { Usage::Read } else { Usage::Qualifier };
             // Only a type is known by the number of its type parameters, and only a function has brackets behind them.
             let is_type = arity > 0 && !(is_last && count.is_some());
-            // `Box.Box(int)`
-            let is_constructor = std::mem::replace(&mut last, own) == own && is_last;
             let plain = self.b.name(own);
-            let name = match () {
-                _ if is_constructor => self.b.name_as(CONSTRUCTOR, own),
-                _ if is_type => self.b.name_as(&format!("{own}`{arity}"), own),
-                _ => plain,
+            let name = if is_type { self.b.name_as(&format!("{own}`{arity}"), own) } else { plain };
+            let place = of.map_or(Place::Bare, Place::Member);
+            // `Box.Box(int)` is what `new Box(int)` runs.
+            let constructed = last.replace((own, name)).filter(|(before, _)| is_last && *before == own);
+            let id = if let Some((_, of_type)) = constructed {
+                let usage = Usage::Construct(count.and_then(|count| count.try_into().ok()));
+                let known = self.b.name_as(CONSTRUCTOR, own);
+                let id = self.word(at(&word), known, place, usage);
+                // A new name of the type has to find it as well.
+                self.word(at(&word), of_type, place, usage);
+                id
+            } else {
+                self.word(at(&word), name, place, usage)
             };
-            let usage =
-                if is_constructor { Usage::Construct(count.and_then(|count| count.try_into().ok())) } else { usage };
-            let id = self.word(at(&word), name, of.map_or(Place::Bare, Place::Member), usage);
             let named = self.b.term(Term::Name(id));
             of = Some(named);
             if is_last {
@@ -139,11 +154,13 @@ impl CSharp<'_, '_> {
             }
             if is_type && is_last {
                 // It can be a function all the same.
-                self.word(at(&word), plain, Place::Member(Builder::unknown()), Usage::Read);
+                let place = if place == Place::Bare { place } else { Place::Member(Builder::unknown()) };
+                self.word(at(&word), plain, place, Usage::Call(None));
             }
             for inside in types.clone().into_iter().flat_map(|types| {
                 words(&path[types.clone()]).map(move |word| types.start + word.start..types.start + word.end)
             }) {
+                made.push(&path[inside.clone()]);
                 let name = self.b.name(&path[inside.clone()]);
                 self.word(at(&inside), name, Place::Excluded(Exclusion::Description), Usage::Read);
             }
@@ -158,6 +175,13 @@ impl CSharp<'_, '_> {
                 continue;
             }
             let (own, before) = (&params[word.clone()], params[..word.start].ends_with('.'));
+            if !before && made.contains(&own) {
+                let name = self.b.name(own);
+                let at = range.start + end + word.start..range.start + end + word.end;
+                self.word(at, name, Place::Excluded(Exclusion::Description), Usage::Type);
+                of.into_iter().for_each(|of| of.push(Builder::unknown()));
+                continue;
+            }
             // Behind a dot, only the names before it would say what it is.
             let place = if before { Place::Member(Builder::unknown()) } else { Place::Bare };
             let is_qualifier = params[word.end..].starts_with('.');

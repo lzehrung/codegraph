@@ -1,7 +1,8 @@
 //! What names of variables, types and namespaces mean in C#, and that an update gives what a fresh build gives.
 
-use super::support::{ask, everything, uses_of, Fixture};
-use crate::engine::answers::Purpose;
+use super::support::{ask, everything, file_id, uses_of, Fixture};
+use crate::engine::answers::{dependencies, graph, Declared, Extent, Purpose};
+use crate::engine::resolve::ImportTarget;
 
 /// Asks what names mean in `a.cs`, beside some other files. Each place is quoted with a `|` in front of its name.
 fn check(others: &[(&str, &str)], text: &str, places: &[(&str, &str)]) {
@@ -56,7 +57,7 @@ fn a_variable_belongs_to_the_block_that_declares_it() {
             ("=> |by", "a.cs:15:19 by"),
             ("|Twice(by", "a.cs:15:9 Twice"),
             ("(|by: 2", "a.cs:15:19 by"),
-            ("(|left, right);\n    Func", "a.cs:17:10 left and a.cs:18:27 left and a.cs:18:27 Item1"),
+            ("(|left, right);\n    Func", "a.cs:17:10 left and NotAReference"),
             ("=> |more", "a.cs:19:27 more"),
             ("+ |up +", "a.cs:18:10 up"),
             ("+ |down;", "a.cs:18:18 down"),
@@ -184,9 +185,9 @@ fn a_package_is_a_doubt_only_where_it_is_asked_first() {
     // A class from a package can have a member of the name, but hardly a type that code writes alone.
     let extended = "using Kit; class A(int size) : Outer { Box box; int Get() => Tool.Count + size + Gone; }";
     check(&[kit], extended, &[("|Box box", "kit.cs:1:23 Box"), ("|Tool.Count", "kit.cs:1:37 Tool")]);
-    // What the code asks of it proves nothing here.
+    // `Tool` has nothing of this name, so the base has something else that is called `Tool`.
     let other = extended.replace("Tool.Count", "Tool.Other");
-    check(&[kit], &other, &[("|Tool.Other", "one of kit.cs:1:37 Tool")]);
+    check(&[kit], &other, &[("|Tool.Other", "External")]);
     check(&[kit], extended, &[("+ |size", "a.cs:1:24 size"), ("|Gone;", "External")]);
 }
 
@@ -231,7 +232,7 @@ class Box { } class Lid<T> { }
         text,
         &[
             ("cref=\"|Box", "a.cs:8:7 Box"),
-            ("cref=\"|Lid{", "a.cs:8:21 Lid and Unresolved(UnknownReceiver)"),
+            ("cref=\"|Lid{", "a.cs:8:21 Lid and External"),
             ("name=\"|T\"", "a.cs:3:11 T"),
             ("name=\"|size", "a.cs:6:15 size"),
             ("name=\"|other", "NotAReference"),
@@ -242,6 +243,9 @@ class Box { } class Lid<T> { }
 class Use { void Make<T>(int by) { } } class Lid<T> { } class Lid { }\n";
     assert_eq!(listed(&[], both, "void |Make").len(), 2);
     assert_eq!(listed(&[], both, "class |Lid<"), ["a.cs:1:65 Lid"]);
+    // `Open{T}` makes up the name for the types behind it.
+    let made = "class Use<T> { /// <see cref=\"Open{T}(T, Lid)\"/>\nvoid Go() { } void Open<U>(U one, Lid two) { } T own; } class Lid { }\n";
+    assert_eq!(listed(&[], made, "class Use<|T>"), ["a.cs:2:48 T"]);
 }
 
 /// The words of a part that the build leaves out can be anything there.
@@ -483,4 +487,90 @@ var both = from one in all join all in all on one equals all select all;
         ("equals all select |all", "a.cs:3:33 all"),
     ];
     check(&[], text, &places);
+}
+
+/// A class counts where code makes a value of it, also inside of itself.
+#[test]
+fn a_class_is_used_where_it_is_made() {
+    let text = "class Box { public Box() { } public Box(int size) { } static Box Empty = new Box(); Box Next() => new Box(1); }";
+    let now = Fixture::new(&[("a.cs", text)]).now();
+    let at = ["a.cs:1:62 Box", "a.cs:1:78 Box", "a.cs:1:85 Box", "a.cs:1:103 Box"];
+    assert_eq!(uses_of(&now, "a.cs", text, "class |Box", Purpose::Read), at);
+}
+
+/// Which files and packages a file depends on, each with the name that brings it. A `+` says that a `using` is needed.
+fn depends(project: &Fixture, path: &str) -> Vec<String> {
+    let now = project.now();
+    let file = file_id(&now, path);
+    let mut found = dependencies(&now, &[file], 1);
+    let each = found.remove(&file).unwrap().into_iter().map(|each| {
+        let target = match each.target {
+            ImportTarget::File(file) => now.file(file).path["/p/".len()..].to_string(),
+            other => format!("{other:?}"),
+        };
+        format!("{target} {}{}", if each.is_brought { "+" } else { "" }, each.from)
+    });
+    each.collect()
+}
+
+/// Nobody imports a file, so what its names mean says on which it depends. A `using` that nobody needs says nothing.
+#[test]
+fn a_file_depends_on_what_its_names_mean() {
+    let user = "using System.Text; using Kit; using Kit.Unused; using Text = System.Text.Json.JsonElement; using Lid = Kit.Lid;
+namespace App.Core;
+/// <summary>Like <see cref=\"Told\"/>.</summary>
+class User { Box box; Near near; Lid lid; Half half; Plain plain; void Go() { box.Open(); box.Open(); } }";
+    let mut project = Fixture::new(&[
+        ("app/user.cs", user),
+        ("kit/box.cs", "namespace Kit; public class Box { public void Open() { } }"),
+        ("kit/lid.cs", "namespace Kit; public class Lid { }"),
+        ("kit/told.cs", "namespace Kit; public class Told { }"),
+        ("kit/unused.cs", "namespace Kit.Unused; public class Unused { }"),
+        ("app/near.cs", "namespace App.Core; class Near { }"),
+        ("app/half1.cs", "namespace App; partial class Half { }"),
+        ("app/half2.cs", "namespace App; partial class Half { }"),
+        ("app/plain.cs", "class Plain { }"),
+    ]);
+    let packages = ["Outside +System.Text", "Outside +System.Text.Json.JsonElement"];
+    let lid = "kit/lid.cs +Kit";
+    let files =
+        ["kit/box.cs +Kit", "app/near.cs App.Core", "app/half1.cs App", "app/half2.cs App", "app/plain.cs Plain"];
+    assert_eq!(depends(&project, "app/user.cs"), [&packages[..], &[lid], &files[..]].concat());
+    // An edit elsewhere moves what a name means, and the file says something new without a change of its own.
+    let before = project.now();
+    project.edit("app/near.cs", Some("namespace App.Core; class Far { }"));
+    project.edit("app/other.cs", Some("namespace App; class Near { }"));
+    let (now, user) = (project.now(), file_id(&project.now(), "app/user.cs"));
+    dependencies(&before, &[user], 1);
+    assert_eq!(now.news_since(&before, [user].into_iter()), [user]);
+    assert!(depends(&project, "app/user.cs").contains(&"app/other.cs App".to_string()));
+}
+
+/// The edges of a function: a constructor counts for its type, an alias for what it stands for, and a type of another file
+/// is a relation. Documentation runs nothing.
+#[test]
+fn a_graph_holds_what_a_reader_can_list() {
+    let user = "using Lid = Kit.Box;
+class User { User() { Fill(); } void Fill() { new Lid(); Kit.Color shade; }
+/// <summary><see cref=\"Kit.Color\"/></summary>
+void Told() { } }";
+    let kit = "namespace Kit; public class Box { public Box() { } } public enum Color { Red }";
+    let now = Fixture::new(&[("a.cs", user), ("kit.cs", kit)]).now();
+    let name = |at: Declared| {
+        let facts = now.facts(at.file).unwrap();
+        format!("{:?} {}", facts.decls[at.decl].kind, facts.text(facts.decls[at.decl].name))
+    };
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let edges = graph.edges.iter().map(|edge| format!("{} {:?} {}", name(edge.from), edge.label, name(edge.to)));
+    let mut edges: Vec<_> = edges.collect();
+    edges.sort();
+    let expected = [
+        "Class User Calls Function Fill",
+        "Function Fill Instantiates Class Box",
+        "Function Fill MemberOf Class User",
+        "Function Fill Uses Class Box",
+        "Function Fill Uses Enum Color",
+        "Function Told MemberOf Class User",
+    ];
+    assert_eq!(edges, expected);
 }

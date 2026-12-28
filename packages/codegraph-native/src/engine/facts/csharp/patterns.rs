@@ -81,7 +81,7 @@ impl CSharp<'_, '_> {
                 ("name", _) => {
                     // What a list holds is no list.
                     let typing = if node.kind() == "list_pattern" { Typing::Unknown } else { typing };
-                    self.local(part, if of == Builder::unknown() { Typing::Unknown } else { typing });
+                    self.designated(part, if of == Builder::unknown() { Typing::Unknown } else { typing });
                 }
                 (_, "property_pattern_clause") => {
                     for each in parts(part) {
@@ -121,60 +121,81 @@ impl CSharp<'_, '_> {
         }
     }
 
-    /// `from each in all let size = each.Size select size`. What a variable comes from does not see it yet.
+    /// `from each in all let size = each.Size select size`. What a variable comes from does not see it yet. A clause keeps
+    /// what it declares for itself, except that the first source and what is joined belong to the code around the query.
     pub(super) fn query(&mut self, node: Node) -> TermId {
-        let each = self.clauses(node, &parts(node).collect::<Vec<_>>());
+        let clauses: Vec<_> = parts(node).collect();
+        let Some((first, others)) = clauses.split_first() else { return Builder::unknown() };
+        let own = self.b.scope();
+        let around = self.b.facts.scopes[own].parent.unwrap_or(own);
+        let of = self.source(*first, Some(around));
+        let each = self.clauses(node, others, around);
         let all = self.holding("IEnumerable`1", &[each]);
-        self.b.term(Term::Cast(all))
+        let all = self.b.term(Term::Cast(all));
+        let (callee, args) = (self.built_in("query"), self.b.list(&[of, all]));
+        self.b.term(Term::Call { callee, args })
+    }
+
+    /// Reads a value in a clause.
+    fn clause(&mut self, node: Node) -> TermId {
+        if first_part(node).is_none() {
+            return self.node(node);
+        }
+        let scope = self.b.open(ScopeKind::Block, self.b.span(node));
+        self.within(scope, |csharp| csharp.node(node))
     }
 
     /// Reads where a variable comes from, and gives that.
-    fn source(&mut self, node: Node) -> TermId {
-        let (mut name, mut ty, mut from) = (None, Builder::unknown(), Builder::unknown());
+    fn source(&mut self, node: Node, around: Option<ScopeId>) -> TermId {
+        let (mut name, mut ty, mut values) = (None, Builder::unknown(), Vec::new());
         for (field, inside) in fields(node).into_iter().filter(|(_, inside)| inside.kind() != "join_into_clause") {
             match (field, inside.kind(), name) {
                 ("type", ..) => ty = self.ty(inside),
                 (_, "identifier", None) => name = Some(self.local(inside, Typing::Written(ty))),
                 _ => {
-                    let of = self.node(inside);
-                    // The first of these is what it comes from.
-                    let is_first = |name: &DeclId| self.b.facts.decls[*name].visible_from == 0;
-                    if let Some(name) = name.filter(is_first) {
+                    let of = match around.filter(|_| values.is_empty()) {
+                        Some(around) => self.within(around, |csharp| csharp.node(inside)),
+                        None => self.clause(inside),
+                    };
+                    values.push(of);
+                    // In `join lid in lids on box equals lid`, only the last one sees `lid`.
+                    if let Some(name) = name.filter(|_| values.len() < 3) {
                         self.b.facts.decls[name].visible_from = self.b.span(inside).end;
-                        let each = self.b.term(Term::Element { of, part: Part::Each });
-                        self.take_apart(&[Some(name)], each);
-                        from = of;
                     }
                 }
             }
         }
+        let from = values.first().copied().unwrap_or(Builder::unknown());
+        let each = self.b.term(Term::Element { of: from, part: Part::Each });
+        self.take_apart(&[name], each);
         from
     }
 
     /// Gives one of the values that the clauses make.
-    fn clauses(&mut self, node: Node, all: &[Node]) -> TermId {
+    fn clauses(&mut self, node: Node, all: &[Node], around: ScopeId) -> TermId {
         let mut each = Builder::unknown();
         for (at, part) in all.iter().enumerate() {
             let part = *part;
             match part.kind() {
                 "from_clause" | "join_clause" => {
                     let into = parts(part).find(|inside| inside.kind() == "join_into_clause").and_then(first_part);
+                    let joined = (part.kind() == "join_clause").then_some(around);
                     let Some(into) = into else {
-                        self.source(part);
+                        self.source(part, joined);
                         continue;
                     };
                     // Behind `join lid in lids on box equals lid into held`, nobody sees `lid`.
                     let scope = self.b.open(ScopeKind::Block, self.b.span(part));
-                    let from = self.within(scope, |csharp| csharp.source(part));
+                    let from = self.within(scope, |csharp| csharp.source(part, joined));
                     let held = self.local(into, Typing::Unknown);
                     self.b.facts.decls[held].visible_from = self.b.span(part).end;
                     self.take_apart(&[Some(held)], from);
                 }
                 "select_clause" => {
-                    each = if let Some(value) = first_part(part) { self.node(value) } else { self.this() };
+                    each = if let Some(value) = first_part(part) { self.clause(value) } else { self.this() };
                 }
                 "group_clause" => {
-                    let inside: Vec<_> = parts(part).map(|value| self.node(value)).collect();
+                    let inside: Vec<_> = parts(part).map(|value| self.clause(value)).collect();
                     if let [value, key] = inside[..] {
                         let group = self.holding("IGrouping`2", &[key, value]);
                         each = self.b.term(Term::Cast(group));
@@ -183,7 +204,7 @@ impl CSharp<'_, '_> {
                 "let_clause" => {
                     let mut inside = parts(part);
                     let name = inside.next().map(|name| self.local(name, Typing::Unknown));
-                    let value = inside.next().map(|value| self.node(value));
+                    let value = inside.next().map(|value| self.clause(value));
                     if let Some((name, value)) = name.zip(value) {
                         self.typing(name, Typing::Value(value));
                         self.b.facts.decls[name].visible_from = self.b.span(part).end;
@@ -192,15 +213,15 @@ impl CSharp<'_, '_> {
                 // `into groups` starts again with this variable alone.
                 "identifier" => {
                     let span = Span { start: self.b.span(part).start, end: self.b.span(node).end };
-                    let scope = self.b.open(ScopeKind::Block, span);
+                    let scope = self.within(around, |csharp| csharp.b.open(ScopeKind::Block, span));
                     return self.within(scope, |csharp| {
                         let name = csharp.local(part, Typing::Unknown);
                         csharp.take_apart(&[Some(name)], each);
-                        csharp.clauses(node, &all[at + 1..])
+                        csharp.clauses(node, &all[at + 1..], around)
                     });
                 }
                 _ => {
-                    self.node(part);
+                    self.clause(part);
                 }
             }
         }

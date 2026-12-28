@@ -4,6 +4,7 @@ mod accounting;
 mod calls;
 mod csharp;
 mod csharp_members;
+mod csharp_renames;
 mod ecma;
 mod ecma_modules;
 mod fit;

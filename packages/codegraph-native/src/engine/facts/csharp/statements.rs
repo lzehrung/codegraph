@@ -84,6 +84,15 @@ impl CSharp<'_, '_> {
         decl
     }
 
+    /// The same where a value is taken apart or held against a pattern. `_` says that nobody wants the part.
+    pub(super) fn designated(&mut self, name: Node, typing: Typing) {
+        if self.b.text(name) == "_" {
+            self.describe(name);
+        } else {
+            self.local(name, typing);
+        }
+    }
+
     fn foreach(&mut self, node: Node) {
         let (mut ty, mut names) = (Builder::unknown(), Vec::new());
         // What it goes over does not see the variable.
@@ -123,11 +132,15 @@ impl CSharp<'_, '_> {
         let mut found = Vec::new();
         for part in parts(node) {
             found.push(match part.kind() {
-                "identifier" => {
+                "identifier" if self.b.text(part) != "_" => {
                     let container = self.b.container();
                     Some(self.b.declare_in(part, DeclKind::Variable, Flags::default(), room, container))
                 }
                 "discard" => None,
+                "identifier" => {
+                    self.describe(part);
+                    None
+                }
                 _ => {
                     self.designation(part, room);
                     None
@@ -168,6 +181,8 @@ impl CSharp<'_, '_> {
                 (_, "tuple_pattern" | "parenthesized_variable_designation") => names = self.designation(part, room),
                 (_, "bracketed_argument_list") => self.children(part),
                 _ => {
+                    // `var (size, name) = (1, "")` gives the parts no other name.
+                    let ty = if names.len() > 1 { self.value_of("object") } else { ty };
                     let value = if member.is_some() { self.first_value(part, ty) } else { self.wanting(ty, part) };
                     self.take_apart(&names, value);
                 }

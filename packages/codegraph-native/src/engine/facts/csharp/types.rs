@@ -119,13 +119,22 @@ impl CSharp<'_, '_> {
                     self.describe(alias);
                     self.b.term(Term::Space(TOP))
                 } else {
-                    self.b.name_term(alias, Place::Bare, Usage::Qualifier)
+                    let scope = self.alias_scope(alias).unwrap_or(self.b.scope());
+                    self.within(scope, |csharp| csharp.b.name_term(alias, Place::Bare, Usage::Qualifier))
                 }
             }
             Some(qualifier) => self.path(qualifier, Usage::Qualifier),
             None => Builder::unknown(),
         };
         self.type_name(name, Place::Member(of), usage)
+    }
+
+    /// Where the alias of this name stands. `Kit::Box` means it although a nearer namespace or type has the name too.
+    pub(super) fn alias_scope(&mut self, alias: Node) -> Option<ScopeId> {
+        let (name, span) = (self.b.spelled(alias).1, self.b.span(alias));
+        let facts = &self.b.facts;
+        let is_one = |decl: &&Decl| decl.name == name && facts.scopes[decl.scope].span.contains(span);
+        self.aliases.iter().rev().map(|alias| &facts.decls[*alias]).find(is_one).map(|decl| decl.scope)
     }
 
     /// Reads the name of a type with its type arguments. Types with other numbers of them are other types, so the number
@@ -137,7 +146,9 @@ impl CSharp<'_, '_> {
             let is_any = usage == Usage::Type && place == Place::Bare && self.b.text(node) == "dynamic";
             return if is_any { Builder::unknown() } else { term };
         };
-        let known = self.known_as(name, parts(list).count().max(self.b.text(list).split(',').count()));
+        // `typeof(Map<,>)` has nothing but the commas, and those inside of another list are none of this one.
+        let commas = (0..list.child_count() as u32).filter_map(|at| list.child(at)).filter(|each| each.kind() == ",");
+        let known = self.known_as(name, commas.count() + 1);
         let id = self.b.add_use_as(name, known, place, usage);
         let base = self.b.term(Term::Name(id));
         if first_part(list).is_none() {

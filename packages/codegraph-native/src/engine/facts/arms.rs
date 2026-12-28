@@ -2,6 +2,9 @@
 //!
 //! The rules read one build, with blanks in place of what it leaves out. A word there can stand for anything in another
 //! build, so it proves nothing and keeps the lists of its name open.
+//!
+//! Approved as a text scanner for `#if` alone, also of C, C++ and Swift: the grammar cannot read an arm that cuts a statement.
+//! Nothing else may be built on it without asking the maintainer again.
 
 use tree_sitter::Node;
 

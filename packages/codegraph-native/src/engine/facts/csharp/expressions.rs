@@ -106,18 +106,27 @@ impl CSharp<'_, '_> {
             }
             "assignment_expression" => {
                 let left = node.child_by_field_name("left");
-                let left = left.map_or(Builder::unknown(), |left| self.node(left));
+                // `(size, name) = box` names no part of anything.
+                let apart = left.filter(|left| left.kind() == "tuple_expression").map(|_| self.value_of("object"));
+                let left = left.map_or(Builder::unknown(), |left| match apart {
+                    Some(apart) => self.wanting(apart, left),
+                    None => self.node(left),
+                });
                 self.b.set_usage(left, Usage::Write);
-                node.child_by_field_name("right").map(|right| self.wanting(left, right));
+                node.child_by_field_name("right").map(|right| self.wanting(apart.unwrap_or(left), right));
                 left
             }
-            "tuple_expression" => self.tuple(node),
+            "tuple_expression" => {
+                // Whoever asks for a type gives the parts their names. A call can also take them over from here.
+                let is_asked = wanted != Builder::unknown();
+                self.tuple(node, !is_asked || matches!(self.b.facts.terms[wanted], Term::Element { .. }))
+            }
             "declaration_expression" => {
                 let mut ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
                 if ty == Builder::unknown() {
                     ty = wanted;
                 }
-                node.child_by_field_name("name").map(|name| self.local(name, Typing::Written(ty)));
+                node.child_by_field_name("name").map(|name| self.designated(name, Typing::Written(ty)));
                 self.b.term(Term::Cast(ty))
             }
             "throw_expression" => {
@@ -195,7 +204,7 @@ impl CSharp<'_, '_> {
                     _ if has_word(node, "!") => self.value_of("bool"),
                     _ if has_word(node, "*") => self.b.term(Term::Dereference(of)),
                     _ if is_literal => of,
-                    _ => self.operated(node.child(0).map_or("", |word| word.kind()), &[of]),
+                    _ => Builder::unknown(),
                 }
             }
             "attribute" => self.attribute(node),
@@ -222,7 +231,8 @@ impl CSharp<'_, '_> {
     /// What stands in front of the parts of a kind, and these parts. The grammar has no node for `this`.
     fn subject<'t>(&mut self, node: Node<'t>, kind: &str) -> (TermId, Vec<Node<'t>>) {
         let (of, each): (Vec<_>, Vec<_>) = parts(node).partition(|part| part.kind() != kind);
-        let of = if of.is_empty() { self.this() } else { self.node(of[0]) };
+        let whole = self.value_of("object");
+        let of = if of.is_empty() { self.this() } else { self.wanting(whole, of[0]) };
         (of, each)
     }
 
@@ -349,7 +359,8 @@ impl CSharp<'_, '_> {
             "+" if [left, right].contains(&text) => text,
             "cast_expression" => self.b.term(Term::Cast(left)),
             "await_expression" => self.b.term(Term::Element { of: right, part: Part::Value }),
-            _ => self.operated(operator, &[left, right]),
+            // What an operator gives is for the types of both to say, and nobody asks them.
+            _ => Builder::unknown(),
         }
     }
 
@@ -416,8 +427,10 @@ impl CSharp<'_, '_> {
 
     /// Reads `width * height`, which the grammar takes for the declaration of a pointer behind a bracket or a comma.
     fn product(&mut self, node: Node) -> TermId {
-        let factors: Vec<_> = parts(node).map(|part| self.factor(part)).collect();
-        self.operated("*", &factors)
+        for part in parts(node) {
+            self.factor(part);
+        }
+        Builder::unknown()
     }
 
     fn factor(&mut self, node: Node) -> TermId {
@@ -508,7 +521,7 @@ impl CSharp<'_, '_> {
     }
 
     /// `(width: 1, box.Height)`, where the last name of a value is the name of the part as well.
-    fn tuple(&mut self, node: Node) -> TermId {
+    fn tuple(&mut self, node: Node, gives_names: bool) -> TermId {
         let inside = self.b.unnamed_path();
         let (mut each, mut has_names) = (Vec::new(), false);
         for argument in parts(node) {
@@ -521,10 +534,15 @@ impl CSharp<'_, '_> {
                     named = Some(self.item_of(inside, part, each.len() + 1));
                 } else if is_product(argument, part) {
                     value = self.product(part);
-                } else {
+                } else if gives_names {
                     value = self.node(part);
                     let last = last_name(part).filter(|name| self.b.text(*name) != "_");
                     named = named.or_else(|| Some(self.item_of(inside, last?, each.len() + 1)));
+                } else {
+                    let apart = self.value_of("object");
+                    value = if part.kind() == "tuple_expression" { self.wanting(apart, part) } else { self.node(part) };
+                    let last = last_name(part).filter(|_| named.is_none());
+                    last.map(|name| self.b.add_use(name, Place::Excluded(Exclusion::Description), Usage::Read));
                 }
             }
             each.push(value);
@@ -562,15 +580,6 @@ impl CSharp<'_, '_> {
         self.combined(operator, left, right)
     }
 
-    /// What an operator gives is for the types of the operands to say.
-    fn operated(&mut self, operator: &str, operands: &[TermId]) -> TermId {
-        if operands.contains(&Builder::unknown()) {
-            return Builder::unknown();
-        }
-        let (callee, args) = (self.built_in(operator), self.b.list(operands));
-        self.b.term(Term::Call { callee, args })
-    }
-
     /// `[Shape(1, Name = 2)]`. The type can be called `ShapeAttribute`, which counts first, or `Shape`.
     fn attribute(&mut self, node: Node) -> TermId {
         let Some(written) = node.child_by_field_name("name") else { return Builder::unknown() };
@@ -578,7 +587,9 @@ impl CSharp<'_, '_> {
         let usage = Usage::Construct(count(list.map_or(0, |list| parts(list).count())));
         let last = written.child_by_field_name("name").unwrap_or(written);
         let name = generic(last).map_or(last, |(name, _)| name);
-        let is_whole = self.b.text(name).ends_with("Attribute") || self.b.text(name).starts_with('@');
+        // `using Mark = Kit.MarkAttribute;` gives the attribute this name and no other.
+        let is_alias = written.kind() == "identifier" && self.alias_scope(name).is_some();
+        let is_whole = is_alias || self.b.text(name).ends_with("Attribute") || self.b.text(name).starts_with('@');
         let of = if is_whole || written.kind() == "alias_qualified_name" {
             self.path(written, usage)
         } else {

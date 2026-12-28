@@ -30,6 +30,8 @@ const DECLARATIONS: [&str; 18] = [
 struct Parameters {
     each: Vec<(TermId, Tag)>,
     decls: Vec<DeclId>,
+    /// Whether several of them are called `_`, which then names none of them.
+    has_blanks: bool,
 }
 
 impl<'s> CSharp<'_, 's> {
@@ -81,12 +83,18 @@ impl<'s> CSharp<'_, 's> {
     fn said(&self, node: Node) -> Flags {
         let mut said = Flags::default();
         let mut is_private = self.owner.is_some() && !self.is_interface;
-        for word in parts(node).filter(|part| part.kind() == "modifier").map(|part| self.b.text(part)) {
-            is_private &= !["public", "internal", "protected"].contains(&word);
-            said |= match word {
+        let words: Vec<_> =
+            parts(node).filter(|part| part.kind() == "modifier").map(|part| self.b.text(part)).collect();
+        for word in &words {
+            is_private &= !["public", "internal", "protected"].contains(word);
+            said |= match *word {
                 "partial" => Flags::PART,
-                "abstract" | "override" | "virtual" => Flags::OVERRIDABLE,
-                "private" | "protected" => Flags::GUARDED,
+                "abstract" | "virtual" => Flags::OVERRIDABLE,
+                "override" => Flags::OVERRIDABLE | Flags::OVERRIDES,
+                "private" => Flags::GUARDED,
+                "internal" => Flags::INTERNAL,
+                // Everything in the program sees `protected internal`.
+                "protected" if !words.contains(&"internal") => Flags::GUARDED,
                 "static" | "const" => Flags::STATIC,
                 // Only the names in its own file mean it.
                 "file" => Flags::REPLACED,
@@ -165,6 +173,11 @@ impl<'s> CSharp<'_, 's> {
                     self.record = is_record.then(|| (body, path, written_members(node, self.b.source).collect()));
                     signature = self.of_type(head, path, |csharp| csharp.parameters(part));
                     self.record = None;
+                    // The other parts of the type see them like private members.
+                    for decl in signature.decls.iter().filter(|_| said.has(Flags::PART)) {
+                        let flags = &mut self.b.facts.decls[*decl].flags;
+                        *flags = Flags(flags.0 & !Flags::LOCAL.0) | Flags::MEMBER | Flags::PRIVATE | Flags::UNLISTED;
+                    }
                 }
                 ("type", _) => result = self.of_type(head, path, |csharp| csharp.ty(part)),
                 (_, "base_list") => self.of_type(head, path, |csharp| csharp.bases(part, path, kind)),
@@ -232,7 +245,8 @@ impl<'s> CSharp<'_, 's> {
                     self.node(inside);
                     continue;
                 }
-                let decl = self.b.declare(inside, DeclKind::Type, Flags::TYPE_PARAMETER | is_part);
+                let flags = Flags::TYPE_PARAMETER | Flags::UNLISTED | is_part;
+                let decl = self.b.declare(inside, DeclKind::Type, flags);
                 self.b.facts.decls[decl].meaning = Meaning::ANY;
                 if is_part == Flags::default() {
                     let any = self.built_in("object");
@@ -247,7 +261,8 @@ impl<'s> CSharp<'_, 's> {
         let mut each = parts(clause);
         let Some(of) = each.next() else { return };
         self.b.add_use(of, Place::Bare, Usage::Type);
-        let (name, all) = (self.b.text(of), self.b.unnamed_path());
+        let (name, all) = (self.b.spelled(of).1, self.b.unnamed_path());
+        let name = self.b.facts.text(name).to_string();
         for constraint in each {
             let ty = match constraint.child_by_field_name("type") {
                 Some(ty) => self.ty(ty),
@@ -256,8 +271,9 @@ impl<'s> CSharp<'_, 's> {
             };
             self.b.base(all, BaseKind::Extends, ty, None);
         }
-        if let Some((decl, owner)) = self.b.bound_here(name).zip(owner) {
-            let term = self.b.term(Term::Inline(all));
+        if let Some((decl, owner)) = self.b.bound_here(&name).zip(owner) {
+            // A type that nobody declares and that extends each of them. `T.Parse(text)` asks it as well.
+            let term = self.b.term(Term::This { class: all, instance: true });
             self.typing(decl, Typing::Written(term));
             let first = (decl.index() - owner.index() - 1) as u32;
             self.b.facts.constraints.push(Constraint { decl: owner, first, end: first + 1, term });
@@ -283,9 +299,13 @@ impl<'s> CSharp<'_, 's> {
         if self.primary.is_empty() && first_part(node).is_none() {
             return self.wanting(wanted, node);
         }
-        let scope = self.b.open(ScopeKind::Block, self.b.span(node));
-        for parameter in self.primary.clone() {
-            self.b.bind_in(scope, parameter);
+        let mut scope = self.b.open(ScopeKind::Block, self.b.span(node));
+        if !self.primary.is_empty() {
+            for parameter in self.primary.clone() {
+                self.b.bind_in(scope, parameter);
+            }
+            // What the value declares can have the name of one.
+            scope = self.within(scope, |csharp| csharp.b.open(ScopeKind::Block, csharp.b.span(node)));
         }
         self.within(scope, |csharp| csharp.wanting(wanted, node))
     }
@@ -305,10 +325,12 @@ impl<'s> CSharp<'_, 's> {
         }
     }
 
-    /// `IShape.Area` is no member that the name of the type or a value of it leads to.
+    /// `IShape.Area` is no member that the name of the type or a value of it leads to. A base that belongs to no type says
+    /// for which one it stands.
     fn explicit(&mut self, specifier: Node) -> Flags {
         if let Some(of) = first_part(specifier) {
-            self.ty(of);
+            let (term, path) = (self.ty(of), self.b.unnamed_path());
+            self.b.base(path, BaseKind::Implements, term, None);
         }
         Flags::REPLACED
     }
@@ -324,7 +346,7 @@ impl<'s> CSharp<'_, 's> {
             match (field, part.kind()) {
                 (_, "modifier") => {}
                 ("type", _) => ty = self.ty(part),
-                (_, "explicit_interface_specifier") => flags |= self.explicit(part),
+                (_, "explicit_interface_specifier") => flags |= self.within(scope, |csharp| csharp.explicit(part)),
                 ("name", _) => {
                     let own = self.b.declare(part, DeclKind::Variable, flags);
                     self.typing(own, Typing::Written(ty));
@@ -434,17 +456,22 @@ impl<'s> CSharp<'_, 's> {
                 (_, "modifier") => {}
                 ("name", _) => {
                     // A constructor and a destructor have the name of the type, by which nobody means them.
-                    let known = match node.kind() {
-                        "constructor_declaration" => self.known_only_as(part, CONSTRUCTOR),
-                        "destructor_declaration" => self.known_only_as(part, "~"),
-                        _ => self.b.spelled(part).1,
+                    let word = match node.kind() {
+                        "constructor_declaration" => Some(CONSTRUCTOR),
+                        "destructor_declaration" => Some(DESTRUCTOR),
+                        _ => None,
+                    };
+                    flags |= if word.is_some() { Flags::UNLISTED } else { Flags::default() };
+                    let known = match word {
+                        Some(word) => self.known_only_as(part, word),
+                        None => self.b.spelled(part).1,
                     };
                     let container = self.b.container();
                     let own = self.b.declare_at(part, known, DeclKind::Function, flags, room, container);
                     self.b.facts.scopes[scope].decl = Some(own);
                     decl = Some(own);
                 }
-                (_, "explicit_interface_specifier") => flags |= self.explicit(part),
+                (_, "explicit_interface_specifier") => flags |= self.within(scope, |csharp| csharp.explicit(part)),
                 (_, "type_parameter_list") => {
                     self.within(scope, |csharp| csharp.type_parameters(part, Flags::default()));
                 }
@@ -512,6 +539,8 @@ impl<'s> CSharp<'_, 's> {
     fn parameters(&mut self, list: Node) -> Parameters {
         let mut found = Parameters::default();
         let mut ty = Builder::unknown();
+        let is_blank = |part: &Node| part.child_by_field_name("name").is_some_and(|name| self.b.text(name) == "_");
+        found.has_blanks = parts(list).filter(is_blank).count() > 1;
         for (field, part) in fields(list) {
             match (field, part.kind()) {
                 (_, "parameter") => self.parameter(part, &mut found),
@@ -555,6 +584,14 @@ impl<'s> CSharp<'_, 's> {
     }
 
     fn declare_parameter(&mut self, name: Node, ty: TermId, marks: Marks, found: &mut Parameters) {
+        if self.b.text(name) == "__arglist" {
+            self.describe(name);
+            return found.each.push((ty, Tag { marks: Marks::MANY, ..Tag::default() }));
+        }
+        if found.has_blanks && self.b.text(name) == "_" {
+            self.describe(name);
+            return found.each.push((ty, Tag { marks, ..Tag::default() }));
+        }
         // Those of a type stand in its head, where nothing else would say that nobody finds them by their name.
         let decl = self.b.declare(name, DeclKind::Variable, Flags::PARAMETER | Flags::LOCAL);
         self.typing(decl, if ty == Builder::unknown() { Typing::Unknown } else { Typing::Written(ty) });
@@ -601,11 +638,12 @@ impl<'s> CSharp<'_, 's> {
                 }
             }
         });
-        for (at, ((ty, _), decl)) in parameters.each.iter().zip(&parameters.decls).enumerate() {
-            if *ty == Builder::unknown() && wanted != Builder::unknown() {
-                let taken = self.b.term(Term::Element { of: wanted, part: Part::Nth(at as u32) });
-                self.typing(*decl, Typing::Value(taken));
-            }
+        for (at, (ty, tag)) in parameters.each.iter().enumerate() {
+            let Some(decl) = tag.parameter.filter(|_| *ty == Builder::unknown() && wanted != Builder::unknown()) else {
+                continue;
+            };
+            let taken = self.b.term(Term::Element { of: wanted, part: Part::Nth(at as u32) });
+            self.typing(decl, Typing::Value(taken));
         }
         // No call can name what a lambda takes.
         parameters.each.iter_mut().for_each(|(_, tag)| *tag = Tag { marks: tag.marks, ..Tag::default() });

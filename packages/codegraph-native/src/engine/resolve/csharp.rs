@@ -6,6 +6,7 @@
 //! name in reach would not compile. It is one only where a package is asked before the project.
 //! Members are in [`super::csharp_members`].
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use super::csharp_members::{is_shown, Hits};
@@ -13,7 +14,7 @@ use super::*;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
 use crate::engine::facts::DeclKind;
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{directory_of, Candidates, FoundBase, Item, Manifest};
+use crate::engine::tables::{directory_of, Candidates, FoundBase, Item, Manifest, Written};
 
 /// What is kept while one file is resolved.
 #[derive(Default)]
@@ -34,6 +35,8 @@ pub(super) struct Brought {
     pub spaces: Vec<ThingKey>,
     /// The types that a type extends, or whose inner types and static members a `using` brings.
     pub types: Vec<ThingKey>,
+    /// The types of the namespaces of the platform that a `using` brings.
+    known: Vec<&'static HashedSet<Name>>,
     /// Whether something from a package is among them.
     pub is_open: bool,
     /// Whether a tool can have written a part of one of them.
@@ -58,6 +61,26 @@ static ENDS: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
     let interfaces = ["IAsyncDisposable", "ICloneable", "IDisposable", "IEnumerable", "IEquatable`1", "IComparable`1"];
     types.into_iter().chain(interfaces).map(Name::new).collect()
 });
+
+static OF_PLATFORM: LazyLock<HashMap<Vec<Name>, HashedSet<Name>>> = LazyLock::new(|| {
+    let lines = include_str!("csharp_types.txt").lines().skip(1);
+    let each = lines.filter_map(|line| line.split_once(' '));
+    let parts = |space: &str| space.split('.').map(Name::new).collect();
+    each.map(|(space, types)| (parts(space), types.split(' ').map(Name::new).collect())).collect()
+});
+
+/// What a namespace of the platform holds, if somebody has asked the platform.
+fn types_in(space: Written) -> Option<&'static HashedSet<Name>> {
+    let (mut path, mut next) = (Vec::new(), Some(space));
+    while let Some(at) = next {
+        let Term::Name(id) = at.term() else { return None };
+        let shape = at.name(id);
+        path.push(shape.name);
+        next = shape.of.map(|of| at.at(of));
+    }
+    path.reverse();
+    OF_PLATFORM.get(&path)
+}
 
 /// The directory of the project that a file belongs to. Without any project file, all files are one project.
 fn project<'g>(reader: &Reader<'g>, file: FileId) -> Option<(&'g str, &'g [Box<str>])> {
@@ -86,6 +109,12 @@ impl<'g> Resolver<'g> {
         }
         let Ty::TypeName(ty) = receiver else { return self.csharp_of_value(receiver, name) };
         let of = ty.as_ref().clone().unapplied();
+        // `Box.Box(int)` in documentation, where a type inside of `Box` cannot have the name.
+        let own = of.thing().and_then(|(_, symbol)| self.item_of(symbol?));
+        let is_behind_type = matches!(of, Ty::Named { .. }) && matches!(usage, Usage::Construct(_));
+        if is_behind_type && own.is_some_and(|own| own.name == name) {
+            return self.csharp_constructed(&of, usage);
+        }
         let found = match of {
             // The scopes around a name ask for these. Only `global::` puts the namespace around all others before a dot.
             Ty::Inline(key, None) if key != self.csharp_top() => return self.csharp_block(key, name, meaning),
@@ -115,6 +144,7 @@ impl<'g> Resolver<'g> {
         let Some((key, _)) = ty.clone().unapplied().thing() else { return MISSING };
         let count = if let Usage::Construct(count) = usage { count } else { None };
         let mut found = self.csharp_declared(key, Name::new(CONSTRUCTOR), Meaning::VALUE).found;
+        let only = if let [only] = found[..] { Some(self.found(&only)) } else { None };
         found.retain(|each| {
             let signature = |item: &Item<'g>| Some(item.place.signature(item.signature?));
             let own = self.item_of(each.symbol).as_ref().and_then(signature);
@@ -122,7 +152,7 @@ impl<'g> Resolver<'g> {
                 |count| own.is_some_and(|own| own.min_args <= count && own.max_args.is_none_or(|most| count <= most));
             count.is_none_or(takes)
         });
-        self.thing(&found, Reason::SeveralMembers).unwrap_or(MISSING)
+        self.thing(&found, Reason::SeveralMembers).or(only).unwrap_or(MISSING)
     }
 
     /// The member that a literal or an attribute sets, or that a pattern asks for.
@@ -139,8 +169,12 @@ impl<'g> Resolver<'g> {
                 _ => false,
             })
         };
+        let is_said_twice = || name != Name::new(self.facts.text(self.facts.uses[id].name));
         if is_value && can_have() {
             MISSING
+        } else if usage == Usage::Read && is_said_twice() {
+            // `<see cref="Open{T}"/>` can also mean a function, and another role of the token asks for that.
+            LOST
         } else {
             self.of_package(name)
         }
@@ -158,7 +192,7 @@ impl<'g> Resolver<'g> {
 
     /// Whether a type around a name can have it from a package.
     pub(super) fn can_inherit(&self, id: UseId) -> bool {
-        let name = self.facts.name(self.facts.uses[id].name);
+        let name = self.name_of(id);
         self.types_around(self.own(TermId::new(0)), id).filter_map(|ty| ty.thing()).any(|(key, symbol)| {
             let is_open = || self.csharp_hits(key, name, Meaning::VALUE).is_open;
             symbol.is_some() && (is_open() || self.can_have_more(key, symbol, name))
@@ -198,7 +232,13 @@ impl<'g> Resolver<'g> {
             bases.extend(global.filter(|base| self.is_of_project(base.written.file())));
         }
         for FoundBase { kind, written } in bases {
-            self.add_brought(&mut found, kind, self.eval_value(written));
+            let ty = self.eval_value(written);
+            let known = if kind == BaseKind::Embeds { types_in(written) } else { None };
+            found.known.extend(known);
+            // The project can have a part of the namespace as well.
+            if known.is_none() || !ty.is_of_platform() {
+                self.add_brought(&mut found, kind, ty);
+            }
         }
         for using in project(&self.reader, self.file).into_iter().filter(|_| is_top).flat_map(|(_, usings)| usings) {
             let (using, found) = match using.strip_prefix('?') {
@@ -258,6 +298,11 @@ impl<'g> Resolver<'g> {
         if known.found.len() > 1 && known.found.iter().any(|each| self.is_of_project(each.symbol.file)) {
             known.found.retain(|each| self.is_of_project(each.symbol.file));
         }
+        // A field in another part comes before a parameter of the type.
+        let is_member = |each: &Found| !each.flags.has(Flags::PARAMETER);
+        if known.found.len() > 1 && known.found.iter().any(is_member) {
+            known.found.retain(is_member);
+        }
         known
     }
 
@@ -312,6 +357,7 @@ impl<'g> Resolver<'g> {
         match found[..] {
             [] if is_lost => LOST,
             [] if brought.is_open || others.contains(&HIDDEN) => HIDDEN,
+            [] if brought.known.iter().any(|types| types.contains(&name)) => HIDDEN,
             [] => MISSING,
             [only] => only,
             // The program does not compile, or something is read that no build has.
