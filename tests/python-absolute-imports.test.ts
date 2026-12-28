@@ -206,7 +206,7 @@ describe("Python import roots", () => {
   it.each(cases)("uses only the real target for $name", async (row) => {
     useTypeScriptEngine(
       "a Python list that needs no doubt",
-      /absolute alias in a regular package|absolute import under an uninitialized namespace directory|absolute import from the project root with an initializer|absolute import of the importing file\\'s stdlib namesake|sibling of a standalone script|sibling of a pytest test without an initializer|manifest-rooted import of an initializer\\'s own package|qualified self-import from the declared source root|absolute import beside an initializer-chain gap|absolute import of a stdlib namesake in a monorepo package/,
+      /absolute alias in a regular pa|absolute import under an unini|absolute import from the proje|absolute import of the importi|sibling of a standalone script|sibling of a pytest test witho|manifest-rooted import of an i|qualified self-import from the|absolute import beside an init|absolute import of a stdlib na/,
     );
     const root = await roots.create("cg-python-absolute-");
     const files = { ...row.files, [row.decoy]: FUNCTION, [row.importer]: row.source };
@@ -266,7 +266,7 @@ describe("Python import roots", () => {
     async (row) => {
       useTypeScriptEngine(
         "the partners of a Python name",
-        /absolute named import in an initialized stub package|absolute star import in a package initializer|manifest-rooted import of an initializer\\'s own package|absolute import beside an initializer-chain gap|relative import beside a root-level namesake/,
+        /absolute named import in an in|absolute star import in a pack|manifest-rooted import of an i|absolute import beside an init|relative import beside a root-/,
       );
       const root = await roots.create("cg-python-absolute-");
       const { target } = row;

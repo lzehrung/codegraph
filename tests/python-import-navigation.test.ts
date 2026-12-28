@@ -1161,10 +1161,7 @@ describe("Python package attributes before submodules", () => {
     ["relative import through the submodule", initSource + "from .name import value\n"],
     ["absolute import of the submodule", initSource + "import pkg.name\n"],
   ])("keeps %s bound to the submodule", async (_label, packageSource) => {
-    useTypeScriptEngine(
-      "the name of a Python module",
-      /relative import through the submodul|absolute import of the submodul/,
-    );
+    useTypeScriptEngine("the name of a Python module", /relative import through the su|absolute import of the submodu/);
     const source = "from pkg import name\n\ndef run():\n    return name.value()\n";
     await withFixture(
       "cg-py-submodule-control-",
@@ -1931,7 +1928,7 @@ describe("Python module-level use before a later same-named local declaration", 
   ])("handles $label without guessing", async ({ decoy, expectedStatus, referenceLines, coverage }) => {
     useTypeScriptEngine(
       "a Python name with several bindings",
-      /n unresolved explicit re-export|n unresolved star re-export/,
+      /n unresolved explicit re-expor|n unresolved star re-export/,
     );
     const mainSource = [
       "from other import exists",

@@ -189,7 +189,7 @@ it.each(PYTHON_CONDITIONAL_CLOSURES)("keeps a nested Python read out of its $sha
 it.each(PYTHON_REBOUND_CLOSURES)("resolves a Python closure case with $shape", async ({ rebind, method, reader }) => {
   useTypeScriptEngine(
     "a Python name with several bindings",
-    /method with wrap assignment|function with wrap assignment|assignment before def|lambda after wrap assignment|nonlocal read after wrap assignment|eager read after method assignment|eager read after function assignment|eager read after conditional assignment/,
+    /method with wrap assignment|function with wrap assignment|assignment before def|lambda after wrap assignment|nonlocal read after wrap assig|eager read after method assign|eager read after function assi|eager read after conditional a/,
   );
   const fixture = pythonReboundClosure(rebind, method, { ...(reader && { reader }) });
   await withBatch3Fixture("cg-python-rebound-closure-", fixture.sources, async ({ root }) => {
@@ -897,7 +897,7 @@ describe("Python packaged source root policy", () => {
   ] as const)("does not guess a target for a %s", async (scenario, changes) => {
     useTypeScriptEngine(
       "a Python project in another one",
-      /unlisted setuptools package|setuptools package-dir without a package list|setuptools finder with a namespace override|setuptools finder with an exclude override|legacy setup alongside the source layout|Poetry group dependency collision|declared dependency collision|distribution name only|namespace package|separately configured source package/,
+      /unlisted setuptools package|setuptools package-dir without|setuptools finder with a names|setuptools finder with an excl|legacy setup alongside the sou|Poetry group dependency collis|declared dependency collision|distribution name only|namespace package|separately configured source p/,
     );
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-py-src-conflict-"));
     try {
@@ -2254,7 +2254,7 @@ describe("Python receiver member navigation", () => {
   ] as const)("guards attribute receiver proof for %s", async (...[_name, attribute, methods, proven, inferred]) => {
     useTypeScriptEngine(
       "a call of a Python class",
-      /direct constructors|typed parameter and default|untyped parameter|mutated parameter|disagreeing annotations|other union|container type|class object|non-nominal alias|shadowed wrapper|local rebinding shadows the class annotation|competing constructor|tuple target|delete|grouped delete|augmented assignment|computed setattr|literal setattr|second default|external receiver write|unresolved callback|property wins/,
+      /direct constructors|typed parameter and default|untyped parameter|mutated parameter|disagreeing annotations|other union|container type|class object|non-nominal alias|shadowed wrapper|local rebinding shadows the cl|competing constructor|tuple target|delete|grouped delete|augmented assignment|computed setattr|literal setattr|second default|external receiver write|unresolved callback|property wins/,
     );
     const lines = [
       "import repo as model",
@@ -2930,7 +2930,7 @@ describe("Python inherited and replaced property navigation", () => {
     { name: "a class attribute that is not a property", override: "    count = 5" },
     { name: "a plain base attribute", override: "", baseOverride: true },
   ])("keeps the instance attribute ahead of $name in a nearer class", async ({ override, baseOverride }) => {
-    useTypeScriptEngine("a Python variable that several places write", /class attribute that is not a property/);
+    useTypeScriptEngine("a Python variable that several places write", /class attribute that is not a /);
     const parent = baseOverride ? ["class Parent:", "    count = 1"] : base;
     const source = [
       ...parent,
@@ -3260,10 +3260,7 @@ describe("Python inherited and replaced property navigation", () => {
       target: 4,
     },
   ])("resolves self.count to the last binding that makes the property: $name", async ({ form, target }) => {
-    useTypeScriptEngine(
-      "a Python variable that several places write",
-      /getter that replaces a property\(\) assignment/,
-    );
+    useTypeScriptEngine("a Python variable that several places write", /getter that replaces a propert/);
     const lines = counterWith(form);
     const write = lines.findIndex((text) => text.includes("self.count = 3")) + 1;
     const outcome = await navigateCount(lines.join("\n"), [write, write + 2], target);

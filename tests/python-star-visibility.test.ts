@@ -103,7 +103,7 @@ it.each([
 ] as const)("distinguishes exact, absent, and dynamic lists (%j)", async (all, privateStatus) => {
   useTypeScriptEngine(
     "a Python list of names that code works out",
-    /__all__ = a\.__all__ \+ b\.__all__|__all__ = \[\\"shown\\"\]\\n__all__ \+= unread|__all__ = \[\\"shown\\"\]\\nif flag:\\n    __all__ \+= extra|__all__ = \[\\"shown\\"\]\\nfor name in extra:\\n    __all__\.append\(name\)|__all__ = \[\\"shown\\"\]\\n__all__\.extend\(extra\)|__all__ = \[\\"shown\\"\]\\ndef replace\(\):\\n    global __all__\\n    __all__ = other|__all__ = \[\\"shown\\"\]\\n__all__\[0\] = \\"_private\\"|__all__ = \[\\"shown\\"\]\\nexports = __all__\\nexports\.append\(\\"_private\\"\)/,
+    /__all__ = a\.__all__ \+ b\.__all_|__all__ = \[\\"shown\\"\]\\n__all__|__all__ = \[\\"shown\\"\]\\nif flag|__all__ = \[\\"shown\\"\]\\nfor nam|__all__ = \[\\"shown\\"\]\\ndef rep|__all__ = \[\\"shown\\"\]\\nexports/,
   );
   const root = await roots.create("cg-python-star-dynamic-");
   await writeFiles(root, {

@@ -78,7 +78,7 @@ describe("Python class attribute defaults", () => {
   it.each(cases)("reports appropriate coverage and rename safety for $name", async ({ body, declaration, safe }) => {
     useTypeScriptEngine(
       "a Python variable that several places write",
-      /conditional initializer|initializer with an early return|initializer with an early raise|initializer with an early yield|write in another method|unconditional initializer|decorated unconditional initializer/,
+      /conditional initializer|initializer with an early retu|initializer with an early rais|initializer with an early yiel|write in another method|unconditional initializer|decorated unconditional initia/,
     );
     const source = attributeFixture(body, declaration);
     const sources = { [source.name]: source.text };

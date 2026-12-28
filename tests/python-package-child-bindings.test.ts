@@ -113,10 +113,7 @@ it.each([
 ] as const)(
   "keeps a repeated or conditional local from exposing the child (%j, %j)",
   async (earlier, later, target) => {
-    useTypeScriptEngine(
-      "a Python module that competes with a name",
-      /child = None\\n", "child = 2\\n|def child\(\): return 0\\n", "def child\(\): return 2\\n|", "if flag:\\n    child = 2\\n|", "def lazy\(\):\\n    from \. import child\\n    return child\\n|from prior import \*\\n", "if flag:\\n    child = 2\\n|", "if flag:\\n    class child:\\n        @staticmethod\\n        def hit\(\): return 2\\n|def child\(\): return 0\\n", "/,
-    );
+    useTypeScriptEngine("a Python module that competes with a name");
     const root = await roots.create("cg-python-child-local-");
     const consumers = [external, { ...external, file: "named.py" }, { ...external, file: "star.py" }];
     await writeFiles(root, {
@@ -215,10 +212,7 @@ it.each([
   ["", `${child}:2:5`],
   ["from competing import *\n", "not_found"],
 ] as const)("allows a dynamic star to preserve, but not restore, the same child (%j)", async (competing, target) => {
-  useTypeScriptEngine(
-    "a Python module that competes with a name",
-    /^(?:allows a dynamic star to preserve, but not restore, the same child \(""\))$/,
-  );
+  useTypeScriptEngine("a Python module that competes with a name", /"\)/);
   const root = await roots.create("cg-python-child-same-star-");
   await writeFiles(root, {
     ...sources,
