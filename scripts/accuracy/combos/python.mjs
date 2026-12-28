@@ -55,6 +55,8 @@ const GOTTEN = {
   "before an outside base": { base: "Owner, dict" },
   "made base": { before: define("def make()", ["return Owner"]), base: "make()" },
   "chosen base": { before: ["Other = Owner if len([1]) else dict"], base: "Other" },
+  "nested class": { isNested: true, base: "Shop.Owner" },
+  "class in a third file": { isApart: true, from: ["from kit import Owner"], base: "Owner" },
   held: { isHeld: true, base: "", body: define("def __init__(self)", ["self.owner = Owner()"]) },
   "held with a type": { isHeld: true, base: "", body: define("def __init__(self)", ["self.owner: Owner = Owner()"]) },
 };
@@ -68,6 +70,21 @@ const RIVAL = {
   "rate beside": { before: define("class Rival", ["rate = 20"]), base: "Rival", reads: "item.rate" },
   "rate in a subclass": { after: define("class Special(Item)", ["rate = 20"]), reads: "Special().rate" },
   "fee in a subclass": { after: define("class Special(Item)", ["fee = 20"]), reads: "Special().fee" },
+  // What a class finds in one base, the code of the other one runs.
+  "fee in a base before": { mix: (body) => define("class Mix", body), first: "Mix", isTwo: true },
+  "fee in a base behind": { mix: (body) => define("class Mix", body), base: "Mix", isTwo: true },
+  "fee above a base before": {
+    mix: (body) => [...define("class Top", body), ...define("class Mix(Top)", [])],
+    first: "Mix",
+    isTwo: true,
+  },
+  "fee in two bases below": {
+    mix: (body) => define("class Mix", body),
+    after: define("class Special(Mix, Item)", []),
+    use: "Special",
+    isTwo: true,
+  },
+  "rate in a base before": { before: define("class Rival", ["rate = 20"]), first: "Rival", reads: "item.rate" },
   "fee elsewhere": { before: define("class Rival", ["fee = 20"]), reads: "Rival().fee" },
 };
 
@@ -77,6 +94,15 @@ const USED = {
   "through self": {
     body: (read) => define("def total(self)", [`return ${read("self")}`]),
     value: () => "item.total()",
+  },
+  "by its owner": {
+    owner: (own) => define("def total(self)", [`return self.fee${own.call ?? ""}`]),
+    value: (_, way) => `item${way.isHeld ? ".owner" : ""}.total()`,
+  },
+  "by its owner through cls": {
+    isShared: true,
+    owner: (own) => ["@classmethod", ...define("def total(cls)", [`return cls.fee${own.call ?? ""}`])],
+    value: (_, way) => `item${way.isHeld ? ".owner" : ""}.total()`,
   },
   "through super": {
     isMember: true,
@@ -165,29 +191,43 @@ function member([owned, own], [gotten, way], [rival, other], [used, use]) {
     (!use.isValue || !isMethod) &&
     (!use.isData || own.isData) &&
     (!use.isMember || !way.isHeld) &&
-    (!use.isGiven || own.isGiven || own.isData || owned === "class variable");
+    (!use.isGiven || own.isGiven || own.isData || owned === "class variable") &&
+    (!use.isShared || ["class variable", "class method", "static method"].includes(owned)) &&
+    (!other.isTwo || (!way.isHeld && !use.isMember));
   if (!isFit) return undefined;
   const read = (of) => `${of}${way.isHeld ? ".owner" : ""}.fee${own.call ?? ""}`;
-  const owner = [
-    ...(own.isData ? ["from dataclasses import dataclass", "@dataclass"] : []),
-    ...define("class Owner", own.body("fee", 7)),
+  const isData = own.isData ? ["from dataclasses import dataclass"] : [];
+  const whole = [
+    ...(own.isData ? ["@dataclass"] : []),
+    ...define("class Owner", [...own.body("fee", 7), ...(use.owner?.(own) ?? [])]),
   ];
-  const bases = [way.base, other.base].filter(Boolean).join(", ");
+  const owner = [...isData, ...(way.isNested ? define("class Shop", whole) : whole)];
+  const bases = [other.first, way.base, other.base].filter(Boolean).join(", ");
   const body = [...(way.body ?? []), ...(other.body ?? []), ...(use.body?.(read) ?? [])];
-  const reads = [use.value(read), other.reads, "len([1])"].filter(Boolean).join(", ");
-  const main = [
-    "from typing import Protocol",
+  const reads = [use.value(read, way), other.reads, "len([1])"].filter(Boolean).join(", ");
+  const item = [
     ...(way.from ?? owner),
     ...(way.before ?? []),
     ...(other.before ?? []),
+    // The other base has a member of the same kind.
+    ...(other.mix?.(own.isData ? ["fee = 9"] : own.body("fee", 9)) ?? []),
     ...define(`class Item${bases ? `(${bases})` : ""}`, body),
     ...(other.after ?? []),
+  ];
+  const main = [
+    "from typing import Protocol",
+    ...(way.isApart ? ["from items import *"] : item),
     ...(use.top?.(read) ?? []),
-    "item = Item()",
+    `item = ${other.use ?? "Item"}()`,
     ...(use.lines ?? []),
     `print(${reads})`,
   ];
-  return program([owned, gotten, rival, used], { main, kit: way.from && owner, pkg: way.pkg });
+  return program([owned, gotten, rival, used], {
+    main,
+    items: way.isApart && item,
+    kit: way.from && owner,
+    pkg: way.pkg,
+  });
 }
 
 const DECLARED = {

@@ -106,6 +106,17 @@ def f(top: Top, other: Other):|>top.run()|>other.run()";
         assert_eq!(renamed(family, &format!("{class}\n    def |run")), "8");
     }
     assert_eq!(renamed(family, "class Other:\n    def |run"), "9");
+    // The code of one base runs what the other one says, also behind further classes.
+    let two = "class Base:|>def run(self): pass|class Mix:|>def run(self): pass|class Mid(Base): pass|class Own(Mix, Mid): pass|\
+def f(base: Base, mix: Mix):|>base.run()|>mix.run()";
+    for class in ["class Base:", "class Mix:"] {
+        assert_eq!(renamed(two, &format!("{class}\n    def |run")), "8 9");
+    }
+    assert_eq!(renamed(&two.replace("Own(Mix, Mid)", "Own(Mid)"), "class Base:\n    def |run"), "8");
+    let unknown = two.replace("Own(Mix, Mid)", "Own(make(), Mid)");
+    assert!(renamed(&unknown, "class Base:\n    def |run").contains("Linked"));
+    let outside = format!("from os import Thread|{}", two.replace("Own(Mix, Mid)", "Own(Thread, Mid)"));
+    assert!(renamed(&outside, "class Base:\n    def |run").contains("Outside"));
     // A value of any class can stand for a protocol that has the same members.
     let protocol =
         "class Runs(Protocol):|>def run(self): ...|class Own:|>def run(self): pass|def f(it: Runs):|>it.run()";

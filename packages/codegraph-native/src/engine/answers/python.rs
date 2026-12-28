@@ -6,7 +6,8 @@ use super::members::{self, Related};
 use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
-    python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
+    python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Use,
+    UseId,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -185,20 +186,25 @@ fn brought_along(generation: &Generation, target: Declared, sites: &[Site], name
     if let Some(site) = starred {
         return Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) });
     }
-    let wanted = Name::new(name);
+    let (wanted, old) = (Name::new(name), generation.facts(target.file)?.name(decl.name));
     let mut modules = vec![target.file];
     let mut at = 0;
     while let Some(module) = modules.get(at).copied() {
         at += 1;
         for file in generation.mentions().of([About::Takes(module)]) {
             let (facts, leads) = (generation.facts(file)?, generation.imports(file)?);
-            let is_star = |id| leads.targets_of(id).any(|lead| lead == ImportTarget::File(module));
-            let mut stars = facts.imports.iter().filter(|(_, import)| import.kind == ImportKind::Star);
-            if !stars.any(|(id, _)| is_star(id)) || modules.contains(&file) {
+            let leads_there = |id| leads.targets_of(id).any(|lead| lead == ImportTarget::File(module));
+            let taken = || facts.imports.iter().filter(|(id, _)| leads_there(*id)).map(|(_, import)| import);
+            let is_star = taken().any(|import| import.kind == ImportKind::Star);
+            // `from module import name` gives the file the new name as well, which another star takes from there.
+            let is_old = |name| facts.name(name) == old;
+            let is_named = |import: &Import| matches!(import.kind, ImportKind::Named(name) if is_old(name));
+            let is_kept = |import: &Import| is_named(import) && import.local.is_some_and(is_old);
+            if !is_star && !taken().any(is_kept) || modules.contains(&file) {
                 continue;
             }
             modules.push(file);
-            let own = facts.uses.iter().find(|(_, each)| facts.name(each.name) == wanted);
+            let own = facts.uses.iter().find(|(_, each)| is_star && facts.name(each.name) == wanted);
             if let Some((id, _)) = own {
                 return Some(Doubt { kind: DoubtKind::Captured, file, at: Some(UseId::new(id.index())) });
             }

@@ -5,6 +5,7 @@
 //! | Tie | What says so | A new name |
 //! |---|---|---|
 //! | a type extends or implements another one | the declaration | reaches all of them together |
+//! | a class extends two classes with the member | the declaration | reaches both, because the code of one runs that of the other |
 //! | a value of one type stands for the other | nothing, as long as some file sees both types | is refused |
 //! | a type from outside is extended, or added to | the declaration | is refused |
 //! | code finds the member by a string, or makes another name from its name | the string or the type | is refused |
@@ -111,11 +112,15 @@ pub(crate) fn related(
             // No type but the class itself has it.
             break;
         }
-        for base in bases(facts, path).filter(|base| gives(base, is_static)) {
-            let behind = kin.behind(file, base.term, 0);
+        let given = bases(facts, path).filter(|base| gives(base, is_static));
+        let given: Vec<_> = given.map(|base| (base, kin.behind(file, base.term, 0))).collect();
+        // In a class with two of them, what one says itself can run in place of what the other one says.
+        let is_met =
+            given.iter().filter(|(base, behind)| base.kind == BaseKind::Extends && kin.is_code(behind)).count() > 1;
+        for (base, behind) in given {
             let at = name_in(facts, base.term);
             // A type that only gets the member hands it to whatever it implements, and leaves its other bases alone.
-            let is_tied = is_whole || base.kind == BaseKind::Implements;
+            let is_tied = is_whole || is_met || base.kind == BaseKind::Implements;
             if is_tied && !is_guarded {
                 found.obstacles.extend(behind.is_outside.then(|| doubt(DoubtKind::Outside, at)));
                 found.doubts.extend(behind.is_open.then(|| doubt(DoubtKind::Linked, at)));
@@ -231,6 +236,17 @@ impl<'g> Kin<'g> {
                 .any(|base| self.behind(file, base.term, 0).types.into_iter().any(|ty| self.has(ty, name, depth + 1)));
         self.having.borrow_mut().insert(asked, is_there);
         is_there
+    }
+
+    /// Whether a base can bring code along: a class, or what nobody here has read.
+    fn is_code(&self, behind: &Behind) -> bool {
+        let is_class = |(file, path): &Holder| {
+            let facts = self.generation.facts(*file);
+            facts.is_some_and(|facts| {
+                facts.first_with_path(*path).is_some_and(|decl| facts.decls[decl].kind == DeclKind::Class)
+            })
+        };
+        behind.is_open || behind.is_outside || behind.types.iter().any(is_class)
     }
 
     /// What stands behind a term that is written as a type or as the base of a class.
