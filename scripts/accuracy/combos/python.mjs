@@ -359,6 +359,7 @@ const TAKEN = {
     top: ["import importlib"],
     name: `importlib.import_module("${from}").fee`,
   }),
+  "found by its path": (from) => ({ top: ["import pkgutil"], name: `pkgutil.resolve_name("${from}.fee")` }),
   "loaded and by its text": (from) => ({
     top: [`loaded = __import__("${from}", fromlist=["_"])`],
     name: 'getattr(loaded, "fee")',

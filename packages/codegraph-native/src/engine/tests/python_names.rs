@@ -272,6 +272,29 @@ fn a_name_belongs_to_the_scope_that_python_gives_it() {
     }
 }
 
+/// A text can name something with what it stands in, and a class alone.
+#[test]
+fn a_text_that_spells_the_way_to_a_name_keeps_it() {
+    let own = "__all__ = ['Row']\nclass Row:\n    def save(self): pass\ndef go(): pass\n";
+    for (user, quote, is_refused) in [
+        ("patch('shop.kit.Row.save')", "def |save", true),
+        ("patch('shop.kit.Row.save')", "|Row:", true),
+        ("patch('shop.kit.Row.save')", "|go", false),
+        ("patch('kit.go')", "|go", true),
+        ("run('kit:go')", "|go", true),
+        ("ForeignKey('shop.Row')", "|Row:", true),
+        ("ForeignKey('Row')", "|Row:", true),
+        ("patch('other.go')", "|go", false),
+        ("print('go')", "|go", false),
+        ("print('kit. go')", "|go", false),
+    ] {
+        let now = Fixture::new(&[("shop/kit.py", own), ("app.py", user)]).now();
+        let target = declared_in(&now, "shop/kit.py", own, quote);
+        let found = listed_as(&now, &rename_references(&now, target, "fresh", 1));
+        assert_eq!(found.iter().any(|line| line.starts_with("Quoted")), is_refused, "{user} {quote} {found:?}");
+    }
+}
+
 /// Whoever loads a module by its name can have any of them.
 #[test]
 fn a_module_that_code_loads_by_its_name_keeps_its_names() {

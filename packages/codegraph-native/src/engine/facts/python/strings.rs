@@ -139,6 +139,7 @@ impl Python<'_, '_> {
             // A name that code looks up by it is a doubt of its own.
             Strings::Values => {
                 self.b.lacks(node, Roles::KEY);
+                self.path_in_text(node);
                 if quoted(node).is_some_and(|text| &self.b.source[text] == "__dict__") {
                     self.sets(None, None);
                 }
@@ -163,6 +164,24 @@ impl Python<'_, '_> {
             }
         });
         self.b.term(term)
+    }
+
+    /// `patch("kit.Row.save")` and `run("main:app")`: takes note of each name together with what it stands in.
+    fn path_in_text(&mut self, node: Node) {
+        let Some(text) = quoted(node).map(|range| &self.b.source[range]) else { return };
+        let words: Vec<_> = text.split(['.', ':']).collect();
+        let is_word = |word: &&str| word.starts_with(|first: char| first == '_' || first.is_alphabetic());
+        let is_name = |word: &&str| is_word(word) && word.chars().all(|each| each == '_' || each.is_alphanumeric());
+        if words.len() > 1 && words.iter().all(is_name) {
+            let span = self.b.span(node);
+            for pair in words.windows(2) {
+                // By the first one, somebody who only knows the name finds the second one.
+                for name in [format!(".{}", pair[1]), pair.join(".")] {
+                    let name = self.b.name(&name);
+                    self.b.facts.quotes.push((name, span));
+                }
+            }
+        }
     }
 
     /// Says of each word in a string that it names nothing.

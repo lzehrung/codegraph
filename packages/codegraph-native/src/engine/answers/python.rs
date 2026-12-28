@@ -58,7 +58,32 @@ pub(crate) fn related(
         let can_be_set = || can_be_set(file, facts, generation.reader(), decl.container, facts.name(decl.name));
         (is_attribute && can_be_set()).then(|| Doubt { kind: DoubtKind::Quoted(decl.span), file, at: None })
     }));
+    found.obstacles.extend(targets.iter().find_map(|target| in_text(generation, *target)));
     found
+}
+
+/// A text by which code finds something: `patch("kit.Row.save")`, `run("main:app")`, or `ForeignKey("Row")` for a class. A
+/// member stands behind its class there, and anything else behind a module, which can also be one that only hands it on.
+fn in_text(generation: &Generation, target: Declared) -> Option<Doubt> {
+    let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+    let (name, is_member) = (facts.text(decl.name), decl.flags.has(Flags::MEMBER));
+    if !is_member && decl.scope != Builder::module_scope() {
+        return None;
+    }
+    let class = facts.scopes[decl.scope].decl.filter(|_| is_member);
+    let class = class.map(|class| facts.text(facts.decls[class].name));
+    let reader = generation.reader();
+    let is_way = |outer: &str| Some(outer) == class || !is_member && reader.has_module(Name::new(outer));
+    let is_it = |text: &str| match text.split_once('.') {
+        Some((outer, last)) => last == name && is_way(outer),
+        None => decl.kind == DeclKind::Class && text == name,
+    };
+    let keys = [About::Name(Name::new(name)), About::Name(Name::new(&format!(".{name}")))];
+    generation.mentions().of(keys).into_iter().find_map(|file| {
+        let facts = generation.facts(file)?;
+        let (_, at) = facts.quotes.iter().find(|(text, _)| is_it(facts.text(*text)))?;
+        Some(Doubt { kind: DoubtKind::Quoted(*at), file, at: None })
+    })
 }
 
 /// A member of another class with the name, if one of the two stands in a `Protocol`, for which every value with the same
