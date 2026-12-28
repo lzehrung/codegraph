@@ -21,6 +21,11 @@ impl Name {
     }
 }
 
+/// The names in a text with blanks between them.
+pub(crate) fn names(text: &str) -> HashedSet<Name> {
+    text.split_whitespace().map(Name::new).collect()
+}
+
 /// A hash that is the same in every process built from the same compiler release.
 pub(crate) fn hash_of(value: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();

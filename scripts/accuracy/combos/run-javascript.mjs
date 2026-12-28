@@ -19,7 +19,9 @@ async function run(root, { files, entry }) {
   for (const [file, content] of Object.entries(files)) {
     const isElement = file.endsWith(".jsx");
     const code = isElement ? ts.transpileModule(content, { compilerOptions: options }).outputText : content;
-    fs.writeFileSync(path.join(root, file === entry.file ? entry.runAs : file), code);
+    const target = path.join(root, file === entry.file ? entry.runAs : file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, code);
   }
   const printed = [];
   console.log = (...values) => printed.push(values.join(" "));

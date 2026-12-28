@@ -4,24 +4,40 @@
 
 use std::sync::LazyLock;
 
-use super::ecma_modules::{EcmaTarget, Loading};
+use super::ecma_modules::{is_unread, EcmaTarget, Loading};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, Bound, DeclKind, ExportId, ImportKind, NameId, NameShape, EXPORTS_PATH, WHOLE};
-use crate::engine::name::HashedSet;
+use crate::engine::facts::{numbered_path, Bound, DeclKind, NameId, EXPORTS_PATH, WHOLE};
+use crate::engine::name::{names, HashedSet};
 use crate::engine::tables::{Candidates, Clause, End, ExportRow, FoundBase, Given, Rest, Stars};
 
 /// The names that platforms use for the object that holds all global names.
-pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> =
-    LazyLock::new(|| ["globalThis", "window", "self", "global"].map(Name::new).into_iter().collect());
+pub(crate) static GLOBAL_OBJECTS: LazyLock<HashedSet<Name>> = LazyLock::new(|| names("globalThis window self global"));
 
 /// The names that `export *` leaves out.
 static KEPT: LazyLock<HashedSet<Name>> = LazyLock::new(|| HashedSet::from_iter([Name::new("default")]));
 
-/// The names of modules that a lookup is in the middle of. Most ways between modules are known by name alone. A lookup
-/// only goes on to the next module by itself where the type of a value decides, or the meaning of a name with several
-/// clauses.
-type Seen = Vec<(Given, Look)>;
+/// What a lookup has gone through. Most ways between modules are known by name alone, so it only goes on to the next one
+/// by itself where the type of a value decides, or the meaning of a name with several clauses.
+#[derive(Clone, Default)]
+struct Seen<'g> {
+    /// The names of modules that it is in the middle of.
+    names: Vec<(Given, Look)>,
+    /// The last import. Whatever comes from outside of the project came through it.
+    import: Option<(&'g str, ImportKind<Name>)>,
+}
+
+impl Seen<'_> {
+    /// What came from a package that nobody here has read: the package itself, which is foreign, or something that it has,
+    /// which can be a value that it was handed.
+    fn package(&self) -> Option<Origin> {
+        let (_, kind) = self.import.filter(|(from, _)| is_unread(from))?;
+        // `module.exports = require("outside")` gives away what the package has.
+        let is_part = self.names.iter().any(|(_, look)| *look == Look::Value)
+            || matches!(kind, ImportKind::Named(name) if name != Name::new("default"));
+        Some(if is_part { Origin::Handed } else { Origin::Unread })
+    }
+}
 
 /// What of a module a lookup is in the middle of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,13 +51,13 @@ enum Look {
 
 /// Goes on to a name of a module, or says what the lookup finds there without another look.
 fn enter(seen: &mut Seen, at: Given, look: Look) -> Result<(), Option<Resolution>> {
-    if seen.contains(&(at, look)) {
+    if seen.names.contains(&(at, look)) {
         return Err(None);
     }
-    if seen.len() >= MAX_STEPS as usize {
+    if seen.names.len() >= MAX_STEPS as usize {
         return Err(Some(Resolution::Unresolved(Reason::TooFar)));
     }
-    seen.push((at, look));
+    seen.names.push((at, look));
     Ok(())
 }
 
@@ -62,13 +78,13 @@ fn either(found: Option<Resolution>, next: Option<Resolution>) -> Option<Resolut
 }
 
 impl<'g> Resolver<'g> {
-    pub(crate) fn ecma_import(&self, at: Written, import: ImportId, usage: Usage) -> Resolution {
+    pub(crate) fn ecma_import(&self, at: Written<'g>, import: ImportId, usage: Usage) -> Resolution {
         if at.is_own() && self.facts.imports[import].is_rebound {
             return Resolution::Ambiguous(Reason::SeveralMembers);
         }
         let (from, kind, by_require) = at.import(import);
         let loading = Loading::of(kind, by_require);
-        self.each_meaning(usage, |meaning| self.imported(at.file(), from, loading, kind, meaning, &mut Vec::new()))
+        self.each_meaning(usage, |meaning| self.imported(at.file(), from, loading, kind, meaning, &mut Seen::default()))
     }
 
     /// What an import takes from the module that it leads to. If other builds have another module there, the name means
@@ -76,12 +92,13 @@ impl<'g> Resolver<'g> {
     fn imported(
         &self,
         file: FileId,
-        from: &str,
+        from: &'g str,
         loading: Loading,
         kind: ImportKind<Name>,
         meaning: Meaning,
-        seen: &mut Seen,
+        seen: &mut Seen<'g>,
     ) -> Resolution {
+        seen.import = Some((from, kind));
         let lead = self.ecma_lead(file, from, loading);
         if lead.others.is_none() {
             return self.taken(lead.target, kind, meaning, seen);
@@ -94,7 +111,7 @@ impl<'g> Resolver<'g> {
         self.each_build(results.filter(|found| !found.is_missing()))
     }
 
-    fn taken(&self, target: EcmaTarget, kind: ImportKind<Name>, meaning: Meaning, seen: &mut Seen) -> Resolution {
+    fn taken(&self, target: EcmaTarget, kind: ImportKind<Name>, meaning: Meaning, seen: &mut Seen<'g>) -> Resolution {
         match kind {
             ImportKind::Namespace => target.module(),
             ImportKind::Named(name) => self.export_of(target, name, meaning, seen),
@@ -109,36 +126,28 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// The type of what an import takes, in each build.
-    fn versions(&self, lead: &Lead<EcmaTarget>, kind: ImportKind<Name>) -> Ty<'g> {
-        let types = lead.each().map(|target| match self.taken(target, kind, Meaning::VALUE, &mut Vec::new()) {
-            Resolution::External => Ty::Outside(self.origin()),
-            found => self.type_of(found),
-        });
-        self.per_build(types.collect())
-    }
-
     /// What an entry of an export clause stands for.
     pub(crate) fn ecma_exported(&self, export: ExportId) -> Resolution {
+        let seen = Seen::default;
         self.each_meaning(Usage::Either, |meaning| match &self.facts.exports[export].target {
-            ExportTarget::Local(name) => self.module_name(self.file, self.facts.name(*name), meaning, &mut Vec::new()),
+            ExportTarget::Local(name) => self.module_name(self.file, self.facts.name(*name), meaning, &mut seen()),
             ExportTarget::Own(decl) if self.facts.decls[*decl].meaning.overlaps(meaning) => self.declared(*decl),
             ExportTarget::Own(_) => Resolution::Unresolved(Reason::UnknownName),
             ExportTarget::Open => Resolution::Unresolved(Reason::Unsupported),
             ExportTarget::From { from, imported } => {
-                self.passed_on(self.file, from, self.facts.name(*imported), meaning, &mut Vec::new())
+                self.passed_on(self.file, from, self.facts.name(*imported), meaning, &mut seen())
             }
-            ExportTarget::Namespace { from } => self.namespace(self.file, from),
+            ExportTarget::Namespace { from } => self.namespace(self.file, from, &mut seen()),
             ExportTarget::Star { .. } => Resolution::NotAReference,
         })
     }
 
     /// The module that `export * as name from` hands out.
-    fn namespace(&self, file: FileId, from: &str) -> Resolution {
-        self.each_version(self.ecma_lead(file, from, Loading::Clause).each().map(EcmaTarget::module))
+    fn namespace(&self, file: FileId, from: &'g str, seen: &mut Seen<'g>) -> Resolution {
+        self.imported(file, from, Loading::Clause, ImportKind::Namespace, Meaning::ANY, seen)
     }
 
-    fn export_of(&self, target: EcmaTarget, name: Name, meaning: Meaning, seen: &mut Seen) -> Resolution {
+    fn export_of(&self, target: EcmaTarget, name: Name, meaning: Meaning, seen: &mut Seen<'g>) -> Resolution {
         match target {
             EcmaTarget::File(file) => {
                 let found = self.exported(file, name, meaning, seen);
@@ -149,7 +158,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a module takes from another one to export it.
-    fn passed_on(&self, file: FileId, from: &str, name: Name, meaning: Meaning, seen: &mut Seen) -> Resolution {
+    fn passed_on(&self, file: FileId, from: &'g str, name: Name, meaning: Meaning, seen: &mut Seen<'g>) -> Resolution {
         let is_whole = name == Name::new(WHOLE);
         let kind = if is_whole { ImportKind::Whole } else { ImportKind::Named(name) };
         // Only `module.exports = require("./other")` takes the one value of a module.
@@ -158,7 +167,7 @@ impl<'g> Resolver<'g> {
 
     /// A name of the one value that a module exports in place of names: a property of it, or the value itself for
     /// `default`. Every compiler option under which the import is no mistake reads it like that.
-    fn of_whole(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
+    fn of_whole(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen<'g>) -> Option<Resolution> {
         let whole = Name::new(WHOLE);
         if name == Name::new("default") {
             return self.exported(file, whole, meaning, seen);
@@ -174,16 +183,23 @@ impl<'g> Resolver<'g> {
         let (from, kind, by_require) = at.import(import);
         let loading = Loading::of(kind, by_require);
         let lead = self.ecma_lead(at.file(), from, loading);
-        let ty = self.versions(&lead, if by_require { ImportKind::Whole } else { ImportKind::Namespace });
-        if loading == Loading::Call {
-            Ty::Promised(std::rc::Rc::new(ty))
-        } else {
-            ty
+        let kind = if by_require { ImportKind::Whole } else { ImportKind::Namespace };
+        let types = lead.each().map(|target| {
+            let mut seen = Seen { import: Some((from, kind)), ..Seen::default() };
+            match self.taken(target, kind, Meaning::VALUE, &mut seen) {
+                Resolution::External => Ty::Outside(seen.package().unwrap_or(self.origin())),
+                found => self.type_of(found),
+            }
+        });
+        let ty = self.per_build(types.collect());
+        match loading {
+            Loading::Call => Ty::Promised(Rc::new(ty)),
+            _ => ty,
         }
     }
 
     /// What a file exports under a name, or nothing.
-    fn exported(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
+    fn exported(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen<'g>) -> Option<Resolution> {
         let asked = Given { module: file, name };
         let Some(ends) = self.reader.ends(asked) else {
             return self.by_clauses(asked, self.reader.export(file, name), meaning, seen);
@@ -213,7 +229,7 @@ impl<'g> Resolver<'g> {
         at: Given,
         clauses: impl Iterator<Item = &'g ExportRow>,
         meaning: Meaning,
-        seen: &mut Seen,
+        seen: &mut Seen<'g>,
     ) -> Option<Resolution> {
         if let Err(found) = enter(seen, at, Look::Clauses) {
             return found;
@@ -234,7 +250,7 @@ impl<'g> Resolver<'g> {
                 ExportRow::Own(..) => Resolution::Unresolved(Reason::UnknownName),
                 ExportRow::Open => open,
                 ExportRow::From(from, name) => self.passed_on(file, from, *name, meaning, seen),
-                ExportRow::Namespace(from) => self.namespace(file, from),
+                ExportRow::Namespace(from) => self.namespace(file, from, seen),
             };
             // Each overload of a function is exported. But of `exports.name = one` and `exports.name = other` nobody knows
             // which one counts.
@@ -250,7 +266,7 @@ impl<'g> Resolver<'g> {
         at: Given,
         stars: &[Box<[Option<FileId>]>],
         meaning: Meaning,
-        seen: &mut Seen,
+        seen: &mut Seen<'g>,
     ) -> Option<Resolution> {
         if let Err(found) = enter(seen, at, Look::Versions) {
             return found;
@@ -269,7 +285,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a name without a clause can still be: a name of the value that the module exports.
-    fn by_value(&self, at: Given, rest: &Rest, meaning: Meaning, seen: &mut Seen) -> Option<Resolution> {
+    fn by_value(&self, at: Given, rest: &Rest, meaning: Meaning, seen: &mut Seen<'g>) -> Option<Resolution> {
         if rest.is_open {
             return Some(Resolution::Unresolved(Reason::IncompleteUnit));
         }
@@ -361,10 +377,10 @@ impl<'g> Resolver<'g> {
 
     /// A bare name at the top of any file.
     pub(crate) fn ecma_outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
-        self.each_meaning(usage, |meaning| self.module_name(file, name, meaning, &mut Vec::new()))
+        self.each_meaning(usage, |meaning| self.module_name(file, name, meaning, &mut Seen::default()))
     }
 
-    fn module_name(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen) -> Resolution {
+    fn module_name(&self, file: FileId, name: Name, meaning: Meaning, seen: &mut Seen<'g>) -> Resolution {
         if let Some(unit) = self.unit_of(file) {
             let own = self.reader.names(unit, meaning, name);
             if let Some(found) = self.thing(&own.found, Reason::SeveralMembers) {
@@ -409,11 +425,29 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn ecma_member(&self, receiver: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
-        self.each_meaning(usage, |meaning| self.member_of(receiver, name, meaning, &mut Vec::new()))
+        let found = self.each_meaning(usage, |meaning| self.member_of(receiver, name, meaning, &mut Seen::default()));
+        self.taking(found, usage).unwrap_or(found)
+    }
+
+    /// What a call means of `A & B` if nobody knows all of B, which can have the member as well: the one of A only if a
+    /// signature of it takes the arguments. Nothing for another use, and in code without types, which can pass more.
+    fn taking(&self, found: Resolution, usage: Usage) -> Option<Resolution> {
+        let (Resolution::Several(set), Usage::Call(Some(count))) = (found, usage) else { return None };
+        let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+        let rest = rest.filter(|_| !self.facts.is_untyped)?;
+        let takes = |target: &Target| {
+            let first = self.item_behind(Resolution::from(*target));
+            let numbered = |at| self.item_of(Symbol { stable: numbered_path(first?.path, at), ..first?.symbol });
+            (1..=MAX_STEPS).map_while(numbered).any(|item| match self.type_of_item(item) {
+                Ty::Function(at, id, _) => at.signature(id).takes(count),
+                _ => true,
+            })
+        };
+        self.several(targets.iter().copied().filter(takes), Some(rest)).or(Some(rest))
     }
 
     /// `modules` are those that a lookup has gone through on its way here.
-    fn member_of(&self, receiver: &Ty<'g>, name: Name, meaning: Meaning, modules: &mut Seen) -> Resolution {
+    fn member_of(&self, receiver: &Ty<'g>, name: Name, meaning: Meaning, modules: &mut Seen<'g>) -> Resolution {
         let mut member = |ty: &Ty<'g>, members: fn(ThingKey) -> ThingKey| {
             self.inherited(ty, members, name, meaning, &mut Vec::new(), modules)
         };
@@ -453,7 +487,7 @@ impl<'g> Resolver<'g> {
         name: Name,
         meaning: Meaning,
         seen: &mut Vec<ThingKey>,
-        modules: &mut Seen,
+        modules: &mut Seen<'g>,
     ) -> Resolution {
         let missing = Resolution::Unresolved(Reason::NoSuchMember);
         let Some((key, symbol)) = ty.thing().filter(|(key, _)| !seen.contains(key)) else { return missing };
@@ -492,9 +526,13 @@ impl<'g> Resolver<'g> {
         name: Name,
         meaning: Meaning,
         seen: &mut Vec<ThingKey>,
-        modules: &mut Seen,
+        modules: &mut Seen<'g>,
     ) -> Resolution {
         let missing = Resolution::Unresolved(Reason::NoSuchMember);
+        let of_package = Resolution::Ambiguous(Reason::UnknownReceiver);
+        // The more a part leaves open, the more it counts, and most if nobody knows what it is.
+        let known = [missing, Resolution::External, of_package];
+        let weight = |found| known.iter().position(|each| *each == found).unwrap_or(known.len());
         let is_of_values = members(ThingKey(0)) == ThingKey(0);
         // Inside of a block its own name stands for the whole type.
         let gives = |base: &FoundBase<'g>| gives_members(base) || base.kind == BaseKind::Adds && self.is_there(base);
@@ -514,24 +552,27 @@ impl<'g> Resolver<'g> {
                 ty @ (Ty::Named { .. } | Ty::Inline(..)) => self.inherited(&ty, members, name, meaning, seen, modules),
                 Ty::Module(Module::File(file)) => self.exported(file, name, meaning, modules).unwrap_or(missing),
                 ty if ty.is_of_platform() => Resolution::External,
+                // What a class extends is a class.
+                Ty::Outside(_) if base.kind == BaseKind::Extends => Resolution::External,
+                Ty::Outside(_) => of_package,
                 _ => Resolution::Unresolved(Reason::UnknownReceiver),
             };
             match found {
                 // A member of `A & B` is that of every part which has it.
                 Resolution::Target(symbol) if base.kind == BaseKind::Joins => joined.push(Target::Declaration(symbol)),
                 Resolution::Several(set) if base.kind == BaseKind::Joins => {
-                    joined.extend(self.sets.borrow()[set as usize].targets.iter().copied());
+                    let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+                    joined.extend(targets.iter().copied());
+                    open = rest.filter(|rest| weight(*rest) > weight(open)).unwrap_or(open);
                 }
                 Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => return found,
-                _ if found != missing => open = found,
+                _ if weight(found) > weight(open) => open = found,
                 _ => {}
             }
         }
         // A part that nobody knows can have the member as well.
-        if joined.is_empty() || !matches!(open, Resolution::External) && open != missing {
-            return open;
-        }
-        self.several(joined.into_iter(), None).unwrap_or(open)
+        let rest = (weight(open) == known.len()).then_some(open);
+        self.several(joined.into_iter(), rest).unwrap_or(open)
     }
 
     /// Whether there is something that a block adds to.
@@ -550,7 +591,7 @@ impl<'g> Resolver<'g> {
     fn held(&self, ty: &Ty<'g>, seen: &mut Vec<ThingKey>) -> Option<Ty<'g>> {
         let key = match ty {
             Ty::Promised(held) => return Some(held.as_ref().clone()),
-            Ty::Outside(Origin::Carrier) | Ty::Unknown => return Some(Ty::Unknown),
+            Ty::Outside(Origin::Carrier | Origin::Unread) | Ty::Unknown => return Some(Ty::Unknown),
             ty => ty.thing()?.0,
         };
         if seen.contains(&key) || seen.len() >= MAX_STEPS as usize {
@@ -573,67 +614,100 @@ impl<'g> Resolver<'g> {
 
     /// What is known about a name that the platform or a package declares.
     pub(crate) fn ecma_outside(&self, at: Written<'g>, id: UseId, receiver: Option<&Ty<'g>>) -> Ty<'g> {
-        let name = at.name(id);
+        let (name, way) = (at.name(id), self.way_of(at, id, receiver));
         // The key of a literal is no name of the platform, whatever it spells.
-        let is_key = || at.is_own() && self.facts.uses[id].place != Place::Bare;
-        let is_free = || !is_key() && !self.is_imported(at.file(), name);
-        if name.of.is_none() && GLOBAL_OBJECTS.contains(&name.name) && is_free() {
+        let is_key = at.is_own() && self.facts.uses[id].place != Place::Bare;
+        let is_free = name.of.is_none() && way.is_none() && !is_key;
+        if is_free && GLOBAL_OBJECTS.contains(&name.name) {
             return Ty::Module(Module::Globals);
         }
-        // Typed code gives an outside name no other value, so nobody there has to ask which import binds the name.
-        if self.facts.is_untyped && (name.of.is_some() || is_free()) && self.reader.is_given(name.name) {
+        // Typed code gives an outside name no other value.
+        if self.facts.is_untyped && (name.of.is_some() || is_free) && self.reader.is_given(name.name) {
             return Ty::Unknown;
         }
-        Ty::Outside(match receiver {
+        let of_receiver = || receiver.filter(|ty| self.is_unread(ty, &mut Vec::new())).map(|_| Origin::Handed);
+        let of_package = way.map_or_else(of_receiver, |seen| seen.package());
+        let is_made = of_package.is_none() && matches!(name.usage, Usage::Construct(_));
+        if let Some(made) = is_made.then(|| made_by_platform(&name, Ty::Unknown)).flatten() {
+            return made;
+        }
+        Ty::Outside(match (of_package, receiver) {
+            // A class of a package is as foreign as the package.
+            (Some(_), _) if matches!(name.usage, Usage::Type | Usage::Qualifier) => Origin::Unread,
+            (Some(origin), _) => origin,
             // An outside member can hand out what its receiver holds: `stores.pop()`.
-            Some(receiver) if receiver.touches_project() => Origin::Carrier,
+            (_, Some(receiver)) if receiver.touches_project() => Origin::Carrier,
             // Whatever a number or a string gives back is one as well, or a list of them.
-            Some(Ty::Plain) => Origin::Open,
+            (_, Some(Ty::Plain)) => Origin::Open,
             _ => self.origin(),
         })
     }
 
-    /// Whether an import can bind a bare name, so that the platform does not have to declare it.
-    fn is_imported(&self, file: FileId, name: NameShape) -> bool {
-        let has_binding = |unit| self.reader.bindings(unit, name.name).next().is_some();
-        matches!(name.bound, Bound::Import(_)) || self.unit_of(file).is_none_or(has_binding)
+    /// Whether a type is something of a package, or extends or joins it in one step or several. Whoever calls a generic
+    /// function can give it such a type as well.
+    fn is_unread(&self, ty: &Ty<'g>, seen: &mut Vec<ThingKey>) -> bool {
+        let Some((key, _)) = ty.thing() else {
+            return matches!(ty, Ty::Outside(Origin::Unread | Origin::Handed) | Ty::Applied(..) | Ty::Parameter { .. });
+        };
+        let is_new = !seen.contains(&key) && seen.len() < MAX_STEPS as usize;
+        seen.push(key);
+        let mut bases = self.bases(key).into_iter().filter(|base| is_new && gives_members(base));
+        bases.any(|base| self.is_unread(&self.eval_value(base.written), seen))
+    }
+
+    /// The way on which imports lead to something from outside: a bare name, which the platform does not have to declare
+    /// then, or a name of a module of the project.
+    fn way_of(&self, at: Written<'g>, id: UseId, receiver: Option<&Ty<'g>>) -> Option<Seen<'g>> {
+        let (name, mut seen) = (at.name(id), Seen::default());
+        let own = at.is_own().then(|| self.facts.uses[id].lexical);
+        let meaning = name.usage.meaning(self.rules);
+        let _found = match (name.bound, own, receiver) {
+            (Bound::Import(import), ..) | (_, Some(Lexical::Import(import)), _) => {
+                let (from, kind, by_require) = at.import(import);
+                Some(self.imported(at.file(), from, Loading::of(kind, by_require), kind, meaning, &mut seen))
+            }
+            (.., Some(Ty::Module(Module::File(module)))) => self.exported(*module, name.name, meaning, &mut seen),
+            (_, None, None) if name.of.is_none() => Some(self.module_name(at.file(), name.name, meaning, &mut seen)),
+            _ => None,
+        };
+        seen.import.is_some().then_some(seen)
     }
 
     /// What applying an outside generic type to types of the project gives: `Promise<T>` and the array types are
     /// understood, and a class of the platform has members of its own. Everything else can pass on members of its
     /// arguments, so nothing is known: `Pick<T, K>`, or a type from a package.
-    pub(crate) fn ecma_applied(&self, file: FileId, name: NameShape, args: &[Ty<'g>]) -> Ty<'g> {
-        const PASS_ON: [&str; 14] = [
-            "Awaited",
-            "ConstructorParameters",
-            "Exclude",
-            "Extract",
-            "InstanceType",
-            "NoInfer",
-            "Omit",
-            "OmitThisParameter",
-            "Parameters",
-            "Pick",
-            "Record",
-            "ReturnType",
-            "ThisParameterType",
-            "ThisType",
-        ];
-        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
-        if name.of.is_some() || self.is_imported(file, name) || is(&PASS_ON) {
-            return Ty::Unknown;
+    pub(crate) fn ecma_applied(&self, at: Written<'g>, id: UseId, args: &[Ty<'g>]) -> Ty<'g> {
+        const PASS_ON: &str = "Awaited ConstructorParameters Exclude Extract InstanceType NoInfer Omit Parameters \
+            OmitThisParameter Pick Record ReturnType ThisParameterType ThisType";
+        let name = at.name(id);
+        let passes_on = || PASS_ON.split(' ').any(|each| Name::new(each) == name.name);
+        if name.of.is_some() || self.way_of(at, id, None).is_some() || passes_on() {
+            let is_ours = |ty: &Ty| ty.touches_project() && !matches!(ty, Ty::Outside(Origin::Unread | Origin::Handed));
+            return if args.iter().any(is_ours) { Ty::Unknown } else { Ty::Outside(Origin::Handed) };
         }
-        let first = args.first().cloned().unwrap_or(Ty::Unknown);
-        if is(&["Promise", "PromiseLike"]) {
-            Ty::Promised(std::rc::Rc::new(first))
-        } else if is(&["Array", "ReadonlyArray", "Set", "ReadonlySet", "Iterable", "IterableIterator"]) {
-            Ty::Sequence(std::rc::Rc::new(first))
-        } else if is(&["Readonly", "Partial", "Required", "NonNullable"]) {
-            first.as_written()
-        } else {
-            Ty::Outside(Origin::Carrier)
-        }
+        // What another type is given makes no difference to its own members.
+        let other = || Ty::Applied(Rc::new(Ty::Outside(Origin::Unread)), Rc::default());
+        let held = args.iter().find(|ty| ty.touches_project()).or(args.first());
+        made_by_platform(&name, held.cloned().unwrap_or(Ty::Unknown)).unwrap_or_else(other)
     }
+}
+
+/// What a type or a class of the platform makes of what it holds, if it hands on none of its members, or all of them.
+fn made_by_platform<'g>(name: &NameShape, held: Ty<'g>) -> Option<Ty<'g>> {
+    let is = |names: &str| names.split(' ').any(|each| Name::new(each) == name.name);
+    Some(match name.usage {
+        _ if is("Promise PromiseLike") => Ty::Promised(Rc::new(held)),
+        // They hold pairs.
+        _ if is("Map ReadonlyMap WeakMap") && held.touches_project() => Ty::Sequence(Rc::new(Ty::Unknown)),
+        _ if is("Array Iterable IterableIterator Map ReadonlyArray ReadonlyMap ReadonlySet Set WeakMap WeakSet") => {
+            Ty::Sequence(Rc::new(held))
+        }
+        _ if is("Date FormData Headers RegExp URL URLSearchParams") => Ty::Plain,
+        // The second argument can hold a cause.
+        Usage::Construct(Some(1)) if is("Error RangeError SyntaxError TypeError") => Ty::Plain,
+        _ if is("NonNullable Partial Readonly Required") => held.as_written(),
+        _ => return None,
+    })
 }
 
 /// Whether a type has the members of the base.

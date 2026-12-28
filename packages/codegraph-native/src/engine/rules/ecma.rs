@@ -50,7 +50,7 @@ pub(super) static RULES: Rules = Rules {
     key: |resolver, id, name, of| resolver.ecma_key(id, name, of),
     outside: |resolver, at, id, receiver, args| match args {
         [] => resolver.ecma_outside(at, id, receiver),
-        _ => resolver.ecma_applied(at.file(), at.name(id), args),
+        _ => resolver.ecma_applied(at, id, args),
     },
     built_in_call: |_, _, _, _| None,
     // A property may hold any of several functions.
