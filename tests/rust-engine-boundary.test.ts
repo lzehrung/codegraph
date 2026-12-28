@@ -250,6 +250,97 @@ send(quiet + mail.size);
   }
   const byPlace = new Intl.Collator("en", { numeric: true }).compare;
 
+  it.each([
+    ["a plain attribute", '<Card title="x" />'],
+    ["a binding", "<Card bind:title={value} />"],
+    ["a shorthand", "<Card {title} />"],
+    ["an attribute behind an arrow function", "<Card onclose={() => (value = '')} title={value} />"],
+    [
+      "one behind a whole body",
+      '<Card\n  on:close={() => {\n    if (value > 1) close({ all: 1 });\n  }}\n  title="x"\n/>',
+    ],
+    ["one behind an attachment", '<Card {@attach (node) => use(node)} title="x" />'],
+    ["one behind a brace that nothing closes", '<!-- one { --><Card title="x" />'],
+    ["a dynamic component", '<svelte:component this={Card} title="x" />'],
+    ["a snippet", "<Card>{#snippet title()}x{/snippet}</Card>"],
+    ["nothing", "<Card onclose={() => (value = '')} />{title} the title = none", "complete"],
+    ["an element of any name", '<svelte:element this="b" title="x" />', "complete"],
+  ])("finds what a Svelte tag sets in a component: %s", async (_form, markup, state = "partial") => {
+    const page = `<script lang="ts">\nimport Card from "./Card.svelte";\nlet value, title;\n</script>\n${markup}\n`;
+    const props = "export interface Props { title: string }\n";
+    const card = (script: string): string =>
+      `<script lang="ts">\n${script}\nconst size = title.length;\n</script>{size}\n`;
+    const legacy = await project({ "Card.svelte": card("export let title = '';"), "Page.svelte": page });
+    expect((await listed(legacy, await build(legacy, "rust"), "Card.svelte", "title"))[0]).toMatch(state);
+    const runes = card('import type { Props } from "./props";\nconst { title }: Props = $props();');
+    const typed = await project({ "props.ts": props, "Card.svelte": runes, "Page.svelte": page });
+    const session = createAgentSession({ root: typed, buildOptions: BUILD, freshness: { policy: "manual" } });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const preview = await previewRenameInSnapshot(await session.loadProject(), {
+      root: typed,
+      handle: "symbol:props.ts:title:1:26",
+      newName: "fresh",
+    });
+    expect(preview.safe).toBe(state === "complete");
+  });
+
+  it.each([
+    ["a property by its bare name", "vue", "<b>{{ title }}</b>", "title: string", "partial"],
+    ["one with hyphens", "vue", '<Card card-title="x" />', "cardTitle: string", "partial"],
+    ["an event with hyphens", "vue", '<Card @card-title="go" />', "cardTitle: []", "partial"],
+    ["one of a dynamic component", "vue", '<component :is="go" title="x" />', "title: string", "partial"],
+    ["the variable of a directive", "vue", "<input v-title />", "vTitle: string", "complete"],
+    ["an element of the page", "vue", "<svg><title>x</title></svg>", "title: string", "complete"],
+    ["a modifier", "vue", '<b @click.title="go">x</b>', "title: string", "complete"],
+    ["a part of a name", "vue", '<b :aria-title="1">x</b>', "title: string", "complete"],
+    ["a value from a slot", "svelte", '<b slot="all" let:title>x</b>', "title: string", "partial"],
+    ["the class of an element", "svelte", "<b class:title={go}>x</b>", "title: string", "complete"],
+    ["a pattern", "svelte", "{#each go() as { title }}x{/each}", "title: string", "partial"],
+    ["the key of an object", "svelte", "<b use:go={{ title: 1 }}>x</b>", "title: string", "partial"],
+    ["a variable", "svelte", "<b>{title}</b>", "title: string", "complete"],
+    ["a variable in front of quotes", "svelte", "<b>{title + go()['size']}</b>", "title: string", "complete"],
+    ["one beside quotes", "svelte", "<b class={go('size')}>{'}'} {title}</b>", "title: string", "complete"],
+    ["a name in quotes", "svelte", "<b>{go()['title']}</b>", "title: string", "partial"],
+    ["a name in the text of a template", "svelte", "<b>{go()[`a ${1} title`]}</b>", "title: string", "partial"],
+  ])("reads %s in the markup of %s: %s", async (_form, extension, markup, member, state) => {
+    const script = 'import type { All } from "./all";\nfunction go(all?: All) {}';
+    const text = `<script setup lang="ts">\n${script}\n</script>\n<template>${markup}</template>\n`;
+    const root = await project({
+      "all.ts": `export interface All { ${member} }\n`,
+      "values.ts": "export const title = 1;\nexport const cardTitle = 2;\nexport const vTitle = 3;\n",
+      [`Card.${extension}`]: extension === "vue" ? text : text.replaceAll(/ setup|<.?template>/g, ""),
+    });
+    const index = await build(root, "rust");
+    expect((await listed(root, index, "all.ts", { line: 1, column: 24 }))[0]).toMatch(state);
+    expect((await listed(root, index, "values.ts", member.split(":")[0]!))[0]).toBe("complete");
+  });
+
+  it.each([
+    ["Card.svelte", "<a href={`https://kit.dev/${kit.title}`}>x</a>"],
+    ["Card.vue", '<template><a :href="`https://kit.dev/${kit.title}`">x</a></template>'],
+  ])("reads a member of a module behind an address (%s)", async (file, markup) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const root = await project({
+      "kit.ts": "export const title = 1;\nexport const size = 2;\n",
+      [file]: `<script${setup}>\nimport * as kit from "./kit";\n</script>\n${markup}\n`,
+    });
+    const index = await build(root, "rust");
+    expect((await listed(root, index, "kit.ts", "title"))[0]).toMatch("partial");
+    expect((await listed(root, index, "kit.ts", "size"))[0]).toBe("complete");
+  });
+
+  it.each([
+    ['<Card title={2} aria-title="x" on:title={go} />', "complete"],
+    ["<Card {title} />", "partial"],
+    ["<Card size={title} />", "partial"],
+    ["<Card {...pick(all-title)} />", "partial"],
+    ["<input bind:title />", "partial"],
+  ])("tells what a tag sets from the variable that it reads: %s", async (markup, state) => {
+    const script = 'import Card from "kit";\nlet title = 1;\nconst go = () => title;';
+    const root = await project({ "Page.svelte": `<script lang="ts">\n${script}\n</script>\n${markup}\n` });
+    expect((await listed(root, await build(root, "rust"), "Page.svelte", "title"))[0]).toMatch(state);
+  });
+
   it("reads a Svelte store behind `$`, and no variable that a rune of its name has made", async () => {
     const script = [
       "const count = make();",

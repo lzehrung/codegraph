@@ -1,6 +1,8 @@
 //! The edges of the detailed symbol graph. Its nodes are the declarations and imports of the modules themselves.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::definition::data_behind;
 use super::{is_type, name_in, qualifier, Declared, Through};
@@ -34,6 +36,8 @@ pub(crate) struct Edge {
     pub label: EdgeLabel,
     /// Where the file of `from` writes it.
     pub site: Option<Span>,
+    /// Whether others are meant to replace `from`.
+    pub is_overridable: bool,
 }
 
 /// Where a call stands that no named function contains.
@@ -68,14 +72,26 @@ pub(crate) enum Extent {
 /// The edges that start in `files`, file by file. What members of related types mean to each other is left to the
 /// pass over the finished graph, which also sees the files of other engines.
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
-    let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
+    let view = Mutex::new(Arc::new(generation.aside()));
+    let latest = || view.lock().unwrap_or_else(PoisonError::into_inner);
+    // Whoever starts the largest file last keeps all other threads waiting, so it goes first.
+    let mut order: Vec<_> = files.iter().copied().enumerate().collect();
+    order.sort_by_key(|(_, file)| Reverse(generation.head(*file).map_or(0, FileFacts::bytes_at_rest)));
+    let mut parts = parallel::map(&order, parallel::threads_for(files.len(), threads), |&(place, file)| {
+        let generation = latest().clone();
         let mut part =
-            FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashedSet::default() };
+            FileGraph { generation: &generation, file, extent, graph: Graph::default(), seen: HashedSet::default() };
         part.collect();
-        part.graph
+        // Nobody waits for the others. A view that has opened much goes with the last file that still reads it.
+        let mut latest = latest();
+        if let Some(next) = generation.settled().filter(|_| Arc::ptr_eq(&latest, &generation)) {
+            *latest = Arc::new(next);
+        }
+        (place, part.graph)
     });
+    parts.sort_unstable_by_key(|(place, _)| *place);
     let mut whole = Graph::default();
-    for part in parts {
+    for (_, part) in parts {
         whole.edges.extend(part.edges);
         whole.outer_calls.extend(part.outer_calls);
     }
@@ -98,7 +114,7 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
-            let is_from_here = match results.uses[id.index()] {
+            let is_from_here = match results.of(id) {
                 Resolution::Local(_) => true,
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
@@ -120,7 +136,8 @@ impl<'g> FileGraph<'g> {
 
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>) {
         if site.is_some() || self.seen.insert((from, to, label)) {
-            self.graph.edges.push(Edge { from, to, label, site });
+            let is_overridable = from.get(self.generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
+            self.graph.edges.push(Edge { from, to, label, site, is_overridable });
         }
     }
 

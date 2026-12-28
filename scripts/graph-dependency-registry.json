@@ -1728,10 +1728,16 @@
     {
       "file": "src/indexer/workspace-symbols.ts",
       "kind": "module-scan",
+      "site": "const modules = Array.from(index.byFile.values(), (module): SymbolModule => {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the workspace_symbols tool."
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "kind": "module-scan",
       "site": "for (const moduleIndex of index.byFile.values()) {",
       "key": "none",
-      "reason": "Not read by a detailed-graph unit: the workspace_symbols tool.",
-      "count": 3
+      "reason": "Not read by a detailed-graph unit: the workspace_symbols tool."
     },
     {
       "file": "src/indexer/workspace-symbols.ts",

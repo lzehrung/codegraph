@@ -26,12 +26,6 @@ export type EngineModule = {
   note?: string;
 };
 
-/** What a symbol graph shows of a declaration. */
-export type DeclarationOutline = Pick<
-  SymbolDef,
-  "file" | "localName" | "kind" | "docstring" | "lineSpan" | "complexity"
-> & { range: { start: { index?: number } } };
-
 /** Which rules of its own the index has for the family of a file. */
 type FamilyMarks = { isEcma: boolean; isPython: boolean };
 
@@ -316,28 +310,18 @@ export class EngineDeclarations {
 
   /** The declaration at a place in the list, the same object each time. */
   make(place: number): SymbolDef {
-    return (this.made[place] ??= this.decode(place));
+    return (this.made[place] ??= this.look(place));
   }
 
-  /** What the function or method with this number can be called with, for somebody who does not keep it. */
+  /** The declaration at a place in the list, for somebody who does not keep it. */
+  look(place: number): SymbolDef {
+    return this.made[place] ?? decodeDeclaration(this.decls, place * DECL_WORDS, this.strings, this.file, this.family);
+  }
+
+  /** What the function or method with this number can be called with. */
   callable(number: number): CallableIdentity | undefined {
     const place = this.placeOf(number);
-    return place === undefined ? undefined : (this.made[place] ?? this.decode(place)).callable;
-  }
-
-  /** What a symbol graph shows of the declaration, for somebody who does not keep it. */
-  outline(place: number): DeclarationOutline {
-    const kind = KINDS[this.word(place, 2)]!;
-    const range = { start: { index: this.word(place, 6) } };
-    const outline: DeclarationOutline = { file: this.file, localName: this.nameAt(place), kind, range, lineSpan: 1 };
-    if (kind === SymbolKind.Function || kind === SymbolKind.Class) outline.complexity = 1;
-    const doc = this.word(place, 13);
-    if (doc) outline.docstring = this.strings[doc - 1]!;
-    return outline;
-  }
-
-  private decode(place: number): SymbolDef {
-    return decodeDeclaration(this.decls, place * DECL_WORDS, this.strings, this.file, this.family);
+    return place === undefined ? undefined : this.look(place).callable;
   }
 
   private word(place: number, at: number): number {
@@ -350,13 +334,30 @@ export function isEngineModule(module: ModuleIndex): boolean {
   return listsOf.has(module);
 }
 
-/** Shows what a module declares to somebody who keeps none of it, and makes no lasting object for it. */
-export function visitLocals(module: ModuleIndex, show: (local: DeclarationOutline) => void): void {
+/**
+ * Shows what a module declares to somebody who keeps none of it, and makes no lasting object for it. The names that
+ * `isWanted` refuses cost less still. {@link localAt} gives a definition to keep.
+ */
+export function visitLocals(
+  module: ModuleIndex,
+  show: (local: SymbolDef, place: number) => void,
+  isWanted: (name: string) => boolean = () => true,
+): void {
   const unread = unreadDeclarations(module);
-  if (!unread) return module.locals.forEach((local) => show(local));
-  for (let place = 0; place < unread.length; place += 1) {
-    if (!unread.has(place, FLAG.unlisted)) show(unread.outline(place));
+  if (!unread) {
+    module.locals.forEach((local, place) => {
+      if (isWanted(local.localName)) show(local, place);
+    });
+    return;
   }
+  for (let place = 0; place < unread.length; place += 1) {
+    if (!unread.has(place, FLAG.unlisted) && isWanted(unread.nameAt(place))) show(unread.look(place), place);
+  }
+}
+
+/** The definition at the place where {@link visitLocals} has just shown it, as the lists of the module hold it. */
+export function localAt(module: ModuleIndex, place: number): SymbolDef {
+  return unreadDeclarations(module)?.make(place) ?? module.locals[place]!;
 }
 
 /** Finds the locals of a module by name, in a form that both names get, and makes an object only for those it finds. */

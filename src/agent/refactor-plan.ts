@@ -26,7 +26,7 @@ import {
   type AgentProjectSnapshot,
   type AgentSession,
 } from "./session.js";
-import { buildSymbolLookup, type SymbolLookup } from "./symbol-lookup.js";
+import { definitionWithId } from "./symbol-lookup.js";
 import { type AgentFollowUp, toolFollowUp } from "./follow-ups.js";
 
 export type RefactorPlanRequest = {
@@ -90,7 +90,6 @@ export async function buildRefactorPlanInSnapshot(
   const callerLimit = boundedSectionLimit(request.maxCallers, DEFAULT_REFACTOR_RELATION_LIMIT, "maxCallers");
   const hierarchyLimit = boundedSectionLimit(request.maxHierarchy, DEFAULT_REFACTOR_RELATION_LIMIT, "maxHierarchy");
   const provenance = semanticProvenance(snapshot);
-  const lookup = buildSymbolLookup(snapshot);
 
   const referenceResult = await findReferences(
     snapshot.index,
@@ -125,8 +124,8 @@ export async function buildRefactorPlanInSnapshot(
     depth: 1,
     limit: callerLimit,
   });
-  const callers = normalizeCallSection(snapshot, lookup, callersResult, "incoming", provenance);
-  const callees = normalizeCallSection(snapshot, lookup, calleesResult, "outgoing", provenance);
+  const callers = normalizeCallSection(snapshot, callersResult, "incoming", provenance);
+  const callees = normalizeCallSection(snapshot, calleesResult, "outgoing", provenance);
 
   const supertypesResult = findTypeHierarchy(snapshot.symbolGraph, resolved.id, "super", {
     depth: 10,
@@ -136,8 +135,8 @@ export async function buildRefactorPlanInSnapshot(
     depth: 10,
     limit: hierarchyLimit,
   });
-  const supertypes = normalizeHierarchySection(snapshot, lookup, supertypesResult, "super", provenance);
-  const subtypes = normalizeHierarchySection(snapshot, lookup, subtypesResult, "sub", provenance);
+  const supertypes = normalizeHierarchySection(snapshot, supertypesResult, "super", provenance);
+  const subtypes = normalizeHierarchySection(snapshot, subtypesResult, "sub", provenance);
 
   const implementationResult = queryImplementations(snapshot.index, snapshot.symbolGraph, resolved.id, {
     limit: hierarchyLimit,
@@ -146,7 +145,7 @@ export async function buildRefactorPlanInSnapshot(
   const sectionIssues: RefactorPlanSectionIssue[] = [];
   if (implementationResult.status === "ok") {
     for (const entry of implementationResult.implementations) {
-      const def = lookup.defById.get(entry.symbolId);
+      const def = definitionWithId(snapshot, entry.symbolId);
       if (!def) continue;
       implementations.push({
         symbol: semanticSymbolFromDef(snapshot, def),
@@ -240,24 +239,22 @@ export async function buildRefactorPlanInSnapshot(
 
 function normalizeCallSection(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   result: CallHierarchyResult,
   direction: CallHierarchyDirection,
   provenance: SemanticProvenance,
 ): CallHierarchyEntry[] {
   if (result.status !== "ok" || result.direction !== direction) return [];
-  return callHierarchyEntries(snapshot, lookup, result.entries, provenance);
+  return callHierarchyEntries(snapshot, result.entries, provenance);
 }
 
 function normalizeHierarchySection(
   snapshot: AgentProjectSnapshot,
-  lookup: SymbolLookup,
   result: TypeHierarchyResult,
   direction: TypeHierarchyDirection,
   provenance: SemanticProvenance,
 ): TypeHierarchyRelation[] {
   if (result.status !== "ok" || result.direction !== direction) return [];
-  return typeHierarchyRelations(snapshot, lookup, result.relations, provenance);
+  return typeHierarchyRelations(snapshot, result.relations, provenance);
 }
 
 function callOmitted(result: CallHierarchyResult): number {

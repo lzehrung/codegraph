@@ -3,15 +3,28 @@
 //! The bytes are the fields in the order written below, without names, versions or padding. They mean nothing to another
 //! build of the engine, so a store keeps them under the hash of the sources that `build.rs` makes.
 
+use std::fmt;
+use std::sync::OnceLock;
+
+use super::builder::ROOT_PATH;
 use super::*;
 
-/// Bytes that a store owns.
+/// Bytes that somebody else can have as well, such as a store.
 pub(crate) type Bytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 pub(crate) trait Stored: Sized {
     fn put(&self, out: &mut Vec<u8>);
     /// Nothing if the bytes end too early or mean no such value.
     fn take(from: &mut &[u8]) -> Option<Self>;
+
+    /// The same for one in a list, which can leave out what follows from the one before it.
+    fn put_after(&self, _last: Option<&Self>, out: &mut Vec<u8>) {
+        self.put(out);
+    }
+
+    fn take_after(_last: Option<&Self>, from: &mut &[u8]) -> Option<Self> {
+        Self::take(from)
+    }
 }
 
 impl Stored for u8 {
@@ -116,7 +129,6 @@ macro_rules! stored_text {
 stored_text! {
     Box<str>: |text| text, |text| text.into();
     Arc<str>: |text| text, |text| text.into();
-    NameText: |name| &name.text, |text| Self { name: Name::new(text), text: text.into() };
 }
 
 impl<T> Stored for Id<T> {
@@ -140,6 +152,41 @@ impl<T: Stored> Stored for Option<T> {
     }
 }
 
+/// How long each text is, and then all of them.
+impl Stored for Names {
+    fn put(&self, out: &mut Vec<u8>) {
+        (self.ends.len() as u32).put(out);
+        let starts = std::iter::once(&0).chain(&self.ends);
+        self.ends.iter().zip(starts).for_each(|(end, start)| (end - start).put(out));
+        out.extend_from_slice(self.texts.as_bytes());
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        let lens = Vec::<u32>::take(from)?;
+        let (texts, rest) = from.split_at_checked(lens.iter().map(|len| *len as usize).sum())?;
+        *from = rest;
+        let mut texts = std::str::from_utf8(texts).ok()?;
+        let mut names = Self::default();
+        for len in lens {
+            let (text, others) = texts.split_at_checked(len as usize)?;
+            names.push(Name::new(text), text);
+            texts = others;
+        }
+        names.shrink();
+        Some(names)
+    }
+}
+
+impl<T: Stored> Stored for Arc<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (**self).put(out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        T::take(from).map(Self::new)
+    }
+}
+
 impl<A: Stored, B: Stored> Stored for (A, B) {
     fn put(&self, out: &mut Vec<u8>) {
         self.0.put(out);
@@ -151,32 +198,121 @@ impl<A: Stored, B: Stored> Stored for (A, B) {
     }
 }
 
-impl<T: Stored> Stored for Later<T> {
+/// All facts of a file as bytes, a third of the room that they take otherwise.
+#[derive(Clone)]
+pub(crate) struct AtRest {
+    pub bytes: Bytes,
+    /// Where they start.
+    pub at: usize,
+}
+
+impl AtRest {
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        &(*self.bytes).as_ref()[self.at..]
+    }
+}
+
+/// The details of a file, or the bytes that have them.
+pub(crate) struct Later {
+    read: OnceLock<Box<Details>>,
+    at_rest: Option<AtRest>,
+}
+
+impl From<Details> for Later {
+    fn from(details: Details) -> Self {
+        Self { read: Box::new(details).into(), at_rest: None }
+    }
+}
+
+impl Deref for Later {
+    type Target = Details;
+
+    fn deref(&self) -> &Details {
+        self.read.get_or_init(|| {
+            let at_rest = self.at_rest.as_ref().expect("the bytes have what is not here");
+            // They stand in front of the other facts.
+            Box::new(Details::take(&mut at_rest.as_slice()).expect("this engine wrote them"))
+        })
+    }
+}
+
+impl DerefMut for Later {
+    fn deref_mut(&mut self) -> &mut Details {
+        let _: &Details = self;
+        self.read.get_mut().expect("just read")
+    }
+}
+
+/// A copy of the facts around them has none of the details that somebody has read.
+impl Clone for Later {
+    fn clone(&self) -> Self {
+        Self { read: OnceLock::new(), at_rest: self.at_rest.clone() }
+    }
+}
+
+impl fmt::Debug for Later {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        (**self).fmt(formatter)
+    }
+}
+
+impl Stored for Later {
     fn put(&self, out: &mut Vec<u8>) {
         (**self).put(out);
     }
 
     fn take(from: &mut &[u8]) -> Option<Self> {
-        T::take(from).map(Self::from)
+        Details::take(from).map(Self::from)
     }
 }
 
 impl FileFacts {
-    /// Leaves the details where these facts start in the bytes of a store, until somebody asks for them.
-    pub(crate) fn leave_details(&mut self, bytes: Bytes, at: usize) {
-        let read = move || Details::take(&mut &(*bytes).as_ref()[at..]).expect("they were read there before");
-        self.details = Later::new(Box::new(read));
+    pub(crate) fn to_rest(&self) -> AtRest {
+        let mut bytes = Vec::new();
+        self.put(&mut bytes);
+        bytes.shrink_to_fit();
+        AtRest { bytes: Arc::new(bytes), at: 0 }
     }
 
-    /// Works out the details now.
-    pub(crate) fn read_details(&self) {
-        Later::force(&self.details);
+    pub(crate) fn from_rest(at_rest: &AtRest) -> Self {
+        Self::take(&mut at_rest.as_slice()).expect("this engine wrote them")
+    }
+
+    /// The same with all details at hand.
+    pub(crate) fn opened(&self) -> Self {
+        // They stand in front of the other facts.
+        let details = self.at_rest().and_then(|at_rest| Details::take(&mut at_rest.as_slice()));
+        Self { details: details.expect("only a file at rest is opened").into(), ..self.clone() }
+    }
+
+    pub(crate) fn bytes_at_rest(&self) -> usize {
+        self.at_rest().map_or(0, |at_rest| at_rest.as_slice().len())
+    }
+
+    /// The same with the details left to the bytes that have them.
+    pub(crate) fn closed(&self, at_rest: AtRest) -> Self {
+        Self { details: Later { read: OnceLock::new(), at_rest: Some(at_rest) }, ..self.clone() }
+    }
+
+    /// The bytes that have the details, if they are not here.
+    pub(crate) fn at_rest(&self) -> Option<&AtRest> {
+        self.details.at_rest.as_ref()
+    }
+
+    /// Whether somebody asked these facts for a detail that only the bytes have. Then it stays here for good.
+    #[cfg(test)]
+    pub(crate) fn is_opened(&self) -> bool {
+        self.at_rest().is_some() && self.details.read.get().is_some()
     }
 }
 
 fn put_all<T: Stored>(items: &[T], out: &mut Vec<u8>) {
     (items.len() as u32).put(out);
-    items.iter().for_each(|item| item.put(out));
+    let mut last = None;
+    for item in items {
+        item.put_after(last, out);
+        last = Some(item);
+    }
 }
 
 impl<T: Stored> Stored for Vec<T> {
@@ -189,7 +325,7 @@ impl<T: Stored> Stored for Vec<T> {
         // Every item takes a byte at least.
         let mut items = Self::with_capacity(len.min(from.len()));
         for _ in 0..len {
-            items.push(T::take(from)?);
+            items.push(T::take_after(items.last(), from)?);
         }
         Some(items)
     }
@@ -250,14 +386,66 @@ macro_rules! stored_variants {
     )+ };
 }
 
+/// Every field of the rows that make up most of a file. The later ones mostly are as usual, which can also mean as in the
+/// row before. A number in front has a bit for each that is not, and only those are written.
+macro_rules! stored_rows {
+    ($($type:ident after $last:ident { $($field:ident),+; $($rare:ident = $usual:expr),+ })+) => { $(
+        impl Stored for $type {
+            fn put(&self, out: &mut Vec<u8>) {
+                self.put_after(None, out);
+            }
+
+            fn take(from: &mut &[u8]) -> Option<Self> {
+                Self::take_after(None, from)
+            }
+
+            fn put_after(&self, $last: Option<&Self>, out: &mut Vec<u8>) {
+                let Self { span, $($field,)+ $($rare),+ } = self;
+                let rare = [$(*$rare != $usual),+];
+                rare.iter().rev().fold(0, |bits, is_rare| bits << 1 | u32::from(*is_rare)).put(out);
+                span.start.wrapping_sub($last.map_or(0, |last| last.span.start)).put(out);
+                (span.end - span.start).put(out);
+                $($field.put(out);)+
+                let mut rare = rare.into_iter();
+                $(if rare.next() == Some(true) { $rare.put(out); })+
+            }
+
+            fn take_after($last: Option<&Self>, from: &mut &[u8]) -> Option<Self> {
+                let mut bits = u32::take(from)?;
+                let start = u32::take(from)?.wrapping_add($last.map_or(0, |last| last.span.start));
+                let span = Span { start, end: start.checked_add(u32::take(from)?)? };
+                $(let $field = &Stored::take(from)?;)+
+                $(
+                    let $rare = if bits & 1 == 1 { Stored::take(from)? } else { $usual };
+                    bits >>= 1;
+                )+
+                (bits == 0).then_some(Self { span, $($field: *$field,)+ $($rare),+ })
+            }
+        }
+    )+ };
+}
+
+stored_rows! {
+    Use after last {
+        name;
+        lexical = Lexical::Free, place = Place::Bare, usage = Usage::Read, is_spaced = false,
+        scope = last.map_or(ScopeId::new(0), |last| last.scope), opened = None
+    }
+    Decl after last {
+        name, kind, meaning, flags, stable;
+        scope = last.map_or(ScopeId::new(0), |last| last.scope), typing = Typing::Unknown,
+        path = DeclKind::side(*kind, own_file_path(*stable)), container = last.map_or(ROOT_PATH, |last| last.container),
+        visible_from = 0, signature = None, doc = None, implementation = None, narrows = None
+    }
+    Scope after last {
+        parent, kind, body;
+        container = last.map_or(ROOT_PATH, |last| last.container), decl = None,
+        unnamed = Unnamed::Function, opening = None, is_discarded = false
+    }
+}
+
 stored_fields! {
     List { start, len }
-    Scope { parent, span, kind, container, unnamed, is_discarded, decl, body, opening }
-    Decl {
-        name, span, doc, kind, meaning, flags, scope, container, path, stable, visible_from, typing, signature, narrows,
-        implementation
-    }
-    Use { name, span, scope, place, usage, lexical, opened, is_spaced }
     Signature { receiver, params, results, min_args, max_args }
     Base { of, kind, term, at, scope, place }
     Constraint { decl, first, end, term }

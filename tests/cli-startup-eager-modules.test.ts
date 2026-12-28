@@ -228,6 +228,28 @@ describe("CLI startup eager module loading", () => {
     expect(loadsSchema()).toBe(true);
   });
 
+  it("finds the saved search index of a project without loading how caches are located", () => {
+    const root = mkTmpDirSync("codegraph-saved-search-");
+    const script = path.join(root, "ask.mjs");
+    const module = pathToFileURL(path.resolve("dist", "mcp", "stdio-warmup.js")).href;
+    fs.writeFileSync(
+      script,
+      `import { needsStdioWarmup } from ${JSON.stringify(module)};
+console.log(await needsStdioWarmup(new Map([["--root", [process.argv[2]]]])));`,
+    );
+    const cache = path.join(root, ".codegraph", "cache", "index-v1");
+    fs.mkdirSync(cache, { recursive: true });
+
+    const missing = countDistModulesLoaded([root], script);
+    expect(missing.stdout.trim()).toBe("true");
+    expect(missing.count).toBeGreaterThan(1);
+
+    fs.writeFileSync(path.join(cache, "search-v1.sqlite"), "");
+    const saved = countDistModulesLoaded([root], script);
+    expect(saved.stdout.trim()).toBe("false");
+    expect(saved.modules).toEqual([module]);
+  });
+
   it("runs a bundled query from two files, without the modules that only servers and worker pools need", () => {
     const root = mkTmpDirSync("codegraph-eager-query-");
     fs.writeFileSync(path.join(root, "main.ts"), "export function start(): void {}\n");

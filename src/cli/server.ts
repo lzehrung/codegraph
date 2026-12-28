@@ -1065,6 +1065,19 @@ async function issueStdioTicket(
   console.log(JSON.stringify({ port: Number(new URL(owner.url).port), pid: owner.pid, ticket, answer }));
 }
 
+/** Only a clean stop releases the private credential. Check under the same lease as retirement. */
+export async function ownerStillRegistered(owner: SharedOwnerConnection): Promise<boolean> {
+  try {
+    await assertSharedOwnerConnection(owner);
+    return true;
+  } catch (error) {
+    return withServerLifecycleLock(owner.root, async () => {
+      if (await readServerLifecycleCredential(owner.root, owner.credentialId)) throw error;
+      return false;
+    });
+  }
+}
+
 /** Reprove a captured owner without restarting it or recomputing its runtime/configuration fingerprint. */
 export async function assertSharedOwnerConnection(owner: SharedOwnerConnection): Promise<void> {
   const status = await readServerStatus(owner.root);

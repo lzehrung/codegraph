@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::engine::answers::{
     graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
 };
-use crate::engine::facts::{Beside, Language, Script, UseId};
-use crate::engine::generation::{Generation, UpdateStats};
+use crate::engine::facts::{Beside, FileFacts, Language, Script, UseId};
+use crate::engine::generation::{Generation, UpdateStats, MOST_OPEN};
 use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
 use crate::engine::tables::{FileId, PathRules};
 use crate::engine::text::Span;
@@ -22,6 +22,7 @@ pub(super) fn on_deep_stack(work: impl FnOnce() + Send + 'static) {
 pub(super) struct Fixture {
     now: Arc<Generation>,
     fold_case: bool,
+    room: usize,
     files: BTreeMap<String, String>,
     pub last: UpdateStats,
 }
@@ -38,8 +39,9 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
 }
 
 /// The script of a `.part` file. Its lines that start with `<` are something else and use each of their words: behind a
-/// dot as a member, elsewhere as a name, and in a line that starts with `<<` also as a member. Behind a `$` it is a store,
-/// and behind `<?` nobody knows.
+/// dot as a member, behind a `-` as a key, elsewhere as a name, in a line that starts with `<<` also as a key, and in front
+/// of a `/` as one if the script writes it. In front of a `=` it sets something, behind a `$` it is a store, and behind `<?`
+/// nobody knows.
 /// What stands between a line `<>` and the next such line has a scope of its own.
 fn script_in(path: &str, source: &str) -> Option<Script> {
     if !path.ends_with(".part") {
@@ -56,10 +58,15 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
         for word in line.split_inclusive(|each: char| !each.is_alphanumeric()) {
             let name = word.trim_end_matches(|each: char| !each.is_alphanumeric());
             let span = Span { start: at, end: at + name.len() as u32 };
-            let is_bare = before != '.' && !line.starts_with("<?");
-            let is_member = before == '.' || line.starts_with("<<");
-            let (is_stored, name) = (before == '$', name.to_string());
-            beside.extend((!name.is_empty()).then(|| Beside { name, span, is_bare, is_member, is_stored }));
+            let is_bare = before != '.' && before != '-' && !line.starts_with("<?");
+            let is_member = before == '.';
+            let is_key = before == '-' || line.starts_with("<<");
+            let (is_set, is_stored) = (word.ends_with('='), before == '$');
+            let is_own_key = word.ends_with('/');
+            if !name.is_empty() {
+                let name = name.to_string();
+                beside.push(Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored });
+            }
             before = word.chars().last().unwrap();
             at += word.len() as u32;
         }
@@ -109,9 +116,15 @@ impl Fixture {
 
     /// A project on a file system that may take two spellings of a path for one file.
     pub(super) fn on_disk(files: &[(&str, &str)], fold_case: bool) -> Self {
+        Self::with_room(files, fold_case, MOST_OPEN)
+    }
+
+    /// A project in which so many bytes of closed files can stay open for the next question.
+    pub(super) fn with_room(files: &[(&str, &str)], fold_case: bool, room: usize) -> Self {
         let mut fixture = Self {
-            now: Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case })),
+            now: Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case }, room)),
             fold_case,
+            room,
             files: files.iter().map(|(path, text)| (format!("/p/{path}"), text.to_string())).collect(),
             last: UpdateStats::default(),
         };
@@ -122,7 +135,7 @@ impl Fixture {
     /// The same files, none of them read yet, in an engine that never saw another state.
     pub(super) fn unread(&self) -> Self {
         let rules = PathRules { root: "/p".into(), fold_case: self.fold_case };
-        Self { now: Arc::new(Generation::empty(rules)), ..self.clone() }
+        Self { now: Arc::new(Generation::empty(rules, self.room)), ..self.clone() }
     }
 
     /// Writes a file, or deletes it, and makes the next generation.
@@ -252,7 +265,7 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
         let results = generation.results(file).unwrap();
         for (id, each) in facts.uses.iter() {
             let from = place(generation, file, each.span.start, facts.text(each.name));
-            lines.push(format!("{from} -> {}", describe(generation, file, results.uses[id.index()])));
+            lines.push(format!("{from} -> {}", describe(generation, file, results.of(id))));
         }
         let imports = generation.imports(file).unwrap();
         let leads = imports.targets.iter().map(|target| Some(*target)).chain(imports.exports.iter().copied());
@@ -289,6 +302,9 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
     lines.extend(
         graph.outer_calls.iter().map(|call| format!("{:?} calls {} at {:?}", call.origin, at(call.to), call.at)),
     );
+    // What all states share has no details, because there they would stay.
+    let mut heads = generation.listed().iter().filter_map(|id| generation.head(*id));
+    assert!(!heads.any(FileFacts::is_opened));
     lines
 }
 
@@ -306,7 +322,7 @@ pub(super) fn ask(generation: &Generation, path: &str, source: &str, quote: &str
     let file = file_id(generation, path);
     let facts = generation.facts(file).unwrap();
     let results = generation.results(file).unwrap();
-    facts.uses_at(offset).map(|id| describe(generation, file, results.uses[id.index()])).collect()
+    facts.uses_at(offset).map(|id| describe(generation, file, results.of(id))).collect()
 }
 
 /// The places that use the declaration at the character after the `|` in `quote`, then whatever keeps the list from

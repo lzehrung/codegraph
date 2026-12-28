@@ -274,7 +274,9 @@ The call looks like a use of `OrderService.createOrder`, so the agent adds `scri
 codegraph mcp serve --root . --stdio
 ```
 
-Each stdio client runs a thin bridge that connects to one shared background process per repository. Compatible clients share one index and file watcher; separate Git worktrees stay separate. Disconnecting a client leaves the background process running, and it exits after 30 minutes idle.
+Each stdio client runs a thin bridge. For a project without a saved search index, it starts the automatic server and warms the index in the background. Otherwise it waits for the first tool call. Compatible clients share one server, index and file watcher; separate Git worktrees stay separate. The client that starts the server chooses warmup.
+
+The automatic server exits after about one minute without calls, builds or refreshes, even with a bridge still connected. `server status` does not extend this time. The next call starts the server again and checks the project for changes, which can make that call slower. The timeout stays at 30 minutes with `--cache off` or `--cache memory`, or while `query_sqlite` depends on a path set by `artifact_build` rather than `--artifact`. `refresh_index` resets that path. `--idle-timeout-ms` controls the bridge separately. Servers started with `server start` or `--port` do not exit after a quiet minute.
 
 For single-project stdio, Codegraph uses a smaller native connector on Windows x64, Linux x64 (glibc and musl) and macOS ARM64 when Node.js supports private HTTP upgrades (Node.js 22.21 or 24.9 and later in those release lines). On Windows the Node.js launcher stays open and runs a cached copy so that npm can replace the installed program during an update. Other targets, older runtimes and installations without a compatible executable use the Node.js bridge. Both routes still require the native analysis addon.
 
@@ -297,9 +299,9 @@ To run HTTP directly under another process manager, use `codegraph mcp serve --r
 
 Common flags (`mcp serve` and `server start`):
 
-- `--warmup` (default): warm the base index and search index in the background.
+- `--warmup` (HTTP default): warm the base index and search index in the background once the server starts.
 - `--warmup-symbols`: also warm the detailed symbol graph.
-- `--no-warmup`: build only when a tool call needs the index.
+- `--no-warmup`: wait for a tool call even on a new project and load only what the tool needs.
 - `--index-wait-ms <ms>`: cold-start wait budget (default `15000`; `0` waits without limit).
 - `--no-watch`: turn off background file watching.
 - `--allow-build`: enable `artifact_build` and automatic SQLite refresh.
@@ -380,7 +382,7 @@ Key behavior:
 
 ## Session lifecycle
 
-Each server keeps one warm index for its root. After `initialize` and `tools/list`, it warms the base index and search index in the background (unless `--no-warmup`).
+Each running server keeps one index for its root. HTTP starts at launch. Stdio starts early with `--warmup` or `--warmup-symbols`, or by default when the project has no saved search index.
 
 - Detailed symbol graphs rebuild incrementally for TypeScript, TSX, JavaScript, Vue, Svelte, and Python edits, and in full for other projects. See [Caching and graphs](./caching-and-graphs.md#detailed-symbol-graph).
 - Hybrid and text searches reuse the disk search cache; see [Caching and graphs](./caching-and-graphs.md#search-store).
@@ -414,7 +416,7 @@ The server watches the project root by default; pass `--no-watch` to disable.
 
 - After edits outside ignored directories and the cache, it waits 500 ms and rebuilds in the background. It waits at least 5 seconds between refreshes. Large bursts, such as branch switches, rebuild automatically too.
 - On Windows local roots, quiet watch state skips per-call freshness checks for up to one minute. Elsewhere (including WSL, network drives, and containers), every call checks freshness.
-- Watches pause after 30 minutes without tool calls and reopen on the next call.
+- Watches pause after a minute without tool calls on automatic stdio servers and after 30 minutes on HTTP servers. The next call resumes watching or starts a new server.
 - If the OS hits watch limits, the server logs `file watching disabled: <code>` and falls back to per-call checks.
 
 Library options (`watch`, `watchDebounceMs`, `watchMinRefreshIntervalMs`, `watchIdleMs`) are in [Library API](./library-api.md).
@@ -474,7 +476,8 @@ Library options (`watch`, `watchDebounceMs`, `watchMinRefreshIntervalMs`, `watch
 | `mcpToolTimeoutMs`                   | 5 min   | Aborts expired tool calls.                                              |
 | `--index-wait-ms` / `mcpIndexWaitMs` | 15 s    | Applies to the 8 budgeted tools; `0` waits without limit.               |
 | Legacy HTTP session cap              | 32      | Active requests and open SSE streams are not evicted.                   |
-| Idle timeout                         | 30 min  | Applies to stdio, HTTP sessions, and watcher.                           |
+| Automatic server idle timeout        | 1 min   | 30 min without a disk cache or with a session-only SQLite path.         |
+| Bridge and HTTP session idle timeout | 30 min  | Separate from automatic server shutdown.                                |
 
 ### Portable handles
 

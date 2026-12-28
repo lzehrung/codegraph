@@ -18,6 +18,7 @@ import { createCodegraphMcpStdioTransport } from "./stdio-transport.js";
 const TICKET_MS = 5_000;
 export type StdioUpgrades = {
   close(): void;
+  retire(): Promise<void>;
   issue(
     request: IncomingMessage,
     token: string,
@@ -98,6 +99,20 @@ export function installStdioUpgrades(server: Server, url: string, factory: McpPr
   return {
     close() {
       for (const stream of streams) stream.destroy();
+    },
+    async retire() {
+      if (!streams.size) return;
+      // The connector stops dispatching on CRLF and closes once pending calls finish.
+      // Bound the wait for subscriptions, which need not ever finish on their own.
+      const closed = Array.from(
+        streams,
+        (stream) =>
+          new Promise<void>((resolve) => {
+            stream.once("close", resolve);
+            stream.write("\r\n");
+          }),
+      );
+      await Promise.race([Promise.all(closed), new Promise<void>((resolve) => setTimeout(resolve, 1000).unref())]);
     },
     issue(request: IncomingMessage, token: string, challenge: string, health: McpLifecycleHealthIdentity) {
       const proof = request.headers["x-codegraph-stdio-proof"];

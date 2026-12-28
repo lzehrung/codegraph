@@ -1725,6 +1725,7 @@
     "question": "complete",
     "places": {
       "src/client/app/components/Content.ts": "8:14",
+      "src/client/theme-default/components/VPNavBarSearch.vue": "49:7",
       "types/default-theme.d.ts": "107:5 122:5 127:5 134:5 142:5 149:5 157:5 162:5 187:5 197:5 202:5 375:5 381:5 384:5 385:5 386:5 499:5 513:5",
       "types/local-search.d.ts": "8:3",
       "types/shared.d.ts": "115:3"

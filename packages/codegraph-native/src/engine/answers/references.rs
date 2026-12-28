@@ -632,7 +632,7 @@ impl Search<'_> {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
         // Looking up each name once is much faster than looking up every use.
-        let is_known: Vec<_> = facts.names.iter().map(|(_, text)| self.known_as.contains(&text.name)).collect();
+        let is_known: Vec<_> = facts.names.iter().map(|(_, name)| self.known_as.contains(&name)).collect();
         let mut named = facts.uses.iter().filter(|(_, each)| is_known[each.name.index()]);
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
@@ -696,8 +696,7 @@ impl Search<'_> {
                 }
             }
             // An outside type can hold what every file gets: `declare global { interface Window { app: App } }`.
-            let is_held =
-                self.is_in_type && results.uses[id.index()] == Resolution::External && self.seeing().is_none();
+            let is_held = self.is_in_type && results.of(id) == Resolution::External && self.seeing().is_none();
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
             if meant.is_some() {
                 gathered.is_kept |= is_keeping && matches!(each.place, Place::Bare | Place::ExportAlias(_));
@@ -803,6 +802,7 @@ impl Search<'_> {
             Place::Member(_) => At::Dot,
             Place::Key(_) => At::Key,
             Place::Address(_) => return true,
+            Place::Argument(_) if self.is_shown_around(file, facts.name(each.name), each.usage) => At::Dot,
             Place::Argument(_) => At::Label,
             Place::Bare if !matches!(each.lexical, Lexical::Import(_)) => At::Bare,
             Place::Bare | Place::Import(_) | Place::ImportAlias(_) | Place::ReExport(_) => At::Clause,
@@ -817,8 +817,8 @@ impl Search<'_> {
                 self.is_behind_unknown(file, facts, each) || *self.held.get_or_init(is_held)
             })
         };
-        !rules.reaches(at, own) && !is_held()
-            || self.is_in_type && matches!(at, At::Dot | At::Key) && !self.is_seen_from(file, facts)
+        let is_property = matches!(at, At::Dot | At::Key | At::Label);
+        !rules.reaches(at, own) && !is_held() || self.is_in_type && is_property && !self.is_seen_from(file, facts)
     }
 
     /// Whether what stands before the dot starts with a name that no rule understands, which can be the one of a module.
@@ -828,11 +828,31 @@ impl Search<'_> {
         while let Place::Member(of) = at {
             let Term::Name(before) = facts.terms[of] else { return facts.terms[of] == Term::Unknown };
             at = facts.uses[before].place;
-            if results.uses[before.index()] == Resolution::Unresolved(Reason::Unsupported) {
+            if results.of(before) == Resolution::Unresolved(Reason::Unsupported) {
                 return true;
             }
         }
         false
+    }
+
+    /// Whether a property that the text around a script names can be something that a module exports.
+    fn is_shown_around(&self, file: FileId, name: Name, usage: Usage) -> bool {
+        let (generation, own) = (self.generation, [self.target.file]);
+        match usage {
+            // `<Card title="one">` sets the `export let title` of the component.
+            Usage::Write => generation.facts(self.target.file).is_some_and(FileFacts::stands_for_itself),
+            // The script can have taken over all that a module has: `methods: { ...actions }`.
+            Usage::Perhaps => {
+                // A clause on the way that gives another name only matters for the list.
+                let gives = |module| {
+                    let follows = generation.passed().follows(generation, Given { module, name }, &own);
+                    follows.is_some_and(|is_same| is_same || self.purpose != Purpose::Rename)
+                };
+                let mut handed_on = generation.results(file).into_iter().flat_map(|results| results.handed_on.iter());
+                handed_on.any(|(_, module)| matches!(*module, Module::File(module) if gives(module)))
+            }
+            _ => false,
+        }
     }
 
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {

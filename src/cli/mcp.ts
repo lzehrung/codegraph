@@ -54,7 +54,7 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
     exitWithError(context, error, 2);
   }
   const host = context.getOpt("--host");
-  const warmup = parseMcpWarmupMode(context);
+  const warmup = parseMcpWarmupMode(context, port === undefined ? "off" : "base");
   if (context.hasFlag("--stdio") && port !== undefined) {
     context.writeStderrLine("Choose either --stdio or --port for mcp serve transport.");
     context.exit(2);
@@ -103,8 +103,9 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
       return;
     }
   }
+  const bridge = workspace === undefined && !httpOptions && process.argv[2] !== "--codegraph-stdio-helper";
   const buildOptions =
-    workspace === undefined && context.projectBuildOptions
+    !bridge && workspace === undefined && context.projectBuildOptions
       ? await context.projectBuildOptions(context.root)
       : context.buildOptions;
   const { onProgress: _onProgress, ...serializableBuildOptions } = buildOptions ?? {};
@@ -117,19 +118,18 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
     ...(context.hasFlag("--no-watch") ? { watch: false } : {}),
     ...(indexWaitMs !== undefined ? { mcpIndexWaitMs: indexWaitMs } : {}),
   };
+  const projectBuildOptions =
+    context.projectBuildOptions &&
+    (async (root: string) => {
+      const { onProgress: _onProgress, ...selected } = await context.projectBuildOptions!(root);
+      return selected;
+    });
   if (workspace !== undefined) {
     await serveWorkspaceMcp({
       root: context.root,
       configPath: workspace,
       ownerOptions,
-      ...(context.projectBuildOptions
-        ? {
-            projectBuildOptions: async (root: string) => {
-              const { onProgress: _onProgress, ...selected } = await context.projectBuildOptions!(root);
-              return selected;
-            },
-          }
-        : {}),
+      ...(projectBuildOptions ? { projectBuildOptions } : {}),
       ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
     });
     return;
@@ -140,10 +140,10 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
       await printStdioTicket(owner, context.root);
       return;
     }
-    await serveSharedStdioMcp({
-      ...ownerOptions,
-      ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
-    });
+    await serveSharedStdioMcp(
+      { ...ownerOptions, ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}) },
+      projectBuildOptions,
+    );
     return;
   }
   // A stdio bridge must not load the private index/session implementation into each client process.
@@ -155,7 +155,7 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
   });
 }
 
-function parseMcpWarmupMode(context: McpServeCommandContext): CodegraphMcpWarmupMode {
+function parseMcpWarmupMode(context: McpServeCommandContext, fallback: CodegraphMcpWarmupMode): CodegraphMcpWarmupMode {
   const explicit = [
     context.hasFlag("--warmup"),
     context.hasFlag("--warmup-symbols"),
@@ -167,5 +167,5 @@ function parseMcpWarmupMode(context: McpServeCommandContext): CodegraphMcpWarmup
   }
   if (context.hasFlag("--warmup-symbols")) return "symbols";
   if (context.hasFlag("--no-warmup")) return "off";
-  return "base";
+  return context.hasFlag("--warmup") ? "base" : fallback;
 }

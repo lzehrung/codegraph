@@ -7,7 +7,7 @@ use crate::engine::answers::{definition, graph, references, Answer, Declared, Ex
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::with_broken_rule;
 use crate::engine::facts::{lower, Language, LowerError};
-use crate::engine::generation::{Generation, Outcome};
+use crate::engine::generation::{Generation, Outcome, MOST_OPEN};
 use crate::engine::tables::PathRules;
 use crate::engine::update::{Listing, Reading, Update};
 
@@ -91,7 +91,7 @@ fn a_file_that_nobody_can_read_keeps_lists_open() {
 #[test]
 fn a_file_with_replaced_bytes_keeps_lists_open() {
     let user = "export function use() { const run = 1; return run }\n";
-    let base = Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case: false }));
+    let base = Arc::new(Generation::empty(PathRules { root: "/p".into(), fold_case: false }, MOST_OPEN));
     let listing = |signature: &str| {
         let each = |(path, signature): (&str, &str)| Listing {
             path: format!("/p/{path}").into(),
@@ -282,8 +282,9 @@ fn a_module_of_another_language_is_not_searched_by_the_rules_of_this_one() {
     let user = "import { x } from './util.go'\nx()\n";
     let now = Fixture::new(&[("test.ts", user), ("util.go", "package util\n\nfunc x() {}\n")]).now();
     assert_eq!(ask(&now, "test.ts", user, "|x()"), ["Unresolved(Unsupported)"]);
-    let results = now.results(file_id(&now, "test.ts")).unwrap();
-    assert!(!results.uses.iter().any(|each| describe(&now, file_id(&now, "test.ts"), *each).contains("util.go:")));
+    let file = file_id(&now, "test.ts");
+    let (mut uses, results) = (now.facts(file).unwrap().uses.ids(), now.results(file).unwrap());
+    assert!(!uses.any(|id| describe(&now, file, results.of(id)).contains("util.go:")));
 }
 
 #[test]

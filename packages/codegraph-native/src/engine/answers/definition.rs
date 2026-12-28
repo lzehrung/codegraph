@@ -62,12 +62,11 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
 /// an embedded Go field leads to its type, and `{ name }` to the variable.
 fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> Option<UseId> {
     let offset = facts.lines.offset(line, column)?;
-    let is_found =
-        |id: &UseId| matches!(results.uses[id.index()], Resolution::Several(_)) || results.open(*id).is_none();
+    let is_found = |id: &UseId| matches!(results.of(*id), Resolution::Several(_)) || results.open(*id).is_none();
     let answered = facts.uses_at(offset).find(is_found);
     // Nobody can open the type from outside that a literal is for, but its member here.
     let is_key = |id: UseId| matches!(facts.uses[id].place, Place::Key(_));
-    let is_outside = answered.is_some_and(|id| is_key(id) && results.uses[id.index()] == Resolution::External);
+    let is_outside = answered.is_some_and(|id| is_key(id) && results.of(id) == Resolution::External);
     let own = facts.uses_at(offset).find(|id| is_outside && matches!(facts.uses[*id].place, Place::Declaration(_)));
     own.or(answered).or_else(|| facts.uses_at(offset).next())
 }
@@ -86,7 +85,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         let is_way = |way: &Taken| module.import.is_none() && way.from != module.file;
         return Answer::Module(module, taken(generation, file, facts, id).filter(is_way));
     }
-    match results.uses[id.index()] {
+    match results.of(id) {
         Resolution::External | Resolution::Module(_) => {
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
@@ -127,7 +126,7 @@ pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, colu
     use Resolution::{Local, Module, Several, Target};
     let (facts, results) = generation.facts(file).zip(generation.results(file))?;
     let meant = role_at(facts, results, line, column)?;
-    let is_led = matches!(results.uses[meant.index()], Local(_) | Target(_) | Several(_) | Module(_));
+    let is_led = matches!(results.of(meant), Local(_) | Target(_) | Several(_) | Module(_));
     let uses = facts.uses_at(facts.lines.offset(line, column)?);
     let named = |id| if let Place::Declaration(decl) = facts.uses[id].place { Some((id, decl)) } else { None };
     let is_asked = |id: UseId, decl| !is_led || id == meant || facts.decls[decl].flags.has(Flags::EMBEDDED);

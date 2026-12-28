@@ -105,7 +105,7 @@ impl Project {
                     let each = set.targets.iter().map(|target| Resolution::from(*target)).chain(set.rest);
                     each.map(|each| self.show(file, each)).collect::<Vec<_>>().join(" + ")
                 }
-                None => self.show(file, results.uses[id.index()]),
+                None => self.show(file, results.of(id)),
             };
             (facts.lines.line_and_column(each.span.start).0, shown)
         })

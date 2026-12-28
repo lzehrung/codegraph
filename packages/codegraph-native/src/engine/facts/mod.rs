@@ -20,7 +20,7 @@ mod tokens;
 
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
@@ -31,7 +31,8 @@ pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
 pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
-pub(crate) use stored::{Bytes, Stored};
+use stored::Later;
+pub(crate) use stored::{AtRest, Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
@@ -151,7 +152,7 @@ pub(crate) mod testing {
     }
 }
 
-pub(crate) type NameId = Id<NameText>;
+pub(crate) type NameId = Id<Names>;
 pub(crate) type ScopeId = Id<Scope>;
 pub(crate) type DeclId = Id<Decl>;
 pub(crate) type UseId = Id<Use>;
@@ -161,10 +162,46 @@ pub(crate) type ImportId = Id<Import>;
 pub(crate) type ExportId = Id<Export>;
 pub(crate) type AmongId = Id<Among>;
 
-#[derive(Debug)]
-pub(crate) struct NameText {
-    pub name: Name,
-    pub text: Box<str>,
+/// The names of a file, each once. A string of its own for each would take four times the room.
+#[derive(Debug, Default)]
+pub(crate) struct Names {
+    names: Vec<Name>,
+    /// All of them behind one another.
+    texts: String,
+    /// Where each text ends.
+    ends: Vec<u32>,
+}
+
+impl Names {
+    pub(crate) fn push(&mut self, name: Name, text: &str) -> NameId {
+        self.names.push(name);
+        self.texts.push_str(text);
+        self.ends.push(self.texts.len() as u32);
+        Id::new(self.names.len() - 1)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (NameId, Name)> + '_ {
+        self.names.iter().enumerate().map(|(index, name)| (Id::new(index), *name))
+    }
+
+    pub(crate) fn name(&self, id: NameId) -> Name {
+        self.names[id.index()]
+    }
+
+    fn text(&self, id: NameId) -> &str {
+        let start = id.index().checked_sub(1).map_or(0, |before| self.ends[before]);
+        &self.texts[start as usize..self.ends[id.index()] as usize]
+    }
+
+    fn shrink(&mut self) {
+        self.names.shrink_to_fit();
+        self.texts.shrink_to_fit();
+        self.ends.shrink_to_fit();
+    }
 }
 
 /// The identity of a type inside its unit: the hash of its path of names. It leaves out the file, so every
@@ -280,6 +317,16 @@ pub(crate) enum DeclKind {
 }
 
 impl DeclKind {
+    /// The side of its path that a declaration of the kind stands for: what its values have, or what is behind its name.
+    fn side(self, path: TypePath) -> TypePath {
+        let has_values = matches!(self, Self::Class | Self::Interface | Self::Type);
+        if has_values {
+            of_values(path)
+        } else {
+            of_name(path)
+        }
+    }
+
     /// What the name of such a declaration stands for, unless its content says otherwise.
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
@@ -776,7 +823,7 @@ pub(crate) enum BaseKind {
     Adds,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Base {
     pub of: TypePath,
     pub kind: BaseKind,
@@ -821,7 +868,7 @@ impl ImportKind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Import {
     pub from: Box<str>,
     pub kind: ImportKind,
@@ -883,7 +930,7 @@ pub(crate) enum ExportTarget {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Export {
     /// The name other files use; absent for `export *`.
     pub name: Option<NameId>,
@@ -906,11 +953,12 @@ pub(crate) enum BuildTag {
 }
 
 /// What one text says. Here is what places the file among others and what an index shows of its imports.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct FileFacts {
     pub language: Language,
     pub lines: LineStarts,
-    pub names: Arena<NameText>,
+    /// The same ones for an open file and a closed one.
+    pub names: Arc<Names>,
     pub bases: Vec<Base>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
@@ -931,12 +979,9 @@ pub(crate) struct FileFacts {
     pub is_untyped: bool,
     /// What TypeScript found in the text around a script. The engine only keeps it with the rest that the text says.
     pub note: Option<Box<str>>,
-    /// Facts from a store leave these there until somebody asks for one of them.
-    pub(super) details: Later<Details>,
+    /// Most facts leave these at rest. See [`Later`].
+    pub(super) details: Later,
 }
-
-/// A value that its first use works out.
-pub(crate) type Later<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
 /// The rest of the facts, and most of them: what only questions about the code of the file need.
 #[derive(Debug, Default)]
@@ -1007,11 +1052,11 @@ impl FileFacts {
     }
 
     pub(crate) fn name(&self, id: NameId) -> Name {
-        self.names[id].name
+        self.names.name(id)
     }
 
     pub(crate) fn text(&self, id: NameId) -> &str {
-        &self.names[id].text
+        self.names.text(id)
     }
 
     pub(crate) fn list(&self, list: List) -> &[TermId] {
@@ -1068,6 +1113,11 @@ impl FileFacts {
     /// The stable identity of the first declaration with a path, in whichever file.
     pub(crate) fn first_stable(path: TypePath) -> u64 {
         numbered_path(path, 1)
+    }
+
+    /// Whether whoever imports the file by itself gets it as a whole, as with a component.
+    pub(crate) fn stands_for_itself(&self) -> bool {
+        self.exports.iter().any(|(_, each)| matches!(&each.target, ExportTarget::Namespace { from } if from.is_empty()))
     }
 
     /// The declaration at the token of a [`Place::Also`], which is the role before it. Nothing for any other place.

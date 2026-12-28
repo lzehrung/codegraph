@@ -111,11 +111,14 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
     for file in files {
         let [heads, imports, errors] = &mut rows;
         let outcome = generation.file(file).code();
-        let Some((facts, targets)) = generation.facts(file).zip(generation.imports(file)) else {
+        let Some((facts, targets)) = generation.head(file).zip(generation.imports(file)) else {
             heads.extend([file.0, outcome, 0, 0, 0, 0, 0]);
             continue;
         };
-        let loaded = loaded_names(facts);
+        // Few files load anything, and the others need not be opened.
+        let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
+        let opened = if is_loading { generation.facts(file) } else { None };
+        let loaded = opened.map(loaded_names).unwrap_or_default();
         for (id, import) in facts.imports.iter() {
             let name = loaded.get(&id);
             let (kind, imported) = match import.kind {
@@ -166,7 +169,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             BuildTag::Other(_) | BuildTag::Test => None,
         });
         heads.extend([file.0, outcome, loads, facts.errors.len() as u32]);
-        let is_spelled = facts.names.iter().any(|(_, text)| text.name == word);
+        let is_spelled = facts.names.iter().any(|(_, name)| name == word);
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
         let marks = marks | u32::from(facts.rules().renames_imports) << 2;
         let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
@@ -178,9 +181,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
 
 /// The variables that `const kit = await import("./kit")` makes a name of a whole module, like `import * as kit`.
 fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
-    // Few files load anything, and the others need not read their terms again.
-    let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
-    let named = facts.decls.iter().filter(|_| is_loading).filter_map(|(_, decl)| {
+    let named = facts.decls.iter().filter_map(|(_, decl)| {
         let Typing::Value(value) = decl.typing else { return None };
         let Term::Await(loaded) = facts.terms[value] else { return None };
         let Term::Loaded(import) = facts.terms[loaded] else { return None };
@@ -435,14 +436,13 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
     let mut edges = Vec::with_capacity(graph.edges.len() * 12);
     for edge in &graph.edges {
         edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
-        let is_overridable = edge.from.get(generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
-        edges.extend([edge.label as u32, u32::from(is_overridable)]);
-        let site = edge.site.zip(generation.facts(edge.from.file)).map(|(span, facts)| range(facts, span));
+        edges.extend([edge.label as u32, u32::from(edge.is_overridable)]);
+        let site = edge.site.zip(generation.head(edge.from.file)).map(|(span, facts)| range(facts, span));
         edges.extend(site.unwrap_or_default());
     }
     let mut calls = Vec::with_capacity(graph.outer_calls.len() * 16);
     for call in &graph.outer_calls {
-        let Some(facts) = generation.facts(call.file) else { continue };
+        let Some(facts) = generation.head(call.file) else { continue };
         let (span, origin) = match call.origin {
             Origin::Module => (Span { start: 0, end: facts.lines.len() }, 0),
             Origin::Anonymous(span, unnamed) => (span, 1 + unnamed as u32),
@@ -509,7 +509,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    16
+    18
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

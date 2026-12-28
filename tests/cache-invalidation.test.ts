@@ -5081,6 +5081,10 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.mkdir(legacyCachePath, { recursive: true });
     await fsp.writeFile(legacyArtifactPath, '{"schemaVersion":1}\n', "utf8");
 
+    const before = await fsp.readdir(root, { recursive: true });
+    expect(buildCache.resolveCacheLocation(root, { cache: "disk" }, false).path).toBe(cacheFolder(root));
+    expect(await fsp.readdir(root, { recursive: true })).toEqual(before);
+    expect(await fsp.readFile(legacyArtifactPath, "utf8")).toBe('{"schemaVersion":1}\n');
     const resolution = buildCache.resolveCacheLocation(root, { cache: "disk" });
 
     expect(resolution.path).toBe(cacheFolder(root));
@@ -5144,6 +5148,10 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(path.join(legacyNamespace, "manifest.json"), "matching\n", "utf8");
     await fsp.writeFile(path.join(siblingNamespace, "manifest.json"), "sibling\n", "utf8");
 
+    const before = await fsp.readdir(repoRoot, { recursive: true });
+    expect(buildCache.resolveCacheLocation(projectRoot, { cache: "disk" }, false).path).toBe(candidate);
+    expect(await fsp.readdir(repoRoot, { recursive: true })).toEqual(before);
+    expect(await fsp.readFile(path.join(legacyNamespace, "manifest.json"), "utf8")).toBe("matching\n");
     const resolution = buildCache.resolveCacheLocation(projectRoot, { cache: "disk" });
 
     expect(resolution.path).toBe(candidate);

@@ -21,6 +21,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use super::arena::Id;
 use super::facts::{
     Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind,
     Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Standing, Term, TermId, TypePath, Typing, Usage,
@@ -159,8 +160,7 @@ impl Tie {
 pub(crate) struct FileResults {
     /// Behind each [`Resolution::Several`] and [`Resolution::OneOf`].
     pub sets: Box<[Set]>,
-    /// By use.
-    pub uses: Box<[Resolution]>,
+    uses: Resolutions,
     /// The import of each name that only the imported package gives away: a Go package without an alias, or what a dot
     /// import brings along. Of every other one the facts know it ([`Lexical::Import`]). Sorted by use.
     pub imports: Box<[(UseId, ImportId)]>,
@@ -172,10 +172,46 @@ pub(crate) struct FileResults {
     pub reads: Reads,
 }
 
+/// What each use of a file stands for. Most of them share few targets, so a use takes four bytes and not 24.
+#[derive(Debug)]
+struct Resolutions {
+    /// The number of a declaration that only this file can name, or a place in `others`. The lowest bit says which.
+    uses: Box<[u32]>,
+    /// Anything else, each once.
+    others: Box<[Resolution]>,
+}
+
+impl FromIterator<Resolution> for Resolutions {
+    fn from_iter<I: IntoIterator<Item = Resolution>>(uses: I) -> Self {
+        let (mut places, mut others) = (HashedMap::default(), Vec::new());
+        let mut place = |other: Resolution| {
+            *places.entry(other).or_insert_with(|| {
+                others.push(other);
+                others.len() as u32 - 1
+            })
+        };
+        let uses = uses.into_iter().map(|each| match each {
+            Resolution::Local(decl) => (decl.index() as u32) << 1 | 1,
+            other => place(other) << 1,
+        });
+        Self { uses: uses.collect(), others: others.into() }
+    }
+}
+
 impl FileResults {
+    pub(crate) fn of(&self, id: UseId) -> Resolution {
+        let each = self.uses.uses[id.index()];
+        let place = (each >> 1) as usize;
+        if each & 1 == 1 {
+            Resolution::Local(Id::new(place))
+        } else {
+            self.uses.others[place]
+        }
+    }
+
     /// The declarations that a token stands for if they are several.
     pub(crate) fn set(&self, id: UseId) -> Option<&Set> {
-        match self.uses[id.index()] {
+        match self.of(id) {
             Resolution::Several(set) => Some(&self.sets[set as usize]),
             _ => None,
         }
@@ -183,7 +219,7 @@ impl FileResults {
 
     /// What nobody knows about a token.
     fn undecided(&self, id: UseId) -> Resolution {
-        self.set(id).map_or(Some(self.uses[id.index()]), |set| set.rest).unwrap_or(Resolution::NotAReference)
+        self.set(id).map_or(Some(self.of(id)), |set| set.rest).unwrap_or(Resolution::NotAReference)
     }
 
     /// Why a token can mean something that nobody found, or nothing.
@@ -208,7 +244,7 @@ impl FileResults {
 
     /// The modules that a token stands for, another one in each build. The first is the one that a reader is shown.
     pub(crate) fn modules(&self, id: UseId) -> impl Iterator<Item = Module> + '_ {
-        let one = if let Resolution::Module(module) = self.uses[id.index()] { Some(module) } else { None };
+        let one = if let Resolution::Module(module) = self.of(id) { Some(module) } else { None };
         let targets = self.set(id).into_iter().flat_map(|set| set.targets.iter());
         one.into_iter().chain(targets.filter_map(|target| match target {
             Target::File(file) => Some(Module::File(*file)),
@@ -326,7 +362,7 @@ struct Blocks {
 pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> FileResults {
     count(Work::FilesResolved, 1);
     let resolver = Resolver::new(file, facts, reader);
-    let uses: Box<[_]> = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
+    let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
     let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
@@ -351,7 +387,7 @@ fn handed_on(facts: &FileFacts, results: &FileResults) -> Vec<(UseId, Module)> {
             continue;
         }
         found.extend(results.modules(id).filter(|module| matches!(module, Module::File(_))).map(|module| (id, module)));
-        let is_outside = each.place == Place::Bare && results.uses[id.index()] == Resolution::External;
+        let is_outside = each.place == Place::Bare && results.of(id) == Resolution::External;
         if is_outside && facts.rules().global_objects.is_some_and(|names| names.contains(&facts.name(each.name))) {
             found.push((id, Module::Globals));
         }
@@ -373,7 +409,7 @@ fn opened(facts: &FileFacts, results: &FileResults) -> (HashSet<UseId>, HashSet<
     for (id, each) in facts.uses.iter() {
         let Place::Member(of) = each.place else { continue };
         // The `default` of a module that has no such export can be the module itself.
-        let is_whole = facts.text(each.name) == "default" && results.uses[id.index()].is_missing();
+        let is_whole = facts.text(each.name) == "default" && results.of(id).is_missing();
         if is_whole { &mut others } else { &mut opened }.insert(of);
     }
     // `const { name, [key]: other } = value` also takes a name that nobody knows.

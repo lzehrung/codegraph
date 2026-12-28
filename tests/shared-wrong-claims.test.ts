@@ -618,6 +618,9 @@ describe("a component's markup", () => {
     ["a Svelte brace", "App.svelte", "<p>{format(total)}</p>\n"],
     ["a Svelte handler", "App.svelte", "<p on:click={() => format(1)}>x</p>\n"],
     ["a Svelte action", "App.svelte", "<p use:format>x</p>\n"],
+    ["a Svelte action with a value", "App.svelte", "<p title='x' use:format={total}>x</p>\n"],
+    ["a Svelte transition with a value", "App.svelte", "<p transition:format={{ total }}>x</p>\n"],
+    ["the name of a bound attribute", "App.vue", "<template>\n  <p :[all.format]='1'>x</p>\n</template>\n"],
   ])("leaves a list partial for a use in %s", async (_label, file, markup) => {
     expect(await coverageOf({ ...helpers, [file]: script + markup }, target)).toBe("partial");
   });
@@ -625,10 +628,63 @@ describe("a component's markup", () => {
   it("keeps a list complete for words in the text of a page", async () => {
     const files = {
       ...helpers,
-      "App.vue": `${script}<template>\n  <!-- {{ format(total) }} -->\n  <p title="format">format the {{ total }}</p>\n</template>\n`,
+      "App.vue": `${script}<template>\n  <!-- {{ format(total) }} -->\n  <p title="format">format the {{ total }}</p>\n  <Card aria-format="x" @click.format="total" />\n</template>\n`,
       "App.svelte": `${script}<!-- {format} -->\n<p title="format">format the {total}</p>\n`,
     };
     expect(await coverageOf(files, target)).toBe("complete");
+  });
+
+  it.each([
+    ["App.svelte", "<p title={state}>{state} {row.name}</p>{#each [1] as state}<i>{state}</i>{/each}\n"],
+    ["App.svelte", "<Card onclose={() => close()} {state} />\n"],
+    ["App.vue", '<template><p :title="state">{{ state }}</p></template>\n'],
+    ["App.vue", '<template><Card :state="1" @close="state" /></template>\n'],
+  ])("says nothing about a function of another module that a name in %s is spelled like: %s", async (file, markup) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const files = {
+      "state.ts": "export function state() {\n  return 1;\n}\n",
+      [file]: `<script${setup} lang="ts">\nimport Card from "kit";\nlet state = 0;\nconsole.log(state, Card);\n</script>\n${markup}`,
+    };
+    const site = { file: "state.ts", line: 1, token: "state" };
+    expect(await coverageOf(files, site)).toBe("complete");
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: "safe" });
+  });
+
+  it.each([
+    ["in quotes", "App.svelte", '<p on:click={() => panel["save"]()}>x</p>\n'],
+    ["in the quotes of a question", "App.svelte", "<p>{'save' in panel}</p>\n"],
+    ["in the quotes of an argument", "App.svelte", "<p>{pick(panel, `save`)}</p>\n"],
+    ["in quotes", "App.vue", "<template><p @click=\"panel['save']()\">{{ panel['save'] }}</p></template>\n"],
+    ["behind a comment", "App.svelte", "<p>{panel./* now */ save()}</p>\n"],
+    ["on the line behind a comment", "App.svelte", "<p>{panel // now\n  .save()}</p>\n"],
+  ])("leaves a member open for its name %s in %s: %s", async (_label, file, markup) => {
+    const script = "class Panel {\n  save() {}\n}\nconst panel = new Panel();\nconst pick = (all, key) => all[key];\n";
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const files = { [file]: `<script${setup}>\n${script}</script>\n${markup}` };
+    const site = { file, line: 3, token: "save" };
+    expect(await coverageOf(files, site)).toBe("partial");
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: "unaccounted_occurrence" });
+  });
+
+  it.each([
+    ["a period in a comment", "App.svelte", "<p on:click={() => {\n  // All set.\n  isOpen();\n}}>x</p>\n", "partial"],
+    [
+      "a period in a comment",
+      "App.vue",
+      '<template><p @click="\n  // All set.\n  isOpen();\n">x</p></template>\n',
+      "partial",
+    ],
+    ["a brace in quotes", "App.svelte", "<b>{'}'}</b><i>{isOpen()}</i>\n", "partial"],
+    ["the colon of a short binding", "App.vue", "<template><Card :is-open /></template>\n", "partial"],
+    ["no colon, or in front of a value", "App.vue", '<template><Card is-open :is-open="1" /></template>\n', "complete"],
+  ])("reads a variable behind %s in %s: %s", async (_label, file, markup, state) => {
+    const setup = file.endsWith("vue") ? " setup" : "";
+    const script = 'import Card from "kit";\nconst isOpen = () => Card;\n';
+    const files = { [file]: `<script${setup} lang="ts">\n${script}</script>\n${markup}` };
+    const site = { file, line: 3, token: "isOpen" };
+    expect(await coverageOf(files, site)).toBe(state);
+    const answer = state === "complete" ? "safe" : "unaccounted_occurrence";
+    expect(await renaming(files, site, ["fresh"])).toEqual({ fresh: answer });
   });
 
   it("reads the directive that Vue names after a variable", async () => {
@@ -637,6 +693,12 @@ describe("a component's markup", () => {
     expect(await coverageOf(files, { file: "App.vue", line: 2, token: "vFocus" })).toBe("partial");
     expect(await coverageOf(files, { file: "App.vue", line: 3, token: "vIdle" })).toBe("complete");
     expect(await coverageOf(files, { file: "App.vue", line: 4, token: "focusTrap" })).toBe("complete");
+    const options = {
+      "focus.ts": "export const focus = {};\n",
+      "App.vue":
+        '<script>\nimport { focus } from "./focus";\nexport default { directives: { focus } };\n</script>\n<template><input v-focus /></template>\n',
+    };
+    expect(await coverageOf(options, { file: "focus.ts", line: 1, token: "focus" })).toBe("partial");
     const names = await renaming(files, { file: "App.vue", line: 2, token: "vFocus" }, ["vCaret"]);
     expect(names).toEqual({ vCaret: "unaccounted_occurrence" });
   });
@@ -669,7 +731,11 @@ describe("a component's markup", () => {
       "App.vue":
         '<script setup>\nimport { MyCard } from "./card";\n</script>\n<template>\n  <my-card />\n</template>\n',
     };
-    expect(await coverageOf(files, { file: "card.ts", line: 1, token: "MyCard" })).toBe("partial");
+    const site = { file: "card.ts", line: 1, token: "MyCard" };
+    expect(await coverageOf(files, site)).toBe("partial");
+    // A brace in the text of a page is none of code.
+    const braces = files["App.vue"].replace("<my-card />", "<b>{</b><my-card /><b>}</b>");
+    expect(await coverageOf({ ...files, "App.vue": braces }, site)).toBe("partial");
   });
 });
 

@@ -261,7 +261,7 @@ fn targets(generation: &Generation) -> BTreeMap<(String, usize), String> {
         let Some(facts) = generation.facts(file) else { continue };
         let results = generation.results(file).unwrap();
         for (id, each) in facts.uses.iter() {
-            let target = describe(generation, file, results.uses[id.index()]);
+            let target = describe(generation, file, results.of(id));
             // Whether it can be something else as well is the business of the lists.
             let is_known = |part: &&str| part.contains(':') || part.starts_with("module ");
             let known: Vec<_> = target.split(" + ").filter(is_known).collect();

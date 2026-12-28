@@ -273,6 +273,9 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   };
 }
 
+/** How many files a walk decodes at a time. More saves no time, and the engine reads the details of all of them. */
+const MOST_AHEAD = 256;
+
 /** How many files write their facts at a time: enough for all threads, and little memory. */
 const KEPT_AT_ONCE = 64;
 
@@ -391,17 +394,21 @@ function createView(
   }
   const pathOf = (number: number): string => paths.get(number) ?? generation.path(number);
   const decoded = new Map<number, EngineDeclarations>();
-  // Each question about a new file decodes as many others as there are by then. So one question stays small, and whoever
-  // walks through a project needs few of them.
+  // Whoever walks through a project asks for one file after the other, and each step reads further ahead. So the walk
+  // needs few questions, and one from elsewhere decodes no file but its own.
+  let order: number[] = [];
+  let next = -1;
+  let ahead = 1;
   const declarationsOf = (number: number): EngineDeclarations => {
     const known = decoded.get(number);
     if (known) return known;
-    const wanted = new Set([number]);
-    for (const other of files.keys()) {
-      if (wanted.size > decoded.size) break;
-      if (!decoded.has(other)) wanted.add(other);
-    }
+    if (!order.length) order = [...files.keys()];
+    const isStep = order[next] === number;
+    ahead = isStep ? Math.min(2 * ahead, MOST_AHEAD) : 1;
+    const wanted = isStep ? order.slice(next, next + ahead).filter((each) => !decoded.has(each)) : [number];
+    next = isStep ? next + ahead : order.indexOf(number) + 1;
     decodeDeclarations(generation.declarations(Uint32Array.from(wanted)), pathOf, (at, each) => decoded.set(at, each));
+    while (decoded.has(order[next]!)) next += 1;
     return decoded.get(number)!;
   };
   const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);

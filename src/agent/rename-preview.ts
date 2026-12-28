@@ -56,7 +56,7 @@ import {
   type AgentProjectSnapshot,
   type AgentSession,
 } from "./session.js";
-import { buildSymbolLookup } from "./symbol-lookup.js";
+import { definitionWithId } from "./symbol-lookup.js";
 import { newNameConflicts } from "./rename-new-name.js";
 import {
   isTerraformFile,
@@ -250,9 +250,8 @@ export async function previewRenameInSnapshot(
   let implementationAmbiguityReason: string | undefined = unprovenLinkage?.ambiguityReason;
   const implementationUnsafeSites: RenameUnsafeSite[] = [];
   if (implementationResult.status === "ok") {
-    const lookup = buildSymbolLookup(snapshot);
     for (const unresolved of implementationResult.unresolved) {
-      const unresolvedDef = lookup.defById.get(unresolved.symbolId);
+      const unresolvedDef = definitionWithId(snapshot, unresolved.symbolId);
       const evidenceSite =
         unresolved.site ?? (unresolvedDef ? { file: unresolvedDef.file, range: unresolvedDef.range } : undefined);
       implementationUnsafeSites.push({
@@ -276,9 +275,9 @@ export async function previewRenameInSnapshot(
     }
     for (const implementation of implementationResult.implementations) {
       if (!implementation.implementingTypeId) continue;
-      const memberDef = lookup.defById.get(implementation.symbolId);
+      const memberDef = definitionWithId(snapshot, implementation.symbolId);
       if (!memberDef) {
-        const implementingType = lookup.defById.get(implementation.implementingTypeId);
+        const implementingType = definitionWithId(snapshot, implementation.implementingTypeId);
         const evidenceSite =
           implementation.site ??
           (implementingType ? { file: implementingType.file, range: implementingType.range } : undefined);
@@ -386,13 +385,12 @@ export async function previewRenameInSnapshot(
       const result = queryTypeHierarchy(snapshot.symbolGraph, defNodeId(owner), direction, { depth, limit: 500 });
       if (result.status !== "ok") return undefined;
       const definitions: SymbolDef[] = [];
-      const lookup = buildSymbolLookup(snapshot);
       let complete = !result.omitted;
       let directCount = 0;
       for (const relation of result.relations) {
         if (relation.depth === depth) complete = false;
         if (relation.depth === 1) directCount += 1;
-        const definition = lookup.defById.get(relation.targetId);
+        const definition = definitionWithId(snapshot, relation.targetId);
         if (definition) definitions.push(definition);
         else complete = false;
       }
@@ -1281,7 +1279,7 @@ async function addScopeConflicts(
         .map((edge) => edge.from)
         .find((id) => snapshot.symbolGraph.nodes.get(id)?.name === newName)
     : undefined;
-  const memberCollision = memberCollisionId ? buildSymbolLookup(snapshot).defById.get(memberCollisionId) : undefined;
+  const memberCollision = memberCollisionId ? definitionWithId(snapshot, memberCollisionId) : undefined;
   if (memberCollision) {
     const location = normalizeAgentFilePath(snapshot.root, memberCollision.file);
     conflicts.push({

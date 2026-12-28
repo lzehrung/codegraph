@@ -161,7 +161,7 @@ npm run heavy -- --exclusive -- npm run bench:paired -- <base> <head> --corpus-d
 npm run heavy -- --who-holds
 ```
 
-Pass the same `--lock` or `CODEGRAPH_MERGE_LOCK` for every job. Builds, snapshots, ledgers, suites and the full `merge:pr` gate share up to three slots by default. Set `--slots` or `CODEGRAPH_HEAVY_SLOTS` to change the limit; when active jobs have different limits, the lowest applies. Use `--exclusive` for timing: the queue admits jobs in arrival order, so later shared jobs cannot jump an exclusive waiter.
+Pass the same `--lock` or `CODEGRAPH_MERGE_LOCK` for every job. Builds, snapshots, ledgers, suites and the full `merge:pr` gate share up to three slots by default. Set `--slots` or `CODEGRAPH_HEAVY_SLOTS` to change the limit; when active jobs have different limits, the lowest applies. Shared jobs start in arrival order. Use `--exclusive` for timing: such a job lets shared jobs pass for its first 20 minutes, and exclusive jobs that wait together run one after the other.
 
 `npm run heavy` forwards signals and exit codes. Use `--who-holds` to see holders and queued jobs and `--clear-stale` to remove only current holders that are provably gone. Do not use `flock` on the same path.
 

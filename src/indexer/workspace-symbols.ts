@@ -1,4 +1,5 @@
 import picomatch from "picomatch";
+import { localAt, visitLocals } from "../engine/modules.js";
 import type { Range } from "../types.js";
 import { toProjectDisplayPath } from "../util/paths.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "./parsed-cache.js";
@@ -7,7 +8,7 @@ import { getCachedScope } from "./navigation-references.js";
 import { resolveImported } from "./navigation-resolve.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { boundList, boundedNonNegativeIntegerOption } from "../presentation/bounds.js";
-import type { ImportBinding, ProjectIndex, SymbolDef, SymbolKind } from "./types.js";
+import type { ImportBinding, ModuleIndex, ProjectIndex, SymbolDef, SymbolKind } from "./types.js";
 import { importNodeId } from "./import-types.js";
 import { compareCodeUnits } from "../util/collections.js";
 
@@ -57,12 +58,20 @@ type SymbolFile = {
   lowerQualifiedPrefix: string | undefined;
 };
 
-/**
- * A workspace symbol with the values its ranking reads, derived once per index. A local's id comes from its definition
- * when a result or a complete tie needs it.
- */
+/** An indexed file with the names under which it exports its own symbols, sorted, by the ids of their definitions. */
+type SymbolModule = {
+  module: ModuleIndex;
+  file: SymbolFile;
+  exportedNames: ReadonlyMap<string, readonly string[]>;
+  /** Local names of the symbols that a match can know by another one. */
+  aliased: ReadonlySet<string>;
+};
+
+/** A workspace symbol with the values its ranking reads. The id of a local comes from its definition. */
 type SymbolCandidate = {
+  /** The definition of a local is only for this query. A result gets the one that the module keeps at `place`. */
   def: SymbolDef;
+  place?: { module: ModuleIndex; at: number };
   file: SymbolFile;
   name: string;
   localName: string;
@@ -76,7 +85,7 @@ type SymbolCandidate = {
   importId: string | undefined;
 };
 
-type CandidateSource = Pick<SymbolCandidate, "def" | "file" | "name" | "localName" | "range" | "exported" | "importId">;
+type CandidateSource = Omit<SymbolCandidate, "lowerName" | "lowerLocalName" | "imported">;
 
 type ImportCandidateBuild = {
   candidates: SymbolCandidate[];
@@ -85,7 +94,7 @@ type ImportCandidateBuild = {
 };
 
 type WorkspaceSymbolLookup = {
-  locals: SymbolCandidate[];
+  modules: SymbolModule[];
   imports?: Promise<ImportCandidateBuild>;
 };
 
@@ -114,9 +123,9 @@ const QUALIFIED_NAME_SEPARATOR = "::";
 const CAPITAL_SIGMA = "\u03a3";
 
 /**
- * Candidates per index. A query compares the values derived here and allocates only for the symbols it matches.
- * Keying by the index object ties the candidates to the snapshot they come from: a rebuilt index (a refresh after an
- * edit) derives its own, and they are released with their index.
+ * What queries share, per index. A query compares every name and allocates only for the symbols that can match it.
+ * Keying by the index object ties this to the snapshot it comes from: a rebuilt index (a refresh after an edit) derives
+ * its own, and it is released with its index.
  */
 const LOOKUP_CACHE = new WeakMap<ProjectIndex, WorkspaceSymbolLookup>();
 
@@ -149,16 +158,17 @@ export async function workspaceSymbols(
     tokens: identifierTokens(query),
   };
   const ranked: RankedCandidate[] = [];
-  rankCandidates(lookup.locals, filter, prepared, ranked);
+  for (const each of lookup.modules) rankCandidates(localCandidates(each, filter, prepared), filter, prepared, ranked);
   if (importBuild) rankCandidates(importBuild.candidates, filter, prepared, ranked);
 
   ranked.sort(compareRankedCandidates);
   const boundedRanked = boundList(ranked, limit);
   const symbols = boundedRanked.items.map(({ candidate }): WorkspaceSymbolMatch => {
     const file = candidate.file.displayPath;
+    const { def, place } = candidate;
     return {
       id: candidateId(candidate),
-      def: candidate.def,
+      def: place ? localAt(place.module, place.at) : def,
       file,
       name: candidate.name,
       localName: candidate.localName,
@@ -184,39 +194,60 @@ function getWorkspaceSymbolLookup(index: ProjectIndex): WorkspaceSymbolLookup {
   const cached = LOOKUP_CACHE.get(index);
   if (cached) return cached;
 
-  const exportedNamesById = new Map<string, Set<string>>();
-  for (const moduleIndex of index.byFile.values()) {
-    for (const entry of moduleIndex.exports) {
+  const symbolFile = createSymbolFileTable(index.projectRoot);
+  const modules = Array.from(index.byFile.values(), (module): SymbolModule => {
+    const exportedNames = new Map<string, string[]>();
+    const aliased = new Set<string>();
+    for (const entry of module.exports) {
       if (entry.type !== "local") continue;
       const id = defNodeId(entry.target);
-      const names = exportedNamesById.get(id) ?? new Set<string>();
-      names.add(entry.exportedAs);
-      exportedNamesById.set(id, names);
+      const names = exportedNames.get(id) ?? [];
+      if (!names.includes(entry.exportedAs)) names.push(entry.exportedAs);
+      exportedNames.set(id, names.sort());
+      if (entry.exportedAs !== entry.target.localName) aliased.add(entry.target.localName);
     }
-  }
-
-  const symbolFile = createSymbolFileTable(index.projectRoot);
-  const locals: SymbolCandidate[] = [];
-  for (const moduleIndex of index.byFile.values()) {
-    for (const def of moduleIndex.locals) {
-      if (!isDeclaredSymbol(def)) continue;
-      const exportedNames = [...(exportedNamesById.get(defNodeId(def)) ?? [])].sort();
-      locals.push(
-        createCandidate({
-          def,
-          file: symbolFile(def.file),
-          name: exportedNames[0] ?? def.localName,
-          localName: def.localName,
-          range: def.range,
-          exported: Boolean(exportedNames.length),
-          importId: undefined,
-        }),
-      );
-    }
-  }
-  const created = { locals };
+    return { module, file: symbolFile(module.file), exportedNames, aliased };
+  });
+  const created = { modules };
   LOOKUP_CACHE.set(index, created);
   return created;
+}
+
+/** The symbols of a file that can match, made for this query. */
+function localCandidates(
+  { module, file, exportedNames, aliased }: SymbolModule,
+  filter: CandidateFilter,
+  query: PreparedQuery,
+): SymbolCandidate[] {
+  const candidates: SymbolCandidate[] = [];
+  if ((filter.exportedOnly && !exportedNames.size) || (filter.matchesFile && !filter.matchesFile(file))) {
+    return candidates;
+  }
+  const add = (def: SymbolDef, at: number): void => {
+    if (!isDeclaredSymbol(def)) return;
+    const names = exportedNames.get(defNodeId(def));
+    candidates.push(
+      createCandidate({
+        def,
+        place: { module, at },
+        file,
+        name: names?.[0] ?? def.localName,
+        localName: def.localName,
+        range: def.range,
+        exported: !!names,
+        importId: undefined,
+      }),
+    );
+  };
+  const isNamed = query.qualified && query.lowerText.startsWith(file.lowerQualifiedPrefix ?? "");
+  visitLocals(module, add, (name) => isNamed || mayMatch(name, query) || aliased.has(name));
+  return candidates;
+}
+
+/** Whether a symbol can match by this name alone, whatever file it stands in. */
+function mayMatch(name: string, { lowerText, tokens }: PreparedQuery): boolean {
+  const lowerName = name.toLowerCase();
+  return lowerName.includes(lowerText) || (!!tokens.length && tokens.every((token) => lowerName.includes(token)));
 }
 
 /** Returns the shared file record of each indexed file path, deriving its display path once. */
@@ -241,16 +272,10 @@ function createSymbolFileTable(projectRoot: string | undefined): (file: string) 
 function createCandidate(source: CandidateSource): SymbolCandidate {
   const lowerName = source.name.toLowerCase();
   return {
-    def: source.def,
-    file: source.file,
-    name: source.name,
-    localName: source.localName,
+    ...source,
     lowerName,
     lowerLocalName: source.localName === source.name ? lowerName : source.localName.toLowerCase(),
-    range: source.range,
-    exported: source.exported,
     imported: source.importId !== undefined,
-    importId: source.importId,
   };
 }
 

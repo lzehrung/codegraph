@@ -445,9 +445,9 @@ Usage: codegraph mcp [serve] [--root <path>] [--workspace <config> | --allow-par
 Transports:
   --stdio          Bridge stdio to one compatible project owner (default); clients share its index, workers and watcher
   --port <number> Serve Streamable HTTP at /mcp
-  --warmup        Build the base session cache and the search index in the background after startup (default)
+  --warmup        Build the base session cache and the search index in the background after startup (HTTP default)
   --warmup-symbols Also build the detailed symbol graph in the background
-  --no-warmup     Skip the startup warmup; the first tool call that needs the index starts the build
+  --no-warmup     Wait for a tool call before starting the owner and building an index
   --no-watch      Do not watch project files; rely on the freshness check of each tool call
   --workspace <config> Route selected repositories from a root-confined JSON config through their own owners (stdio only)
   --allow-parent-root Intentionally index a broad non-Git root instead of requiring project selection
@@ -455,7 +455,9 @@ Transports:
 
 Ownership:
   Automatic owners listen on loopback with an available port and reuse the verified .codegraph/server.json lifecycle.
-  Disconnecting stdio closes only that bridge. An inactive automatic owner exits after 30 minutes.
+  Stdio warms projects without a saved search index at launch. Otherwise the first tool starts the owner.
+  It exits after one quiet minute, or 30 minutes for memory-only indexes or SQLite paths not set by --artifact.
+  --idle-timeout-ms controls the stdio bridge separately (default 30 minutes; 0 disables).
   Different configuration, security options or runtime code require explicit server stop and reconnect, not duplicate indexes.
   Non-Git roots containing multiple independent repositories require --workspace or a selected --root before analysis starts.
   If root preflight rejects scope, mcp serve stays connected and lists its tools, but tool calls return the scope error.
@@ -513,10 +515,12 @@ Index Options:
 Defaults:
   Transport defaults to stdio.
   HTTP transport binds to 127.0.0.1 unless --host is passed and serves /mcp.
-  The server answers initialize and tools/list at once. By default it then builds the base session cache and the search index in the background; --warmup-symbols also warms the detailed symbol graph, and --no-warmup builds only when a tool call needs the index.
+  Stdio warms projects without a saved search index at launch. Otherwise the first tool starts the owner.
+  It exits after one quiet minute, or 30 minutes for memory-only indexes or SQLite paths not set by --artifact. --idle-timeout-ms controls the bridge.
+  HTTP defaults to --warmup (base session cache and search index); --warmup-symbols also warms the detailed symbol graph. --no-warmup builds only what the tool needs.
   search, explore, orient, get_file with includeGraphContext, review, packet_get, workspace_symbols, and impact wait for a running build for at most --index-wait-ms (default 15000, well below the 30 seconds that clients commonly allow). Past that they answer { "status": "index_building" } with progress and a retry hint; the build continues, and the same call succeeds once it ends. Every other tool waits for the index without a limit.
   Warmup uses the configured session cache and shared index flags.
-  The server watches project files and refreshes the index in the background: 500 ms after the last change, at most once every 5 seconds, and paused after 30 minutes without a tool call. --no-watch relies on the freshness check of each tool call instead.
+  The server watches project files and refreshes the index in the background: 500 ms after the last change, at most once every 5 seconds. HTTP watches pause after 30 minutes without a tool call. --no-watch relies on the freshness check of each tool call instead.
   Tools are read-only unless --allow-build is passed.
 `;
 

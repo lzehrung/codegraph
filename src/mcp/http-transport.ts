@@ -70,7 +70,11 @@ function assertMcpHttpBodyTimeout(value: number): number {
 const MCP_HTTP_PATH = "/mcp";
 const MAX_MCP_HTTP_BODY_BYTES = 1_000_000;
 type OriginValidator = (request: IncomingMessage, response: ServerResponse) => boolean;
-type McpHttpServerOptions = CodegraphMcpServerOptions & { port: number; sharedOwnerIdentity?: string };
+type McpHttpServerOptions = CodegraphMcpServerOptions & {
+  port: number;
+  sharedOwnerIdentity?: string;
+  onServing?: (server: HttpServer, retireStreams: () => Promise<void>, canRetireEarly: () => boolean) => void;
+};
 
 export async function startCodegraphMcpHttpServer(options: McpHttpServerOptions): Promise<CodegraphMcpHttpServer> {
   return await startMcpHttpServer(options);
@@ -99,11 +103,13 @@ async function startMcpHttpServer(
     lifecycleHealth = await import("./lifecycle-health.js");
   const runtimeIdentity = options.runtimeIdentity ?? captureCodegraphRuntimeIdentity(getCurrentNativeBindingOrigin());
   const installedVersionChecker = createInstalledVersionChecker(runtimeIdentity, { warn: () => {} });
+  const server = createServer();
   let resources: CodegraphMcpResources | undefined;
   let protocolFactory: McpProtocolFactory | undefined;
   let createProtocolServer: () => Server;
   if (unscopedMessage === undefined) {
-    resources = createCodegraphMcpResources(options);
+    const track = options.onServing ? (work: Promise<unknown>) => server.emit("stdioOperation", work) : undefined;
+    resources = createCodegraphMcpResources(options, track);
     protocolFactory = createCodegraphMcpProtocolFactory(
       resources.handlers,
       runtimeIdentity,
@@ -158,7 +164,6 @@ async function startMcpHttpServer(
     return closeResourcesPromise;
   };
 
-  const server = createServer();
   server.on("request", (request, response) => {
     // server.close() only reaps sockets already idle at that instant. A response
     // finishing afterward must not leave a keep-alive socket holding shutdown open.
@@ -224,6 +229,7 @@ async function startMcpHttpServer(
   }
   allowedHostHeaders = buildAllowedHostHeaders(host, actualPort);
   // The server answers requests now, so `initialize` and `tools/list` never wait for the build that starts here.
+  if (resources) options.onServing?.(server, async () => streams?.retire(), resources.canRetireEarly);
   resources?.startWarmup();
 
   return {

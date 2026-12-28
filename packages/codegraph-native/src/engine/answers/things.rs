@@ -100,7 +100,7 @@ fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution
     if matches!(facts.terms[of], Term::This { .. }) {
         return None;
     }
-    Some((of, generation.results(at.file)?.uses[also.index()]))
+    Some((of, generation.results(at.file)?.of(also)))
 }
 
 /// The name of a block that can add to a declaration or repeat it: the one of the type around a member. Nothing for a member
@@ -146,7 +146,7 @@ fn parts_in(generation: &Generation, file: FileId, name: Name, own: &[Declared])
     let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { return Vec::new() };
     let parts = uses_of(facts, name).filter_map(|also| {
         let decl = facts.declared_with(also)?;
-        let Resolution::Target(symbol) = results.uses[also.index()] else { return None };
+        let Resolution::Target(symbol) = results.of(also) else { return None };
         own.contains(&Declared::of_symbol(generation, symbol)?).then_some(Declared { file, decl })
     });
     parts.collect()
