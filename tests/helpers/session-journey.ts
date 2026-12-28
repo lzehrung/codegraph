@@ -442,10 +442,12 @@ async function execHeld(command: string[], env: NodeJS.ProcessEnv, hold: Hold): 
 }
 
 function cli(root: string, cacheDir: string): Client {
+  // Questions run side by side, so each needs a report of its own.
+  let reports = 0;
   return {
     async ask(question, unreadable, hold) {
       const { kind, at } = question;
-      const reportFile = path.join(cacheDir, `${kind}-report.json`);
+      const reportFile = path.join(cacheDir, `${kind}-report-${reports++}.json`);
       let args: string[];
       switch (kind) {
         case "goto":
@@ -487,7 +489,6 @@ function cli(root: string, cacheDir: string): Client {
         "--json",
       ];
       const reportsEngine = kind === "graph" || kind === "search";
-      if (reportsEngine) await fs.rm(reportFile, { force: true });
       const result = hold
         ? await execHeld(command, env, hold)
         : await exec(process.execPath, command, { env, windowsHide: true, timeout: 15_000 }).catch((error: unknown) => {
