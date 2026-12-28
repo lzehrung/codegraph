@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import { compileCorpus } from "../../maintainer/compile-corpus.mjs";
 import { writeReport } from "../shared/files.mjs";
 import { REPO, textDigest, withTempTree } from "../shared/projects.mjs";
+import { csharpPrograms, runCsharp } from "./csharp.mjs";
 import { goPrograms } from "./go.mjs";
 import { javascriptPrograms } from "./javascript.mjs";
 import { pythonPrograms } from "./python.mjs";
@@ -85,6 +86,7 @@ export const LANGUAGES = {
   javascript: { programs: javascriptPrograms, run: runJavascript },
   go: { programs: goPrograms, run: runGo },
   python: { programs: pythonPrograms, run: runPython },
+  csharp: { programs: csharpPrograms, run: runCsharp, requireAll: true },
 };
 
 /**
@@ -95,10 +97,15 @@ export const readSample = () => JSON.parse(fs.readFileSync(SAMPLE, "utf8"));
 export const digestOf = (files) => textDigest(JSON.stringify(files)).slice(0, 12);
 
 /** The programs that run, each with what it prints. */
-export async function runningPrograms({ programs, run }, isWanted = () => true) {
+export async function runningPrograms({ programs, run, requireAll = false }, isWanted = () => true) {
   const all = [...programs()].filter((program) => program && isWanted(program));
   const said = await run(all);
   const running = all.map((program, at) => ({ ...program, before: said[at] }));
+  if (requireAll) {
+    const broken = running.find(({ before, prints }) => before === undefined || before !== prints);
+    if (broken)
+      throw new Error(`Invalid generated program ${broken.id}: expected ${broken.prints}, got ${broken.before}`);
+  }
   return running.filter(({ before, prints = before }) => before !== undefined && before === prints);
 }
 
@@ -126,19 +133,20 @@ async function main() {
   const engines = ENGINES.filter((each) => (values.engine ?? each) === each);
   if (!dist || !output || extra.length || !engines.length) {
     throw new Error(
-      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python]\n" +
+      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample]\n" +
         "--sample only judges the programs of the test, and stores which renames of those in Go and Python are proven.",
     );
   }
   const sample = readSample();
   const reports = [];
-  for (const [language, { programs, run }] of Object.entries(LANGUAGES)) {
+  for (const [language, implementation] of Object.entries(LANGUAGES)) {
     if ((values.language ?? language) !== language) continue;
+    const { run } = implementation;
     let turn = 0;
-    const isWanted = ({ id }) =>
-      values.sample ? sample[language].includes(id) : turn++ % Number(values.every ?? 1) === 0;
-    const running = await runningPrograms({ programs, run }, isWanted);
+    const chosen = values.sample && sample[language];
+    const isWanted = ({ id }) => (chosen ? chosen.includes(id) : turn++ % Number(values.every ?? 1) === 0);
+    const running = await runningPrograms(implementation, isWanted);
     for (const engine of engines) {
       const ask = (all) => inProcesses("ask.mjs", [path.resolve(dist)], all, engine);
       const { asked, right, wrong } = await judge(ask, running, run);
@@ -151,10 +159,10 @@ async function main() {
       for (const { id, at, name, next, before, after } of wrong.slice(0, SHOWN)) {
         console.log(`  ${id}: ${name} -> ${next} at ${at} gives ${after ?? "no program"} instead of ${before}`);
       }
-      if (values.sample && language !== "javascript" && engine === "rust") {
+      if (chosen && language !== "javascript" && engine === "rust") {
         const proven = Map.groupBy(right, ({ id }) => id);
         const digests = (id) => [...new Set((proven.get(id) ?? []).map(({ files }) => digestOf(files)))].sort();
-        Object.assign(sample.proven, Object.fromEntries(sample[language].map((id) => [id, digests(id).join(" ")])));
+        Object.assign(sample.proven, Object.fromEntries(chosen.map((id) => [id, digests(id).join(" ")])));
         fs.writeFileSync(SAMPLE, `${JSON.stringify(sample, null, 2)}\n`);
       }
     }
