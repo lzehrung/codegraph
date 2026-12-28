@@ -253,8 +253,7 @@ fn a_label_names_a_parameter_of_each_function_that_the_call_can_mean() {
 /// A value that is one of two functions gives back the same as each, and still has two parameters.
 #[test]
 fn functions_with_equal_results_keep_their_parameters() {
-    let job =
-        "from a import send as one|from b import send as two|if one:|>pick = one|else:|>pick = two|pick(port=1)";
+    let job = "from a import send as one|from b import send as two|if one:|>pick = one|else:|>pick = two|pick(port=1)";
     let project = engine(&[("a.py", SEND), ("b.py", SEND), ("job.py", job)]);
     for path in ["a.py", "b.py"] {
         assert_eq!(lists(&project, path, SEND, "port"), ["1: OpenUse(UnknownReceiver) job.py:7:6 port"]);

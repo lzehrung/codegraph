@@ -130,6 +130,24 @@ const USED = {
     top: () => [...define("class Getter(Protocol)", ["fee: int"]), ...define("def use(of: Getter)", ["return of.fee"])],
     value: () => "use(item)",
   },
+  "copied with another value": {
+    isData: true,
+    isMember: true,
+    lines: ["from dataclasses import replace"],
+    value: () => "replace(item, fee=9).fee",
+  },
+  "copied by another name": {
+    isData: true,
+    isMember: true,
+    lines: ["import dataclasses as tools"],
+    value: () => "tools.replace(item, fee=9).fee",
+  },
+  "copied by an unknown function": {
+    isData: true,
+    isMember: true,
+    lines: ["import dataclasses", 'copied = getattr(dataclasses, "replace")(item, fee=9)'],
+    value: () => "copied.fee",
+  },
   written: { isGiven: true, lines: ["item.fee = 9"], value: (read) => read("item") },
   "class pattern": {
     isValue: true,
@@ -145,6 +163,7 @@ function member([owned, own], [gotten, way], [rival, other], [used, use]) {
   const isFit =
     (!use.isMethod || isMethod) &&
     (!use.isValue || !isMethod) &&
+    (!use.isData || own.isData) &&
     (!use.isMember || !way.isHeld) &&
     (!use.isGiven || own.isGiven || own.isData || owned === "class variable");
   if (!isFit) return undefined;
@@ -307,6 +326,15 @@ const CALLED = {
   "named tuple": {
     lines: ["from typing import NamedTuple", ...define("class Till(NamedTuple)", ["fee: int", "tip: int = 1"])],
     callee: "Till",
+    after: ".fee",
+  },
+  "copied tuple": {
+    lines: [
+      "from typing import NamedTuple",
+      ...define("class Till(NamedTuple)", ["fee: int", "tip: int = 1"]),
+      "till = Till(1)",
+    ],
+    callee: "till._replace",
     after: ".fee",
   },
   "made with __new__": {

@@ -352,7 +352,15 @@ impl<'s> Python<'_, 's> {
             // `f(x for x in y)`
             let is_one = list.kind() != "argument_list";
             let given: Vec<_> = if is_one { vec![list] } else { parts(list).collect() };
-            let args: Vec<_> = (0..).zip(&given).map(|(at, arg)| python.argument(*arg, call, (form, at))).collect();
+            let mut copied = python.copied(function, callee);
+            let mut args = Vec::with_capacity(given.len());
+            for (at, arg) in given.iter().enumerate() {
+                // The labels name what the copied value has, or a parameter.
+                let label = copied.flatten().map_or(Place::Argument(call), Place::Member);
+                let (term, tag) = python.argument(*arg, label, (form, at));
+                copied = copied.map(|of| of.or(Some(term)));
+                args.push((term, tag));
+            }
             let is_spread = args.iter().any(|(_, tag)| tag.marks.has(Marks::MANY));
             python.b.set_usage(callee, Usage::Call(count(args.len()).filter(|_| !is_spread)));
             let args = python.b.tagged(&args);
@@ -363,6 +371,23 @@ impl<'s> Python<'_, 's> {
             }
             call
         })
+    }
+
+    /// The value that a call copies with other fields: `row._replace(size=1)`, or the first argument of `replace(row, size=1)`,
+    /// which nobody has read yet. Nothing for any other call.
+    fn copied(&self, function: Node, callee: TermId) -> Option<Option<TermId>> {
+        let is_known = |node: Node| {
+            node.kind() == "identifier"
+                && self.b.known(self.b.text(node)).is_some_and(|name| self.copying.contains(&name))
+        };
+        let Some(object) = function.child_by_field_name("object") else { return is_known(function).then_some(None) };
+        match (last_name(self.b, function), self.b.facts.terms[callee]) {
+            ("_replace", Term::Name(id)) => match self.b.facts.uses[id].place {
+                Place::Member(of) => Some(Some(of)),
+                _ => None,
+            },
+            (name, _) => (COPYING.contains(&name) && is_known(object)).then_some(None),
+        }
     }
 
     /// `super()` and `super(Class, self)` in a method: a value that only has what the class gets from others. What
@@ -393,7 +418,7 @@ impl<'s> Python<'_, 's> {
     }
 
     /// Reads an argument of a call. Two functions of `typing` take types also between quotes.
-    fn argument(&mut self, node: Node, call: TermId, (form, at): (&str, usize)) -> (TermId, Tag) {
+    fn argument(&mut self, node: Node, label: Place, (form, at): (&str, usize)) -> (TermId, Tag) {
         let is_type = |label: &str| match form {
             "cast" => at == 0,
             "TypeVar" => at > 0 && matches!(label, "" | "bound"),
@@ -406,7 +431,7 @@ impl<'s> Python<'_, 's> {
                 else {
                     return (Builder::unknown(), Tag::default());
                 };
-                let id = self.b.add_use(name, Place::Argument(call), Usage::Read);
+                let id = self.b.add_use(name, label, Usage::Read);
                 let label = Some(self.b.facts.uses[id].name);
                 let context = context(self.b.text(name));
                 (self.within(context, |python| python.node(value)), Tag { label, ..Tag::default() })

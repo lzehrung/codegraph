@@ -303,7 +303,8 @@ fun main(stop: Server) { fun inner() { stop() } }
 /// TypeScript, if a call of it could name a parameter.
 pub(super) fn with_labels() -> Rules {
     let own = Language::TypeScript.rules();
-    let reach: Vec<_> = own.reach.iter().copied().chain([(At::Label, &[Reach::Parameter, Reach::Member][..])]).collect();
+    let reach: Vec<_> =
+        own.reach.iter().copied().chain([(At::Label, &[Reach::Parameter, Reach::Member][..])]).collect();
     Rules { reach: reach.leak(), ..*own }
 }
 

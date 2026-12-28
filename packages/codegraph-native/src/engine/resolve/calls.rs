@@ -106,8 +106,9 @@ impl<'g> Resolver<'g> {
             let is_outside = found.others.iter().any(|ty| matches!(ty, Ty::Outside(_)));
             let mut by_place = at.list(args).zip(&found.args).filter(|(_, tag)| tag.label.is_none());
             let is_member = |arg: Written| matches!(arg.term(), Term::Name(name) if arg.name(name).of.is_some());
+            // It can also copy a value of the project, and give what a label names another value.
             let is_callable = |arg| match self.eval(arg) {
-                Ty::Function(_, _, Some(_)) | Ty::TypeName(_) => true,
+                Ty::Function(_, _, Some(_)) | Ty::TypeName(_) | Ty::Named { .. } | Ty::Inline(..) => true,
                 // A method that nobody has found can be one as well.
                 ty => matches!(ty, Ty::Unknown) && is_member(arg),
             };

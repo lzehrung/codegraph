@@ -86,6 +86,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         class: None,
         classes: HashMap::new(),
         supers: HashMap::new(),
+        copying: HashedSet::default(),
         narrowed: Vec::new(),
         repeated: None,
         is_for_types: false,
@@ -96,6 +97,10 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
 
 /// Nothing outside the syntax says where the names of a text belong.
 pub(crate) fn skim(_: &str, _: &mut Builder) {}
+
+/// `replace(row, size=1)` gives another value of the class of `row`, whose fields its labels name.
+const COPYING: [&str; 2] = ["evolve", "replace"];
+const COPYING_MODULES: [&str; 4] = ["attr", "attrs", "copy", "dataclasses"];
 
 /// What the strings around the current place are.
 #[derive(Clone, Copy, PartialEq)]
@@ -150,6 +155,8 @@ struct Python<'b, 's> {
     classes: HashMap<TypePath, Class<'s>>,
     /// The types that stand for what classes get from others: `super()`.
     supers: HashMap<TypePath, TypePath>,
+    /// The names that the file has for functions which copy a value with other fields, and for their modules.
+    copying: HashedSet<NameId>,
     /// What the function around has asked for its class, so that its written type says too little: `isinstance(it, Box)`.
     narrowed: Vec<&'s str>,
     /// Where the string starts that has to repeat the name of a variable.

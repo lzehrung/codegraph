@@ -103,6 +103,10 @@ impl Python<'_, '_> {
         let (span, name) = self.b.spelled(local);
         let home = self.home(name);
         let scope = home.map_or(self.b.scope(), |home| home.scope);
+        let is_copying = |name: NameId| COPYING.contains(&self.b.facts.text(name));
+        if COPYING_MODULES.contains(&from) && !matches!(kind, ImportKind::Named(name) if !is_copying(name)) {
+            self.copying.insert(name);
+        }
         self.b.import(Import {
             local: Some(name),
             local_span: Some(span),

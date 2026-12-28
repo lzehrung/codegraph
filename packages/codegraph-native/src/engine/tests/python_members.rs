@@ -6,14 +6,17 @@ use super::support::{ask, everything, uses_of};
 use crate::engine::answers::Purpose;
 
 /// A class in another file with one member of each kind.
-const KIT: &str = "class Row:|>def save(self):|>>return 1|class Base:|>limit = 1|>note: str|>def __init__(self, row: Row):|\
+const KIT: &str =
+    "class Row:|>def save(self):|>>return 1|class Base:|>limit = 1|>note: str|>def __init__(self, row: Row):|\
 >>self.row = row|>>self.rows: list[Row] = []|>>self.pairs: dict[str, Row] = {}|>>self.both: tuple[int, Row] = 1, row|\
 >def run(self) -> \"Row\":|>>return self.row|>@property|>def one(self) -> Row:|>>return self.row|\
 >@classmethod|>def make(cls, size):|>>return cls(size)|>def copy(self) -> Self:|>>return self";
 
 /// What the name behind `|` means at the end of `job`, by its line in the kit.
 fn meant(job: &str, quote: &str) -> String {
-    let job = code(&format!("from os import Outside, wrap; from typing import Optional, Union|from kit import Base, Row|{job}"));
+    let job = code(&format!(
+        "from os import Outside, wrap; from typing import Optional, Union|from kit import Base, Row|{job}"
+    ));
     let now = engine(&[("kit.py", KIT)]).edit("job.py", Some(&job));
     ask(&now, "job.py", &job, quote).join(", ")
 }
@@ -60,8 +63,11 @@ fn a_member_belongs_to_what_is_known_of_the_value() {
         ("class Own(Outside, Base): pass|Own(1).limit", ").|limit", &format!("one of {limit}")),
         ("class Own(Base, Outside): pass|Own(1).limit", ").|limit", &limit),
         ("class Own(Base, Outside): pass|Own(1).other", ").|other", &outside),
-        ("try:|>from fast import Base|except ImportError: pass|class Own(Base): pass|Own(1).limit", ").|limit",
-            &format!("{limit} + External")),
+        (
+            "try:|>from fast import Base|except ImportError: pass|class Own(Base): pass|Own(1).limit",
+            ").|limit",
+            &format!("{limit} + External"),
+        ),
         ("def f(it):|>it.row", ".|row", &unknown),
         ("@wrap|def f() -> Base: pass|f().row", ".|row", &unknown),
         // `isinstance` can say more than the written type.
@@ -93,14 +99,16 @@ fn renamed(program: &str, quote: &str) -> String {
 
 #[test]
 fn a_new_name_reaches_every_class_that_shares_the_member() {
-    let family = "class Top:|>def run(self): pass|class Own(Top):|>def run(self): pass|class Other:|>def run(self): pass|\
+    let family =
+        "class Top:|>def run(self): pass|class Own(Top):|>def run(self): pass|class Other:|>def run(self): pass|\
 def f(top: Top, other: Other):|>top.run()|>other.run()";
     for class in ["class Top:", "class Own(Top):"] {
         assert_eq!(renamed(family, &format!("{class}\n    def |run")), "8");
     }
     assert_eq!(renamed(family, "class Other:\n    def |run"), "9");
     // A value of any class can stand for a protocol that has the same members.
-    let protocol = "class Runs(Protocol):|>def run(self): ...|class Own:|>def run(self): pass|def f(it: Runs):|>it.run()";
+    let protocol =
+        "class Runs(Protocol):|>def run(self): ...|class Own:|>def run(self): pass|def f(it: Runs):|>it.run()";
     let protocol = format!("from typing import Protocol|{protocol}");
     assert!(renamed(&protocol, "class Own:\n    def |run").contains("Alike"));
     assert!(renamed(&protocol, "class Runs(Protocol):\n    def |run").contains("Alike"));
@@ -133,9 +141,34 @@ fn a_label_names_what_creates_a_value() {
         ("class Row: pass|Row(size=1)", "Unresolved(UnknownReceiver)"),
     ];
     for (program, expected) in cases {
-        let text = code(&format!("from dataclasses import dataclass|from typing import NamedTuple, ClassVar|{program}"));
+        let text =
+            code(&format!("from dataclasses import dataclass|from typing import NamedTuple, ClassVar|{program}"));
         let now = engine(&[("kit.py", KIT)]).edit("job.py", Some(&text));
         assert_eq!(ask(&now, "job.py", &text, "Row(|size=1").join(", "), expected, "{program}");
+    }
+}
+
+/// A label can name a field of the value that a call copies.
+#[test]
+fn a_copy_with_another_value_names_a_field() {
+    let field = "job.py:3:5 size";
+    let cases = [
+        ("from dataclasses import replace", "replace(row, size=1)", field),
+        ("from dataclasses import replace as other", "other(row, size=1)", field),
+        ("import dataclasses", "dataclasses.replace(row, size=1).size", field),
+        ("import copy as tools", "tools.replace(row, size=1)", field),
+        ("from attrs import evolve", "evolve(row, size=1)", field),
+        ("import os", "row._replace(size=1)", field),
+        // Nobody knows what another function does with a value, and one that gets none takes the label itself.
+        ("from os import other", "other(row, size=1)", "Unresolved(UnknownReceiver)"),
+        ("from os import replace", "replace('text', size=1)", "External"),
+        ("import os", "'text'.replace('a', size=1)", "External"),
+    ];
+    for (import, call, expected) in cases {
+        let text = code(&format!("{import}|class Row:|>size: int|def f(row: Row):|>{call}"));
+        let now = engine(&[("kit.py", KIT)]).edit("job.py", Some(&text));
+        let quote = if call.contains("(size") { "(|size=1" } else { ", |size=1" };
+        assert_eq!(ask(&now, "job.py", &text, quote).join(", "), expected, "{call}");
     }
 }
 
@@ -147,7 +180,10 @@ fn an_update_of_a_class_reaches_those_that_build_on_it() {
         ("top.py", top),
         ("mid.py", "from top import Top|class Mid(Top):|>def __init__(self):|>>self.top = Top()"),
         ("job.py", "from mid import Mid|def f(it: Mid):|>it.run(size=1); it.limit; it.top.run(size=2); it.more"),
-        ("own.py", "from mid import Mid|class Own(Mid):|>def go(self):|>>super().run(size=1); self.top.limit; self.more"),
+        (
+            "own.py",
+            "from mid import Mid|class Own(Mid):|>def go(self):|>>super().run(size=1); self.top.limit; self.more",
+        ),
     ];
     let steps = [
         ("top.py", "class Top:|>limit = 1|>def run(self, depth): pass"),
