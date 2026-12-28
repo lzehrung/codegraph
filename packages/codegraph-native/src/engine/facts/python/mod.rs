@@ -80,6 +80,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         variables: HashedMap::default(),
         attributes: HashedMap::default(),
         is_generic: false,
+        own_variable: None,
+        entered_by: "with",
         children: HashedSet::default(),
         outer: HashedMap::default(),
         overloads: HashedSet::default(),
@@ -181,6 +183,10 @@ struct Python<'b, 's> {
     attributes: HashedMap<(ScopeId, Name), DeclId>,
     /// The parameters around the current place are those of a function with type parameters.
     is_generic: bool,
+    /// The variable of types that stands for the class around the code: `self: T`.
+    own_variable: Option<&'s str>,
+    /// The words that start the `with` around the current place.
+    entered_by: &'static str,
     /// The names of modules beside this one that the text imports something from: `from .child import name`.
     children: HashedSet<NameId>,
     /// The scope that `nonlocal name` leads to, or nothing if one of several binds the name later in the text.

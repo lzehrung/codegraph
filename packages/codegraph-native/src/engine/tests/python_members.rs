@@ -233,6 +233,64 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
 }
 
+/// `T` of `self: T` is the class of the value, which can be below the one that has the method.
+#[test]
+fn a_type_variable_on_self_is_the_class_of_the_value() {
+    let own = "T = TypeVar('T', bound='Own')|class Own:|>def again(self: T) -> T: return self|>def save(self): pass|";
+    let low = "class Low(Own):|>def save(self): pass|";
+    let (first, second, unknown) = ("job.py:6:9 save", "job.py:8:9 save", "Unresolved(UnknownReceiver)");
+    let cases = [
+        ("Own().again().save", first),
+        ("Low().again().again().save", second),
+        (">def more(self: 'T') -> 'T': pass|Own().more().save", first),
+        (">def more(self) -> Self: pass|Own().more().save", first),
+        (">def more[S](self: S) -> S: pass|Own().more().save", first),
+        (">def more(self: T):|>>def inner(it: T):|>>>it.save", first),
+        (">@classmethod|>def more(cls: type[T]) -> T: pass|Own.more().save", first),
+        (">def more(self: T) -> Optional[T]: pass|Own().more().save", unknown),
+        // Another variable says nothing about the class, and nobody works out what an argument was.
+        (">def more(self: T, it: U) -> U: pass|Own().more(1).save", unknown),
+        (">def more(self) -> T: pass|Own().more().save", unknown),
+        ("def f(it: T) -> T:|>it.save", first),
+        ("def f(it: T) -> T: pass|f(Low()).save", unknown),
+        ("def f(it: type[T]):|>it.save", unknown),
+        ("def f(it: list[T]):|>it[0].save", unknown),
+        ("U = TypeVar('U', 'Own', 'Row')|def f(it: U):|>it.save", unknown),
+        ("U = TypeVar('U')|def f(it: U):|>it.save", unknown),
+    ];
+    let wrong = cases.iter().filter_map(|(more, expected)| {
+        let text = if more.starts_with("Low") { format!("{own}{low}{more}") } else { format!("{own}{more}") };
+        let found = meant(&text, ".|save");
+        (found != *expected).then(|| format!("{more}\n  {found}\n  {expected}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// `with value as name` gives what `__enter__` says, and nothing if it does not say it.
+#[test]
+fn with_gives_what_the_value_enters() {
+    let both = "class Both:|>def __enter__(self) -> int: pass|>async def __aenter__(self) -> Row: pass|";
+    let (save, outside) = ("kit.py:2:9 save", "External");
+    let unknown = "Unresolved(UnknownReceiver)";
+    let cases = [
+        ("class Own:|>def __enter__(self) -> Row: pass|with Own() as it: it.save", save),
+        ("class Own(Row):|>def __enter__(self) -> Self: pass|with 1, Own() as it: it.save", save),
+        ("class Own(Row):|>def __enter__(self): return self|with Own() as it: it.save", unknown),
+        ("class Own(Row): pass|with Own() as it: it.save", unknown),
+        ("async def f():|>async with Both() as it: it.save", save),
+        ("with Both() as it: it.save", outside),
+        ("@contextmanager|def f() -> Iterator[Row]: pass|with f() as it: it.save", save),
+        ("@contextmanager|def f(): pass|with f() as it: it.save", unknown),
+        ("with open('text') as it: it.save", outside),
+        ("with closing(Row()) as it: it.save", unknown),
+    ];
+    let wrong = cases.iter().filter_map(|(more, expected)| {
+        let found = meant(&format!("{both}{more}"), "it.|save");
+        (found != *expected).then(|| format!("{more}\n  {found}\n  {expected}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
 /// Only so many classes with the same attribute are looked at. With more of them, one that nobody has looked at can matter.
 #[test]
 fn an_attribute_that_too_many_classes_have_is_in_doubt() {

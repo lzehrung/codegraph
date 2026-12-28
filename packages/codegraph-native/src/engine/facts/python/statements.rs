@@ -375,6 +375,8 @@ impl<'s> Python<'_, 's> {
 
     fn managed(&mut self, node: Node) {
         let mut goes_on = false;
+        let is_async = node.child(0).is_some_and(|word| word.kind() == "async");
+        self.entered_by = if is_async { "async with" } else { "with" };
         for clause in parts(node).filter(|part| part.kind() == "with_clause") {
             self.node(clause);
             let values = parts(clause).filter_map(|item| item.child_by_field_name("value"));
@@ -405,10 +407,14 @@ impl<'s> Python<'_, 's> {
                 self.b.term(Term::Cast(classes))
             }
             (true, _) => self.b.term(Term::Cast(class)),
-            _ => Builder::unknown(),
+            _ => {
+                // A call of the method that belongs to these words. No program can have them as a label.
+                let label = Some(self.b.name(self.entered_by));
+                let args = self.b.tagged(&[(Builder::unknown(), Tag { label, ..Tag::default() })]);
+                self.b.term(Term::Call { callee: class, args })
+            }
         };
         if let Some(alias) = node.child_by_field_name("alias") {
-            // What a context manager gives takes a look at a member.
             self.target(alias, source);
         }
     }

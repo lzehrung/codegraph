@@ -67,10 +67,7 @@ impl<'s> Python<'_, 's> {
             "identifier" => {
                 let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
                 let name = self.b.name_term(node, Place::Bare, usage);
-                match self.class.filter(|_| usage == Usage::Type && self.b.text(node) == "Self") {
-                    Some(class) => Term::This { class, instance: true },
-                    None => return self.of_anything(node, name),
-                }
+                return self.own_class(node).unwrap_or_else(|| self.of_anything(node, name));
             }
             "attribute" => return self.attribute(node),
             "call" => return self.call(node),
@@ -184,11 +181,14 @@ impl<'s> Python<'_, 's> {
         }
         let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
         let term = self.b.name_term(name, Place::Member(of), usage);
-        // `typing.Self`
-        match self.class.filter(|_| usage == Usage::Type && self.b.text(name) == "Self") {
-            Some(class) => self.b.term(Term::This { class, instance: true }),
-            None => self.of_anything(name, term),
-        }
+        self.own_class(name).unwrap_or_else(|| self.of_anything(name, term))
+    }
+
+    /// The class around the code, if a written type stands for it: `Self`, or `T` where the method has `self: T`.
+    fn own_class(&mut self, name: Node) -> Option<TermId> {
+        let name = Some(self.b.text(name)).filter(|_| self.strings == Strings::Types)?;
+        let class = self.class.filter(|_| name == "Self" || self.own_variable == Some(name))?;
+        Some(self.b.term(Term::This { class, instance: true }))
     }
 
     /// `list` as a written type is one of anything: `list[Any]`.

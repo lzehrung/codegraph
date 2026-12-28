@@ -3,11 +3,13 @@
 use super::*;
 
 /// Decorators whose function is still the one that the text writes.
-const DECORATORS: [&str; 12] = [
+const DECORATORS: [&str; 14] = [
     "abstractmethod",
     "abstractproperty",
+    "asynccontextmanager",
     "cached_property",
     "classmethod",
+    "contextmanager",
     "deleter",
     "final",
     "getter",
@@ -100,6 +102,9 @@ impl<'s> Python<'_, 's> {
         let scope = self.b.open(ScopeKind::Function, whole);
         let class = class.filter(|_| !is_static).map(|class| (class, is_class));
         self.is_generic = node.child_by_field_name("type_parameters").is_some();
+        let own = parameters.and_then(first_part).filter(|_| class.is_some()).and_then(|own| self.variable_of(own));
+        let own = own.map(|(name, _)| name).or(self.own_variable.filter(|_| class.is_none()));
+        let around_variable = std::mem::replace(&mut self.own_variable, own);
         let (signature, own) = self.held(|python| python.signature(parameters, scope, class));
         self.is_generic = false;
         if is_code_behind {
@@ -107,15 +112,8 @@ impl<'s> Python<'_, 's> {
             let own = self.b.facts.tags.iter_mut().rev().take_while(|(at, _)| *at >= signature.params.start);
             own.for_each(|(_, tag)| tag.parameter = None);
         }
-        let result = node.child_by_field_name("return_type").map(|ty| (ty, self.annotation(ty)));
-        let result = result.map_or(Builder::unknown(), |(written, ty)| {
-            let first = parameters.and_then(first_part).filter(|_| class.is_some());
-            // `def __enter__(self: T) -> T`
-            match class.filter(|_| first.and_then(|first| self.variable_of(first)) == Some(self.b.text(written))) {
-                Some((class, _)) => self.b.term(Term::This { class, instance: true }),
-                None => ty,
-            }
-        });
+        let result = node.child_by_field_name("return_type").map(|ty| self.annotation(ty));
+        let result = result.unwrap_or(Builder::unknown());
         let results = self.b.list(&[result]);
         let signature = self.b.facts.signatures.push(Signature { results, ..signature });
         if let Some(own) = class.and_then(|(class, _)| self.classes.get_mut(&class)) {
@@ -142,7 +140,7 @@ impl<'s> Python<'_, 's> {
         let outer = std::mem::replace(&mut self.receiver, receiver);
         let narrowed = std::mem::take(&mut self.narrowed);
         self.body(decl, body);
-        (self.receiver, self.narrowed) = (outer, narrowed);
+        (self.receiver, self.narrowed, self.own_variable) = (outer, narrowed, around_variable);
         self.b.leave();
         if has_head {
             self.b.leave();
@@ -254,17 +252,24 @@ impl<'s> Python<'_, 's> {
         }
     }
 
-    /// The variable of types that a parameter is written with: `self: T` or `cls: type[T]`.
-    fn variable_of(&self, parameter: Node) -> Option<&'s str> {
+    /// The variable of types that a parameter is written with, `self: T` or `cls: type[T]`, and what a value of `T` has.
+    fn variable_of(&self, parameter: Node) -> Option<(&'s str, Option<TermId>)> {
         let ty = parameter.child_by_field_name("type").and_then(first_part)?;
         let inside =
             if ty.kind() == "generic_type" { parts(ty).nth(1).and_then(first_part).and_then(first_part)? } else { ty };
-        let name = self.b.known(self.b.text(inside)).filter(|_| inside.kind() == "identifier")?;
-        let known = self.variables.get(&(Builder::module_scope(), self.b.facts.name(name)))?;
-        let Typing::Value(value) = self.b.facts.decls[*known].typing else { return None };
-        let Term::Call { callee, .. } = self.b.facts.terms[value] else { return None };
-        let Term::Name(made) = self.b.facts.terms[callee] else { return None };
-        (self.b.facts.text(self.b.facts.uses[made].name) == "TypeVar").then(|| self.b.text(inside))
+        let (facts, name) = (&self.b.facts, self.b.text(inside).trim_matches(['"', '\'']));
+        if self.b.bound_here(name).is_some_and(|own| facts.decls[own].flags.has(Flags::TYPE_PARAMETER)) {
+            return Some((name, None));
+        }
+        let known = self.b.known(name)?;
+        let known = self.variables.get(&(Builder::module_scope(), facts.name(known)))?;
+        let Typing::Value(value) = facts.decls[*known].typing else { return None };
+        let Term::Call { callee, args } = facts.terms[value] else { return None };
+        let Term::Name(made) = facts.terms[callee] else { return None };
+        let is_bound = |tag: &Tag| tag.label.is_some_and(|label| facts.text(label) == "bound");
+        let bound = tags_in(&facts.tags, args).iter().find(|(_, tag)| is_bound(tag) && inside == ty);
+        let bound = bound.map(|(at, _)| facts.lists[*at as usize]);
+        (facts.text(facts.uses[made].name) == "TypeVar").then_some((name, bound))
     }
 
     /// Declares one parameter, which is the receiver if there is a `class`.
@@ -281,8 +286,10 @@ impl<'s> Python<'_, 's> {
         let spot = (scope, self.name_at(name));
         self.variables.insert(spot, decl);
         let ty = node.child_by_field_name("type").map(|ty| self.annotation(ty));
+        let variable = self.variable_of(node).filter(|(name, _)| class.is_none() && self.own_variable != Some(name));
         // `self: T` is a value of the class all the same.
-        let ty = ty.filter(|_| class.is_none() || self.variable_of(node).is_none());
+        let ty = ty.filter(|_| class.is_none() || self.own_variable.is_none());
+        let ty = variable.and_then(|(_, bound)| bound).or(ty);
         if self.is_generic {
             // What it is set to does not see the type parameters.
             let around = self.b.facts.scopes[self.b.scope()].parent.unwrap_or(Builder::module_scope());

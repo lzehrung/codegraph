@@ -370,9 +370,30 @@ impl<'g> Resolver<'g> {
         Ty::Applied(Rc::new(Ty::Sequence(Rc::new(any))), each.into())
     }
 
+    /// What `with` gives for a value, which is what this method of it gives.
+    fn python_entered(&self, value: &Ty<'g>, method: Name) -> Ty<'g> {
+        match value {
+            Ty::Outside(Origin::Closed | Origin::Open) => value.clone(),
+            // `@contextmanager def opened() -> Iterator[Row]`
+            Ty::Sequence(each) => each.as_ref().clone(),
+            Ty::PerBuild(types) => self.per_build(types.iter().map(|ty| self.python_entered(ty, method)).collect()),
+            _ => {
+                let method = self.type_of(self.python_member(value, method));
+                let Ty::Function(place, id, _) = method else { return Ty::Unknown };
+                let result = place.list(place.signature(id).results).next();
+                result.map_or(Ty::Unknown, |of| self.as_receiver(of, value).unwrap_or_else(|| self.eval_value(of)))
+            }
+        }
+    }
+
     /// What a call of a function of the language gives, where that says something about members.
     pub(crate) fn python_built_in_call(&self, at: Written<'g>, callee: TermId, args: List) -> Option<Ty<'g>> {
         let callee = at.at(callee);
+        let label = at.tags(args).into_iter().find_map(|(_, tag)| tag.label);
+        let entered = [("with", "__enter__"), ("async with", "__aenter__")];
+        if let Some((_, method)) = label.and_then(|label| entered.iter().find(|(words, _)| Name::new(words) == label)) {
+            return Some(self.python_entered(&self.eval_value(callee), Name::new(method)));
+        }
         let Term::Name(id) = callee.term() else { return None };
         let name = callee.name(id);
         if !CALLED.contains(&name.name) {

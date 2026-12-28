@@ -191,7 +191,7 @@ impl<'g> Resolver<'g> {
 
     /// `this` in the type of a member is the type of its receiver, which can be nearer than the class that declares the
     /// member. Nothing if the type does not mention it.
-    fn as_receiver(&self, written: Written<'g>, receiver: &Ty<'g>) -> Option<Ty<'g>> {
+    pub(super) fn as_receiver(&self, written: Written<'g>, receiver: &Ty<'g>) -> Option<Ty<'g>> {
         let is_this = |part: Written<'g>| matches!(part.term(), Term::This { instance: true, .. });
         match written.term() {
             Term::This { instance: true, .. } => Some(receiver.clone()),
