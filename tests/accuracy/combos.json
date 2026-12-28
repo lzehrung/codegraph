@@ -262,7 +262,15 @@
     "function kept from an import | called by its name and a label more",
     "function kept from a module | called by its name and a label more",
     "function kept from a star | called by its name and a label more",
-    "function kept from a partial function | called by its name and a label more"
+    "function kept from a partial function | called by its name and a label more",
+    "shown by a field | both labels | own rate",
+    "shown by a key | both labels | own rate",
+    "shown by its text | both labels | own rate",
+    "shown by a label | both labels | own rate",
+    "class variable | import module | rate in a base before | as a field of a text",
+    "class variable | import module | rate in a base before | as a field with a format",
+    "attribute in __init__ | same file | none | as a field of its variables",
+    "attribute in __init__ | same file | none | as a key of its variables"
   ],
   "proven": {
     "field, alias | rival beside, method | interface of rate": "0a2f539d7581 24cabbaf58ec 2c6b3fc10a33 39abef142cdf 3b617d58cea7 5615c0bd0be9 5a907d78f84a 6cdf426a6754 7a0632ce8c17 7c370745e32d 88f3b20d3547 9b6665cd10c4 9cb13c58bf4f c841c86211d2 cdab2b650e69 cfc70927e162 ec05baa9c55e f0ba7f06da8c f28297018c6d f718a7593008 fecb7082865a",
