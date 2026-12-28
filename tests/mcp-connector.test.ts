@@ -295,6 +295,40 @@ describe.each(bridges)("connector boundary (%s)", (bridge) => {
     }
   }, 30_000);
 
+  it.runIf(bridge === "node")(
+    "reaches a new owner when the checked one retires before the connection",
+    async () => {
+      const armed = path.join(state, "armed");
+      await controlIdleClock();
+      await fs.appendFile(
+        path.join(state, "observe.mjs"),
+        `
+      if (process.argv.includes('serve')) {
+        const send = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
+          if (String(url).endsWith('/mcp') && fs.existsSync(${JSON.stringify(armed)})) {
+            fs.unlinkSync(${JSON.stringify(armed)});
+            const { pid } = JSON.parse(fs.readFileSync(${JSON.stringify(registry())}, 'utf8'));
+            fs.writeFileSync(path.join(${JSON.stringify(state)}, 'advance-' + pid), '');
+            while (fs.existsSync(${JSON.stringify(registry())})) await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          return send(url, init);
+        };
+      }`,
+      );
+      const a = start();
+      await a.initialize();
+      expect(await a.ask(1, "tools/call", read)).toMatchObject(success);
+      const { pid } = await owner();
+      await fs.writeFile(armed, "");
+      expect(await a.ask(2, "tools/call", read)).toMatchObject(success);
+      expect(existsSync(armed)).toBe(false);
+      expect((await owner()).pid).not.toBe(pid);
+      expect(a.replies.filter((reply) => reply.id === 2)).toHaveLength(1);
+    },
+    30_000,
+  );
+
   it("retires with silent clients, cancels only the waiting write and reports progress after waking", async () => {
     const expire = await controlIdleClock();
     const a = start(["--allow-build"]);
