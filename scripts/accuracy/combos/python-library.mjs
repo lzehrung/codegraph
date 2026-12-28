@@ -518,8 +518,9 @@ function* containerPrograms({ program, define }) {
     let asks = 0;
     for (const [at, changed] of [undefined, ...changes].entries()) {
       for (const [turn, used] of reads.entries()) {
-        // Nothing else happens to it, or it is asked for something first.
-        const between = asked.length && (at + turn) % 3 === 0 ? asked[asks++ % asked.length] : undefined;
+        // Nothing else happens to it, or it is asked for something first. What nothing can change has few programs.
+        const isAsked = !changes.length || (at + turn) % 3 === 0;
+        const between = asked.length && isAsked ? asked[asks++ % asked.length] : undefined;
         const id = [changed?.name ?? `${kind} left alone`, ...(between ? [between.name] : []), used.name];
         yield make(id, (held) => [
           `rows = ${made(kind, held)}`,
