@@ -1,5 +1,5 @@
 import type { PreparedQueryIndexFile, QueryTextChunk } from "./content.js";
-import { SqliteDatabase, sqliteErrorCode } from "../../sqlite-driver.js";
+import { SqliteDatabase, sqliteErrorCode, type SqliteStatement, type SqliteValue } from "../../sqlite-driver.js";
 import { brotliDecompressSync } from "node:zlib";
 import {
   ensureQueryIndexSchema,
@@ -10,6 +10,10 @@ import {
 import { compareStrings } from "../../util/strings.js";
 
 export const QUERY_INDEX_BUSY_TIMEOUT_MS = 250;
+
+// FTS5 flushes pending terms at statement boundaries. Batch chunk writes without bypassing the triggers or approaching
+// SQLite's legacy 999-variable limit (nine binds per row).
+const QUERY_INDEX_CHUNK_INSERT_BATCH_SIZE = 32;
 
 /** Final cap on hydrated query-index candidates passed into scoring. */
 export const QUERY_INDEX_CANDIDATE_ROW_LIMIT = 2000;
@@ -304,6 +308,7 @@ export class QueryIndexStore {
         return "already-current";
       }
 
+      const firstFill = !this.db.prepare("SELECT 1 FROM files LIMIT 1").get();
       const deleteFile = this.db.prepare("DELETE FROM files WHERE path = ?");
       for (const relativePath of deletedPaths) deleteFile.run(relativePath);
       for (const file of files) deleteFile.run(file.path);
@@ -312,10 +317,15 @@ export class QueryIndexStore {
         INSERT INTO files(path, source_identity, surface, language, normalized_text, chunk_text, byte_length, line_count)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      const insertChunk = this.db.prepare(`
-        INSERT INTO chunks(file_id, ordinal, kind, name, start_line, end_line, text_start, text_end, normalized_text)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
+      const tuple = "(?, ?, ?, ?, ?, ?, ?, ?, ?)";
+      const prepareChunkInsert = (rows: number): SqliteStatement =>
+        this.db.prepare(`
+          INSERT INTO chunks(file_id, ordinal, kind, name, start_line, end_line, text_start, text_end, normalized_text)
+          VALUES ${tuple}${`, ${tuple}`.repeat(rows - 1)}
+        `);
+      const chunkValues: SqliteValue[] = [];
+      let chunkRows = 0;
+      let fullChunkInsert: SqliteStatement | undefined;
       for (const file of files) {
         const inserted = insertFile.run(
           file.path,
@@ -329,7 +339,7 @@ export class QueryIndexStore {
         );
         const fileId = numericId(inserted.lastInsertRowid);
         for (const chunk of file.chunks) {
-          insertChunk.run(
+          chunkValues.push(
             fileId,
             chunk.ordinal,
             chunk.kind,
@@ -340,7 +350,22 @@ export class QueryIndexStore {
             chunk.textEnd,
             chunk.normalizedText,
           );
+          chunkRows += 1;
+          if (chunkRows === QUERY_INDEX_CHUNK_INSERT_BATCH_SIZE) {
+            fullChunkInsert ??= prepareChunkInsert(chunkRows);
+            fullChunkInsert.run(chunkValues);
+            chunkValues.length = 0;
+            chunkRows = 0;
+          }
         }
+      }
+      if (chunkRows) prepareChunkInsert(chunkRows).run(chunkValues);
+      // Merge the bulk-created segments now; otherwise an unrelated first edit can pay for this work.
+      if (firstFill && fullChunkInsert) {
+        this.db.exec(`
+          INSERT INTO chunk_search(chunk_search) VALUES ('optimize');
+          INSERT INTO chunk_compact_search(chunk_compact_search) VALUES ('optimize');
+        `);
       }
 
       const upsertMetadata = this.db.prepare(`
