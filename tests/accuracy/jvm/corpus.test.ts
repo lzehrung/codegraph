@@ -89,12 +89,15 @@ describe("independent JVM source answers", () => {
     const { at, lookup, uses } = fixture("java-navigation");
     const client = "consumer/Client.java";
     const service = "api/Service.java";
+    const active = at("api/Mode.java", "ACTIVE(1)", "ACTIVE");
     const utility = at("api/Extra.java", "String utility()", "utility");
     const type = at(service, "class Service", "Service");
     const ctor = at(service, "public Service()", "Service");
     const construction = at(client, "new Service()", "Service");
     expect(lookup(at(client, "import static api.Extra.utility", "utility"))?.targets).toEqual([utility]);
     expect(lookup(at(client, "String util = utility()", "utility"))?.targets).toEqual([utility]);
+    expect(lookup(at(client, "import static api.Mode.ACTIVE", "ACTIVE"))?.targets).toEqual([active]);
+    expect(lookup(at(client, "Mode mode = ACTIVE", "ACTIVE"))?.targets).toEqual([active]);
     expect(lookup(construction)?.targets).toEqual([type, ctor]);
     expect(uses.get(positionKey(ctor))).toEqual([construction]);
     expect(lookup(at(client, "Service service", "Service"))?.targets).toEqual([type]);

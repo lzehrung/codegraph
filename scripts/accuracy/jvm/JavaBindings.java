@@ -93,7 +93,9 @@ public final class JavaBindings {
         if (first < 0 || limit < first) return null;
         int preferred = ((JCTree) node).pos;
         Token token = source.name(preferred, limit, name, false);
-        if (node instanceof VariableTree variable) {
+        // Enum constants have a synthetic type and initializer whose positions
+        // can equal the name's position, even without a written argument list.
+        if (node instanceof VariableTree variable && element.getKind() != ElementKind.ENUM_CONSTANT) {
             int typeEnd = variable.getType() == null ? -1 : end(unit, variable.getType());
             int initializer = variable.getInitializer() == null ? -1 : start(unit, variable.getInitializer());
             if (typeEnd >= first) first = typeEnd;
