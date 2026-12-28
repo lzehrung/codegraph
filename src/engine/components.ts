@@ -1,7 +1,7 @@
 /** Components for the Rust engine, which reads their scripts: what the markup and the styles around one say about it. */
 import { resolveSpecifierEdges } from "../graph-edge-collector.js";
 import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
-import { templateUses } from "../indexer/text-uses.js";
+import { BARE, KEY, MEMBER, SET, templateUses } from "../indexer/text-uses.js";
 import type { BuildOptions } from "../indexer/types.js";
 import { supportById } from "../languages.js";
 import { prepareSFCSourceInput } from "../languages/file-prep.js";
@@ -21,13 +21,9 @@ const STORE = /(?<=(?<![\p{ID_Continue}$])\$)[\p{ID_Start}_][\p{ID_Continue}$]*/
 /** In Vue, `v-focus` uses the variable `vFocus`, and `card-title` sets the property `cardTitle`. */
 const HYPHENATED = /(?<=[\s:@])\p{ID_Start}\p{ID_Continue}*-[\p{ID_Continue}-]+/gu;
 
-/** What a name can be, as `EngineScript.places` says it. */
+/** What else a name can be, as `EngineScript.places` says it. */
 const UNKNOWN = 0;
-const BARE = 1;
-const MEMBER = 2;
 const STORED = BARE | 4;
-const KEY = 8;
-const SET = 16;
 const OWN_KEY = 32;
 
 /** The files that the blocks of a component name, by the language of the block, and whether nobody could read a block. */
@@ -52,23 +48,23 @@ export function scriptOf(file: string, language: string, source: string): Engine
   };
   const join = (name: string): string => name.replace(/-+(.?)/gu, (_, first: string) => first.toUpperCase());
   const isSvelte = framework === "svelte";
-  for (const { text: name, start, ...use } of templateUses(embeddedBlocks, NAMES)) {
-    const { isTag } = use;
-    let roles = use.isRead ? BARE : 0;
-    if (use.isMember) roles = MEMBER;
-    else if (isSvelte && use.isSet) roles |= SET;
+  for (const use of templateUses(embeddedBlocks, NAMES)) {
+    const { text: name, start, isTag } = use;
+    let { roles } = use;
     // `<label>` is an element of the page, unless the script calls a component like that.
-    else if (isTag && /^[\p{Ll}\d]+$/u.test(name)) roles |= OWN_KEY;
+    if (isTag && /^[\p{Ll}\d]+$/u.test(name)) roles |= OWN_KEY;
     // The markup of Vue reads the properties of its component by their bare names.
-    else if (use.isKey || !isSvelte) roles |= KEY;
+    else if (!isSvelte && roles !== MEMBER) roles = (roles & ~SET) | KEY;
     if (!roles) continue;
     // `<my-card>` can stand for `MyCard` and `myCard`.
     const joined = isTag ? join(name) : name;
     add(joined, start, name.length, roles);
     if (isTag && /^\p{Ll}/u.test(joined)) add(joined[0]!.toUpperCase() + joined.slice(1), start, name.length, roles);
   }
-  for (const { text: name, start } of templateUses(embeddedBlocks, isSvelte ? STORE : HYPHENATED)) {
-    const role = name.startsWith("v-") ? BARE : KEY;
+  for (const { text: name, start, roles } of templateUses(embeddedBlocks, isSvelte ? STORE : HYPHENATED)) {
+    let role = name.startsWith("v-") ? BARE : KEY;
+    // `:card-title` alone also reads the variable `cardTitle`.
+    if (source[start - 1] === ":") role |= roles & BARE;
     add(join(name), start, name.length, isSvelte ? STORED : role);
   }
   for (const { 0: name, index } of isSvelte ? text.matchAll(STORE) : []) add(name, index, name.length, STORED);
