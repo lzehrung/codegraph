@@ -1599,14 +1599,13 @@ describe("heavy lock queue", () => {
     );
   });
 
-  it("fills shared slots and drains earlier holders before an exclusive waiter, then admits shared jobs", async () => {
-    const lock = path.join(tempDir(), "heavy.lock");
+  function jobsOf(lock: string, patience: number) {
     const order: string[] = [];
     const jobs: { release: () => void; run: Promise<void> }[] = [];
     const arrive = (name: string, lockMode: "shared" | "exclusive", slots: number, poll: number) => {
       const { promise, resolve: release } = Promise.withResolvers<void>();
       const run = withHeavyLock(
-        { lock, lockWait: 3000, poll, lockMode, slots },
+        { lock, lockWait: 3000, poll, lockMode, slots, patience },
         () => {
           order.push(name);
           return promise;
@@ -1619,6 +1618,43 @@ describe("heavy lock queue", () => {
       jobs.push(job);
       return job;
     };
+    const finish = async () => {
+      for (const job of jobs) job.release();
+      await Promise.all(jobs.map((job) => job.run));
+    };
+    return { order, arrive, finish };
+  }
+
+  it("lets shared jobs pass a patient exclusive waiter, then runs exclusive jobs one after the other", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { order, arrive, finish } = jobsOf(lock, 60_000);
+    try {
+      const a = arrive("A", "shared", 3, 5);
+      const first = arrive("first", "exclusive", 3, 40);
+      const b = arrive("B", "shared", 3, 5);
+      await until(() => order.includes("B"), "the shared job behind the exclusive waiter");
+      const c = arrive("C", "shared", 2, 2);
+      const second = arrive("second", "exclusive", 3, 40);
+      a.release();
+      await until(() => order.includes("C"), "the shared job in the free slot");
+      b.release();
+      const d = arrive("D", "shared", 1, 2);
+      c.release();
+      await until(() => order.includes("first"), "the first exclusive waiter");
+      first.release();
+      await until(() => order.includes("second"), "the second exclusive waiter");
+      second.release();
+      await until(() => order.includes("D"), "the shared waiter behind both");
+      d.release();
+      expect(order).toEqual(["A", "B", "C", "first", "second", "D"]);
+    } finally {
+      await finish();
+    }
+  });
+
+  it("drains earlier holders before an exclusive waiter that has waited for long, then admits shared jobs", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { order, arrive, finish } = jobsOf(lock, 0);
     try {
       const a = arrive("A", "shared", 3, 5);
       const b = arrive("B", "shared", 3, 5);
@@ -1640,6 +1676,8 @@ describe("heavy lock queue", () => {
       c.release();
       await b.run;
       await c.run;
+      // E asks every 2 ms and would fit beside D.
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(inspectLock(lock).holders).toHaveLength(1);
       expect(order).toEqual(["A", "B", "C", "D"]);
       d.release();
@@ -1650,8 +1688,7 @@ describe("heavy lock queue", () => {
       await until(() => order.includes("E"), "the shared waiter after timing");
       expect(order).toEqual(["A", "B", "C", "D", "timing", "E"]);
     } finally {
-      for (const job of jobs) job.release();
-      await Promise.all(jobs.map((job) => job.run));
+      await finish();
     }
     expect(inspectLock(lock).state).toBe("free");
   });
