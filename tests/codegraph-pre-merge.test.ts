@@ -18,7 +18,7 @@ const workflowDirectory =
   process.env.CODEGRAPH_TEST_WORKFLOW_DIR ?? fileURLToPath(new URL("../.odw/workflows/", import.meta.url));
 const baseCommit = "b".repeat(40);
 const headCommit = "a".repeat(40);
-const operations = ["cold-build", "no-change-update", "one-file-update", "graph-build"];
+const operations = ["cold-build", "no-change-update", "one-file-update", "graph-build", "find-references"];
 const productionLock = fileURLToPath(new URL("../scripts/maintainer/heavy-lock.mjs", import.meta.url));
 
 type Agent = (prompt: string, options: { label: string }) => unknown;
@@ -86,7 +86,13 @@ type Review = {
   timings: { corpusId: string; operation: string; baseRoundsMs: number[]; headRoundsMs: number[]; evidence: string }[];
   skippedLanes: { lane: string; reason: string }[];
   unprobedGoals: { id: string; owners: string[] }[];
-  incompleteLanes: { lane: string; progress: { covered: string[]; skipped: string[] }; artifacts: string[] }[];
+  incompleteLanes: {
+    lane: string;
+    reason: string;
+    findings: Finding[];
+    progress?: { covered: string[]; skipped: string[] };
+    artifacts: string[];
+  }[];
   blockers: Finding[];
   needsAcceptance: { title: string; fingerprint: string }[];
   snapshots: {
@@ -115,7 +121,8 @@ type ReviewOptions = {
   runtimeSourceEdits?: boolean;
   timeout?: "adapter" | "deadline" | "cooperative";
   checkpointSeverity?: "P1" | "P2";
-  incomplete?: boolean;
+  incomplete?: { lane: string; reason: string; goal: "unprobed" | "unsupported claim" | "omitted" };
+  silentLane?: string;
   realQuietCommands?: boolean;
   timingFailure?: boolean;
   skipApplicableTiming?: boolean;
@@ -276,9 +283,10 @@ console.log("holder", holder.pid);
       `${prelude}
 if (holder?.mode !== "exclusive") throw new Error("Timing requires the exclusive heavy lock");
 ${options.timingFailure ? 'console.error("timing probe failed"); process.exit(1);' : ""}
-const [checkout, project] = argv;
+const [checkout, project, operation, , workload] = argv;
 const ms = checkout === ${JSON.stringify(baseline)} ? 10 : 12;
-console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(project + "/main.py", "utf8") }));
+const sites = operation === "prepare" ? [checkout] : JSON.parse(fs.readFileSync(workload, "utf8")).sites;
+console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(project + "/main.py", "utf8"), sites }));
 `,
     );
   }
@@ -527,7 +535,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
     const lane = label.replace(/ correction$/, "");
     const assigned = promptValue<{ id: string; owner?: string }[]>(prompt, /Goal items: (\[.*?\])\. Report every item/);
     const goals = assigned.map(({ id, owner }): Goal => {
-      const reviewer = options.misrouteParityGoal ? "regression" : (owner ?? "regression");
+      const reviewer = options.misrouteParityGoal ? "regression" : (owner ?? options.incomplete?.lane ?? "regression");
       const probed = lane === reviewer;
       return {
         id,
@@ -552,6 +560,18 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
         ? { priorBlockers: prior.map(({ id }) => ({ id, fixed: true, evidence: "Rerun no longer reproduced" })) }
         : {}),
     };
+    if (lane === options.silentLane) return null;
+    if (lane === options.incomplete?.lane) {
+      const { reason, goal } = options.incomplete;
+      const claimed = {
+        unprobed: goals.map((entry) => ({ ...entry, probed: false, evidence: "", artifacts: [] })),
+        "unsupported claim": goals.map((entry) => ({ ...entry, artifacts: [] })),
+        omitted: [],
+      };
+      const changes =
+        lane === "regression" ? { edgeChanges: counts("edges", prompt), answerChanges: counts("answers", prompt) } : {};
+      return { ...result, ...changes, status: "incomplete", reason, goals: claimed[goal] };
+    }
     if (lane === "test-gaps" && options.gapKind) {
       return {
         ...result,
@@ -570,7 +590,6 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
     if (lane === "regression") {
       expect(inspectLock(heavyLock).state).toBe("free");
       const changes = { edgeChanges: counts("edges", prompt), answerChanges: counts("answers", prompt) };
-      if (options.incomplete) return { ...result, ...changes, status: "incomplete", reason: "Required probe failed" };
       if (!options.timeout) {
         const findings = options.reviewFinding ? [{ lane, ...options.reviewFinding }] : [];
         return { ...result, ...changes, findings };
@@ -841,10 +860,44 @@ it.each(["adapter", "deadline", "cooperative"] as const)(
   },
 );
 
-it("still fails a non-budget incomplete result", async () => {
-  const harness = await reviewHarness({ incomplete: true });
-  await expect(harness.run()).rejects.toThrow("Review incomplete: regression: Required probe failed");
-  expect(harness.prompts.has("regression correction")).toBe(false);
+it.each(["unprobed", "unsupported claim", "omitted"] as const)(
+  "keeps the other lanes' findings when an incomplete lane leaves a goal %s",
+  async (goal) => {
+    const reason = "Required probe failed";
+    const incomplete = { lane: "regression", reason, goal };
+    const harness = await reviewHarness({ gapKind: "missing-consumer", incomplete });
+    const result = await harness.run();
+    expect(result).toMatchObject({
+      clean: false,
+      incompleteLanes: [{ lane: "regression", reason }],
+      blockers: [{ title: "Coverage report: missing-consumer" }],
+      unprobedGoals: [{ id: "goal-1" }],
+    });
+    expect(result.report).toContain("Outcome: incomplete");
+    expect(result.report).toContain(`regression: incomplete. ${reason}`);
+    expect(harness.prompts.has("regression correction")).toBe(false);
+  },
+);
+
+it("keeps a performance lane that could not verify one goal", async () => {
+  const reason =
+    "Reviewed all four supplied Hono timing comparisons. The timing plan omitted findReferences, so Hono reference latency remains unverified.";
+  const incomplete = { lane: "performance", reason, goal: "unprobed" as const };
+  const harness = await reviewHarness({ files: ["src/indexer/build-index.ts"], incomplete });
+  const result = await harness.run();
+  expect(result).toMatchObject({
+    clean: false,
+    incompleteLanes: [{ lane: "performance", reason, findings: [] }],
+    unprobedGoals: [{ id: "goal-1", owners: ["performance"] }],
+  });
+  expect(result.report).toContain("Outcome: incomplete");
+  expect(result.report).toContain(`performance: incomplete. ${reason}`);
+});
+
+it("still fails a lane that returned nothing", async () => {
+  const harness = await reviewHarness({ silentLane: "test-gaps" });
+  await expect(harness.run()).rejects.toThrow("Review incomplete: test-gaps: agent failed");
+  expect(harness.prompts.has("test-gaps correction")).toBe(false);
 });
 
 it.each([
@@ -1131,9 +1184,17 @@ it("locks only snapshot builds, ledgers, and one timing session containing five 
   expect(harness.commands.some(({ name }) => name === "unit")).toBe(true);
   expect(result.timings.map(({ operation }) => operation)).toEqual(operations);
   const { commands } = json<{
-    commands: { operation: string; side: string; warmup: boolean; result: { holder: number; input: string } }[];
+    commands: {
+      operation: string;
+      side: string;
+      warmup: boolean;
+      result: { holder: number; input: string; sites?: string[] };
+    }[];
   }>(fs.readFileSync(result.timings[0].evidence, "utf8"));
   expect(new Set(commands.map(({ result }) => result.holder)).size).toBe(1);
+  // Both builds look up references at the positions that the base build sampled.
+  const lookups = commands.filter((command) => command.operation === "find-references");
+  expect(lookups.map(({ result }) => result.sites)).toEqual(Array.from({ length: 10 }, () => [harness.baseline]));
   for (const operation of operations) {
     const measured = commands.filter((command) => command.operation === operation && !command.warmup);
     expect(measured.map(({ side }) => side)).toEqual([
