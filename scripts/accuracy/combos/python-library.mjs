@@ -2,6 +2,8 @@
 // and in how many ways it writes an attribute. `run-python.py` holds the tables to what the running Python has, so a
 // method, a function or an operator that is missing here stops the run.
 
+import { HIDDEN, hooks, SPECIAL, specialPrograms } from "./python-special.mjs";
+
 /** Lines that leave nothing but `NEW` in the container `X`. */
 const change = (...lines) => ({ as: "change", lines });
 /** An expression that gives a container of the kind `to`, or of the same kind, with what `X` has. */
@@ -333,6 +335,29 @@ const IN_PLACE = {
   BitAnd: "iand",
   FloorDiv: "ifloordiv",
 };
+/** Ways in which no text of the program has the name. */
+const HIDDEN_WRITES = Object.fromEntries(
+  Object.entries({
+    "is set by a hidden name": ["setattr(IT, HID, NEW)"],
+    "is set by a hidden name from the method of objects": ["object.__setattr__(IT, HID, NEW)"],
+    "is set by a hidden name from its own method": ["IT.__setattr__(HID, NEW)"],
+    "is set in the map by a hidden name": ["IT.__dict__[HID] = NEW"],
+    "is put into the variables by a hidden name": ["vars(IT).update({HID: NEW})"],
+    "is in another map": ["IT.__dict__ = {**IT.__dict__, HID: NEW}"],
+    "is in a map with another name": ["held = IT.__dict__", "held[HID] = NEW"],
+    "is set by a kept method": ["put = IT.__setattr__", "put(HID, NEW)"],
+    "is set by arguments from a pair": ["setattr(IT, *(HID, NEW))"],
+  }).map(([name, lines]) => [name, { isHidden: true, lines }]),
+);
+/** The same, but nothing connects the function with the object either. Only a class that does so to itself is followed. */
+const HANDED_WRITES = Object.fromEntries(
+  Object.entries({
+    "is in a map that is asked for by its name": ["getattr(IT, '__dict__')[HID] = NEW"],
+    "is set by a function with another name": ["put = setattr", "put(IT, HID, NEW)"],
+    "is set by a partial function": ["functools.partial(setattr, IT)(HID, NEW)"],
+    "is set by a function that is handed on": ["list(map(setattr, [IT], [HID], [NEW]))"],
+  }).map(([name, lines]) => [name, { isHidden: true, isHanded: true, lines }]),
+);
 /** Ways to give the attribute `near` of `IT` the value `NEW`. `own` is a method of the value that was there before. */
 export const WRITES = {
   "is set": { lines: ["IT.near = NEW"] },
@@ -372,6 +397,8 @@ export const WRITES = {
     ]),
   ),
   "is changed by its other operator": { own: "__add__", lines: ["IT.near += 1"] },
+  ...HIDDEN_WRITES,
+  ...HANDED_WRITES,
 };
 
 /** What a container holds first, and what code puts there later. */
@@ -471,6 +498,7 @@ export const LISTED = {
   ),
   modules: Object.fromEntries(Object.entries(FUNCTIONS).map(([module, table]) => [module, Object.keys(table)])),
   operators: Object.keys(OPERATORS),
+  special: SPECIAL,
 };
 
 /** A choice that only the name of a program decides, so that no form always meets the same one. */
@@ -637,7 +665,7 @@ const NEAR = {
     owner: (define, own) =>
       define("class Holder", [
         ...inInit(define, "self.near = None"),
-        ...define("def open(self)", ["self.near = Owner()", "return self"]),
+        ...define("def open(self) -> 'Holder'", ["self.near = Owner()", "return self"]),
         ...own,
       ]),
     opened: ".open()",
@@ -647,7 +675,11 @@ const NEAR = {
   },
   "attribute that is a number at first": {
     owner: (define, own) =>
-      define("class Holder", ["near = 0", ...define("def open(self)", ["self.near = Owner()", "return self"]), ...own]),
+      define("class Holder", [
+        "near = 0",
+        ...define("def open(self) -> 'Holder'", ["self.near = Owner()", "return self"]),
+        ...own,
+      ]),
     opened: ".open()",
   },
 };
@@ -678,11 +710,12 @@ const STRANGERS = {
 /** Who writes it, by the name `it`, and what is written around that. */
 const WRITERS = {
   "from outside": { target: "it" },
-  "in a function": { target: "it", in: "a function" },
+  "in a function": { target: "it", in: "a function", isAnybody: true },
+  "in a function with a type": { target: "it", in: "a function", type: ": Holder" },
   "in a method": { target: "self", in: "Holder" },
   "in a method below": { target: "self", in: "Below", base: "Holder" },
   "in a method of another base": { target: "self", in: "Mixed" },
-  "in another file": { target: "it", in: "a file" },
+  "in another file": { target: "it", in: "a file", isAnybody: true },
   "on the class": { target: "Holder", isOnClass: true },
   "by the name of the class in a method": { target: "Holder", in: "Holder", isOnClass: true },
 };
@@ -703,14 +736,19 @@ const owners = (define, own) => [
 
 /** Programs that give an attribute another value in every way that Python has, and read it afterwards. */
 function* attributePrograms({ program, define }) {
-  const imports = ["from contextlib import nullcontext"];
+  const imports = ["import functools", "from contextlib import nullcontext"];
   const of = define("def of(self)", ["return self.near.fee()"]);
   for (const [near, { owner, isOfClass, given = "", opened = "" }] of Object.entries(NEAR)) {
-    for (const [written, { own, lines }] of Object.entries(WRITES)) {
-      for (const [writer, { target, in: around, base, isOnClass }] of Object.entries(WRITERS)) {
-        if (isOnClass && !isOfClass) continue;
-        const code = lines.map((line) => line.replace(/\bIT\b/g, target).replace(/\bNEW\b/g, "Rival()"));
-        const change = define(`def change(${target === "Holder" ? "self" : target})`, code);
+    for (const [written, { own, lines, isHidden, isHanded }] of Object.entries(WRITES)) {
+      for (const [writer, { target, in: around, base, isOnClass, type = "", isAnybody }] of Object.entries(WRITERS)) {
+        if ((isOnClass && !isOfClass) || (isHidden && isAnybody) || (isHanded && target !== "self")) continue;
+        const code = lines.map((line) =>
+          line
+            .replace(/\bIT\b/g, target)
+            .replace(/\bNEW\b/g, "Rival()")
+            .replace("HID", HIDDEN),
+        );
+        const change = define(`def change(${target === "Holder" ? "self" : target}${type})`, code);
         const isApart = around === "a file";
         const main = [
           ...imports,
@@ -773,7 +811,7 @@ const MODULE_READ = {
 
 /** The same for a variable of a module. What code puts into its `__dict__` is not followed. */
 function* modulePrograms({ program, define }) {
-  const isFollowed = ({ lines }) => !/__|vars|setattr\(IT, each/.test(lines.join(" "));
+  const isFollowed = ({ lines, isHidden }) => !isHidden && !/__|vars|setattr\(IT, each/.test(lines.join(" "));
   const followed = Object.entries(WRITES).filter(([, form]) => isFollowed(form));
   for (const [written, { own, lines }] of followed) {
     for (const [writer, { around }] of Object.entries(MODULE_WRITERS)) {
@@ -816,6 +854,7 @@ export function* libraryPrograms(tools) {
   yield* containerPrograms(tools);
   yield* attributePrograms(tools);
   yield* modulePrograms(tools);
+  yield* specialPrograms(tools, owners, NEAR_READ);
 }
 
 /** The forms of the tables that no program with these names has. */
@@ -823,6 +862,10 @@ export function unusedForms(ids) {
   const used = new Set([...ids].flatMap((id) => id.split(" | ").map((part) => part.replace(/^[^.]*: /, ""))));
   const all = [...Object.values(FORMS).flat(), ...FUNCTION_FORMS].map(({ name }) => name);
   return [
-    ...new Set([...all, ...[HANDED, REACHED, NEAR, STRANGERS, WRITES, WRITERS, MODULE_WRITERS].flatMap(Object.keys)]),
+    ...new Set([
+      ...all,
+      ...hooks,
+      ...[HANDED, REACHED, NEAR, STRANGERS, WRITES, WRITERS, MODULE_WRITERS].flatMap(Object.keys),
+    ]),
   ].filter((name) => !used.has(name) && !used.has(name.replace(/^view\./, "")));
 }
