@@ -9,6 +9,17 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.14.1] - 2026-12-28
+
+### Changed
+
+- The background MCP server starts from the bundled CLI instead of hundreds of separate files, so it is ready sooner and needs less memory before a project is open.
+- A background MCP server uses less memory. It limits how much short-lived JavaScript memory Node.js may hold, and it no longer keeps a compressed copy of the saved index.
+
+### Fixed
+
+- A long session no longer grows with every edit. Each refresh of the index kept what the one before had learned about configs and manifests, and through it every refresh since the start.
+
 ## [3.14.0] - 2026-12-27
 
 ### Changed
@@ -1496,7 +1507,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.14.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.14.1...HEAD
+[3.14.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.1
 [3.14.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.0
 [3.13.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.13.0
 [3.12.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.12.1

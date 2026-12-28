@@ -21,9 +21,8 @@ export async function ensureSharedOwner(
   if (expectedRoot && !sameRoot(resolved.root, expectedRoot)) {
     throw new Error("Shared MCP stdio project root changed after startup.");
   }
-  // Both the npm package and the standalone archive ship the whole compiled dist tree.
-  // Never derive this path from the host application's process.argv or bundled import.meta.url.
-  const entryPath = path.join(getCodegraphPackageIdentity().packageRoot, "dist", "mcp", "shared-owner.js");
+  // The npm package and standalone archive use the same CLI bundles, even for clients of the library.
+  const entryPath = path.join(getCodegraphPackageIdentity().packageRoot, "dist", "bin", "cli.js");
   return await ensureSharedOwnerServer(resolved, () => getSharedOwnerIdentity(resolved), entryPath);
 }
 
@@ -107,7 +106,7 @@ export function installSharedOwnerIdleTimeout(
   return dispose;
 }
 
-function runSharedOwnerProcess(): void {
+export function runSharedOwnerProcess(): void {
   if (!process.send || !readMcpLifecycleHealthToken()) {
     throw new Error("Shared Codegraph owner requires a private startup channel and lifecycle credential.");
   }
@@ -184,15 +183,4 @@ function runSharedOwnerProcess(): void {
       }
     })();
   });
-}
-
-if (process.argv[2] === "--codegraph-shared-owner" && process.send) {
-  try {
-    runSharedOwnerProcess();
-  } catch (error: unknown) {
-    console.error(
-      `[codegraph] Shared MCP owner startup failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    process.exitCode = 1;
-  }
 }

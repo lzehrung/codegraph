@@ -6,5 +6,10 @@ import { markCliBootstrapActive } from "./cli/bootstrap.js";
 enableCliCompileCache();
 markCliBootstrapActive();
 
-const { main } = await import("./cli.js");
-void main();
+if (process.argv[2] === "--codegraph-shared-owner" && process.send) {
+  const { startSharedOwner } = await import("./cli/command-table.js");
+  await startSharedOwner();
+} else {
+  const { main } = await import("./cli.js");
+  void main();
+}

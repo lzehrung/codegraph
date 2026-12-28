@@ -29,6 +29,13 @@ import { getExplicitCacheOption, type ParsedCliArgs } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
 import { moveSyntaxTreesOutOfTheAddon } from "../native/tree-shape.js";
 
+/** Private IPC entry used by the bootstrap, without parsing arguments or opening another client. */
+export async function startSharedOwner(): Promise<void> {
+  // Other CLI commands must not evaluate the owner and its server dependencies.
+  const { runSharedOwnerProcess } = await import("../mcp/shared-owner.js");
+  runSharedOwnerProcess();
+}
+
 /**
  * Command dispatch table. Each entry owns its lazy `import()` thunk so MCP and
  * library startup stay off the CLI dependency graph. `base` entries run before
