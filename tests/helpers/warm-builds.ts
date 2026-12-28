@@ -15,6 +15,7 @@ import {
   type ImportBinding,
   type ProjectIndex,
 } from "../../src/index.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import type { BuildOptions } from "../../src/indexer/types.js";
 import type { Range } from "../../src/types.js";
 import { normalizePath } from "../../src/util/paths.js";
@@ -54,6 +55,16 @@ export function warmBuildsWith(options: BuildOptions = {}): readonly WarmBuild[]
 
 /** The builds that reuse cached modules. Each checks added and deleted files through its own invalidation path. */
 export const WARM_BUILDS: readonly WarmBuild[] = warmBuildsWith();
+
+/** A build that finds nothing but what the last one stored on the disk. */
+export const REOPENED: WarmBuild = {
+  name: "disk update after closing",
+  build: async (root, report) => {
+    closeDiskCacheDatabase(root);
+    clearMemoryCache();
+    return await buildProjectIndexIncremental(root, { ...SETTINGS, cache: "disk", report });
+  },
+};
 
 export async function writeFiles(root: string, files: Record<string, string>): Promise<void> {
   for (const [name, text] of Object.entries(files)) {

@@ -142,7 +142,7 @@ pub(crate) struct Rules {
     /// Where does an import lead, in every build? Without one, an export clause names the module.
     pub import_target: fn(&Resolver, Option<ImportId>, &str) -> Lead<ImportTarget>,
     /// What does a name mean that an import binds, or that an import clause takes? The term is one from the same file.
-    pub imported: fn(&Resolver, Written, ImportId, Usage) -> Resolution,
+    pub imported: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId, Usage) -> Resolution,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
     pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
     /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.

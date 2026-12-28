@@ -1,0 +1,1 @@
+Open a member of a joined type only for a call that it takes.

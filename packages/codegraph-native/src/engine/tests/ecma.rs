@@ -538,6 +538,184 @@ fn a_name_without_a_type_holds_whatever_code_gives_it() {
     assert_eq!(at("main.ts", "const all = []\nall.push(new First())\nall[0].run()"), unknown);
 }
 
+/// Nobody here reads a package. It is foreign itself, and so is a class of it, but whatever else it has can be a value that
+/// the project handed to it. The platform says what its own names have.
+#[test]
+fn what_a_package_has_can_be_a_value_of_the_project() {
+    let unknown = "Unresolved(UnknownReceiver)";
+    let at = |path: &str, body: &str| {
+        let lead = "import lib, { box, Box, Row } from 'outside'\nimport * as all from 'outside'\n";
+        let source = format!("{lead}{body}\n");
+        ask(&Fixture::new(&[(path, &source)]).now(), path, &source, ".|run").join(", ")
+    };
+    let foreign = [
+        "lib.run()",
+        "all.run()",
+        "(await import('outside')).run()",
+        "import { default as kit } from 'outside'\nkit.run()",
+        "new Box().run()",
+        "const it = new all.Box(1)\nit.run()",
+        "class Own extends Box { go() { this.run() } }",
+        "class Own extends lib.Box { go() { super.run() } }",
+        "process.env.run()",
+        "import fs from 'node:fs'\nfs.constants.run()",
+        "import { constants } from 'fs'\nconstants.run()",
+        "(await import('node:fs')).constants.run()",
+        "import data from 'outside/data.json'\ndata.deep.run()",
+        "class Own extends Error { go() { this.message.run() } }",
+        "new Map().run()",
+        "new Map(own).run()",
+        "new Set([own]).run()",
+        "new Array(own).run()",
+        "new Promise(own).run()",
+        "new URL(own).run()",
+        "const it = flag ? new Map([own]) : new Map(own)\nit.run()",
+        "new Map(own).size.run()",
+        "new URL(own).searchParams.run()",
+        "new Date(own).toISOString().run()",
+        "new Error(own).run()",
+        "new Error(own).stack.run()",
+        "new TypeError(own).message.run()",
+        "import { URL } from 'node:url'\nnew URL(own).search.run()",
+    ];
+    let handed = [
+        "box.run()",
+        "const it = box\nit.run()",
+        "lib.box.run()",
+        "all.box.it.run()",
+        "const { box: { it } } = lib\nit.run()",
+        "(await import('outside')).box.run()",
+        "import { box } from 'npm:outside'\nbox.run()",
+        "lib.make().run()",
+        "(await lib.later).run()",
+        "for (const each of lib.each) each.run()",
+        "new Box().it.run()",
+        "new Box({ run() {} }).run()",
+        "(await new Box()).run()",
+        "class Own extends Box {}\nclass Far extends Own { go() { this.it.run() } }",
+        "const it = flag ? lib : process\nit.it.run()",
+        "new Map().get('a').run()",
+        "new Proxy(own, {}).run()",
+        "new Page({ run() {} }).run()",
+        "for (const each of new Set([own])) each.run()",
+        "new Map(own).get('a').run()",
+        "new Array(own)[0].run()",
+        "(await new Promise(own)).run()",
+        "new Error('a', { cause: own }).cause.run()",
+        "import { URL } from 'outside'\nnew URL(own).search.run()",
+        "new lib.URL(own).search.run()",
+        "for (const [, each] of new Map(own)) each.run()",
+        "let it = new Map(own)\nit = new Set()\nit.values().run()",
+    ];
+    for path in ["main.js", "main.ts"] {
+        for body in foreign {
+            assert_eq!(at(path, body), "External", "{path}: {body}");
+        }
+        for body in handed {
+            assert_eq!(at(path, body), unknown, "{path}: {body}");
+        }
+    }
+    for ty in ["Row", "all.Row", "Box.Row", "Row | null", "Partial<Row>", "CustomEvent<Row>", "CustomEvent<Row> | null"]
+    {
+        let run = |body: &str| at("main.ts", &format!("const go = (it: {ty}) => {body}"));
+        assert_eq!([run("it.run()"), run("it.it.run()")], ["External", unknown], "{ty}");
+    }
+    for typed in [
+        "const go = ({ it }: Row) => it.run()",
+        "const go = <T extends Row>(it: T) => it.it.run()",
+        "const go = async (it: Promise<Row[]>) => (await it)[0].it.run()",
+        "interface One extends Two, Row {}\ninterface Two extends One {}\nconst go = (it: Two) => it.it.run()",
+        "const go = (it: Map<1, Row>) => it.get(1).run()",
+        "const it = flag ? new CustomEvent<Row>('a') : new CustomEvent('b')\nit.it.run()",
+        "interface Own { run(): void }\nnew Map<string, Own>(own).get('a').run()",
+        "interface Own { run(): void }\nfor (const [, each] of new Map<string, Own>()) each.run()",
+        "interface Own { run(): void }\nfor (const [name] of new Map<string, Own[]>()) name.run()",
+        "interface Own { run(): void }\nnew Proxy<Own>(own, {}).run()",
+    ] {
+        assert_eq!(at("main.ts", typed), unknown, "{typed}");
+    }
+    // The types between the brackets say what it holds, whatever it is given.
+    for typed in [
+        "for (const each of new Set<string>(own)) each.run()",
+        "new Map<string, string>(own).get('a').run()",
+        "new Map<string, Own>(own).run()",
+        "(await new Promise<string>(own)).run()",
+    ] {
+        assert_eq!(at("main.ts", typed), "External", "{typed}");
+    }
+    for typed in ["for (const each of new Set<Own>(own)) each.run()", "(await new Promise<Own>(own)).run()"] {
+        let found = at("main.ts", &format!("{typed}\ninterface Own {{ run(): void }}"));
+        assert_eq!(found, "main.ts:4:17 run", "{typed}");
+    }
+}
+
+/// What a package wrote about its types hides nothing that the project declares beside them.
+#[test]
+fn a_type_of_a_package_hides_no_member_beside_it() {
+    let unknown = "Unresolved(UnknownReceiver)";
+    let at = |ty: &str, quote: &str| {
+        let lead = "import { Row, Of, kit, make } from 'outside'\nconst made = make(), mine = { run() {} }\n";
+        let types = format!("type One = {ty}\ntype Two = {{ run(by: 1): void }} & One\ntype Own = Two & Row\n");
+        let source = format!("{lead}{types}const go = (it: Own) => it.run(it.other.run)\n");
+        ask(&Fixture::new(&[("main.ts", &source)]).now(), "main.ts", &source, quote).join(", ")
+    };
+    for ty in [
+        "Omit<Row, 'a'>",
+        "Partial<Pick<Row, 'a'>>",
+        "Of<Row>",
+        "Row['a']",
+        "Exclude<Row['a'], string>",
+        "typeof kit",
+        "Omit<Of<typeof kit.Item>, 'a'>",
+        "ReturnType<typeof make>",
+        "typeof made",
+    ] {
+        assert_eq!([at(ty, "it.|run("), at(ty, "other.|run")], ["main.ts:4:14 run", unknown], "{ty}");
+        assert_eq!(at(ty, "it.|other"), "Ambiguous(UnknownReceiver)", "{ty}");
+    }
+    // One of the project can have the member as well.
+    let given = ["Omit<Map<1, typeof mine>, 'a'>", "Pick<CustomEvent<typeof mine>, 'detail'>"];
+    for ty in ["Omit<typeof mine, 'a'>", "Of<typeof mine>", "Of<{ run(): void }>"].into_iter().chain(given) {
+        assert_eq!(at(ty, "it.|run("), format!("main.ts:4:14 run + {unknown}"), "{ty}");
+    }
+}
+
+/// Whoever takes such a value from another file has to hear when that file takes it from another module. Only the last
+/// import on the way says whether that is a package.
+#[test]
+fn a_value_of_a_package_can_come_through_another_file() {
+    let made = "import { box, Box } from 'FROM'\nexport const held = box\nexport const kept = new Box()\nexport class Own extends Box {}\n";
+    let clauses = "export { box as held, default as kept } from 'FROM'\nexport * as all from 'FROM'\n";
+    let imports = "import kept, { box as held } from 'FROM'\nimport * as all from 'FROM'\nexport { held, kept, all }\n";
+    let whole = "module.exports = require('FROM')\n";
+    let own = "import { held, kept, Own } from './kit'\nheld.can\nkept.not\nkept.it.can_too\nnew Own().not_either\nnew Own().it.can_as_well\n";
+    let names = "import { held, kept, all } from './kit'\nheld.can\nkept.not\nkept.it.can_too\nall.not_either\nall.it.can_as_well\n";
+    let behind = "import * as kit from './star'\nkit.held.can\nkit.held.it.can_too\nkit.all.it.can_as_well\n";
+    let load = "const lib = require('./kit')\nconst { held } = require('./kit')\nheld.can\nlib.not\nlib.it.can_too\nlib.held.can_as_well\n";
+    let star = ("star.js", "export * from './kit'\n");
+    let starred = names.replace("./kit", "./star");
+    for (kit, user) in [
+        (made, own),
+        (clauses, names),
+        (clauses, &starred),
+        (clauses, behind),
+        (imports, names),
+        (imports, behind),
+        (whole, load),
+    ] {
+        let mut project = Fixture::new(&[("kit.js", kit), star, ("user.js", user)]);
+        for (from, handed) in [("node:fs", "External"), ("outside", "Unresolved(UnknownReceiver)")] {
+            let now = project.edit("kit.js", Some(&kit.replace("FROM", from)));
+            for name in user.lines().filter(|line| !line.contains('/')).filter_map(|line| line.rsplit('.').next()) {
+                let found = ask(&now, "user.js", user, &format!(".|{name}\n"));
+                let expected = if name.starts_with("can") { handed } else { "External" };
+                assert_eq!(found, [expected], "{name} from {from} through {kit} in {user}");
+            }
+            assert_eq!(everything(&now), everything(&project.fresh()), "{from} through {kit}");
+        }
+    }
+}
+
 /// A name that scripts share and one of the platform can take a value in any file. Only the name says so, whatever the
 /// value is.
 #[test]
@@ -795,10 +973,91 @@ fn a_value_of_several_types_at_once_has_the_members_of_all() {
     assert_eq!(at("b.|take"), ["lib.ts:2:29 take"]);
     // Nothing of the project is in a type from outside, and nobody knows what is in one that is missing.
     assert_eq!([at("c.|get"), at("c.|far")], [["lib.ts:1:22 get"], ["External"]]);
-    assert_eq!(at("d.|get"), ["Unresolved(UnknownReceiver)"]);
+    assert_eq!(at("d.|get"), ["lib.ts:1:22 get + Unresolved(UnknownReceiver)"]);
     // Whoever renames one of the two has to rename the other.
     let doubted = uses_of(&now, "lib.ts", lib, "|shared: 2", Purpose::Rename);
     assert!(doubted.iter().any(|line| line.starts_with("SharedToken user.ts")), "{doubted:?}");
+}
+
+/// What nobody knows about one part of a type stays open, wherever a part from outside stands.
+#[test]
+fn a_part_from_outside_hides_no_unknown_one() {
+    let open = "OpenUse(UnknownReceiver) main.ts:4:29 save";
+    for (all, own) in [
+        ("type All = Omit<Own, 'x'> & Far", None),
+        ("type All = Far & Omit<Own, 'x'>", None),
+        ("type All = { id: 1 } & Omit<Own, 'x'> & Element", None),
+        ("type All = ({ id: 1 } & Omit<Own, 'x'>) & Far", None),
+        ("interface All extends Omit<Own, 'x'>, Far {}", None),
+        ("type All = Omit<Own, 'x'> & { save(): 2 } & Far", Some("{ |save(): 2")),
+        ("type All = (Omit<Own, 'x'> & { save(): 2 }) & Far", Some("{ |save(): 2")),
+    ] {
+        let source = format!("import type {{ Far }} from 'far'\ninterface Own {{ save(): 1; x: 1 }}\n{all}\n(it: All, other: Far) => it.save() + other.save()\n");
+        let now = Fixture::new(&[("main.ts", &source)]).now();
+        assert_eq!(uses_of(&now, "main.ts", &source, "{ |save(): 1", Purpose::Read), [open], "{all}");
+        // The member that a part declares is found, but only the unknown part says whether it can get another name.
+        let Some(own) = own else { continue };
+        assert_eq!(uses_of(&now, "main.ts", &source, own, Purpose::Read), ["main.ts:4:29 save"], "{all}");
+        let against = uses_of(&now, "main.ts", &source, own, Purpose::Rename);
+        assert!(against.contains(&"SharedToken main.ts:4:29 save".into()), "{all}: {against:?}");
+    }
+}
+
+/// Of `A & B` where nobody knows B, a call means the member of A only if that one takes the arguments.
+#[test]
+fn a_call_beside_an_unknown_type_means_a_member_that_takes_it() {
+    let unknown = "Unresolved(UnknownReceiver)";
+    let rows = [
+        ("save(): 1", "save(it)", false),
+        ("save(): 1", "save()", true),
+        ("save(): 1", "save(...it)", true),
+        ("save(): 1", "save", true),
+        ("save(path: 1): 1", "save()", false),
+        ("save(path: 1): 1", "save(it)", true),
+        ("save(path?: 1): 1", "save()", true),
+        ("save(...all: 1[]): 1", "save(it, it)", true),
+        ("save: () => 1", "save(it)", false),
+        ("save: (path: 1) => 1", "save(it)", true),
+        ("save: any", "save(it)", true),
+    ];
+    for (known, call, is_meant) in rows {
+        let source = format!("interface Known {{ {known} }}\n(it: Known & Omit<Known, 'x'>) => it.{call}\n");
+        let now = Fixture::new(&[("main.ts", &source)]).now();
+        let found = if is_meant { format!("main.ts:1:19 save + {unknown}") } else { unknown.into() };
+        assert_eq!(ask(&now, "main.ts", &source, "it.|save"), [found], "{known}: {call}");
+    }
+    // One of several signatures is enough, and without the other type all parts are known.
+    let overloads = "interface Known { save(): 1; save(path: 1): 1 }\n(it: Known & Omit<Known, 'x'>) => it.save(it)\n";
+    let other = overloads.replace("(it)", "(it, it)");
+    let class = "class Known { save(): 1; save(path: 1): 1; save(path?: 1): 1 { return 1 } }\n(it: Known & Omit<Known, 'x'>) => it.save(it)\n";
+    let known = "interface Known { save(): 1 }\ninterface Own { save(path: 1): 1 }\n(it: Known & Own) => it.save(it)\n";
+    for (source, found) in [
+        (overloads, format!("main.ts:1:19 save + {unknown}")),
+        (&other, unknown.into()),
+        (class, format!("main.ts:1:44 save + {unknown}")),
+        (known, "main.ts:1:19 save + main.ts:2:17 save".into()),
+    ] {
+        assert_eq!(
+            ask(&Fixture::new(&[("main.ts", source)]).now(), "main.ts", source, "it.|save"),
+            [found],
+            "{source}"
+        );
+    }
+    // Code without types can pass more than a function names.
+    let manifest = r##"{ "imports": { "#kit": { "browser": "./web", "default": "./node" } } }"##;
+    let user = "import * as kit from '#kit'\nkit.run(1)\n";
+    for (ending, found) in [("js", "node.js:1:17 run + "), ("ts", "")] {
+        let [node, web, user_file] = ["node", "web", "user"].map(|name| format!("{name}.{ending}"));
+        let manifest = manifest.replace("./web", &format!("./{web}")).replace("./node", &format!("./{node}"));
+        let files = [
+            ("package.json", &*manifest),
+            (&*node, "export function run() {}\n"),
+            (&*web, "export * from 'outside'\n"),
+            (&*user_file, user),
+        ];
+        let expected = format!("{found}Unresolved(IncompleteUnit)");
+        assert_eq!(ask(&Fixture::new(&files).now(), &user_file, user, "kit.|run"), [expected], "{ending}");
+    }
 }
 
 #[test]

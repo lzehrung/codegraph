@@ -50,8 +50,8 @@ fn a_body_edit_moves_targets_without_redoing_their_readers() {
 /// Another file reads what a class from outside was given, so it has to learn when that changes.
 #[test]
 fn an_edit_of_what_a_constructor_is_given_reaches_the_readers() {
-    let user = "import { held } from './kit'\nexport const it = held.get('a').size\n";
-    let kit = |given: &str| format!("export class Box {{ size = 1 }}\nexport const held = new Map([['a', {given}]])\n");
+    let user = "import { held } from './kit'\nexport const it = held.size\n";
+    let kit = |given: &str| format!("export class Box {{ size = 1 }}\nexport const held = new Page({given})\n");
     let (one, other) = (kit("1"), kit("new Box()"));
     let mut project = Fixture::new(&[("kit.ts", &one), ("user.ts", user)]);
     for text in [&other, &one] {
