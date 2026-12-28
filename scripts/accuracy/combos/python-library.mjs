@@ -354,6 +354,10 @@ export const WRITES = {
     lines: ["type(IT).near = NEW", "vars(IT).pop('near', None)", "IT.near = 1", "delattr(IT, 'near')"],
   },
   "is set by its name": { lines: ["setattr(IT, 'near', NEW)"] },
+  "is set by a name from a list": { lines: ["for each in ['near']:", "    setattr(IT, each, NEW)"] },
+  "is set by a name from a label": {
+    lines: ["for each, new in dict(near=NEW).items():", "    setattr(IT, each, new)"],
+  },
   "is set by the method of objects": { lines: ["object.__setattr__(IT, 'near', NEW)"] },
   "is set by its own method": { lines: ["IT.__setattr__('near', NEW)"] },
   "is set in the map": { lines: ["IT.__dict__['near'] = NEW"] },
@@ -592,10 +596,11 @@ function* containerPrograms({ program, define }) {
   }
 }
 
-/** Where a class has the attribute `near`. */
+/** Where a class has the attribute `near`, and what a call of the class takes. */
+const inInit = (define, line, given = "") => define(`def __init__(self${given})`, [line]);
 const NEAR = {
   "attribute from __init__": {
-    owner: (define, own) => define("class Holder", [...define("def __init__(self)", ["self.near = Owner()"]), ...own]),
+    owner: (define, own) => define("class Holder", [...inInit(define, "self.near = Owner()"), ...own]),
   },
   "attribute of the class": {
     isOfClass: true,
@@ -603,7 +608,7 @@ const NEAR = {
   },
   "attribute from a base": {
     owner: (define, own) => [
-      ...define("class Root", define("def __init__(self)", ["self.near = Owner()"])),
+      ...define("class Root", inInit(define, "self.near = Owner()")),
       ...define("class Holder(Root)", own),
     ],
   },
@@ -611,6 +616,64 @@ const NEAR = {
     isOfClass: true,
     owner: (define, own) => [...define("class Root", ["near = Owner()"]), ...define("class Holder(Root)", own)],
   },
+  "attribute from a parameter": {
+    given: "Owner()",
+    owner: (define, own) => define("class Holder", [...inInit(define, "self.near = near", ", near: Owner"), ...own]),
+  },
+  "attribute from a parameter or a new one": {
+    owner: (define, own) =>
+      define("class Holder", [
+        ...inInit(define, "self.near = near or Owner()", ", near: 'Owner | None' = None"),
+        ...own,
+      ]),
+  },
+  "attribute from a function with a type": {
+    owner: (define, own) => [
+      ...define("def made() -> Owner", ["return Owner()"]),
+      ...define("class Holder", [...inInit(define, "self.near = made()"), ...own]),
+    ],
+  },
+  "attribute that is None at first": {
+    owner: (define, own) =>
+      define("class Holder", [
+        ...inInit(define, "self.near = None"),
+        ...define("def open(self)", ["self.near = Owner()", "return self"]),
+        ...own,
+      ]),
+    opened: ".open()",
+  },
+  "attribute that is None in the class": {
+    owner: (define, own) => define("class Holder", ["near = None", ...inInit(define, "self.near = Owner()"), ...own]),
+  },
+  "attribute that is a number at first": {
+    owner: (define, own) =>
+      define("class Holder", ["near = 0", ...define("def open(self)", ["self.near = Owner()", "return self"]), ...own]),
+    opened: ".open()",
+  },
+};
+/** Classes that have nothing to do with it and use the same name for something else. */
+const STRANGERS = {
+  "nobody else has one": () => [],
+  "an unrelated class has one": (define) => define("class Stranger", inInit(define, "self.near = Rival()")),
+  "a class below has another one": (define) =>
+    define("class Lower(Holder)", define("def __init__(self)", ["super().__init__(*GIVEN)", "self.near = Rival()"])),
+  "a class below the one below has another one": (define) => [
+    ...define("class Middle(Holder)", []),
+    ...define("class Lower(Middle)", define("def __init__(self)", ["super().__init__(*GIVEN)", "self.near = Rival()"])),
+  ],
+  "a class below has another one from the class": (define) => define("class Lower(Holder)", ["near = Rival()"]),
+  "a class below sets it from its own class": (define) =>
+    define("class Lower(Holder)", [
+      "@classmethod",
+      ...define("def tune(cls)", ["cls.near = Rival()", "return cls(*GIVEN)"]),
+    ]),
+  "a class below has a property": (define) =>
+    define("class Lower(Holder)", [
+      "@property",
+      ...define("def near(self)", ["return Rival()"]),
+      "@near.setter",
+      ...define("def near(self, _)", []),
+    ]),
 };
 /** Who writes it, by the name `it`, and what is written around that. */
 const WRITERS = {
@@ -621,6 +684,7 @@ const WRITERS = {
   "in a method of another base": { target: "self", in: "Mixed" },
   "in another file": { target: "it", in: "a file" },
   "on the class": { target: "Holder", isOnClass: true },
+  "by the name of the class in a method": { target: "Holder", in: "Holder", isOnClass: true },
 };
 const NEAR_READ = {
   directly: ["print(it.near.fee())"],
@@ -628,44 +692,67 @@ const NEAR_READ = {
   "by another name": ["near = it.near", "print(near.fee())"],
 };
 
-/** Programs that give an attribute another value in every way that Python has. */
+/** The classes with `fee`, and another method that some ways to write ask for. */
+const owners = (define, own) => [
+  ...define("class Owner", [
+    ...define("def fee(self)", ["return 7"]),
+    ...(own ? define(`def ${own}(self, _)`, ["return Rival()"]) : []),
+  ]),
+  ...define("class Rival", define("def fee(self)", ["return 20"])),
+];
+
+/** Programs that give an attribute another value in every way that Python has, and read it afterwards. */
 function* attributePrograms({ program, define }) {
-  for (const [near, { owner, isOfClass }] of Object.entries(NEAR)) {
+  const imports = ["from contextlib import nullcontext"];
+  const of = define("def of(self)", ["return self.near.fee()"]);
+  for (const [near, { owner, isOfClass, given = "", opened = "" }] of Object.entries(NEAR)) {
     for (const [written, { own, lines }] of Object.entries(WRITES)) {
       for (const [writer, { target, in: around, base, isOnClass }] of Object.entries(WRITERS)) {
         if (isOnClass && !isOfClass) continue;
         const code = lines.map((line) => line.replace(/\bIT\b/g, target).replace(/\bNEW\b/g, "Rival()"));
-        const change = define(`def change(${target})`, code);
-        const values = [
-          ...define("class Owner", [
-            ...define("def fee(self)", ["return 7"]),
-            ...(own ? define(`def ${own}(self, _)`, ["return Rival()"]) : []),
-          ]),
-          ...define("class Rival", define("def fee(self)", ["return 20"])),
-        ];
-        const of = define("def of(self)", ["return self.near.fee()"]);
-        const imports = ["from contextlib import nullcontext"];
+        const change = define(`def change(${target === "Holder" ? "self" : target})`, code);
         const isApart = around === "a file";
         const main = [
           ...imports,
-          ...(isApart ? ["from kit import Owner, Rival", "from other import change"] : values),
+          ...(isApart ? ["from kit import Owner, Rival", "from other import change"] : owners(define, own)),
           ...owner(define, [...of, ...(around === "Holder" ? change : [])]),
           ...(around === "Below" ? define(`class Below(${base})`, change) : []),
           ...(around === "Mixed"
             ? [...define("class Mixed", change), ...define("class Below(Mixed, Holder)", [])]
             : []),
           ...(around === "a function" ? change : []),
-          `it = ${["Below", "Mixed"].includes(around) ? "Below" : "Holder"}()`,
-          ...(!around ? code : target === "self" ? ["it.change()"] : ["change(it)"]),
+          `it = ${["Below", "Mixed"].includes(around) ? "Below" : "Holder"}(${given})${opened}`,
+          ...(!around ? code : ["a function", "a file"].includes(around) ? ["change(it)"] : ["it.change()"]),
         ];
         for (const [read, reading] of Object.entries(NEAR_READ)) {
           const files = {
             main: [...main, ...reading],
-            kit: isApart && values,
+            kit: isApart && owners(define, own),
             other: isApart && [...imports, "from kit import Rival", ...change],
           };
           yield program([near, written, writer, `read ${read}`], files, ["price"]);
         }
+      }
+    }
+    // Nobody writes it from outside, and other classes have one of the name.
+    for (const [stranger, others] of Object.entries(STRANGERS)) {
+      const holder = owner(define, of);
+      const strange = others(define).map((line) => line.replace("*GIVEN", given));
+      const name = /^class (Stranger|Lower)/.exec(strange.findLast((line) => line.startsWith("class ")) ?? "")?.[1];
+      const other = name === "Lower" ? `Lower(${given})` : "Stranger()";
+      const isTuned = strange.some((line) => line.includes("def tune"));
+      const beside = name ? [`other = ${isTuned ? "Lower.tune()" : other}`, "print(other.near.fee())"] : [];
+      const asks = name === "Lower" ? ["print(other.of())"] : [];
+      for (const [read, reading] of Object.entries(NEAR_READ)) {
+        const uses = [`it = Holder(${given})${opened}`, ...reading, ...beside, ...asks];
+        const here = [...owners(define), ...holder, ...strange, ...uses];
+        yield program([near, stranger, `read ${read}`, "in one file"], { main: here }, ["price"]);
+        const apart = {
+          main: ["from kit import Holder, Owner, Rival", ...(name ? [`from other import ${name}`] : []), ...uses],
+          kit: [...owners(define), ...holder],
+          other: name && ["from kit import Holder, Owner, Rival", ...strange],
+        };
+        yield program([near, stranger, `read ${read}`, "in several files"], apart, ["price"]);
       }
     }
   }
@@ -686,7 +773,8 @@ const MODULE_READ = {
 
 /** The same for a variable of a module. What code puts into its `__dict__` is not followed. */
 function* modulePrograms({ program, define }) {
-  const followed = Object.entries(WRITES).filter(([, { lines }]) => !/__|vars|_\b.*\bdel/.test(lines.join(" ")));
+  const isFollowed = ({ lines }) => !/__|vars|setattr\(IT, each/.test(lines.join(" "));
+  const followed = Object.entries(WRITES).filter(([, form]) => isFollowed(form));
   for (const [written, { own, lines }] of followed) {
     for (const [writer, { around }] of Object.entries(MODULE_WRITERS)) {
       const isInside = around === "kit";
@@ -735,6 +823,6 @@ export function unusedForms(ids) {
   const used = new Set([...ids].flatMap((id) => id.split(" | ").map((part) => part.replace(/^[^.]*: /, ""))));
   const all = [...Object.values(FORMS).flat(), ...FUNCTION_FORMS].map(({ name }) => name);
   return [
-    ...new Set([...all, ...[HANDED, REACHED, NEAR, WRITES, WRITERS, MODULE_WRITERS].flatMap(Object.keys)]),
+    ...new Set([...all, ...[HANDED, REACHED, NEAR, STRANGERS, WRITES, WRITERS, MODULE_WRITERS].flatMap(Object.keys)]),
   ].filter((name) => !used.has(name) && !used.has(name.replace(/^view\./, "")));
 }

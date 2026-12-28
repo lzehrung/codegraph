@@ -4,6 +4,7 @@
 use super::order::{code, engine};
 use super::support::{ask, declared_in, everything, listed_as, uses_of, Fixture};
 use crate::engine::answers::{rename_references, Purpose};
+use crate::engine::resolve::MAX_GIVERS;
 
 /// A class in another file with one member of each kind.
 const KIT: &str =
@@ -196,6 +197,14 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         ("from .missing import Lost|class Low(Lost):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
         ("class Other(Base):|>def set(self): self.mine = Row2()|Own(1).mine.save", save),
         ("class Other:|>def set(self): self.mine = Row2()|Own(1).mine.save", save),
+        // One class can extend both, and only then does the code of one reach the values of the other.
+        ("class Mix:|>def set(self): self.mine = Row2()|class Low(Mix, Own): pass|Own(1).mine.save", open),
+        (
+            "class Mix:|>def set(self): self.mine = Row2()|Alias = Mix|class Low(Alias, Own): pass|Own(1).mine.save",
+            open,
+        ),
+        ("class Mix:|>def set(self): self.mine = Row()|class Low(Mix, Own): pass|Own(1).mine.save", save),
+        ("class Mix:|>def set(self): self.mine = Row2()|class Low(Own): pass|Own(1).mine.save", save),
         ("class Low(Outside):|>def set(self): self.mine = Row()|Own(1).mine.save", save),
         // Nobody knows which object some other code has.
         ("def set(it): it.mine = Row()|Own(1).mine.save", unknown),
@@ -220,6 +229,19 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         (found != *expected).then(|| format!("{more}\n  {found}\n  {expected}"))
     });
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// Only so many classes with the same attribute are looked at. With more of them, one that nobody has looked at can matter.
+#[test]
+fn an_attribute_that_too_many_classes_have_is_in_doubt() {
+    let meant = |others: usize| {
+        let each = |at: usize| format!("class Other{at}:|>def __init__(self): self.mine = 1|");
+        let others: String = (0..others).map(each).collect();
+        let own = "class Own:|>def __init__(self, row: Row): self.mine = row|Own(1).mine.save";
+        self::meant(&format!("{others}{own}"), "mine.|save")
+    };
+    assert_eq!(meant(MAX_GIVERS - 2), "kit.py:2:9 save");
+    assert_eq!(meant(MAX_GIVERS - 1), "kit.py:2:9 save + Unresolved(UnknownReceiver)");
 }
 
 /// The same from another file, where the object can be of any class. Without the write, the attribute has its type.
@@ -425,7 +447,8 @@ fn an_update_of_a_class_reaches_those_that_build_on_it() {
     let top = "class Top:|>limit = 1|>def run(self, size): pass";
     let files = [
         ("top.py", top),
-        ("mid.py", "from top import Top|main = Top()|class Mid(Top):|>def __init__(self):|>>self.top: Top = Top()"),
+        ("mid.py", "from top import Top|main = Top()|class Mid(Top):|>def __init__(self):|>>self.top = Top()"),
+        ("far.py", "class Far: pass"),
         (
             "job.py",
             "from mid import Mid, main|def f(it: Mid):|>it.run(size=1); it.limit; it.top.run(size=2); it.more|main.limit",
@@ -440,7 +463,18 @@ fn an_update_of_a_class_reaches_those_that_build_on_it() {
         ("own.py", "import mid|mid.main = make()"),
         ("own.py", "import mid|mid.main = None"),
         ("own.py", "import mid|mid.main += 1"),
-        ("own.py", files[3].1),
+        ("own.py", files[4].1),
+        // The same for an attribute, and a class below or beside its own one can do so for its own values.
+        ("far.py", "def set(it):|>it.top = make()"),
+        ("far.py", "class Far: pass"),
+        ("far.py", "def set(it, name):|>setattr(it, name, 1)|set(it, 'top')"),
+        ("far.py", "from mid import Mid|class Far(Mid):|>def set(self): self.top = 1"),
+        ("far.py", "class Far:|>def set(self): self.top = 1"),
+        (
+            "far.py",
+            "from mid import Mid as Middle|class Far:|>def set(self): self.top = 1|class Both(Far, Middle): pass",
+        ),
+        ("far.py", "class Far: pass"),
         ("top.py", "class Top:|>limit = 1|>def run(self, depth): pass"),
         ("top.py", "class Top:|>limit = 1|>@property|>def run(self): pass"),
         ("top.py", "class Top:|>more = 1|>def run(self, size): pass"),

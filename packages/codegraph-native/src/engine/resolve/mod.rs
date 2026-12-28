@@ -33,6 +33,8 @@ use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, Thing
 use super::work::{count, Work};
 #[cfg(test)]
 pub(crate) use calls::fit;
+#[cfg(test)]
+pub(crate) use eval::MAX_GIVERS;
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.

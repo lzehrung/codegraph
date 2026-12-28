@@ -29,7 +29,7 @@ const FILES: Readonly<Record<string, string>> = {
   "app/main.py": "from kit import run, stop\nimport kit.tools as tools\nrun(); stop()\ntools.run()\n",
   "app/base.py": "class Base:\n    limit = 1\n    def go(self, size): return self\n",
   "app/own.py":
-    "from .base import Base\nclass Own(Base):\n    def __init__(self): self.near: Base = Base()\n" +
+    "from .base import Base\nclass Own(Base):\n    def __init__(self): self.near = Base()\n" +
     "def use(it: Own):\n    it.go(size=1); it.near.go(2); return it.limit\n",
 };
 
@@ -97,6 +97,15 @@ describe("Python in the Rust engine", () => {
       [
         "a class with other members",
         async () => await write("app/base.py", "class Base:\n    def go(self, big): pass\n"),
+      ],
+      [
+        "another value from elsewhere",
+        async () => await write("app/far.py", "def tune(it, new):\n    it.near = new\n"),
+      ],
+      ["another name there", async () => await write("app/far.py", "def tune(it, new):\n    it.far = new\n")],
+      [
+        "a class below with a value of its own",
+        async () => await write("app/far.py", "from .own import Own\nclass Far(Own):\n    near = 1\n"),
       ],
       ["another base", async () => await write("app/base.py", "from os import Base\n")],
       ["no base", async () => await fsp.rm(at("app/base.py"))],

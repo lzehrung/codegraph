@@ -189,10 +189,15 @@ impl<'g> Reader<'g> {
         self.is_given(Name::new("")) && self.rows(Key::Quoted(name)).next().is_some()
     }
 
-    /// The classes with a base that give their own values something of this name, and what they declare with it.
-    pub(crate) fn givers(&self, name: Name) -> impl Iterator<Item = (ThingKey, Symbol)> + use<'g> {
+    /// Whether some class can extend one of this name.
+    pub(crate) fn is_extended(&self, name: Name) -> bool {
+        self.rows(Key::Extended(name)).next().is_some()
+    }
+
+    /// The classes that give their own values something of this name, with their own names and what they declare with it.
+    pub(crate) fn givers(&self, name: Name) -> impl Iterator<Item = (ThingKey, Name, Symbol)> + use<'g> {
         self.rows(Key::Given(name)).filter_map(|(file, row)| match row {
-            Row::Decl { stable, ty, .. } => Some((*ty, Symbol { file, stable: *stable })),
+            Row::Gives { class, called, stable } => Some((*class, *called, Symbol { file, stable: *stable })),
             _ => None,
         })
     }

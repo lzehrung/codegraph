@@ -80,6 +80,8 @@ pub(crate) enum Key {
     Given(Name),
     /// Whether some string spells the name, so that code can work it out.
     Quoted(Name),
+    /// Whether some class can extend one of this name.
+    Extended(Name),
     Export(FileId, Name),
     Imports(FileId),
     /// The unit a file belongs to, and the conditions for building the file.

@@ -8,8 +8,8 @@ use super::*;
 use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
 use crate::engine::tables::{FoundBase, Item};
 
-/// How many classes that give an attribute a value are looked at for one of its name.
-const MAX_GIVERS: usize = 256;
+/// How many classes that give an attribute a value are looked at for one of its name. With more of them, it is in doubt.
+pub(crate) const MAX_GIVERS: usize = 256;
 
 impl<'g> Resolver<'g> {
     pub(super) fn eval(&self, at: Written<'g>) -> Ty<'g> {
@@ -138,7 +138,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The type of an attribute of which only its values say something: what the class of the receiver and those that it
-    /// extends give it, if they agree. A class below can give its own values another one, which leaves a doubt.
+    /// extends give it, if they agree. A class below, or one that a class extends beside it, can give another one, which leaves a doubt.
     fn gained(&self, receiver: &Ty<'g>, name: Name, found: Resolution) -> Option<Ty<'g>> {
         let (targets, others) = self.parted([found].into_iter());
         let mut items: Vec<_> = targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
@@ -146,8 +146,8 @@ impl<'g> Resolver<'g> {
         if let Some(written) = items.iter().find(|item| matches!(item.typing, Typing::Written(_))) {
             return Some(self.type_of_item(*written));
         }
-        let (class, _) = receiver.clone().value().thing()?;
-        let stands_on = |heir| (self.rules.stands_on)(self, heir, class);
+        let (class, symbol) = receiver.clone().value().thing()?;
+        let stands_on = |other| (self.rules.stands_on)(self, other, class);
         if !others.is_empty() || stands_on(class).is_none() {
             return Some(Ty::Unknown);
         }
@@ -163,8 +163,12 @@ impl<'g> Resolver<'g> {
         };
         let ty = agreed(&items);
         let givers: Vec<_> = self.reader.givers(name).take(MAX_GIVERS).collect();
-        let below = givers.iter().filter(|(heir, _)| stands_on(*heir) != Some(false));
-        items.extend(below.filter_map(|(_, symbol)| self.item_of(*symbol)));
+        let is_extended =
+            symbol.and_then(|symbol| self.item_of(symbol)).is_none_or(|it| self.reader.is_extended(it.name));
+        // Both can only be the bases of one class if each has some class below it.
+        let can_meet = |called| is_extended && self.reader.is_extended(called);
+        let met = givers.iter().filter(|(other, called, _)| stands_on(*other) != Some(false) || can_meet(*called));
+        items.extend(met.filter_map(|(.., symbol)| self.item_of(*symbol)));
         let is_open = items.iter().any(|item| item.flags.has(Flags::OPEN)) || self.reader.is_worked_out(name);
         let is_open = is_open || givers.len() == MAX_GIVERS || !self.is_same(&ty, &agreed(&items));
         Some(if is_open { self.per_build([ty, Ty::Unknown].into()) } else { ty })
