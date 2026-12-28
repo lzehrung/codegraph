@@ -25,6 +25,8 @@ export const IMAGES = {
 export const CSHARP_IMAGE =
   "mcr.microsoft.com/dotnet/sdk@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60";
 
+export const JVM_IMAGE = "eclipse-temurin@sha256:db5cc6341a1d7bc40cdb51e1f0d9824f3bb2cc8107d29da421dc4df7d11f05f1";
+
 const KINDS = {
   go: {
     lockFiles: ["go.mod", "go.sum", "go.work", "go.work.sum"],
@@ -263,6 +265,53 @@ export async function compileCsharp(input, judge, { signal } = {}) {
   if (result.status !== 0) throw new Error(`C# judge failed (exit ${result.status}):\n${result.output}`);
   if (result.overflow) throw new Error("C# answer data exceeded its size limit.");
   return JSON.parse(result.answer);
+}
+
+/** Run the independent JVM judge, with verified compiler jars and source as data. */
+export async function compileJvm(input, judge, libraries, { signal } = {}) {
+  const archive = ["-cf", "-"];
+  function addFiles(root, directory, names) {
+    for (const name of names) {
+      if (!name || name === "." || name === ".." || /[\\/:\r\n\0]/.test(name)) {
+        throw new Error("Invalid JVM judge input filename.");
+      }
+      const relative = `${directory}/${name}`;
+      const stat = fs.lstatSync(path.join(root, relative));
+      if (stat.isDirectory()) addFiles(root, relative, fs.readdirSync(path.join(root, relative)).sort());
+      else if (stat.isFile() && stat.nlink === 1) archive.push(relative);
+      else throw new Error("The JVM judge only accepts regular input files.");
+    }
+  }
+  archive.push("-C", path.dirname(input));
+  addFiles(path.dirname(input), ".", [path.basename(input)]);
+  archive.push("-C", judge);
+  addFiles(judge, ".", ["JavaBindings.java", "KotlinBindings.kt", "judge.sh"]);
+  const jars = fs.readdirSync(libraries).sort();
+  if (jars.length) {
+    const relative = path.basename(libraries);
+    const parent = path.dirname(libraries);
+    archive.push("-C", parent);
+    addFiles(parent, relative, jars);
+  }
+  const docker = (args) => execute(nodeSpawn, "docker", args);
+  const result = await runSealed(nodeSpawn, {
+    archive,
+    image: JVM_IMAGE,
+    kind: "jvm",
+    memory: "4g",
+    network: ["--network", "none", "--platform", "linux/amd64", "--pull", "never"],
+    script: `${UNPACK} && sh judge.sh`,
+    extraEnv: [],
+    signal,
+    timeoutMs: 18 * 60 * 1000,
+    docker,
+    answerLimit: 64 * 1024 * 1024,
+  });
+  const failure = result.archiveFailure || dockerFailure(result) || result.stopped;
+  if (failure) throw new Error(`JVM sandbox: ${failure}\n${result.output}`);
+  if (result.status !== 0) throw new Error(`JVM judge failed (exit ${result.status}):\n${result.output}`);
+  if (result.overflow) throw new Error("JVM answer data exceeded its size limit.");
+  return result.answer;
 }
 
 export async function compileCorpus(argv, deps = {}) {
