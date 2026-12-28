@@ -30,6 +30,11 @@ const WRITTEN: [(&str, &[&str]); 8] = [
 /// A declaration file describes the script beside it, which is what a program runs.
 const DECLARED: [(&str, &[&str]); 3] = [(".d.ts", &[".js", ".jsx"]), (".d.mts", &[".mjs"]), (".d.cts", &[".cjs"])];
 
+/// Whether a module from outside is code that nobody here reads, and neither one of Node itself nor plain data.
+pub(super) fn is_unread(from: &str) -> bool {
+    !from.starts_with("node:") && !from.ends_with(".json") && !BUILT_IN.contains(&from.split_at(end_of_package(from)).0)
+}
+
 /// The modules of Node itself.
 const BUILT_IN: [&str; 42] = [
     "assert",

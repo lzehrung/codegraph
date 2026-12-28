@@ -38,7 +38,10 @@ impl<'g> Resolver<'g> {
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
             Term::Construct(of, args) => match self.constructed(part(of)) {
-                outside @ Ty::Outside(Origin::Open) => self.called(at, of, args, outside),
+                // What a class from outside makes can have what it is given, now or later: `new Vue({ methods })`, `new Map()`.
+                Ty::Outside(_) if self.is_given(at, args) => Ty::Unknown,
+                Ty::Outside(Origin::Open) => Ty::Outside(Origin::Carrier),
+                Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
             Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
@@ -397,17 +400,16 @@ impl<'g> Resolver<'g> {
                 let each = types.iter().map(|ty| self.called(at, callee, args, self.structure(ty.clone())));
                 self.per_build(each.collect())
             }
-            Ty::Outside(Origin::Closed) => Ty::Outside(Origin::Closed),
-            Ty::Outside(Origin::Open) => {
-                let given = at.list(args).any(|argument| self.eval_value(argument).touches_project());
-                if given {
-                    Ty::Unknown
-                } else {
-                    Ty::Outside(Origin::Open)
-                }
-            }
+            Ty::Outside(Origin::Open) if self.is_given(at, args) => Ty::Unknown,
+            outside @ Ty::Outside(Origin::Closed | Origin::Open) => outside,
+            Ty::Outside(Origin::Unread | Origin::Handed) => Ty::Outside(Origin::Handed),
             _ => Ty::Unknown,
         }
+    }
+
+    /// Whether something in a list of arguments is of the project, or may be.
+    fn is_given(&self, at: Written<'g>, args: List) -> bool {
+        at.list(args).any(|argument| self.eval_value(argument).touches_project())
     }
 
     /// What `new` gives for a class, or for something with this type.
@@ -526,6 +528,7 @@ impl<'g> Resolver<'g> {
             (_, Ty::Plain) => Some(all),
             (Ty::Plain, _) => Some(next),
             _ if self.is_same(&all, &next) => Some(all),
+            (Ty::Outside(Origin::Unread), _) | (_, Ty::Outside(Origin::Unread)) => None,
             _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
             _ => None,
         });

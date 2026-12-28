@@ -107,7 +107,7 @@ The runners reject mismatched `dist` and native addons before trusting engine re
 
 ### Combine the forms of a name
 
-Two forms can be right alone and wrong together, such as a name from `require()` that `module.exports = { name }` publishes again. `scripts/accuracy/combos` makes small programs from every combination: how JavaScript files publish a name, pass it on, take it and use it, how a Go type gets a member from another one, and how a Python class, module or call finds a member, a name or a parameter. It applies each rename that an engine calls safe, and runs the program before and after:
+Two forms can be right alone and wrong together, such as a name from `require()` that `module.exports = { name }` publishes again. `scripts/accuracy/combos` makes small programs from every combination: how JavaScript files publish a name, pass it on, take it and use it, how a package gets a value and gives it back, how a Go type gets a member from another one, and how a Python class, module or call finds a member, a name or a parameter. It applies each rename that an engine calls safe, and runs the program before and after:
 
 ```sh
 npm run build
