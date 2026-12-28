@@ -12,7 +12,7 @@ import type {
   NativeBackendLanguageReport,
   ParserBackendDegradationReport,
 } from "../indexer/types.js";
-import { stringifyUnknown } from "../util/strings.js";
+import { compareStrings, stringifyUnknown } from "../util/strings.js";
 import { fileIdentityKey } from "../util/paths.js";
 
 const parserDegradedFilesByReport = new WeakMap<BuildReport, Set<string>>();
@@ -69,6 +69,12 @@ export function initNativeBackendReport(report: BuildReport | undefined): Backen
   return report.backend;
 }
 
+/** Files finish in any order, and two builds of one project have to report the same. */
+function withLanguage<T>(byLanguage: Record<string, T>, languageId: string, entry: T): Record<string, T> {
+  const entries = [...Object.entries(byLanguage), [languageId, entry] as const];
+  return Object.fromEntries(entries.sort(([left], [right]) => compareStrings(left, right)));
+}
+
 function getOrCreateNativeLanguageReport(
   backend: BackendReport,
   support: LanguageSupport,
@@ -91,7 +97,7 @@ function getOrCreateNativeLanguageReport(
     ...(metadata.normalizedQueryKinds.length ? { normalizedQueryKinds: [...metadata.normalizedQueryKinds] } : {}),
     ...(metadata.skippedQueryKinds.length ? { skippedQueryKinds: [...metadata.skippedQueryKinds] } : {}),
   };
-  backend.native.byLanguage[support.id] = created;
+  backend.native.byLanguage = withLanguage(backend.native.byLanguage, support.id, created);
   return created;
 }
 
@@ -157,7 +163,9 @@ export function recordParserBackendDegradation(
   backend.parser ??= { total: 0, byLanguage: {}, files: [] };
   const parserReport = backend.parser;
   parserReport.total += 1;
-  parserReport.byLanguage[entry.languageId] = (parserReport.byLanguage[entry.languageId] ?? 0) + 1;
+  const { [entry.languageId]: count = 0 } = parserReport.byLanguage;
+  if (count) parserReport.byLanguage[entry.languageId] = count + 1;
+  else parserReport.byLanguage = withLanguage(parserReport.byLanguage, entry.languageId, 1);
   if (parserReport.files.length >= 20) return;
   parserReport.files.push(entry);
 }
