@@ -26,6 +26,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     symbols: None,
     quoted: ecma::quoted,
+    documented: None,
     normal: None,
     type_names: Some(Meaning::VALUE),
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
@@ -48,6 +49,8 @@ pub(super) static RULES: Rules = Rules {
     free: |resolver, _, name, usage| resolver.ecma_global(name, usage),
     outer: |resolver, file, name, usage| resolver.ecma_outer(file, name, usage),
     member: |resolver, receiver, name, usage, _| resolver.ecma_member(receiver, name, usage),
+    picks: None,
+    element: None,
     key: |resolver, id, name, of| resolver.ecma_key(id, name, of),
     outside: |resolver, at, id, receiver, args| match args {
         [] => resolver.ecma_outside(at, id, receiver),

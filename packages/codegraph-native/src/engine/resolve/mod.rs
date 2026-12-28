@@ -22,11 +22,12 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use super::answers::is_type;
 use super::arena::Id;
 use super::facts::{
-    Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind,
-    Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Term, TermId, TypePath, Typing, Usage, Use, UseId,
-    GLOBAL_PATH,
+    Among, AmongId, Base, BaseKind, Binder, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId,
+    ImportKind, Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Term, TermId, TypePath, Typing, Usage,
+    Use, UseId, GLOBAL_PATH,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
@@ -560,7 +561,7 @@ impl<'g> Resolver<'g> {
             }
             Place::Bare if each.usage == Usage::Perhaps => self.perhaps(self.bare(id, name)),
             Place::Bare => self.bare(id, name),
-            Place::Member(of) => self.behind_dot(each, of, name),
+            Place::Member(of) => self.picked(id, self.behind_dot(each, of, name)),
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => self.bound(Binder::Import(import), each.usage),
             Place::ExportAlias(export) | Place::ReExport(export) => {
@@ -786,6 +787,7 @@ impl<'g> Resolver<'g> {
             Lexical::Among(id) => self.among(id, name, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
         });
+        let found = self.picked(id, found);
         // What the head of a type declares counts before anything that the type could have from outside.
         let is_of_head = |decl: DeclId| self.facts.scopes[self.facts.decls[decl].scope].kind == ScopeKind::Head;
         let is_proven = || matches!(found, Resolution::Local(decl) if is_of_head(decl)) || self.is_confirmed(id, found);
@@ -796,8 +798,13 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether the member that code asks of a name is one that `found` has. Only by chance something else has both names.
-    fn is_confirmed(&self, id: UseId, found: Resolution) -> bool {
+    /// What a use means out of several declarations of its name, if the code around it says so.
+    fn picked(&self, id: UseId, found: Resolution) -> Resolution {
+        self.rules.picks.map_or(found, |picks| picks(self, id, found))
+    }
+
+    /// The name behind the dot that follows a name.
+    fn behind(&self, id: UseId) -> Option<&'g Use> {
         let is_of_name = |each: &&Use| {
             let Place::Member(of) = each.place else { return false };
             let of = if let Term::Applied { base, .. } = self.facts.terms[of] { base } else { of };
@@ -805,9 +812,17 @@ impl<'g> Resolver<'g> {
         };
         // Only the type arguments stand between the two.
         const NEAR: usize = 16;
-        let asked = self.facts.uses.as_slice().iter().skip(id.index() + 1).take(NEAR).find(is_of_name);
+        self.facts.uses.as_slice().iter().skip(id.index() + 1).take(NEAR).find(is_of_name)
+    }
+
+    /// Whether the member that code asks of a name is one that the type `found` has. Only by chance something else has both
+    /// names. That goes for no value: an exception has a `Message.Length` too.
+    fn is_confirmed(&self, id: UseId, found: Resolution) -> bool {
+        if self.item_behind(found).is_some_and(|item| !is_type(item.kind) && item.kind != DeclKind::Namespace) {
+            return false;
+        }
         let has = |each: &Use| self.member(&self.type_of(found), self.facts.name(each.name), each.usage, self.file);
-        asked.is_some_and(|each| has(each).is_found())
+        self.behind(id).is_some_and(|each| has(each).is_found())
     }
 
     /// The result for what means `found` unless something nearer has the name that nobody here can see.

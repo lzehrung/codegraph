@@ -10,7 +10,7 @@ use super::{
 use crate::engine::arena::Id;
 use crate::engine::facts::{
     tags_in, BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List,
-    Meaning, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
+    Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -377,6 +377,8 @@ pub(crate) struct Item<'g> {
     pub kind: DeclKind,
     pub flags: Flags,
     pub path: TypePath,
+    /// The path of the type around it.
+    pub container: TypePath,
     pub typing: Typing,
     pub signature: Option<SignatureId>,
     /// Any term of the declaration, as the place from which its signature is read.
@@ -393,6 +395,7 @@ impl<'g> Item<'g> {
             kind: decl.kind,
             flags: decl.flags,
             path: decl.path,
+            container: decl.container,
             typing: decl.typing,
             signature: decl.signature,
             place: Written::own(file, facts, Id::new(0)),
@@ -401,6 +404,18 @@ impl<'g> Item<'g> {
 
     pub(crate) fn written(&self, term: TermId) -> Written<'g> {
         self.place.at(term)
+    }
+
+    /// How many type parameters it has itself, for a function or a type that names them behind its own name.
+    pub(crate) fn type_parameters(&self) -> usize {
+        let facts = self.place.facts;
+        facts.decl_with_stable(self.symbol.stable).map_or(0, |decl| facts.type_parameters(decl))
+    }
+
+    /// The number of the first of them ([`FileFacts::position`]).
+    pub(crate) fn first_type_parameter(&self) -> usize {
+        let facts = self.place.facts;
+        facts.decl_with_stable(self.symbol.stable).map_or(0, |decl| facts.first_position(facts.decls[decl].scope))
     }
 }
 
@@ -466,6 +481,10 @@ impl<'g> Written<'g> {
 
     pub(crate) fn name(&self, id: UseId) -> NameShape {
         self.facts.name_shape(id)
+    }
+
+    pub(crate) fn text_name(&self, id: NameId) -> Name {
+        self.facts.name(id)
     }
 
     /// See [`FileFacts::openings`].

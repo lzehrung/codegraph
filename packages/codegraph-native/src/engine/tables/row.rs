@@ -263,8 +263,7 @@ impl Rows<'_> {
         for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
             // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
             let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
-            let is_inner =
-                |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Head | ScopeKind::Function);
+            let is_inner = |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Function);
             for scope in around.filter(|scope| !is_inner(scope)) {
                 for meaning in Usage::Either.meaning(facts.rules()).each() {
                     let key = self.key_of(scope.kind, scope.container, meaning, facts.name(each.name));
@@ -313,7 +312,13 @@ impl Rows<'_> {
                     let flags = meant.flags | conditional;
                     let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
                     if decl.flags.has(Flags::EXTENSION) {
-                        self.push(Key::Extension(self.unit, name), row.clone());
+                        // Whoever sees the names of the class sees it, and of what holds the class.
+                        let class = facts.scopes[decl.scope].decl.map(|class| facts.decls[class].container);
+                        for holder in std::iter::once(decl.container).chain(class) {
+                            let ty = self.type_key(holder);
+                            let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                            self.push(Key::Extension(self.unit, name), row);
+                        }
                     }
                     if decl.container & GLOBAL_PATH != 0 && has_parts(facts, &facts.scopes[decl.scope]) {
                         let all = ThingKey::new(UnitId::global(), self.file, decl.container);

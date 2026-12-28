@@ -21,7 +21,7 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Roles,
+    is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Roles,
     TermId, Usage, UseId,
 };
 use super::generation::Generation;
@@ -130,6 +130,8 @@ pub(crate) struct Rules {
     pub symbols: Option<fn(&str) -> bool>,
     /// What stands between the quotes of a string without holes? Nothing for any other node.
     pub quoted: fn(Node) -> Option<Range<usize>>,
+    /// The names in a comment that the compiler looks up like those in code, in their order.
+    pub documented: Option<fn(&str) -> Vec<Range<usize>>>,
     /// What is the one spelling of a name that can be written with other characters?
     pub normal: Option<fn(Cow<'_, str>) -> Cow<'_, str>>,
     /// Do types have names of their own, so that a value of the same spelling is something else? Then this is which of the
@@ -169,6 +171,12 @@ pub(crate) struct Rules {
     pub outer: fn(&Resolver, FileId, Name, Usage) -> Resolution,
     /// Which member of a type does code in a file mean?
     pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, FileId) -> Resolution,
+    /// Which of several declarations of a name does a use mean, by what the code around it does: the arguments of a call,
+    /// the member behind the dot? Nothing where a lookup finds one or none of them can be told.
+    pub picks: Option<fn(&Resolver, UseId, Resolution) -> Resolution>,
+    /// What stands at a place in a value of a type: in a collection, or among what a function asks for? The term is where
+    /// the value stands. Nothing where the shared types say it.
+    pub element: Option<for<'g> fn(&Resolver<'g>, Written<'g>, &Ty<'g>, Part) -> Ty<'g>>,
     /// What does the key in a literal mean, whose type the term is?
     pub key: fn(&Resolver, UseId, Name, TermId) -> Resolution,
     /// What is known about the type of a name from outside the project? It can stand behind a receiver, or be applied to

@@ -19,6 +19,7 @@ pub(super) static RULES: Rules = Rules {
     symbols: None,
     // No string is a name.
     quoted: |_| None,
+    documented: None,
     normal: None,
     type_names: None,
     applies_types: true,
@@ -42,6 +43,8 @@ pub(super) static RULES: Rules = Rules {
     free: |resolver, id, name, usage| resolver.go_free(id, name, usage),
     outer: |resolver, file, name, usage| resolver.go_outer(file, name, usage).0,
     member: |resolver, receiver, name, _, from| resolver.go_member(receiver, name, from),
+    picks: None,
+    element: None,
     key: |resolver, id, name, of| resolver.go_key(id, name, of),
     outside: |resolver, at, id, _, args| match args {
         [] => resolver.go_outside(at, id),

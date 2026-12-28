@@ -26,6 +26,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     symbols: None,
     quoted: python::quoted,
+    documented: None,
     // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
     normal: Some(|name| match python::behind_class(&name) {
         Some(at) => name[at..].to_string().into(),
@@ -52,6 +53,8 @@ pub(super) static RULES: Rules = Rules {
     outer: |resolver, file, name, _| resolver.python_outer(file, name),
     member: |resolver, receiver, name, _, _| resolver.python_member(receiver, name),
     // The key in a dictionary is a value.
+    picks: None,
+    element: None,
     key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
     built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),

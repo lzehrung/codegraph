@@ -14,6 +14,7 @@ pub(super) static RULES: Rules = Rules {
     symbols: Some(csharp::has_symbol),
     // No string is a name.
     quoted: |_| None,
+    documented: None,
     normal: Some(csharp::normal),
     // `new Size()` makes a type, also where a property has the name.
     type_names: Some(Meaning::TYPE),
@@ -36,6 +37,8 @@ pub(super) static RULES: Rules = Rules {
     free: |_, _, _, _| Resolution::External,
     outer: |_, _, _, _| Resolution::External,
     member: |resolver, receiver, name, usage, from| resolver.csharp_member(receiver, name, usage, from),
+    picks: None,
+    element: None,
     key: |resolver, id, name, of| resolver.csharp_key(id, name, of),
     outside: |resolver, at, id, _, given| resolver.csharp_outside(at, id, given),
     built_in_call: |_, _, _, _| None,

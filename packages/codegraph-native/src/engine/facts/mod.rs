@@ -32,7 +32,7 @@ pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, 
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
 pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
-pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
+pub(crate) use shape::{Bound, ImportShape, NameShape, Print, GENERIC};
 use stored::Later;
 pub(crate) use stored::{AtRest, Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
@@ -432,6 +432,12 @@ impl Flags {
     pub(crate) const VARIANT: Self = Self(1 << 24);
     /// A function that is called behind a dot on a value of a type that does not declare it.
     pub(crate) const EXTENSION: Self = Self(1 << 25);
+    /// Belongs to the type around it and not to its values, where both kinds of members stand in one place.
+    pub(crate) const STATIC: Self = Self(1 << 26);
+    /// A type of which no value is nothing, so that a `?` behind it makes another type.
+    pub(crate) const VALUE_TYPE: Self = Self(1 << 27);
+    /// Only code inside of the type that declares it can name it.
+    pub(crate) const PRIVATE: Self = Self(1 << 28);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -680,6 +686,8 @@ impl Marks {
     pub(crate) const BEHIND: Self = Self(1 << 4);
     /// What stands before the dot of the callee takes the parameter, if it is a value.
     pub(crate) const RECEIVER: Self = Self(1 << 5);
+    /// Code passes a variable and not its value: `out`, `ref`.
+    pub(crate) const PLACE: Self = Self(1 << 6);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
@@ -784,6 +792,8 @@ pub(crate) enum Term {
     Exports,
     /// The namespace with this path, in whichever files its parts stand.
     Space(TypePath),
+    /// A type that is a word of the language: `int`.
+    BuiltIn(NameId),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

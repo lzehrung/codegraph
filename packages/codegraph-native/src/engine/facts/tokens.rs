@@ -293,6 +293,11 @@ impl<'t> Walk<'_, 't> {
         if kind.has(Kind::TEXT) {
             return self.quote(node.byte_range(), is_broken);
         }
+        if let Some(names) = self.rules.documented.filter(|_| kind.has(Kind::COMMENT)) {
+            let (start, names) = (node.start_byte(), names(&self.source[node.byte_range()]));
+            let names = names.into_iter().map(|name| (start + name.start..start + name.end, Roles::ANY));
+            return self.found.names.extend(names);
+        }
         // C# writes `@class` for the name `class`.
         let text = self.source[node.byte_range()].trim_start_matches('@');
         if kind.has(Kind::NAME) && text.starts_with(starts_word) {

@@ -60,20 +60,19 @@ pub(super) fn active(source: &str, root: Node, has: fn(&str) -> bool) -> Option<
             text.push_str(line);
         }
         if !is_arm && !is_on {
-            left_out.extend(words(line).filter(|word| !is_quoted(line, word.start)).map(|word| {
+            left_out.extend(words(line).map(|word| {
                 let span = Span { start: offsets.at(at + word.start), end: offsets.at(at + word.end) };
-                Beside { is_bare: true, is_member: true, is_key: true, ..Beside::new(&line[word], span) }
+                let behind = source[at + word.end..].trim_start();
+                // `box.Size`, `{ Size = 1 }`, `{ Size: 1 }`, and `Fill(size: 1)` for a parameter.
+                let is_key = behind.starts_with(':');
+                let is_member =
+                    is_key || behind.starts_with('=') || source[..at + word.start].trim_end().ends_with('.');
+                Beside { is_bare: true, is_member, is_key, ..Beside::new(&line[word], span) }
             }));
         }
         at += line.len();
     }
     Some((text, left_out))
-}
-
-/// Whether a place in a line belongs to a string or a comment that starts in the line.
-fn is_quoted(line: &str, at: usize) -> bool {
-    let before = &line[..at];
-    before.contains("//") || before.matches('"').count() % 2 == 1
 }
 
 /// Whether a condition holds: `A && (!B || C == true)`.

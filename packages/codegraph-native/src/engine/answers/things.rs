@@ -20,7 +20,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::{ImportTarget, Resolution, Tie};
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{Relation, Sharing};
 use crate::engine::tables::FileId;
 
 /// Whether several declarations of a name in one place of a file are one thing, and not a mistake.
@@ -79,6 +79,12 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
                 Tie::Part => found.members.push(at),
                 Tie::Variant if own.stable == decl.stable => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
+                // Overloads are things of their own, of which each call means one.
+                Tie::Rival
+                    if !makes_one(facts)
+                        && rules.has_overloads
+                        && [decl, own].iter().all(|each| each.kind == DeclKind::Function)
+                        && (rules.relation)(&reader, target.file, file) == Relation::Together => {}
                 // Nobody knows which of two declarations in one build counts, nor what takes whose place.
                 Tie::Rival if !makes_one(facts) => return found.doubts.push(linked(generation, at)),
                 // Two parts are one thing if their files ever belong together. Two classes of one name only collide then.
