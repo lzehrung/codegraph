@@ -113,15 +113,19 @@ function migrateLegacyProjectCache(
  * anchor is not writable (falls back to the project root). Project-local legacy caches
  * are migrated to the consolidated cache directory when possible.
  */
-export function resolveCacheLocation(projectRoot: string, opts?: BuildOptions): CacheLocationResolution {
-  const location = resolveProjectCacheLocation(projectRoot, opts);
+export function resolveCacheLocation(projectRoot: string, opts?: BuildOptions, migrateLegacy = true) {
+  const location = resolveProjectCacheLocation(projectRoot, opts, migrateLegacy);
   // What one engine stored is no state of the other one. With one folder, two processes would rebuild it in turns.
   if (engineChoice().isRust) return location;
   return { ...location, path: path.join(location.path, "typescript") };
 }
 
 /** The folder of a project that holds the index of either engine. */
-export function resolveProjectCacheLocation(projectRoot: string, opts?: BuildOptions): CacheLocationResolution {
+export function resolveProjectCacheLocation(
+  projectRoot: string,
+  opts?: BuildOptions,
+  migrateLegacy = true,
+): CacheLocationResolution {
   const root = path.resolve(projectRoot);
   const resolution = resolveCacheAnchor(root, opts);
   assertAnchorNotForbidden(resolution);
@@ -134,6 +138,7 @@ export function resolveProjectCacheLocation(projectRoot: string, opts?: BuildOpt
   const explicitBase = opts?.cacheDir?.trim() || process.env.CODEGRAPH_CACHE_DIR?.trim();
   if (sameRoot && !explicitBase && (!opts?.cacheLocation || opts.cacheLocation === "project")) {
     const candidate = path.join(root, PROJECT_CACHE_RELATIVE_PATH);
+    if (!migrateLegacy) return { path: candidate, anchor, layer: effectiveLayer };
     migrateLegacyProjectCache(
       candidate,
       [
@@ -163,6 +168,7 @@ export function resolveProjectCacheLocation(projectRoot: string, opts?: BuildOpt
     };
   }
   const candidate = path.join(anchor, PROJECT_CACHE_RELATIVE_PATH, namespace);
+  if (!migrateLegacy) return { path: candidate, anchor, layer: effectiveLayer };
   const legacyCandidates: LegacyProjectCache[] = [
     {
       path: path.join(anchor, LEGACY_PROJECT_CACHE_RELATIVE_PATH, namespace),

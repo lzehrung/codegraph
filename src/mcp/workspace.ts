@@ -13,6 +13,7 @@ import {
 import type { BuildOptions } from "../indexer/types.js";
 import { isAnalysisComplete } from "../analysis-summary.js";
 import { errorMessage } from "../util/errors.js";
+import { ownerStillRegistered } from "../cli/server.js";
 import { isPlainRecord } from "../util/guards.js";
 import { fileIdentityKey, isFilePathWithinRoot } from "../util/paths.js";
 import { getCodegraphPackageIdentity, getCodegraphVersion } from "../util/package-info.js";
@@ -659,7 +660,7 @@ export async function serveWorkspaceMcp(options: {
     clients.get(project.id) ?? createConnection(project);
 
   const callProjectTool: WorkspaceProjectCall = async (project, toolName, arguments_, beforeCall, signal) => {
-    const connection = getConnection(project);
+    let connection = getConnection(project);
     connection.activeCalls += 1;
     try {
       let owner: WorkspaceOwnerClient;
@@ -672,7 +673,15 @@ export async function serveWorkspaceMcp(options: {
         );
       }
       try {
-        await assertSharedOwnerConnection(owner.owner);
+        if (!(await ownerStillRegistered(owner.owner))) {
+          retireConnection(project.id, connection);
+          connection.activeCalls -= 1;
+          if (!connection.activeCalls) await closeConnection(connection);
+          connection = getConnection(project);
+          connection.activeCalls += 1;
+          owner = await connection.promise;
+          await assertSharedOwnerConnection(owner.owner);
+        }
         await beforeCall();
         const result = await owner.client.callTool(
           { name: toolName, arguments: arguments_ },

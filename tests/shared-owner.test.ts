@@ -242,6 +242,7 @@ describe("shared MCP owner", () => {
     const root = await makeRoot();
     const options: SharedOwnerOptions = { root, warmup: "off", watch: false };
     const owner = await ensureSharedOwner(options);
+    expect(await ensureSharedOwner({ ...options, warmup: "symbols" })).toEqual(owner);
     await expect(ensureSharedOwner({ ...options, readOnly: false })).rejects.toThrow("incompatible");
     await expect(ensureSharedOwner({ ...options, watch: true })).rejects.toThrow("incompatible");
     // An owner answers with the engine it was started with, so a client that wants the other one must not reach it.
@@ -479,6 +480,39 @@ describe("shared MCP owner", () => {
     ).toBe(false);
   });
 
+  it("gives an automatic owner a full quiet minute after a background build", async () => {
+    vi.useFakeTimers();
+    const server = createServer();
+    const retire = vi.fn(async (isIdle: () => boolean) => isIdle());
+    const dispose = installSharedOwnerIdleTimeout(server, retire);
+    const build = Promise.withResolvers<void>();
+    server.emit("stdioOperation", build.promise);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(retire).not.toHaveBeenCalled();
+    build.resolve();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(retire).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(retire).toHaveBeenCalledOnce();
+    dispose();
+  });
+
+  it("does not extend the quiet minute for a status check or a wall clock adjustment", async () => {
+    vi.useFakeTimers();
+    const server = createServer();
+    const retire = vi.fn(async (isIdle: () => boolean) => isIdle());
+    const dispose = installSharedOwnerIdleTimeout(server, retire);
+    await vi.advanceTimersByTimeAsync(45_000);
+    const request = new IncomingMessage(new Socket());
+    request.method = "GET";
+    request.url = "/health";
+    server.emit("request", request, new ServerResponse(request));
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(retire).toHaveBeenCalledOnce();
+    dispose();
+  });
+
   it("does not retire a long-running request and restarts its idle clock after completion", async () => {
     vi.useFakeTimers();
     const server = createServer();
@@ -512,9 +546,11 @@ describe("shared MCP owner", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(retire).toHaveBeenCalledTimes(1);
     const request = new IncomingMessage(new Socket());
-    request.method = "GET";
-    request.url = "/health";
-    server.emit("request", request, new ServerResponse(request));
+    request.method = "POST";
+    request.url = "/mcp";
+    const response = new ServerResponse(request);
+    server.emit("request", request, response);
+    response.emit("finish");
     gateResolved = true;
     gate.resolve();
     await vi.advanceTimersByTimeAsync(999);
