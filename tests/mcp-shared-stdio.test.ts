@@ -225,7 +225,7 @@ describe("shared stdio project ownership", () => {
     }
   });
 
-  it("recovers a probe killed during eager startup before an immediate stop and a second client", async () => {
+  it("recovers a probe killed during its first tool startup before an immediate stop and a second client", async () => {
     const root = await mkTmpDir("cg-shared-stdio-killed-probe-");
     const scratch = await mkTmpDir("cg-shared-stdio-probe-observer-");
     const observer = path.join(scratch, "hold-owner-startup.mjs");
@@ -278,7 +278,14 @@ describe("shared stdio project ownership", () => {
           },
         },
       });
-      await Promise.all([held.promise, discovered.promise]);
+      await discovered.promise;
+      await probe.send({
+        jsonrpc: "2.0",
+        id: "first-question",
+        method: "tools/call",
+        params: { name: "get_file", arguments: { file: "main.ts" } },
+      });
+      await held.promise;
       expect(probe.pid).toBeTypeOf("number");
       if (!probe.pid) throw new Error("Expected the probe process.");
       process.kill(probe.pid, "SIGKILL");

@@ -132,6 +132,7 @@ export type McpIndexReadinessOptions = {
   /** What the startup warmup loads once the server is serving; empty builds nothing up front. */
   warmup: readonly McpIndexNeed[];
   progress: McpBuildProgress;
+  track?: ((work: Promise<unknown>) => void) | undefined;
 };
 
 /**
@@ -248,6 +249,7 @@ export function createMcpIndexReadiness(session: AgentSession, options: McpIndex
   const track = <T>(work: Promise<T>): Promise<T> => {
     if (!pending.size) busySince = performance.now();
     pending.add(work);
+    options.track?.(work);
     const release = (): void => {
       pending.delete(work);
       if (!pending.size) busySince = undefined;

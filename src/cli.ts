@@ -107,7 +107,6 @@ async function launchConnector(parsed: ParsedCliArgs, rawArgs: string[]): Promis
   if (process.env.CODEGRAPH_DISABLE_CONNECTOR === "1") return false;
   if (process.execArgv.length) return false; // Preserve explicit Node preloads and runtime flags.
   if (parsed.positionals[0] && parsed.positionals[0] !== "serve") return false;
-  if (["--workspace", "--port", "--host"].some((key) => parsed.options.has(key))) return false;
   const { packageRoot, version } = getCodegraphPackageIdentity();
   // Older HTTP servers cannot accept a private upgrade without also claiming h2c.
   if (!("shouldUpgradeCallback" in (await import("node:http")).createServer())) return false;
@@ -241,7 +240,16 @@ async function runCliWithActiveRuntime(rawArgs: string[], ownsProcess = false) {
   }
 
   if (ownsProcess && cmd === "mcp" && process.argv[2] !== "--codegraph-stdio-helper") {
-    if (await launchConnector(parsed, rawArgs)) return;
+    const stdio = !["--workspace", "--port", "--host"].some((key) => parsed.options.has(key));
+    if (stdio && !["--warmup", "--warmup-symbols", "--no-warmup"].some(hasFlag)) {
+      const url = pathToFileURL(path.join(getCodegraphPackageIdentity().packageRoot, "dist/mcp/stdio-warmup.js"));
+      const { needsStdioWarmup }: typeof import("./mcp/stdio-warmup.js") = await import(url.href);
+      if (await needsStdioWarmup(parsed.options)) {
+        parsed.flags.add("--warmup");
+        rawArgs = [...rawArgs, "--warmup"];
+      }
+    }
+    if (stdio && (await launchConnector(parsed, rawArgs))) return;
     if (process.env.CODEGRAPH_REQUIRE_CONNECTOR === "1")
       throw new Error("The required stdio connector is unavailable.");
   }

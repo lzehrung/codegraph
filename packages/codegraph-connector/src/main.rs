@@ -296,6 +296,10 @@ impl Relay {
         if self.connecting || self.waiting.is_empty() {
             return;
         }
+        // A subscription can wait for the first tool without starting an owner.
+        if !self.waiting.iter().any(|(_, _, tool)| *tool) {
+            return;
+        }
         if self.active().is_none() && !matches!(self.ready, Some(Endpoint::Unscoped(_))) {
             if let Some(Endpoint::Owner(mut socket, pid)) = self.ready.take() {
                 if owner_exited(pid) {
@@ -381,6 +385,15 @@ impl Relay {
             let valid = !modern
                 || (self.startup["modern"]["hello"]["supportedVersions"][0] == revision
                     && field(&meta, "io.modelcontextprotocol/clientCapabilities").is_object());
+            if !online && !valid {
+                let supported = &self.startup["modern"]["hello"]["supportedVersions"];
+                if supported[0] != revision {
+                    return self.emit(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32022,
+                        "message":format!("Unsupported protocol version: {}", revision.as_str().unwrap_or_default()),
+                        "data":{"supported":supported,"requested":revision}}}));
+                }
+                return self.fail(id, -32602, "Invalid client capabilities");
+            }
             let era = if modern { "modern" } else { "legacy" };
             let result = match method {
                 "ping" if valid && !modern => Some(json!({})),
@@ -394,10 +407,10 @@ impl Relay {
                         && p["clientInfo"]["name"].is_string()
                         && p["clientInfo"]["version"].is_string()
                         && p["capabilities"].is_object()
-                        && self.startup["versions"].as_array().is_some_and(|v| v.contains(version));
+                        && version.is_string();
                     if legacy || (method == "server/discover" && modern && p.is_object()) {
                         let mut reply = self.startup[era]["hello"].clone();
-                        if legacy {
+                        if legacy && self.startup["versions"].as_array().is_some_and(|v| v.contains(version)) {
                             reply["protocolVersion"] = version.clone();
                         }
                         self.opening.hello = Some(json!({"jsonrpc":"2.0","id":0,"method":method,"params":p}));
@@ -426,6 +439,13 @@ impl Relay {
             if let Some(result) = result {
                 return self.emit(json!({"jsonrpc":"2.0","id":id,"result":result}));
             }
+            if !online && !matches!(method, "tools/call" | "subscriptions/listen") {
+                return match method {
+                    "initialize" => self.fail(id, -32603, "Invalid initialization parameters"),
+                    "logging/setLevel" | "server/discover" => self.fail(id, -32602, "Invalid parameters"),
+                    _ => self.fail(id, -32601, "Method not found"),
+                };
+            }
             if let Some(Endpoint::Unscoped(reason)) = &self.ready {
                 if method != "tools/call" {
                     return self.fail(id, -32601, "Method not found");
@@ -444,6 +464,9 @@ impl Relay {
             .is_some_and(|s| s.pending.is_empty() && owner_exited(s.pid))
         {
             self.disconnect(self.epoch);
+        }
+        if !online && id.is_none() {
+            return;
         }
         let tool = method == "tools/call" && id.is_some();
         let Some(stream) = self.active() else {
@@ -481,6 +504,12 @@ impl Relay {
             return;
         }
         if let Ok(msg) = serde_json::from_slice::<Fields>(&frame.0) {
+            if let (Some(method), Some(params)) = (msg.get("method"), msg.get("params")) {
+                let log = method.get() == "\"notifications/message\"";
+                if epoch > 1 && log && params.get().contains("warming the first tool call") {
+                    return;
+                }
+            }
             if !msg.contains_key("method") {
                 if let Some(id) = id_of(&msg) {
                     let Some(pending) = s.pending.remove(&id) else {
@@ -553,7 +582,9 @@ fn owner_exited(pid: u32) -> bool {
 #[cfg(unix)]
 fn is_zombie(pid: u32) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    stat.rsplit(')').next().is_some_and(|state| state.trim_start().starts_with('Z'))
+    stat.rsplit(')')
+        .next()
+        .is_some_and(|state| state.trim_start().starts_with('Z'))
 }
 
 #[cfg(unix)]
@@ -666,13 +697,15 @@ fn main() -> io::Result<()> {
         epoch: 0,
         waiting: Vec::new(),
     };
-    relay.find_owner();
     thread::spawn(move || {
         if let Err(error) = read_client(tx, idle) {
             eprintln!("[codegraph] {error}");
             process::exit(1);
         }
     });
+    if args[8..].iter().any(|a| a == "--warmup" || a == "--warmup-symbols") {
+        relay.find_owner();
+    }
     let mut eof = None;
     loop {
         let wait = eof.map_or(Duration::from_secs(1), |end: Instant| {
