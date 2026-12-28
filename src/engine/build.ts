@@ -17,6 +17,7 @@ import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../n
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
 import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
+import { readCsharpManifests } from "../util/csharp-project-usings.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { readGoManifests } from "../util/resolution/go.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
@@ -117,6 +118,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       readGoManifests(directoriesOf(root, listed, "go-module"), readFound),
       readNodeManifests(root, listed, readFound, workspace),
       readPythonManifests(directoriesOf(root, listed, "python-project"), readFound),
+      readCsharpManifests(root, filesOf(listed, "csharp-project"), opts?.languageExtensions, readFound),
     ])
   ).flat();
   clock("engine-manifests");
@@ -306,11 +308,11 @@ export function readsManifests(language: string | undefined, manifests: Manifest
 
 /** The directories of the files in some languages and those around them, up to the project root. */
 function directoriesOf(root: string, listed: readonly ListedFile[], manifests: ManifestKind): Set<string> {
-  const files = listed.filter(({ language }) => readsManifests(language, manifests));
-  return directoriesAround(
-    root,
-    files.map(({ file }) => file),
-  );
+  return directoriesAround(root, filesOf(listed, manifests));
+}
+
+function filesOf(listed: readonly ListedFile[], manifests: ManifestKind): string[] {
+  return listed.filter(({ language }) => readsManifests(language, manifests)).map(({ file }) => file);
 }
 
 /** Reads the manifests among some paths. */

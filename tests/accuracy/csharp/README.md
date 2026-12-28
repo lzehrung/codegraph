@@ -61,6 +61,8 @@ node scripts/accuracy/shared/gate.mjs tests/accuracy/csharp/baseline.json.gz <re
 node node_modules/vitest/vitest.mjs run tests/accuracy/csharp/scorer.test.ts --maxWorkers=1
 ```
 
+The Rust engine learns C# behind a switch that only tests and this judge set: `CODEGRAPH_RUST_CSHARP=1` before the scorer.
+
 Without `--all-renames`, the daily scorer samples fresh rename questions on large projects before asking Codegraph. Every offered safe preview is still checked by itself. Use `small`, `humanizer` or `ncalc` to run a single set; the claim gate expects the same sets on both sides. Maintainers use the heavy lock for corpus runs.
 
 For a repro-only run, pass a separate answer directory and `repros` to `generate.mjs`, then pass `repros <answer-directory>` to `score.mjs`.

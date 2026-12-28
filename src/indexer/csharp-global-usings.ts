@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileIdentityKey, isFilePathWithinRoot } from "../util/paths.js";
 import { normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../util/identifiers.js";
-import type { CsharpProjectUsing } from "../util/csharp-project-usings.js";
+import { remainingProjectUsings, type CsharpProjectUsing } from "../util/csharp-project-usings.js";
 import { getCompilationUnitPeers } from "./compilation-units.js";
 import type { ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
 import { CSHARP_PACKAGE_MANIFEST_NAMES, resolveNearestManifestRootSync } from "../util/resolution/files.js";
@@ -201,18 +201,7 @@ function projectMetadataBindings(
     }
   }
   if (nearestProps) selected.unshift(nearestProps);
-  const directives: CsharpProjectUsing[] = [];
-  for (const fact of selected) {
-    for (const directive of fact.directives) {
-      if (!directive.remove) {
-        directives.push(directive);
-        continue;
-      }
-      for (let at = directives.length - 1; at >= 0; at -= 1) {
-        if (directives[at]!.from === directive.from) directives.splice(at, 1);
-      }
-    }
-  }
+  const directives = remainingProjectUsings(selected.flatMap((fact) => fact.directives));
   return directives.map((directive) => projectBinding(directive, modules, complete));
 }
 
