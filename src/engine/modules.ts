@@ -59,6 +59,7 @@ export const FLAG = {
   member: 1 << 1,
   method: 1 << 2,
   typeParameter: 1 << 4,
+  parameter: 1 << 8,
   signature: 1 << 9,
   structural: 1 << 10,
   callable: 1 << 12,
@@ -273,6 +274,12 @@ export class EngineDeclarations {
 
   has(place: number, flag: number): boolean {
     return (this.word(place, 3) & flag) !== 0;
+  }
+
+  /** Whether the declaration with this number has the flag. */
+  is(number: number, flag: number): boolean {
+    const place = this.placeOf(number);
+    return place !== undefined && this.has(place, flag);
   }
 
   /** Whether the declaration with this number can be called. */

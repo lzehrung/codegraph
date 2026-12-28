@@ -1,4 +1,5 @@
 import { makeLanguageConfig, type LanguageConfig } from "../chunking/language-config.js";
+import { isGraphOnlyLanguage } from "../document-links/language-ids.js";
 import { getAllLanguages } from "../languages/registry.js";
 import "../languages/all.js";
 
@@ -19,17 +20,6 @@ export const LANG_CONFIGS: Record<string, LanguageConfig> = {};
 for (const lang of getAllLanguages()) {
   const key = chunkLanguageKey(lang.id);
   // Skip languages that are not used for direct semantic chunking
-  if (
-    lang.id === "vue" ||
-    lang.id === "svelte" ||
-    lang.id === "markdown" ||
-    lang.id === "mdx" ||
-    lang.id === "astro" ||
-    lang.id === "hbs" ||
-    lang.id === "rst" ||
-    lang.id === "adoc"
-  ) {
-    continue;
-  }
+  if (lang.id === "vue" || lang.id === "svelte" || isGraphOnlyLanguage(lang.id)) continue;
   LANG_CONFIGS[key] = makeLanguageConfig(lang, key);
 }

@@ -18,7 +18,7 @@ import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-scr
 import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
-import { FAILURES, readRange } from "./modules.js";
+import { FAILURES, FLAG, readRange } from "./modules.js";
 import { dataIn, declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
 
 const SITE_WORDS = 11;
@@ -268,7 +268,7 @@ export function engineReferences(
     definition: target.definition,
     references: truncated ? sites.slice(0, maxReferences) : sites,
     provenance: target.provenance,
-    referenceCoverage: readCoverage(view, found, truncated) ?? completeCoverage(index, target.definition, mode),
+    referenceCoverage: readCoverage(view, found, truncated) ?? completeCoverage(index, target, mode),
   };
 }
 
@@ -342,14 +342,19 @@ function readObstacles(
 }
 
 /** The engine accounts for every name it reads. Script that no parser reads can still hold a use. */
-function completeCoverage(index: ProjectIndex, definition: SymbolDef, mode: string): ReferenceCoverage {
+function completeCoverage(
+  index: ProjectIndex,
+  { owned, file, decl, definition }: Target,
+  mode: string,
+): ReferenceCoverage {
   const exports = index.byFile.get(fileIdentityKey(definition.file))?.exports ?? [];
   // A module hides what it does not export, but not itself. Its list of exports leaves out types. A script exports
   // nothing, and shares its names.
   const isExported = exports.some((entry) => entry.type === "local" && entry.target.localName === definition.localName);
   const canHide = !definition.isMember && ![SymbolKind.Module, SymbolKind.TypeAlias].includes(definition.kind);
   const isHidden = canHide && !!exports.length && !isExported;
-  const unread = isHidden ? undefined : findUnreadScriptUse(index, definition, mode === "rename");
+  const isParameter = owned.view.declarationsOf(file).is(decl, FLAG.parameter);
+  const unread = findUnreadScriptUse(index, definition, { isRename: mode === "rename", isHidden, isParameter });
   return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };
 }
 

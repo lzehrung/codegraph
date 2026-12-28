@@ -9,7 +9,7 @@ const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const familyMap = {
   isJsTsLanguage: ["js", "ts", "tsx"],
   isJvmLanguage: ["java", "kotlin"],
-  isGraphOnlyLanguage: ["markdown", "mdx", "astro", "hbs", "rst", "adoc"],
+  isGraphOnlyLanguage: ["markdown", "mdx", "astro", "hbs", "rst", "adoc", "dotnet-markup"],
   graphOnlyLanguageSupportsImportAliases: ["mdx", "astro"],
 };
 const namedSets = {
@@ -35,7 +35,7 @@ const namedSets = {
     "tsx",
     "zig",
   ],
-  GRAPH_ONLY_LANGUAGE_IDS: ["markdown", "mdx", "astro", "hbs", "rst", "adoc"],
+  GRAPH_ONLY_LANGUAGE_IDS: ["markdown", "mdx", "astro", "hbs", "rst", "adoc", "dotnet-markup"],
   GRAPH_ONLY_ALIAS_LANGUAGE_IDS: ["mdx", "astro"],
   STYLESHEET_LANGUAGE_IDS: ["css", "scss", "less"],
   jsFamilyLanguageIds: ["js", "ts", "tsx"],
@@ -53,12 +53,6 @@ const dynamicSets = new Set([
 const boundarySites = new Set([
   'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "vue"',
   'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "svelte"',
-  'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "markdown"',
-  'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "mdx"',
-  'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "astro"',
-  'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "hbs"',
-  'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "rst"',
-  'src/bootstrap/tree-sitter-languages.ts::<module>::lang.id === "adoc"',
   'src/chunking/chunk-sfc.ts::chunkSFCFile::framework === "svelte"',
   'src/chunking/chunk-sfc.ts::selectLanguageKey::langId === "ts"',
   'src/chunking/chunk-sfc.ts::selectLanguageKey::langId === "tsx"',

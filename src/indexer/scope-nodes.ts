@@ -1384,6 +1384,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   mdx: DOCUMENT_SCOPE_NODES,
   rst: DOCUMENT_SCOPE_NODES,
   adoc: DOCUMENT_SCOPE_NODES,
+  "dotnet-markup": DOCUMENT_SCOPE_NODES,
 };
 
 /** Languages outside the registry have no scope node table; the structural lists are empty and

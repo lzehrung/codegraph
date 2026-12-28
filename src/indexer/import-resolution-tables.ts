@@ -172,6 +172,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
       importNamesDirectory: "parent",
     },
   },
+  "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: { omittedReason: "Document format; embedded scripts parse as their own language." },
   java: {
