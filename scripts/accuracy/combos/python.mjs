@@ -90,6 +90,11 @@ const RIVAL = {
   "fee elsewhere": { before: define("class Rival", ["fee = 20"]), reads: "Rival().fee" },
 };
 
+/** A variable of types that stands for the class of `self`. */
+const VARIABLE = ["from typing import Self, TypeVar", 'T = TypeVar("T", bound="Item")'];
+const EXIT = define("def __exit__(self, *rest)", ["return None"]);
+const OPENED = { lines: ["with item as opened:", "    last = opened"], value: (read) => read("last") };
+
 /** How code reads `fee` of an item. */
 const USED = {
   plain: { value: (read) => read("item") },
@@ -184,6 +189,88 @@ const USED = {
     value: () => "got",
   },
   "after isinstance": { lines: ["if isinstance(item, Item):", "    got = item"], value: (read) => read("got") },
+  "given back": {
+    isMember: true,
+    head: VARIABLE,
+    body: () => define("def again(self: T) -> T", ["return self"]),
+    value: (read) => read("item.again()"),
+  },
+  "given back as Self": {
+    isMember: true,
+    head: VARIABLE,
+    body: () => define("def again(self) -> Self", ["return self"]),
+    value: (read) => read("item.again()"),
+  },
+  "given back in quotes": {
+    isMember: true,
+    head: VARIABLE,
+    body: () => define('def again(self: "T") -> "T | None"', ["return self"]),
+    value: (read) => read("item.again()"),
+  },
+  "given back with a variable of its own": {
+    isMember: true,
+    body: () => define("def again[S](self: S) -> S", ["return self"]),
+    value: (read) => read("item.again()"),
+  },
+  "given back to a class below": {
+    isMember: true,
+    head: VARIABLE,
+    body: () => define("def again(self: T) -> T", ["return self"]),
+    top: (_, own) => define("class Under(Item)", own.isData ? ["fee = 11"] : own.body("fee", 11)),
+    value: (read) => read("Under().again()"),
+  },
+  "made by the class": {
+    isMember: true,
+    head: VARIABLE,
+    body: () => ["@classmethod", ...define("def made(cls: type[T]) -> T", ["return cls()"])],
+    value: (read) => read("Item.made()"),
+  },
+  "opened by with": {
+    ...OPENED,
+    isMember: true,
+    head: VARIABLE,
+    body: () => [...define("def __enter__(self: T) -> T", ["return self"]), ...EXIT],
+  },
+  "opened as another one": {
+    ...OPENED,
+    isMember: true,
+    head: (own) => define("class Inner", own.isData ? ["fee = 13"] : own.body("fee", 13)),
+    body: () => [...define("def __enter__(self) -> Inner", ["return Inner()"]), ...EXIT],
+  },
+  "opened by async with": {
+    isMember: true,
+    head: VARIABLE,
+    body: () => [
+      // Only the second one counts here.
+      ...define("def __enter__(self) -> int", ["return 1"]),
+      ...EXIT,
+      ...define("async def __aenter__(self: T) -> T", ["return self"]),
+      ...define("async def __aexit__(self, *rest)", ["return None"]),
+    ],
+    top: (read) => [
+      "import asyncio",
+      ...define("async def use(of: Item)", ["async with of as opened:", `    return ${read("opened")}`]),
+    ],
+    value: () => "asyncio.run(use(item))",
+  },
+  "opened by a function": {
+    top: () => [
+      "from contextlib import contextmanager",
+      "from typing import Iterator",
+      "@contextmanager",
+      ...define("def opening() -> Iterator[Item]", ["yield Item()"]),
+    ],
+    lines: ["with opening() as opened:", "    last = opened"],
+    value: (read) => read("last"),
+  },
+  "argument with a bound": {
+    top: (read) => [...VARIABLE, ...define("def use(of: T) -> T", [`print(${read("of")})`, "return of"])],
+    value: () => "len([use(item)])",
+  },
+  "argument given back": {
+    top: () => [...VARIABLE, ...define("def use(of: T) -> T", ["return of"])],
+    value: (read) => read("use(item)"),
+  },
 };
 
 function member([owned, own], [gotten, way], [rival, other], [used, use]) {
@@ -208,6 +295,7 @@ function member([owned, own], [gotten, way], [rival, other], [used, use]) {
   const body = [...(way.body ?? []), ...(other.body ?? []), ...(use.body?.(read) ?? [])];
   const reads = [use.value(read, way), other.reads, "len([1])"].filter(Boolean).join(", ");
   const item = [
+    ...((typeof use.head === "function" ? use.head(own) : use.head) ?? []),
     ...(way.from ?? owner),
     ...(way.before ?? []),
     ...(other.before ?? []),
@@ -219,7 +307,7 @@ function member([owned, own], [gotten, way], [rival, other], [used, use]) {
   const main = [
     "from typing import Protocol",
     ...(way.isApart ? ["from items import *"] : item),
-    ...(use.top?.(read) ?? []),
+    ...(use.top?.(read, own) ?? []),
     `item = ${other.use ?? "Item"}()`,
     ...(use.lines ?? []),
     `print(${reads})`,

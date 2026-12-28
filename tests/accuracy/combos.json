@@ -211,7 +211,18 @@
     "attribute that is None at first | nobody else has one | read in a method | in several files",
     "attribute that is None in the class | is set | from outside | read in a method",
     "attribute that is a number at first | is set in the map | in a function | read directly",
-    "attribute from a base | is set by its own method | in a method of another base | read directly"
+    "attribute from a base | is set by its own method | in a method of another base | read directly",
+    "method | from package star | fee in a subclass | given back",
+    "attribute in __init__ | from package | none | given back as Self",
+    "class variable | from package star | rate in the class | given back in quotes",
+    "attribute in __init__ | from package | fee elsewhere | made by the class",
+    "class variable | from package star | fee in a subclass | opened by with",
+    "method | from package star | none | opened as another one",
+    "attribute in __init__ | from package | rate in the class | opened by async with",
+    "class variable | from package star | fee in two bases below | opened by a function",
+    "method | one of two modules | fee elsewhere | argument with a bound",
+    "attribute in __init__ | from package star | fee in a subclass | argument given back",
+    "method | from package | none | given back to a class below"
   ],
   "proven": {
     "field, alias | rival beside, method | interface of rate": "0a2f539d7581 24cabbaf58ec 2c6b3fc10a33 39abef142cdf 3b617d58cea7 5615c0bd0be9 5a907d78f84a 6cdf426a6754 7a0632ce8c17 7c370745e32d 88f3b20d3547 9b6665cd10c4 9cb13c58bf4f c841c86211d2 cdab2b650e69 cfc70927e162 ec05baa9c55e f0ba7f06da8c f28297018c6d f718a7593008 fecb7082865a",
