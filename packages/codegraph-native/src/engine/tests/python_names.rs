@@ -1,7 +1,7 @@
 //! What names and imports mean in Python projects, and that an update gives what a fresh build gives.
 
-use super::support::{ask, everything, uses_of, Fixture};
-use crate::engine::answers::Purpose;
+use super::support::{ask, declared_in, everything, listed_as, uses_of, Fixture};
+use crate::engine::answers::{rename_references, Purpose};
 
 const RUN: &str = "def run(): pass\n";
 
@@ -150,6 +150,24 @@ fn a_list_says_what_can_still_use_the_name() {
 }
 
 /// Each change of the files gives the answers of an engine that never saw another state.
+/// A type checker reads only the stub, so a new name for one of the two alone breaks whoever imports it.
+#[test]
+fn a_name_in_a_stub_and_in_its_source_is_one() {
+    let source = "class Box:\n    def run(self): pass\ndef go(): pass\ndef own(): pass\n";
+    let stub = "class Box:\n    def run(self) -> None: ...\ndef go() -> None: ...\n";
+    let now = Fixture::new(&[("kit.py", source), ("kit.pyi", stub)]).now();
+    for (path, text, quote, is_refused) in [
+        ("kit.py", source, "|go", true),
+        ("kit.pyi", stub, "|go", true),
+        ("kit.py", source, "def |run", true),
+        ("kit.py", source, "|own", false),
+    ] {
+        let found = rename_references(&now, declared_in(&now, path, text, quote), "fresh", 1);
+        let found = listed_as(&now, &found);
+        assert_eq!(found.iter().any(|line| line.starts_with("Linked")), is_refused, "{path} {quote} {found:?}");
+    }
+}
+
 #[test]
 fn an_update_gives_what_a_fresh_build_gives() {
     let files = [

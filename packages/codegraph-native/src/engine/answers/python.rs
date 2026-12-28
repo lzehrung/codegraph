@@ -87,6 +87,7 @@ pub(crate) fn new_name_obstacle(
     };
     let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
     let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
+    let found = found.or_else(|| beside(generation, targets));
     let is_unbound = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return false };
         let each = &facts.uses[site.at];
@@ -106,6 +107,20 @@ pub(crate) fn new_name_obstacle(
     // Where nothing has bound the name yet, one of the language would answer in its place.
     let taken = || sites.iter().find(is_unbound).filter(|_| BUILTINS.contains(&Name::new(name)));
     found.or_else(|| taken().map(|site| Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) }))
+}
+
+/// The same thing in the stub beside a source, or in the source beside a stub. A type checker reads only the stub.
+fn beside(generation: &Generation, targets: &HashSet<Declared>) -> Option<Doubt> {
+    let mut each: Vec<_> = targets.iter().collect();
+    each.sort_unstable_by_key(|each| (each.file, each.decl.index()));
+    each.into_iter().find_map(|target| {
+        let path = &generation.file(target.file).path;
+        let other = path.strip_suffix(".pyi").map_or_else(|| format!("{path}i"), |stem| format!("{stem}.py"));
+        let (file, _) = generation.reader().file_at(&other)?;
+        let facts = generation.facts(file)?;
+        let same = facts.first_with_path(target.get(generation)?.path)?;
+        Some(Doubt { kind: DoubtKind::Linked, file, at: facts.declaring_use(same) })
+    })
 }
 
 /// What code directly in the body of a class means by a bare name, before it asks the file: the names of the class. No
