@@ -11,7 +11,7 @@ export type { SharedOwnerOptions } from "./owner-identity.js";
 export type { SharedOwnerConnection } from "../cli/server.js";
 export { assertSharedOwnerConnection } from "../cli/server.js";
 
-const SHARED_OWNER_IDLE_MS = 30 * 60 * 1000;
+const SHARED_OWNER_IDLE_MS = 60_000;
 
 export async function ensureSharedOwner(
   options: SharedOwnerOptions,
@@ -31,17 +31,19 @@ export function installSharedOwnerIdleTimeout(
   server: HttpServer,
   retire: (isIdle: () => boolean) => Promise<boolean>,
   timeoutMs = SHARED_OWNER_IDLE_MS,
+  canRetireEarly = () => true,
 ): () => void {
   let activeRequests = 0;
-  let lastActivityAt = Date.now();
+  let lastActivityAt = performance.now();
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
-  const isIdle = (): boolean => !activeRequests && Date.now() - lastActivityAt >= timeoutMs;
+  const remaining = () => (canRetireEarly() ? timeoutMs : 30 * 60_000) - (performance.now() - lastActivityAt);
+  const isIdle = (): boolean => !activeRequests && remaining() <= 0;
   const schedule = (retryDelayMs = 0): void => {
     if (stopped) return;
     clearTimeout(timer);
-    const remaining = Math.max(1, retryDelayMs, timeoutMs - (Date.now() - lastActivityAt));
-    timer = setTimeout(() => void checkIdle(), activeRequests ? timeoutMs : remaining);
+    if (activeRequests) return;
+    timer = setTimeout(() => void checkIdle(), Math.max(1, retryDelayMs, remaining()));
     timer.unref();
   };
   const checkIdle = async (): Promise<void> => {
@@ -71,7 +73,7 @@ export function installSharedOwnerIdleTimeout(
       if (finished) return;
       finished = true;
       activeRequests -= 1;
-      lastActivityAt = Date.now();
+      lastActivityAt = performance.now();
       schedule();
     };
   };
@@ -80,16 +82,12 @@ export function installSharedOwnerIdleTimeout(
     void operation.then(finish, finish);
   };
   const onRequest = (request: IncomingMessage, response: ServerResponse): void => {
-    lastActivityAt = Date.now();
     // An open event stream is not an in-flight tool. POST requests cover active calls;
     // close() also drains operations whose client disconnected while they were running.
-    const tracked = request.method !== "GET" && request.url?.split("?", 1)[0] === "/mcp";
-    if (tracked) {
-      const finish = begin();
-      response.once("finish", finish);
-      response.once("close", finish);
-    }
-    schedule();
+    if (request.method === "GET" || request.url?.split("?", 1)[0] !== "/mcp") return;
+    const finish = begin();
+    response.once("finish", finish);
+    response.once("close", finish);
   };
   const dispose = (): void => {
     if (stopped) return;
@@ -165,15 +163,21 @@ export function runSharedOwnerProcess(): void {
           host: "127.0.0.1",
           port: 0,
           sharedOwnerIdentity: identity,
+          watchIdleMs: SHARED_OWNER_IDLE_MS,
+          onServing(http, retireStreams, canRetireEarly) {
+            const retire = async (isIdle: () => boolean) => {
+              // Let a call already in the pipe register before the final check under the lease.
+              await retireStreams();
+              return retireIdleSharedOwner(options.root, identity, isIdle, server.close);
+            };
+            installSharedOwnerIdleTimeout(http, retire, SHARED_OWNER_IDLE_MS, canRetireEarly);
+          },
         });
         closeOwner = server.close;
         if (shuttingDown) {
           await server.close();
           return;
         }
-        installSharedOwnerIdleTimeout(server.server, async (isIdle) =>
-          retireIdleSharedOwner(options.root, identity, isIdle, server.close),
-        );
         process.send?.({ kind: "ready", url: server.url });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);

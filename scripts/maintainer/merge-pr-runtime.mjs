@@ -342,16 +342,29 @@ function hasSlot(running, mode, slots) {
   return running.every((row) => row.mode === "shared" && used < row.slots);
 }
 
-function tryAdmit(db, id, mode, slots, { host, verified, probes }) {
+// How long an exclusive waiter lets shared jobs pass before it holds them back.
+const EXCLUSIVE_PATIENCE_MS = 20 * 60_000;
+
+// Every exclusive job has to wait until all holders are done, while slots stand empty. So exclusive waiters go one after
+// the other once nothing runs, and hold back later shared jobs only after they have waited for long.
+function goesFirst(row, id, mode, isIdle, patience) {
+  if (row.state !== "waiting" || row.id === id) return false;
+  if (row.mode === "shared") return mode === "shared" && row.id < id;
+  if (mode === "exclusive") return row.id < id;
+  return isIdle || (row.id < id && Date.now() - Date.parse(row.startTime) >= patience);
+}
+
+function tryAdmit(db, id, mode, slots, { host, verified, probes, patience }) {
   const probe = (row) => {
     if (row.state === "running") return probeHolder(row, host, verified, probes);
-    if (row.id < id && runnerGone(row, host, verified, probes)) return null;
+    const canBlock = row.id < id || row.mode === "exclusive";
+    if (canBlock && row.id !== id && runnerGone(row, host, verified, probes)) return null;
   };
   return pruneJobs(db, probe, (remaining, removed) => {
     const running = remaining.filter((row) => row.state === "running");
     const refusal = running.find((row) => row.staleReason);
-    const ahead = remaining.filter((row) => row.state === "waiting" && row.id < id);
-    // Admit the queue head, even if a later shared ticket would fit first.
+    const ahead = remaining.filter((row) => goesFirst(row, id, mode, !running.length, patience));
+    // Admit the first of the queue, even if a later shared ticket would fit first.
     const entered = !refusal && !ahead.length && hasSlot(running, mode, slots);
     if (entered) {
       const update = db.prepare("UPDATE jobs SET state = 'running', child_pid = 0 WHERE id = ? AND state = 'waiting'");
@@ -362,7 +375,7 @@ function tryAdmit(db, id, mode, slots, { host, verified, probes }) {
 }
 
 export async function withHeavyLock(
-  { lock, lockWait, poll, lockMode = "shared", slots = DEFAULT_HEAVY_SLOTS },
+  { lock, lockWait, poll, lockMode = "shared", slots = DEFAULT_HEAVY_SLOTS, patience = EXCLUSIVE_PATIENCE_MS },
   action,
   signal,
   notify,
@@ -372,7 +385,7 @@ export async function withHeavyLock(
   const deadline = Date.now() + lockWait;
   const db = openLockDatabase(lock);
   try {
-    const owner = { host: os.hostname(), verified: new Set(), probes };
+    const owner = { host: os.hostname(), verified: new Set(), probes, patience };
     const id = enqueue(db, lockMode, slots, owner.host);
     let checkingLegacy = true;
     let previous;

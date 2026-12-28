@@ -1211,19 +1211,21 @@ codegraph mcp --root . --port 7331
 codegraph mcp --root /path/to/workspace --workspace workspace.json
 ```
 
-| Option                                          | Purpose                                                                                                                   | Default         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `--stdio`                                       | Bridge stdio to one shared loopback owner (default).                                                                      | on              |
-| `--port <0-65535>`                              | Serve Streamable HTTP at `/mcp`.                                                                                          | stdio           |
-| `--host <host>`                                 | HTTP bind address (requires `--port`; non-loopback is unauthenticated).                                                   | `127.0.0.1`     |
-| `--artifact <path>`                             | Root-confined artifact directory for `query_sqlite`.                                                                      | none            |
-| `--workspace <config>`                          | Route multiple repos from a JSON config (stdio only). See [MCP workspace routing](./mcp.md#select-multiple-repositories). | none            |
-| `--allow-parent-root`                           | Explicitly allow indexing a broad non-Git parent root.                                                                    | off             |
-| `--idle-timeout-ms <ms>`                        | Stdio idle shutdown timeout (max 24h; rejects `--port`).                                                                  | `1800000` (30m) |
-| `--index-wait-ms <ms>`                          | Max wait for index build on read tools before returning `{ status: "index_building" }` (`0` = wait forever).              | `15000`         |
-| `--allow-build`                                 | Enable write tool `artifact_build` (read-only otherwise).                                                                 | off             |
-| `--warmup` / `--warmup-symbols` / `--no-warmup` | Build base cache + search index, also detailed symbol graph, or lazy build.                                               | `--warmup`      |
-| `--no-watch`                                    | Disable background file watching.                                                                                         | watch on        |
+| Option                                          | Purpose                                                                                                                   | Default                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `--stdio`                                       | Bridge stdio to one shared loopback owner (default).                                                                      | on                                                  |
+| `--port <0-65535>`                              | Serve Streamable HTTP at `/mcp`.                                                                                          | stdio                                               |
+| `--host <host>`                                 | HTTP bind address (requires `--port`; non-loopback is unauthenticated).                                                   | `127.0.0.1`                                         |
+| `--artifact <path>`                             | Root-confined artifact directory for `query_sqlite`.                                                                      | none                                                |
+| `--workspace <config>`                          | Route multiple repos from a JSON config (stdio only). See [MCP workspace routing](./mcp.md#select-multiple-repositories). | none                                                |
+| `--allow-parent-root`                           | Explicitly allow indexing a broad non-Git parent root.                                                                    | off                                                 |
+| `--idle-timeout-ms <ms>`                        | Stdio idle shutdown timeout (max 24h; rejects `--port`).                                                                  | `1800000` (30m)                                     |
+| `--index-wait-ms <ms>`                          | Max wait for index build on read tools before returning `{ status: "index_building" }` (`0` = wait forever).              | `15000`                                             |
+| `--allow-build`                                 | Enable write tool `artifact_build` (read-only otherwise).                                                                 | off                                                 |
+| `--warmup` / `--warmup-symbols` / `--no-warmup` | Warm the index and search cache, also build the detailed symbol graph, or wait for a tool call.                           | if no saved search index (stdio), `--warmup` (HTTP) |
+| `--no-watch`                                    | Disable background file watching.                                                                                         | watch on                                            |
+
+Stdio starts a server at launch for a project without a saved search index, otherwise on the first tool call. Compatible clients share one server; the client that starts it chooses warmup. After one quiet minute the server exits unless `--cache off`, `--cache memory` or an SQLite artifact path known only to that server calls for a 30-minute timeout. The bridge stays connected until its own timeout or the client disconnects.
 
 Rejects `--json` and `--pretty`. HTTP checks `Host` and `Origin` headers (missing `Origin` allowed for non-browser clients). Restart the client after upgrades. See [MCP server](./mcp.md).
 
@@ -1241,13 +1243,13 @@ codegraph server status --root . --json
 codegraph server stop --root .
 ```
 
-| Option                                                                           | Purpose                                                                  | Default       |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------- |
-| `--host <host>`                                                                  | Bind host (`start` only; non-loopback requires explicit `--host`).       | `127.0.0.1`   |
-| `--port <1-65535>`                                                               | Bind port (`start` only).                                                | `7331`        |
-| `--startup-timeout-ms <1-86400000>`                                              | Max wait for `/health` proof (`start` only; excludes background warmup). | `15000`       |
-| `--replace`                                                                      | Restart a live server for the same root (`start` only).                  | off           |
-| `--warmup` / `--warmup-symbols` / `--no-warmup`, `--no-watch`, `--index-wait-ms` | Forwarded to `mcp serve` (`start` only).                                 | same as `mcp` |
+| Option                                                                           | Purpose                                                                  | Default              |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------- |
+| `--host <host>`                                                                  | Bind host (`start` only; non-loopback requires explicit `--host`).       | `127.0.0.1`          |
+| `--port <1-65535>`                                                               | Bind port (`start` only).                                                | `7331`               |
+| `--startup-timeout-ms <1-86400000>`                                              | Max wait for `/health` proof (`start` only; excludes background warmup). | `15000`              |
+| `--replace`                                                                      | Restart a live server for the same root (`start` only).                  | off                  |
+| `--warmup` / `--warmup-symbols` / `--no-warmup`, `--no-watch`, `--index-wait-ms` | Forwarded to `mcp serve` (`start` only).                                 | same as `mcp --port` |
 
 `start` also forwards cache, worker, glob, `--no-gitignore`, and `--resolution-hint` options, truncating `.codegraph/server.log`. `status` accepts only `--json`/`--pretty` and verifies challenged `/health` identity for up to 15s. `stop` accepts no output or startup options.
 

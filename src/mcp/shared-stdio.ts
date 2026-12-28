@@ -4,7 +4,7 @@ import { Client, LOG_LEVEL_META_KEY, StreamableHTTPClientTransport } from "@mode
 import { ProtocolError, Server } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { getCodegraphPackageIdentity } from "../util/package-info.js";
-import { errorMessage } from "../util/errors.js";
+import { ownerStillRegistered } from "../cli/server.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { createCodegraphMcpStdioTransport } from "./stdio-transport.js";
 import {
@@ -37,6 +37,7 @@ export async function serveUnscopedStdioMcp(
 /** A stdio connection owns protocol state, never the project's index or watcher. */
 export async function serveSharedStdioMcp(
   options: SharedOwnerOptions & { idleTimeoutMs?: number | undefined },
+  projectBuildOptions?: (root: string) => Promise<SharedOwnerOptions["buildOptions"]>,
 ): Promise<void> {
   const { version, packageRoot } = getCodegraphPackageIdentity();
   const serverInfo = readMcpServerInfo("codegraph", version, packageRoot);
@@ -50,12 +51,14 @@ export async function serveSharedStdioMcp(
   const clients = new Set<Client>();
   const active = new Map<string | number, AbortController>();
   let closed = false;
+  let announced = false;
   let ownerPromise: Promise<SharedOwnerConnection> | undefined;
   const connectOwner = (): Promise<SharedOwnerConnection> => {
     if (ownerPromise) return ownerPromise;
     const pending = (async () => {
       await assertLogicalRoot();
-      const owner = await ensureSharedOwner(options);
+      const buildOptions = projectBuildOptions ? await projectBuildOptions(logicalRoot) : options.buildOptions;
+      const owner = await ensureSharedOwner({ ...options, ...(buildOptions ? { buildOptions } : {}) }, physicalRoot);
       if (fileIdentityKey(owner.root) !== fileIdentityKey(physicalRoot)) {
         throw new Error("Shared MCP stdio project root changed during owner startup.");
       }
@@ -83,20 +86,30 @@ export async function serveSharedStdioMcp(
         const controller = new AbortController();
         active.set(ctx.mcpReq.id, controller);
         const signal = AbortSignal.any([controller.signal, ctx.mcpReq.signal]);
-        const pending = connectOwner();
+        let pending = connectOwner();
         // One protocol client per in-flight call prevents logs, cancellation, or closing one request from crossing
         // into another. These connections all reach the same owner/session/index; none owns analysis state.
         const client = new Client({ name: "codegraph-stdio", version }, { versionNegotiation: { mode: "auto" } });
         clients.add(client);
+        const alreadyAnnounced = announced;
         client.setNotificationHandler("notifications/message", async (notification) => {
           const params = notification.params;
+          if (params.logger === "codegraph" && String(params.data).includes("warming the first tool call")) {
+            if (alreadyAnnounced) return;
+            announced = true;
+          }
           await ctx.mcpReq.log(params.level, params.data, params.logger);
         });
         try {
-          const owner = await pending;
+          let owner = await pending;
           signal.throwIfAborted();
           await assertLogicalRoot();
-          await assertSharedOwnerConnection(owner);
+          if (!(await ownerStillRegistered(owner))) {
+            signal.throwIfAborted();
+            if (ownerPromise === pending) ownerPromise = undefined;
+            pending = connectOwner();
+            owner = await pending;
+          }
           signal.throwIfAborted();
           await client.connect(new StreamableHTTPClientTransport(new URL(owner.url)), { signal });
           await assertSharedOwnerConnection(owner);
@@ -151,10 +164,7 @@ export async function serveSharedStdioMcp(
       onerror: (error) => console.error(`[codegraph] MCP stdio bridge: ${error.message}`),
     },
   );
-  // Attach stdin first: initialization and the local tool catalog never wait for owner startup.
-  void connectOwner().catch((error: unknown) => {
-    if (!closed) console.error(`[codegraph] Shared index owner unavailable: ${errorMessage(error)}`);
-  });
+  if (options.warmup !== "off") void connectOwner();
   try {
     await awaitStdioMcpLifecycle(handle, {
       ...(options.idleTimeoutMs !== undefined ? { idleTimeoutMs: options.idleTimeoutMs } : {}),

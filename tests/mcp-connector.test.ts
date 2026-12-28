@@ -9,7 +9,10 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
 import { currentNativeTargetSuffix } from "../src/native/binding-loader.js";
+import { resolveQueryIndexPaths } from "../src/agent/query-index/paths.js";
+import { cacheRoot } from "../src/indexer/build-cache/location.js";
 
 const cli = path.resolve("dist/bin/cli.js");
 const executable = process.platform === "win32" ? "codegraph-connector.exe" : "codegraph-connector";
@@ -55,10 +58,11 @@ describe.each(bridges)("connector boundary (%s)", (bridge) => {
     await Promise.all(close.splice(0).map((end) => end()));
     if (existsSync(registry())) await stop();
   }, 30_000);
-  function start(args: string[] = [], entry = cli, selected = root) {
+  function start(args: string[] = [], entry = cli, selected = root, automatic = false) {
+    const startup = automatic ? args : ["--no-warmup", ...args];
     const child = spawn(
       process.execPath,
-      [entry, "mcp", "serve", "--stdio", "--root", selected, "--no-warmup", "--no-watch", ...args],
+      [entry, "mcp", "serve", "--stdio", "--root", selected, "--no-watch", ...startup],
       { env, windowsHide: true },
     );
     const exited = once(child, "close");
@@ -120,6 +124,248 @@ describe.each(bridges)("connector boundary (%s)", (bridge) => {
 
   const subscription = { notifications: { toolsListChanged: true }, _meta: meta };
   const heldRead = { name: "get_file", arguments: { file: "held.txt" } };
+
+  // Only the owner's clock moves. The CLI, pipes, registry and client deadlines are real.
+  async function controlIdleClock(extra = "") {
+    await preload(`import { mock } from 'node:test';
+      if (process.argv.includes('--codegraph-shared-owner')) {
+        mock.timers.enable({ apis: ['setTimeout'] });
+        const now = Date.now;
+        let elapsed = 0;
+        Date.now = () => now() + elapsed;
+        const monotonic = performance.now.bind(performance);
+        performance.now = () => monotonic() + elapsed;
+        const marker = path.join(${JSON.stringify(state)}, 'advance-' + process.pid);
+        setInterval(() => {
+          if (!fs.existsSync(marker)) return;
+          const step = Number(fs.readFileSync(marker, "utf8")) || 1000;
+          elapsed += step;
+          mock.timers.tick(step);
+          if (step !== 1000) fs.unlinkSync(marker);
+        }, 20).unref();
+        ${extra}
+      }`);
+    return async () => {
+      const { pid } = await owner();
+      await fs.writeFile(path.join(state, `advance-${pid}`), "");
+      await expect.poll(() => existsSync(registry()), { timeout: 10_000 }).toBe(false);
+      return pid;
+    };
+  }
+
+  async function advanceMinute(pid: number) {
+    const marker = path.join(state, `advance-${pid}`);
+    await fs.writeFile(marker, "61000");
+    await expect.poll(() => existsSync(marker), { timeout: 5000 }).toBe(false);
+  }
+
+  it("warms a missing search index but leaves the next session idle at the configured cache", async () => {
+    const cacheLocation = path.join(state, "external");
+    await fs.writeFile(
+      path.join(root, "codegraph.config.json"),
+      JSON.stringify({ cache: { location: cacheLocation } }),
+    );
+    const sidecar = resolveQueryIndexPaths(cacheRoot(await fs.realpath(root), { cacheLocation })).sidecar;
+    const expire = await controlIdleClock();
+    const a = start([], cli, root, true);
+    await a.initialize();
+    await expect.poll(() => existsSync(sidecar), { timeout: 15_000 }).toBe(true);
+    const pid = (await owner()).pid;
+    expect(await a.ask(1, "tools/call", { name: "search", arguments: { query: "area" } })).toMatchObject(success);
+    const b = start();
+    await b.initialize();
+    expect(await b.ask(1, "tools/call", read)).toMatchObject(success);
+    expect((await owner()).pid).toBe(pid);
+    await expire();
+    const c = start([], cli, root, true);
+    await c.initialize();
+    expect(await c.ask(1, "tools/list")).toHaveProperty("result.tools");
+    c.child.stdin.end();
+    await c.exited;
+    expect(existsSync(registry())).toBe(false);
+  }, 45_000);
+
+  it("shares an explicitly warmed owner with a default client", async () => {
+    const a = start(["--warmup"], cli, root, true);
+    await a.initialize();
+    expect(await a.ask(1, "tools/call", read)).toMatchObject(success);
+    const pid = (await owner()).pid;
+    const b = start([], cli, root, true);
+    await b.initialize();
+    expect(await b.ask(1, "tools/call", read)).toMatchObject(success);
+    expect((await owner()).pid).toBe(pid);
+  }, 30_000);
+
+  it.each(["off", "memory"])(
+    "retains a %s cache past a minute but not past thirty",
+    async (mode) => {
+      await controlIdleClock();
+      const a = start(["--cache", mode]);
+      await a.initialize();
+      expect(await a.ask(1, "tools/call", read)).toMatchObject(success);
+      const { pid } = await owner();
+      await advanceMinute(pid);
+      expect(await a.ask(2, "tools/call", read)).toMatchObject(success);
+      expect((await owner()).pid).toBe(pid);
+      await fs.writeFile(path.join(state, `advance-${pid}`), "1801000");
+      await expect.poll(() => existsSync(registry()), { timeout: 10_000 }).toBe(false);
+    },
+    30_000,
+  );
+
+  it.each([
+    { artifact: undefined, known: false },
+    { artifact: "out", known: true },
+    { artifact: "out/codegraph.sqlite", known: false },
+  ])(
+    "keeps a built SQLite artifact usable across a minute (configured: $artifact)",
+    async ({ artifact, known }) => {
+      const expire = await controlIdleClock();
+      const a = start(["--allow-build", ...(artifact ? ["--artifact", artifact] : [])]);
+      await a.initialize();
+      const build = { name: "artifact_build", arguments: { outDir: "out", sqlite: true } };
+      expect(await a.ask(1, "tools/call", build)).toMatchObject({
+        result: { content: [{ text: expect.stringContaining("codegraph.sqlite") }] },
+      });
+      const { pid } = await owner();
+      if (known) await expire();
+      else await advanceMinute(pid);
+      const query = { name: "query_sqlite", arguments: { query: "SELECT path FROM files;" } };
+      expect(await a.ask(2, "tools/call", query)).toMatchObject({
+        result: { content: [{ text: expect.stringContaining("a.ts") }] },
+      });
+      const next = (await owner()).pid;
+      if (known) expect(next).not.toBe(pid);
+      else expect(next).toBe(pid);
+      expect(await a.ask(3, "tools/call", { name: "refresh_index", arguments: {} })).toHaveProperty("result");
+      await expire();
+    },
+    45_000,
+  );
+
+  it("serves discovery, logging, ping and the catalog without starting a helper or project owner", async () => {
+    const started = path.join(state, "started");
+    await preload(`if (process.argv.some(arg => ['--codegraph-stdio-helper','--codegraph-shared-owner'].includes(arg)))
+      fs.writeFileSync(${JSON.stringify(started)}, '');`);
+    const a = start();
+    await a.initialize();
+    expect(await a.ask(1, "logging/setLevel", { level: "info" })).toMatchObject({ result: {} });
+    expect(await a.ask(2, "ping")).toMatchObject({ result: {} });
+    expect(await a.ask(3, "tools/list")).toHaveProperty("result.tools");
+    expect((await a.ask(4, "resources/list")).error?.code).toBe(-32601);
+    a.child.stdin.end();
+    await a.exited;
+    expect(existsSync(started)).toBe(false);
+    expect(existsSync(registry())).toBe(false);
+  }, 20_000);
+
+  it("finishes a call arriving just as retirement takes the lifecycle lease", async () => {
+    const ready = path.join(state, "retiring");
+    const release = path.join(state, "release");
+    await controlIdleClock(`const link = fsp.link;
+      fsp.link = async (source, target) => {
+        if (path.basename(target) === '.codegraph-server.lock') {
+          fs.writeFileSync(${JSON.stringify(ready)}, '');
+          await new Promise(resolve => {
+            const timer = setInterval(() => {
+              if (!fs.existsSync(${JSON.stringify(release)})) return;
+              clearInterval(timer);
+              resolve();
+            }, 10);
+          });
+        }
+        return link(source, target);
+      };`);
+    const a = start();
+    await a.initialize();
+    expect(await a.ask(1, "tools/call", read)).toMatchObject(success);
+    const { pid } = await owner();
+    const marker = path.join(state, `advance-${pid}`);
+    try {
+      await fs.writeFile(marker, "");
+      await expect.poll(() => existsSync(ready), { timeout: 8000 }).toBe(true);
+      await fs.unlink(marker);
+      const answer = a.ask(2, "tools/call", read);
+      await fs.writeFile(release, "");
+      expect(await answer).toMatchObject(success);
+      expect(await a.ask(3, "tools/call", read)).toMatchObject(success);
+      expect(a.replies.filter((reply) => reply.id === 2)).toHaveLength(1);
+    } finally {
+      await fs.writeFile(release, "");
+    }
+  }, 30_000);
+
+  it("retires with silent clients, cancels only the waiting write and reports progress after waking", async () => {
+    const expire = await controlIdleClock();
+    const a = start(["--allow-build"]);
+    const silent = start(["--allow-build"]);
+    await Promise.all([a.initialize(), silent.initialize()]);
+    const notifications: string[] = [];
+    createInterface({ input: a.child.stdout }).on("line", (frame) => notifications.push(frame));
+    await a.ask(0, "logging/setLevel", { level: "info" });
+    expect(await a.ask(1, "tools/call", read)).toMatchObject(success);
+    const before = await expire();
+    const outDir = path.join(root, "cancelled");
+    void a.ask(2, "tools/call", { name: "artifact_build", arguments: { outDir, graphJson: true } });
+    a.child.stdin.write(line(undefined, "notifications/cancelled", { requestId: 2 }));
+    expect(await a.ask(3, "tools/call", { ...read, _meta: { progressToken: "wake" } })).toMatchObject(success);
+    await expect.poll(() => a.replies.find((r) => r.id === 2)?.error?.message).toContain("cancelled");
+    expect(existsSync(outDir)).toBe(false);
+    expect(notifications.some((frame) => frame.includes('"progressToken":"wake"'))).toBe(true);
+    const logs = notifications.filter((frame) => JSON.parse(frame).method === "notifications/message");
+    expect(logs.filter((frame) => frame.includes("is warming the first tool call"))).toHaveLength(1);
+    expect((await owner()).pid).not.toBe(before);
+    expect(await a.ask(4, "tools/call", { name: "refresh_index", arguments: { warmup: "base" } })).toMatchObject({
+      result: { content: [{ text: expect.stringContaining('"refreshed":true') }] },
+    });
+    expect(await silent.ask(1, "tools/call", read)).toMatchObject(success);
+  }, 40_000);
+
+  it("rediscovers a saved project after offline edits and accepts the old symbol handle", async () => {
+    const expire = await controlIdleClock();
+    const write = (file: string, value: string) =>
+      fs.writeFile(path.join(root, file), `export const wake${value} = 1;\n`);
+    runGit(root, ["init", "-q"]);
+    runGit(root, ["config", "core.autocrlf", "false"]);
+    await write("branch.ts", "Next");
+    runGit(root, ["add", "branch.ts"]);
+    runGit(root, ["commit", "-qm", "next"]);
+    const next = runGit(root, ["rev-parse", "HEAD"]);
+    await write("branch.ts", "Original");
+    runGit(root, ["commit", "-qam", "original"]);
+    await write("stable.ts", "Stable");
+    await write("gone.ts", "Gone");
+    await write("ignored.ts", "Ignored");
+    await write("old.ts", "Before");
+    const old = path.join(root, "old.ts");
+    await fs.utimes(old, 1_000_000, 1_000_000);
+    const a = start(["--cache", "disk"]);
+    await a.initialize();
+    const names = async (id: number) => {
+      const result = (await a.ask(id, "tools/call", { name: "workspace_symbols", arguments: { query: "wake" } }))
+        .result as { content: { text: string }[] };
+      const { symbols } = JSON.parse(result.content[0]!.text) as { symbols: { name: string; handle: string }[] };
+      return new Map(symbols.map((s) => [s.name, s.handle]));
+    };
+    const initial = await names(1);
+    expect([...initial.keys()].sort()).toEqual(["wakeBefore", "wakeGone", "wakeIgnored", "wakeOriginal", "wakeStable"]);
+    await expire();
+    runGit(root, ["switch", "--detach", next]);
+    await fs.unlink(path.join(root, "gone.ts"));
+    await write("new.ts", "Added");
+    await write("old.ts", "Edited");
+    await fs.utimes(old, 1_000_000, 1_000_000);
+    await fs.writeFile(
+      path.join(root, "codegraph.config.json"),
+      JSON.stringify({ discovery: { ignoreGlobs: ["ignored.ts"] } }),
+    );
+    expect([...(await names(2)).keys()].sort()).toEqual(["wakeAdded", "wakeEdited", "wakeNext", "wakeStable"]);
+    expect(
+      await a.ask(3, "tools/call", { name: "packet_get", arguments: { target: initial.get("wakeStable") } }),
+    ).toMatchObject({
+      result: { content: [{ text: expect.stringContaining("wakeStable") }] },
+    });
+  }, 45_000);
 
   it.each(["call", "cancelled call", "subscription"])(
     "uses a new owner while a retired %s is still open",
@@ -244,8 +490,8 @@ describe.each(bridges)("connector boundary (%s)", (bridge) => {
     const outDir = path.join(root, "cancelled");
     try {
       await a.initialize();
-      await expect.poll(() => existsSync(held), { timeout: 10_000 }).toBe(true);
       void a.ask(1, "tools/call", { name: "artifact_build", arguments: { outDir, graphJson: true } });
+      await expect.poll(() => existsSync(held), { timeout: 10_000 }).toBe(true);
       a.child.stdin.write(
         line(undefined, "notifications/cancelled", { requestId: 1 }).replace('"requestId":1', '"requestId":1.0'),
       );
@@ -369,6 +615,9 @@ describe.each(bridges)("connector boundary (%s)", (bridge) => {
     }`);
     const a = start();
     await a.initialize();
+    const first = start();
+    await first.initialize();
+    expect(await first.ask(1, "tools/call", read)).toMatchObject(success);
     await expect.poll(() => existsSync(registry()), { timeout: 15000 }).toBe(true);
     await expect.poll(() => existsSync(path.join(root, ".codegraph-server.lock"))).toBe(false);
     await fs.writeFile(trigger, "");
@@ -538,7 +787,7 @@ sys.exit(p.returncode)`;
     }
   }, 20_000);
 
-  it("leaves refused openings to the SDK and accepts the next supported revision", async () => {
+  it("rejects invalid openings and accepts the next supported revision", async () => {
     const a = start();
     const bad = await a.ask(1, "server/discover", { _meta: { ...meta, [revision]: "2027-01-01" } });
     expect(bad).toMatchObject({ error: { code: -32022, data: { supported: [meta[revision]] } } });

@@ -40,7 +40,7 @@ import { SQLITE_ARTIFACT_FILE_SIGNATURES_METADATA_KEY, queryGraphSqliteRaw, type
 import type { SqliteArtifactFileSignature } from "../sqlite/types.js";
 import { boundList, countOmitted } from "../presentation/bounds.js";
 import { isPlainRecord } from "../util/guards.js";
-import { isOutsideRelativePath, toProjectDisplayPath } from "../util/paths.js";
+import { fileIdentityKey, isOutsideRelativePath, toProjectDisplayPath } from "../util/paths.js";
 import { isMissingPathError } from "../util/errors.js";
 import {
   assertNoPrebuiltSessionWithBuildOptions,
@@ -553,6 +553,7 @@ function abortSignalOf(args: readonly unknown[]): AbortSignal | undefined {
 }
 
 export type CodegraphMcpResources = {
+  canRetireEarly: () => boolean;
   handlers: CodegraphMcpHandlers;
   session: AgentSession;
   /**
@@ -577,6 +578,7 @@ export type CodegraphMcpResources = {
 };
 
 type CodegraphMcpHandlerSet = {
+  canRetireEarly: () => boolean;
   handlers: CodegraphMcpHandlers;
   /** Runs `operation` in its turn of the lock that `refresh_index`, `artifact_build`, and the SQLite rebuild take. */
   runExclusive: <T>(operation: () => Promise<T>) => Promise<T>;
@@ -588,7 +590,10 @@ type CodegraphMcpHandlerSet = {
  * `includeGraphContext`, `review`, `packet_get`, `workspace_symbols`, and `impact` wait for the loads they read within
  * `mcpIndexWaitMs`; see `index-readiness.ts`. Every other handler waits for the index without a limit.
  */
-export function createCodegraphMcpResources(options: CodegraphMcpServerOptions): CodegraphMcpResources {
+export function createCodegraphMcpResources(
+  options: CodegraphMcpServerOptions,
+  track?: (work: Promise<unknown>) => void,
+): CodegraphMcpResources {
   const root = path.resolve(options.root);
   const sessionProvidedExplicitly = options.session !== undefined;
   const {
@@ -616,8 +621,9 @@ export function createCodegraphMcpResources(options: CodegraphMcpServerOptions):
     waitMs: indexWaitMs,
     warmup: warmupNeeds(resolveStartupWarmupMode(warmup, sessionProvidedExplicitly)),
     progress: buildProgress,
+    track,
   });
-  const { handlers, runExclusive } = createCodegraphMcpHandlersForSession(
+  const { handlers, runExclusive, canRetireEarly } = createCodegraphMcpHandlersForSession(
     { ...handlerOptions, root },
     session,
     readiness,
@@ -629,7 +635,11 @@ export function createCodegraphMcpResources(options: CodegraphMcpServerOptions):
       ? undefined
       : createWatchController(session, {
           root,
-          runExclusive,
+          runExclusive(operation) {
+            const refresh = runExclusive(operation);
+            track?.(refresh);
+            return refresh;
+          },
           cacheDirectory: resolveWatchedCacheDirectory(root, options.buildOptions),
           debounceMs: watchDebounceMs,
           minRefreshIntervalMs: watchMinRefreshIntervalMs,
@@ -646,6 +656,7 @@ export function createCodegraphMcpResources(options: CodegraphMcpServerOptions):
       if (watcher && warmup !== "off") void watcher.deferIdleUntil(readiness.buildsSettled());
     },
     buildsSettled: readiness.buildsSettled,
+    canRetireEarly,
   };
 }
 
@@ -1384,5 +1395,12 @@ function createCodegraphMcpHandlersForSession(
   return {
     handlers: readiness ? withIndexBudget(handlers, readiness, session) : handlers,
     runExclusive: withArtifactWriteLock,
+    canRetireEarly: () =>
+      (options.buildOptions?.cache ?? "disk") === "disk" &&
+      (!sqlitePath ||
+        (!!configuredSqlitePath &&
+          // A build lets the session also refresh a file that the options only name.
+          sqliteCanRefresh === configuredSqliteCanRefresh &&
+          fileIdentityKey(sqlitePath) === fileIdentityKey(configuredSqlitePath))),
   };
 }

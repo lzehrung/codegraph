@@ -123,9 +123,11 @@ export async function getSharedOwnerIdentity(options: ResolvedSharedOwnerOptions
       environment[key] = key === "CODEGRAPH_CACHE_DIR" && value.trim() ? path.resolve(value.trim()) : value;
     }
   }
+  // Warmup only chooses when to load the index, not which index the owner serves.
+  const { warmup: _warmup, ...shared } = await effectiveOwnerOptions(options);
   const identity = {
     schema: 1,
-    options: await effectiveOwnerOptions(options),
+    options: shared,
     config: await readOptionalFile(path.join(options.root, "codegraph.config.json")),
     userConfig: await readOptionalFile(path.join(userConfigRoot, "codegraph", "config.json")),
     environment,
