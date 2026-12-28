@@ -355,6 +355,14 @@ const TAKEN = {
     name: "fee",
   }),
   "by its text": (from) => ({ top: [`import ${from}`], name: `getattr(${from}, "fee")` }),
+  "loaded by the name of the module": (from) => ({
+    top: ["import importlib"],
+    name: `importlib.import_module("${from}").fee`,
+  }),
+  "loaded and by its text": (from) => ({
+    top: [`loaded = __import__("${from}", fromlist=["_"])`],
+    name: 'getattr(loaded, "fee")',
+  }),
 };
 /** The code around the use, in which the new name can mean something already. */
 const AROUND = {
@@ -673,7 +681,46 @@ const holder = (body = []) => [
   ]),
 ];
 /** Lines before the code, lines in the class `Owner`, lines of the code, and the value whose `fee` counts. */
+/** A package that is there when the program runs, and that the engine cannot see. It gives back what it gets. */
+const FAR = [
+  ...define("class Store", [
+    ...define("def put(self, near)", ["self.near = near"]),
+    ...define("def get(self, make=None)", ["return make() if make else self.near"]),
+    ...define("def __getitem__(self, at)", ["return self.near"]),
+    ...define("def __iter__(self)", ["return iter([self.near])"]),
+    ...define("def __enter__(self)", ["return self"]),
+    ...define("def __exit__(self, *caught)", ["pass"]),
+  ]),
+  ...define("class Current", ["def __getattr__(self, name): return getattr(store.near, name)"]),
+  "store, current = Store(), Current()",
+  "def last(): return store.near",
+  "def opened(): return contextlib.nullcontext(store.near)",
+];
+
+const far = (value, more = {}) => ({ lines: ["far.store.put(Rival())"], ...more, value, isFar: true });
+
 const VALUE = {
+  "kept by another package": far("far.store.get()"),
+  "made by another package": far("far.Store().get(Rival)"),
+  "an attribute of another package": far("far.store.near"),
+  "given by a function of another package": far("far.last()"),
+  "an item of another package": far("far.store[0]"),
+  "in a loop over another package": far("[it for it in far.store][0]"),
+  "what stands for ours elsewhere": far("current", {
+    lines: ["from far import current", "far.store.put(Rival())"],
+  }),
+  "opened by another package": far("it", {
+    lines: ["far.store.put(Rival())", "with far.opened() as it:", "    pass"],
+  }),
+  "from a store that is open": far("shelf.get()", {
+    lines: ["with far.Store() as shelf:", "    shelf.put(Rival())"],
+  }),
+  "from a type of another package": far("pick(far.store)", {
+    before: define("def pick(shelf: far.Store)", ["return shelf.get().FEE"]),
+    isWhole: true,
+  }),
+  "stored and loaded again": { value: "pickle.loads(pickle.dumps(Rival()))" },
+  "worked out from a text": { value: 'eval("make()", {"make": Rival})' },
   "tuple item": { value: "(Owner(), Rival())[0]" },
   "tuple kept": { lines: ["both = Owner(), Rival()"], value: "both[1]" },
   "list on the spot": { value: "[Owner()][0]" },
@@ -845,7 +892,7 @@ const PLACED = {
 };
 const VALUE_NAMES = [...NAMES, "__price", "_"];
 
-function value([form, { before = [], own = [], lines = [], value, isWhole }], [owned, member], [placed, place]) {
+function value([form, { before = [], own = [], lines = [], value, isWhole, isFar }], [owned, member], [placed, place]) {
   const read = `fee${member.call ?? ""}`;
   const classes = [
     ...define("class Owner", [...member.body("fee", 7), ...own]),
@@ -858,6 +905,8 @@ function value([form, { before = [], own = [], lines = [], value, isWhole }], [o
       return member.body("fee", 30).map((each) => before + each);
     });
   const main = [
+    "import pickle",
+    ...(isFar ? ["import far"] : []),
     "from collections import defaultdict, deque",
     "from queue import Queue",
     "from types import SimpleNamespace",
@@ -867,7 +916,8 @@ function value([form, { before = [], own = [], lines = [], value, isWhole }], [o
     ...place(lines, isWhole ? value : `${value}.${read}`),
   ];
   const files = { main, kit: placed === "in another file" && classes };
-  return program([form, owned, placed], files, VALUE_NAMES);
+  const outside = isFar ? { outside: { "far.py": `${["import contextlib", ...FAR].join("\n")}\n` } } : {};
+  return { ...program([form, owned, placed], files, VALUE_NAMES), ...outside };
 }
 
 /** A string that equals the name of the variable, and the parts of a program that decide what it says. */
