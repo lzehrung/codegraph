@@ -1083,15 +1083,6 @@ impl FileFacts {
         self.decl_with_stable(numbered_path(path, 1))
     }
 
-    /// What stands before the brackets of a type with arguments: `Base` of `Base[Row]`.
-    pub(crate) fn applied(&self, term: TermId) -> TermId {
-        if let Term::Applied { base, .. } = self.terms[term] {
-            base
-        } else {
-            term
-        }
-    }
-
     /// The bases that are only known when the code runs: `make(Base)`, a parameter, a variable with one of two classes.
     /// What a literal copies, `{ ...make() }`, is written as no base.
     pub(crate) fn made_bases(&self) -> impl Iterator<Item = &Base> {

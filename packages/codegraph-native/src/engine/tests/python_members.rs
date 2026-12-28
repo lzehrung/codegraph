@@ -286,6 +286,65 @@ fn an_attribute_that_code_sets_by_its_name_has_no_type() {
     assert_eq!(set(">def show(self): return self.mine"), "3");
 }
 
+/// A label in a call of something unknown can name a parameter only if the function can be called like that.
+#[test]
+fn a_label_counts_for_functions_that_can_have_the_name() {
+    let doubts = |kit: &str, call: &str| {
+        let (kit, user) = (code(kit), code(&format!("import kit|def f(it):|>{call}")));
+        let now = engine(&[("kit.py", &kit), ("user.py", &user)]).now();
+        let found = uses_of(&now, "kit.py", &kit, "def send(|size", Purpose::Read);
+        found.iter().any(|line| line.starts_with("OpenUse"))
+    };
+    let send = "def send(size): return size";
+    for (call, expected) in [
+        ("it.send(size=1)", true),
+        ("it.other(size=1)", false),
+        ("it[0](size=1)", false),
+        ("getattr(it, 'other')(size=1)", false),
+        ("getattr(it, 'send')(size=1)", true),
+    ] {
+        assert_eq!(doubts(&format!("{send}|send(1)"), call), expected, "{call}");
+    }
+    // As a value, the function can have any name.
+    for (more, expected) in [
+        ("other = send", true),
+        ("on(send)", true),
+        ("def made(): return send", true),
+        ("class Box: other = send", true),
+        ("kept = [send]", true),
+        ("names = ['send']", true),
+        ("class Box:|>def send(self): pass|def go(box: Box): return box.send", false),
+        ("def go(box): return box.send", true),
+        ("send(1)|send(size=2)", false),
+        ("__all__ = ['send']", false),
+        ("def go(it: send): pass", false),
+    ] {
+        assert_eq!(doubts(&format!("{send}|{more}"), "it.other(size=1)"), expected, "{more}");
+    }
+    let user = |line: &str| format!("{line}|def f(it): it.other(size=1)");
+    for (line, expected) in [("from kit import send", false), ("from kit import send as other", true)] {
+        let (kit, user) = (code(send), code(&user(line)));
+        let now = engine(&[("kit.py", &kit), ("user.py", &user)]).now();
+        let found = uses_of(&now, "kit.py", &kit, "def send(|size", Purpose::Read);
+        assert_eq!(found.iter().any(|line| line.starts_with("OpenUse")), expected, "{line}");
+    }
+    // An attribute can be the one of a class from outside, and no parameter.
+    let kit = code(
+        "from os import Outside|def send(size): return size|class Box(Outside):|>def __init__(self): self.size = 1",
+    );
+    let now = engine(&[("kit.py", &kit)]).now();
+    assert_eq!(uses_of(&now, "kit.py", &kit, "def send(|size", Purpose::Read), ["kit.py:2:24 size"]);
+    // A decorator gets the function, and code can call a class under each name that holds it or one of its values.
+    let decorated = code("@keep|def send(size): pass");
+    let created = code("class Own:|>def __init__(self, size): pass");
+    for (kit, quote) in [(decorated, "def send(|size"), (created, "(self, |size")] {
+        let user = code("import kit|def f(it): it.other(size=1)");
+        let now = engine(&[("kit.py", &kit), ("user.py", &user)]).now();
+        let found = uses_of(&now, "kit.py", &kit, quote, Purpose::Read);
+        assert!(found.iter().any(|line| line.starts_with("OpenUse")), "{kit}");
+    }
+}
+
 /// Each class inside a function has members of its own.
 #[test]
 fn a_class_inside_a_function_has_its_members() {

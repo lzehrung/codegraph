@@ -4,10 +4,11 @@
 use std::cell::OnceCell;
 use std::collections::HashSet;
 
+use super::labels::called_as;
 use super::members::{are_wanted, files_that_see, form, Form};
 use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, same, together};
-use super::{is_type, qualifier, Declared, How, Through};
+use super::{is_type, name_in, qualifier, Declared, How, Through};
 use crate::engine::facts::{
     is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Usage, Use,
     UseId, EXPORTS_PATH, WHOLE,
@@ -267,6 +268,7 @@ fn find(
         is_in_type,
         way,
         seeing: OnceCell::new(),
+        called: OnceCell::new(),
         held: OnceCell::new(),
         wanted,
     };
@@ -531,6 +533,8 @@ struct Search<'g> {
     way: Option<FileId>,
     /// The files that can have a value of the types around the targets, or nothing if all can.
     seeing: OnceCell<Option<HashSet<FileId>>>,
+    /// The names with which code calls the functions of the target parameters. Nothing if they can have any other one.
+    called: OnceCell<Option<HashSet<Name>>>,
     /// Whether a key in another literal can mean a target that stands in one.
     wanted: OnceCell<bool>,
     /// Whether code uses a module as a value that gives the targets to others.
@@ -645,7 +649,8 @@ impl Search<'_> {
             self.purpose == Purpose::Rename && documented.any(|(name, _)| facts.name(*name) == self.name);
         let documented = Doubt { kind: DoubtKind::Documented, file, at: None };
         found.obstacles.extend(is_documented.then_some(documented));
-        if self.purpose == Purpose::Rename && self.unlike.iter().any(|decl| decl.flags.has(Flags::MEMBER)) {
+        let is_of_type = self.unlike.iter().any(|decl| decl.flags.has(Flags::MEMBER));
+        if self.purpose == Purpose::Rename && is_of_type {
             let own = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == self.name);
             found.obstacles.extend(own.map(|(_, at)| Doubt { kind: DoubtKind::Quoted(*at), file, at: None }));
         }
@@ -671,7 +676,7 @@ impl Search<'_> {
                 let is_member = facts.decls[part].flags.has(Flags::MEMBER);
                 // `self.name = value` in a class that has the name from another one is a use of that.
                 let is_inherited =
-                    matches!(each.place, Place::Also(of) if matches!(facts.terms[of], Term::This { .. }));
+                    matches!(each.place, Place::Also(of) if is_of_type && matches!(facts.terms[of], Term::This { .. }));
                 let can_be = !is_member || is_inherited || self.targets.iter().any(is_held_alike);
                 if is_other && !is_inherited || can_be && results.open(id).is_some() {
                     found.doubts.push(doubt(DoubtKind::Linked));
@@ -782,7 +787,8 @@ impl Search<'_> {
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
             let is_open = has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_key;
             let is_label = has_no_role || matches!(each.place, Place::Argument(_));
-            return (!is_open || !self.is_in_scope(decl, file, facts, each)) && (!is_label || rules.confines(decl));
+            let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
+            return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));
         }
         if has_no_role {
             return false;
@@ -819,6 +825,15 @@ impl Search<'_> {
         };
         let is_property = matches!(at, At::Dot | At::Key | At::Label);
         !rules.reaches(at, own) && !is_held() || self.is_in_type && is_property && !self.is_seen_from(file, facts)
+    }
+
+    /// Whether a label stands in a call that has another name than the function of the parameter.
+    fn is_other_call(&self, facts: &FileFacts, each: &Use) -> bool {
+        let Place::Argument(call) = each.place else { return false };
+        let Term::Call { callee, .. } = facts.terms[call] else { return false };
+        let names = self.called.get_or_init(|| called_as(self.generation, &self.targets));
+        let called = name_in(facts, callee).map(|id| facts.name(facts.uses[id].name));
+        names.as_ref().is_some_and(|names| called.is_none_or(|called| !names.contains(&called)))
     }
 
     /// Whether what stands before the dot starts with a name that no rule understands, which can be the one of a module.
