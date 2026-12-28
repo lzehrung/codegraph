@@ -1,0 +1,1 @@
+Record each part of a dotted TypeScript namespace name with a scope of its own.

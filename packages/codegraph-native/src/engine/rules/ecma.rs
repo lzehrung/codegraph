@@ -16,7 +16,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::STRING, &["string", "template_string", "template_literal_type"]),
         (Kind::TEXT, &["string_fragment"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "property_identifier"]),
-        (Kind::DECLARATOR, &["variable_declarator"]),
+        (Kind::DECLARATOR, &["nested_identifier", "variable_declarator"]),
         (Kind::EXPORT, &["export_statement"]),
         (Kind::ASSIGNMENT, &["assignment_expression"]),
         (Kind::STATEMENT, &["expression_statement"]),
