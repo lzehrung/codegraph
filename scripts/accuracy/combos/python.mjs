@@ -451,13 +451,324 @@ function label([called, { lines, callee, after = "", more, isShort }], [given, g
   return program([called, given, beside], { main });
 }
 
-function program(id, files) {
+// What a value starts as says little about what it is later. `Owner` has `fee`, worth 7, and so has `Rival`, worth 20.
+const LIST = {
+  "in a literal": "[Owner()]",
+  "from list()": "list((Owner(),))",
+  "from sorted()": "sorted([Owner()], key=id)",
+  "from a comprehension": "[Owner() for _ in range(1)]",
+  "in a deque": "deque([Owner()])",
+  "after a choice": "[Owner()] if len([1]) else []",
+  empty: "[]",
+};
+const LISTED_LATER = {
+  "left alone": { isKept: true, lines: [] },
+  appended: { lines: ["rows.append(Rival())"] },
+  extended: { lines: ["rows.extend([Rival()])"] },
+  "added with a sign": { lines: ["rows += [Rival()]"] },
+  "item replaced": { isKept: true, lines: ["rows[-1] = Rival()"] },
+  "appended by another name": { lines: ["same = rows", "same.append(Rival())"] },
+  "appended by a function": { before: define("def add(some)", ["some.append(Rival())"]), lines: ["add(rows)"] },
+};
+const FROM_LIST = {
+  "by its place": "rows[-1]",
+  popped: "rows.pop()",
+  "in a loop": "[row for row in rows][-1]",
+  "from an iterator": "next(iter(reversed(rows)))",
+  "from a copy": "list(rows)[-1]",
+};
+const MAP = {
+  "in a literal": '{"a": Owner()}',
+  "from dict()": "dict(a=Owner())",
+  "from a comprehension": '{key: Owner() for key in "a"}',
+  "with a default": "defaultdict(Rival, a=Owner())",
+  empty: "{}",
+};
+const MAPPED_LATER = {
+  "left alone": { isKept: true, lines: [] },
+  "item set": { lines: ['pairs["a"] = Rival()'] },
+  updated: { lines: ['pairs.update({"a": Rival()})'] },
+  "set by another name": { lines: ["same = pairs", 'same["a"] = Rival()'] },
+  "set by a function": { before: define("def put(some)", ['some["a"] = Rival()']), lines: ["put(pairs)"] },
+};
+const FROM_MAP = {
+  "by its key": 'pairs["a"]',
+  asked: 'pairs.get("a")',
+  popped: 'pairs.pop("a")',
+  "among the values": "list(pairs.values())[0]",
+  "among the items": "[each for _, each in pairs.items()][0]",
+};
+
+const operator = (name, value) => ({ own: define(`def __${name}__(self, *_)`, ["return Rival()"]), value });
+const holder = (body = []) => [
+  ...define("class Holder", [
+    ...define("def __init__(self)", ["self.near = Owner()"]),
+    ...define("def of(self)", ["return self.near.FEE"]),
+    ...body,
+  ]),
+];
+/** Lines before the code, lines in the class `Owner`, lines of the code, and the value whose `fee` counts. */
+const VALUE = {
+  "tuple item": { value: "(Owner(), Rival())[0]" },
+  "tuple kept": { lines: ["both = Owner(), Rival()"], value: "both[1]" },
+  "list on the spot": { value: "[Owner()][0]" },
+  "map on the spot": { value: '{"a": Owner()}["a"]' },
+  "list in a tuple": { lines: ["both = 1, [Owner()]", "both[1].append(Rival())"], value: "both[1][-1]" },
+  "get without a default": { value: '{"a": Owner()}.get("a")' },
+  "get with a default": { value: '{"a": Owner()}.get("b", Rival())' },
+  "get with the same default": { value: '{"a": Owner()}.get("b", Owner())' },
+  "pop with a default": { value: '{"a": Owner()}.pop("b", Rival())' },
+  "setdefault with a default": { value: '{"a": Owner()}.setdefault("b", Rival())' },
+  "get with a spread": { value: '{"a": Owner()}.get(*("b", Rival()))' },
+  "next with a default": { value: "next(iter([Owner()][1:]), Rival())" },
+  "getattr with a default": { value: 'getattr(Owner(), "other", Rival())' },
+  "max with a default": { value: "max([Owner()][1:], default=Rival())" },
+  "one or the other": { value: "(None or Rival())" },
+  "a value from Any": {
+    before: define("def pick(some: Any)", ["return some.FEE"]),
+    value: "pick(Rival())",
+    isWhole: true,
+  },
+  "a value from a bare list": {
+    before: define("def pick(some: list)", ["return some[0].FEE"]),
+    value: "pick([Rival()])",
+    isWhole: true,
+  },
+  "a value from a queue": { lines: ["line = Queue()", "line.put(Rival())"], value: "line.get()" },
+  "a value from a namespace": { lines: ["space = SimpleNamespace()", "space.it = Rival()"], value: "space.it" },
+  "a value from a callable": {
+    before: define("def pick(make: Callable)", ["return make().FEE"]),
+    value: "pick(Rival)",
+    isWhole: true,
+  },
+  negated: operator("neg", "(-Owner())"),
+  inverted: operator("invert", "(~Owner())"),
+  equal: operator("eq", "(Owner() == 1)"),
+  less: operator("lt", "(Owner() < 1)"),
+  added: operator("add", "(Owner() + 1)"),
+  "added from the right": operator("radd", "(1 + Owner())"),
+  "added to a text": operator("radd", '("a" + Owner())'),
+  "or as a sign": operator("or", "(Owner() | 1)"),
+  "asked for an item": operator("getitem", "Owner()[0]"),
+  called: operator("call", "Owner()()"),
+  "added in place": { ...operator("add", "it"), lines: ["it = Owner()", "it += 1"] },
+  "an ancestor of two bases": {
+    before: [
+      ...define("class Root", []),
+      ...define("class One(Root, Owner)", []),
+      ...define("class Two(Root, Rival)", []),
+      ...define("class Last(One, Two)", []),
+    ],
+    value: "Last()",
+  },
+  "an ancestor before another": {
+    before: [
+      ...define("class One(Rival, Owner)", []),
+      ...define("class Two(Rival)", []),
+      ...define("class Last(One, Two)", []),
+    ],
+    value: "Last()",
+  },
+  "a base above both": {
+    before: [
+      ...define("class One(Owner)", []),
+      ...define("class Two(Owner)", ["BODY"]),
+      ...define("class Last(One, Two)", []),
+    ],
+    value: "Last()",
+  },
+  "a base that a function gives": {
+    before: [
+      ...define("class Two(Owner)", ["BODY"]),
+      ...define("def make()", ["return Two"]),
+      ...define("class One(Owner)", []),
+      ...define("class Last(One, make())", []),
+    ],
+    value: "Last()",
+  },
+  "a class declared again": {
+    before: [...define("class Last(Owner)", []), ...define("class Last(Rival)", [])],
+    value: "Last()",
+  },
+  "a class before it is declared again": {
+    before: [...define("class Last(Owner)", []), "first = Last()", ...define("class Last(Rival)", [])],
+    value: "first",
+  },
+  "a class in either arm": {
+    before: [
+      ...define("if not len([1])", define("class Last(Owner)", [])),
+      ...define("else", define("class Last(Rival)", [])),
+    ],
+    value: "Last()",
+  },
+  "a class with a namesake inside": {
+    before: [...define("class Last(Owner)", []), ...define("class Around", define("class Last(Rival)", []))],
+    value: "Last()",
+  },
+  "an attribute": { before: holder(), value: "Holder().near" },
+  "an attribute from inside": { before: holder(), value: "Holder().of()", isWhole: true },
+  "an attribute set from outside": {
+    before: holder(),
+    lines: ["it = Holder()", "it.near = Rival()"],
+    value: "it.of()",
+    isWhole: true,
+  },
+  "an attribute set by its name": {
+    before: holder(),
+    lines: ["it = Holder()", 'setattr(it, "near", Rival())'],
+    value: "it.of()",
+    isWhole: true,
+  },
+  "an attribute set by a method": {
+    before: holder(define("def change(self)", ["self.near = Rival()", "return self"])),
+    value: "Holder().change().of()",
+    isWhole: true,
+  },
+  "an attribute set below": {
+    before: [...holder(), ...define("class Below(Holder)", define("def __init__(self)", ["self.near = Rival()"]))],
+    value: "Below().of()",
+    isWhole: true,
+  },
+  "a class variable set below": {
+    before: [
+      ...define("class Holder", ["near = Owner()", ...define("def of(self)", ["return self.near.FEE"])]),
+      ...define("class Below(Holder)", ["near = Rival()"]),
+    ],
+    value: "Below().of()",
+    isWhole: true,
+  },
+  "a variable of the file set later": {
+    before: ["near = Owner()", ...define("def of()", ["return near.FEE"]), "near = Rival()"],
+    value: "of()",
+    isWhole: true,
+  },
+  "a variable of the file set by a function": {
+    before: ["near = Owner()", ...define("def change()", ["global near", "near = Rival()"]), "change()"],
+    value: "near",
+  },
+};
+for (const [start, value] of Object.entries(LIST)) {
+  for (const [change, { isKept, before, lines }] of Object.entries(LISTED_LATER)) {
+    if (start === "empty" && isKept) continue;
+    for (const [read, from] of Object.entries(FROM_LIST)) {
+      VALUE[`list ${start}, ${change}, ${read}`] = { before, lines: [`rows = ${value}`, ...lines], value: from };
+    }
+  }
+}
+for (const [start, value] of Object.entries(MAP)) {
+  for (const [change, { isKept, before, lines }] of Object.entries(MAPPED_LATER)) {
+    if (start === "empty" && isKept) continue;
+    for (const [read, from] of Object.entries(FROM_MAP)) {
+      VALUE[`map ${start}, ${change}, ${read}`] = { before, lines: [`pairs = ${value}`, ...lines], value: from };
+    }
+  }
+}
+const PLACED = {
+  "in the file": (lines, value) => [...lines, `print(${value})`],
+  "in a function": (lines, value) => [...define("def run()", [...lines, `return ${value}`]), "print(run())"],
+  "in another file": (lines, value) => [...lines, `print(${value})`],
+};
+const VALUE_NAMES = [...NAMES, "__price", "_"];
+
+function value([form, { before = [], own = [], lines = [], value, isWhole }], [owned, member], [placed, place]) {
+  const read = `fee${member.call ?? ""}`;
+  const classes = [
+    ...define("class Owner", [...member.body("fee", 7), ...own]),
+    ...define("class Rival", member.body("fee", 20)),
+  ];
+  const written = (all) =>
+    all.flatMap((line) => {
+      const [before, isBody] = line.split("BODY");
+      if (isBody === undefined) return [line.replaceAll("FEE", read)];
+      return member.body("fee", 30).map((each) => before + each);
+    });
+  const main = [
+    "from collections import defaultdict, deque",
+    "from queue import Queue",
+    "from types import SimpleNamespace",
+    "from typing import Any, Callable",
+    ...(placed === "in another file" ? ["from kit import Owner, Rival"] : classes),
+    ...written(before),
+    ...place(lines, isWhole ? value : `${value}.${read}`),
+  ];
+  const files = { main, kit: placed === "in another file" && classes };
+  return program([form, owned, placed], files, VALUE_NAMES);
+}
+
+/** A string that equals the name of the variable, and the parts of a program that decide what it says. */
+const SPELLED = {
+  "key of a map": { value: '{"fee": 7}.get("fee")' },
+  "argument of a function": { before: define("def pick(name)", ["return len(name)"]), value: 'pick("fee")' },
+  "name of a type": { before: ["from typing import NewType"], value: 'NewType("fee", int)(7)' },
+  "name that a function of that name gets": {
+    before: define("def NewType(name, of)", ["return of(len(name))"]),
+    value: 'NewType("fee", int)',
+  },
+  "name of a tuple": {
+    before: ["from collections import namedtuple"],
+    value: 'namedtuple("fee", "size")',
+    after: "(7).size",
+  },
+  "name of a tuple from the module": {
+    before: ["import collections as all"],
+    value: 'all.namedtuple("fee", "size")',
+    after: "(7).size",
+  },
+  "name of an enum": { before: ["from enum import Enum"], value: 'Enum("fee", "one two")', after: ".one.value" },
+  "shown with its value": { value: "7", isShown: true },
+  "shown without its name": { value: "7", after: ":>3" },
+};
+const SPELLED_WHERE = {
+  "in the file": (before, [first, last]) => [...before, first, last],
+  "in a function": (before, lines) => [...before, ...define("def run()", lines), "run()"],
+};
+const spelled = ([form, { before = [], value, after = "", isShown }], [where, place]) => {
+  const shown = isShown ? 'print(f"{fee=}")' : after.startsWith(":") ? `print(f"{fee${after}}")` : `print(fee${after})`;
+  return program([form, where], { main: place(before, [`fee = ${value}`, shown]) }, VALUE_NAMES);
+};
+
+/** A private name behind `import *`: whether the module lists it, and what had the name before. */
+const PRIVATE_LIST = {
+  listed: ['__all__ = ["_fee"]'],
+  "listed behind another": ['__all__ = ["fine"]', '__all__ += ["_fee"]'],
+  "not listed": [],
+  "left out of the list": ['__all__ = ["fine"]'],
+};
+const PRIVATE_BEFORE = {
+  nothing: [],
+  "a function": define("def _fee()", ["return 20"]),
+  "an import": ["from other import _rate as _fee"],
+  "an import of all names": ["from last import *"],
+};
+const PRIVATE_BEHIND = {
+  nothing: [],
+  "a function": define("def _fee()", ["return 9"]),
+  "another star": ["from plain import *"],
+};
+const privately = ([listed, list], [had, before], [followed, after]) => {
+  const main = [...before, "from kit import *", ...after, "print(_fee())"];
+  const files = {
+    main,
+    kit: [...list, "fine = 1", ...define("def _fee()", ["return 7"])],
+    other: define("def _rate()", ["return 20"]),
+    last: ['__all__ = ["_fee"]', ...define("def _fee()", ["return 5"])],
+    plain: ["other = 1", ...define("def _fee()", ["return 3"])],
+  };
+  return program([`private name ${listed}`, `${had} before`, `${followed} behind`], files, [
+    "_price",
+    "price",
+    "_rate",
+    "__price",
+  ]);
+};
+
+function program(id, files, names = NAMES) {
   const written = Object.entries(files).filter(([, lines]) => lines);
   const path = (file) => (file === "pkg" ? "pkg/__init__.py" : `${file}.py`);
   return {
     id: id.join(" | "),
     files: Object.fromEntries(written.map(([file, lines]) => [path(file), `${lines.join("\n")}\n`])),
-    names: NAMES,
+    names,
     entry: ENTRY,
   };
 }
@@ -473,4 +784,7 @@ export function* pythonPrograms() {
   yield* each(label, CALLED, GIVEN, BESIDE);
   yield* each(member, MEMBER, GOTTEN, RIVAL, USED);
   yield* each(name, DECLARED, LISTED, PASSED, TAKEN, AROUND);
+  yield* each(value, VALUE, MEMBER, PLACED);
+  yield* each(spelled, SPELLED, SPELLED_WHERE);
+  yield* each(privately, PRIVATE_LIST, PRIVATE_BEFORE, PRIVATE_BEHIND);
 }
