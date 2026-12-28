@@ -27,6 +27,10 @@ const FILES: Readonly<Record<string, string>> = {
   "python/kit/__init__.py": "from .tools import run\nfrom .tools import *\n",
   "python/kit/tools.py": '__all__ = ["stop"]\ndef run(): pass\ndef stop(): pass\n',
   "app/main.py": "from kit import run, stop\nimport kit.tools as tools\nrun(); stop()\ntools.run()\n",
+  "app/base.py": "class Base:\n    limit = 1\n    def go(self, size): return self\n",
+  "app/own.py":
+    "from .base import Base\nclass Own(Base):\n    def __init__(self): self.near: Base = Base()\n" +
+    "def use(it: Own):\n    it.go(size=1); it.near.go(2); return it.limit\n",
 };
 
 let root: string;
@@ -44,11 +48,11 @@ afterEach(() => {
 
 const at = (file: string): string => normalizePath(path.join(root, file));
 
-async function target(index: ProjectIndex, line: number, column: number): Promise<string> {
-  const found = await goToDefinition(index, { file: at("app/main.py"), line, column });
+async function target(index: ProjectIndex, line: number, column: number, file = "app/main.py"): Promise<string> {
+  const found = await goToDefinition(index, { file: at(file), line, column });
   if (found.status !== "ok") return found.status;
-  const { file, range } = found.definition;
-  return `${path.posix.relative(normalizePath(root), file)}:${range.start.line}`;
+  const { definition } = found;
+  return `${path.posix.relative(normalizePath(root), definition.file)}:${definition.range.start.line}`;
 }
 
 describe("Python in the Rust engine", () => {
@@ -75,6 +79,15 @@ describe("Python in the Rust engine", () => {
     expect(lines.sort()).toEqual(["main.py:1", "main.py:3", "tools.py:3"]);
   });
 
+  it("finds members through the classes of other files", async () => {
+    const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+    const columns = ["it.go", "size=", "it.near", "near.go", "limit"];
+    const line = FILES["app/own.py"]!.split("\n")[4]!;
+    const found = columns.map((text) => line.indexOf(text) + 1 + (text.indexOf(".") + 1));
+    const places = await Promise.all(found.map((column) => target(index, 5, column, "app/own.py")));
+    expect(places).toEqual(["app/base.py:3", "app/base.py:3", "app/own.py:3", "app/base.py:3", "app/base.py:2"]);
+  });
+
   it("gives after each change what a build without a memory gives", async () => {
     const engineHistory: EngineHistory = { newest: undefined };
     const said = async (index: ProjectIndex): Promise<string[]> =>
@@ -90,6 +103,12 @@ describe("Python in the Rust engine", () => {
     const steps: [string, () => Promise<void>][] = [
       ["nothing", async () => {}],
       ["an edit", async () => await write("python/kit/tools.py", "# moved\ndef run(): pass\ndef stop(): pass\n")],
+      [
+        "a class with other members",
+        async () => await write("app/base.py", "class Base:\n    def go(self, big): pass\n"),
+      ],
+      ["another base", async () => await write("app/base.py", "from os import Base\n")],
+      ["no base", async () => await fsp.rm(at("app/base.py"))],
       ["a new module", async () => await write("python/kit/stop.py", "def stop(): pass\n")],
       ["a package without a file", async () => await fsp.rm(at("python/kit/__init__.py"))],
       ["another file for it", async () => await write("python/kit/__init__.py", "from .stop import stop as run\n")],
