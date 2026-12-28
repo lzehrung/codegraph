@@ -117,6 +117,13 @@ def f(base: Base, mix: Mix):|>base.run()|>mix.run()";
     assert!(renamed(&unknown, "class Base:\n    def |run").contains("Linked"));
     let outside = format!("from os import Thread|{}", two.replace("Own(Mix, Mid)", "Own(Thread, Mid)"));
     assert!(renamed(&outside, "class Base:\n    def |run").contains("Outside"));
+    // Nobody knows which class such a base is, so it can be any one that has the member.
+    let made =
+        "class Base:|>def run(self): pass|>def go(self): self.run()|def make(): return Base|class Mid(make()): pass|\
+class Own(Mid):|>def run(self): pass|class Free(Base):|>def stop(self): pass";
+    assert!(renamed(made, "class Base:\n    def |run").contains("Linked"));
+    assert!(renamed(made, "class Own(Mid):\n    def |run").contains("Linked"));
+    assert_eq!(renamed(made, "def |stop"), "");
     // A value of any class can stand for a protocol that has the same members.
     let protocol =
         "class Runs(Protocol):|>def run(self): ...|class Own:|>def run(self): pass|def f(it: Runs):|>it.run()";

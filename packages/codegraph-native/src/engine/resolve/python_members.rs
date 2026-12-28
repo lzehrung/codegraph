@@ -132,13 +132,6 @@ const CLOSED: [&str; 24] = [
     "str",
 ];
 
-/// Whether a class can get names from others that nobody here has read.
-pub(crate) fn has_other_names(file: FileId, facts: &FileFacts, reader: Reader, class: TypePath) -> bool {
-    let resolver = Resolver::new(file, facts, reader);
-    let order = resolver.type_key(file, class).map(|class| resolver.python_order(class));
-    order.is_none_or(|order| order.iter().any(|each| !matches!(each, Above::Own(_))))
-}
-
 impl<'g> Resolver<'g> {
     pub(crate) fn python_member(&self, of: &Ty<'g>, name: Name) -> Resolution {
         let within = |module| self.python_name(module, name, &mut Vec::new());

@@ -46,6 +46,8 @@ pub(crate) enum About<'a> {
     TakesFromOutside(&'a str),
     /// It belongs to the family, and one of its types makes names out of those of members.
     Derives(Family),
+    /// It belongs to the family, and one of its classes has a base that is made when the code runs.
+    Makes(Family),
     /// It belongs to the family, and one of its imports leads nowhere.
     Misses(Family),
     /// The same for an import that finds no package, while a relative path at least says where it leads.
@@ -102,6 +104,9 @@ impl Source {
         }
         if self.facts.as_ref().is_some_and(|facts| !facts.derived.is_empty()) {
             keys.push(About::Derives(self.family).into());
+        }
+        if self.facts.as_ref().is_some_and(|facts| facts.made_bases().next().is_some()) {
+            keys.push(About::Makes(self.family).into());
         }
         if let (Some(facts), Some(leads)) = (&self.facts, &self.leads) {
             keys.extend(renames(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));

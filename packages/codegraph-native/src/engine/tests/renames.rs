@@ -101,6 +101,36 @@ fn a_member_that_nothing_else_needs_takes_a_new_name() {
     );
 }
 
+/// `extends make(Base)`: whoever runs the code knows the class above, and the text does not.
+#[test]
+fn a_member_keeps_its_name_where_a_class_has_a_base_that_nobody_knows() {
+    let model = "class Model { label() {} show() { return this.label() } }\nconst make = () => Model\n";
+    let refused = |source: &str, quote: &str| {
+        let now = Fixture::new(&[("a.js", source)]).now();
+        let found = uses_of(&now, "a.js", source, quote, Purpose::Rename);
+        found.iter().any(|line| line.starts_with("Linked") || line.starts_with("Outside"))
+    };
+    for (user, is_refused) in [
+        ("class User extends make() { label() {} }", true),
+        ("const Loud = (Base) => class extends Base { label() {} }\nclass User extends Loud(Model) {}", true),
+        ("const Base = make()\nclass Mid extends Base {}\nclass User extends Mid { label() {} }", true),
+        ("import { mix } from 'mix'\nclass User extends mix(Model) { label() {} }", true),
+        // No code from outside can hand out a class that it was not given.
+        ("import { mix } from 'mix'\nclass User extends mix('user') { label() {} }", false),
+        ("class User extends make() { other() {} }", false),
+        ("class User { label() {} }", false),
+    ] {
+        assert_eq!(refused(&format!("{model}{user}"), "class Model { |label"), is_refused, "{user}");
+    }
+    // The same from below: the class further up can have the name.
+    for (above, is_refused) in [("make()", true), ("Model", false)] {
+        let user = format!("{model}class Mid extends {above} {{}}\nclass User extends Mid {{ go() {{}} }}");
+        assert_eq!(refused(&user, "Mid { |go"), is_refused, "{above}");
+    }
+    let outside = "import { Base } from 'kit'\nclass Mid extends Base {}\nclass User extends Mid { go() {} }";
+    assert!(refused(outside, "Mid { |go"));
+}
+
 /// The compiler compares types by their members, and code can look for one by a string.
 #[test]
 fn a_member_keeps_its_name_where_something_else_has_to_have_it_too() {

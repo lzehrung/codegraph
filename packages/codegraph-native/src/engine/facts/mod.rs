@@ -1022,6 +1022,33 @@ impl FileFacts {
         self.decl_with_stable(numbered_path(path, 1))
     }
 
+    /// The bases that are only known when the code runs: `make(Base)`, a parameter, a variable with one of two classes.
+    pub(crate) fn made_bases(&self) -> impl Iterator<Item = &Base> {
+        self.bases.iter().filter(|base| base.kind == BaseKind::Extends && self.is_made(base.term, 0))
+    }
+
+    fn is_made(&self, term: TermId, depth: u32) -> bool {
+        let is_made_decl = |decl: DeclId| match self.decls[decl].typing {
+            _ if matches!(self.decls[decl].kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type) => false,
+            // Names can stand for each other in a circle.
+            Typing::Value(value) if depth < 8 => self.is_made(value, depth + 1),
+            _ => true,
+        };
+        let is_bare = |id: &UseId| self.uses[*id].place == Place::Bare;
+        match self.terms[term] {
+            Term::Name(id) => match self.uses[id].lexical {
+                Lexical::Local(decl) if is_bare(&id) => is_made_decl(decl),
+                Lexical::Among(among) => {
+                    self.among[among].each.iter().any(|each| matches!(each, Binder::Decl(decl) if is_made_decl(*decl)))
+                }
+                _ => false,
+            },
+            Term::Applied { base, .. } | Term::Cast(base) | Term::TypeOf(base) => self.is_made(base, depth),
+            Term::Inline(_) | Term::This { .. } | Term::Literal(_) | Term::Sequence(_) => false,
+            _ => true,
+        }
+    }
+
     /// The stable identity of the first declaration with a path, in whichever file.
     pub(crate) fn first_stable(path: TypePath) -> u64 {
         numbered_path(path, 1)

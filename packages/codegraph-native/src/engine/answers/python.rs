@@ -12,7 +12,6 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::python_members::has_other_names;
 use crate::engine::resolve::python_names::BUILTINS;
 use crate::engine::resolve::{ImportTarget, Module};
 use crate::engine::tables::FileId;
@@ -88,20 +87,6 @@ pub(crate) fn new_name_obstacle(
     };
     let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
     let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
-    let found = found.or_else(|| {
-        // A class above, of which nobody knows the names, can have the new one.
-        let mut each: Vec<_> = targets.iter().filter_map(|each| Some((*each, each.get(generation)?))).collect();
-        each.sort_unstable_by_key(|(each, _)| (each.file, each.decl.index()));
-        each.into_iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER)).find_map(|(each, decl)| {
-            let facts = generation.facts(each.file)?;
-            let at = facts.declaring_use(each.decl);
-            has_other_names(each.file, facts, generation.reader(), decl.container).then_some(Doubt {
-                kind: DoubtKind::Outside,
-                file: each.file,
-                at,
-            })
-        })
-    });
     let is_unbound = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return false };
         let each = &facts.uses[site.at];
