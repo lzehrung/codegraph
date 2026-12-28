@@ -4,6 +4,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { Session } from "node:inspector/promises";
 import { pathToFileURL } from "node:url";
+import { chooseTouch } from "./paired-benchmark-lib.mjs";
 
 const [checkout, root, op, cacheDir, planPath, profilePath] = process.argv.slice(2);
 const plan = JSON.parse(fs.readFileSync(planPath, "utf8"));
@@ -35,12 +36,12 @@ async function timed(fn) {
   }
 }
 
-// Toggle an entire added line, preserving even a source file without a final newline.
+// Toggle one appended declaration, preserving even a source file without a final newline.
 function touchOneFile() {
   const file = path.join(root, plan.touch.file);
   const text = fs.readFileSync(file, "utf8");
-  const marker = `\n${plan.touch.comment} codegraph-bench\n`;
-  const next = text.endsWith(marker) ? text.slice(0, -marker.length) : `${text}${marker}`;
+  const { append } = plan.touch;
+  const next = text.endsWith(append) ? text.slice(0, -append.length) : `${text}${append}`;
   fs.writeFileSync(file, next);
 }
 
@@ -75,11 +76,13 @@ async function prepare() {
     if (use) gotoSites.push(relativeSite(use.file, use.range.start, site.name));
   }
   if (!gotoSites.length) throw new Error("Corpus declaration sample has no reference use-sites for goto.");
-  const touch = modules.find((module) => module.file.endsWith(plan.touchExtension));
-  if (!touch) throw new Error(`Corpus has no indexed ${plan.touchExtension} file to edit.`);
   return {
     files: modules.length,
-    touch: { file: path.relative(root, touch.file), comment: plan.comment },
+    touch: chooseTouch(
+      root,
+      modules.map((module) => module.file),
+      plan.touchExtension,
+    ),
     sites,
     gotoSites,
     queries: [...new Set(sites.map((site) => site.name))],

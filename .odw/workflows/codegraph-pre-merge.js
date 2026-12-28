@@ -70,6 +70,7 @@ const TIMING_OPERATIONS = {
   "no-change-update": "nochange",
   "one-file-update": "nochange",
   "graph-build": "graph",
+  "find-references": "refs",
 };
 const CLASSES = ["fix", "regression", "conservative-loss", "unclear"];
 const SIDES = ["base", "head"];
@@ -1422,14 +1423,14 @@ async function timingRunner() {
     pathToFileURL(path.join(checkouts.base, "dist", "util", "project-files.js")).href,
   );
   const timings = [];
-  for (const { id, directory: corpus, buildOptions } of corpora) {
+  for (const { id, directory: corpus, buildOptions, touchExtension } of corpora) {
     const directory = path.join(path.dirname(planFile), id);
     fs.mkdirSync(directory);
-    timings.push(...(await timeProject(id, corpus, buildOptions, directory)));
+    timings.push(...(await timeProject(id, corpus, buildOptions, touchExtension, directory)));
   }
   fs.writeFileSync(evidence, JSON.stringify({ timings }));
 
-  async function timeProject(corpusId, corpus, buildOptions, directory) {
+  async function timeProject(corpusId, corpus, buildOptions, touchExtension, directory) {
     const project = path.join(directory, "project");
     const caches = path.join(directory, "cache");
     const evidenceFile = path.join(directory, "timings.json");
@@ -1443,16 +1444,19 @@ async function timingRunner() {
           file === corpus || (!excluded.has(path.basename(file)) && !fs.lstatSync(file).isSymbolicLink()),
       });
       const files = await listProjectFiles(project, undefined, buildOptions.discovery);
-      const [file] = files;
       const corpusFiles = files.length;
-      if (!file) throw new Error(`The timing copy of ${corpusId} has no eligible file to edit.`);
-      const edited = path.resolve(project, file);
+      const workload = path.join(directory, "workload.json");
+      fs.writeFileSync(workload, JSON.stringify({ buildOptions, touchExtension }));
+      // The base build picks the edited file and the reference positions once, and both builds use them.
+      const prepare = [measure, checkouts.base, project, "prepare", path.join(caches, "prepare"), workload];
+      const prepared = execFileSync(process.execPath, prepare, { cwd: project, encoding: "utf8", windowsHide: true });
+      const { sites, touch } = JSON.parse(prepared.trim().split("\n").at(-1));
+      fs.writeFileSync(workload, JSON.stringify({ buildOptions, sites, touch }));
+      const edited = path.resolve(project, touch.file);
       const relative = path.relative(project, edited);
       if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`))
         throw new Error("The timing edit must be inside the project copy.");
       const bytes = fs.statSync(edited).size;
-      const workload = path.join(directory, "workload.json");
-      fs.writeFileSync(workload, JSON.stringify({ buildOptions }));
       function sample(side, operation, name, warmup = false) {
         const cache = path.join(caches, name, side);
         const argv = ["--expose-gc", measure, checkouts[side], project, operation, cache, workload];
@@ -1470,9 +1474,9 @@ async function timingRunner() {
         const times = { base: [], head: [] };
         for (let round = 0; round < rounds; round++) {
           if (edit) {
-            // Toggle the same byte in both builds' view of the project before each timed incremental update.
+            // Toggle the same declaration in both builds' view of the project before each timed incremental update.
             if (round % 2) fs.truncateSync(edited, bytes);
-            else fs.appendFileSync(edited, "\n");
+            else fs.appendFileSync(edited, touch.append);
           }
           const order = round % 2 ? ["head", "base"] : sides;
           for (const side of order) times[side].push(sample(side, command, operation));
@@ -1519,7 +1523,7 @@ function timingProblem(timings) {
   const expected = new Map(timingCorpora.map(({ id, directory }) => [id, directory]));
   const seen = new Set();
   if (timings.length !== operations.length * expected.size)
-    return "Expected all four timings for each selected corpus.";
+    return "Expected every operation's timing for each selected corpus.";
   for (const timing of timings) {
     const key = `${timing.corpusId}:${timing.operation}`;
     if (seen.has(key) || expected.get(timing.corpusId) !== timing.corpus || timing.corpusFiles <= 0)
@@ -2424,8 +2428,6 @@ function laneResultProblem(lane, result) {
   if (!result) return `Review incomplete: ${lane}: agent failed`;
   if (result.lane !== lane) return "Review returned a mismatched lane";
   const incomplete = result.status === "incomplete";
-  if (incomplete && (!result.budgetExhausted || !result.progress?.skipped.length))
-    return `Review incomplete: ${lane}: ${result.reason}`;
   if (!incomplete && result.budgetExhausted) return "An exhausted budget requires an incomplete lane";
   const skipped = result.status === "skipped";
   if (skipped && !result.reason.trim()) return "Skipped lane needs a reason";
@@ -2482,7 +2484,8 @@ function goalEntryProblem(lane, result, entry) {
     return `${entry.id} is assigned to test-gaps to check and run the warm/cold test`;
   if (entry.probed && (entry.owner !== lane || !entry.evidence.trim() || !entry.artifacts.length))
     return `Lane ${lane} marked ${entry.id} probed without its own evidence and artifacts`;
-  if (!entry.probed && entry.owner === lane) return `Lane ${lane} owns ${entry.id} but did not probe it`;
+  if (!entry.probed && entry.owner === lane && result.status !== "incomplete")
+    return `Lane ${lane} owns ${entry.id} but did not probe it`;
   if (entry.probed && result.status === "skipped") return `Skipped lane ${lane} cannot probe ${entry.id}`;
   return "";
 }
@@ -2528,8 +2531,10 @@ function laneProblem(lane, result) {
 // normalized item for the report. A normalized result is never saved, so a resume reruns the lane.
 function normalizeGoalAccounting(lane, result) {
   const normalizedGoals = [];
-  const goals = goalList.map((item) => {
+  const goals = goalList.flatMap((item) => {
     const entries = result.goals.filter((entry) => entry.id === item.id);
+    // An incomplete lane may leave items out.
+    if (!entries.length && result.status === "incomplete") return [];
     if (entries.length !== 1) {
       const reason = `Lane ${lane} must account for each goal item exactly once, but reported ${item.id} ${entries.length} times`;
       normalizedGoals.push({ id: item.id, reason, claim: "" });
@@ -2542,6 +2547,12 @@ function normalizeGoalAccounting(lane, result) {
     return { ...entry, probed: false, owner: lane };
   });
   return { ...result, goals, normalizedGoals };
+}
+// Normalizes only a goal accounting mistake. A result with another problem stays as it is, and the caller fails the
+// review with it.
+function normalizeAccountingOnly(lane, result) {
+  if (laneResultProblem(lane, result) || !goalAccountingProblem(lane, result)) return result;
+  return normalizeGoalAccounting(lane, result);
 }
 // The check after runLane: a normalized lane passed every check but its goal accounting, which normalizing replaced.
 function finishedLaneProblem(lane, result) {
@@ -2669,11 +2680,11 @@ After each completed group of checks, atomically replace ${JSON.stringify(checkp
     return result;
   }
   let result = await attempt(prompt, lane);
-  if (result.status === "incomplete") return result;
+  // An incomplete lane is an outcome, not a mistake to correct, and a lane without a result fails the review.
+  if (!result || result.status === "incomplete") return normalizeAccountingOnly(lane, result);
   const problem = laneProblem(lane, result);
-  // A broken workflow check gets one correction round, as a schema error does, before it fails the review. An
-  // incomplete lane is an outcome, not an accounting mistake. The correction has its own label, so its cost and
-  // agent attempts are reported apart from the first answer.
+  // A broken workflow check gets one correction round, as a schema error does, before it fails the review. The
+  // correction has its own label, so its cost and agent attempts are reported apart from the first answer.
   if (problem) {
     if (Date.now() >= deadline) return timedOutLane(lane, schema, checkpoint, budgetReason);
     result = await attempt(
@@ -2683,16 +2694,14 @@ Previous result: ${JSON.stringify(result)}
 Return the complete corrected result. Reuse the previous result's evidence and artifacts, and rerun only what the broken check needs. For a goal item, either probe it and give your own evidence and artifact paths, or set probed false with the lane that owns it as owner, never this lane. A skipped lane probes no goal item: set probed false for each such item. Report each prior blocker you own exactly once, with evidence. Rule on each deterministic candidate you own exactly once, with evidence, a location, and an explanation when the verdict is explained. Keep every finding and measurement that was correct.`,
       `${lane} correction`,
     );
-    if (result.status === "incomplete") return result;
   }
-  // Only a result that passes every check is saved, so resume never reuses an invalid one.
-  if (!laneProblem(lane, result)) {
+  // Only a complete result that passes every check is saved, so resume never reuses another one.
+  if (result?.status !== "incomplete" && !laneProblem(lane, result)) {
     saveResult(lane, result);
     return result;
   }
-  // A goal accounting mistake alone that survives the correction round normalizes the result, unsaved, instead of
-  // failing the review. Any other problem returns the result as it is, and the caller fails the review with it.
-  return laneResultProblem(lane, result) ? result : normalizeGoalAccounting(lane, result);
+  // A goal accounting mistake alone that survives the correction round does not fail the review.
+  return normalizeAccountingOnly(lane, result);
 }
 async function corpusState(directory) {
   const head = await runChild("git", ["-C", directory, "rev-parse", "HEAD"]);
@@ -3405,7 +3414,7 @@ if (fixes) {
     }),
   );
 }
-// A budget-limited lane or an unchecked prior blocker never passes as a clean review.
+// An incomplete lane or an unchecked prior blocker never passes as a clean review.
 const incomplete = incompleteLanes.length || priorBlockerStatus.some((entry) => entry.fixed === null);
 const clean = !incomplete && !blockers.length && !needsAcceptance.length && !unprobedGoals.length;
 const notClean = incomplete ? "incomplete" : "not clean";
@@ -3475,10 +3484,12 @@ const report = [
     (lane) =>
       `- ${lane.lane}: ${lane.status}${reused.includes(lane.lane) ? " (reused)" : ""}. ${lane.reason} ${lane.evidence}`,
   ),
-  ...incompleteLanes.map(
-    ({ lane, progress }) =>
-      `- ${lane} covered: ${progress.covered.join("; ") || "none"}; skipped: ${progress.skipped.join("; ")}.`,
-  ),
+  ...incompleteLanes
+    .filter(({ progress }) => progress)
+    .map(
+      ({ lane, progress }) =>
+        `- ${lane} covered: ${progress.covered.join("; ") || "none"}; skipped: ${progress.skipped.join("; ") || "none"}.`,
+    ),
   ...laneCost.phases.map((entry) => `- Phase cost (${entry.phase}): ${formatCost(entry)}`),
   ...laneCost.lanes.map((entry) => `- Lane cost (${entry.lane}): ${formatCost(entry)}`),
   ...(skipPerformance ? [] : timingCorpora.map(({ id, reason }) => `- Timing corpus ${id}: ${reason}.`)),

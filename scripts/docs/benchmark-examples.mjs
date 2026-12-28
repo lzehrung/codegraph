@@ -141,12 +141,12 @@ async function pairedSample({ tour, root, scratch }) {
     return JSON.parse(stdout.trim().split("\n").pop());
   };
   const settings = { buildOptions: { threads: 1, nativeThreads: 1, discovery: { includeGlobs: [], ignoreGlobs: [] } } };
-  fs.writeFileSync(plan, JSON.stringify({ ...settings, touchExtension: ".ts", comment: "//" }));
+  fs.writeFileSync(plan, JSON.stringify({ ...settings, touchExtension: ".ts" }));
   // `prepare` picks the sites to query; every version of a real run reuses this plan.
   const { files, touch, sites, gotoSites, queries } = await measure("prepare");
   fs.writeFileSync(
     plan,
-    JSON.stringify({ ...settings, touchExtension: ".ts", comment: "//", files, touch, sites, gotoSites, queries }),
+    JSON.stringify({ ...settings, touchExtension: ".ts", files, touch, sites, gotoSites, queries }),
   );
   await measure("nochange");
   const samples = {};

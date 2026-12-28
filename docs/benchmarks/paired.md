@@ -40,14 +40,14 @@ Each operation runs in a fresh process. Timings exclude process startup and libr
 | `init`         | `initCodegraphLifecycle` with an empty isolated disk cache (library only) | Library import and cache removal           |
 | `cold`         | `buildProjectIndexIncremental` with `cache: "off"`                        | Library import                             |
 | `nochange`     | `buildProjectIndexIncremental` with a warm disk cache                     | Initial cache warmup                       |
-| `onefile`      | `buildProjectIndexIncremental` after toggling one comment line            | Source edit                                |
+| `onefile`      | `buildProjectIndexIncremental` after adding or removing one declaration   | Source edit                                |
 | `graph`        | `buildSymbolGraphDetailed`                                                | Disk-backed index load                     |
 | `search-index` | `ensureSessionQueryIndex` creating the search sidecar from source         | Session, index load, and sidecar removal   |
 | `search`       | One hybrid `searchCodegraphWithSession` per sampled declaration name      | Session, basic graph, and query-index load |
 | `refs`         | `findReferences` for up to 25 fixed declaration positions                 | Disk-backed index load                     |
 | `goto`         | `goToDefinition` at reference use-sites of those declarations             | Disk-backed index load                     |
 
-The baseline chooses the declarations, search terms, use-sites, and edited file once. Head reuses the exact same positions. Each search term runs once to avoid result-cache hits.
+The baseline chooses the declarations, search terms, use-sites, and edited file once: the median-sized source file of the corpus language, outside tests where possible, gets a function or class that nothing calls. Head reuses the exact same positions. Each search term runs once to avoid result-cache hits.
 
 ### A sample of the worker output
 
@@ -60,7 +60,7 @@ Each operation runs in a worker, `scripts/benchmarks/measure-operation.mjs`, tha
 {
   "nochange": { "ms": "<time>", "files": 10 },
   "onefile": { "ms": "<time>", "files": 10 },
-  "graph": { "ms": "<time>", "nodes": 85, "edges": 68 },
+  "graph": { "ms": "<time>", "nodes": 86, "edges": 68 },
   "refs": { "ms": "<time>", "sites": 17, "found": 17, "references": 44 },
   "goto": { "ms": "<time>", "sites": 11, "found": 11, "references": 0 }
 }

@@ -33,22 +33,29 @@ export function reviewTimingCorpora(scope, pins, roots) {
     // CPython is the larger Python workload. Other families have exactly one pin.
     const primary = family === "python" && pins.find(({ id }) => id === "cpython");
     const pin = primary || pins.find((pin) => pin.family === family);
-    if (pin) result.push(timingProject(roots, pin.id, `${family}: ${reason}`));
+    if (pin) result.push(timingProject(roots, pin, `${family}: ${reason}`));
     else unmatched.push(family);
   }
   if (unmatched.length) {
     const reason = `no pinned timing corpus for ${unmatched.join(", ")}; Hono fallback`;
     const representative = result.find(({ id }) => id === "hono");
     if (representative) representative.reason += `; ${reason}`;
-    else result.push(timingProject(roots, "hono", reason));
+    else
+      result.push(
+        timingProject(
+          roots,
+          pins.find(({ id }) => id === "hono"),
+          reason,
+        ),
+      );
   }
   return result;
 }
 
-function timingProject(roots, id, reason) {
+function timingProject(roots, { id, touchExtension }, reason) {
   const project = roots.find(({ name }) => name === id)?.projects[0];
   if (!project) throw new Error(`Review preparation stopped: no pinned timing project for ${id}`);
-  return { id, directory: project.directory, buildOptions: project.buildOptions ?? {}, reason };
+  return { id, directory: project.directory, buildOptions: project.buildOptions ?? {}, touchExtension, reason };
 }
 
 const CACHE_DIRECTORY =
