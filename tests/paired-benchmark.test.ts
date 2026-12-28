@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { comparePairedSamples, summarizeSamples } from "../scripts/benchmarks/paired-statistics.mjs";
 import {
   assertSameWorkload,
+  chooseTouch,
   createPairedPlan,
   DEFAULT_PAIRED_ROUNDS,
   formatCheckoutProvenance,
@@ -14,6 +15,7 @@ import {
   readCheckoutProvenance,
   resolveCorpusPins,
 } from "../scripts/benchmarks/paired-benchmark-lib.mjs";
+import { buildProjectIndex } from "../src/indexer/build-index.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -161,9 +163,7 @@ describe("paired real-project benchmark statistics", () => {
   });
 
   it("wires both thread pins and the resolved source scope into each operation plan", () => {
-    const manifest = [
-      { id: "sample", family: "ecmascript", accuracyId: "pinned", touchExtension: ".ts", comment: "//" },
-    ];
+    const manifest = [{ id: "sample", family: "ecmascript", accuracyId: "pinned", touchExtension: ".ts" }];
     const accuracy = [
       {
         id: "pinned",
@@ -174,7 +174,7 @@ describe("paired real-project benchmark statistics", () => {
       },
     ];
     const [corpus] = resolveCorpusPins(manifest, accuracy);
-    expect(corpus).toMatchObject({ ...accuracy[0], family: "ecmascript", touchExtension: ".ts", comment: "//" });
+    expect(corpus).toMatchObject({ ...accuracy[0], family: "ecmascript", touchExtension: ".ts" });
     expect(manifest[0].id).toBe("sample");
     for (const version of ["base", "head"]) {
       expect(createPairedPlan(corpus, { threads: 7, nativeThreads: 3 }), version).toEqual({
@@ -184,10 +184,40 @@ describe("paired real-project benchmark statistics", () => {
           discovery: { includeGlobs: ["src/**"], ignoreGlobs: ["**/*.test.ts"] },
         },
         touchExtension: ".ts",
-        comment: "//",
       });
     }
     expect(() => resolveCorpusPins(manifest, [])).toThrow("Unknown accuracy corpus pinned");
+  });
+
+  it("edits a median-sized source file and changes its indexed declarations", async () => {
+    const root = await roots.create("cg-paired-touch-");
+    const files = {
+      "README.md": "# Sample\n",
+      "docs/guide.md": "# Guide\n",
+      "docs/usage.md": "# Usage\n",
+      "src/small.ts": "export const a = 1;\n",
+      "src/middle.ts": "export function middle() {\n  return 1;\n}\n",
+      "src/large.ts": `export const large = "${"x".repeat(200)}";\n`,
+      "src/test.ts": `export const standalone = "${"y".repeat(80)}";`,
+      "src/types.d.ts": "export declare const declared: number;\n",
+      "src/made.ts": "// @generated\nexport const made = 1;\n",
+      "tests/middle.test.ts": "export const tested = 1;\n",
+    };
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), text);
+    }
+    const declarations = async (file: string) => {
+      const index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
+      const module = [...index.byFile.values()].find((entry) => entry.file.endsWith(file));
+      return module?.locals.map((local) => local.localName);
+    };
+    const listed = Object.keys(files).map((name) => path.join(root, name));
+    const touch = chooseTouch(root, listed, ".ts");
+    expect(touch.file).toBe("src/middle.ts");
+    const before = await declarations(touch.file);
+    fs.appendFileSync(path.join(root, touch.file), touch.append);
+    expect(await declarations(touch.file)).toEqual([...(before ?? []), "codegraphBench"]);
   });
 
   it.each([
@@ -205,7 +235,7 @@ describe("paired real-project benchmark statistics", () => {
   });
 
   it("leaves automatic worker settings out of the build options, and keeps pinned ones", () => {
-    const corpus = { include: ["src/**"], exclude: [], touchExtension: ".ts", comment: "//" };
+    const corpus = { include: ["src/**"], exclude: [], touchExtension: ".ts" };
     const discovery = { includeGlobs: ["src/**"], ignoreGlobs: [] };
     const plan = (threads: number | "auto", nativeThreads: number | "auto") =>
       createPairedPlan(corpus, { threads, nativeThreads }).buildOptions;

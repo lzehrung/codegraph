@@ -255,11 +255,14 @@ Set how much code the workflow checks, which lanes run, and how long each can wo
 - By default, when both builds need pinned snapshots, they run two corpus jobs each at the same time.
   When only one build needs a pinned snapshot, it runs up to four corpus jobs. The ledger uses six
   query processes. `snapshotJobs` overrides both counts.
-- `laneBudgetSeconds` overrides agent deadlines by lane (defaults: `regression` 1800, `test-gaps` 900, `cache` 1800, `performance` 1800). If a deadline or the adapter timeout is reached, the last checkpoint supplies findings and a list of what was covered and skipped. The lane reports `incomplete` and reruns on resume; ODW's adapter timeout is still the hard stop. Other incomplete results fail the review. A result that breaks a workflow check gets one correction within the same budget; only goal accounting mistakes can survive that correction.
+- `laneBudgetSeconds` overrides agent deadlines by lane (defaults: `regression` 1800, `test-gaps` 900, `cache` 1800, `performance` 1800). If a deadline or the adapter timeout is reached, the last checkpoint supplies findings and a list of what was covered and skipped. The lane reports `incomplete` and reruns on resume; ODW's adapter timeout is still the hard stop. A lane that reports `incomplete` for another reason is kept the same way: its findings and probed goals count, the report gives its reason, and the outcome is `incomplete`. A lane without a usable result fails the review. A complete or skipped result that breaks a workflow check gets one correction within the same budget; only goal accounting mistakes can survive that correction.
 - The cache lane owns session, MCP, watcher, warm/cold, incremental-update, and epoch scenarios;
   test-gaps owns missing tests. For indexing, source, or benchmark changes, timing runs five paired
   rounds on a hot-path edit, a non-overlapping parsed, read, stat, or SQL count range, or when counts
   were not collected or could not be compared. `performance: "skip"` suppresses timing only.
+  Each timed project is measured for a cold build, a no-change update, a one-file update, a graph
+  build, and `findReferences` at 25 declarations that the base build samples. The one-file update adds an
+  uncalled declaration to a median-sized source file.
 - The cache lane runs for an actual change in cache, discovery, path identity, resolver, session, MCP,
   or watcher code; edits to persisted type files; a prior cache blocker; or `cache: "force"`. Added
   and removed runtime lines also trigger it when they mention `WeakMap`, `memo`, or `cache`
@@ -334,7 +337,7 @@ Choose a mode for the first review, a refactor, or a fix round.
 - Select models/adapters with `models` and `adapters`: fix accepts `implement` and `review`; pre-merge accepts `review`. Prefer a different model family for `review` than for `implement`. Unset roles use the configured adapter/model; model identifiers depend on that adapter.
 - Keep local args/config files under `.odw/` outside `.odw/workflows/` so they remain ignored. The host still owns pushing, PRs, stacking, and merging. Follow-up issue drafts are returned, not published.
 - Optional fix arg: `oracle` describes how to run the language reference implementation. Cache-changing fixes follow the [additive epoch-entry rule](../AGENTS.md#path-cache-and-review-safety); numeric epoch reservations are no longer accepted.
-- `cache`, `cacheDir`, `cacheMaxBytes`, `snapshotJobs`, `heavyLock`, `priorSnapshots`, `acceptedCosts`, `extraCorpusSampleSize`, `extraCorpusSeed`, `laneBudgetSeconds`, and `performance` pass through to each review round. Correction rounds also fix reproduced matrix candidates that reviewers ruled regressions; explained ones are left for the host with status `needs-acceptance`. An unprobed goal or budget-limited lane makes the fix status `incomplete`. `blocked` takes precedence over both.
+- `cache`, `cacheDir`, `cacheMaxBytes`, `snapshotJobs`, `heavyLock`, `priorSnapshots`, `acceptedCosts`, `extraCorpusSampleSize`, `extraCorpusSeed`, `laneBudgetSeconds`, and `performance` pass through to each review round. Correction rounds also fix reproduced matrix candidates that reviewers ruled regressions; explained ones are left for the host with status `needs-acceptance`. An unprobed goal or incomplete lane makes the fix status `incomplete`. `blocked` takes precedence over both.
 
 ## Machine lock and worker reuse
 
