@@ -114,8 +114,8 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
-        // A word that no token has stands in text that the parser skipped.
-        Family::Python | Family::CSharp => !is_name && leaf.child_count() == 0,
+        // A word that no token has stands in text that the parser skipped, unless it is two escapes.
+        Family::Python | Family::CSharp => !is_name && (leaf.child_count() == 0 || word.starts_with('\\')),
     }
 }
 

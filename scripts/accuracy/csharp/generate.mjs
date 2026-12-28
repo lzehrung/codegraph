@@ -3,7 +3,8 @@ import { encodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
 import { packText, writeChanged } from "../shared/files.mjs";
 import { inputRevision, textDigest } from "../shared/projects.mjs";
 import { positionKey } from "../shared/scorer.mjs";
-import { ANSWERS, inputSha, judgeSha, projectInput, projects, runJudge } from "./projects.mjs";
+import { requireEveryForm } from "./forms.mjs";
+import { ANSWERS, FORMS, inputSha, judgeSha, projectInput, projects, runJudge } from "./projects.mjs";
 
 const [pinned, destination = ANSWERS, only, ...extra] = process.argv.slice(2);
 if (!pinned || extra.length) {
@@ -19,12 +20,13 @@ const selected = (await projects(pinned, { repros })).filter(
 if (!selected.length) throw new Error("No matching C# projects.");
 const input = selected.map(projectInput);
 const started = performance.now();
-const { result, roslyn } = await runJudge({ action: "collect", projects: input });
+const { result, roslyn, kinds } = await runJudge({ action: "collect", projects: input });
 if (result.length !== input.length) throw new Error("The C# collector did not return every project.");
 const outputs = new Map();
 const sets = [];
 for (const [i, project] of selected.entries()) {
   const { sites, diagnostics, conditionalChanges } = result[i];
+  if (project.dir === FORMS) requireEveryForm(kinds, result[i]);
   const declarations = sites
     .filter(({ role, targets }) => role === "decl" && targets.length)
     .map(({ at, targets }) => ({

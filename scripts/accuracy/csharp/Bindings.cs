@@ -51,6 +51,18 @@ sealed class BindingReader(CSharpCompilation compilation, SyntaxTree[] trees, Di
             locations = WithPartial(locations, method.PartialDefinitionPart, method.PartialImplementationPart);
             if (method.IsImplicitlyDeclared && method.MethodKind == MethodKind.Constructor)
                 locations = method.ContainingType.Locations;
+            // `Invoke` of a delegate is written nowhere, although Roslyn points to the name of the type.
+            if (method.MethodKind == MethodKind.DelegateInvoke) locations = [];
+        }
+        // An element of a tuple has the name that is written for it, or the last one of its value. `Item1` means that
+        // element too. Without a name of its own, it is written nowhere.
+        if (symbol is IFieldSymbol { ContainingType.IsTupleType: true } field)
+        {
+            var name = field.ContainingType.TupleElements.FirstOrDefault(element =>
+                element.CorrespondingTupleField?.Name == field.CorrespondingTupleField?.Name)?.Name ?? field.Name;
+            locations = locations.Where(location => location.SourceTree is not null).SelectMany(location =>
+                location.SourceTree!.GetRoot().FindNode(location.SourceSpan).DescendantTokens()
+                    .Where(token => token.ValueText == name).TakeLast(1).Select(token => token.GetLocation()));
         }
         if (symbol is IPropertySymbol property)
             locations = WithPartial(locations, property.PartialDefinitionPart, property.PartialImplementationPart);

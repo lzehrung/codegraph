@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { annotations, contradictions } from "../../../scripts/accuracy/csharp/cases.mjs";
+import { packageSets, withoutFiles } from "../../../scripts/accuracy/csharp/packages.mjs";
 import { ANSWERS, CASES, inputSha, projectInput, projects } from "../../../scripts/accuracy/csharp/projects.mjs";
 import { ANSWER_LIMIT, decodeAnswers, usesByDeclaration } from "../../../scripts/accuracy/shared/answers.mjs";
 import { readPacked } from "../../../scripts/accuracy/shared/files.mjs";
@@ -20,6 +21,66 @@ function load(input: (typeof inputs)[number]) {
   expect(stored.answerSha256).toBe(textDigest(text));
   return decodeAnswers(text);
 }
+
+/** `user.cs` uses a type and a method of `kit.cs`, which has a second part and a base in two other files. */
+const PARTS = {
+  files: ["user.cs", "kit.cs", "part.cs", "base.cs", "far.cs"],
+  sites: [
+    { at: [0, 1, 7], name: "User", role: "decl", targets: [[0, 1, 7]], alternates: [] },
+    {
+      at: [0, 2, 1],
+      name: "Kit",
+      role: "type",
+      targets: [
+        [1, 1, 7],
+        [2, 1, 7],
+      ],
+      alternates: [],
+    },
+    { at: [0, 3, 1], name: "User", role: "type", targets: [[0, 1, 7]], alternates: [] },
+    {
+      at: [1, 1, 7],
+      name: "Kit",
+      role: "decl",
+      targets: [
+        [1, 1, 7],
+        [2, 1, 7],
+      ],
+      alternates: [],
+    },
+    {
+      at: [2, 1, 7],
+      name: "Kit",
+      role: "decl",
+      targets: [
+        [1, 1, 7],
+        [2, 1, 7],
+      ],
+      alternates: [],
+    },
+    { at: [2, 1, 13], name: "Base", role: "type", targets: [[3, 1, 7]], alternates: [] },
+    { at: [3, 1, 7], name: "Base", role: "decl", targets: [[3, 1, 7]], alternates: [] },
+    { at: [4, 1, 7], name: "Far", role: "decl", targets: [[4, 1, 7]], alternates: [] },
+  ],
+  declarations: [
+    { at: [0, 1, 7], optional: [], dropped: [] },
+    { at: [1, 1, 7], optional: [[2, 1, 7]], dropped: [] },
+  ],
+};
+
+describe("files that play a package", () => {
+  it("hides a type with all its parts and with what it needs", () => {
+    const sets = packageSets(PARTS, 6).map((set) => [...set].sort());
+    expect(sets).toEqual([[1, 2, 3]]);
+  });
+
+  it("leaves an outside name where a hidden file had the target", () => {
+    const { sites, declarations } = withoutFiles(PARTS, new Set([1, 2, 3]));
+    const targets = Object.fromEntries(sites.map((site) => [`${site.name}:${site.at[1]}`, site.targets]));
+    expect(targets).toEqual({ "User:1": [[0, 1, 7]], "Kit:2": [], "User:3": [[0, 1, 7]], "Far:1": [[4, 1, 7]] });
+    expect(declarations.map(({ at }) => at)).toEqual([[0, 1, 7]]);
+  });
+});
 
 describe("independent C# compiler answers", () => {
   it.each(inputs)("agrees with the source annotations in $id", (input) => {

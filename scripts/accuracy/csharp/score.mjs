@@ -7,14 +7,19 @@ import { readPacked, writeReport } from "../shared/files.mjs";
 import { git, textDigest } from "../shared/projects.mjs";
 import { positionKey } from "../shared/scorer.mjs";
 import { prepareViewScore } from "../shared/view-scorer.mjs";
+import { packageSets, withoutFiles } from "./packages.mjs";
 import { ANSWERS, inputSha, judgeSha, projectInput, projects, runJudge, withSource } from "./projects.mjs";
 
 const ALL = "--all-renames";
+const PACKAGES = "--packages";
+/** How many sets of files of a large project play the package. */
+const MOST_SETS = 6;
 const sampleRenames = !process.argv.includes(ALL);
-const [dist, pinned, output, only, answers = ANSWERS, ...extra] = process.argv.slice(2).filter((arg) => arg !== ALL);
+const args = process.argv.slice(2).filter((arg) => arg !== ALL && arg !== PACKAGES);
+const [dist, pinned, output, only, answers = ANSWERS, ...extra] = args;
 if (!dist || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id|small|repros] [answers] [--all-renames]",
+    "Usage: node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id|small|repros] [answers] [--all-renames] [--packages]",
   );
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(answers, "manifest.json"), "utf8"));
@@ -49,6 +54,27 @@ function challenges(sites) {
   };
 }
 
+/** Scores what the engine says of the other files while some play the package. A program without them has no renames. */
+async function scorePackages(project, input, data) {
+  const total = { sets: 0, wrong: 0, claimsNonProject: 0, falseComplete: 0, complete: 0, partial: 0 };
+  const problems = [];
+  for (const hidden of packageSets(data, MOST_SETS)) {
+    const files = project.files.filter((_, at) => !hidden.has(at));
+    const finish = await withSource(project, input, (root) =>
+      withEngine(engine, root, { table: data.files, files, support: [] }, (probe) =>
+        prepareViewScore(withoutFiles(data, hidden), { ...probe, declared: undefined, rename: async () => undefined }),
+      ),
+    );
+    const { counts, refCounts, wrong, falseComplete } = await finish();
+    total.sets++;
+    for (const key of ["wrong", "claimsNonProject"]) total[key] += counts[key];
+    for (const key of ["falseComplete", "complete", "partial"]) total[key] += refCounts[key];
+    problems.push(...wrong, ...falseComplete);
+  }
+  console.log(`${project.id}: files that play a package ${JSON.stringify(total)}`);
+  return { ...total, problems };
+}
+
 const started = performance.now();
 const pending = [];
 const reports = [];
@@ -72,10 +98,10 @@ async function flush() {
       ),
     );
   }
-  for (const { input, deferred, finish, commit } of working) {
+  for (const { input, deferred, finish, commit, packages } of working) {
     if (!input.renames.length) deferred.resolve([]);
     const score = await finish();
-    reports.push({ project: input.id, commit, ...score });
+    reports.push({ project: input.id, commit, ...score, ...(packages && { packages }) });
     console.log(
       `${input.id}: ${JSON.stringify(score.counts)}, ${score.refCounts.falseComplete} false complete, ` +
         `${score.renameCounts.falseSafe - score.safeApartFromTestLimit.falseSafe} false safe in ${score.safe} safe offers ` +
@@ -109,7 +135,9 @@ for (const set of sets) {
       }),
     ),
   );
-  pending.push({ input, deferred, finish, commit: set.commit });
+  const isJudgedInParts = project.commit && process.argv.includes(PACKAGES);
+  const packages = isJudgedInParts ? await scorePackages(project, input, data) : undefined;
+  pending.push({ input, deferred, finish, commit: set.commit, packages });
   console.log(`${input.id}: probed engine, ${input.renames.length} isolated compiler checks queued`);
   if (project.commit) await flush();
 }

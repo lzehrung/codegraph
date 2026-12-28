@@ -39,8 +39,14 @@ Counts are distinct definition queries, reference lists and rename requests, res
 
 The runtime generator ran 50 programs and replayed all 575 safe previews. Ten no longer compiled (a record got the name of its positional property); eleven still ran but [printed a different name](repros/nameof). The latter may be desired by a human, but are not behavior-preserving.
 
+## Forms and packages
+
+- [`forms.mjs`](../../../scripts/accuracy/csharp/forms.mjs) makes one small program for each form of syntax, because no two projects have all of them. Each program has a type `Box` and a decoy `Lid` with the same members, both under names that no other program has. Roslyn says which kinds of syntax exist, and generating the answers fails for a kind that has neither a program nor a stated reason.
+- `--packages` hides sets of files of the two large projects, six of each, as if a package that nobody reads had them. A name of theirs is then an outside name, and a complete list still has to be complete. No set uses a file outside of it, so the rest means what it meant before.
+
 ## What the judge knows
 
+- `Invoke` of a delegate and `Item1` of a tuple element without a name are written nowhere, although Roslyn gives them a place.
 - Partial declarations share their anchors. Distinct overloads and override/interface slots are distinct bindings. A named `new T(...)` may open its constructor or the type; an alias use may open its alias or original declaration. The ref list separates required uses from those optional conventions.
 - UTF-16 positions are physical, even in XML `cref`. Names in strings, comments and XML tags are not identifier queries. Inferred `var`, target-typed `new` and indexer calls retain compiler answers; tokens with no identifier are not scored as navigation requests.
 - A rename fails on new compiler errors or hiding warnings, a changed binding at any known site, or a changed override/interface implementation. Pre-existing diagnostics are compared at their original positions with the rename's spelling normalized. Existing unknown same-name sites remain undecided.
@@ -55,7 +61,7 @@ Use Docker and clean checkouts at the commits in [`scripts/accuracy/corpus.json`
 ```sh
 node scripts/accuracy/csharp/generate.mjs <pinned-corpora>
 node scripts/accuracy/csharp/prove-gate.mjs --mutants
-node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json.gz> --all-renames
+node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json.gz> --all-renames --packages
 node scripts/accuracy/combos/combos.mjs <dist> <runtime.json.gz> --language csharp --engine typescript
 node scripts/accuracy/shared/gate.mjs tests/accuracy/csharp/baseline.json.gz <report.json.gz>
 node node_modules/vitest/vitest.mjs run tests/accuracy/csharp/scorer.test.ts --maxWorkers=1

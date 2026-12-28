@@ -14,7 +14,7 @@ record Request(string Action, Input[]? Projects, Source[][]? Programs);
 record Offset(int File, int Start);
 record Site(int[] At, string Name, string Role, int[][] Targets, int[][] Alternates,
     string? Reason, bool Unknown, bool RefusalOk, int[][] OptionalTargets);
-record Collect(Site[] Sites, Problem[] Diagnostics, int[][] ConditionalChanges);
+record Collect(Site[] Sites, Problem[] Diagnostics, int[][] ConditionalChanges, string[] Kinds);
 record Problem(string Id, string File, int[]? At, string Message);
 record Edit(int[] Start, int[] End, string Before, string After);
 record Rename(int[] At, string Name, string Next, Edit[] Edits);
@@ -27,6 +27,11 @@ static class Program
         .SelectMany(dir => Directory.EnumerateFiles(Path.Combine(dir, "ref/net10.0"), "*.dll"))
         .Order(StringComparer.Ordinal).Select(file => (MetadataReference)MetadataReference.CreateFromFile(file)).ToArray();
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // Every kind of node that the compiler can make, directives among them.
+    static readonly string[] Kinds = Enum.GetValues<SyntaxKind>()
+        .Where(kind => kind is not (SyntaxKind.None or SyntaxKind.List) && !SyntaxFacts.IsAnyToken(kind) &&
+            (SyntaxFacts.IsPreprocessorDirective(kind) || !SyntaxFacts.IsTrivia(kind)))
+        .Select(kind => kind.ToString()).ToArray();
 
     static void Main(string[] args)
     {
@@ -46,7 +51,7 @@ static class Program
         };
         JsonSerializer.Serialize(Console.OpenStandardOutput(), new
         {
-            roslyn = typeof(CSharpCompilation).Assembly.GetName().Version!.ToString(), result,
+            roslyn = typeof(CSharpCompilation).Assembly.GetName().Version!.ToString(), kinds = Kinds, result,
         }, Json);
     }
 }
@@ -118,7 +123,9 @@ sealed partial class Project
                 Positions(optional.Distinct()));
         }).ToArray(), Diagnostics(compilation).Select(diagnostic => ProblemOf(diagnostic, trees)).ToArray(),
             conditionalChanges.Distinct().OrderBy(place => place.File).ThenBy(place => place.Start)
-                .Select(place => Position(trees, place)).ToArray());
+                .Select(place => Position(trees, place)).ToArray(),
+            trees.SelectMany(tree => tree.GetRoot().DescendantNodesAndSelf(descendIntoTrivia: true))
+                .Select(node => node.Kind().ToString()).Distinct().ToArray());
     }
 
     static IEnumerable<KeyValuePair<Offset, string>> ConditionalSites(SyntaxTree[] versions)

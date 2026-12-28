@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tsImport } from "tsx/esm/api";
 import { CSHARP_IMAGE, compileCsharp } from "../../maintainer/compile-corpus.mjs";
 import { git, REPO, requireRegularInput, textDigest, withTempTree } from "../shared/projects.mjs";
+import { formSources } from "./forms.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const EDGE = "tests/edge-corpus/csharp";
@@ -11,6 +12,7 @@ const SAMPLES = "tests/samples";
 const MATRIX = "tests/call-form-matrix";
 export const CASES = "tests/accuracy/csharp/cases";
 const REPROS = "tests/accuracy/csharp/repros";
+export const FORMS = "scripts/accuracy/csharp/forms.mjs";
 export const ANSWERS = path.join(REPO, "tests/accuracy/csharp/answers");
 const SDK_USINGS = [
   "System",
@@ -114,6 +116,13 @@ async function matrixProjects() {
   });
 }
 
+/** What `forms.mjs` makes. One of the programs has statements outside of any type, which only an executable can have. */
+function formProject() {
+  const sources = formSources();
+  const files = sources.map(({ file }) => file);
+  return { id: "forms", dir: FORMS, files, sources, view: { ...NOMINAL, exe: true } };
+}
+
 export async function projects(pinned, { matrix = true, repros = false } = {}) {
   if (repros) {
     return grouped(REPROS, tracked(REPO, REPROS), (file) => file.slice(REPROS.length + 1).split("/")[0]).map(
@@ -142,7 +151,7 @@ export async function projects(pinned, { matrix = true, repros = false } = {}) {
       return parts[0] === "receiver-guards" ? parts.slice(0, 2).join("/") : parts[0];
     }),
     ...grouped(CASES, cases, (file) => file.slice(CASES.length + 1).split("/")[0]),
-    ...(matrix ? await matrixProjects() : []),
+    ...(matrix ? [formProject(), ...(await matrixProjects())] : []),
   ];
   const implicit = small.find(({ dir }) => dir === `${CASES}/sdk`);
   if (implicit) implicit.view = { ...NOMINAL, usings: using(SDK_USINGS) };
