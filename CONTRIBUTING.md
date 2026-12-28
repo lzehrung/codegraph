@@ -114,9 +114,9 @@ npm run build
 node scripts/accuracy/combos/combos.mjs dist <report.json>
 ```
 
-It runs Go in the sealed container of `corpus:compile` and Python with `python3` on this machine, and takes about 30 minutes for both engines. `--engine`, `--language` and `--every <n>` select less. A new form is one entry of a table in `javascript.mjs`, `go.mjs` or `python.mjs`, and meets all others.
+It runs Go in the sealed container of `corpus:compile` and Python with `python3` on this machine, and takes about an hour for both engines. `--engine`, `--language` and `--every <n>` select less. A new form is one entry of a table in `javascript.mjs`, `go.mjs` or `python.mjs`, and meets all others. `python-library.mjs` lists every method of Python's containers and every function that takes one, with the arguments that a program calls it with, and each way to write an attribute. A run stops if the installed Python has a method, a function or an operator that is not listed, or if a form is in no program that runs.
 
-`tests/accuracy/combos.test.ts` keeps about 110 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
+`tests/accuracy/combos.test.ts` keeps about 130 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
 
 ## Local checks and CI
 
