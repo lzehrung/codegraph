@@ -228,16 +228,20 @@ impl<'g> Resolver<'g> {
             return found;
         }
         let file = at.module;
-        let (mut found, mut is_own) = (None, true);
+        let (mut found, mut is_own, open) = (None, true, Resolution::Unresolved(Reason::Unsupported));
         for clause in clauses {
             is_own &= matches!(clause, ExportRow::Own(..));
             let next = match clause {
-                ExportRow::Local(name) => self.module_name(file, *name, meaning, seen),
+                // A block elsewhere can give what the module declares this meaning as well.
+                ExportRow::Local(name) => match self.module_name(file, *name, meaning, seen) {
+                    Resolution::External if self.reader.adding(*name).next().is_some() => open,
+                    found => found,
+                },
                 ExportRow::Own(stable, meant) if meant.overlaps(meaning) => {
                     Resolution::Target(Symbol { file, stable: *stable })
                 }
                 ExportRow::Own(..) => Resolution::Unresolved(Reason::UnknownName),
-                ExportRow::Open => Resolution::Unresolved(Reason::Unsupported),
+                ExportRow::Open => open,
                 ExportRow::From(from, name) => self.passed_on(file, from, *name, meaning, seen),
                 ExportRow::Namespace(from) => self.namespace(file, from),
             };

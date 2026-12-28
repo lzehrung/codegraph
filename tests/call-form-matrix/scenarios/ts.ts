@@ -288,12 +288,22 @@ namespace Geometry {
     return @[u3]helper();
   }
 }
+namespace Geometry.Detail.Fine {
+  export function use(): string {
+    return @[u6]helper() + @[u7]area();
+  }
+}
 console.log(Geometry.@[u4]area(), Geometry.Detail.use(), Geometry.after(), @[u5]helper());
+console.log(Geometry.Detail.Fine.use());
 `,
     },
-    uses: { u1: "top", u2: "deep", u3: "top", u4: "inner", u5: "top" },
-    refs: { top: ["u1", "u3", "u5"], deep: ["u2"] },
-    renames: [{ of: "top", to: "base", edits: ["top", "u1", "u3", "u5"] }],
+    uses: { u1: "top", u2: "deep", u3: "top", u4: "inner", u5: "top", u6: "deep", u7: "inner" },
+    refs: { top: ["u1", "u3", "u5"], deep: ["u2", "u6"], inner: ["u4", "u7"] },
+    renames: [
+      { of: "top", to: "base", edits: ["top", "u1", "u3", "u5"] },
+      { of: "deep", to: "assist", edits: ["deep", "u2", "u6"] },
+      { of: "inner", to: "size", edits: ["inner", "u4", "u7"] },
+    ],
   },
   "build-variants": {
     proof: "run",
