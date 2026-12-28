@@ -119,8 +119,8 @@ const MAPS: [&str; 10] = [
 const AROUND: [&str; 8] =
     ["Annotated", "ClassVar", "Final", "InitVar", "NotRequired", "Optional", "ReadOnly", "Required"];
 
-/// Functions of the language that give a list, or something like it, of what they are given.
-const LISTING: [&str; 7] = ["frozenset", "iter", "list", "reversed", "set", "sorted", "tuple"];
+/// Functions of the language that go through what they are given, and what they give can get nothing else.
+const LISTING: [&str; 4] = ["frozenset", "iter", "reversed", "tuple"];
 
 /// Others of which the arguments say what they give.
 const OF_FIRST: [&str; 8] = ["cast", "copy", "deepcopy", "enumerate", "next", "super", "type", "zip"];
@@ -133,7 +133,7 @@ const HOLDING: [&str; 8] =
     ["ContextVar", "LifoQueue", "Namespace", "PriorityQueue", "Queue", "SimpleNamespace", "SimpleQueue", "local"];
 
 static CALLED: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
-    let all = [&LISTING[..], &OF_FIRST, &OF_PARTS, &MAKING, &SEQUENCES, &MAPS, &HOLDING, &["getattr"]];
+    let all = [&LISTING[..], &OF_FIRST, &OF_PARTS, &MAKING, &SEQUENCES, &MAPS, &HOLDING, &["getattr", "sorted"]];
     all.concat().into_iter().map(Name::new).collect()
 });
 
@@ -167,6 +167,16 @@ const CLOSED: [&str; 24] = [
     "round",
     "str",
 ];
+
+/// A copy, to which code can add something else than to the first one.
+fn copied(ty: Ty) -> Ty {
+    match ty {
+        Ty::Sequence(_) => Ty::Sequence(Rc::new(Ty::Unknown)),
+        Ty::Map(..) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
+        Ty::Applied(..) => Ty::Unknown,
+        value => value,
+    }
+}
 
 impl<'g> Resolver<'g> {
     pub(crate) fn python_member(&self, of: &Ty<'g>, name: Name) -> Resolution {
@@ -380,7 +390,7 @@ impl<'g> Resolver<'g> {
                     return Some(or_default(value.as_ref().clone()))
                 }
                 Ty::Sequence(each) if is(&["pop", "popleft"]) => return Some(each.as_ref().clone()),
-                list @ (Ty::Map(..) | Ty::Sequence(_)) if is(&["copy"]) => return Some(list),
+                list @ (Ty::Map(..) | Ty::Sequence(_)) if is(&["copy"]) => return Some(copied(list)),
                 _ => {}
             }
         }
@@ -392,8 +402,10 @@ impl<'g> Resolver<'g> {
             // The rules for syntax have an answer for every call in a method.
             _ if is(&["super", "getattr"]) || is(&MAKING) => Ty::Unknown,
             _ if is(&["cast"]) => given(0).value(),
-            _ if is(&["copy", "deepcopy"]) => given(0),
-            _ if is(&["type"]) => given(0).type_name(),
+            _ if is(&["copy", "deepcopy"]) => copied(given(0)),
+            // With more arguments, it makes a class.
+            _ if is(&["type"]) && args.range().len() == 1 => given(0).type_name(),
+            _ if is(&["type"]) => Ty::Unknown,
             _ if is(&["next"]) => or_default(each(given(0))),
             // `iter(function, last)`
             _ if is(&["iter"]) && args.range().len() > 1 => Ty::Unknown,

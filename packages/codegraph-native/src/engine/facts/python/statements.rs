@@ -58,7 +58,7 @@ impl<'s> Python<'_, 's> {
             Some(right) => self.node(right),
             None => Builder::unknown(),
         };
-        let value = right.map_or(value, |right| self.stored(right, value));
+        let value = self.b.kept(value);
         self.b.facts.terms[source] =
             if left.kind() == "attribute" { self.outward(value, 0) } else { self.b.facts.terms[value] };
         self.b.release(held);

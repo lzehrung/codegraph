@@ -444,6 +444,24 @@ impl<'s> Builder<'s> {
         scopes.any(|(_, each)| matches!(each.kind, ScopeKind::Function | ScopeKind::Block))
     }
 
+    /// What a name or another value keeps of one that it gets. Nothing written says what code puts into a list or a map later,
+    /// so whatever is in there says something only as long as nothing holds it: `[new A()][0]`.
+    pub(crate) fn kept(&mut self, value: TermId) -> TermId {
+        let unknown = Self::unknown();
+        let kept = match self.facts.terms[value] {
+            _ if !self.facts.is_untyped => return value,
+            Term::Sequence(_) => Term::Sequence(unknown),
+            Term::Map(..) => Term::Map(unknown, unknown),
+            Term::OneOf(list) => {
+                let each = self.facts.list(list).to_vec();
+                let each: Vec<_> = each.into_iter().map(|one| self.kept(one)).collect();
+                Term::OneOf(self.list(&each))
+            }
+            _ => return value,
+        };
+        self.term(kept)
+    }
+
     /// The range and the one spelling of the name at `node`, which can also be written as a string.
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
         let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());

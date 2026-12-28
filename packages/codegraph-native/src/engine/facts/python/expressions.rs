@@ -14,8 +14,6 @@ const PLAIN: [(&str, Literal); 7] = [
 ];
 
 /// Functions of the language that make a list or a set that code can add to.
-const GROWING: [&str; 3] = ["list", "set", "sorted"];
-
 /// What takes types between brackets wherever it stands.
 const TYPE_FORMS: [&str; 30] = [
     "Annotated",
@@ -95,33 +93,38 @@ impl<'s> Python<'_, 's> {
             "named_expression" => return self.walrus(node),
             "lambda" => return self.lambda(node),
             "list_comprehension" | "set_comprehension" | "generator_expression" => {
-                Term::Sequence(self.comprehension(node))
+                let each = self.comprehension(node);
+                Term::Sequence(self.b.kept(each))
             }
             "dictionary_comprehension" => {
                 self.comprehension(node);
                 Term::Map(Builder::unknown(), Builder::unknown())
             }
             "list" | "set" | "tuple" | "expression_list" => {
-                let each: Vec<_> = parts(node).map(|part| self.node(part)).collect();
-                let list = Term::Sequence(self.held_by(&each));
-                if each.len() < 2 || matches!(node.kind(), "list" | "set") {
+                let each: Vec<_> = parts(node).map(|part| self.part(part)).collect();
+                let list = Term::Sequence(self.any(&each));
+                if each.is_empty() || matches!(node.kind(), "list" | "set") {
                     list
                 } else {
-                    // Each place has a value of its own.
+                    // Each place has a value of its own, and nothing can change which one that is.
                     Term::Applied { base: self.b.term(list), args: self.b.list(&each) }
                 }
             }
             "dictionary" => {
                 let (mut keys, mut values) = (Vec::new(), Vec::new());
                 for part in parts(node) {
-                    let [key, value] = ["key", "value"].map(|side| self.field(part, side));
-                    if key.is_none() {
+                    let [key, value] = ["key", "value"].map(|side| part.child_by_field_name(side));
+                    // `**others`
+                    let Some((key, value)) = key.zip(value) else {
+                        keys.push(Builder::unknown());
+                        values.push(Builder::unknown());
                         self.node(part);
-                    }
-                    keys.push(key.unwrap_or(Builder::unknown()));
-                    values.push(value.unwrap_or(Builder::unknown()));
+                        continue;
+                    };
+                    keys.push(self.part(key));
+                    values.push(self.part(value));
                 }
-                Term::Map(self.held_by(&keys), self.held_by(&values))
+                Term::Map(self.any(&keys), self.any(&values))
             }
             "binary_operator" if self.strings == Strings::Types => self.union(node),
             "binary_operator" | "unary_operator" | "comparison_operator" => self.operator(node),
@@ -167,42 +170,10 @@ impl<'s> Python<'_, 's> {
         }
     }
 
-    /// A value as a variable keeps it. Code can add to a list or a map later, from wherever it likes, so what one holds at
-    /// first says nothing.
-    pub(super) fn stored(&mut self, node: Node, value: TermId) -> TermId {
-        let each: Vec<_> = parts(node).collect();
-        let unknown = Builder::unknown();
-        let term = match (node.kind(), self.b.facts.terms[value]) {
-            ("list" | "set" | "list_comprehension" | "set_comprehension", _) => Term::Sequence(unknown),
-            ("dictionary" | "dictionary_comprehension", _) => Term::Map(unknown, unknown),
-            ("call", _) if GROWING.contains(&self.b.text(node.child_by_field_name("function").unwrap_or(node))) => {
-                Term::Sequence(unknown)
-            }
-            ("parenthesized_expression", _) if each.len() == 1 => return self.stored(each[0], value),
-            ("tuple" | "expression_list", Term::Applied { args, .. }) if args.range().len() == each.len() => {
-                let args: Vec<_> = self.b.facts.list(args).to_vec();
-                let args: Vec<_> = each.into_iter().zip(args).map(|(node, value)| self.stored(node, value)).collect();
-                let list = Term::Sequence(self.any(&args));
-                Term::Applied { base: self.b.term(list), args: self.b.list(&args) }
-            }
-            ("conditional_expression" | "boolean_operator", Term::OneOf(list)) => {
-                let values: Vec<_> = self.b.facts.list(list).to_vec();
-                let ends = [each.first(), each.last()].into_iter().flatten().zip(values);
-                let values: Vec<_> = ends.map(|(node, value)| self.stored(*node, value)).collect();
-                Term::OneOf(self.b.list(&values))
-            }
-            _ => return value,
-        };
-        self.b.term(term)
-    }
-
-    /// What a list or a map holds. Code can add to an empty one whatever it likes.
-    fn held_by(&mut self, each: &[TermId]) -> TermId {
-        if each.is_empty() {
-            Builder::unknown()
-        } else {
-            self.any(each)
-        }
+    /// A value inside of another one.
+    fn part(&mut self, node: Node) -> TermId {
+        let value = self.node(node);
+        self.b.kept(value)
     }
 
     fn attribute(&mut self, node: Node) -> TermId {
@@ -315,7 +286,7 @@ impl<'s> Python<'_, 's> {
         let right = node.child_by_field_name("value");
         let value = right.map_or(Builder::unknown(), |right| {
             let value = self.node(right);
-            self.stored(right, value)
+            self.b.kept(value)
         });
         self.b.facts.terms[source] = self.b.facts.terms[value];
         self.b.release(held);
@@ -383,7 +354,11 @@ impl<'s> Python<'_, 's> {
             // `Handler = Callable[["Request"], None]` is a written type as well.
             return self.within(Strings::Types, |python| python.type_arguments(value, of, args));
         }
+        let is_slice = args.first().is_some_and(|arg| arg.kind() == "slice");
         self.each(args);
+        if is_slice {
+            return Builder::unknown();
+        }
         self.b.term(Term::Element { of, part: Part::Value })
     }
 

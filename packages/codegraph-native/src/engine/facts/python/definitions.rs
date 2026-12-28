@@ -176,6 +176,7 @@ impl<'s> Python<'_, 's> {
         self.b.step_into(scope);
         self.b.release(own);
         let result = self.field(node, "body").unwrap_or(Builder::unknown());
+        let result = self.b.kept(result);
         self.b.leave();
         let results = self.b.list(&[result]);
         let signature = self.b.facts.signatures.push(Signature { results, ..signature });
