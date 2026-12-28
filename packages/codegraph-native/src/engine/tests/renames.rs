@@ -119,6 +119,8 @@ fn a_member_keeps_its_name_where_a_class_has_a_base_that_nobody_knows() {
         ("import { mix } from 'mix'\nclass User extends mix('user') { label() {} }", false),
         ("class User extends make() { other() {} }", false),
         ("class User { label() {} }", false),
+        // The keys of a literal are no code of a class, whatever it copies.
+        ("const user = { ...make(), label: 1 }", false),
     ] {
         assert_eq!(refused(&format!("{model}{user}"), "class Model { |label"), is_refused, "{user}");
     }

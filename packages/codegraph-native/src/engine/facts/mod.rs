@@ -1037,8 +1037,10 @@ impl FileFacts {
     }
 
     /// The bases that are only known when the code runs: `make(Base)`, a parameter, a variable with one of two classes.
+    /// What a literal copies, `{ ...make() }`, is written as no base.
     pub(crate) fn made_bases(&self) -> impl Iterator<Item = &Base> {
-        self.bases.iter().filter(|base| base.kind == BaseKind::Extends && self.is_made(base.term, 0))
+        let written = self.bases.iter().filter(|base| base.kind == BaseKind::Extends && base.at.is_some());
+        written.filter(|base| self.is_made(base.term, 0))
     }
 
     fn is_made(&self, term: TermId, depth: u32) -> bool {
