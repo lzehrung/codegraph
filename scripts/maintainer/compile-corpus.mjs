@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { ANSWER_LIMIT, ORACLE_FILE, SKIPPED_ROOT, parseAnswer, sourceFiles } from "../accuracy/go/schema.mjs";
 
 // Compiles a third-party corpus tree inside a sealed container. The host never builds, checks or runs the
@@ -301,7 +302,7 @@ export async function compileJvm(input, judge, libraries, { signal } = {}) {
     kind: "jvm",
     memory: "4g",
     network: ["--network", "none", "--platform", "linux/amd64", "--pull", "never"],
-    script: `${UNPACK} && sh judge.sh`,
+    script: `${UNPACK} && sh judge.sh > /work/jvm-answers && gzip -1c /work/jvm-answers | base64 -w0`,
     extraEnv: [],
     signal,
     timeoutMs: 18 * 60 * 1000,
@@ -312,7 +313,9 @@ export async function compileJvm(input, judge, libraries, { signal } = {}) {
   if (failure) throw new Error(`JVM sandbox: ${failure}\n${result.output}`);
   if (result.status !== 0) throw new Error(`JVM judge failed (exit ${result.status}):\n${result.output}`);
   if (result.overflow) throw new Error("JVM answer data exceeded its size limit.");
-  return result.answer;
+  // A batch of mutations repeats most bindings. Bound the compressed stream
+  // and its expansion separately rather than spending the pipe cap on repeats.
+  return gunzipSync(Buffer.from(result.answer, "base64"), { maxOutputLength: 256 * 1024 * 1024 }).toString("utf8");
 }
 
 export async function compileCorpus(argv, deps = {}) {

@@ -128,6 +128,7 @@ for (let start = 0; start < tasks.length; start += BATCH) {
   for (const [index, { row, request, applied, index: group, slot }] of batch.entries()) {
     row.results[group][slot] = comparePreview(before.get(row.set.id), results[index], request, applied);
   }
+  console.log(`Rebound ${start + batch.length} of ${tasks.length} edited previews`);
 }
 for (const { set, data, deferred, finish, requests, results } of pending) {
   deferred.resolve(results);
