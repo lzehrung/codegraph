@@ -1003,6 +1003,63 @@ fn a_part_from_outside_hides_no_unknown_one() {
     }
 }
 
+/// Of `A & B` where nobody knows B, a call means the member of A only if that one takes the arguments.
+#[test]
+fn a_call_beside_an_unknown_type_means_a_member_that_takes_it() {
+    let unknown = "Unresolved(UnknownReceiver)";
+    let rows = [
+        ("save(): 1", "save(it)", false),
+        ("save(): 1", "save()", true),
+        ("save(): 1", "save(...it)", true),
+        ("save(): 1", "save", true),
+        ("save(path: 1): 1", "save()", false),
+        ("save(path: 1): 1", "save(it)", true),
+        ("save(path?: 1): 1", "save()", true),
+        ("save(...all: 1[]): 1", "save(it, it)", true),
+        ("save: () => 1", "save(it)", false),
+        ("save: (path: 1) => 1", "save(it)", true),
+        ("save: any", "save(it)", true),
+    ];
+    for (known, call, is_meant) in rows {
+        let source = format!("interface Known {{ {known} }}\n(it: Known & Omit<Known, 'x'>) => it.{call}\n");
+        let now = Fixture::new(&[("main.ts", &source)]).now();
+        let found = if is_meant { format!("main.ts:1:19 save + {unknown}") } else { unknown.into() };
+        assert_eq!(ask(&now, "main.ts", &source, "it.|save"), [found], "{known}: {call}");
+    }
+    // One of several signatures is enough, and without the other type all parts are known.
+    let overloads = "interface Known { save(): 1; save(path: 1): 1 }\n(it: Known & Omit<Known, 'x'>) => it.save(it)\n";
+    let other = overloads.replace("(it)", "(it, it)");
+    let class = "class Known { save(): 1; save(path: 1): 1; save(path?: 1): 1 { return 1 } }\n(it: Known & Omit<Known, 'x'>) => it.save(it)\n";
+    let known = "interface Known { save(): 1 }\ninterface Own { save(path: 1): 1 }\n(it: Known & Own) => it.save(it)\n";
+    for (source, found) in [
+        (overloads, format!("main.ts:1:19 save + {unknown}")),
+        (&other, unknown.into()),
+        (class, format!("main.ts:1:44 save + {unknown}")),
+        (known, "main.ts:1:19 save + main.ts:2:17 save".into()),
+    ] {
+        assert_eq!(
+            ask(&Fixture::new(&[("main.ts", source)]).now(), "main.ts", source, "it.|save"),
+            [found],
+            "{source}"
+        );
+    }
+    // Code without types can pass more than a function names.
+    let manifest = r##"{ "imports": { "#kit": { "browser": "./web", "default": "./node" } } }"##;
+    let user = "import * as kit from '#kit'\nkit.run(1)\n";
+    for (ending, found) in [("js", "node.js:1:17 run + "), ("ts", "")] {
+        let [node, web, user_file] = ["node", "web", "user"].map(|name| format!("{name}.{ending}"));
+        let manifest = manifest.replace("./web", &format!("./{web}")).replace("./node", &format!("./{node}"));
+        let files = [
+            ("package.json", &*manifest),
+            (&*node, "export function run() {}\n"),
+            (&*web, "export * from 'outside'\n"),
+            (&*user_file, user),
+        ];
+        let expected = format!("{found}Unresolved(IncompleteUnit)");
+        assert_eq!(ask(&Fixture::new(&files).now(), &user_file, user, "kit.|run"), [expected], "{ending}");
+    }
+}
+
 #[test]
 fn whoever_waits_for_a_type_that_is_a_promise_gets_what_it_holds() {
     let lib = "import { Job } from 'far'\nexport interface Answer { text: 1 }\nexport type Reply = { text: 2 } & Promise<Answer>\nexport interface Call extends Promise<Answer> { text: 3 }\nexport class Task extends Job { text = 4 }\nexport interface Own { then(next: (answer: Answer) => void): void; text: 5 }\n";

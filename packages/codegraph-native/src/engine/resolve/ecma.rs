@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use super::ecma_modules::{is_unread, EcmaTarget, Loading};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{BaseKind, Bound, DeclKind, ExportId, ImportKind, NameId, NameShape, EXPORTS_PATH, WHOLE};
+use crate::engine::facts::{numbered_path, Bound, DeclKind, NameId, EXPORTS_PATH, WHOLE};
 use crate::engine::name::{names, HashedSet};
 use crate::engine::tables::{Candidates, Clause, End, ExportRow, FoundBase, Given, Rest, Stars};
 
@@ -425,7 +425,25 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn ecma_member(&self, receiver: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
-        self.each_meaning(usage, |meaning| self.member_of(receiver, name, meaning, &mut Seen::default()))
+        let found = self.each_meaning(usage, |meaning| self.member_of(receiver, name, meaning, &mut Seen::default()));
+        self.taking(found, usage).unwrap_or(found)
+    }
+
+    /// What a call means of `A & B` if nobody knows all of B, which can have the member as well: the one of A only if a
+    /// signature of it takes the arguments. Nothing for another use, and in code without types, which can pass more.
+    fn taking(&self, found: Resolution, usage: Usage) -> Option<Resolution> {
+        let (Resolution::Several(set), Usage::Call(Some(count))) = (found, usage) else { return None };
+        let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+        let rest = rest.filter(|_| !self.facts.is_untyped)?;
+        let takes = |target: &Target| {
+            let first = self.item_behind(Resolution::from(*target));
+            let numbered = |at| self.item_of(Symbol { stable: numbered_path(first?.path, at), ..first?.symbol });
+            (1..=MAX_STEPS).map_while(numbered).any(|item| match self.type_of_item(item) {
+                Ty::Function(at, id, _) => at.signature(id).takes(count),
+                _ => true,
+            })
+        };
+        self.several(targets.iter().copied().filter(takes), Some(rest)).or(Some(rest))
     }
 
     /// `modules` are those that a lookup has gone through on its way here.
