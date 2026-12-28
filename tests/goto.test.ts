@@ -9,7 +9,7 @@ import {
   expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -464,6 +464,7 @@ describe("Go to Definition", () => {
   it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
     "does not navigate from a $language label to a lexical name",
     async (fixture) => {
+      useTypeScriptEngine("a Python argument label", /python/);
       await withKeywordArgumentProject(fixture, async (root) => {
         await expectKeywordArgumentGoto(root, await buildProjectIndex(root, { cache: "off" }), fixture);
       });
@@ -1545,6 +1546,7 @@ describe("Go to Definition", () => {
     });
 
     it("resolves Python signature reads outside the function's value parameters", async () => {
+      useTypeScriptEngine("a Python list that needs no doubt");
       await withBatch3Fixture("cg-python-signature-goto-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
         await expectPythonSignatureGoto(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
       });
@@ -1581,6 +1583,7 @@ describe("Go to Definition", () => {
     });
 
     it("does not go to a Python import from a reader of a conditional cell", async () => {
+      useTypeScriptEngine("a Python name with several bindings");
       const { sources, use, controlUse, decoy } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
       await withBatch3Fixture("cg-python-conditional-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -1590,6 +1593,7 @@ describe("Go to Definition", () => {
     });
 
     it("leaves a Python method's rebound closure call unresolved but finds its eager wrapper input", async () => {
+      useTypeScriptEngine("a Python name with several bindings");
       const { sources, def, rhs, use, controlUse, decoy } = pythonReboundClosure("wrapped", true);
       await withBatch3Fixture("cg-python-rebound-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -1613,6 +1617,7 @@ describe("Go to Definition", () => {
     });
 
     it("resolves a Python module variable from a nested global write and a qualified import", async () => {
+      useTypeScriptEngine("a Python name with several bindings");
       const { declaration, loop, globalWrite, importedRead } = pythonModuleRebindSites();
       await withBatch3Fixture("cg-python-module-rebind-goto-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -5532,6 +5537,7 @@ describe("Python receiver member resolution", () => {
   });
 
   it("does not resolve an ambiguous Python inherited member at the same level", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const { root, file, index } = await buildReceiverFixture();
     try {
       await testGoToDefinition(index, file, 56, columnOf(56, "shared"), undefined, undefined, "not_found");
@@ -8523,6 +8529,7 @@ describe("Kotlin super calls through a class with only secondary constructors", 
 
 describe("Python packaged source roots", () => {
   it("navigates a package re-export and a dotted import, but not an independent project's dependency", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-goto-"));
     try {
       await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
@@ -8541,6 +8548,7 @@ describe("Python packaged source roots", () => {
   });
 
   it("prefers a packaged child over a sibling module but does not enter a nested project", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-child-"));
     try {
       await writeFixtureFiles(root, PYTHON_SRC_CHILD_FILES);

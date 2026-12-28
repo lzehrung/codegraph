@@ -230,7 +230,7 @@ Native:
 
 `Available: yes` means the native parser loaded, and the list names the languages it can parse. Full output also shows the version, cache and file locations, and the update status.
 
-In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
+In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
 
 Key JSON fields:
 
@@ -1322,7 +1322,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads Go, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads Go, Python, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 

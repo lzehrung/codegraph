@@ -237,13 +237,9 @@ export async function previewRenameInSnapshot(
   const newName = isScssFile(snapshot.index, resolved.def.file)
     ? scssRenamedName(resolved.def.localName, request.newName)
     : sigil + bareName;
-  const unprovenLinkage = memberLookupPolicyFor(targetLanguage).renameLinkageUnproven?.(
-    snapshot.symbolGraph,
-    resolved.def,
-    resolved.id,
-  );
-  // The Rust engine finds the members of related types itself and hands them out with the references.
-  const findsRelatives = isJsTsLanguage(targetLanguage) && !!engineFileOf(snapshot.index, resolved.def.file);
+  const policy = memberLookupPolicyFor(targetLanguage);
+  const unprovenLinkage = policy.renameLinkageUnproven?.(snapshot.symbolGraph, resolved.def, resolved.id);
+  const findsRelatives = !!policy.engineFindsRelatives && !!engineFileOf(snapshot.index, resolved.def.file);
   let implementationResult: ImplementationsResult = { status: "unsupported_target", reason: "" };
   if (unprovenLinkage) implementationResult = { ...implementationResult, reason: unprovenLinkage.unsupportedReason };
   else if (!findsRelatives) {
@@ -380,7 +376,7 @@ export async function previewRenameInSnapshot(
   };
   for (const definition of semanticDefinitions.values()) await addMemberReferences(definition);
   // A language can require other declarations to share the target's name (the witnesses of a Swift protocol property).
-  const companions = await memberLookupPolicyFor(targetLanguage).renameCompanions?.({
+  const companions = await policy.renameCompanions?.({
     index: snapshot.index,
     target: resolved.def,
     ...(declaration ? { declaration } : {}),

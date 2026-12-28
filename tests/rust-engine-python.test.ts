@@ -1,11 +1,11 @@
 /**
- * Python in the Rust engine, which only tests and the judge of the answers can turn on. The rules for names have their tests in
- * `engine/tests/python_names.rs`. Here stands what a build does with them: the switch, the manifests, and what is kept.
+ * Python in the Rust engine. The rules for names and members have their tests in `engine/tests/python_names.rs` and
+ * `python_members.rs`. Here stands what a build does with them: the manifests, and what is kept.
  */
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { engineViewOf, type EngineHistory } from "../src/engine/view.js";
+import type { EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -37,7 +37,6 @@ let root: string;
 
 beforeEach(async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_PYTHON", "1");
   const files = Object.entries(FILES).map(([file, contents]) => ({ path: file, contents }));
   root = await createTempProjectRoot("cg-rust-python-", files);
 });
@@ -56,14 +55,6 @@ async function target(index: ProjectIndex, line: number, column: number, file = 
 }
 
 describe("Python in the Rust engine", () => {
-  it("stays with the TypeScript engine until somebody turns it on", async () => {
-    const isRead = async (): Promise<boolean> =>
-      !!engineViewOf(await buildProjectIndex(root, { ...BUILD, cache: "off" }))?.numbers.size;
-    expect(await isRead()).toBe(true);
-    vi.stubEnv("CODEGRAPH_RUST_PYTHON", "");
-    expect(await isRead()).toBe(false);
-  });
-
   it("starts the imports of a project where its manifest says", async () => {
     const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
     expect(await target(index, 3, 1)).toBe("python/kit/tools.py:2");

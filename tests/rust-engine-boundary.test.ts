@@ -84,12 +84,12 @@ const SCRIPT = 'import { send } from "./api";\nsend();\n';
 describe("the files of the Rust engine", () => {
   it("belong to families that it reads as a whole", () => {
     const ported = new Map<string, Set<boolean>>();
-    for (const { id, rustEngineManifests, isOnTrial } of getAllLanguages()) {
+    for (const { id, rustEngineManifests } of getAllLanguages()) {
       const family = dependencyFamilyOfLanguage(id);
-      ported.set(family, (ported.get(family) ?? new Set()).add(!!rustEngineManifests && !isOnTrial));
+      ported.set(family, (ported.get(family) ?? new Set()).add(!!rustEngineManifests));
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
-    expect([...ported].filter(([, each]) => each.has(true)).map(([family]) => family)).toEqual(["js", "go"]);
+    expect([...ported].filter(([, each]) => each.has(true)).map(([family]) => family)).toEqual(["js", "python", "go"]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {
@@ -506,16 +506,16 @@ describe("a native addon without the engine that this version reads", () => {
 
   it("leaves the project to the TypeScript engine, and says why for each family", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const files = ["/p/api.ts", "/p/main.go", "/p/notes.py"];
+    const files = ["/p/api.ts", "/p/main.go", "/p/notes.rb"];
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
       const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    expect(select()).toEqual([["js", "go"], { js: owned, go: owned, python: unported }]);
+    expect(select()).toEqual([["js", "go"], { js: owned, go: owned, ruby: unported }]);
     for (const layout of [1, undefined]) {
       loadOtherAddon(layout);
-      expect(select()).toEqual([undefined, { js: left, go: left, python: unported }]);
+      expect(select()).toEqual([undefined, { js: left, go: left, ruby: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
   });
@@ -524,10 +524,10 @@ describe("a native addon without the engine that this version reads", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
     __resetNativeTreeSitterBindingForTests();
     const report: BuildReport = { timings: {} };
-    expect(selectEngine(["/p/notes.py"], BUILD, report)).toBeUndefined();
-    expect(report.engine).toEqual({ families: { python: unported } });
+    expect(selectEngine(["/p/notes.rb"], BUILD, report)).toBeUndefined();
+    expect(report.engine).toEqual({ families: { ruby: unported } });
     expect(getCurrentNativeBindingOrigin()).toBeUndefined();
-    expect(selectEngine(["/p/notes.py", "/p/main.go"], BUILD)?.families).toEqual([]);
+    expect(selectEngine(["/p/notes.rb", "/p/main.go"], BUILD)?.families).toEqual([]);
     expect(getCurrentNativeBindingOrigin()).toBeDefined();
   });
 });

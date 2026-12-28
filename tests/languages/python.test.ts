@@ -73,6 +73,7 @@ import {
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
 } from "../helpers/keyword-argument-fixture.js";
+import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const definition: LanguageTestDefinition = {
   id: "python",
@@ -154,6 +155,7 @@ const definition: LanguageTestDefinition = {
 runLanguageTests(definition);
 
 it("keeps Python keyword labels out of local rename edits, including beside dictionary and unpacked values", async () => {
+  useTypeScriptEngine("a Python argument label");
   const fixture = KEYWORD_ARGUMENT_FIXTURES.python;
   await withKeywordArgumentProject(fixture, async (root) => {
     await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
@@ -161,6 +163,7 @@ it("keeps Python keyword labels out of local rename edits, including beside dict
 });
 
 it("links calls to decorated Python declarations, not same-named variables", async () => {
+  useTypeScriptEngine("a call of a Python class");
   await withBatch3Fixture("cg-python-decorated-calls-", PYTHON_DECORATED_SOURCES, async (fixture) => {
     const index = await buildProjectIndex(fixture.root, { cache: "off" });
     expectPythonDecoratedCalls(fixture, index, await buildSymbolGraphDetailed(index));
@@ -175,6 +178,7 @@ it("resolves calls to a later sibling def from nested Python functions", async (
 });
 
 it.each(PYTHON_CONDITIONAL_CLOSURES)("keeps a nested Python read out of its $shape decoy", async (example) => {
+  useTypeScriptEngine("a Python name with several bindings");
   const fixture = pythonConditionalClosure(example);
   await withBatch3Fixture("cg-python-conditional-closure-", fixture.sources, async ({ root }) => {
     const index = await buildProjectIndex(root, { cache: "off" });
@@ -183,6 +187,10 @@ it.each(PYTHON_CONDITIONAL_CLOSURES)("keeps a nested Python read out of its $sha
 });
 
 it.each(PYTHON_REBOUND_CLOSURES)("resolves a Python closure case with $shape", async ({ rebind, method, reader }) => {
+  useTypeScriptEngine(
+    "a Python name with several bindings",
+    /method with wrap assignment|function with wrap assignment|assignment before def|lambda after wrap assignment|nonlocal read after wrap assignment|eager read after method assignment|eager read after function assignment|eager read after conditional assignment/,
+  );
   const fixture = pythonReboundClosure(rebind, method, { ...(reader && { reader }) });
   await withBatch3Fixture("cg-python-rebound-closure-", fixture.sources, async ({ root }) => {
     const index = await buildProjectIndex(root, { cache: "off" });
@@ -191,6 +199,7 @@ it.each(PYTHON_REBOUND_CLOSURES)("resolves a Python closure case with $shape", a
 });
 
 it("keeps both the outer Python import and an except import unsafe to rename", async () => {
+  useTypeScriptEngine("a Python name with several bindings");
   const source = markedSource("closures.py", [
     "from fallback import helper  # outer import",
     "def factory(flag):",
@@ -266,6 +275,7 @@ it("keeps both the outer Python import and an except import unsafe to rename", a
 });
 
 it("keeps defaults, globals, parameters, and locals out of a Python conditional closure", async () => {
+  useTypeScriptEngine("a Python name with several bindings");
   const source = markedSource("closures.py", [
     "from fallback import helper",
     "def factory(flag, callback=lambda: helper()):  # default lambda",
@@ -318,6 +328,7 @@ it("keeps an unrelated Python star import out of forward closure references", as
 });
 
 it("does not certify a Python forward closure call to a rebound def", async () => {
+  useTypeScriptEngine("a Python name with several bindings");
   const sources = {
     "closures.py": [
       "from fallback import later",
@@ -369,6 +380,7 @@ it("does not certify a Python forward closure call to a rebound def", async () =
 });
 
 it("does not give eager Python reads the later closure declaration", async () => {
+  useTypeScriptEngine("a Python name with several bindings");
   const source = markedSource("eager.py", [
     "from fallback import later",
     "def factory():",
@@ -429,6 +441,7 @@ it.each([
     otherSites: ["competitor.py:9:13"],
   },
 ])("keeps both sides of a Python closure $kind rebinding unsafe to rename", async (example) => {
+  useTypeScriptEngine("a Python name with several bindings");
   const source = markedSource("competitor.py", [
     ...example.prelude,
     "def factory(flag=False):",
@@ -470,6 +483,7 @@ it.each([
 });
 
 it("imports Python module declarations instead of same-named nested bindings", async () => {
+  useTypeScriptEngine("a call of a Python class");
   await withBatch3Fixture("cg-python-decorated-exports-", PYTHON_DECORATED_EXPORT_SOURCES, async (fixture) => {
     const { root, sources } = fixture;
     const index = await buildProjectIndex(root, { cache: "off" });
@@ -518,6 +532,7 @@ it("imports Python module declarations instead of same-named nested bindings", a
 });
 
 it("keeps a module rebinding linked to explicit global writes and imported uses", async () => {
+  useTypeScriptEngine("a Python variable that several places write");
   const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
   await withBatch3Fixture("cg-python-module-rebind-language-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
     const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -745,6 +760,10 @@ describe("Python packaged source root policy", () => {
   const neighborUse = { file: "tests/neighbor.py", line: 3, token: "invoke" };
 
   it.each(variants)("navigates explicitly packaged imports using %s", async (backend, manifest) => {
+    useTypeScriptEngine(
+      "a Python project in another one",
+      /Flit module|setuptools explicit packages|Hatch wheel|Poetry package|PDM package-dir/,
+    );
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-py-src-policy-"));
     try {
       await writeFixtureFiles(root, {
@@ -787,6 +806,7 @@ describe("Python packaged source root policy", () => {
   });
 
   it("binds a single-file Flit module but not a same-named callable in another module", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-flit-module-"));
     try {
       await writeFixtureFiles(root, {
@@ -810,6 +830,7 @@ describe("Python packaged source root policy", () => {
   });
 
   it("preserves an existing relative namespace import without proving the absolute import", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-relative-namespace-"));
     const target = "src/widget/support/impl.py";
     const internal = "src/widget/internal.py";
@@ -874,6 +895,10 @@ describe("Python packaged source root policy", () => {
     ["namespace package", { "src/widget/__init__.py": null }],
     ["separately configured source package", { "src/widget/pyproject.toml": '[project]\nname = "other"\n' }],
   ] as const)("does not guess a target for a %s", async (scenario, changes) => {
+    useTypeScriptEngine(
+      "a Python project in another one",
+      /unlisted setuptools package|setuptools package-dir without a package list|setuptools finder with a namespace override|setuptools finder with an exclude override|legacy setup alongside the source layout|Poetry group dependency collision|declared dependency collision|distribution name only|namespace package|separately configured source package/,
+    );
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-py-src-conflict-"));
     try {
       const files = Object.fromEntries(
@@ -898,6 +923,7 @@ describe("Python packaged source root policy", () => {
 });
 
 it("does not reach a packaged sibling from a separate project under the source root", async () => {
+  useTypeScriptEngine("a Python project in another one");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-py-src-nested-boundary-"));
   try {
     const nested = "src/standalone/run.py";
@@ -1348,6 +1374,7 @@ describe("Python native import bindings", () => {
     ["LF", "\n"],
     ["CR", "\r"],
   ])("marks only imports inside TYPE_CHECKING suites as type-only (%s)", async (_label, newline) => {
+    useTypeScriptEngine("a Python file with old line ends", /CR/);
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-type-checking-"));
     const consumer = path.join(root, "consumer.py");
     const source = [
@@ -1442,6 +1469,7 @@ describe("Python native import bindings", () => {
   });
 
   it("binds multiline, comma-separated, continued, relative, star, and future imports", async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-native-imports-"));
     const packageDir = path.join(root, "pkg");
     const consumerFile = path.join(packageDir, "consumer.py").replace(/\\/g, "/");
@@ -1615,6 +1643,7 @@ describe("Python native import bindings", () => {
   });
 
   it("keeps simple-suite imports out of module exports while retaining same-line top-level imports", async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-simple-suite-"));
     const consumer = path.join(root, "consumer.py");
     await Promise.all(
@@ -1657,6 +1686,7 @@ describe("Python native import bindings", () => {
   });
 
   it("keeps a multi-line conditional import out of module exports", async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-multiline-cond-"));
     const consumer = path.join(root, "consumer.py");
     await Promise.all([
@@ -1682,6 +1712,7 @@ describe("Python native import bindings", () => {
   });
 
   it("keeps a top-level import after a multi-line parenthesized simple statement module-level", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-multiline-simple-"));
     const consumer = path.join(root, "consumer.py");
     await Promise.all([
@@ -1839,6 +1870,7 @@ describe("Python native import bindings", () => {
   });
 
   it("resolves a module-level call to the import a later local declaration replaces", async () => {
+    useTypeScriptEngine("a Python name read before its binding");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-later-local-rebinding-"));
     const mainFile = path.join(root, "main.py").replace(/\\/g, "/");
     const otherFile = path.join(root, "other.py").replace(/\\/g, "/");
@@ -1942,12 +1974,13 @@ class Holder:
 });
 
 describe("Python receiver member navigation", () => {
-  it(
-    "agrees on Python attribute receivers across navigation, references, rename and graph",
-    expectPythonAttributeConsumers,
-  );
+  it("agrees on Python attribute receivers across navigation, references, rename and graph", async () => {
+    useTypeScriptEngine("a Python attribute that a function reads");
+    await expectPythonAttributeConsumers();
+  });
 
   it("keeps each proven attribute use but points partial coverage at a related class's write", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const files = {
       "reader.py":
         "class Reader:\n    def __init__(self): self.stream = 0\n    def current(self): return self.stream\n",
@@ -1990,6 +2023,7 @@ describe("Python receiver member navigation", () => {
   });
 
   it("reports a possible partner when a qualified base is outside the star export list", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const files = {
       "events.py":
         '__all__ = ["other"]\nclass Policy:\n    factory = 0\n    def make(self): return self.factory\ndef other(): pass\n',
@@ -2020,6 +2054,7 @@ describe("Python receiver member navigation", () => {
   });
 
   it("keeps chained reads and writes partial when instance declarations share a slot", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const files = {
       "owners.py": [
         "class Parent:",
@@ -2090,6 +2125,7 @@ describe("Python receiver member navigation", () => {
   });
 
   it("does not advertise a safe rename that would leave a Python slot string unchanged", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const sources = {
       "models.py": "class Slotted:\n    __slots__ = ('item',)\n    def __init__(self): self.item = 1\n",
       "decoy.py": "class Other:\n    item = 2\n",
@@ -2216,6 +2252,10 @@ describe("Python receiver member navigation", () => {
       false,
     ],
   ] as const)("guards attribute receiver proof for %s", async (...[_name, attribute, methods, proven, inferred]) => {
+    useTypeScriptEngine(
+      "a call of a Python class",
+      /direct constructors|typed parameter and default|untyped parameter|mutated parameter|disagreeing annotations|other union|container type|class object|non-nominal alias|shadowed wrapper|local rebinding shadows the class annotation|competing constructor|tuple target|delete|grouped delete|augmented assignment|computed setattr|literal setattr|second default|external receiver write|unresolved callback|property wins/,
+    );
     const lines = [
       "import repo as model",
       "from repo import Repo",
@@ -2267,6 +2307,7 @@ describe("Python receiver member navigation", () => {
       writer: "from decoy import Repo as Other\nclass Parent:\n    def reset(self): self.repo = Other()\n",
     },
   ])("includes inferred calls without complete coverage beside $scenario", async ({ base, baseImport, writer }) => {
+    useTypeScriptEngine("a Python member of a known value");
     const files = {
       ...PYTHON_ATTRIBUTE_SOURCES,
       "writer.py": writer,
@@ -2293,6 +2334,7 @@ describe("Python receiver member navigation", () => {
     ["outer", "    repo: Repo", "    def init(self): self.holder = Holder()"],
     ["inner", "    def init(self): self.repo = Repo()", "    holder: Holder"],
   ])("keeps chain references partial for an inferred %s hop", async (_hop, repo, holder) => {
+    useTypeScriptEngine("a Python member of a known value");
     await expectWrittenCalls(
       {
         ...PYTHON_ATTRIBUTE_SOURCES,
@@ -2316,6 +2358,7 @@ describe("Python receiver member navigation", () => {
   });
 
   it("renames enclosing types without renaming parameters and keeps the annotated function's static call", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     await withBatch3Fixture("cg-python-signature-consumers-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
       await expectPythonSignatureRenameAndCalls(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
     });
@@ -2439,6 +2482,7 @@ describe("Python receiver member navigation", () => {
     }
   });
   it("resolves instance attributes ahead of class attributes and keeps references separate", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-shadowed-attribute-"));
     const file = path.join(root, "models.py").replace(/\\/g, "/");
     const source = [
@@ -2861,6 +2905,7 @@ describe("Python inherited and replaced property navigation", () => {
   ];
 
   it("resolves self.count in a subclass to an inherited property, not to its __init__ write", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = [
       ...base,
       "class Child(Base):",
@@ -2885,6 +2930,7 @@ describe("Python inherited and replaced property navigation", () => {
     { name: "a class attribute that is not a property", override: "    count = 5" },
     { name: "a plain base attribute", override: "", baseOverride: true },
   ])("keeps the instance attribute ahead of $name in a nearer class", async ({ override, baseOverride }) => {
+    useTypeScriptEngine("a Python variable that several places write", /class attribute that is not a property/);
     const parent = baseOverride ? ["class Parent:", "    count = 1"] : base;
     const source = [
       ...parent,
@@ -2905,6 +2951,7 @@ describe("Python inherited and replaced property navigation", () => {
   });
 
   it("resolves self.count to the replacing getter and keeps its references partial", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = [
       "class Base:",
       "    @property",
@@ -2952,6 +2999,7 @@ describe("Python inherited and replaced property navigation", () => {
   it.each(["Left, Right", "Right, Left"])(
     "leaves self.count unresolved when Child(%s) reaches a plain attribute and a property that the bases do not order",
     async (bases) => {
+      useTypeScriptEngine("a Python variable that several places write");
       const outcome = await navigateCount(mixinSource(bases, false), [11, 13], 7);
 
       // Only the method resolution order says whether Root.count or Right.count comes first, so neither may be chosen.
@@ -2964,6 +3012,7 @@ describe("Python inherited and replaced property navigation", () => {
   it.each(["Left, Right", "Right, Left"])(
     "resolves self.count to the property when Right extends the class with the plain attribute: Child(%s)",
     async (bases) => {
+      useTypeScriptEngine("a Python variable that several places write");
       const outcome = await navigateCount(mixinSource(bases, true), [11, 13], 7);
 
       // A subclass comes before its bases in every order, so Right.count is first whichever base is listed first.
@@ -2973,6 +3022,7 @@ describe("Python inherited and replaced property navigation", () => {
   );
 
   it("resolves self.count to a property that a diamond reaches through both bases", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = [
       ...base,
       "class Left(Base):",
@@ -3027,6 +3077,7 @@ describe("Python inherited and replaced property navigation", () => {
   ])(
     "resolves self.count to the property of the class that comes first when Base is listed again: $name",
     async (row) => {
+      useTypeScriptEngine("a Python variable that several places write");
       const source = redundantBaseSource(row.baseBinding, "Branch, Base", row.uses);
       const lines = source.split("\n");
       // The first line that names `count` is the definition in `Base`: the attribute, or the property's getter.
@@ -3045,6 +3096,7 @@ describe("Python inherited and replaced property navigation", () => {
   );
 
   it("resolves self.count to the same property when the base is not listed again", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = redundantBaseSource(plainBaseBinding, "Branch", writeAndRead);
     const outcome = await navigateCount(source, [11, 13], 5);
 
@@ -3075,6 +3127,7 @@ describe("Python inherited and replaced property navigation", () => {
   it.each(["Left, Right", "Right, Left"])(
     "leaves self.count unresolved when Child(%s) reaches unrelated properties at different depths",
     async (bases) => {
+      useTypeScriptEngine("a Python variable that several places write");
       const source = unrelatedPropertiesSource(bases);
       const outcome = await navigateCount(source, [13, 15], 3);
       const right = await navigateCount(source, [], 9);
@@ -3088,6 +3141,7 @@ describe("Python inherited and replaced property navigation", () => {
   );
 
   it("keeps the instance attribute when a plain class attribute replaces the property later in the class", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = [
       "class Counter:",
       "    @property",
@@ -3160,6 +3214,7 @@ describe("Python inherited and replaced property navigation", () => {
       property: 3,
     },
   ])("keeps the property as the class-level binding with $name", async ({ lines, probes, property }) => {
+    useTypeScriptEngine("a Python variable that several places write");
     const outcome = await navigateCount(lines.join("\n"), probes, property);
 
     expect(outcome.targets).toEqual([property, property]);
@@ -3205,6 +3260,10 @@ describe("Python inherited and replaced property navigation", () => {
       target: 4,
     },
   ])("resolves self.count to the last binding that makes the property: $name", async ({ form, target }) => {
+    useTypeScriptEngine(
+      "a Python variable that several places write",
+      /getter that replaces a property\(\) assignment/,
+    );
     const lines = counterWith(form);
     const write = lines.findIndex((text) => text.includes("self.count = 3")) + 1;
     const outcome = await navigateCount(lines.join("\n"), [write, write + 2], target);
@@ -3255,6 +3314,7 @@ describe("Python inherited and replaced property navigation", () => {
       ],
     },
   ])("resolves self.count past $name to the inherited property", async ({ lines }) => {
+    useTypeScriptEngine("a Python variable that several places write");
     const write = lines.findIndex((text) => text.includes("self.count = 3")) + 1;
     const annotation = lines.findIndex((text) => text.trim() === "count: int") + 1;
     const outcome = await navigateCount(lines.join("\n"), [write, write + 2], 5);
@@ -3267,6 +3327,7 @@ describe("Python inherited and replaced property navigation", () => {
   });
 
   it("keeps the instance attribute when the subclass gives the annotated name a value", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = [
       ...base,
       "class Child(Base):",
@@ -3295,6 +3356,7 @@ describeTypeParameterReceiverRows("python", "Python PEP 695 type parameter besid
 
 describe("Python dotted imports with rebound roots", () => {
   it("keeps positioned bindings and lazy imports consistent across consumers", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-dotted-bindings-"));
     try {
       await writeFixtureFiles(root, PYTHON_DOTTED_IMPORT_FILES);

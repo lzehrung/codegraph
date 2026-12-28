@@ -201,19 +201,19 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 1. New local built from the outer name           | right      | right   | right      | right   | right   | right   | WRONG   | right   | right   | right   | right\* | right   | right   | right\* | n/a     |
 | 2. Loop, catch and header variables              | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | miss    | right   | right\* | miss\*  |
 | 3. Reassignment or redeclaration                 | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | WRONG   | right   | right\* | WRONG\* |
-| 4. A variable holding one of two types           | right      | right   | right      | WRONG   | WRONG   | right   | miss    | n/a     | right   | right   | right\* | right   | miss    | right\* | right\* |
+| 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | miss    | n/a     | right   | right   | right\* | right   | miss    | right\* | right\* |
 | 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | WRONG   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
 | 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
 | 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | WRONG\* | WRONG   | miss    | miss\*  | right\* |
 | 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | miss\*  | right   | miss    | miss\*  | n/a     |
 | 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | WRONG   | miss    | WRONG   | right   | miss\*  | miss    | WRONG   | miss\*  | miss\*  |
-| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | WRONG   | WRONG   | right   | miss    | miss    | miss    | miss    | miss\*  | WRONG   | miss    | miss\*  | miss\*  |
-| 11. Re-export, alias and star import             | right      | right   | right      | miss    | miss    | right   | miss    | right   | WRONG   | right   | miss\*  | miss    | miss    | miss\*  | right\* |
-| 12. Inner module, namespace or nested type       | right      | right   | right      | miss    | right   | right   | right   | miss    | miss    | miss    | miss\*  | miss    | right   | miss\*  | miss\*  |
-| 13. Declarations for different builds            | right      | right   | right      | WRONG\* | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | right   | right\* | right\* |
+| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | miss    | miss    | miss    | miss\*  | WRONG   | miss    | miss\*  | miss\*  |
+| 11. Re-export, alias and star import             | right      | right   | right      | right   | miss    | right   | miss    | right   | WRONG   | right   | miss\*  | miss    | miss    | miss\*  | right\* |
+| 12. Inner module, namespace or nested type       | right      | right   | right      | right   | right   | right   | right   | miss    | miss    | miss    | miss\*  | miss    | right   | miss\*  | miss\*  |
+| 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | right   | right\* | right\* |
 | 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | miss    | n/a     | miss    | WRONG   | miss\*  | miss    | miss    | miss\*  | n/a     |
 | 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | miss\*  | n/a     | WRONG   | miss\*  | WRONG\* |
-| 16. Use in text the engine does not read         | right\*    | right   | right\*    | WRONG   | miss    | right\* | right   | WRONG   | WRONG   | right   | WRONG\* | miss    | right   | right\* | right\* |
+| 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | WRONG\* | miss    | right   | right\* | right\* |
 | 17. Broken line next to a use                    | right\*    | right\* | right\*    | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* |
 | 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | miss    | right\* | right   | right   | right\* | WRONG\* |
 | 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | WRONG   | right   | right\* | miss    | miss    | miss\*  | n/a     |
@@ -228,7 +228,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | TypeScript | 15    | 7    | 0     | 0   |
 | TSX        | 15    | 7    | 0     | 0   |
 | JavaScript | 16    | 4    | 0     | 2   |
-| Python     | 11    | 5    | 4     | 2   |
+| Python     | 16    | 4    | 0     | 2   |
 | PHP        | 5     | 8    | 9     | 0   |
 | Go         | 18    | 3    | 0     | 1   |
 | Java       | 10    | 7    | 3     | 2   |
@@ -240,7 +240,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Rust       | 11    | 7    | 2     | 2   |
 | Swift      | 11    | 10   | 1     | 0   |
 | Zig        | 7     | 4    | 3     | 8   |
-| Total      | 167   | 93   | 40    | 30  |
+| Total      | 172   | 92   | 36    | 30  |
 
 ### Why each situation matters
 
@@ -269,8 +269,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 
 ### Wrong claims today
 
-- `python/two-types` (everyday): A variable that may hold either class opens only the first, and renaming either method is called safe.
-- `python/unread-text` (everyday): A word in a comment inside a function opens that function.
 - `php/header-bindings` (everyday): A loop variable inside a function is bound to the global of the same name, which the function cannot see.
 - `php/reassignment` (everyday): With `global`, each assignment is taken for a new variable: the global's list misses uses and is called complete.
 - `php/two-types` (everyday): A variable that may hold either class opens only the first, and renaming either method is called safe.
@@ -295,8 +293,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `csharp/two-meanings` (usual): Renaming a local also renames the member of an anonymous object, and calls it safe.
 - `ruby/build-variants` (usual): A call with two conditional definitions opens one of them, and renaming it is called safe.
 - `zig/rename-target` (usual): A new name that a function inside a nested struct declares is accepted.
-- `python/neighbour-import` (rare): `from app.util import` opens `util.py` although the package `util/` wins, and the rename of the package function is called safe.
-- `python/build-variants` (rare): Renaming either `TYPE_CHECKING` variant is called safe while the other branch keeps the old name.
 - `php/neighbour-import` (rare): An unqualified built-in call in a namespace opens a same-named function of another namespace.
 - `php/rename-target` (rare): The name of a built-in function is accepted.
 - `java/local-from-outer` (rare): The references of a local list the call of the method with the same name.
@@ -313,8 +309,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 ### Misses today
 
 - `js/parameter-names` (everyday): A property that only a constructor assigns has no declaration, so its uses lead nowhere.
-- `python/parameter-names` (everyday): A keyword argument is missed by the parameter's references, so the list is partial.
-- `python/two-meanings` (everyday): A dataclass keyword argument is not a use of the field.
 - `php/parameter-names` (everyday): A named argument is missed by the parameter's references, so the list is partial.
 - `php/two-meanings` (everyday): A named argument to a promoted constructor parameter is not a use of the property.
 - `php/static-and-mixin` (everyday): Static calls through an object and trait methods are not found.
@@ -352,8 +346,8 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `tsx/static-and-mixin` (usual): What a mixin function returns and what a program adds while it runs is not followed, and the rename of a member is refused.
 - `js/neighbour-import` (usual): A new name that differs from the old one only in the size of its letters is refused, because a file system can take both for one.
 - `js/static-and-mixin` (usual): What a program adds to a class while it runs is not followed, and the rename of a member is refused.
-- `python/re-export` (usual): Renaming a name that a package re-exports or a private name is refused.
-- `python/nesting` (usual): A method inherited from a nested base class is not found.
+- `python/parameter-names` (usual): The parameter of a method has the same name in the methods that it overrides, so its rename is refused. A label is not followed through `**`.
+- `python/two-meanings` (usual): The rename of a dataclass field is refused where a string has its name.
 - `php/re-export` (usual): Renaming an imported function or class is refused, and calls through them have no edge.
 - `php/two-spellings` (usual): Calls that differ only in letter case are missed; the rename is refused.
 - `php/unread-text` (usual): A method called on `(new Store())` directly is not found.
@@ -391,6 +385,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `tsx/split-body` (rare): Nothing says which scripts run in one program, so a bare name that a part in another file can mean stays open.
 - `js/two-spellings` (rare): The preview refuses an edit where the source spells the name with an escape.
 - `python/type-and-value` (rare): Renaming an enum member named like a class is refused.
+- `python/build-variants` (rare): A call that can mean either `TYPE_CHECKING` variant is no edge.
 - `php/type-and-value` (rare): A module-level construction has no call edge.
 - `go/redeclared-member` (rare): The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.
 - `java/redeclared-member` (rare): A field and a method with one name are both unresolved through the object.

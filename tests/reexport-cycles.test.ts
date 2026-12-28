@@ -17,6 +17,7 @@ import {
   buildConsumerAgreementFixture,
   disposeConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("graph edge provenance", () => {
   it("retains the precise, higher-confidence edge when target identity collides", () => {
@@ -198,6 +199,7 @@ describe("Circular re-exports resolution", () => {
   });
 
   it.each(["[]", '["other"]'])("keeps __all__ exclusions in Python star re-exports with %s", async (all) => {
+    useTypeScriptEngine("a Python name with several bindings");
     const fixture = await buildConsumerAgreementFixture("cg-python-star-all-", {
       "pkg/__init__.py": "",
       "pkg/left.py": "def target():\n    return 1\n",

@@ -19,6 +19,7 @@ import {
   type CheckedBuild,
   type WarmBuild,
 } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const PYTHON_MONOREPO_MANIFEST = '[project]\nname = "PKG"\nversion = "0.0.1"\n';
 
@@ -203,6 +204,10 @@ function hasSeparateTarget(row: ImportCase): row is TargetedCase {
 
 describe("Python import roots", () => {
   it.each(cases)("uses only the real target for $name", async (row) => {
+    useTypeScriptEngine(
+      "a Python list that needs no doubt",
+      /absolute alias in a regular package|absolute import under an uninitialized namespace directory|absolute import from the project root with an initializer|absolute import of the importing file\\'s stdlib namesake|sibling of a standalone script|sibling of a pytest test without an initializer|manifest-rooted import of an initializer\\'s own package|qualified self-import from the declared source root|absolute import beside an initializer-chain gap|absolute import of a stdlib namesake in a monorepo package/,
+    );
     const root = await roots.create("cg-python-absolute-");
     const files = { ...row.files, [row.decoy]: FUNCTION, [row.importer]: row.source };
     await writeFiles(root, files);
@@ -259,6 +264,10 @@ describe("Python import roots", () => {
   it.each(cases.filter(hasSeparateTarget))(
     "reports the use as a reference, rename edit and call of the real target for $name",
     async (row) => {
+      useTypeScriptEngine(
+        "the partners of a Python name",
+        /absolute named import in an initialized stub package|absolute star import in a package initializer|manifest-rooted import of an initializer\\'s own package|absolute import beside an initializer-chain gap|relative import beside a root-level namesake/,
+      );
       const root = await roots.create("cg-python-absolute-");
       const { target } = row;
       await writeFiles(root, {
@@ -372,6 +381,7 @@ describe("Python import roots", () => {
   }
 
   it.each(warmModes)("tracks package and sibling changes in a $name", async (warm) => {
+    useTypeScriptEngine("a Python project in another one");
     await walkPackageChanges(warm, async (result, root, expected) => {
       for (const file of importers) {
         expect(await definitionLocation(result, root, { file, ...site })).toBe(expected && `${expected}:1`);
@@ -380,6 +390,7 @@ describe("Python import roots", () => {
   });
 
   it.each(warmModes)("moves references, renames and calls with the import root in a $name", async (warm) => {
+    useTypeScriptEngine("a Python project in another one");
     await walkPackageChanges(warm, async (result, root, expected) => {
       const exists = (file: string): Promise<boolean> =>
         fsp.access(path.join(root, file)).then(

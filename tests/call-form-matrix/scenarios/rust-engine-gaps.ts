@@ -2,12 +2,12 @@
  * Where the Rust engine answers a scenario wrongly or cautiously, for the languages that it owns. The harness checks each
  * list exactly, so a fix has to take its entry out.
  */
-import type { EngineDifference } from "../../helpers/engine-differences.js";
+import type { useTypeScriptEngine } from "../../helpers/engine.js";
 import type { ScenarioGap } from "../types.js";
 import { SCENARIO_GAPS } from "./gaps.js";
 
 /** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
-export const RUST_ENGINE_CELLS: Readonly<Record<string, EngineDifference>> = {
+export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTypeScriptEngine>[0]>> = {
   "go/typed-interface-receiver": "an interface method",
   "go/untyped-shadow": "a local value",
   "go/unproven-local-named-like-type": "a local value",
@@ -27,6 +27,19 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, EngineDifference>> = {
   "tsx/split-generic-method-optional": "a name on two lines",
   "tsx/split-generic-method-readonly": "a name on two lines",
   "tsx/split-generic-method-readonly-optional": "a name on two lines",
+  "python/member-read": "a Python attribute that a function reads",
+  "python/packaged-source-root": "a Python project in another one",
+  "python/keyword-argument-label": "a Python argument label",
+  "python/recursive-keyword-argument-label": "a Python argument label",
+  "python/rebound-recursive-keyword-argument-label": "a Python argument label",
+  "python/self-keyword-argument-label": "a Python argument label",
+  "python/static-receiver-keyword-only-shadow": "a Python argument label",
+  "python/bare-call": "a Python list with a doubt",
+  "python/bare-call-decorated-export": "a Python list with a doubt",
+  "python/bare-call-conditional-closure": "a Python name with several bindings",
+  "python/bare-call-rebound-closure": "a Python name with several bindings",
+  "python/bare-call-eager-after-rebound-def": "a Python name with several bindings",
+  "python/construction": "a call of a Python class",
 };
 
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
@@ -198,11 +211,38 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.",
     failures: ["cautious: rename mix to Write: says unsafe", "cautious: rename st to Title: says unsafe"],
   },
+  "python/type-and-value": {
+    frequency: "rare",
+    reason: "Renaming an enum member named like a class is refused.",
+    failures: ["cautious: rename member to Tree: says unsafe"],
+  },
+  "python/parameter-names": {
+    frequency: "usual",
+    reason:
+      "The parameter of a method has the same name in the methods that it overrides, so its rename is refused. A label is not followed through `**`.",
+    failures: [
+      "cautious: definition u1: not found",
+      "cautious: references um: misses u1",
+      "cautious: rename kw to heading: says unsafe",
+      "cautious: rename um to heading: says unsafe",
+      "cautious: rename p2 to day: says unsafe",
+    ],
+  },
+  "python/build-variants": {
+    frequency: "rare",
+    reason: "A call that can mean either `TYPE_CHECKING` variant is no edge.",
+    failures: ["cautious: graph u1: no call edge"],
+  },
+  "python/two-meanings": {
+    frequency: "usual",
+    reason: "The rename of a dataclass field is refused where a string has its name.",
+    failures: ["cautious: rename field to title: says unsafe"],
+  },
 };
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
   if (!isRust) return SCENARIO_GAPS;
-  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !/^(?:go|js|ts|tsx)\//u.test(id));
+  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !/^(?:go|js|python|ts|tsx)\//u.test(id));
   return { ...Object.fromEntries(others), ...RUST_ENGINE_GAPS };
 }

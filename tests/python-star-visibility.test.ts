@@ -14,6 +14,7 @@ import {
   writeFiles,
   type Site,
 } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
@@ -32,6 +33,7 @@ const receiverSources = {
 };
 
 it("honors a tuple and literal += through two package levels without hiding explicit imports", async () => {
+  useTypeScriptEngine("a Python list that needs no doubt");
   const root = await roots.create("cg-python-star-names-");
   const source = {
     ...receiverSources,
@@ -99,6 +101,10 @@ it.each([
   ['__all__ = ["shown"]\n__all__[0] = "_private"', "ok"],
   ['__all__ = ["shown"]\nexports = __all__\nexports.append("_private")', "ok"],
 ] as const)("distinguishes exact, absent, and dynamic lists (%j)", async (all, privateStatus) => {
+  useTypeScriptEngine(
+    "a Python list of names that code works out",
+    /__all__ = a\.__all__ \+ b\.__all__|__all__ = \[\\"shown\\"\]\\n__all__ \+= unread|__all__ = \[\\"shown\\"\]\\nif flag:\\n    __all__ \+= extra|__all__ = \[\\"shown\\"\]\\nfor name in extra:\\n    __all__\.append\(name\)|__all__ = \[\\"shown\\"\]\\n__all__\.extend\(extra\)|__all__ = \[\\"shown\\"\]\\ndef replace\(\):\\n    global __all__\\n    __all__ = other|__all__ = \[\\"shown\\"\]\\n__all__\[0\] = \\"_private\\"|__all__ = \[\\"shown\\"\]\\nexports = __all__\\nexports\.append\(\\"_private\\"\)/,
+  );
   const root = await roots.create("cg-python-star-dynamic-");
   await writeFiles(root, {
     "mod.py": `def shown(): return 1\ndef _private(): return 2\n${all}\n`,
@@ -136,6 +142,7 @@ it.each([
 });
 
 it.each(WARM_BUILDS)("rechecks names through star re-exports after list-only edits ($name)", async (warm) => {
+  useTypeScriptEngine("a Python list of names that code works out");
   const root = await roots.create("cg-python-star-warm-");
   const file = path.join(root, leaf);
   await writeFiles(root, receiverSources);

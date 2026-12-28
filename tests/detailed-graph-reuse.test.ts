@@ -351,6 +351,7 @@ describe("incremental detailed graph: the served graph equals a cold full build"
   });
 
   it.each<SessionMode>(["memory", "disk"])("Python package, %s session", async (mode) => {
+    useTypeScriptEngine("detailed graph units");
     const edges = await checkSteps(mode, PY_FILES, PY_STEPS);
     expect(edges.get("__init__.py change")).not.toContain("app.py::main -calls-> pkg/core.py::Engine");
     expect(edges.get("__init__.py restore")).toContain("app.py::main -calls-> pkg/core.py::Engine");
@@ -474,6 +475,7 @@ describe("incremental detailed graph: base identity", () => {
 
 describe("incremental detailed graph: a shadow compare mismatch", () => {
   it("serves the full graph and turns incremental builds off for the rest of the session", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const root = await temps.create("codegraph-reuse-mismatch-");
     fs.cpSync(path.resolve("tests/samples/python"), root, { recursive: true });
@@ -555,7 +557,7 @@ describe("incremental detailed graph: a fact a reused unit lacks", () => {
   ])(
     "a reused Python unit whose receiver the global phase resolves builds in full (callable proof: $proof)",
     async ({ proof, served }) => {
-      if (proof) useTypeScriptEngine("detailed graph units");
+      useTypeScriptEngine("detailed graph units");
       const loaded = await implementation;
       const root = await temps.create("codegraph-reuse-receiver-");
       applyChanges(root, {
@@ -622,6 +624,7 @@ function failFirstRead(...suffixes: string[]): { failures: () => number; restore
 
 describe("incremental detailed graph: failures", () => {
   it("a unit that could not read another file's tree once is not kept for reuse", async () => {
+    useTypeScriptEngine("detailed graph units");
     const loaded = await implementation;
     const root = await temps.create("codegraph-reuse-flaky-dependency-");
     const cacheDir = await temps.create("codegraph-reuse-flaky-dependency-cache-");

@@ -67,4 +67,35 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
   "The tag of a component gives the prop its value, so another file uses the name in its markup.": [
     "svelte/stores/Row.svelte:3 @coverage amount: expected complete, observed partial",
   ],
+  "A Python variable is one thing. Its first write declares it, and the list has every other one.": [
+    "python/attribute-defaults/models.py:2 @coverage normalized_default: expected partial, observed complete",
+    "python/attribute-defaults/models.py:6 @coverage normalized_write: expected partial, observed complete",
+    "python/attribute-defaults/models.py:7 @rename normalized_write: expected unsafe, observed wrong_target",
+    "python/attribute-defaults/uses.py:4 @goto normalized_write: expected tests/edge-corpus/python/attribute-defaults/models.py:6, observed normalized_default",
+    "python/attribute-defaults/uses.py:7 @goto count_write: expected tests/edge-corpus/python/attribute-defaults/models.py:14, observed count_default",
+    "python/scopes/scope.py:17 @goto instanceCount: expected tests/edge-corpus/python/scopes/scope.py:12, observed classCount",
+  ],
+  "The class of the Python value is known: from an attribute of the class, or from what a property gives.": [
+    "python/attribute-receivers/attr_users.py:50 @goto not_found=save: expected not_found, observed attrSave",
+    "python/attribute-receivers/attr_users.py:50 @not-ref attrSave: expected no reference, observed 1",
+    "python/receiver-guards/property-descriptor-beats-init/main.py:14 @goto not_found=save: expected not_found, observed property-descriptor-beats-init/guard39_repo.py:4:9",
+  ],
+  "Python follows what the corpus lists as a gap.": [
+    "python/cross-file-receivers/main.py:18 @goto owner_save @known-gap missing_cross_chained_ctor: gap disappeared",
+    "python/parameter-annotations/params.py:10 @goto model_repo @known-gap wrong_python_parameter_forward_annotation: gap disappeared",
+    "python/scopes/closure_limits.py:14 @goto conditionalDef @known-gap method_compound_suite_def: gap disappeared",
+    "python/scopes/closure_limits.py:25 @goto importedHelper @known-gap closure_local_import_rebinding: gap disappeared",
+    "python/scopes/closure_limits.py:69 @coverage originalDeleted @known-gap closure_del_redefinition_coverage: gap disappeared",
+    "python/scopes/closure_limits.py:69 @coverage originalDeleted @known-gap closure_del_redefinition_coverage: expected observed=complete, got partial",
+  ],
+  "Nothing else can give the name a meaning, so the module of the package is meant, whoever loads it.": [
+    "python/imports/pkg/sub/unimported_child.py:4 @not-ref childValue: expected no reference, observed 1",
+    "python/package-star-child/pkg/__init__.py:6 @goto not_found=x: expected not_found, observed packageHelper",
+  ],
+  "A Python value of another class counts more than the written type, and nobody says which one a reader meets.": [
+    "python/receiver-guards/param-reassigned-to-other/main.py:4 @goto param_reassigned_to_other: expected tests/edge-corpus/python/receiver-guards/param-reassigned-to-other/guard36_repo.py:4, observed not_found",
+  ],
+  "A Python parameter with a written type keeps it, whatever a function without one gives back.": [
+    "python/receiver-guards/param-reassigned-unknown/main.py:6 @goto not_found=save: expected not_found, observed param_reassigned_unknown_forbidden1",
+  ],
 };

@@ -15,7 +15,7 @@ import { closeDiskCacheDatabase } from "../../src/indexer/build-cache/module-cac
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
-import { byEngine } from "./engine.js";
+import { byEngine, useTypeScriptEngine } from "./engine.js";
 import type { MatrixCell } from "../call-form-matrix/types.js";
 
 /** A call through a receiver typed by `T`: either the class `T` (a member is expected) or a type parameter `T` (none). */
@@ -432,6 +432,7 @@ export function describeTypeParameterReceiverRows(language: TypeParameterReceive
       it.each(rows.map((row) => ({ row, form: row.form })))(
         `never selects the class's members through a type-parameter receiver, and keeps the class (${mode}: $form)`,
         async ({ row }) => {
+          useTypeScriptEngine("a Python type parameter", /PEP 695 function and class/);
           await expectTypeParameterReceiverRow(row, mode);
         },
       );

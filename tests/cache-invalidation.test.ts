@@ -950,6 +950,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds a legacy Python snapshot that did not record the explicit star list", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("cg-cache-python-star-epoch-");
     const file = path.join(root, "use.py");
     await fsp.writeFile(

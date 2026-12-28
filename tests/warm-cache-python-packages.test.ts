@@ -40,6 +40,7 @@ import {
 } from "./helpers/python-src-layout-fixture.js";
 import { coldSnapshot, probeAnswers, requestAt, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -153,6 +154,7 @@ describe("warm Python source root bindings", () => {
   const use = PYTHON_SRC_DIRECT;
 
   it.each(WARM_BUILDS)("matches cold through manifest and package changes ($name)", async (warm) => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await roots.create("cg-py-src-warm-");
     const files: Record<string, string> = {
       ...PYTHON_SRC_LAYOUT_FILES,
@@ -224,6 +226,7 @@ describe("warm Python source root bindings", () => {
   });
 
   it.each(WARM_BUILDS)("tracks a deep nested boundary without entering it ($name)", async (warm) => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await roots.create("cg-py-src-deep-boundary-");
     const boundary = path.join(root, "src/widget/feature/pyproject.toml");
     const backup = path.join(root, "src/widget/feature/old.toml");
@@ -283,6 +286,7 @@ describe("warm Python source root bindings", () => {
   });
 
   it("keeps exact alias edits and graph targets, then refuses to rename either package candidate", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await roots.create("cg-py-src-rename-");
     const disk = { ...SETTINGS, cache: "disk" } as const;
     const flat = "widget/core.py";
@@ -373,6 +377,7 @@ describe("warm Python source root bindings", () => {
   });
 
   it("rechecks a same-stat root manifest in agent and review sessions", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await roots.create("cg-py-src-session-manifest-");
     const disk = { ...SETTINGS, cache: "disk" } as const;
     const manifest = path.join(root, "pyproject.toml");
@@ -409,6 +414,7 @@ describe("warm Python source root bindings", () => {
   });
 
   it("keeps the existing lookup when only a nested project declares a source root", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await roots.create("cg-py-src-nested-session-");
     const disk = { ...SETTINGS, cache: "disk" } as const;
     const nested = "src/standalone";
@@ -451,6 +457,7 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
   it.each(WARM_BUILDS)(
     "binds the package attribute once the submodule is deleted, and the submodule once it returns ($name)",
     async (warm) => {
+      useTypeScriptEngine("the name of a Python module");
       const root = await roots.create("cg-py-submodule-delete-");
       const submodules = {
         "pkg/mod.py": "def value():\n    return 1\n",
@@ -521,6 +528,7 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
   it.each(namespaceDirectoryCases)(
     "rebinds the importers of a namespace package directory that $change ($name)",
     async ({ warm, keepsDataFile, user }) => {
+      useTypeScriptEngine("module rows");
       const root = await roots.create("cg-py-namespace-delete-");
       const thing = { "pkg/nsp/thing.py": "def helper():\n    return 4\n" };
       await writeFiles(root, {
@@ -550,6 +558,7 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
   it.each(WARM_BUILDS)(
     "follows a package initializer that gains and loses the attribute a submodule competes with ($name)",
     async (warm) => {
+      useTypeScriptEngine("module rows");
       const root = await roots.create("cg-py-initializer-");
       const initializer = "def helper():\n    return 0\n";
       await writeFiles(root, {
@@ -584,6 +593,7 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
   it.each(WARM_BUILDS)(
     "binds a module added to a namespace package, and the package attribute once it is deleted ($name)",
     async (warm) => {
+      useTypeScriptEngine("the name of a Python module");
       const root = await roots.create("cg-py-namespace-add-");
       await writeFiles(root, {
         "ns/a.py": "x = 1\n",
@@ -634,6 +644,7 @@ describe("warm builds and a Python module no listing names", () => {
   it.each(WARM_BUILDS)(
     "keeps its bindings when an ignored submodule appears or goes: a documented limit ($name)",
     async (warm) => {
+      useTypeScriptEngine("a Python module that Git ignores");
       const root = await roots.create("cg-py-ignored-limit-");
       await writeFiles(root, FILES);
       const primed = await warmMatchingCold(warm, root);
@@ -655,6 +666,7 @@ describe("warm builds and a Python module no listing names", () => {
   );
 
   it.each(WARM_BUILDS)("binds the ignored submodule once the importer changes ($name)", async (warm) => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await roots.create("cg-py-ignored-importer-");
     await writeFiles(root, FILES);
     await warmMatchingCold(warm, root);
@@ -668,6 +680,7 @@ describe("warm builds and a Python module no listing names", () => {
   });
 
   it.each(WARM_BUILDS)("binds the ignored submodule once the package initializer changes ($name)", async (warm) => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await roots.create("cg-py-ignored-initializer-");
     await writeFiles(root, FILES);
     await warmMatchingCold(warm, root);
@@ -727,6 +740,7 @@ describe("the detailed graph a disk session serves for a Python module no listin
   }
 
   it("is not the earlier graph after the cache is rebuilt from scratch with an ignored submodule bound", async () => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await roots.create("cg-py-ignored-session-");
     await writeFiles(root, {
       ".gitignore": "pkg/hidden.py\npkg/hiddenpkg/\n",
@@ -814,6 +828,7 @@ describe("the detailed graph a disk session serves for a Python module no listin
   }
 
   it("follows an ignored stub that appears and goes, from the graph snapshot that the state before it wrote", async () => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await roots.create("cg-py-ignored-stub-");
     await writeFiles(root, MODULE_FILES);
     const graphSnapshot = detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS);
@@ -857,6 +872,7 @@ describe("the detailed graph a disk session serves for a Python module no listin
   }
 
   it("is not read as proof that no unlisted module is bound when an older build wrote it", async () => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await roots.create("cg-py-older-snapshot-");
     await writeFiles(root, MODULE_FILES);
     const graphSnapshot = detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS);
@@ -886,6 +902,7 @@ describe("the detailed graph a disk session serves for a Python module no listin
   ] as const)(
     "binds what a cold build binds when an older build wrote the snapshot: $name",
     async ({ hidden, kind, sidecar }) => {
+      useTypeScriptEngine("a Python module that Git ignores");
       const root = await roots.create("cg-py-older-snapshot-bound-");
       await writeFiles(root, MODULE_FILES);
       if (hidden !== "never") await writeFiles(root, { "pkg/hidden.py": "def run():\n    return 1\n" });
@@ -966,6 +983,7 @@ describe("the project snapshot of a Python project", () => {
   });
 
   it("is signed by the ignored Python file an import binds", async () => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await roots.create("cg-py-signing-ignored-");
     await writeFiles(root, IGNORED_FILES);
     const index = await buildProjectIndex(root, { ...SETTINGS, cache: "memory" });
@@ -1005,6 +1023,7 @@ describe("the project snapshot of a Python project", () => {
   });
 
   it("is reused by an update that changes nothing, while an import binds an ignored file", async () => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await roots.create("cg-py-reuse-ignored-");
     await writeFiles(root, IGNORED_FILES);
     const options = { ...SETTINGS, cache: "disk" } as const;

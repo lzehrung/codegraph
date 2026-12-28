@@ -62,7 +62,7 @@ export function selectEngine(
     const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
     if (!support) continue;
     const family = dependencyFamilyOfLanguage(support.id);
-    const isPorted = !!support.rustEngineManifests && (choice.hasTrials || !support.isOnTrial);
+    const isPorted = !!support.rustEngineManifests;
     found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted });
     if (isPorted && choice.isRust && !redirects) languages.set(file, support.id);
   }

@@ -73,6 +73,7 @@ import {
 } from "./helpers/header-callable-fixture.js";
 
 it("includes both Python self-import member uses in an unsafe preview of a cyclic namespace", async () => {
+  useTypeScriptEngine("the partners of a Python name");
   const root = await mkTmpDir("cg-python-self-import-rename-");
   await writeFixtureFiles(root, {
     "use_self/__init__.py": "",
@@ -283,6 +284,7 @@ async function expectWarmSupertypeRenames(
 }
 
 it("points at Python rename partners without editing them, including after warm rebuilds", async () => {
+  useTypeScriptEngine("the partners of a Python name");
   const base = "pkg/base.py";
   const partner = "pkg/one.py";
   const moved = "pkg/two.py";
@@ -376,6 +378,7 @@ it("points at Python rename partners without editing them, including after warm 
 });
 
 it("does not confuse mangled class slots and checks __all__ from either arm of a module write", async () => {
+  useTypeScriptEngine("the partners of a Python name");
   const file = "exports.py";
   const sources = {
     [file]: ['__all__ = ["result"]', "try:", "    result = 1", "except LookupError:", "    result = 0"].join("\n"),
@@ -419,6 +422,7 @@ it("does not confuse mangled class slots and checks __all__ from either arm of a
 it.each(["def factory():", "class Outer:"])(
   "uses the visible base under %s, not the module's namesake",
   async (outer) => {
+    useTypeScriptEngine("the partners of a Python name");
     const file = "members.py";
     const sources = {
       [file]: [
@@ -473,6 +477,7 @@ it.each([
   ["concatenation", '__all__ = ["x"] + ["entry"]', 2, 21],
   ["annotated assignment", '__all__: list[str] = ["entry"]', 2, 24],
 ] as const)("points at the __all__ string written using %s", async (_form, all, line, column) => {
+  useTypeScriptEngine("a Python member of a known value");
   const file = "api.py";
   const sources = { [file]: `def entry(): return 1\n${all}\n` };
   await withBatch3Fixture("cg-python-literal-export-rename-", sources, async ({ root }) => {
@@ -528,6 +533,7 @@ it("does not warn on an aliased Python re-export when a different definition own
 
 describe("outside supertype member rename safety", () => {
   it.each(EXTERNAL_SUPERTYPE_RENAME_ROWS)("$language keeps outside member names intact", async (row) => {
+    useTypeScriptEngine("a Python member of a known value", /\bPython\b/);
     const owner = `derived.${row.extension}`;
     const bases = row.extension === "cpp" ? "bases.hpp" : `bases.${row.extension}`;
     await withBatch3Fixture(
@@ -566,6 +572,7 @@ describe("outside supertype member rename safety", () => {
   });
 
   it.each(EXTERNAL_SUPERTYPE_FORMS)("checks $form without blocking a same-named decoy", async (row) => {
+    useTypeScriptEngine("a Python name with several bindings", /\bPython\b/);
     const owner = `derived.${row.extension}`;
     const decoy = `decoy.${row.extension}`;
     const sources = { [owner]: row.owner, [decoy]: row.decoy };
@@ -1673,6 +1680,7 @@ describe("rename preview", () => {
   });
 
   it("marks renaming a Python property getter unsafe when accessor references are partial", async () => {
+    useTypeScriptEngine("the partners of a Python name");
     const root = await mkTmpDir("cg-rename-python-property-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1745,6 +1753,7 @@ describe("rename preview", () => {
     }
   });
   it("marks rename from a Python property deleter unsafe", async () => {
+    useTypeScriptEngine("the partners of a Python name");
     const root = await mkTmpDir("cg-rename-python-property-deleter-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1780,6 +1789,7 @@ describe("rename preview", () => {
   });
 
   it("renames Python instance attributes from a later write through the preferred initializer", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const root = await mkTmpDir("cg-rename-python-later-write-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(

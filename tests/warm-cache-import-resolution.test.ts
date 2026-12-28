@@ -371,6 +371,7 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
   });
 
   it("resolves a Python absolute package import once the target module is added, and unresolves it again once deleted", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const root = await mkTmpDir("cg-python-");
     try {
       const main = path.join(root, "main.py");
@@ -463,6 +464,7 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
     }
   });
   it("re-resolves `from pkg import sub` once a namespace subpackage directory gains a module", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const root = await mkTmpDir("cg-py-namespace-sub-");
     try {
       const main = path.join(root, "main.py");

@@ -26,8 +26,7 @@ const SHOWN = 20;
 /** Hands the items to processes that run a script of this directory, and gives all of their answers in order. */
 async function inProcesses(script, args, items, engine = ENGINES[0], command = process.execPath) {
   const answers = [];
-  // The Rust engine only reads Python where somebody asks for that.
-  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine, CODEGRAPH_RUST_PYTHON: "1" };
+  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine };
   let next = 0;
   async function work() {
     while (next < items.length) {

@@ -8,11 +8,13 @@ import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { enableDependencyRecording } from "../src/indexer/dependency-recorder.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { coldSnapshot, detailedEdges, requestAt, siteOf, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
 
 it.each(["memory", "disk"] as const)("refreshes Swift owners on %s builds", async (cache) => {
+  useTypeScriptEngine("detailed graph units");
   const root = await roots.create("cg-swift-owner-memo-");
   const cacheDir = await roots.create("cg-swift-owner-cache-");
   const options = { cache, cacheDir, threads: 1, logLevel: "silent" } as const;

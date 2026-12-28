@@ -101,7 +101,7 @@ it("Mixed: staged callers, refused reads, case and old timestamps", async () => 
       "go.mod": "module example.test/mixed\n\ngo 1.22\n",
       "helper.go": "package mixed\n\nfunc Help() int { return 1 }\nfunc Use() int { return Help() }\n",
     },
-    families: { js: { files: 4 }, python: { files: 1, fallback: "unported-family" }, go: { files: 1 } },
+    families: { js: { files: 4 }, python: { files: 1 }, go: { files: 1 } },
     steps: [
       {
         name: "initial graph",

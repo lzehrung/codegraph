@@ -1,9 +1,10 @@
 /**
- * The Rust engine answers for Go, JavaScript and TypeScript unless `CODEGRAPH_ENGINE=typescript` asks for the other one. The same tests
- * run with both (`npm test` and `npm run test:engine:off`), and here stands everything that keeps a test from asking both for the same.
+ * The Rust engine answers for Go, JavaScript, TypeScript and Python unless `CODEGRAPH_ENGINE=typescript` asks for the
+ * other one. The same tests run with both (`npm test` and `npm run test:engine:off`), and here stands everything that
+ * keeps a test from asking both for the same.
  */
 import path from "node:path";
-import { onTestFinished } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
@@ -71,8 +72,13 @@ function askTypeScriptEngine(): () => void {
 /**
  * Lets the TypeScript engine index in the current test. The test looks into a part that only that engine has, or it states answers of
  * that engine step by step where the table of differences says what the Rust engine answers.
+ * With `rows`, only the tests of a table whose title matches do so.
  */
-export function useTypeScriptEngine(_why: TypeScriptEnginePart | EngineDifference): void {
+export function useTypeScriptEngine(
+  _why: TypeScriptEnginePart | EngineDifference | DifferenceAfterEdit,
+  rows?: RegExp,
+): void {
+  if (rows && !rows.test(expect.getState().currentTestName ?? "")) return;
   onTestFinished(askTypeScriptEngine());
 }
 
@@ -123,7 +129,19 @@ type DifferenceAfterEdit =
   | "a Go package file known only by its words"
   | "Go interface satisfaction without a textual reference"
   | "a TypeScript member reached through a known value"
-  | "a proven member without a confidence discount";
+  | "a proven member without a confidence discount"
+  /** No build follows an import into a module that Git ignores, so a warm and a cold build agree. */
+  | "a Python module that Git ignores"
+  /** The place of a call through `a.b.name` starts at the module that has the name. */
+  | "a chain of Python modules"
+  /** Nobody knows what a function without written types gives back, also if it is a class to extend. */
+  | "a base that a Python function returns"
+  /** The graph has an edge for a name that a function takes from another module, and none for the attribute of a value. */
+  | "a Python attribute that a function reads"
+  /** The grammar reads a file with only carriage returns in another way. */
+  | "a Python file with old line ends"
+  /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
+  | "the documentation of a Python name";
 
 /** What a test expects of the engine that answers in this run. */
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {

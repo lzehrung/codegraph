@@ -9,7 +9,7 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
@@ -559,6 +559,7 @@ describe("a label that can name a parameter", () => {
   ])(
     "leaves a %s parameter partial at its label only in a call of its function",
     async (_language, file, source, site) => {
+      useTypeScriptEngine("a Python argument label", /\bPython\b/);
       const { root, index } = await project({ [file]: source });
       const { state, unaccountedOccurrence } = (await referencesAt(root, index, { file, ...site })).referenceCoverage;
       const called = source.indexOf("width", source.lastIndexOf("area("));
@@ -588,6 +589,7 @@ describe("a label that can name a parameter", () => {
   });
 
   it("reads a constructor's label under the name of its type and in a subclass", async () => {
+    useTypeScriptEngine("a Python argument label");
     const box = "class Box:\n    def __init__(self, width=0):\n        self.size = width\n";
     const target = { file: "box.py", line: 2, token: "width" };
     const direct = "from box import Box\n\nprint(Box(width=3))\n";
@@ -818,6 +820,7 @@ describe("a new name that a star export already gives to someone else", () => {
   });
 
   it("refuses a name that a later Python star import would hide, unless `__all__` stops it", async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const files = {
       "pkg/a.py": "def draw():\n    return 2\n",
       "pkg/b.py": "def paint():\n    return 1\n",

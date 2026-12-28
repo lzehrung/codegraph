@@ -279,6 +279,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
+    useTypeScriptEngine("a Python member of a known value", /\bPython\b/);
     if (fixture.name.startsWith("Go") && fixture.omitWithCollector) useTypeScriptEngine("reference collector");
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;

@@ -28,7 +28,7 @@ import { createTempProjectRoot } from "./helpers/filesystem.js";
 const BUILD: BuildOptions = { cache: "memory", threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const LIB = "export function run(): void {}\nexport function walk(): void {}\n";
 const USER = 'import { run, walk } from "./lib";\nrun();\nwalk();\n';
-const NOTES = "def note():\n    pass\n\nnote()\n";
+const NOTES = "def note\nend\n\nnote\n";
 
 let root: string;
 
@@ -37,7 +37,7 @@ beforeEach(async () => {
   root = await createTempProjectRoot("cg-rust-updates-", [
     { path: "lib.ts", contents: LIB },
     { path: "user.ts", contents: USER },
-    { path: "notes.py", contents: NOTES },
+    { path: "notes.rb", contents: NOTES },
   ]);
 });
 
@@ -301,7 +301,7 @@ describe("an update of the Rust engine", () => {
       expect(shown(next)).toEqual(shown(modulesOf(await buildProjectIndex(root, { ...BUILD, cache: "off" }))));
       const news = [...next].filter(([name, module]) => module !== last.get(name)).map(([name]) => name);
       last = next;
-      return news.filter((name) => name !== "notes.py");
+      return news.filter((name) => name !== "notes.rb");
     };
     expect(await update()).toEqual([]);
     await write("lib.ts", `// moved\n${LIB}`);
@@ -332,7 +332,7 @@ describe("an update of the Rust engine", () => {
     await write("lib.ts", `// moved\n${LIB}`);
     const next = await build();
     const kept = next.filter((module) => first.includes(module)).map(({ file }) => path.basename(file));
-    expect(kept).toEqual(["app.js", "notes.py", "user.ts"]);
+    expect(kept).toEqual(["app.js", "notes.rb", "user.ts"]);
     expect(next.find(({ file }) => file.endsWith("app.js"))?.angularJsFacts).toBeDefined();
     expect(plain(next)).toEqual(plain(await modulesOf(buildProjectIndex(root, { ...BUILD, cache: "off" }))));
     expect(plain(first)).toEqual(before);
@@ -404,7 +404,7 @@ describe("an update of the Rust engine", () => {
     );
     // Receiver calls of the other engine compare their names with those of every function.
     await write(
-      "notes.py",
+      "notes.rb",
       "class Store:\n    def get(self):\n        pass\n\n\ndef note(store: Store):\n    store.get()\n",
     );
     const index = await buildProjectIndex(root, BUILD);
@@ -414,7 +414,7 @@ describe("an update of the Rust engine", () => {
     expect(edges.map(({ label }) => label)).toEqual(expect.arrayContaining(["calls", "member_of"]));
     const isUnread = (module: ModuleIndex): boolean => !!Object.getOwnPropertyDescriptor(module, "locals")?.get;
     const read = [...index.byFile.values()].filter((module) => !isUnread(module));
-    expect(read.map(({ file }) => path.basename(file))).toEqual(["notes.py"]);
+    expect(read.map(({ file }) => path.basename(file))).toEqual(["notes.rb"]);
   });
 
   it("lets go of every state but the newest, also of those whose lists somebody has read", async () => {

@@ -12,6 +12,7 @@ import {
   WARM_BUILDS,
   writeFiles,
 } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
@@ -74,6 +75,7 @@ it.each([
   ["from missing import *\n", "not_found", "not_found"],
   ["from dynamic import *\n", "not_found", "not_found"],
 ] as const)("applies later bindings only to the uses after the load (%j)", async (later, target, receiver) => {
+  useTypeScriptEngine("a Python module that competes with a name");
   const root = await roots.create("cg-python-child-rebind-");
   await writeFiles(root, {
     ...sources,
@@ -111,6 +113,10 @@ it.each([
 ] as const)(
   "keeps a repeated or conditional local from exposing the child (%j, %j)",
   async (earlier, later, target) => {
+    useTypeScriptEngine(
+      "a Python module that competes with a name",
+      /child = None\\n", "child = 2\\n|def child\(\): return 0\\n", "def child\(\): return 2\\n|", "if flag:\\n    child = 2\\n|", "def lazy\(\):\\n    from \. import child\\n    return child\\n|from prior import \*\\n", "if flag:\\n    child = 2\\n|", "if flag:\\n    class child:\\n        @staticmethod\\n        def hit\(\): return 2\\n|def child\(\): return 0\\n", "/,
+    );
     const root = await roots.create("cg-python-child-local-");
     const consumers = [external, { ...external, file: "named.py" }, { ...external, file: "star.py" }];
     await writeFiles(root, {
@@ -154,6 +160,7 @@ it.each([
 );
 
 it("does not expose a child that a conditional module import can replace", async () => {
+  useTypeScriptEngine("a Python module that competes with a name");
   const root = await roots.create("cg-python-child-conditional-");
   await writeFiles(root, {
     ...sources,
@@ -208,6 +215,10 @@ it.each([
   ["", `${child}:2:5`],
   ["from competing import *\n", "not_found"],
 ] as const)("allows a dynamic star to preserve, but not restore, the same child (%j)", async (competing, target) => {
+  useTypeScriptEngine(
+    "a Python module that competes with a name",
+    /^(?:allows a dynamic star to preserve, but not restore, the same child \(""\))$/,
+  );
   const root = await roots.create("cg-python-child-same-star-");
   await writeFiles(root, {
     ...sources,
@@ -225,6 +236,7 @@ it.each([
 });
 
 it.each(WARM_BUILDS)("tracks removal and restoration of a direct package load ($name)", async (warm) => {
+  useTypeScriptEngine("a Python module that this file does not load");
   const root = await roots.create("cg-python-child-warm-");
   await writeFiles(root, sources);
   try {

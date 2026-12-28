@@ -3,6 +3,7 @@ import { expectGoto, expectReferences, withBatch3Fixture } from "./helpers/cshar
 import { markedSource } from "./helpers/marked-source.js";
 import { editKeys, placeKeys, previewRenameAt } from "./helpers/rename-edits.js";
 import { coldSnapshot, detailedEdges } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("Python forward annotations", () => {
   it.each(["from __future__ import annotations", ""])("links unique later declarations (%j)", async (future) => {
@@ -75,6 +76,7 @@ describe("Python forward annotations", () => {
   });
 
   it("withholds competing later names and keeps their renames unsafe", async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const source = markedSource("models.py", [
       "from __future__ import annotations",
       'def f(value: Conflict) -> "Conflict": return value  # ambiguous use',
