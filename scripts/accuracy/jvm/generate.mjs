@@ -15,6 +15,7 @@ if (!toolchain || !pinned || extra.length) {
 const selected = projects(pinned, only);
 if (!selected.length) throw new Error("No matching JVM projects.");
 const start = performance.now();
+const fingerprint = judgeSha();
 const result = await runJudge(toolchain, "collect", selected);
 const output = new Map();
 const sets = selected.map((project, index) => {
@@ -45,9 +46,10 @@ const sets = selected.map((project, index) => {
     diagnostics: data.diagnostics,
   };
 });
+if (judgeSha() !== fingerprint) throw new Error("The JVM judge changed while generating answers.");
 output.set(
   "manifest.json",
-  Buffer.from(`${JSON.stringify({ version: FORMAT_VERSION, ...tools, judgeSha256: judgeSha(), sets }, null, 2)}\n`),
+  Buffer.from(`${JSON.stringify({ version: FORMAT_VERSION, ...tools, judgeSha256: fingerprint, sets }, null, 2)}\n`),
 );
 const { changed, bytes } = writeChanged(destination, output);
 console.log(
