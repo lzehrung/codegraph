@@ -98,7 +98,7 @@ goto installer-preservation/src/mcp/server.ts:7:75 "request" -> ok installer-pre
 goto installer-preservation/src/mcp/server.ts:7:83 "method" -> ok installer-preservation/src/mcp/server.ts:2:3-2:9 variable "method" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto installer-preservation/tests/installer.test.ts:11:12 "choice" -> ok installer-preservation/tests/installer.test.ts:9:11-9:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/tests/installer.test.ts:11:19 "preserveExisting" -> ok installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto installer-preservation/tests/installer.test.ts:11:37 "toBeTruthy" -> not_found "Declared outside the project"
+goto installer-preservation/tests/installer.test.ts:11:37 "toBeTruthy" -> not_found "The type of the receiver is not known"
 goto installer-preservation/tests/installer.test.ts:11:5 "expect" -> not_found "Declared outside the project"
 goto installer-preservation/tests/installer.test.ts:12:12 "choice" -> ok installer-preservation/tests/installer.test.ts:9:11-9:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/tests/installer.test.ts:12:19 "configuration" -> ok installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -121,7 +121,7 @@ goto installer-preservation/tests/installer.test.ts:1:20 "expect" -> not_found "
 goto installer-preservation/tests/installer.test.ts:1:28 "it" -> not_found "Declared outside the project"
 goto installer-preservation/tests/installer.test.ts:21:12 "choice" -> ok installer-preservation/tests/installer.test.ts:19:11-19:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/tests/installer.test.ts:21:19 "preserveExisting" -> ok installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto installer-preservation/tests/installer.test.ts:21:37 "toBeFalsy" -> not_found "Declared outside the project"
+goto installer-preservation/tests/installer.test.ts:21:37 "toBeFalsy" -> not_found "The type of the receiver is not known"
 goto installer-preservation/tests/installer.test.ts:21:5 "expect" -> not_found "Declared outside the project"
 goto installer-preservation/tests/installer.test.ts:22:12 "choice" -> ok installer-preservation/tests/installer.test.ts:19:11-19:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/tests/installer.test.ts:22:19 "configuration" -> ok installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" prov={"backend":"native","confidence":"high","resolution":"member-access"}

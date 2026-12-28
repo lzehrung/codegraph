@@ -538,6 +538,121 @@ fn a_name_without_a_type_holds_whatever_code_gives_it() {
     assert_eq!(at("main.ts", "const all = []\nall.push(new First())\nall[0].run()"), unknown);
 }
 
+/// Nobody here reads a package. It is foreign itself, and so is a class of it, but whatever else it has can be a value that
+/// the project handed to it. The platform says what its own names have.
+#[test]
+fn what_a_package_has_can_be_a_value_of_the_project() {
+    let unknown = "Unresolved(UnknownReceiver)";
+    let at = |path: &str, body: &str| {
+        let lead = "import lib, { box, Box, Row } from 'outside'\nimport * as all from 'outside'\n";
+        let source = format!("{lead}{body}\n");
+        ask(&Fixture::new(&[(path, &source)]).now(), path, &source, ".|run").join(", ")
+    };
+    let foreign = [
+        "lib.run()",
+        "all.run()",
+        "(await import('outside')).run()",
+        "import { default as kit } from 'outside'\nkit.run()",
+        "new Box().run()",
+        "const it = new all.Box(1)\nit.run()",
+        "class Own extends Box { go() { this.run() } }",
+        "class Own extends lib.Box { go() { super.run() } }",
+        "process.env.run()",
+        "import fs from 'node:fs'\nfs.constants.run()",
+        "import { constants } from 'fs'\nconstants.run()",
+        "(await import('node:fs')).constants.run()",
+        "import data from 'outside/data.json'\ndata.deep.run()",
+        "class Own extends Error { go() { this.message.run() } }",
+        "new Map().run()",
+    ];
+    let handed = [
+        "box.run()",
+        "const it = box\nit.run()",
+        "lib.box.run()",
+        "all.box.it.run()",
+        "const { box: { it } } = lib\nit.run()",
+        "(await import('outside')).box.run()",
+        "import { box } from 'npm:outside'\nbox.run()",
+        "lib.make().run()",
+        "(await lib.later).run()",
+        "for (const each of lib.each) each.run()",
+        "new Box().it.run()",
+        "new Box({ run() {} }).run()",
+        "(await new Box()).run()",
+        "class Own extends Box {}\nclass Far extends Own { go() { this.it.run() } }",
+        "const it = flag ? lib : process\nit.it.run()",
+        "new Map().get('a').run()",
+        "new Proxy(own, {}).run()",
+    ];
+    for path in ["main.js", "main.ts"] {
+        for body in foreign {
+            assert_eq!(at(path, body), "External", "{path}: {body}");
+        }
+        for body in handed {
+            assert_eq!(at(path, body), unknown, "{path}: {body}");
+        }
+    }
+    for ty in ["Row", "all.Row", "Box.Row", "Row | null", "Partial<Row>", "CustomEvent<Row>"] {
+        let run = |body: &str| at("main.ts", &format!("const go = (it: {ty}) => {body}"));
+        assert_eq!([run("it.run()"), run("it.it.run()")], ["External", unknown], "{ty}");
+    }
+    for typed in [
+        "const go = ({ it }: Row) => it.run()",
+        "const go = <T extends Row>(it: T) => it.it.run()",
+        "const go = async (it: Promise<Row[]>) => (await it)[0].it.run()",
+        "interface One extends Two, Row {}\ninterface Two extends One {}\nconst go = (it: Two) => it.it.run()",
+    ] {
+        assert_eq!(at("main.ts", typed), unknown, "{typed}");
+    }
+}
+
+/// What a package wrote about its types hides nothing that the project declares beside them.
+#[test]
+fn a_type_of_a_package_hides_no_member_beside_it() {
+    let unknown = "Unresolved(UnknownReceiver)";
+    let at = |ty: &str, quote: &str| {
+        let lead = "import { Row, Of, kit, make } from 'outside'\nconst made = make(), mine = { run() {} }\n";
+        let types = format!("type One = {ty}\ntype Two = {{ run(): void }} & One\ntype Own = Two & Row\n");
+        let source = format!("{lead}{types}const go = (it: Own) => it.run(it.other.run)\n");
+        ask(&Fixture::new(&[("main.ts", &source)]).now(), "main.ts", &source, quote).join(", ")
+    };
+    for ty in [
+        "Omit<Row, 'a'>",
+        "Partial<Pick<Row, 'a'>>",
+        "Of<Row>",
+        "Row['a']",
+        "Exclude<Row['a'], string>",
+        "typeof kit",
+        "Omit<Of<typeof kit.Item>, 'a'>",
+        "ReturnType<typeof make>",
+        "typeof made",
+    ] {
+        assert_eq!([at(ty, "it.|run("), at(ty, "other.|run")], ["main.ts:4:14 run", unknown], "{ty}");
+        assert_eq!(at(ty, "it.|other"), "Ambiguous(UnknownReceiver)", "{ty}");
+    }
+    // One of the project can have the member as well.
+    for ty in ["Omit<typeof mine, 'a'>", "Of<typeof mine>", "Of<{ run(): void }>"] {
+        assert_eq!(at(ty, "it.|run("), format!("main.ts:4:14 run + {unknown}"), "{ty}");
+    }
+}
+
+/// Whoever takes such a value from another file has to hear when that file takes it from another module.
+#[test]
+fn a_value_of_a_package_can_come_through_another_file() {
+    let kit = |from: &str| {
+        format!("import {{ box, Box }} from '{from}'\nexport const held = box\nexport const kept = new Box()\nexport class Own extends Box {{}}\n")
+    };
+    let user = "import { held, kept, Own } from './kit'\nheld.one\nkept.two\nkept.it.three\nnew Own().four\nnew Own().it.five\n";
+    let mut project = Fixture::new(&[("kit.js", &kit("outside")), ("user.js", user)]);
+    for (from, inside) in [("node:fs", "External"), ("outside", "Unresolved(UnknownReceiver)")] {
+        let now = project.edit("kit.js", Some(&kit(from)));
+        let at = |quote: &str| ask(&now, "user.js", user, quote).join(", ");
+        assert_eq!([at(".|two"), at(".|four")], ["External"; 2], "{from}");
+        assert_eq!([at(".|one"), at(".|three"), at(".|five")], [inside; 3], "{from}");
+        assert_eq!(everything(&now), everything(&project.fresh()), "{from}");
+    }
+}
+
 /// A name that scripts share and one of the platform can take a value in any file. Only the name says so, whatever the
 /// value is.
 #[test]
