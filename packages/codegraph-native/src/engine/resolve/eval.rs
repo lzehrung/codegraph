@@ -175,6 +175,10 @@ impl<'g> Resolver<'g> {
                 return Some((item.first_type_parameter(), args.clone()));
             }
         }
+        // Nothing above gives arguments to a member that stands in no generic type.
+        if member.first_type_parameter() == 0 {
+            return None;
+        }
         let is_above = |base: &FoundBase| matches!(base.kind, BaseKind::Extends | BaseKind::Implements);
         let mut above = self.bases(key).into_iter().filter(is_above);
         above.find_map(|base| {
