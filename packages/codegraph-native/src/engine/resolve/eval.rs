@@ -95,7 +95,11 @@ impl<'g> Resolver<'g> {
         let receiver = name.of.map(|of| self.eval_value(at.at(of)));
         if let Some(outside @ Ty::Outside(_)) = receiver {
             let is_given = self.facts.is_untyped && self.reader.is_given(name.name);
-            return if is_given { Ty::Unknown } else { outside };
+            return match outside {
+                _ if is_given => Ty::Unknown,
+                Ty::Outside(Origin::Unread) => (self.rules.outside)(self, at, id, Some(&outside), &[]),
+                outside => outside,
+            };
         }
         if let (Bound::Parameter(index), false) = (name.bound, at.is_own()) {
             let symbol = Symbol { file: at.file(), stable: index as u64 };
