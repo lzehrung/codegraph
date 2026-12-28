@@ -4,13 +4,14 @@ Roslyn's `SemanticModel` binds the names. The scorer asks Codegraph at the same 
 
 ## Baseline
 
-TypeScript engine `72ab16a239dce2228c33944762bdbbd7a6dfbcd9`, Roslyn 5.9.0, with `--all-renames`:
+TypeScript engine `7187c5e42a6dacfeb76a914123be64b403ee4e29`, Roslyn 5.9.0, with `--all-renames`, in 217 seconds:
 
-| Input                 |  Right | Wrong | Missing | Undecided names | False complete | Safe previews | False safe |  Time |
-| --------------------- | -----: | ----: | ------: | --------------: | -------------: | ------------: | ---------: | ----: |
-| 50 small projects     |  1,298 |    15 |     322 |              25 |             16 |           929 |         32 |  18 s |
-| Humanizer (212 files) | 38,519 |    52 |   5,883 |             443 |              0 |             0 |          0 | 125 s |
-| NCalc.Core (43 files) |  3,016 |    31 |     362 |             651 |              0 |             0 |          0 |   9 s |
+| Input                 |  Right | Wrong | Missing | Undecided names | False complete | Safe previews | False safe |
+| --------------------- | -----: | ----: | ------: | --------------: | -------------: | ------------: | ---------: |
+| 50 small projects     |  1,298 |    15 |     322 |              25 |             16 |           929 |         32 |
+| 85 generated programs | 10,867 |   357 |     771 |               4 |              0 |             0 |          0 |
+| Humanizer (212 files) | 38,519 |    52 |   5,877 |             443 |              0 |             0 |          0 |
+| NCalc.Core (43 files) |  3,016 |    31 |     358 |             651 |              0 |             0 |          0 |
 
 The small set includes repository samples, the C# edge corpus, 22 C# scenario cells and the handwritten cases.
 
@@ -18,7 +19,7 @@ Wrong includes a project target for an outside name. Missing means no answer whe
 
 ### Causes
 
-Counts are distinct definition queries, reference lists and rename requests, respectively. The [repros](repros/) are excluded from the baseline counts.
+Counts are distinct definition queries, reference lists and rename requests, respectively. The [repros](repros/) are excluded from the baseline counts. So are the generated programs, which came later.
 
 | Cause                                                                                      | Wrong | False complete | False safe |
 | ------------------------------------------------------------------------------------------ | ----: | -------------: | ---------: |
