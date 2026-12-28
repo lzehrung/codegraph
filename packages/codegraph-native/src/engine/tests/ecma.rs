@@ -174,6 +174,124 @@ fn a_part_of_a_namespace_shows_the_others_what_it_exports() {
         let now = Fixture::new(&[("main.ts", &source)]).now();
         assert_eq!(ask(&now, "main.ts", &source, "two = |one"), [shown], "{first}");
     }
+    // Only `export` in front of the whole statement can stand in a file that describes code from elsewhere.
+    for (front, shown) in [("", "main.ts:1:7 one"), ("export ", "main.ts:2:52 one"), ("declare ", "main.ts:2:53 one")] {
+        let part = |body: &str| format!("namespace Kit {{ export namespace In {{ {body} }} }}\n");
+        let source = format!("const one = 5\n{front}{}{}", part("const one = 1"), part("export const two = one"));
+        let now = Fixture::new(&[("main.ts", &source)]).now();
+        assert_eq!(ask(&now, "main.ts", &source, "two = |one"), [shown], "{source}");
+    }
+}
+
+/// `namespace A.B {}` is short for `namespace A { export namespace B {} }`. Blanks for the missing words leave every name at
+/// its place, so all answers have to be the same, also after edits.
+#[test]
+fn a_dotted_namespace_answers_like_one_that_is_written_out() {
+    const INNER: &str = " { export namespace ";
+    let line = |line: &str| {
+        let ends = 2 * line.matches(INNER).count();
+        format!("{}{:ends$}\n", &line[..line.len() - ends], "").replace(INNER, &format!(" .{:18}", ""))
+    };
+    let kit = "const size = 5, own = 6
+/** Both. */
+namespace Kit { export namespace Part { export const box = new Box(); const own = size } }
+namespace Kit { export class Box { wide = size } const own = 1 }
+namespace Kit { export namespace Part { export namespace Deep { export const all = [box, own, Part, size] } } }
+use(Kit.Part.Deep.all, Kit.Part.box.wide)
+";
+    let files = [
+        ("add.ts", "export {}\ndeclare module './shop' { namespace Shop { export namespace In { type Line = Cost } } }\n"),
+        ("all.ts", "export {}\ndeclare global { namespace Kit { export namespace Part { type Far = Row } } }\n"),
+        ("kit.ts", kit),
+        ("lib.ts", "declare namespace Lib { export namespace Api { const row: Row; interface Row { id: 1 } } }\nLib.Api.row.id\n"),
+        ("more.ts", "namespace Kit { export namespace Part { export type Row = { id: 1 }; export const far = box } }\n"),
+        ("shop.ts", "export namespace Shop { export type Cost = 1 }\n"),
+        ("use.ts", "import { Shop } from './shop'\nlet cost: Shop.In.Line, row: Kit.Part.Row\nrow.id\n"),
+    ];
+    let dotted = files.map(|(path, text)| (path, text.lines().map(line).collect::<String>()));
+    let dotted: Vec<_> = dotted.iter().map(|(path, text)| (*path, text.as_str())).collect();
+    let mut project = Fixture::new(&dotted);
+    assert_eq!(everything(&project.now()), everything(&Fixture::new(&files).now()));
+    for (path, text) in &dotted {
+        for text in [None, Some(*text), Some("namespace Kit.Part { export const box = 1 }"), Some(*text)] {
+            project.edit(path, text);
+            assert_eq!(everything(&project.now()), everything(&project.fresh()), "{path} {text:?}");
+        }
+    }
+    let (now, kit) = (project.now(), dotted[2].1);
+    // The names of every part around it, and none that a part keeps for itself.
+    for (quote, found) in
+        [("new |Box", "kit.ts:4:30 Box"), ("box, |own", "kit.ts:1:17 own"), ("[|box", "kit.ts:3:54 box")]
+    {
+        assert_eq!(ask(&now, "kit.ts", kit, quote), [found], "{quote}");
+    }
+    let facts = now.facts(file_id(&now, "kit.ts")).unwrap();
+    let documented = facts.decls.iter().filter(|(_, decl)| decl.doc.as_deref() == Some("Both."));
+    assert_eq!(documented.map(|(_, decl)| facts.text(decl.name)).collect::<Vec<_>>(), ["Kit", "Part"]);
+}
+
+/// The parser library ends `namespace Name` with its line, although the body can stand on the next one.
+#[test]
+fn a_namespace_can_have_its_body_on_the_next_line() {
+    for open in [" {", "\n{", " // The kit.\n{", "\n\n/* The kit. */\n{"] {
+        let inner = format!("namespace In{open} export const deep = one }}\nexport const near = In.deep }}\n");
+        let part = format!("namespace Kit.Part{open} export const two = one }}\n{{ const two = 3 }}\n");
+        let source = format!("namespace Kit{open} export const one = 1\n{inner}{part}Kit.Part.two + Kit.near\n");
+        let now = Fixture::new(&[("kit.ts", &source)]).now();
+        // A name that no rule reads can declare something in the namespace that it stands in.
+        let lost =
+            format!("const far = 0\nnamespace Kit{open} import far = Lib.far }}\nnamespace Kit{open} use(far) }}\n");
+        let of_lost = ask(&Fixture::new(&[("lost.ts", &lost)]).now(), "lost.ts", &lost, "use(|far");
+        assert_eq!(of_lost, ["Unresolved(Unsupported)"], "{lost}");
+        // The block behind the last body is one of its own.
+        for (quote, count) in
+            [("const |one", 2), ("const |deep", 1), ("const |near", 1), ("export const |two", 1), ("{ const |two", 0)]
+        {
+            let uses = uses_of(&now, "kit.ts", &source, quote, Purpose::Rename);
+            assert_eq!(uses.len(), count, "{quote} has {uses:?} in {source}");
+        }
+    }
+}
+
+/// A namespace that only holds types leaves its name to a value around it. A block that is no body of a namespace is code.
+#[test]
+fn only_types_leave_a_namespace_without_a_value() {
+    let (around, own) = ("kit.ts:1:7 Kit", "kit.ts:2:34 Kit");
+    for (body, found) in [
+        ("interface Row {}", around),
+        ("export namespace In { type Row = 1 }", around),
+        ("export declare namespace In { type Row = 1 }", around),
+        ("export module In { type Row = 1 }", around),
+        ("namespace In\n/* The body. */\n{ type Row = 1 }\nnamespace Other\n{ type Row = 1 }", around),
+        ("namespace In\n{ {} }", own),
+        ("namespace In\n{}\n{}", own),
+        ("namespace In {}\n{}", own),
+        ("export declare namespace In { const one: 1 }", own),
+        ("{ interface Row {} }", own),
+        ("{}", own),
+    ] {
+        let source = format!("const Kit = 1\nnamespace Out {{ export namespace Kit {{ {body} }}\nuse(Kit) }}\n");
+        let now = Fixture::new(&[("kit.ts", &source)]).now();
+        assert_eq!(ask(&now, "kit.ts", &source, "use(|Kit"), [found], "{source}");
+    }
+}
+
+/// The grammar reads all but the last dots of a type like those of an expression. The names before them are namespaces, which
+/// need no value.
+#[test]
+fn a_type_is_found_behind_any_number_of_namespaces() {
+    for names in ["A", "A.B", "A.B.C", "A.B.C.D"] {
+        let source =
+            format!("const A = 1\nnamespace {names} {{ export type Row = 1 }}\nlet row: {names}.Row, own = A\n");
+        let now = Fixture::new(&[("kit.ts", &source)]).now();
+        for (at, name) in names.split('.').enumerate() {
+            let place = format!("kit.ts:2:{} {name}", 11 + 2 * at);
+            assert_eq!(ask(&now, "kit.ts", &source, &format!("row: {}|{name}", &names[..2 * at])), [place], "{source}");
+        }
+        let use_of_row = format!("kit.ts:3:{} Row", 11 + names.len());
+        assert_eq!(uses_of(&now, "kit.ts", &source, "type |Row", Purpose::Rename), [use_of_row], "{source}");
+        assert_eq!(ask(&now, "kit.ts", &source, "own = |A"), ["kit.ts:1:7 A"], "{source}");
+    }
 }
 
 /// A bare name reaches what other parts of the same enum or namespace declare.

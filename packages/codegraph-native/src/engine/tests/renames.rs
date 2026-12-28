@@ -667,6 +667,9 @@ fn a_new_name_is_free_in_every_part_of_a_namespace() {
         ("namespace Kit { export type One = 1 }", "One", Some(DoubtKind::Taken)),
         ("namespace Kit { export const one = 1 }", "free", None),
         ("namespace Other { export const one = 1 }", "one", None),
+        ("namespace Kit.Part { export const three = none }", "none", Some(DoubtKind::Captured)),
+        ("namespace Kit.one { export const three = 3 }", "one", Some(DoubtKind::Taken)),
+        ("namespace Kit.Part { export const one = 1 }", "one", None),
     ] {
         assert_eq!(changing_to(&[("a.ts", &beside(other))], "two", name), expected, "{other} {name}");
     }

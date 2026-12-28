@@ -1,0 +1,1 @@
+Record every part of a qualified type name as a namespace, and what a module block adds to a name.
