@@ -795,10 +795,34 @@ fn a_value_of_several_types_at_once_has_the_members_of_all() {
     assert_eq!(at("b.|take"), ["lib.ts:2:29 take"]);
     // Nothing of the project is in a type from outside, and nobody knows what is in one that is missing.
     assert_eq!([at("c.|get"), at("c.|far")], [["lib.ts:1:22 get"], ["External"]]);
-    assert_eq!(at("d.|get"), ["Unresolved(UnknownReceiver)"]);
+    assert_eq!(at("d.|get"), ["lib.ts:1:22 get + Unresolved(UnknownReceiver)"]);
     // Whoever renames one of the two has to rename the other.
     let doubted = uses_of(&now, "lib.ts", lib, "|shared: 2", Purpose::Rename);
     assert!(doubted.iter().any(|line| line.starts_with("SharedToken user.ts")), "{doubted:?}");
+}
+
+/// What nobody knows about one part of a type stays open, wherever a part from outside stands.
+#[test]
+fn a_part_from_outside_hides_no_unknown_one() {
+    let open = "OpenUse(UnknownReceiver) main.ts:4:29 save";
+    for (all, own) in [
+        ("type All = Omit<Own, 'x'> & Far", None),
+        ("type All = Far & Omit<Own, 'x'>", None),
+        ("type All = { id: 1 } & Omit<Own, 'x'> & Element", None),
+        ("type All = ({ id: 1 } & Omit<Own, 'x'>) & Far", None),
+        ("interface All extends Omit<Own, 'x'>, Far {}", None),
+        ("type All = Omit<Own, 'x'> & { save(): 2 } & Far", Some("{ |save(): 2")),
+        ("type All = (Omit<Own, 'x'> & { save(): 2 }) & Far", Some("{ |save(): 2")),
+    ] {
+        let source = format!("import type {{ Far }} from 'far'\ninterface Own {{ save(): 1; x: 1 }}\n{all}\n(it: All, other: Far) => it.save(other.save())\n");
+        let now = Fixture::new(&[("main.ts", &source)]).now();
+        assert_eq!(uses_of(&now, "main.ts", &source, "{ |save(): 1", Purpose::Read), [open], "{all}");
+        // The member that a part declares is found, but only the unknown part says whether it can get another name.
+        let Some(own) = own else { continue };
+        assert_eq!(uses_of(&now, "main.ts", &source, own, Purpose::Read), ["main.ts:4:29 save"], "{all}");
+        let against = uses_of(&now, "main.ts", &source, own, Purpose::Rename);
+        assert!(against.contains(&"SharedToken main.ts:4:29 save".into()), "{all}: {against:?}");
+    }
 }
 
 #[test]

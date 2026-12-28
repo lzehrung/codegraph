@@ -495,6 +495,9 @@ impl<'g> Resolver<'g> {
         modules: &mut Seen,
     ) -> Resolution {
         let missing = Resolution::Unresolved(Reason::NoSuchMember);
+        // The more a part leaves open, the more it counts, and most if nobody knows what it is.
+        let known = [missing, Resolution::External];
+        let weight = |found| known.iter().position(|each| *each == found).unwrap_or(known.len());
         let is_of_values = members(ThingKey(0)) == ThingKey(0);
         // Inside of a block its own name stands for the whole type.
         let gives = |base: &FoundBase<'g>| gives_members(base) || base.kind == BaseKind::Adds && self.is_there(base);
@@ -520,18 +523,18 @@ impl<'g> Resolver<'g> {
                 // A member of `A & B` is that of every part which has it.
                 Resolution::Target(symbol) if base.kind == BaseKind::Joins => joined.push(Target::Declaration(symbol)),
                 Resolution::Several(set) if base.kind == BaseKind::Joins => {
-                    joined.extend(self.sets.borrow()[set as usize].targets.iter().copied());
+                    let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+                    joined.extend(targets.iter().copied());
+                    open = rest.filter(|rest| weight(*rest) > weight(open)).unwrap_or(open);
                 }
                 Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => return found,
-                _ if found != missing => open = found,
+                _ if weight(found) > weight(open) => open = found,
                 _ => {}
             }
         }
         // A part that nobody knows can have the member as well.
-        if joined.is_empty() || !matches!(open, Resolution::External) && open != missing {
-            return open;
-        }
-        self.several(joined.into_iter(), None).unwrap_or(open)
+        let rest = (weight(open) == known.len()).then_some(open);
+        self.several(joined.into_iter(), rest).unwrap_or(open)
     }
 
     /// Whether there is something that a block adds to.

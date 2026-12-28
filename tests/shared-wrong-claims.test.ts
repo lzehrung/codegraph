@@ -925,6 +925,21 @@ describe("a new name that a star export already gives to someone else", () => {
   );
 });
 
+describe("a type from outside beside one of the project", () => {
+  it.each(['Omit<Own, "x"> & Far', 'Far & Omit<Own, "x">', 'Omit<Own, "x"> & HTMLElement'])(
+    "does not hide its members in %s",
+    async (type) => {
+      const files = {
+        "own.ts": "export interface Own {\n  save(): void;\n  x: string;\n}\n",
+        "use.ts": `import type { Far } from "far";\nimport type { Own } from "./own";\ntype Props = ${type};\nexport const run = (props: Props) => props.save();\n`,
+      };
+      const site = { file: "own.ts", line: 2, token: "save" };
+      expect(await coverageOf(files, site)).toBe("partial");
+      expect(await renaming(files, site, ["store"])).not.toEqual({ store: "safe" });
+    },
+  );
+});
+
 describe("a doubt that comes and goes with an edit", () => {
   const helpers = { "helpers.ts": "export function format(value: number) {\n  return value;\n}\n" };
   const format = { file: "helpers.ts", line: 1, token: "format" };
