@@ -78,6 +78,8 @@ pub(crate) enum Key {
     Item(Symbol),
     /// Whether code gives a value to a name spelled like this, for an object or a scope that nobody knows.
     Given(Name),
+    /// Whether some string spells the name, so that code can work it out.
+    Quoted(Name),
     Export(FileId, Name),
     Imports(FileId),
     /// The unit a file belongs to, and the conditions for building the file.

@@ -96,6 +96,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         has_walrus,
     };
     python.children(root);
+    python.settle_attributes();
     // A number or `None` has no members that anybody asks for.
     let given = std::mem::take(&mut python.given);
     let given = given.into_iter().filter(|(_, value)| !matches!(python.b.facts.terms[*value], Term::Literal(_)));
@@ -165,6 +166,10 @@ struct Class<'s> {
     fields: Vec<(TermId, Tag)>,
     /// Whether the class has `__init__`, and what its own `__new__` takes.
     has_init: bool,
+    /// A decorator can make another class of it, so nobody knows what its attributes hold.
+    is_open: bool,
+    /// It sets attributes by names that code works out: `setattr(self, name, value)`.
+    sets_any: bool,
     new: Option<SignatureId>,
 }
 
@@ -193,8 +198,8 @@ struct Python<'b, 's> {
     known: HashMap<NameId, Option<&'static str>>,
     /// What the function around has asked for its class, so that its written type says too little: `isinstance(it, Box)`.
     narrowed: Vec<&'s str>,
-    /// The attributes that code gives a value for an object that can be a module, and the values. What the module says of
-    /// such a variable without writing a type is only a start.
+    /// The attributes that code gives a value for an object that can be anything, and the values. What a class or a module
+    /// says of such a name without writing a type is only a start. The empty name stands for one that code works out.
     given: Vec<(NameId, TermId)>,
     /// Where the string starts that has to repeat the name of a variable.
     repeated: Option<(usize, DeclId)>,
@@ -369,21 +374,58 @@ impl<'s> Python<'_, 's> {
     fn gains(&mut self, decl: DeclId, value: TermId, is_first: bool) {
         let Decl { typing, scope, container, .. } = self.b.facts.decls[decl];
         let around = self.b.facts.scopes[scope].kind;
-        if around == ScopeKind::Module {
-            self.b.facts.decls[decl].flags |= Flags::LOOSE;
-        }
         let is_member = around == ScopeKind::Type;
         let is_enum = is_member && self.receiver.is_none() && self.classes.get(&container).is_some_and(|it| it.is_enum);
+        if around == ScopeKind::Module || is_member && !is_enum {
+            // Other code can give it another value.
+            self.b.facts.decls[decl].flags |= Flags::LOOSE;
+        }
         let typing = match typing {
             Typing::Written(_) => typing,
             _ if is_enum => Typing::Value(self.b.term(Term::This { class: container, instance: true })),
-            // Any code that has the object can give it another value, and only a type says of which class.
-            _ if is_member => Typing::Unknown,
             _ if is_first => Typing::Value(value),
             Typing::Value(known) => Typing::Value(self.any(&[known, value])),
             Typing::Unknown => typing,
         };
         self.typing(decl, typing);
+    }
+
+    /// Says what the values of each attribute have in common, once all of them are read. `None` beside another one has no
+    /// members, a number or a text has other ones than an object.
+    fn settle_attributes(&mut self) {
+        for at in 0..self.b.facts.decls.len() {
+            let id = DeclId::new(at);
+            let Decl { flags, container, typing: Typing::Value(value), .. } = self.b.facts.decls[id] else { continue };
+            if !flags.has(Flags::MEMBER) || !flags.has(Flags::LOOSE) {
+                continue;
+            }
+            let mut values = Vec::new();
+            self.values_of(value, &mut values);
+            let is_literal = |value: &TermId| matches!(self.b.facts.terms[*value], Term::Literal(_));
+            let is_nothing = |value: &TermId| self.b.facts.terms[*value] == Term::Literal(Literal::Nothing);
+            let others: Vec<_> = values.iter().copied().filter(|value| !is_nothing(value)).collect();
+            let is_mixed = others.iter().any(is_literal) && !others.iter().all(is_literal);
+            let class = self.classes.get(&container);
+            let (is_open, sets_any) = class.map_or((false, false), |class| (class.is_open, class.sets_any));
+            if sets_any {
+                self.b.facts.decls[id].flags |= Flags::OPEN;
+            }
+            let known = match others[..] {
+                _ if is_mixed || is_open => Typing::Value(Builder::unknown()),
+                [] => Typing::Unknown,
+                [only] => Typing::Value(only),
+                _ => Typing::Value(self.any(&others)),
+            };
+            self.typing(id, known);
+        }
+    }
+
+    /// The single values behind one that stands for several.
+    fn values_of(&self, value: TermId, found: &mut Vec<TermId>) {
+        match self.b.facts.terms[value] {
+            Term::OneOf(list) => self.b.facts.list(list).iter().for_each(|each| self.values_of(*each, found)),
+            _ => found.push(value),
+        }
     }
 
     fn any(&mut self, values: &[TermId]) -> TermId {

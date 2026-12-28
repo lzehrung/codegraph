@@ -179,6 +179,9 @@ impl<'s> Python<'_, 's> {
         let object = node.child_by_field_name("object");
         let Some((object, name)) = object.zip(node.child_by_field_name("attribute")) else { return Builder::unknown() };
         let of = self.before_dot(object, name);
+        if self.b.text(name) == "__dict__" {
+            self.sets(None, None);
+        }
         let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
         let term = self.b.name_term(name, Place::Member(of), usage);
         // `typing.Self`
@@ -417,17 +420,29 @@ impl<'s> Python<'_, 's> {
             let args = python.b.tagged(&args);
             let above = python.above(function, &given);
             python.b.facts.terms[call] = above.unwrap_or(Term::Call { callee, args });
-            if let ("setattr", [_, name, _]) = (form, &given[..]) {
-                if let Some(name) = quoted(*name) {
-                    let name = python.b.name(&python.b.source[name]);
-                    python.given.push((name, Builder::unknown()));
-                }
+            match (form, &given[..]) {
+                ("setattr" | "__setattr__", [object, name, _]) => python.sets(Some(*object), Some(*name)),
+                ("__setattr__", [name, _]) => python.sets(function.child_by_field_name("object"), Some(*name)),
+                ("vars", [_]) => python.sets(None, None),
+                _ => {}
             }
             if let ("isinstance" | "issubclass", Some(asked)) = (form, given.first()) {
                 python.narrowed.push(python.b.text(*asked));
             }
             call
         })
+    }
+
+    /// Takes note of an attribute that code sets without its syntax, by a string or by a name that it works out.
+    fn sets(&mut self, object: Option<Node>, name: Option<Node>) {
+        let name = name.and_then(quoted).map(|name| &self.b.source[name]);
+        let name_id = self.b.name(name.unwrap_or_default());
+        self.given.push((name_id, Builder::unknown()));
+        let Some(Receiver { name: receiver, class, .. }) = self.receiver.filter(|_| name.is_none()) else { return };
+        let text = object.map_or("", |object| self.b.text(object));
+        if text == "super()" || self.b.known(text) == Some(receiver) {
+            self.classes.entry(class).and_modify(|own| own.sets_any = true);
+        }
     }
 
     /// The value that a call copies with other fields: `row._replace(size=1)`, or the first argument of `replace(row, size=1)`,

@@ -78,7 +78,7 @@ impl<'s> Python<'_, 's> {
         let Some(made) = value.child_by_field_name("function").filter(|_| value.kind() == "call") else { return };
         let made = last_name(self.b, made);
         if made.starts_with(char::is_uppercase) && !self.names(ty, made) {
-            self.typing(decl, Typing::Unknown);
+            self.typing(decl, Typing::Value(Builder::unknown()));
         }
     }
 
@@ -100,10 +100,7 @@ impl<'s> Python<'_, 's> {
         if left.kind() != "identifier" {
             let target = self.node(left);
             self.b.set_usage(target, Usage::Write);
-            if let Some(name) = left.child_by_field_name("attribute") {
-                let name = self.b.spelled(name).1;
-                self.given.push((name, Builder::unknown()));
-            }
+            self.changes(left);
             self.node(right);
             return;
         }
@@ -160,22 +157,23 @@ impl<'s> Python<'_, 's> {
         let (object, name) = node.child_by_field_name("object").zip(node.child_by_field_name("attribute"))?;
         let of = self.before_dot(object, name);
         let spelled = self.b.spelled(name).1;
-        let is_receiver = |receiver: &Receiver| {
-            object.kind() == "identifier" && self.b.known(self.b.text(object)) == Some(receiver.name)
-        };
-        let Some(Receiver { class, body, is_class, .. }) = self.receiver.filter(is_receiver) else {
+        let own = self.receiver.filter(|receiver| self.is_receiver(object, receiver));
+        let Some(Receiver { class, body, name: receiver, is_class }) = own else {
             self.b.add_use(name, Place::Member(of), Usage::Write);
+            self.b.lacks(name, Roles::DECLARES);
             self.given.push((spelled, source));
             return None;
         };
         let spot = (body, self.b.facts.name(spelled));
-        let known = self.attributes.get(&spot).or(self.variables.get(&spot)).copied();
+        let known = self.attribute_so_far(body, spot.1);
         if known.is_some() || self.b.binds(body, spot.1) {
             self.b.add_use(name, Place::Member(of), Usage::Write);
+            self.b.lacks(name, Roles::DECLARES);
             known.into_iter().for_each(|known| self.gains(known, source, false));
             return None;
         }
         // Only the values of the class have it, unless a method gives it to the class.
+        let is_class = is_class || self.b.known(self.b.text(object)) != Some(receiver);
         let flags = if is_class { Flags::MEMBER } else { Flags::MEMBER | Flags::OPTIONAL };
         let decl = self.b.declare_in(name, DeclKind::Variable, flags, body, class);
         self.attributes.insert(spot, decl);
@@ -229,8 +227,35 @@ impl<'s> Python<'_, 's> {
             }
             _ => {
                 self.node(node);
+                self.changes(node);
             }
         }
+    }
+
+    /// Takes note that nobody knows what an attribute holds from here on.
+    fn changes(&mut self, node: Node) {
+        let Some((object, name)) = node.child_by_field_name("object").zip(node.child_by_field_name("attribute")) else {
+            return;
+        };
+        self.b.lacks(name, Roles::DECLARES);
+        let name = self.b.spelled(name).1;
+        let own = self.receiver.filter(|receiver| self.is_receiver(object, receiver));
+        match own.and_then(|own| self.attribute_so_far(own.body, self.b.facts.name(name))) {
+            Some(known) => self.gains(known, Builder::unknown(), false),
+            None => self.given.push((name, Builder::unknown())),
+        }
+    }
+
+    /// Whether the node is `self` or `cls`, or the name of the class in one of its own methods.
+    fn is_receiver(&self, node: Node, receiver: &Receiver) -> bool {
+        let text = self.b.text(node);
+        let is_class = || self.classes.get(&receiver.class).is_some_and(|class| class.name == text);
+        node.kind() == "identifier" && (self.b.known(text) == Some(receiver.name) || is_class())
+    }
+
+    /// The attribute that a class has so far, from its body or from a method.
+    fn attribute_so_far(&self, body: ScopeId, name: Name) -> Option<DeclId> {
+        self.attributes.get(&(body, name)).or(self.variables.get(&(body, name))).copied()
     }
 
     fn global(&mut self, node: Node) {

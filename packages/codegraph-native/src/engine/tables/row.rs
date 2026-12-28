@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, is_reachable, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, Language,
-    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
+    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, Language,
+    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Typing, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::{ModuleName, Sharing};
@@ -262,6 +262,8 @@ impl Rows<'_> {
                     keys.insert(KeyHash::from(key));
                 }
             }
+            // It can also give something to a value whose class nobody knows here.
+            keys.extend(self.facts.is_untyped.then(|| KeyHash::from(Key::Given(facts.name(each.name)))));
         }
         self.rows.extend(keys.into_iter().map(|key| (key, Row::Open)));
     }
@@ -332,6 +334,20 @@ impl Rows<'_> {
     fn given(&mut self) {
         for name in &self.facts.given {
             self.push(Key::Given(self.facts.name(*name)), Row::Open);
+        }
+        let quoted: HashedSet<_> = self.facts.quotes.iter().map(|(name, _)| self.facts.name(*name)).collect();
+        for name in quoted.into_iter().filter(|_| self.facts.is_untyped) {
+            self.push(Key::Quoted(name), Row::Open);
+        }
+        // What a class gives its own values reaches the code of the classes that it extends as well.
+        let extending: HashedSet<_> = self.facts.bases.iter().map(|base| base.of).collect();
+        let is_given = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && decl.typing != Typing::Unknown;
+        let given = self.facts.decls.as_slice().iter().filter(is_given).filter(|_| self.facts.is_untyped);
+        for Decl { name, stable, kind, flags, container, .. } in
+            given.filter(|decl| extending.contains(&decl.container))
+        {
+            let row = Row::Decl { stable: *stable, kind: *kind, flags: *flags, ty: self.type_key(*container) };
+            self.push(Key::Given(self.facts.name(*name)), row);
         }
     }
 

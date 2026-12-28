@@ -224,6 +224,16 @@ impl<'g> Resolver<'g> {
         order
     }
 
+    pub(crate) fn python_stands_on(&self, class: ThingKey, other: ThingKey) -> Option<bool> {
+        let order = self.python_order(class);
+        if order.contains(&Above::Unknown) {
+            return None;
+        }
+        let is_known = !order.contains(&Above::Outside) && !order.contains(&Above::Either);
+        // Nobody here knows what a class from outside extends.
+        order.contains(&Above::Own(other)).then_some(true).or(is_known.then_some(false))
+    }
+
     /// The order of what one base brings along.
     fn python_base(&self, written: Written<'g>) -> VecDeque<Above> {
         let written = self.eval_value(written);

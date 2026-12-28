@@ -8,6 +8,9 @@ use super::*;
 use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
 use crate::engine::tables::{FoundBase, Item};
 
+/// How many classes that give an attribute a value are looked at for one of its name.
+const MAX_GIVERS: usize = 256;
+
 impl<'g> Resolver<'g> {
     pub(super) fn eval(&self, at: Written<'g>) -> Ty<'g> {
         let key = at.id();
@@ -114,6 +117,9 @@ impl<'g> Resolver<'g> {
         if resolution == Resolution::External {
             return (self.rules.outside)(self, at, id, receiver.as_ref(), &[]);
         }
+        if let Some(gained) = receiver.as_ref().and_then(|receiver| self.gained(receiver, name.name, resolution)) {
+            return gained;
+        }
         match (receiver, self.item_behind(resolution)) {
             (Some(receiver), Some(item)) => {
                 let known = || {
@@ -129,6 +135,39 @@ impl<'g> Resolver<'g> {
             }
             _ => self.type_of(resolution),
         }
+    }
+
+    /// The type of an attribute of which only its values say something: what the class of the receiver and those that it
+    /// extends give it, if they agree. A class below can give its own values another one, which leaves a doubt.
+    fn gained(&self, receiver: &Ty<'g>, name: Name, found: Resolution) -> Option<Ty<'g>> {
+        let (targets, others) = self.parted([found].into_iter());
+        let mut items: Vec<_> = targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
+        items.iter().find(|item| item.flags.has(Flags::MEMBER) && item.flags.has(Flags::LOOSE))?;
+        if let Some(written) = items.iter().find(|item| matches!(item.typing, Typing::Written(_))) {
+            return Some(self.type_of_item(*written));
+        }
+        let (class, _) = receiver.clone().value().thing()?;
+        let stands_on = |heir| (self.rules.stands_on)(self, heir, class);
+        if !others.is_empty() || stands_on(class).is_none() {
+            return Some(Ty::Unknown);
+        }
+        let agreed = |items: &[Item<'g>]| {
+            // One that only ever is `None` says nothing.
+            let says = |item: &&Item| item.kind != DeclKind::Variable || item.typing != Typing::Unknown;
+            let types: Vec<_> = items.iter().filter(says).map(|item| self.type_of_item(*item)).collect();
+            if types.is_empty() {
+                Ty::Plain
+            } else {
+                self.common(types.into_iter()).unwrap_or(Ty::Unknown)
+            }
+        };
+        let ty = agreed(&items);
+        let givers: Vec<_> = self.reader.givers(name).take(MAX_GIVERS).collect();
+        let below = givers.iter().filter(|(heir, _)| stands_on(*heir) != Some(false));
+        items.extend(below.filter_map(|(_, symbol)| self.item_of(*symbol)));
+        let is_open = items.iter().any(|item| item.flags.has(Flags::OPEN)) || self.reader.is_worked_out(name);
+        let is_open = is_open || givers.len() == MAX_GIVERS || !self.is_same(&ty, &agreed(&items));
+        Some(if is_open { self.per_build([ty, Ty::Unknown].into()) } else { ty })
     }
 
     /// The type arguments of a receiver, for the types that one of its own members is written with. What it only promotes

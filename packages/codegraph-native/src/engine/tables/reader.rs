@@ -181,7 +181,20 @@ impl<'g> Reader<'g> {
 
     /// Whether code gives something to an outside name: `window.app = new App()`.
     pub(crate) fn is_given(&self, name: Name) -> bool {
-        self.rows(Key::Given(name)).next().is_some()
+        self.rows(Key::Given(name)).any(|(_, row)| matches!(row, Row::Open))
+    }
+
+    /// Whether code can give this name something without spelling it there: `setattr(box, name, value)`.
+    pub(crate) fn is_worked_out(&self, name: Name) -> bool {
+        self.is_given(Name::new("")) && self.rows(Key::Quoted(name)).next().is_some()
+    }
+
+    /// The classes with a base that give their own values something of this name, and what they declare with it.
+    pub(crate) fn givers(&self, name: Name) -> impl Iterator<Item = (ThingKey, Symbol)> + use<'g> {
+        self.rows(Key::Given(name)).filter_map(|(file, row)| match row {
+            Row::Decl { stable, ty, .. } => Some((*ty, Symbol { file, stable: *stable })),
+            _ => None,
+        })
     }
 
     pub(crate) fn item(&self, symbol: Symbol) -> Option<Item<'g>> {

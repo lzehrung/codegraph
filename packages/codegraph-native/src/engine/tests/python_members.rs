@@ -141,10 +141,7 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("it = Row()|it += 1|it.save".to_string(), unknown.to_string()),
         ("(Row() is None).save".to_string(), "External".to_string()),
         ("('%s' % Row()).save".to_string(), "External".to_string()),
-        // Any code can give an attribute another value, unless a type says which ones.
         ("Base(1).row.save".to_string(), save.to_string()),
-        ("class Own:|>def __init__(self): self.mine = Row()|Own().mine.save".to_string(), unknown.to_string()),
-        ("class Own:|>mine = Row()|Own.mine.save".to_string(), unknown.to_string()),
         ("class Own:|>mine: Row = Row()|Own.mine.save".to_string(), save.to_string()),
         // For the variable of a module, there has to be code that does so.
         ("mine = Row()|def g(it): it.other = Base(1)|mine.save".to_string(), save.to_string()),
@@ -152,6 +149,13 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("mine = Row()|def g(it): it.mine += 1|mine.save".to_string(), unknown.to_string()),
         ("mine = Row()|def g(it): [0 for it.mine in others]|mine.save".to_string(), unknown.to_string()),
         ("mine = Row()|def g(it): it.mine = None|mine.save".to_string(), save.to_string()),
+        // `self: T` is a value of the class all the same.
+        ("T = TypeVar('T')|class Own(Row):|>def go(self: T) -> T:|>>self.save".to_string(), save.to_string()),
+        ("T = TypeVar('T')|class Own(Row):|>def go(self: T) -> T: pass|Own().go().save".to_string(), save.to_string()),
+        (
+            "T = TypeVar('T')|class Own(Row):|>def go(self, it: T) -> T: pass|Own().go(1).save".to_string(),
+            unknown.to_string(),
+        ),
         // A decorator can give another class.
         ("@wrap|class Own(Row): pass|Own().save".to_string(), unknown.to_string()),
         ("@wrap|class Own(Row):|>def go(self): self.save".to_string(), save.to_string()),
@@ -162,6 +166,95 @@ fn a_value_has_no_type_that_the_program_can_change() {
         (found != *expected).then(|| format!("{job}\n  {found}\n  {expected}"))
     });
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// Without a written type, an attribute has the one of its values if all code that can give it one is known and agrees.
+#[test]
+fn an_attribute_has_the_type_on_which_its_values_agree() {
+    let own = "class Row2:|>def save(self): pass|class Own:|>def __init__(self, row: Row): self.mine = row|";
+    let save = "kit.py:2:9 save";
+    let (unknown, open) = ("Unresolved(UnknownReceiver)", "kit.py:2:9 save + Unresolved(UnknownReceiver)");
+    let cases = [
+        ("Own(1).mine.save", save),
+        ("class Low(Own):|>def go(self): self.mine.save", save),
+        // Its own class or one that it extends gives it another value. A class below leaves the first one likely, and any other
+        // class is none of its business.
+        (">def set(self): self.mine = Row2()|Own(1).mine.save", unknown),
+        (">def set(self): self.mine = None|Own(1).mine.save", save),
+        (">def set(self): self.mine = 1|Own(1).mine.save", unknown),
+        (">def set(self): self.mine += 1|Own(1).mine.save", unknown),
+        (">def set(self): Own.mine = Row2()|Own(1).mine.save", unknown),
+        (">mine = None|Own(1).mine.save", save),
+        ("class Low(Own):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("class Low(Own):|>def set(self): self.mine = Row2()|Low(1).mine.save", unknown),
+        ("class Low(Own):|>def set(self): self.mine = Row()|Own(1).mine.save", save),
+        ("class Low(Own):|>mine = Row2()|Own(1).mine.save", open),
+        ("class Low(Own):|>@property|>def mine(self): return Row2()|Own(1).mine.save", open),
+        ("class Mid(Own): pass|class Low(Mid):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("class Low(wrap(Own)):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("class Low(Outside):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("from .missing import Lost|class Low(Lost):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("class Other(Base):|>def set(self): self.mine = Row2()|Own(1).mine.save", save),
+        ("class Other:|>def set(self): self.mine = Row2()|Own(1).mine.save", save),
+        ("class Low(Outside):|>def set(self): self.mine = Row()|Own(1).mine.save", save),
+        // Nobody knows which object some other code has.
+        ("def set(it): it.mine = Row()|Own(1).mine.save", unknown),
+        ("def set(it): it.mine = None|Own(1).mine.save", save),
+        ("def set(it): del it.mine|Own(1).mine.save", unknown),
+        ("def set(it):|>for it.mine in others: pass|Own(1).mine.save", unknown),
+        ("def set(it): it.other, it.mine = others|Own(1).mine.save", unknown),
+        ("def set(it): setattr(it, 'mine', Row2())|Own(1).mine.save", unknown),
+        ("def set(it): object.__setattr__(it, 'mine', Row2())|Own(1).mine.save", unknown),
+        // It can be this attribute if some string has its name, and always if the class does so itself.
+        ("def set(it, name): setattr(it, name, Row2())|set(own, 'mine')|Own(1).mine.save", open),
+        ("def set(it, name): setattr(it, name, Row2())|Own(1).mine.save", save),
+        ("def set(it): vars(it).update(mine=Row2())|Own(1).mine.save", open),
+        (">def set(self, name): setattr(self, name, Row2())|Own(1).mine.save", open),
+        // Nobody knows the class itself.
+        ("class Low(wrap(Own)):|>def go(self): self.mine.save", unknown),
+        ("@wrap|class Low:|>def go(self):|>>self.one = Row()|>>self.one.save", unknown),
+        ("class Low(Outside):|>def go(self):|>>self.one = Row()|>>self.one.save", save),
+    ];
+    let wrong = cases.iter().filter_map(|(more, expected)| {
+        let found = meant(&format!("{own}{more}"), ".|save");
+        (found != *expected).then(|| format!("{more}\n  {found}\n  {expected}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// The same from another file, where the object can be of any class. Without the write, the attribute has its type.
+#[test]
+fn a_write_in_another_file_reaches_an_attribute_by_its_name() {
+    let kit = code("class Row:|>def save(self): pass|class Own:|>def __init__(self, row: Row): self.mine = row");
+    let user = code("from kit import Own|Own(1).mine.save");
+    let meant = |other: &str| {
+        let files = [("kit.py", kit.as_str()), ("user.py", &user), ("other.py", &code(other))];
+        ask(&Fixture::new(&files).now(), "user.py", &user, ".|save").join(", ")
+    };
+    for reads in ["it.other = 1", "return it.mine + other", "return it.mine and other", "[it.mine, (it.mine, 1)]"] {
+        assert_eq!(meant(&format!("def set(it, other):|>{reads}")), "kit.py:2:9 save", "{reads}");
+    }
+    let writes = [
+        "it.mine = other",
+        "it.mine: object = other",
+        "one = it.mine = other",
+        "[it.mine, one] = other",
+        "one, (it.mine, two) = other",
+        "one, *it.mine = other",
+        "it.mine += other",
+        "del it.mine",
+        "for it.mine in other: pass",
+        "for one, it.mine in other: pass",
+        "[one for it.mine in other]",
+        "with other as it.mine: pass",
+        "with other as (one, it.mine): pass",
+        "setattr(it, 'mine', other)",
+        "it.__setattr__('mine', other)",
+        "type(it).mine = other",
+    ];
+    for write in writes {
+        assert_eq!(meant(&format!("def set(it, other):|>{write}")), "Unresolved(UnknownReceiver)", "{write}");
+    }
 }
 
 /// Python puts the orders of the bases together so that each class stands before those that it extends.

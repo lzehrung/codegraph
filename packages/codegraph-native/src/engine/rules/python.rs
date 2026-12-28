@@ -36,6 +36,7 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::File,
     conditions: |_, _| Vec::new(),
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Separate },
+    stands_on: |resolver, one, other| resolver.python_stands_on(one, other),
     constructor: Some("__init__"),
     // Each definition of a name is one of its own.
     telling_decls: usize::MAX,

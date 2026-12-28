@@ -58,8 +58,11 @@ pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
 pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>, source: &str) -> Option<Roles> {
     if node.kind() == "identifier" {
         let of = around.next().filter(|outer| outer.kind() == "attribute");
-        let is_member = of.is_some_and(|of| of.child_by_field_name("attribute") == Some(node));
-        return Some(if is_member { Roles::KEY } else { Roles::ANY });
+        let Some(of) = of.filter(|of| of.child_by_field_name("attribute") == Some(node)) else {
+            return Some(Roles::ANY);
+        };
+        // Whatever gives an attribute a value can also be where the class gets it from.
+        return Some(if is_target(of, around) { Roles::PROPERTY } else { Roles::KEY });
     }
     let (mut is_type, mut is_entry, mut is_first) = (true, true, false);
     for outer in around {
@@ -91,6 +94,35 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
         }
     }
     None
+}
+
+/// Whether the code around a node gives it a value or takes it away.
+fn is_target<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> bool {
+    const LISTS: [&str; 9] = [
+        "expression_list",
+        "list",
+        "list_pattern",
+        "list_splat",
+        "list_splat_pattern",
+        "parenthesized_expression",
+        "pattern_list",
+        "tuple",
+        "tuple_pattern",
+    ];
+    let mut inner = node;
+    for outer in around {
+        match outer.kind() {
+            "as_pattern_target" | "delete_statement" => return true,
+            // To the grammar, `type(value).name = 1` is an alias as well.
+            "type" => {}
+            kind if LISTS.contains(&kind) => {}
+            // A sum has a left side as well.
+            kind if kind.ends_with("operator") => return false,
+            _ => return outer.child_by_field_name("left") == Some(inner),
+        }
+        inner = outer;
+    }
+    false
 }
 
 impl Python<'_, '_> {
