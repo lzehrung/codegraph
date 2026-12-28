@@ -113,11 +113,7 @@ impl Declared {
         if !facts.rules().has_overloads || !is_signature(self.decl) {
             return self;
         }
-        let takes = |decl: &DeclId| {
-            let signature = facts.decls[*decl].signature.map(|id| &facts.signatures[id]);
-            let is_enough = |most: u16| count <= most;
-            signature.is_some_and(|own| own.min_args <= count && own.max_args.is_none_or(is_enough))
-        };
+        let takes = |decl: &DeclId| facts.decls[*decl].signature.is_some_and(|id| facts.signatures[id].takes(count));
         let mut overloads = facts.namesakes(self.decl).into_iter().filter(|decl| is_signature(*decl));
         overloads.find(takes).map_or(self, |decl| Self { decl, ..self })
     }

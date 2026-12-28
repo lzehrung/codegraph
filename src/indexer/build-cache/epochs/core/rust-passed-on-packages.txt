@@ -1,0 +1,1 @@
+Tell where a name from outside leaves the project, and what a class of the platform holds.

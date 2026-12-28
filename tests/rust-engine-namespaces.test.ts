@@ -6,12 +6,13 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
-import { buildProjectIndexIncremental, findReferences, goToDefinition, symbolId } from "../src/index.js";
+import { findReferences, goToDefinition, symbolId } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { markedSource, type MarkedSource } from "./helpers/marked-source.js";
 import { placeKeys } from "./helpers/rename-edits.js";
 import {
+  REOPENED,
   WARM_BUILDS,
   coldSnapshot,
   detailedEdges,
@@ -21,7 +22,6 @@ import {
   snapshotOf,
   warmMatchingCold,
   writeFiles,
-  type WarmBuild,
 } from "./helpers/warm-builds.js";
 
 const KIT = markedSource("kit.ts", [
@@ -190,15 +190,6 @@ const STEPS: readonly Step[] = [
   },
   { name: "the module is moved back", change: (root) => moveFile(root, "away/kit.ts", KIT.name) },
 ];
-
-const REOPENED: WarmBuild = {
-  name: "disk update after closing",
-  build: async (root, report) => {
-    closeDiskCacheDatabase(root);
-    clearMemoryCache();
-    return await buildProjectIndexIncremental(root, { cache: "disk", threads: 1, logLevel: "silent", report });
-  },
-};
 
 const roots = createTempRootRegistry();
 
