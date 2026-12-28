@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::members::{self, Related};
+use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
     python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
@@ -10,6 +11,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
+use crate::engine::resolve::python_members::has_other_names;
 use crate::engine::resolve::python_names::BUILTINS;
 use crate::engine::resolve::{ImportTarget, Module};
 use crate::engine::tables::FileId;
@@ -74,10 +76,26 @@ pub(crate) fn alike(generation: &Generation, targets: &HashSet<Declared>, files:
 pub(crate) fn new_name_obstacle(
     generation: &Generation,
     target: Declared,
+    targets: &HashSet<Declared>,
     sites: &[Site],
     name: &str,
 ) -> Option<Doubt> {
     let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target));
+    let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
+    let found = found.or_else(|| {
+        // A class above, of which nobody knows the names, can have the new one.
+        let mut each: Vec<_> = targets.iter().filter_map(|each| Some((*each, each.get(generation)?))).collect();
+        each.sort_unstable_by_key(|(each, _)| (each.file, each.decl.index()));
+        each.into_iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER)).find_map(|(each, decl)| {
+            let facts = generation.facts(each.file)?;
+            let at = facts.declaring_use(each.decl);
+            has_other_names(each.file, facts, generation.reader(), decl.container).then_some(Doubt {
+                kind: DoubtKind::Outside,
+                file: each.file,
+                at,
+            })
+        })
+    });
     let is_unbound = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return false };
         let each = &facts.uses[site.at];
@@ -97,6 +115,40 @@ pub(crate) fn new_name_obstacle(
     // Where nothing has bound the name yet, one of the language would answer in its place.
     let taken = || sites.iter().find(is_unbound).filter(|_| BUILTINS.contains(&Name::new(name)));
     found.or_else(|| taken().map(|site| Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) }))
+}
+
+/// What code directly in the body of a class means by a bare name, before it asks the file: the names of the class. No
+/// function inside of it does that.
+fn in_class_bodies(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site], name: Name) -> Option<Doubt> {
+    let body_around = |facts: &FileFacts, at: UseId| {
+        let mut around = facts.scopes_from(facts.uses[at].scope).filter(|_| facts.uses[at].place == Place::Bare);
+        // The head of a function is read where the function stands.
+        let (body, _) = around.find(|(_, scope)| scope.kind != ScopeKind::Head)?;
+        (facts.scopes[body].kind == ScopeKind::Type).then_some(body)
+    };
+    let captured = |file, at| Some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) });
+    let mut own: Vec<_> = targets.iter().collect();
+    own.sort_unstable_by_key(|each| (each.file, each.decl.index()));
+    for target in own {
+        let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+        if decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::OPTIONAL) {
+            let at = uses_of(facts, name).find(|at| body_around(facts, *at) == Some(decl.scope));
+            if let Some(at) = at {
+                return captured(target.file, at);
+            }
+        }
+    }
+    sites.iter().find_map(|site| {
+        let facts = generation.facts(site.file)?;
+        let body = body_around(facts, site.at)?;
+        let mut others = facts.declared_in(facts.scopes[body].container, name);
+        let has_it = others.any(|other| !facts.decls[other].flags.has(Flags::OPTIONAL));
+        if has_it {
+            captured(site.file, site.at)
+        } else {
+            None
+        }
+    })
 }
 
 /// `account._Account__limit` has the name of the class in that of its member.

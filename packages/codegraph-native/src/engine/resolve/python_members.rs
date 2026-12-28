@@ -132,6 +132,13 @@ const CLOSED: [&str; 24] = [
     "str",
 ];
 
+/// Whether a class can get names from others that nobody here has read.
+pub(crate) fn has_other_names(file: FileId, facts: &FileFacts, reader: Reader, class: TypePath) -> bool {
+    let resolver = Resolver::new(file, facts, reader);
+    let order = resolver.type_key(file, class).map(|class| resolver.python_order(class));
+    order.is_none_or(|order| order.iter().any(|each| !matches!(each, Above::Own(_))))
+}
+
 impl<'g> Resolver<'g> {
     pub(crate) fn python_member(&self, of: &Ty<'g>, name: Name) -> Resolution {
         let within = |module| self.python_name(module, name, &mut Vec::new());
@@ -243,7 +250,9 @@ impl<'g> Resolver<'g> {
                 before = Some(Resolution::Unresolved(Reason::Unsupported));
                 is_unread = true;
             }
-            let Some(level) = self.thing(&bound, Reason::SeveralMembers).filter(|_| !is_bound) else { continue };
+            // The body of the class can bind it, and a method that gets the class: `cls.name = value`.
+            let level = self.whichever(bound.iter().map(|each| self.found(each)));
+            let Some(level) = level.filter(|_| !is_bound) else { continue };
             is_bound = true;
             let level = if before.is_some() { self.perhaps(level) } else { level };
             if !is_unread && bound.iter().any(|each| self.is_property(each)) {

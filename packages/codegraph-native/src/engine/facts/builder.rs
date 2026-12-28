@@ -545,7 +545,9 @@ fn own_parameters(facts: &mut FileFacts) {
     let (names, Details { decls, tags, signatures, .. }) = (&facts.names, &mut *facts.details);
     for function in decls.ids() {
         let Decl { signature: Some(signature), stable, .. } = decls[function] else { continue };
-        for parameter in tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter) {
+        let own = tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter);
+        // A call of a class can name a member by its label, which keeps its own.
+        for parameter in own.filter(|own| decls[*own].flags.has(Flags::PARAMETER)).collect::<Vec<_>>() {
             decls[parameter].stable = hash_of((stable, names[decls[parameter].name].name));
         }
     }

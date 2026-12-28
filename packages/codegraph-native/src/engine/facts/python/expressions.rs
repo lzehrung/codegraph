@@ -365,8 +365,15 @@ impl<'s> Python<'_, 's> {
         })
     }
 
-    /// `super()` and `super(Class, self)` in a method: a value that only has what the class gets from others.
+    /// `super()` and `super(Class, self)` in a method: a value that only has what the class gets from others. What
+    /// `object.__new__(cls)` gives is a value of the class itself.
     fn above(&mut self, function: Node, given: &[Node]) -> Option<Term> {
+        if let (Some(receiver), "__new__") =
+            (self.receiver.filter(|receiver| receiver.is_class), last_name(self.b, function))
+        {
+            let is_own = given.first().is_some_and(|first| self.b.known(self.b.text(*first)) == Some(receiver.name));
+            return is_own.then_some(Term::This { class: receiver.class, instance: true });
+        }
         let class = self.receiver.filter(|_| self.b.text(function) == "super")?.class;
         let name = self.classes.get(&class)?.name;
         let is_own = given.is_empty() || matches!(given, [first, _] if self.b.text(*first) == name);

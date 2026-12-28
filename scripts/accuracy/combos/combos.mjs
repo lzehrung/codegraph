@@ -12,6 +12,7 @@ import { writeReport } from "../shared/files.mjs";
 import { REPO, textDigest, withTempTree } from "../shared/projects.mjs";
 import { goPrograms } from "./go.mjs";
 import { javascriptPrograms } from "./javascript.mjs";
+import { pythonPrograms } from "./python.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
@@ -23,15 +24,16 @@ const PER_PROCESS = 100;
 const SHOWN = 20;
 
 /** Hands the items to processes that run a script of this directory, and gives all of their answers in order. */
-async function inProcesses(script, args, items, engine = ENGINES[0]) {
+async function inProcesses(script, args, items, engine = ENGINES[0], command = process.execPath) {
   const answers = [];
-  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine };
+  // The Rust engine only reads Python where somebody asks for that.
+  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine, CODEGRAPH_RUST_PYTHON: "1" };
   let next = 0;
   async function work() {
     while (next < items.length) {
       const first = next;
       next += PER_PROCESS;
-      const child = spawn(process.execPath, [path.join(HERE, script), ...args], {
+      const child = spawn(command, [path.join(HERE, script), ...args], {
         env,
         stdio: ["pipe", "pipe", "inherit"],
         windowsHide: true,
@@ -46,6 +48,12 @@ async function inProcesses(script, args, items, engine = ENGINES[0]) {
 }
 
 const runJavascript = (programs) => inProcesses("run-javascript.mjs", [], programs);
+
+/** Nothing for a program that stops with a mistake. */
+async function runPython(programs) {
+  const said = await inProcesses("run-python.py", [], programs, undefined, "python3");
+  return said.map((printed) => printed ?? undefined);
+}
 
 /** Nothing for a program that does not compile. */
 function runGo(programs) {
@@ -76,6 +84,7 @@ function runGo(programs) {
 export const LANGUAGES = {
   javascript: { programs: javascriptPrograms, run: runJavascript },
   go: { programs: goPrograms, run: runGo },
+  python: { programs: pythonPrograms, run: runPython },
 };
 
 /**
@@ -117,7 +126,7 @@ async function main() {
   const engines = ENGINES.filter((each) => (values.engine ?? each) === each);
   if (!dist || !output || extra.length || !engines.length) {
     throw new Error(
-      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go]\n" +
+      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample]\n" +
         "--sample only judges the programs of the test, and stores which renames of the Go ones are proven.",
     );

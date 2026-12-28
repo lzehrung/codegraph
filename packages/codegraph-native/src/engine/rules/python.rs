@@ -66,9 +66,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     related: Some(answers::python::related),
     unproven: answers::python::unproven,
-    new_name_obstacle: |generation, target, _, sites, name| {
-        answers::python::new_name_obstacle(generation, target, sites, name)
-    },
+    new_name_obstacle: answers::python::new_name_obstacle,
     parted: Some(answers::python::alike),
     has_overloads: false,
     files_behind: |_, _, _| Vec::new(),

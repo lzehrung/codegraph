@@ -96,6 +96,10 @@ fn added_to(generation: &Generation, at: Declared) -> Option<(TermId, Resolution
     let facts = generation.facts(at.file)?;
     let also = UseId::new(facts.declaring_use(at.decl)?.index() + 1);
     let Place::Also(of) = facts.uses.as_slice().get(also.index())?.place else { return None };
+    // What a class gets from others stays theirs.
+    if matches!(facts.terms[of], Term::This { .. }) {
+        return None;
+    }
     Some((of, generation.results(at.file)?.uses[also.index()]))
 }
 
