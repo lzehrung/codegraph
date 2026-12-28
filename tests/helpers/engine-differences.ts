@@ -2053,6 +2053,26 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a Python class that a text names": {
+    why: 'Code can find a class by its name, as `ForeignKey("Row")` does, so a new name for it is not safe.',
+    files: { "main.py": 'class Row:\n    pass\nlink = ForeignKey("Row")\nRow()\n' },
+    uses: [{ file: "main.py", line: 4, token: "Row" }],
+    declarations: [{ file: "main.py", line: 1, token: "Row" }],
+    typescript: {
+      gotos: ["main.py:1:7"],
+      kinds: ["class"],
+      references: ["complete main.py:1:7 main.py:4:1"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.py:1:7"],
+      kinds: ["class"],
+      references: ["complete main.py:1:7 main.py:4:1"],
+      safe: [false],
+      calls: [],
+    },
+  },
   "a Python list with a doubt": {
     why: "Code can call the function before the last binding is in force, so the list of the first one stays open.",
     files: {

@@ -67,7 +67,15 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
   "The tag of a component gives the prop its value, so another file uses the name in its markup.": [
     "svelte/stores/Row.svelte:3 @coverage amount: expected complete, observed partial",
   ],
+  "A Python class with a hook such as `__getattribute__` decides itself what its attributes give.": [
+    "python/attribute-receivers/attr_users.py:42 @goto attrSave: expected tests/edge-corpus/python/attribute-receivers/attr_models.py:5, observed not_found",
+    "python/attribute-receivers/attr_users.py:42 @ref attrSave: expected a reference, observed none",
+    "python/attribute-receivers/attr_users.py:43 @goto attrSave: expected tests/edge-corpus/python/attribute-receivers/attr_models.py:5, observed not_found",
+    "python/attribute-receivers/attr_users.py:43 @ref attrSave: expected a reference, observed none",
+  ],
   "A class and the one that it extends give a Python attribute values of different classes, and either can run last.": [
+    "python/attribute-receivers/attr_users.py:87 @goto attrSave: expected tests/edge-corpus/python/attribute-receivers/attr_models.py:5, observed not_found",
+    "python/attribute-receivers/attr_users.py:87 @ref attrSave: expected a reference, observed none",
     "python/receiver-guards/subclass-overrides-init-attr/main.py:9 @goto subclass_overrides_init_attr: expected tests/edge-corpus/python/receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4, observed not_found",
   ],
   "A Python variable is one thing. Its first write declares it, and the list has every other one.": [

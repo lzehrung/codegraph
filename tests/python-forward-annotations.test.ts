@@ -3,7 +3,7 @@ import { expectGoto, expectReferences, withBatch3Fixture } from "./helpers/cshar
 import { markedSource } from "./helpers/marked-source.js";
 import { editKeys, placeKeys, previewRenameAt } from "./helpers/rename-edits.js";
 import { coldSnapshot, detailedEdges } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("Python forward annotations", () => {
   it.each(["from __future__ import annotations", ""])("links unique later declarations (%j)", async (future) => {
@@ -61,7 +61,7 @@ describe("Python forward annotations", () => {
         await expectReferences(fixture, snapshot.index, other, [other], "complete");
         await expectReferences(fixture, snapshot.index, target, [target, ...uses], "complete");
         const rename = await previewRenameAt(fixture, snapshot.index, snapshot, target);
-        expect(rename.safe).toBe(true);
+        expect(rename.safe).toBe(byEngine("a Python class that a text names", true, false));
         expect(editKeys(fixture, rename)).toEqual(placeKeys(fixture.sources, [target, ...uses]));
         const member = source.at("render", "# member");
         const call = source.at("render", "# forward use");
