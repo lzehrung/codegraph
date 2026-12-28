@@ -1,10 +1,11 @@
 import { MAX_GRAPH_DEPTH } from "../query/limits.js";
 import fs from "node:fs/promises";
 import { type AnalysisBackend, type AnalysisMode, type AnalysisSummary } from "../analysis-summary.js";
+import { isEngineModule } from "../engine/modules.js";
 import { SymbolKind, type BuildOptions, type SymbolDef } from "../indexer/types.js";
 import type { Range } from "../types.js";
 import { type SymbolNode } from "../graphs/symbol-graph.js";
-import { buildSymbolLookup } from "./symbol-lookup.js";
+import { definitionWithId } from "./symbol-lookup.js";
 import {
   AGENT_SEARCH_EVIDENCE_PER_RESULT_LIMIT,
   AGENT_SEARCH_FOLLOWUPS_PER_RESULT_LIMIT,
@@ -596,9 +597,8 @@ function addSymbolResults(
   mode: AgentSearchMode,
   limit: number | undefined,
 ): number {
-  const lookup = buildSymbolLookup(snapshot);
   const index = getSymbolSearchIndex(snapshot);
-  const candidates = collectSymbolCandidates(index, lookup.exportedIds, query, mode !== "symbol");
+  const candidates = collectSymbolCandidates(index, query, mode !== "symbol");
   // Symbols that share a handle merge into one result, which only materializing every candidate reproduces.
   const selected =
     limit === undefined || index.handleCollisions
@@ -609,7 +609,7 @@ function addSymbolResults(
   for (const position of selected) {
     const slot = candidates.slots[position]!;
     const node = index.nodes[slot]!;
-    const def = index.defs[slot]!;
+    const def = definitionWithId(snapshot, node.id)!;
     const sqlObject = index.sqlObject[slot] === 1;
     const fileId = index.fileIds[slot]!;
     const docId = index.docIds[slot]!;
@@ -660,6 +660,7 @@ function addSqlResults(
   query: SearchQueryTerms,
 ): void {
   for (const moduleIndex of snapshot.index.byFile.values()) {
+    if (isEngineModule(moduleIndex)) continue;
     for (const local of moduleIndex.locals) {
       if (!isSqlObjectSymbol(local)) continue;
       const nameMatch = matchTokenScore(local.localName, query);

@@ -9,7 +9,10 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveCodegraphTargetWithSession } from "../src/agent/explain.js";
+import { searchCodegraphWithSession, type AgentSearchResult } from "../src/agent/search.js";
 import { createAgentSession, withRequestSession } from "../src/agent/session.js";
+import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import type { EngineGeneration, EngineUpdate } from "../src/engine/contracts.js";
 import { engineViewOf, type EngineHistory, type EngineView } from "../src/engine/view.js";
 import {
@@ -69,6 +72,13 @@ async function answers(index: ProjectIndex): Promise<string[]> {
 
 const freshAnswers = async (): Promise<string[]> =>
   await answers(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
+
+/** The files of which somebody has asked for every declaration. The engine keeps the others in its columns. */
+function readFiles(index: ProjectIndex): string[] {
+  const isUnread = (module: ModuleIndex): boolean => !!Object.getOwnPropertyDescriptor(module, "locals")?.get;
+  const read = [...index.byFile.values()].filter((module) => !isUnread(module));
+  return read.map(({ file }) => path.basename(file)).sort();
+}
 
 /** The calls of the engine that an update makes, then the first file of the index and its last message. */
 type Step = "update" | "stale" | "finish" | "files" | "modules" | "file" | "complete";
@@ -412,9 +422,25 @@ describe("an update of the Rust engine", () => {
     const names = [...nodes.values()].map(({ name, kind }) => `${kind} ${name}`);
     expect(names).toEqual(expect.arrayContaining(["function hidden", "class Store", "function get", "function run"]));
     expect(edges.map(({ label }) => label)).toEqual(expect.arrayContaining(["calls", "member_of"]));
-    const isUnread = (module: ModuleIndex): boolean => !!Object.getOwnPropertyDescriptor(module, "locals")?.get;
-    const read = [...index.byFile.values()].filter((module) => !isUnread(module));
-    expect(read.map(({ file }) => path.basename(file))).toEqual(["notes.py"]);
+    expect(readFiles(index)).toEqual(["notes.py"]);
+  });
+
+  it("searches without an object for each declaration, and reads one file for a handle", async () => {
+    await write("store.ts", `/** Keeps a run. */\nexport class Store {\n  walk(): void {}\n}\n`);
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const { results } = await searchCodegraphWithSession(session, { root, query: "run", mode: "symbol" });
+    expect(results.map(({ label, file }) => `${label} ${file}`)).toEqual(["run lib.ts", "Store store.ts"]);
+    const { index } = await session.loadProject();
+    expect(readFiles(index)).toEqual(["notes.py"]);
+
+    const [{ handle, range }] = results as [AgentSearchResult];
+    const { symbols } = await workspaceSymbolsWithSession(session, { root, query: "walk" });
+    expect(symbols.map(({ location }) => location.file)).toEqual(["lib.ts", "store.ts"]);
+    const resolved = await resolveCodegraphTargetWithSession(session, { target: handle });
+    expect(resolved).toMatchObject({ kind: "symbol", label: "run", file: "lib.ts" });
+    expect(range?.start).toEqual({ line: 1, column: 17, index: 16 });
+    expect(readFiles(index)).toEqual(["lib.ts", "notes.py"]);
+    session.invalidate();
   });
 
   it("lets go of every state but the newest, also of those whose lists somebody has read", async () => {

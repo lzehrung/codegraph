@@ -42,7 +42,7 @@ function markDeclarations(declared: EngineDeclarations, nodes: ReadonlyMap<strin
   for (let place = 0; place < declared.length; place += 1) {
     const isCallable = declared.has(place, FLAG.callable);
     if ((!isCallable && !declared.has(place, FLAG.overridable)) || declared.has(place, FLAG.unlisted)) continue;
-    const node = nodes.get(defNodeId(declared.outline(place)));
+    const node = nodes.get(defNodeId(declared.look(place)));
     if (node && isCallable) node.callable = true;
     if (node?.kind === "class" && declared.has(place, FLAG.overridable)) node.implementationTarget = true;
   }
@@ -81,7 +81,7 @@ function nodeIds(
     if (ids[decl] !== undefined && !target) return ids[decl];
     const declared = view.files.has(file) ? view.declarationsOf(file) : undefined;
     const place = declared?.placeOf(decl);
-    const def = declared && place !== undefined ? declared.outline(place) : dataIn(index, view.generation.path(file));
+    const def = declared && place !== undefined ? declared.look(place) : dataIn(index, view.generation.path(file));
     if (!def) return undefined;
     const id = (ids[decl] ??= nodes.get(defNodeId(def))?.id ?? defNodeId(def));
     if (target && !nodes.has(id) && !target.newNodes?.has(id)) {

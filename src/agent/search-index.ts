@@ -1,5 +1,7 @@
-import type { SymbolNode } from "../graphs/symbol-graph.js";
+import { visitLocals } from "../engine/modules.js";
+import { defNodeId, type SymbolNode } from "../graphs/symbol-graph.js";
 import type { SymbolDef } from "../indexer/types.js";
+import type { CallableIdentity } from "../languages/callable-arity.js";
 import { isDeclaredSymbol } from "../indexer/declarations.js";
 import { compareCodeUnits } from "../util/collections.js";
 import { formatAgentSqlHandle, formatAgentSymbolHandle } from "./handles.js";
@@ -14,7 +16,7 @@ import {
   type TokenMatch,
 } from "./search-scoring.js";
 import type { AgentProjectSnapshot } from "./session.js";
-import { buildSymbolLookup } from "./symbol-lookup.js";
+import { localExportIds } from "./symbol-lookup.js";
 
 /**
  * Per-snapshot search tables. Every query used to normalize each symbol name, path, and docstring again; the tables
@@ -52,7 +54,12 @@ export function getSearchFileTable(root: string, files: readonly string[]): Sear
 
 export type SymbolSearchIndex = {
   readonly nodes: readonly SymbolNode[];
-  readonly defs: readonly SymbolDef[];
+  /** Where each symbol starts. The rest of its definition is only read for a result. */
+  readonly lines: Int32Array;
+  readonly columns: Int32Array;
+  readonly exported: Uint8Array;
+  /** 1 for a property that only a structural type or an object literal declares. */
+  readonly structural: Uint8Array;
   readonly nameValues: readonly string[];
   readonly names: readonly SearchField[];
   readonly nameIds: Int32Array;
@@ -82,67 +89,69 @@ export function getSymbolSearchIndex(snapshot: AgentProjectSnapshot): SymbolSear
 }
 
 function buildSymbolSearchIndex(snapshot: AgentProjectSnapshot): SymbolSearchIndex {
-  const lookup = buildSymbolLookup(snapshot);
-  const capacity = snapshot.symbolGraph.nodes.size;
+  const graph = snapshot.symbolGraph.nodes;
   const nodes: SymbolNode[] = [];
-  const defs: SymbolDef[] = [];
-  const nameIds = new Int32Array(capacity);
-  const fileIds = new Int32Array(capacity);
-  const docIds = new Int32Array(capacity);
-  const sqlObject = new Uint8Array(capacity);
+  const lines = new Int32Array(graph.size);
+  const columns = new Int32Array(graph.size);
+  const exported = new Uint8Array(graph.size);
+  const structural = new Uint8Array(graph.size);
+  const callables = new Map<number, CallableIdentity>();
+  const nameIds = new Int32Array(graph.size);
+  const fileIds = new Int32Array(graph.size);
+  const docIds = new Int32Array(graph.size);
+  const sqlObject = new Uint8Array(graph.size);
   const nameValues: string[] = [];
   const names: SearchField[] = [];
   const nameIdByValue = new Map<string, number>();
   const relativeFiles: string[] = [];
   const fileFields: SearchField[] = [];
   const fileIdByRelative = new Map<string, number>();
-  const fileIdByRaw = new Map<string, number>();
   const docs: SearchField[] = [];
 
-  for (const node of snapshot.symbolGraph.nodes.values()) {
-    // A symbol without a definition never yields a result, whatever it scores. A Swift extension header is the
-    // graph's member owner, not a symbol: the type it extends is the one result.
-    const def = lookup.defById.get(node.id);
-    if (!def || !isDeclaredSymbol(def)) continue;
-    const slot = nodes.length;
-    nodes.push(node);
-    defs.push(def);
-
-    let nameId = nameIdByValue.get(node.name);
-    if (nameId === undefined) {
-      nameId = names.length;
-      nameIdByValue.set(node.name, nameId);
-      nameValues.push(node.name);
-      names.push(prepareSearchField(node.name));
-    }
-    nameIds[slot] = nameId;
-
-    let fileId = fileIdByRaw.get(node.file);
+  for (const module of snapshot.index.byFile.values()) {
+    // Of several declarations with one id the last counts. None is kept, so that a search does not make them all.
+    const locals = new Map<string, SymbolDef>();
+    visitLocals(module, (def) => locals.set(defNodeId(def), def));
+    if (!locals.size) continue;
+    const exportedIds = localExportIds(module);
+    const relative = normalizeAgentFilePath(snapshot.root, module.file);
+    let fileId = fileIdByRelative.get(relative);
     if (fileId === undefined) {
-      const relative = normalizeAgentFilePath(snapshot.root, node.file);
-      fileId = fileIdByRelative.get(relative);
-      if (fileId === undefined) {
-        fileId = relativeFiles.length;
-        fileIdByRelative.set(relative, fileId);
-        relativeFiles.push(relative);
-        fileFields.push(prepareSearchField(relative));
-      }
-      fileIdByRaw.set(node.file, fileId);
+      fileId = relativeFiles.push(relative) - 1;
+      fileIdByRelative.set(relative, fileId);
+      fileFields.push(prepareSearchField(relative));
     }
-    fileIds[slot] = fileId;
+    for (const [id, def] of locals) {
+      // A Swift extension header is the graph's member owner, not a symbol: the type it extends is the one result.
+      const node = graph.get(id);
+      if (!node || !isDeclaredSymbol(def)) continue;
+      const slot = nodes.push(node) - 1;
+      lines[slot] = def.range.start.line;
+      columns[slot] = def.range.start.column;
+      if (exportedIds.has(id)) exported[slot] = 1;
+      if (def.structuralProperty) structural[slot] = 1;
+      if (def.callable) callables.set(slot, def.callable);
 
-    if (node.docstring) {
-      docIds[slot] = docs.length;
-      docs.push(prepareSearchField(node.docstring));
-    } else {
-      docIds[slot] = -1;
+      let nameId = nameIdByValue.get(node.name);
+      if (nameId === undefined) {
+        nameId = names.length;
+        nameIdByValue.set(node.name, nameId);
+        nameValues.push(node.name);
+        names.push(prepareSearchField(node.name));
+      }
+      nameIds[slot] = nameId;
+      fileIds[slot] = fileId;
+      docIds[slot] = node.docstring ? docs.push(prepareSearchField(node.docstring)) - 1 : -1;
+      if (isAgentSqlObjectNode(node)) sqlObject[slot] = 1;
     }
-    sqlObject[slot] = isAgentSqlObjectNode(node) ? 1 : 0;
   }
 
   const parts: SymbolSearchParts = {
     nodes,
-    defs,
+    lines,
+    columns,
+    exported,
+    structural,
     nameValues,
     names,
     nameIds,
@@ -159,9 +168,9 @@ function buildSymbolSearchIndex(snapshot: AgentProjectSnapshot): SymbolSearchInd
   );
   // The function with the body stands for its signatures, or else the first of them. It answers for every docstring.
   const coveredSignatures = new Uint8Array(nodes.length);
-  for (const overloads of groupOverloads(parts, namesakes)) {
+  for (const overloads of groupOverloads(callables, namesakes)) {
     const last = overloads.at(-1)!;
-    const shown = defs[last]!.callable?.role === "implementation" ? last : overloads[0]!;
+    const shown = callables.get(last)?.role === "implementation" ? last : overloads[0]!;
     for (const slot of overloads) coveredSignatures[slot] = slot === shown ? 0 : 1;
     const docstrings = overloads.flatMap((slot) => nodes[slot]!.docstring ?? []);
     if (docstrings.length) docIds[shown] = docs.push(prepareSearchField(docstrings.join("\n"))) - 1;
@@ -191,12 +200,12 @@ function groupNamesakes(parts: SymbolSearchParts): number[][] {
  * The declarations of each overloaded function, in the order of the text. Its signatures stand right before its body, so
  * the next declaration of the same callable belongs to them until one has a body.
  */
-function groupOverloads(parts: SymbolSearchParts, namesakes: readonly number[][]): number[][] {
+function groupOverloads(callables: ReadonlyMap<number, CallableIdentity>, namesakes: readonly number[][]): number[][] {
   const groups: number[][] = [];
   for (const slots of namesakes) {
     const open = new Map<string, number[]>();
     for (const slot of slots) {
-      const { key, role } = parts.defs[slot]!.callable ?? {};
+      const { key, role } = callables.get(slot) ?? {};
       if (!key || (role !== "signature" && role !== "implementation")) continue;
       const group = open.get(key) ?? [];
       group.push(slot);
@@ -211,18 +220,17 @@ function groupOverloads(parts: SymbolSearchParts, namesakes: readonly number[][]
 /** Orders symbols of one file and one name. Equal ones share a handle, and the handle of an SQL object has no column. */
 function compareHandles(parts: SymbolSearchParts, left: number, right: number): number {
   const leftSql = parts.sqlObject[left]!;
-  const [leftStart, rightStart] = [parts.defs[left]!.range.start, parts.defs[right]!.range.start];
-  const order = leftSql - parts.sqlObject[right]! || leftStart.line - rightStart.line;
-  return order || leftSql ? order : leftStart.column - rightStart.column;
+  const order = leftSql - parts.sqlObject[right]! || parts.lines[left]! - parts.lines[right]!;
+  return order || leftSql ? order : parts.columns[left]! - parts.columns[right]!;
 }
 
 /** The handle a symbol result carries: SQL objects and other symbols format differently. */
 export function symbolHandleAt(index: SymbolSearchIndex, slot: number): string {
   const node = index.nodes[slot]!;
-  const start = index.defs[slot]!.range.start;
+  const line = index.lines[slot]!;
   const file = index.relativeFiles[index.fileIds[slot]!]!;
-  if (index.sqlObject[slot] === 1) return formatAgentSqlHandle({ name: node.name, file, line: start.line });
-  return formatAgentSymbolHandle({ file, name: node.name, line: start.line, column: start.column });
+  if (index.sqlObject[slot] === 1) return formatAgentSqlHandle({ name: node.name, file, line });
+  return formatAgentSymbolHandle({ file, name: node.name, line, column: index.columns[slot]! });
 }
 
 /** Symbols that score above zero for a query, in symbol graph order, with what the scores were built from. */
@@ -246,7 +254,6 @@ const NO_TERMS: readonly string[] = [];
  */
 export function collectSymbolCandidates(
   index: SymbolSearchIndex,
-  exportedIds: ReadonlySet<string>,
   query: SearchQueryTerms,
   includeSqlObjects: boolean,
 ): SymbolCandidates {
@@ -270,11 +277,11 @@ export function collectSymbolCandidates(
     const docId = index.docIds[slot]!;
     const docMatch = docId >= 0 ? docMatches[docId] : undefined;
     if (!nameMatch && !fileMatch && !docMatch) continue;
-    const exported = exportedIds.has(index.nodes[slot]!.id) ? 5 : 0;
     slots.push(slot);
+    const exported = index.exported[slot]! * 5;
     const score = (nameMatch?.score ?? 0) * 4 + (fileMatch?.score ?? 0) + (docMatch?.score ?? 0) + exported;
     scores.push(score);
-    if (index.defs[slot]!.structuralProperty) (structuralScores ??= new Set<number>()).add(score);
+    if (index.structural[slot]) (structuralScores ??= new Set<number>()).add(score);
     matchedTerms.push(
       countMatchedTerms(nameMatch?.matched ?? NO_TERMS, fileMatch?.matched ?? NO_TERMS, docMatch?.matched ?? NO_TERMS),
     );
@@ -309,7 +316,7 @@ export function symbolScoreTieBreak(candidates: SymbolCandidates, position: numb
   const { index, slots, nameMatches } = candidates;
   const slot = slots[position]!;
   const nameScore = nameMatches[index.nameIds[slot]!]?.score ?? 0;
-  return nameScore * 2 - (index.defs[slot]!.structuralProperty ? 1 : 0);
+  return nameScore * 2 - index.structural[slot]!;
 }
 
 /** Orders bounded candidates the same way as the final result comparator. */
