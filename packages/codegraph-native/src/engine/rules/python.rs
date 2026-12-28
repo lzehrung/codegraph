@@ -1,0 +1,80 @@
+//! What Python answers.
+
+use std::sync::LazyLock;
+
+use unicode_normalization::UnicodeNormalization;
+
+use super::{At, Reach, Relation, Rules, Sharing};
+use crate::engine::answers;
+use crate::engine::facts::{python, Kind};
+use crate::engine::name::HashedSet;
+use crate::engine::resolve::{python_modules, python_names, Reason, Resolution};
+use crate::engine::tables::Passes;
+
+pub(super) static RULES: Rules = Rules {
+    lower: python::lower,
+    skim: python::skim,
+    kinds: &[
+        (Kind::NO_NAME, &python::NOT_NAMES),
+        (Kind::STRING, &["string"]),
+        (Kind::TEXT, &["string_content"]),
+        (Kind::HOLES, &["format_specifier"]),
+        (Kind::OF_PARENT, &["identifier"]),
+        (Kind::EXPORT, &["decorated_definition"]),
+        (Kind::ROLES, &["attribute"]),
+        (Kind::STATEMENT, &["expression_statement"]),
+    ],
+    quoted: python::quoted,
+    // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
+    normal: Some(|name| match python::behind_class(&name) {
+        Some(at) => name[at..].to_string().into(),
+        None if name.is_ascii() => name,
+        None => name.nfkc().collect::<String>().into(),
+    }),
+    has_type_names: false,
+    applies_types: true,
+    sharing: Sharing::File,
+    conditions: |_, _| Vec::new(),
+    relation: |_, one, other| if one == other { Relation::Together } else { Relation::Separate },
+    constructor: Some("__init__"),
+    // Each definition of a name is one of its own.
+    telling_decls: usize::MAX,
+    import_target: |resolver, import, _| resolver.python_target(import),
+    imported: |resolver, at, import, _| resolver.python_import(at, import),
+    brought: |resolver, import, name| resolver.python_brought(import, name),
+    module_name: python_modules::module_name,
+    holds: Some(|resolver, import| resolver.python_holds(import)),
+    // A lookup goes from import to import itself, because their order decides.
+    passes: |_| Passes::NOTHING,
+    exported: None,
+    free: |resolver, id, name, _| resolver.python_free(id, name),
+    outer: |resolver, file, name, _| resolver.python_outer(file, name),
+    member: |resolver, receiver, name, _, _| resolver.python_member(receiver, name),
+    // The key in a dictionary is a value.
+    key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+    outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
+    built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),
+    calls_fields: false,
+    renames_imports: true,
+    reach: &[
+        // Where nobody knows what `import *` brings along.
+        (At::Bare, &[Reach::Shown]),
+        (At::Clause, &[Reach::Shown]),
+        (At::Dot, &[Reach::Member]),
+        (At::Key, &[]),
+        (At::Label, &[Reach::Parameter, Reach::Member]),
+    ],
+    related: Some(answers::python::related),
+    unproven: answers::python::unproven,
+    new_name_obstacle: answers::python::new_name_obstacle,
+    parted: Some(answers::python::alike),
+    has_overloads: false,
+    files_behind: |_, _, _| Vec::new(),
+    held: Some(answers::python::held),
+    // Code can use a module as a value, and no object holds the names of all files.
+    global_objects: Some(&NO_OBJECTS),
+    given_names: python_names::given,
+    roles: python::roles,
+};
+
+static NO_OBJECTS: LazyLock<HashedSet<crate::engine::name::Name>> = LazyLock::new(HashedSet::default);

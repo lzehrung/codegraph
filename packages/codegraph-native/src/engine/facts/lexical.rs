@@ -193,19 +193,25 @@ impl Linker<'_> {
     fn in_force(&self, flow: &Flow, wanted: &Use) -> Lexical {
         let name = self.facts.name(wanted.name);
         let (mut function, mut asks_file) = (None, false);
+        // The head of a declaration belongs to what is around it.
+        let mut is_head = true;
         for (id, scope) in self.facts.scopes_from(wanted.scope) {
             let (spot, is_class) = ((id, name), scope.kind == ScopeKind::Type);
             asks_file |= flow.globals.contains(&spot);
-            if !(is_class && id != wanted.scope || asks_file && scope.parent.is_some()) {
-                let is_unsure = self.open.contains(&spot);
+            let is_hidden = is_class && id != wanted.scope && !is_head;
+            is_head &= scope.kind == ScopeKind::Head;
+            if !(is_hidden || asks_file && scope.parent.is_some()) {
+                if self.open.contains(&spot) {
+                    return Lexical::Unsure;
+                }
                 if let Some(set) = flow.seen(&spot, scope.kind, wanted.span.start, function) {
                     // A name with one binding is that or nothing, whatever leads here. Only a class asks further out.
-                    let only = self.bindings.get(&spot).filter(|chain| chain.others.is_empty() && !is_class);
+                    let is_replaced =
+                        set.each.iter().any(|binder| matches!(binder, Binder::Star(_) | Binder::MaybeStar(_)));
+                    let is_sole = |chain: &&Chain| chain.others.is_empty() && !is_class && !is_replaced;
+                    let only = self.bindings.get(&spot).filter(is_sole);
                     let each = only.map_or(&*set.each, |chain| std::slice::from_ref(&chain.first));
-                    return self.one_of(each, is_unsure || only.is_none() && set.is_open);
-                }
-                if is_unsure {
-                    return Lexical::Unsure;
+                    return self.one_of(each, only.is_none() && set.is_open);
                 }
                 // For a name that it binds only later, the body of a class asks the file and never a function around it.
                 asks_file |= is_class && flow.ends.contains_key(&spot);

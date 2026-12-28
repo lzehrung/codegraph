@@ -1,7 +1,7 @@
 /**
  * Small programs that combine the forms of giving a name away, taking it and passing it on. No rename that the engine calls
- * safe may change what a program prints. Node runs the JavaScript ones here; for Go, `scripts/accuracy/combos` has compiled
- * and run every program of the sample after each rename, and stored which ones still print the same.
+ * safe may change what a program prints. Node runs the JavaScript ones here; for Go and Python, `scripts/accuracy/combos` has
+ * run every program of the sample after each rename, and stored which ones still print the same.
  */
 import { describe, expect, it, vi } from "vitest";
 import { safeRenames } from "../../scripts/accuracy/combos/ask.mjs";
@@ -41,14 +41,16 @@ async function proven(programs: Judged[]) {
   );
 }
 
-const UNPROVEN = "For a new offer in Go run: node scripts/accuracy/combos/combos.mjs dist <report> --sample";
+const UNPROVEN = "For a new offer in Go or Python run: node scripts/accuracy/combos/combos.mjs dist <report> --sample";
 
 describe("every combination of forms", { timeout: 120_000 }, () => {
   it.each([
     ["javascript", LANGUAGES.javascript.run],
     ["go", proven],
+    ["python", proven],
   ] as const)("offers no rename that changes a %s program", async (language, run) => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_PYTHON", "1");
     const wanted = new Set<string>(sample[language]);
     const all: (Program | undefined)[] = [...LANGUAGES[language].programs()];
     const chosen = all.filter((program) => program !== undefined).filter(({ id }) => wanted.has(id));

@@ -26,6 +26,9 @@ export type EngineModule = {
   note?: string;
 };
 
+/** Which rules of its own the index has for the family of a file. */
+type FamilyMarks = { isEcma: boolean; isPython: boolean };
+
 /** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
 export const FAILURES: Readonly<Record<number, string>> = {
   2: "The file could not be read",
@@ -41,6 +44,10 @@ const NO_TEXT = 2;
 /** The code of a file that was read although its bytes are not UTF-8 (`SourceFile::code`): its lists are partial. */
 const REPLACED_BYTES = 7;
 
+/** The kinds of an import that binds nothing: of a module, and of a package that only stands around one. */
+const LOADED = 4;
+const AROUND = 5;
+
 const FILE_WORDS = 7;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
@@ -50,6 +57,7 @@ const EXPORT_WORDS = 8;
 /** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
 export const FLAG = {
   member: 1 << 1,
+  method: 1 << 2,
   typeParameter: 1 << 4,
   signature: 1 << 9,
   structural: 1 << 10,
@@ -141,6 +149,8 @@ export function decodeModules(
     const failure = FAILURES[code];
     const marks = files[at + 5]!;
     const isEcma = (marks & 1) !== 0;
+    // Python has no clauses that export a name, and its imports can give one.
+    const isPython = !isEcma && (marks & 4) !== 0;
     const hasAngular = isEcma && (marks & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
@@ -158,20 +168,24 @@ export function decodeModules(
     const packages: SymbolDef[] = [];
     const edges: Edge[] = [];
     const loaded = new Set<string>();
+    let loadedModule: ImportTarget | undefined;
+    const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
       // Several names from one module are one dependency.
       const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}`;
-      if (isEcma && loaded.size === loaded.add(key).size) return;
+      if ((isEcma || isPython) && loaded.size === loaded.add(key).size) return;
       edges.push(importEdge(file, raw, target, typeOnly));
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const from = strings[columns.imports[importAt + 1]!]!;
       const target = decodeTarget(columns.imports, importAt + 4, from, pathOf);
-      const binding = isEcma
-        ? decodeEcmaImport(columns.imports, importAt, strings, target)
-        : decodeImport(columns.imports, importAt, strings, target);
+      const kind = columns.imports[importAt]!;
+      // The clause of a module comes before the names that it takes from there.
+      if (kind === LOADED) loadedModule = target;
+      const decode = isPython ? decodePythonImport : decodeOther;
+      const binding = decode(columns.imports, importAt, strings, target, loadedModule);
       imports.push(binding ?? undefined);
-      if (!isEcma) {
+      if (!isEcma && !isPython) {
         // A name of its own stands before the path.
         const range = readRange(columns.imports, importAt + (columns.imports[importAt + 2] ? 7 : 13));
         packages.push({
@@ -182,7 +196,7 @@ export function decodeModules(
         });
       }
       if (binding) module.imports.push(binding);
-      addEdge(from, target, columns.imports[importAt + 6] === 1);
+      if (kind !== AROUND) addEdge(from, target, columns.imports[importAt + 6] === 1);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
@@ -218,7 +232,7 @@ export class EngineDeclarations {
 
   constructor(
     readonly file: string,
-    private readonly isEcma: boolean,
+    private readonly family: FamilyMarks,
     private readonly strings: readonly string[],
     private readonly decls: Uint32Array,
     private readonly exported: Uint32Array,
@@ -297,7 +311,7 @@ export class EngineDeclarations {
 
   /** The declaration at a place in the list, for somebody who does not keep it. */
   look(place: number): SymbolDef {
-    return this.made[place] ?? decodeDeclaration(this.decls, place * DECL_WORDS, this.strings, this.file, this.isEcma);
+    return this.made[place] ?? decodeDeclaration(this.decls, place * DECL_WORDS, this.strings, this.file, this.family);
   }
 
   /** What the function or method with this number can be called with. */
@@ -374,8 +388,9 @@ export function decodeDeclarations(
   for (let at = 0; at < files.length; at += DECLARED_WORDS) {
     const own = decls.subarray(declAt, (declAt += files[at + 1]! * DECL_WORDS));
     const exported = exports.subarray(exportAt, (exportAt += files[at + 2]! * EXPORT_WORDS));
-    const isEcma = files[at + 3] === 1;
-    add(files[at]!, new EngineDeclarations(pathOf(files[at]!), isEcma, strings, own, exported, pathOf));
+    // The marks of a file with export clauses, and of one whose imports can give a name.
+    const family = { isEcma: (files[at + 3]! & 1) !== 0, isPython: files[at + 3] === 2 };
+    add(files[at]!, new EngineDeclarations(pathOf(files[at]!), family, strings, own, exported, pathOf));
   }
 }
 
@@ -384,7 +399,7 @@ function decodeDeclaration(
   at: number,
   strings: readonly string[],
   file: string,
-  isEcma: boolean,
+  { isEcma, isPython }: FamilyMarks,
 ): SymbolDef {
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
@@ -392,12 +407,14 @@ function decodeDeclaration(
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   if (kind === SymbolKind.Function) {
-    def.callable = isEcma ? decodeEcmaCallable(words, at, strings, def) : decodeCallable(words, at, strings, def);
+    if (isEcma) def.callable = decodeEcmaCallable(words, at, strings, def);
+    else if (isPython) def.callable = decodePythonCallable(words, at, def);
+    else def.callable = decodeCallable(words, at, strings, def);
     def.complexity = 1;
   }
   if (kind === SymbolKind.Class) def.complexity = 1;
-  // The index marks the members of an ECMAScript type, but among Go's only the methods of an interface.
-  if (flags & FLAG.member && (isEcma || flags & FLAG.signature)) def.isMember = true;
+  // The index marks the members of a type, but among Go's only the methods of an interface.
+  if (flags & FLAG.member && (isEcma || isPython || flags & FLAG.signature)) def.isMember = true;
   if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.inFunction) def.functionScoped = true;
@@ -425,6 +442,15 @@ function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] 
   const least = words[at + 10]!;
   const most = words[at + 11]!;
   return least ? { minArgs: least - 1, maxArgs: most ? most - 1 : null } : null;
+}
+
+/** A method is called without its receiver, which is its first parameter. */
+function decodePythonCallable(words: Uint32Array, at: number, { file, localName, range }: SymbolDef): CallableIdentity {
+  const arity = decodeArity(words, at);
+  const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
+  if (!(words[at + 3]! & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
+  const bound = { minArgs: Math.max(arity.minArgs - 1, 0), maxArgs: arity.maxArgs && arity.maxArgs - 1 };
+  return { kind: "instance-method", arity: bound, unboundArity: arity, owner: "", key };
 }
 
 function decodeEcmaCallable(
@@ -494,6 +520,32 @@ function decodeEcmaImport(
     localRange,
     resolved,
     typeOnly,
+  };
+}
+
+/** `from package import module` binds a module, which is another file than the one that the clause names. */
+function decodePythonImport(
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+  resolved: ImportTarget,
+  module: ImportTarget | undefined,
+): ImportBinding | null {
+  const binding =
+    words[at] === 3 ? decodeImport(words, at, strings, resolved) : decodeEcmaImport(words, at, strings, resolved);
+  if (!binding) return null;
+  if (binding.kind !== "named" || typeof resolved !== "string" || resolved === module) {
+    return { ...binding, mechanism: "python" };
+  }
+  const { local, from, localRange, typeOnly } = binding;
+  return {
+    kind: "namespace",
+    localNS: local,
+    from,
+    resolved,
+    mechanism: "python",
+    ...(localRange ? { localRange } : {}),
+    ...(typeOnly ? { typeOnly } : {}),
   };
 }
 

@@ -169,7 +169,8 @@ fn renamed_in_clauses<'f>(
             ImportKind::Whole if is_lost => whole,
             _ => return None,
         };
-        Some((known, facts.name(import.local?), false))
+        // Without clauses, a file gives away whatever it has.
+        Some((known, facts.name(import.local?), facts.rules().exported.is_none()))
     });
     let exported = facts.exports.iter().filter_map(|(_, export)| {
         let known = match &export.target {
@@ -187,7 +188,7 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
     let family = facts.language.family();
     let is_stray = |target: ImportTarget, from: &str| target == ImportTarget::Missing && !from.starts_with('.');
     for (id, import) in facts.imports.iter() {
-        let is_effect = import.kind == ImportKind::Effect;
+        let is_effect = matches!(import.kind, ImportKind::Effect | ImportKind::Around);
         for target in leads.targets_of(id) {
             if is_stray(target, &import.from) {
                 add(About::Strays(family));
@@ -210,6 +211,10 @@ fn clauses(facts: &FileFacts, leads: &ImportResults, mut add: impl FnMut(About))
                 _ => {}
             }
         }
+    }
+    for (_, module) in &leads.holds {
+        add(About::Takes(*module));
+        add(About::Holds(*module));
     }
     if facts.exports.len() == 0 {
         return;

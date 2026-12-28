@@ -6,13 +6,13 @@
 mod builder;
 mod docs;
 pub(crate) mod ecma;
-#[allow(dead_code, reason = "no language of this phase binds a name again")]
 mod flow;
 pub(crate) mod go;
 mod language;
 mod lexical;
 mod lower;
 mod lowering;
+pub(crate) mod python;
 mod shape;
 mod spelling;
 mod stored;
@@ -44,7 +44,7 @@ pub(crate) mod testing {
 
     pub(crate) use super::builder::{Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
-    pub(crate) use super::flow::Exit;
+    pub(crate) use super::flow::{Exit, Held};
     pub(crate) use super::tokens::{kinds_of, Tokens};
 
     /// The parts of a node as a list, for rules that pick them by their place.
@@ -541,6 +541,9 @@ pub(crate) enum Usage {
     Either,
     /// The name of an element that refers to a value, not a built-in tag.
     ElementName,
+    /// Named in a list of strings that says what the module gives away, or in one that has to repeat the name of its variable.
+    /// It takes a new name, and no reader is told about it.
+    Listed,
     /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
     /// in the text around a script.
     Perhaps,
@@ -577,6 +580,10 @@ pub(crate) enum Lexical {
 pub(crate) enum Binder {
     Decl(DeclId),
     Import(ImportId),
+    /// `from kit import *`. If the module has the name, whatever stood for it before is gone.
+    Star(ImportId),
+    /// The same on some way only.
+    MaybeStar(ImportId),
 }
 
 /// The bindings of one name that can be in force where it is used.
@@ -646,7 +653,7 @@ impl Tag {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Marks(u8);
 
-#[allow(dead_code, reason = "neither language of this phase needs one to tell what a call means")]
+#[allow(dead_code, reason = "`BEHIND` waits for a language with functions behind the brackets")]
 impl Marks {
     /// The parameter has a value of its own.
     pub(crate) const OPTIONAL: Self = Self(1);
@@ -695,6 +702,10 @@ pub(crate) enum Literal {
 pub(crate) enum Part {
     Key,
     Value,
+    /// What a loop over it gives, which are the keys of a map.
+    Each,
+    /// What the name at this place takes: `first, second = pair`.
+    Nth(u32),
 }
 
 /// A written type or a value expression, reduced to what decides its members. One form serves both, because in many
@@ -822,6 +833,8 @@ pub(crate) enum ImportKind<N = NameId> {
     Star,
     /// Nothing is bound.
     Effect,
+    /// The same for a package around the module of another import. It is named on the way, and nobody asks for more of it.
+    Around,
     /// The module is a value, from `require("x")` or `import("x")`, and nothing follows where the value goes.
     Dynamic,
 }
@@ -835,6 +848,7 @@ impl ImportKind {
             Self::Whole => ImportKind::Whole,
             Self::Star => ImportKind::Star,
             Self::Effect => ImportKind::Effect,
+            Self::Around => ImportKind::Around,
             Self::Dynamic => ImportKind::Dynamic,
         }
     }
@@ -1058,6 +1072,11 @@ impl FileFacts {
         numbered_path(path, 1)
     }
 
+    /// Whether whoever imports the file by itself gets it as a whole, as with a component.
+    pub(crate) fn stands_for_itself(&self) -> bool {
+        self.exports.iter().any(|(_, each)| matches!(&each.target, ExportTarget::Namespace { from } if from.is_empty()))
+    }
+
     /// The declaration at the token of a [`Place::Also`], which is the role before it. Nothing for any other place.
     pub(crate) fn declared_with(&self, id: UseId) -> Option<DeclId> {
         let Place::Also(_) = self.uses[id].place else { return None };
@@ -1153,7 +1172,12 @@ impl FileFacts {
 
     /// The named function around a scope. Code of an unnamed function belongs to the named one around it.
     pub(crate) fn enclosing_function(&self, scope: ScopeId) -> Option<DeclId> {
-        self.scopes_from(scope).find_map(|(_, each)| each.decl.filter(|_| each.kind == ScopeKind::Function))
+        self.scopes_from(scope).find_map(|(_, each)| match each.kind {
+            ScopeKind::Function => each.decl,
+            // What stands in front of the code of a function belongs to it.
+            ScopeKind::Head => each.decl.filter(|decl| self.decls[*decl].kind == DeclKind::Function),
+            _ => None,
+        })
     }
 
     /// The innermost function around a scope, which has no name if [`Self::enclosing_function`] finds nothing.

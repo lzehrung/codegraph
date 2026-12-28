@@ -25,6 +25,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::BLOCK, &["ambient_declaration", "module"]),
     ],
     quoted: ecma::quoted,
+    normal: None,
     has_type_names: true,
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
@@ -36,6 +37,10 @@ pub(super) static RULES: Rules = Rules {
     telling_decls: 1,
     import_target: |resolver, import, from| resolver.ecma_import_target(import, from),
     imported: |resolver, at, import, usage| resolver.ecma_import(at, import, usage),
+    // `export *` gives names to other files, and none to this one.
+    brought: |_, _, _| None,
+    module_name: |_| None,
+    holds: None,
     passes: |resolver| resolver.ecma_passes(),
     exported: Some(|resolver, export| resolver.ecma_exported(export)),
     // The scopes of the file hold its own names and those of its imports.
@@ -58,7 +63,8 @@ pub(super) static RULES: Rules = Rules {
         // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global object.
         (At::Dot, &[Reach::Shown, Reach::Global, Reach::Member]),
         (At::Key, &[Reach::Member]),
-        (At::Label, &[]),
+        // No call has labels, but the markup of a component sets and reads its properties by their names.
+        (At::Label, &[Reach::Member]),
     ],
     related: Some(answers::members::related),
     unproven: answers::ecma::unproven,
@@ -66,13 +72,14 @@ pub(super) static RULES: Rules = Rules {
     parted: Some(answers::members::alike),
     has_overloads: true,
     files_behind: resolve::ecma_modules::files_behind,
+    held: None,
     global_objects: Some(&resolve::ecma::GLOBAL_OBJECTS),
     // Node runs a file inside of a function with these parameters, unless its end says that it is a module.
     given_names: |path| match path.rsplit('.').next() {
         Some("mjs" | "mts") => &[],
         _ => &["__dirname", "__filename", "exports", "module", "require"],
     },
-    roles: ecma::roles,
+    roles: |node, around, _| ecma::roles(node, around),
 };
 
 /// `<Button />` with a new name in lower case is an element of the page and no component, and a signature `new()` the

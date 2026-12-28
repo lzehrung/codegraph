@@ -226,8 +226,8 @@ impl<'g> FileGraph<'g> {
         let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
         let is_sole = each.place == Place::Bare || is_behind_module || facts.rules().calls_fields;
         let label = match each.usage {
-            // What is called by the name of a type only converts to it. No function runs.
-            Usage::Call(_) if is_type(decl.kind) => None,
+            // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
+            Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
             // A bare name or the one of a module's export that is called is a function or holds one.
             Usage::Call(_) if is_callable(decl.kind, decl.flags) || is_sole => Some(EdgeLabel::Calls),
             // What stands behind `new` is a class or holds one.

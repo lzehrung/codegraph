@@ -40,7 +40,7 @@ pub(super) fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Gener
     (generation, stale)
 }
 
-const FILES: [(&str, &str); 9] = [
+const FILES: [(&str, &str); 12] = [
     ("go.mod", "module example.com/kit\n"),
     ("fast.go", "//go:build fast\n\npackage kit\n\nfunc speed() int { return 1 }\n"),
     (
@@ -57,6 +57,16 @@ const FILES: [(&str, &str); 9] = [
         "more.ts",
         "declare module \"./types\" {\n  interface Mail { copy: string }\n}\n\
          export type Both = import(\"./types\").Mail & { id: string };\nexport default { own: 1 };\n",
+    ),
+    ("post/__init__.py", "send = None\nif not send:\n    from .box import *\nsend\n"),
+    (
+        "post/box.py",
+        "__all__ = ['Mail', 'send']\n\nclass Mail:\n    to: str = ''\n\ndef send(mail: Mail) -> Mail:\n    return mail\n",
+    ),
+    (
+        "post/main.py",
+        "import post.box\nfrom post import box\nsend = 1\nfrom .box import *\nfirst, second = (box.Mail(), 2)\n\
+         for each in [box.Mail()]:\n    send(each).to\nfirst.to\npost.box.send(first)\n",
     ),
     ("types.ts", MAIL),
     ("use.ts", "import { send, type Mail } from \"./lib\";\nconst mail: Mail = { to: \"a\" };\nsend(mail.to);\n"),
@@ -213,7 +223,7 @@ fn each_state_opens_files_for_itself() {
     let first = project.now();
     let before = everything(&first);
     let second = project.edit("types.ts", Some("export interface Mail { to: string; copy: string }\n"));
-    assert_eq!((first.opened().count(), second.opened().count()), (8, 0));
+    assert_eq!((first.opened().count(), second.opened().count()), (11, 0));
     assert_eq!(everything(&second), everything(&project.fresh()));
     assert_eq!(everything(&first), before);
 }

@@ -104,8 +104,8 @@ impl<'g> Resolver<'g> {
                 return self.type_of_item(Item::own(self.file, self.facts, decl));
             }
             Some(Lexical::Among(among)) => {
-                let Among { each, is_open } = &self.facts.among[among];
-                let types = each.iter().map(|binder| self.type_of(self.bound(*binder, name.usage)));
+                let (each, is_open) = self.each_of(among, name.name, name.usage);
+                let types = each.into_iter().map(|found| self.type_of(found));
                 return self.per_build(types.chain(is_open.then_some(Ty::Unknown)).collect());
             }
             _ => {}
@@ -430,12 +430,17 @@ impl<'g> Resolver<'g> {
                 return if matches!(inner, Ty::Sequence(_) | Ty::Map(..)) { self.element(inner, part) } else { of };
             }
         }
+        if let (Ty::Applied(list, args), Part::Nth(at)) = (&of, part) {
+            if matches!(**list, Ty::Sequence(_)) {
+                return args.get(at as usize).cloned().unwrap_or(Ty::Unknown);
+            }
+        }
         match (self.structure(self.structure(of.value()).dereferenced()), part) {
             (Ty::PerBuild(types), _) => self.per_build(types.iter().map(|ty| self.element(ty.clone(), part)).collect()),
             (Ty::Sequence(_), Part::Key) => Ty::Plain,
             (Ty::Sequence(element) | Ty::Channel(element), _) => element.as_ref().clone(),
-            (Ty::Map(key, _), Part::Key) => key.as_ref().clone(),
             (Ty::Map(_, value), Part::Value) => value.as_ref().clone(),
+            (Ty::Map(key, _), _) => key.as_ref().clone(),
             (function @ Ty::Function(..), Part::Value) => function,
             (outside @ Ty::Outside(Origin::Closed | Origin::Open), _) => outside,
             (Ty::Plain, _) => Ty::Plain,
@@ -481,7 +486,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// A union has a member only if every part has it; one named part besides the empty ones is the ordinary case.
-    fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+    pub(super) fn one_of(&self, parts: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
         let mut parts = parts.filter(|part| !matches!(part, Ty::Plain)).peekable();
         if parts.peek().is_none() {
             return Ty::Plain;

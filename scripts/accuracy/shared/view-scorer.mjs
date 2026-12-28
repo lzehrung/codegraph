@@ -51,6 +51,12 @@ export async function scoreView(data, probe, check, options = {}) {
   const show = (p) => describePosition(data.files, p);
   const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
   const uses = usesByDeclaration(data.sites);
+  // The names that stand for a whole module are uses of no declaration.
+  const moduleUses = group(
+    data.sites
+      .filter((s) => s.module)
+      .flatMap((s) => [...s.targets, ...s.alternates].map((p) => [positionKey(p), s.at])),
+  );
   const records = new Map(data.declarations.map((record) => [positionKey(record.at), record]));
   // A receiver the compiler cannot type may or may not be a use.
   const unknownByName = new Map(
@@ -128,6 +134,7 @@ export async function scoreView(data, probe, check, options = {}) {
         // Go-to-definition and find-all-references disagree on some CommonJS
         // uses: listing them is accepted but not required.
         ...(base?.dropped ?? []).map(positionKey),
+        ...(moduleUses.get(targetKey) ?? []).map(positionKey),
       ]);
       want.delete(key);
       want.delete(targetKey);

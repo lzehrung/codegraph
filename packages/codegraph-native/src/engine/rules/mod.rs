@@ -9,7 +9,9 @@
 
 mod ecma;
 mod go;
+mod python;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -35,6 +37,7 @@ impl Family {
         match self {
             Self::Go => &go::RULES,
             Self::Ecma => &ecma::RULES,
+            Self::Python => &python::RULES,
         }
     }
 }
@@ -46,6 +49,16 @@ pub(crate) enum Sharing {
     Package,
     /// None, except that every file sees the names of a script, which is a file that is no module.
     Scripts,
+    /// None. Whoever wants a name of another file asks that file.
+    File,
+}
+
+/// Under which name a directory gives a file to imports.
+pub(crate) struct ModuleName<'p> {
+    pub directory: &'p str,
+    pub name: &'p str,
+    /// Of two files with one name, the lower one counts.
+    pub rank: u8,
 }
 
 /// How two files stand to each other that declare one name in one place.
@@ -94,6 +107,7 @@ pub(crate) enum Reach {
 pub(crate) struct Memory {
     pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
+    pub python: resolve::python_modules::Memory,
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
@@ -108,6 +122,8 @@ pub(crate) struct Rules {
     pub kinds: &'static [(Kind, &'static [&'static str])],
     /// What stands between the quotes of a string without holes? Nothing for any other node.
     pub quoted: fn(Node) -> Option<Range<usize>>,
+    /// What is the one spelling of a name that can be written with other characters?
+    pub normal: Option<fn(Cow<'_, str>) -> Cow<'_, str>>,
     /// Do types have names of their own, so that a value of the same spelling is something else?
     pub has_type_names: bool,
     /// Do type arguments take the place of the type parameters in a declaration?
@@ -127,6 +143,12 @@ pub(crate) struct Rules {
     pub import_target: fn(&Resolver, Option<ImportId>, &str) -> Lead<ImportTarget>,
     /// What does a name mean that an import binds, or that an import clause takes? The term is one from the same file.
     pub imported: fn(&Resolver, Written, ImportId, Usage) -> Resolution,
+    /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
+    pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
+    /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.
+    pub module_name: fn(&str) -> Option<ModuleName>,
+    /// Which modules does an import bind that takes a name? Nothing where only a path can name one.
+    pub holds: Option<fn(&Resolver, ImportId) -> Vec<FileId>>,
     /// What does a file give to others, and which of it comes from elsewhere?
     pub passes: fn(&Resolver) -> Passes,
     /// What does an entry of an export clause stand for? Without such clauses every declaration that is not local is an
@@ -167,17 +189,28 @@ pub(crate) struct Rules {
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
     /// the first ones that both can mean is listed?
     pub files_behind: fn(&str, &str, usize) -> Vec<String>,
+    /// Where does code use one of these modules as a value, or one that takes one of the names from there, so that others can
+    /// have the names behind any dot? Nobody asks where a module only gives what a clause of it says.
+    pub held: Option<fn(&Generation, &[FileId], &HashedSet<Name>) -> Option<Doubt>>,
     /// Which names does the platform use for the object that holds all global names? Nothing if code cannot use that object
     /// or a module as a value, and take any name from there.
     pub global_objects: Option<&'static LazyLock<HashedSet<Name>>>,
     /// Which names does the platform give to the top of the file at a path, so that no declaration can have them there?
     pub given_names: fn(&str) -> &'static [&'static str],
     /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no
-    /// name there. The nodes around it come from the inside out.
-    pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>) -> Option<Roles>,
+    /// name there. The nodes around it come from the inside out, and the last argument is the whole text.
+    pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>, &str) -> Option<Roles>,
 }
 
 impl Rules {
+    pub(crate) fn spelled<'t>(&self, name: Cow<'t, str>) -> Cow<'t, str> {
+        if let Some(normal) = self.normal {
+            normal(name)
+        } else {
+            name
+        }
+    }
+
     pub(crate) fn reaches(&self, at: At, what: Reach) -> bool {
         self.reach.iter().find(|(each, _)| *each == at).is_none_or(|(_, all)| all.contains(&what))
     }

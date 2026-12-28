@@ -167,9 +167,11 @@ export interface EngineReferences {
 /**
  * What of a text is script, for a file that holds something else as well. `text` has blanks in place of that, at the length
  * of the whole. `names` are the names that the rest uses, and `places` where each stands and what it can be:
- * [start, end, roles]. The roles are 1 for what the script binds to the name, 2 for a member of some object, and 4 for the
- * `count` of `$count`. Without one nobody knows what it is. In front of that, `places` has the [start, end] of the part of
- * the script with a scope of its own, or two zeros. `note` comes back with the module of the file (`ModuleColumns`).
+ * [start, end, roles]. The roles are 1 for what the script binds to the name, 2 for a member of some object, 4 for the
+ * `count` of `$count`, 8 for a property of the file's own object or the key of a literal, 16 for a property of another such
+ * file that it sets, and 32 for a key if the script writes the name. Without one nobody knows what it is. In front of that,
+ * `places` has the [start, end] of the part of the script with a scope of its own, or two zeros. `note` comes back with the
+ * module of the file (`ModuleColumns`).
  */
 export interface EngineScript {
   language: string
@@ -208,7 +210,8 @@ export interface GraphColumns {
 /**
  * `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
  * for one that spells the given word. The note is what TypeScript gave with the script of the file.
- * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. What
+ * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. The kind 5
+ * is a package around another import, on which the file does not depend by itself. What
  * other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
  * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
  * of [`GraphColumns`], with a line of 0 when the name is missing.

@@ -43,7 +43,7 @@ pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
     offsets: Utf16Offsets<'s>,
     pub facts: FileFacts,
-    names: HashedMap<Name, NameId>,
+    pub(super) names: HashedMap<Name, NameId>,
     pub(super) docs: Docs,
     pub(super) bindings: Bindings,
     pub(crate) flow: Flow,
@@ -174,6 +174,14 @@ impl<'s> Builder<'s> {
 
     /// Where a bare name can be a member, a function opens some type until the rule says which, or that there is none.
     pub(crate) fn enter(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
+        let scope = self.open(kind, span);
+        self.step_into(scope);
+        scope
+    }
+
+    /// Makes a scope inside the current one, for rules that stay outside a little longer: the value of a parameter is worked
+    /// out where the function stands.
+    pub(crate) fn open(&mut self, kind: ScopeKind, span: Span) -> ScopeId {
         let (parent, container) = (Some(self.scope), self.container());
         let body = span.start;
         let is_open = kind == ScopeKind::Function && self.facts.rules().reaches(At::Bare, Reach::Member);
@@ -188,11 +196,14 @@ impl<'s> Builder<'s> {
             body,
             opening: is_open.then_some(Opening::Unsaid),
         };
-        self.scope = self.facts.scopes.push(scope);
+        self.facts.scopes.push(scope)
+    }
+
+    pub(crate) fn step_into(&mut self, scope: ScopeId) {
+        self.scope = scope;
         if self.flow.is_on {
-            self.flow.enter(kind);
+            self.flow.enter(self.facts.scopes[scope].kind);
         }
-        self.scope
     }
 
     pub(crate) fn leave(&mut self) {
@@ -418,7 +429,7 @@ impl<'s> Builder<'s> {
         (first, scope != Self::module_scope())
     }
 
-    fn binds(&self, scope: ScopeId, name: Name) -> bool {
+    pub(super) fn binds(&self, scope: ScopeId, name: Name) -> bool {
         self.bindings.contains_key(&(scope, name))
     }
 
@@ -432,7 +443,7 @@ impl<'s> Builder<'s> {
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
         let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
         let span = self.byte_span(&range);
-        let name = canonical(&self.source[range]);
+        let name = self.facts.rules().spelled(canonical(&self.source[range]));
         (span, self.name(&name))
     }
 
@@ -485,7 +496,6 @@ impl<'s> Builder<'s> {
     }
 
     /// [`Self::list`] for items that can say more than their term.
-    #[allow(dead_code, reason = "neither language of this phase needs it to tell what a call means")]
     pub(crate) fn tagged(&mut self, items: &[(TermId, Tag)]) -> List {
         let list = self.list(&items.iter().map(|(term, _)| *term).collect::<Vec<_>>());
         let said = (list.start..).zip(items).filter(|(_, (_, tag))| *tag != Tag::default());
@@ -554,7 +564,9 @@ fn own_parameters(facts: &mut FileFacts) {
     let (names, Details { decls, tags, signatures, .. }) = (&facts.names, &mut *facts.details);
     for function in decls.ids() {
         let Decl { signature: Some(signature), stable, .. } = decls[function] else { continue };
-        for parameter in tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter) {
+        let own = tags_in(tags, signatures[signature].params).iter().filter_map(|(_, tag)| tag.parameter);
+        // A call of a class can name a member by its label, which keeps its own.
+        for parameter in own.filter(|own| decls[*own].flags.has(Flags::PARAMETER)).collect::<Vec<_>>() {
             decls[parameter].stable = hash_of((stable, names.name(decls[parameter].name)));
         }
     }
