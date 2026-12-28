@@ -495,6 +495,12 @@ The C++ language tests also keep base initializer uses when the parser recovers 
 | HTML-style links and relative partials | `tests/samples/hbs/page.hbs`                                | Dependency graph resolves static HTML-style links and relative Handlebars partial includes while ignoring dynamic path expressions such as `{{dynamicPath}}`. | Internal regression fixture | 2026-04-20 |
 | Block partial references               | `tests/samples/hbs/page.hbs`, `tests/languages/hbs.test.ts` | Covers `{{> partial}}` and `{{#> partial}}` references and ignored dynamic paths, as in [language parity](./language-parity.md#html-astro-and-handlebars).    | Internal regression fixture | 2026-08-11 |
 
+## Razor and XAML
+
+| Scenario                | Sample                                                                       | Expected behavior                                                                                                                                                                                                           | Source                      | Date added |
+| ----------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------- |
+| Names that markup holds | `tests/samples/dotnet-markup/Page.razor`, `tests/rust-engine-csharp.test.ts` | Razor and XAML files are indexed as text and have no edges. References of a C# declaration are `partial` with either engine while such a file holds its name, as in [language parity](./language-parity.md#razor-and-xaml). | Internal regression fixture | 2026-12-28 |
+
 ## Markdown
 
 | Scenario                                             | Sample                                                                       | Expected behavior                                                                                                                                                                                                                                                                                                                                 | Source                      | Date added |
