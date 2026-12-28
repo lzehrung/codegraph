@@ -31,7 +31,7 @@ import {
   type EngineModule,
 } from "./modules.js";
 import type { EngineSelection } from "./selection.js";
-import { askEngine, attachEngineView, type EngineHistory, type EngineView } from "./view.js";
+import { attachEngineView, type EngineHistory, type EngineView } from "./view.js";
 
 const READ_CONCURRENCY = 32;
 
@@ -405,8 +405,7 @@ function createView(
     ahead = isStep ? Math.min(2 * ahead, MOST_AHEAD) : 1;
     const wanted = isStep ? order.slice(next, next + ahead).filter((each) => !decoded.has(each)) : [number];
     next = isStep ? next + ahead : order.indexOf(number) + 1;
-    const columns = askEngine(generation).declarations(Uint32Array.from(wanted));
-    decodeDeclarations(columns, pathOf, (at, each) => decoded.set(at, each));
+    decodeDeclarations(generation.declarations(Uint32Array.from(wanted)), pathOf, (at, each) => decoded.set(at, each));
     while (decoded.has(order[next]!)) next += 1;
     return decoded.get(number)!;
   };

@@ -85,24 +85,6 @@ export function engineViewOf(index: ProjectIndex): EngineView | undefined {
   return view;
 }
 
-/** So long nobody asks before the engine closes the files that questions have opened. */
-const QUIET_MS = 10_000;
-
-const closers = new WeakMap<EngineGeneration, NodeJS.Timeout>();
-
-/** The generation, for a question that opens files. They stay open for the next one until it has been quiet for a while. */
-export function askEngine(generation: EngineGeneration): EngineGeneration {
-  const closer = closers.get(generation);
-  if (closer) {
-    closer.refresh();
-    return generation;
-  }
-  // Neither the state nor the process stays because of open files.
-  const asked = new WeakRef(generation);
-  closers.set(generation, setTimeout(() => asked.deref()?.close(), QUIET_MS).unref());
-  return generation;
-}
-
 /** A file of an index that the engine answers for. */
 export type EngineFile = { view: EngineView; number: number; module: ModuleIndex };
 

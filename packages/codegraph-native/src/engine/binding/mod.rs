@@ -354,12 +354,6 @@ impl EngineGeneration {
         guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, extent, self.threads)))
     }
 
-    /// Closes all files that questions have opened. The next question opens those that it needs.
-    #[napi]
-    pub fn close(&mut self) {
-        self.generation = Arc::new(self.generation.closed());
-    }
-
     /// How many files are open, of which each takes three times the memory of a closed one. For tests.
     #[napi]
     pub fn opened(&self) -> u32 {

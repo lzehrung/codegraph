@@ -19,7 +19,7 @@ import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
 import { FAILURES, readRange } from "./modules.js";
-import { askEngine, dataIn, declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
+import { dataIn, declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
 
 const SITE_WORDS = 11;
 const DOUBT_WORDS = 8;
@@ -118,7 +118,7 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   const owned = engineFileOf(index, request.file);
   if (!owned) return undefined;
   const { view, number } = owned;
-  const answer = askEngine(view.generation).definition(number, request.line, request.column);
+  const answer = view.generation.definition(number, request.line, request.column);
   const data = answer.kind === 6 ? dataIn(index, view.generation.path(answer.file)) : undefined;
   if (data) {
     const via = { importedFrom: data.file, exportedName: "default" };
@@ -158,9 +158,8 @@ function provenanceOf({ kind, decl, how }: EngineDefinition): ResolutionProvenan
 /** The module that a name at this place stands for, in a file that the engine owns. */
 export function engineModuleAt(index: ProjectIndex, { file, line, column }: GoToRequest): SymbolDef | undefined {
   const owned = engineFileOf(index, file);
-  if (!owned) return undefined;
-  const answer = askEngine(owned.view.generation).definition(owned.number, line, column);
-  return answer.kind === MODULE ? definitionOf(owned.view, answer) : undefined;
+  const answer = owned?.view.generation.definition(owned.number, line, column);
+  return answer?.kind === MODULE ? definitionOf(owned!.view, answer) : undefined;
 }
 
 function notFoundReason({ kind, reason }: EngineDefinition): string {
@@ -203,7 +202,7 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
     const module = definitionOf(view, { kind: MODULE, file: number, decl: at });
     return isRequested(module) ? { ...own(at, module!), isModule: true } : null;
   }
-  const answer = askEngine(view.generation).definition(number, request.line, request.column);
+  const answer = view.generation.definition(number, request.line, request.column);
   // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
   const declared = answer.declares ? all.at(answer.declares - 1) : undefined;
   if (declared) return own(answer.declares - 1, declared);
@@ -246,10 +245,9 @@ export function engineReferences(
   if (!target) return { status: "not_found", reason: "Could not resolve definition" };
   const { view } = target.owned;
   const nextName = mode === "rename" ? (newName ?? target.definition.localName) : undefined;
-  const generation = askEngine(view.generation);
   const found = target.isModule
-    ? generation.moduleReferences(target.file, target.decl)
-    : generation.references(target.file, target.decl, nextName);
+    ? view.generation.moduleReferences(target.file, target.decl)
+    : view.generation.references(target.file, target.decl, nextName);
   const uses = readSites(view, found, target.definition, mode);
   const twins: SymbolDef[] = [];
   for (let at = 0; at < found.twins.length; at += 2) {

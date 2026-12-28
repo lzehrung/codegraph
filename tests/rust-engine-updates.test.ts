@@ -8,7 +8,7 @@ import path from "node:path";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveCodegraphTargetWithSession } from "../src/agent/explain.js";
 import { searchCodegraphWithSession, type AgentSearchResult } from "../src/agent/search.js";
 import { createAgentSession, withRequestSession } from "../src/agent/session.js";
@@ -380,28 +380,9 @@ describe("an update of the Rust engine", () => {
     expect(generation.opened()).toBe(0);
     const at = { file: normalizePath(path.join(root, "part7.ts")), line: 2, column: 30 };
     expect((await goToDefinition(index, at)).status).toBe("ok");
-    expect(generation.opened()).toBeLessThan(5);
+    expect(generation.opened()).toBeLessThan(4);
     const { edges } = await buildSymbolGraphDetailed(index);
     expect(edges.filter(({ label }) => label === "calls").length).toBeGreaterThan(40);
-    expect(generation.opened()).toBeLessThan(5);
-  });
-
-  it("closes all files once nobody has asked for a while", async () => {
-    const index = await buildProjectIndex(root, BUILD);
-    const { generation } = engineViewOf(index)!;
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
-    onTestFinished(() => void vi.useRealTimers());
-    const first = await answers(index);
-    vi.advanceTimersByTime(9_000);
-    expect(await answers(index)).toEqual(first);
-    vi.advanceTimersByTime(9_000);
-    expect(generation.opened()).toBeGreaterThan(0);
-    vi.advanceTimersByTime(1_000);
-    expect(generation.opened()).toBe(0);
-    // The next question starts the clock again.
-    expect(await answers(index)).toEqual(first);
-    expect(generation.opened()).toBeGreaterThan(0);
-    vi.advanceTimersByTime(10_000);
     expect(generation.opened()).toBe(0);
   });
 
