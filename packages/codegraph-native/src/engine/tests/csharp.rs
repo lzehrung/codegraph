@@ -56,7 +56,7 @@ fn a_variable_belongs_to_the_block_that_declares_it() {
             ("=> |by", "a.cs:15:19 by"),
             ("|Twice(by", "a.cs:15:9 Twice"),
             ("(|by: 2", "a.cs:15:19 by"),
-            ("(|left, right);\n    Func", "a.cs:17:10 left"),
+            ("(|left, right);\n    Func", "a.cs:17:10 left and a.cs:18:27 left and a.cs:18:27 Item1"),
             ("=> |more", "a.cs:19:27 more"),
             ("+ |up +", "a.cs:18:10 up"),
             ("+ |down;", "a.cs:18:18 down"),
@@ -191,25 +191,6 @@ fn a_package_is_a_doubt_only_where_it_is_asked_first() {
 }
 
 #[test]
-fn a_member_is_only_told_apart_from_others() {
-    let text = "class Box : Base { int Size; void Fill() { Size = Width; Fill(); this.Size = 1; } }
-class Base { protected int Width; void Fill(int by) { } }
-class Other { int Size; Box Make() => new Box { Size = 1 }; }
-";
-    check(
-        &[],
-        text,
-        &[
-            ("{ |Size = Width", "one of a.cs:1:24 Size"),
-            ("= |Width", "one of a.cs:2:28 Width"),
-            ("Width; |Fill();", "one of a.cs:1:35 Fill + a.cs:2:40 Fill"),
-            ("this.|Size", "Unresolved(UnknownReceiver)"),
-            ("Box { |Size = 1", "one of a.cs:1:24 Size"),
-        ],
-    );
-}
-
-#[test]
 fn parts_of_a_type_are_one() {
     let two = ("b/two.cs", "namespace App { partial class Box { class Lid { } } class User { Box box; } }");
     let text = "namespace App { partial class Box { Lid lid; } class Box<T> { } }";
@@ -280,7 +261,9 @@ class Use {
 ";
     let now = Fixture::new(&[("a.cs", text)]).now();
     let uses = |quote| uses_of(&now, "a.cs", text, quote, Purpose::Read);
-    assert_eq!(uses("class |Box"), ["a.cs:4:3 Box"]);
+    let own = uses("class |Box");
+    // The word in the string counts too: nobody reads there, so nobody knows that it is one.
+    assert!(own[0] == "a.cs:4:3 Box" && own.iter().skip(1).all(|doubt| doubt.contains("a.cs:6:27 Box")), "{own:?}");
     let lid = uses("class |Lid");
     assert!(!lid.is_empty() && lid.iter().all(|doubt| doubt.starts_with("OpenUse")), "{lid:?}");
     assert!(["a.cs:6:3", "a.cs:9:3"].iter().all(|at| lid.iter().any(|doubt| doubt.contains(at))), "{lid:?}");
@@ -354,7 +337,7 @@ fn what_a_loop_goes_over_does_not_see_its_variable() {
 }
 
 /// Asks which places a list of uses has. The last item is empty if they are all.
-fn listed(files: &[(&str, &str)], text: &str, quote: &str) -> Vec<String> {
+pub(super) fn listed(files: &[(&str, &str)], text: &str, quote: &str) -> Vec<String> {
     let files: Vec<_> = files.iter().copied().chain([("a.cs", text)]).collect();
     let text = files.iter().find(|(_, text)| text.contains(&quote.replacen('|', "", 1))).unwrap();
     uses_of(&Fixture::new(&files).now(), text.0, text.1, quote, Purpose::Read)
@@ -362,17 +345,17 @@ fn listed(files: &[(&str, &str)], text: &str, quote: &str) -> Vec<String> {
 
 #[test]
 fn a_list_knows_what_else_can_be_meant() {
-    // A record has a property for each parameter. Nobody knows yet what stands behind a dot.
+    // A record has a property for each parameter.
     let record = "/// <param name=\"Size\">How much.</param>
 record Pair(int Size) { int Twice(Pair other) => other.Size; }
 class Decoy { int Size; int Get() => Size; }
 ";
     let found = listed(&[], record, "Pair(int |Size");
     assert!(found.contains(&"a.cs:1:18 Size".to_string()), "{found:?}");
-    assert!(found.iter().any(|each| each.starts_with("OpenUse") && each.contains("a.cs:2:56")), "{found:?}");
+    assert!(found.contains(&"a.cs:2:56 Size".to_string()), "{found:?}");
     // In front of a dot, a name can mean a field or its type.
     let both = "class Size { static int Empty; } class Box { Size Size; int Get() => Size.Empty; }\n";
-    assert_eq!(listed(&[], both, "class |Size"), ["a.cs:1:46 Size", "OpenUse(Unsupported) a.cs:1:70 Size"]);
+    assert_eq!(listed(&[], both, "class |Size"), ["a.cs:1:46 Size", "a.cs:1:70 Size"]);
     // The one of a type is what its documentation names, also where a field has the name.
     let plain = "/// <param name=\"size\">How much.</param>\nclass Box(int size) { int size = size; }\n";
     assert_eq!(listed(&[], plain, "Box(int |size"), ["a.cs:1:18 size", "a.cs:2:34 size"]);
@@ -383,11 +366,8 @@ class Decoy { int Size; int Get() => Size; }
     // Every value of an outside type can have the function, but none has an ordinary one.
     let more = "static class More { public static int Last(this DateTime it, int by) => by; static int First(int by) => by; }\n";
     let user = "class User { void Go(DateTime at) { at.Last(by: 1); at.First(by: 1); } }\n";
-    assert_eq!(listed(&[("more.cs", more)], user, "int |Last"), ["OpenUse(Unsupported) a.cs:1:40 Last"]);
-    assert_eq!(
-        listed(&[("more.cs", more)], user, "it, int |by"),
-        ["more.cs:1:73 by", "OpenUse(UnknownReceiver) a.cs:1:45 by"]
-    );
+    assert_eq!(listed(&[("more.cs", more)], user, "int |Last"), ["a.cs:1:40 Last"]);
+    assert_eq!(listed(&[("more.cs", more)], user, "it, int |by"), ["more.cs:1:73 by", "a.cs:1:45 by"]);
     assert_eq!(listed(&[("more.cs", more)], user, "int |First"), [""; 0]);
     // A type of a package gives back what it is given.
     let carried = "class Rule { int Size; } class Use { void Go(List<Rule> all, List<int> none, dynamic any) {
@@ -395,8 +375,7 @@ class Decoy { int Size; int Get() => Size; }
   none.Size = 1; none.Select(at => new Rule()).Size = 1; any.Size = 1;
 } }\n";
     let found = listed(&[], carried, "int |Size");
-    let open = ["2:10", "2:53", "3:48", "3:62"];
-    assert_eq!(found, open.map(|at| format!("OpenUse(UnknownReceiver) a.cs:{at} Size")));
+    assert_eq!(found, ["a.cs:2:10 Size", "a.cs:2:53 Size", "OpenUse(UnknownReceiver) a.cs:3:62 Size"]);
 }
 
 #[test]
@@ -418,7 +397,7 @@ fn the_parts_of_a_type_share_its_parameters() {
 fn a_project_file_brings_names() {
     let kit = (
         "kit.cs",
-        "namespace Kit { class Tool { } class Box { class Lid { } } } namespace More { class Saw { } class Box { } }",
+        "namespace Kit { class Tool { } class Box { public class Lid { } } } namespace More { class Saw { } class Box { } }",
     );
     let text = "class User { Tool tool; Saw saw; Lid lid; Box box; Gone gone; Short own; }\n";
     let found = |usings: &str| {
@@ -426,8 +405,8 @@ fn a_project_file_brings_names() {
         ["|Tool tool", "|Saw saw", "|Lid lid", "|Box box", "|Gone", "|Short"]
             .map(|quote| ask(&now, "a.cs", text, quote).join(" "))
     };
-    let (tool, saw, lid) = ("kit.cs:1:23 Tool", "kit.cs:1:85 Saw", "kit.cs:1:50 Lid");
-    let (first, second) = ("kit.cs:1:38 Box", "kit.cs:1:99 Box");
+    let (tool, saw, lid) = ("kit.cs:1:23 Tool", "kit.cs:1:92 Saw", "kit.cs:1:57 Lid");
+    let (first, second) = ("kit.cs:1:38 Box", "kit.cs:1:106 Box");
     assert_eq!(found(""), ["External"; 6]);
     assert_eq!(found("Kit\nstatic Kit.Box"), [tool, "External", lid, first, "External", "External"]);
     // Another build can have a `using` more, which only counts for what nothing else brings.
@@ -488,7 +467,7 @@ var found = from all in all where all > 1 let rest = rest[all] group all by rest
 var both = from one in all join all in all on one equals all select all;
 } }
 ";
-    let (all, rest) = ("one of a.cs:1:19 all", "one of a.cs:1:30 rest");
+    let (all, rest) = ("a.cs:1:19 all", "a.cs:1:30 rest");
     let places = [
         ("from all in |all where", all),
         ("where |all", "a.cs:2:18 all"),

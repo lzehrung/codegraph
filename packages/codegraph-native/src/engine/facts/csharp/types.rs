@@ -42,33 +42,57 @@ impl CSharp<'_, '_> {
             }
             "tuple_type" => {
                 let inside = self.b.unnamed_path();
+                let (mut each, mut has_names) = (Vec::new(), false);
                 for element in parts(node) {
                     let ty = element.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                    each.push(ty);
                     if let Some(name) = element.child_by_field_name("name") {
-                        self.part_of(inside, name, Typing::Written(ty));
+                        let decls = self.item_of(inside, name, each.len());
+                        decls.into_iter().for_each(|decl| self.typing(decl, Typing::Written(ty)));
+                        has_names = true;
                     }
                 }
-                self.b.term(Term::Inline(inside))
+                self.tuple_of(has_names.then_some(inside), &each)
             }
             _ => self.node(node),
         }
     }
 
-    /// Declares a part of something without a name: an element of a tuple, a property of an anonymous object.
-    pub(super) fn part_of(&mut self, inside: TypePath, name: Node, typing: Typing) {
+    /// Declares a property of something without a name.
+    pub(super) fn part_of(&mut self, inside: TypePath, name: Node, typing: Typing) -> DeclId {
         let flags = Flags::MEMBER | Flags::UNLISTED;
         let decl = self.b.declare_in(name, DeclKind::Variable, flags, self.b.scope(), inside);
         self.typing(decl, typing);
+        decl
+    }
+
+    /// Declares the element of a tuple at a place, which code can also call `Item1`.
+    pub(super) fn item_of(&mut self, inside: TypePath, name: Node, place: usize) -> [DeclId; 2] {
+        let decl = self.part_of(inside, name, Typing::Unknown);
+        let word = self.b.name(&format!("Item{place}"));
+        let (flags, scope) = (Flags::MEMBER | Flags::UNLISTED, self.b.scope());
+        self.b.facts.also.push((decl, word));
+        [decl, self.b.declare_at(name, word, DeclKind::Variable, flags, scope, inside)]
+    }
+
+    /// A list with a type at each place, some of which can have a name.
+    pub(super) fn tuple_of(&mut self, inside: Option<TypePath>, each: &[TermId]) -> TermId {
+        let base = match inside {
+            Some(inside) => Term::Inline(inside),
+            None => Term::Sequence(Builder::unknown()),
+        };
+        let (base, args) = (self.b.term(base), self.b.list(each));
+        self.b.term(Term::Applied { base, args })
     }
 
     pub(super) fn predefined(&mut self, node: Node) -> TermId {
-        let literal = match self.b.text(node) {
-            "string" => Literal::String,
-            "bool" => Literal::Bool,
-            "object" | "void" => Literal::Other,
-            _ => Literal::Number,
-        };
-        self.b.term(Term::Literal(literal))
+        match self.b.text(node) {
+            "void" => self.b.term(Term::Literal(Literal::Nothing)),
+            word => {
+                let word = word.to_string();
+                self.built_in(&word)
+            }
+        }
     }
 
     /// Where a name without a dot is looked for.

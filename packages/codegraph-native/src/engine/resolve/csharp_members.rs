@@ -1,0 +1,843 @@
+//! Which member of a type a name means in C#, and which of several methods a call runs.
+//!
+//! A type has what it declares and what the types above it declare, of which the nearest counts. A call runs a method of
+//! the nearest type that has one for its arguments. Nothing here ranks conversions: an argument certainly fits, certainly
+//! does not, or nobody knows. So a method is certain if it is the only one left, or if it asks for exactly the types of the
+//! arguments. A type from a package has methods that nobody sees. Below one, a method has to fit for certain.
+
+use super::calls::{fit, tagged};
+use super::csharp::{HIDDEN, LOST, MISSING};
+use super::csharp_platform::{function_type, is_collection_without, OF_OBJECT};
+use super::*;
+use crate::engine::answers::is_type;
+use crate::engine::facts::{DeclKind, Marks, Part, Scope, Tag};
+use crate::engine::tables::Item;
+
+/// What a type has under a name, itself or from one above it.
+#[derive(Default)]
+pub(super) struct Hits {
+    /// The nearest first, without what another one hides. Each has the number of the type that counts for calls: an
+    /// `override` stands for the method that it replaces.
+    each: Vec<(usize, Found)>,
+    /// By the number of a type, the numbers of all types above it.
+    above: Vec<Vec<usize>>,
+    /// Whether a type from a package is among those above.
+    pub is_open: bool,
+    /// Whether a tool can have written a part of one of those above.
+    pub is_partial: bool,
+    /// Whether nobody knows what all of those above it are.
+    pub is_lost: bool,
+    /// Whether one of the types has a word of the name that nobody understood, which can be one more.
+    is_unclear: bool,
+    /// What only code inside of a type above sees.
+    private: Vec<Symbol>,
+}
+
+/// Whether an argument can take a parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Fit {
+    No,
+    Unknown,
+    Yes,
+    /// It has exactly the type that the parameter asks for.
+    Same,
+}
+
+/// A call as its arguments show it.
+struct Call<'g> {
+    args: Vec<(Tag<Name, u64>, Written<'g>)>,
+    /// The number of written type arguments, if it has any.
+    types: Option<usize>,
+    callee: TermId,
+}
+
+/// A method that the number of arguments, their labels and the type arguments of a call allow.
+struct Choice<'g> {
+    level: usize,
+    found: Found,
+    item: Item<'g>,
+    params: Vec<(Tag<Name, u64>, Written<'g>)>,
+    /// The number of the parameter that takes each argument.
+    taken: Vec<Option<usize>>,
+    fit: Fit,
+}
+
+impl Hits {
+    pub fn is_empty(&self) -> bool {
+        self.each.is_empty() && !self.is_unclear
+    }
+}
+
+impl<'g> Resolver<'g> {
+    pub(super) fn csharp_hits(&self, ty: ThingKey, name: Name, meaning: Meaning) -> Rc<Hits> {
+        let asked = (ty, meaning, name);
+        if let Some(known) = self.memory.csharp.hits.borrow().get(&asked) {
+            return known.clone();
+        }
+        let (mut hits, mut types, mut all) = (Hits::default(), vec![ty], Vec::<(usize, Found)>::new());
+        while let Some(key) = types.get(hits.above.len()).copied() {
+            let (at, known, brought) = (hits.above.len(), self.csharp_declared(key, name, meaning), self.brought(key));
+            hits.is_open |= brought.is_open;
+            hits.is_partial |= brought.is_partial;
+            hits.is_lost |= brought.is_lost;
+            hits.is_unclear |= known.is_open;
+            let is_private = |found: &Found| at > 0 && found.flags.has(Flags::PRIVATE) && !self.is_within(ty, key);
+            let (private, seen): (Vec<_>, _) = known.found.into_iter().partition(is_private);
+            hits.private.extend(private.iter().map(|found| found.symbol));
+            all.extend(Vec::into_iter(seen).map(|found| (at, found)));
+            let numbers = brought.types.iter().map(|base| {
+                types.iter().position(|known| known == base).unwrap_or_else(|| {
+                    types.push(*base);
+                    types.len() - 1
+                })
+            });
+            let numbers = numbers.collect();
+            hits.above.push(numbers);
+        }
+        for at in 0..types.len() {
+            let mut next = 0;
+            while let Some(base) = hits.above[at].get(next).copied() {
+                next += 1;
+                let further: Vec<_> =
+                    hits.above[base].iter().filter(|each| !hits.above[at].contains(each)).copied().collect();
+                hits.above[at].extend(further);
+            }
+        }
+        let is_unclear = Cell::new(hits.is_unclear);
+        // A record makes no property for its parameter where a type above it has the same one.
+        let is_made = |(own, near): &(usize, Found)| {
+            let is_above = |(above, far): &&(usize, Found)| hits.above[*own].contains(above) && !is_function(far);
+            let Some((_, far)) = all.iter().find(is_above).filter(|_| near.flags.has(Flags::OPTIONAL)) else {
+                return true;
+            };
+            let ty = |found: &Found| self.item_of(found.symbol).map_or(Ty::Unknown, |item| self.type_of_item(item));
+            let fit = self.csharp_takes(&ty(near), &ty(far), true);
+            let is_open = fit == Fit::Unknown || fit == Fit::Same && far.flags.has(Flags::OVERRIDABLE);
+            is_unclear.set(is_unclear.get() || is_open);
+            is_open || fit != Fit::Same
+        };
+        let all: Vec<_> = all.iter().filter(|each| is_made(each)).copied().collect();
+        let replaces = |near: &Found, far: &Found| {
+            self.is_override(*near, *far, name).unwrap_or_else(|| {
+                is_unclear.set(true);
+                false
+            })
+        };
+        for (at, (own, near)) in all.iter().enumerate() {
+            let is_hidden = |(below, other): &(usize, Found)| {
+                hits.above[*below].contains(own) && (!is_function(near) || !is_function(other) || replaces(other, near))
+            };
+            if all[..at].iter().any(is_hidden) {
+                continue;
+            }
+            let is_replaced = |(above, far): &&(usize, Found)| {
+                let is_said = near.flags.has(Flags::OVERRIDABLE) && far.flags.has(Flags::OVERRIDABLE);
+                is_said && is_function(near) && hits.above[*own].contains(above) && replaces(near, far)
+            };
+            let level = all[at + 1..].iter().filter(is_replaced).last().map_or(*own, |(above, _)| *above);
+            hits.each.push((level, *near));
+        }
+        hits.is_unclear = is_unclear.get();
+        let hits = Rc::new(hits);
+        self.memory.csharp.hits.borrow_mut().insert(asked, hits.clone());
+        hits
+    }
+
+    /// Whether a type of this file stands inside of another one.
+    fn is_within(&self, ty: ThingKey, other: ThingKey) -> bool {
+        let is_of = |scope: &Scope, key| {
+            matches!(scope.opening, Some(Opening::MembersOf(of)) if matches!(self.facts.terms[of], Term::This { class, .. }
+                if self.type_key(self.file, class) == Some(key)))
+        };
+        let own = self.facts.scopes.iter().filter(|(_, scope)| is_of(scope, ty));
+        own.into_iter().any(|(id, _)| self.facts.scopes_from(id).any(|(_, scope)| is_of(scope, other)))
+    }
+
+    /// Whether a method takes the same as one of a type above its own, so that it hides that one. Nothing if nobody knows.
+    fn is_override(&self, near: Found, far: Found, name: Name) -> Option<bool> {
+        let (near, far) = (self.item_of(near.symbol)?, self.item_of(far.symbol)?);
+        let params = |item: &Item<'g>| -> Option<Vec<_>> {
+            let list = item.place.signature(item.signature?).params;
+            let is_place = |tag: Tag<Name, u64>| tag.marks.has(Marks::PLACE);
+            Some(tagged(item.place, list).into_iter().map(is_place).zip(item.place.list(list)).collect())
+        };
+        let (own, others, count) = (params(&near)?, params(&far)?, near.type_parameters());
+        let is_alike = own.iter().map(|(is_place, _)| is_place).eq(others.iter().map(|(is_place, _)| is_place));
+        if !is_alike || count != far.type_parameters() {
+            return Some(false);
+        }
+        let owner = self.type_at(near.symbol.file, near.container);
+        let mut given: Vec<_> = owner.and_then(|owner| self.arguments(&owner, &far, name)).into_iter().collect();
+        // The type parameters of both are the same ones.
+        let same: Rc<[_]> = (0..count).map(|at| Ty::Outside(Origin::Named(Name::new(&format!("`{at}"))))).collect();
+        given.push((far.first_type_parameter(), same.clone()));
+        let mut is_known = true;
+        for ((_, own), (_, other)) in own.into_iter().zip(others) {
+            let one = self.eval_value(own).with_each(&[(near.first_type_parameter(), same.clone())]);
+            let two = self.eval_value(other).with_each(&given);
+            if self.csharp_takes(&one, &two, true) != Fit::Same {
+                if !has_unknown(&one) && !has_unknown(&two) {
+                    return Some(false);
+                }
+                is_known = false;
+            }
+        }
+        is_known.then_some(true)
+    }
+
+    /// What a type has under a name: a type inside of it, or the members of which one is meant.
+    pub(super) fn csharp_inside(&self, ty: ThingKey, name: Name, meaning: Meaning) -> Resolution {
+        let hits = self.csharp_hits(ty, name, meaning);
+        let found: Vec<_> = hits.each.iter().map(|(_, found)| *found).collect();
+        if hits.is_unclear {
+            return LOST;
+        }
+        self.thing(&found, Reason::SeveralMembers).unwrap_or_else(|| match () {
+            _ if hits.is_lost => LOST,
+            // A package can have a type inside of a class, but nobody writes its name alone.
+            _ if hits.is_open && meaning == Meaning::VALUE => HIDDEN,
+            _ => MISSING,
+        })
+    }
+
+    /// What a name behind a value means.
+    pub(super) fn csharp_of_value(&self, receiver: &Ty<'g>, name: Name) -> Resolution {
+        let of = match self.csharp_plain(receiver) {
+            Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_) | Ty::Module(_) => {
+                return Resolution::Unresolved(Reason::UnknownReceiver);
+            }
+            // `size?.Value`, and what the project adds to such values.
+            Ty::Pointer(_) => None,
+            ty => ty.unapplied().thing(),
+        };
+        let found = of.map_or(MISSING, |(key, _)| self.csharp_inside(key, name, Meaning::VALUE));
+        if ![MISSING, HIDDEN].contains(&found) {
+            return found;
+        }
+        if let Some((key, symbol)) = of {
+            // Code inside of that type can write this, and nobody looks here where it stands.
+            let private = &self.csharp_hits(key, name, Meaning::VALUE).private;
+            if !private.is_empty() {
+                return self.at_most(private.iter().copied(), Reason::Unsupported);
+            }
+            if found == MISSING && self.can_have_more(key, symbol, name) {
+                return MISSING;
+            }
+        }
+        // Nobody declares it, so a package does, unless the project has a function for such values.
+        let mut added = self.reader.extensions(self.unit, name).found;
+        // A function has a row for its class and one for what holds the class.
+        added.dedup_by_key(|each| each.symbol);
+        added.retain(|each| self.can_extend(each.symbol, receiver));
+        if added.is_empty() || OF_OBJECT.contains(&name) {
+            self.of_package(name)
+        } else {
+            self.at_most(added.into_iter().map(|each| each.symbol), Reason::Unsupported)
+        }
+    }
+
+    /// Whether a function can take the value as its first argument.
+    fn can_extend(&self, function: Symbol, value: &Ty<'g>) -> bool {
+        let own = self.item_of(function).and_then(|item| {
+            let first = item.place.list(item.place.signature(item.signature?).params).next()?;
+            Some(self.eval_value(first))
+        });
+        own.is_none_or(|own| self.csharp_takes(value, &own, true) != Fit::No)
+    }
+
+    /// Whether a tool can have written a part of a type or of one above it, which then has names that nobody here sees.
+    pub(super) fn can_have_more(&self, key: ThingKey, symbol: Option<Symbol>, name: Name) -> bool {
+        let is_part = |symbol| self.item_of(symbol).is_some_and(|item| item.flags.has(Flags::PART));
+        !OF_OBJECT.contains(&name)
+            && (symbol.is_some_and(is_part) || self.csharp_hits(key, name, Meaning::VALUE).is_partial)
+    }
+
+    /// What a use means out of all that its name can mean there: the method that a call runs, or for `Size.Empty`, where a
+    /// member has the name of its type, either of the two.
+    pub(crate) fn csharp_picked(&self, id: UseId, found: Resolution) -> Resolution {
+        match self.facts.uses[id].usage {
+            Usage::Call(_) => self.csharp_run(id, found),
+            // What documentation says about a function names its parameters.
+            Usage::Read if self.csharp_call(id).is_some() => self.csharp_run(id, found),
+            Usage::Read => self.member_or_type(id, found),
+            _ => found,
+        }
+    }
+
+    /// Whether a name stands where a pattern has a type or a constant.
+    fn is_tested(&self, id: UseId) -> bool {
+        self.csharp_terms().get(&id).is_some_and(|term| matches!(self.facts.terms[*term], Term::TypeOf(_)))
+    }
+
+    /// A member and its type can have one name. What stands behind the dot says which of them is meant.
+    fn member_or_type(&self, id: UseId, found: Resolution) -> Resolution {
+        let name = self.facts.name(self.facts.uses[id].name);
+        let Some(member) = self.item_behind(found).filter(|item| !is_type(item.kind)) else { return found };
+        let Typing::Written(term) = member.typing else { return found };
+        let written = member.written(term);
+        let written = if let Term::Pointer(of) = written.term() { written.at(of) } else { written };
+        let ty = if let Term::Name(ty) = written.term() { Some(ty) } else { None };
+        // No property is a constant, so `any is Shape` means the type.
+        let is_no_constant = !member.flags.has(Flags::STATIC) && self.is_tested(id);
+        let Some(_) = ty.filter(|ty| written.name(*ty).name == name) else {
+            return if is_no_constant { LOST } else { found };
+        };
+        if is_no_constant {
+            let ty = self.eval_value(written).thing();
+            return ty.map_or(Resolution::External, |(_, symbol)| symbol.map_or(LOST, Resolution::Target));
+        }
+        let Some(asked) = self.behind(id) else {
+            // Nobody understood the word behind the dot.
+            let (own, next) = (&self.facts.uses[id], self.facts.uses.as_slice().get(id.index() + 1));
+            let is_lost = next.is_some_and(|next| next.place == Place::Unplaced && next.span.start == own.span.end + 1);
+            return if is_lost { LOST } else { found };
+        };
+        let ty = self.eval_value(written).thing();
+        let each = &self.facts.uses[id];
+        // What a field gets first sees no other member of the object: `Color Color { get; } = Color.Red;`
+        let mut around = self.facts.scopes_from(each.scope).map(|(_, scope)| scope.kind);
+        let is_first =
+            each.place == Place::Bare && around.find(|kind| *kind != ScopeKind::Block) == Some(ScopeKind::Type);
+        if is_first && !member.flags.has(Flags::STATIC) {
+            return ty.map_or(Resolution::External, |(_, symbol)| symbol.map_or(found, Resolution::Target));
+        }
+        let first = ty.and_then(|(key, _)| {
+            self.csharp_hits(key, self.facts.name(asked.name), Meaning::VALUE).each.first().map(|(_, first)| *first)
+        });
+        match (first, ty.and_then(|(_, symbol)| symbol)) {
+            (Some(first), Some(ty)) if first.flags.has(Flags::STATIC) || is_type(first.kind) => Resolution::Target(ty),
+            (Some(_), _) => found,
+            (None, ty) => match self.as_shared(found) {
+                Resolution::Target(own) => self.at_most([own].into_iter().chain(ty), Reason::SeveralMembers),
+                found => found,
+            },
+        }
+    }
+
+    /// The calls of the file by the name that they call or construct, and the patterns by the name that they start with.
+    fn csharp_terms(&self) -> &HashedMap<UseId, TermId> {
+        self.memory.csharp.terms.get_or_init(|| {
+            let name = |of: TermId| match self.facts.terms[of] {
+                Term::Name(id) => Some(id),
+                Term::Applied { base, .. } => match self.facts.terms[base] {
+                    Term::Name(id) => Some(id),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let calls = self.facts.terms.iter().filter_map(|(call, term)| match *term {
+                Term::Call { callee: of, .. } | Term::Construct(of, _) | Term::TypeOf(of) => Some((name(of)?, call)),
+                _ => None,
+            });
+            calls.collect()
+        })
+    }
+
+    fn csharp_call(&self, id: UseId) -> Option<Call<'g>> {
+        let term = *self.csharp_terms().get(&id)?;
+        let (Term::Call { callee, args } | Term::Construct(callee, args)) = self.facts.terms[term] else { return None };
+        let place = self.own(callee);
+        let types = if let Term::Applied { args, .. } = place.term() { Some(args.range().len()) } else { None };
+        Some(Call { args: tagged(place, args).into_iter().zip(place.list(args)).collect(), types, callee })
+    }
+
+    /// The type of an argument of a call.
+    pub(super) fn csharp_argument(&self, id: UseId, place: usize) -> Option<Ty<'g>> {
+        let call = self.csharp_call(id)?;
+        call.args.get(place).map(|(_, arg)| self.eval_value(*arg))
+    }
+
+    /// The types that code writes behind the name of the method that it calls.
+    pub(super) fn given_types(&self, id: UseId) -> Vec<Ty<'g>> {
+        let callee = self.csharp_call(id).map(|call| self.own(call.callee));
+        let list = callee.and_then(|callee| {
+            if let Term::Applied { args, .. } = callee.term() {
+                Some(callee.list(args))
+            } else {
+                None
+            }
+        });
+        list.into_iter().flatten().map(|ty| self.eval_value(ty)).collect()
+    }
+
+    /// The method that a call runs.
+    fn csharp_run(&self, id: UseId, found: Resolution) -> Resolution {
+        let each = &self.facts.uses[id];
+        let (name, Some(call)) = (self.facts.name(each.name), self.csharp_call(id)) else { return found };
+        let is_bare = !matches!(each.place, Place::Member(_));
+        // The scopes of the file came upon something else, or upon what nobody understands.
+        if is_bare && !matches!(found, Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_)) {
+            return found;
+        }
+        let receiver = match each.place {
+            Place::Member(of) => Some(self.seen_from(each.scope, self.eval(self.own(of)))),
+            _ => None,
+        };
+        let hits = match &receiver {
+            Some(Ty::TypeName(ty)) => ty.as_ref().clone().unapplied().thing(),
+            Some(Ty::Unknown) => return found,
+            Some(value) => self.csharp_plain(value).unapplied().thing(),
+            None => None,
+        };
+        let hits = match hits {
+            Some((key, _)) => self.csharp_hits(key, name, Meaning::VALUE),
+            None if is_bare => self.csharp_around(id, name),
+            None => Rc::default(),
+        };
+        if hits.is_unclear {
+            return LOST;
+        }
+        // A call passes over a value that nobody can call: `shapes.Count()` beside a property `Count`.
+        let is_callable = |(_, found): &&(usize, Found)| is_function(found) || self.can_be_called(found.symbol);
+        let mut callable = hits.each.iter().filter(is_callable).peekable();
+        if let Some((_, first)) = callable.peek().filter(|(_, first)| !is_function(first)) {
+            return self.found(first);
+        }
+        let given = |item: &Item<'g>| self.csharp_given(id, item, &call, &[], false);
+        let choices = callable.filter(|(_, found)| is_function(found));
+        let choices = choices.filter_map(|(level, found)| self.csharp_choice(&call, *level, *found, false)).collect();
+        if let Some(run) = self.csharp_choose(choices, &call, given, &hits) {
+            return run;
+        }
+        let value = receiver.filter(|receiver| !matches!(receiver, Ty::TypeName(_)));
+        let is_of_object = OF_OBJECT.contains(&name) && call.args.is_empty();
+        if let Some(value) = value.filter(|_| !is_of_object) {
+            if let Some(run) = self.csharp_added(id, name, &call, &value) {
+                return run;
+            }
+            if hits.each.is_empty() && matches!(found, Resolution::OneOf(_)) {
+                return Resolution::External;
+            }
+        }
+        match () {
+            _ if hits.each.is_empty() => found,
+            _ if hits.is_lost => LOST,
+            // The type from the package has the one that fits.
+            _ if hits.is_open => Resolution::External,
+            _ => self.at_most(hits.each.iter().map(|(_, found)| found.symbol), Reason::SeveralMembers),
+        }
+    }
+
+    /// What the nearest type around a name has, or what `using static` brings.
+    fn csharp_around(&self, id: UseId, name: Name) -> Rc<Hits> {
+        for block in self.csharp_blocks(id) {
+            let hits = match block {
+                (key, true) => self.csharp_hits(key, name, Meaning::VALUE),
+                (key, false) => {
+                    let mut all = Hits::default();
+                    for (at, ty) in self.brought(key).types.iter().enumerate() {
+                        let known = self.csharp_declared(*ty, name, Meaning::VALUE);
+                        let shown = known.found.into_iter().filter(|found| is_shown(found.flags));
+                        all.each.extend(shown.map(|found| (at, found)));
+                        all.above.push(Vec::new());
+                        all.is_unclear |= known.is_open;
+                    }
+                    Rc::new(all)
+                }
+            };
+            if !hits.each.is_empty() {
+                return hits;
+            }
+        }
+        Rc::default()
+    }
+
+    /// The types and the blocks of namespaces around a name from the inside out, and whether each is a type.
+    fn csharp_blocks(&self, id: UseId) -> Vec<(ThingKey, bool)> {
+        let scopes = self.facts.scopes_from(self.facts.uses[id].scope);
+        let block = |scope: &Scope| {
+            let Some(Opening::MembersOf(term)) = scope.opening else { return None };
+            let Ty::TypeName(ty) = self.eval(self.own(term)) else { return None };
+            if let Ty::Inline(key, symbol) = *ty {
+                Some((key, symbol.is_some()))
+            } else {
+                None
+            }
+        };
+        scopes.filter_map(|(_, scope)| block(scope)).collect()
+    }
+
+    fn can_be_called(&self, symbol: Symbol) -> bool {
+        self.item_of(symbol).is_none_or(|item| is_type(item.kind) || self.csharp_can_run(&self.type_of_item(item)))
+    }
+
+    fn csharp_choice(&self, call: &Call<'g>, level: usize, found: Found, is_added: bool) -> Option<Choice<'g>> {
+        let item = self.item_of(found.symbol)?;
+        let list = item.place.signature(item.signature?).params;
+        if call.types.is_some_and(|count| count != item.type_parameters()) {
+            return None;
+        }
+        let all = tagged(item.place, list).into_iter().zip(item.place.list(list));
+        let params: Vec<_> = all.skip(usize::from(is_added)).collect();
+        let tags = |all: &[(Tag<Name, u64>, Written<'g>)]| all.iter().map(|(tag, _)| *tag).collect::<Vec<_>>();
+        let taken = fit(&tags(&call.args), &tags(&params))?;
+        Some(Choice { level, found, item, params, taken, fit: Fit::Same })
+    }
+
+    /// The one of several methods that a call certainly runs, or all that it can run. Nothing if none fits.
+    fn csharp_choose(
+        &self,
+        mut choices: Vec<Choice<'g>>,
+        call: &Call<'g>,
+        given: impl Fn(&Item<'g>) -> Vec<(usize, Rc<[Ty<'g>]>)>,
+        hits: &Hits,
+    ) -> Option<Resolution> {
+        let is_sure = !hits.is_open && !hits.is_lost;
+        if choices.len() > 1 || !is_sure {
+            for choice in &mut choices {
+                let given = given(&choice.item);
+                choice.fit =
+                    choice.fit.min(self.csharp_fit(call, choice, &given)).min(self.is_allowed(&choice.item, &given));
+            }
+            choices.retain(|choice| choice.fit != Fit::No);
+        }
+        let is_near = |choice: &&Choice| {
+            !choices.iter().any(|other| hits.above.get(other.level).is_some_and(|above| above.contains(&choice.level)))
+        };
+        let nearest: Vec<_> = choices.iter().filter(is_near).collect();
+        // A method that replaces one of the package can lose against another one there.
+        let is_enough = |choice: &&&Choice| {
+            let least = if !is_sure && choice.found.flags.has(Flags::OVERRIDABLE) { Fit::Same } else { Fit::Yes };
+            choice.fit >= least
+        };
+        let is_here = nearest.iter().any(|choice| is_enough(&choice)) || is_sure && nearest.len() == choices.len();
+        let mut left: Vec<_> = if is_here { nearest } else { choices.iter().collect() };
+        // Whatever else is passed over: a method with exactly these types comes first, then one that is written with them
+        // and not with a type parameter, then one without further parameters.
+        let is_plain = |choice: &&Choice<'g>| {
+            choice.params.iter().all(|(_, ty)| !matches!(self.eval_value(*ty), Ty::Parameter { .. }))
+        };
+        let is_whole = |choice: &&Choice<'g>| choice.params.len() == call.args.len();
+        let is_exact = |choice: &&Choice<'g>| choice.fit == Fit::Same;
+        for is_better in [&is_exact as &dyn Fn(&&Choice<'g>) -> bool, &is_plain, &is_whole] {
+            if is_here && left.len() > 1 && left.iter().any(|choice| choice.fit == Fit::Same && is_better(choice)) {
+                left.retain(|choice| choice.fit == Fit::Same && is_better(choice));
+            }
+        }
+        let (first, others) = left.split_first()?;
+        let is_part = |other: &&Choice| {
+            let both = first.found.flags.has(Flags::PART) && other.found.flags.has(Flags::PART);
+            both && first.level == other.level
+                && self.is_override(first.found, other.found, first.item.name) == Some(true)
+        };
+        if is_here && others.iter().all(is_part) {
+            let parts: Vec<_> = left.iter().map(|choice| choice.found).collect();
+            return self.thing(&parts, Reason::SeveralMembers);
+        }
+        let reason = if is_sure { Reason::SeveralMembers } else { Reason::MayBeHidden };
+        Some(self.at_most(left.iter().map(|choice| choice.found.symbol), reason))
+    }
+
+    /// Whether the constraints of a method allow what stands for its type parameters.
+    fn is_allowed(&self, item: &Item<'g>, given: &[(usize, Rc<[Ty<'g>]>)]) -> Fit {
+        let first = item.first_type_parameter();
+        let own = given.iter().filter(|(at, _)| *at == first).flat_map(|(_, types)| types.iter().zip(0..));
+        let fits = own.take(item.type_parameters()).flat_map(|(ty, at)| {
+            let all = self.reader.constraint(item.symbol, at).and_then(|all| self.eval_value(all).thing());
+            let each = all.into_iter().flat_map(|(all, _)| self.bases(all));
+            each.map(|one| self.csharp_takes(ty, &self.eval_value(one.written).with_each(given), true))
+        });
+        fits.filter(|fit| *fit < Fit::Yes).min().unwrap_or(Fit::Same)
+    }
+
+    /// How the arguments of a call fit the parameters that they take.
+    fn csharp_fit(&self, call: &Call<'g>, choice: &Choice<'g>, given: &[(usize, Rc<[Ty<'g>]>)]) -> Fit {
+        let args = call.args.iter().zip(&choice.taken).map(|((tag, arg), at)| {
+            let Some((param, ty)) = at.map(|at| &choice.params[at]) else { return Fit::Unknown };
+            let is_place = tag.marks.has(Marks::PLACE);
+            if let Term::Function(literal) = arg.term() {
+                let is_many = param.marks.has(Marks::MANY);
+                return if is_many {
+                    Fit::Unknown
+                } else {
+                    self.takes_function(literal, &self.eval_value(*ty).with_each(given))
+                };
+            }
+            if self.asks_callee(arg.id().2, call.callee) {
+                // `out var size` has the type of the parameter.
+                return if is_place { Fit::Yes } else { Fit::Unknown };
+            }
+            let (value, wanted) = (self.eval_value(*arg), self.eval_value(*ty).with_each(given));
+            let fit = self.csharp_takes(&value, &wanted, false);
+            match &wanted {
+                Ty::Sequence(each) if param.marks.has(Marks::MANY) && fit != Fit::Same => {
+                    self.csharp_takes(&value, each, false).min(Fit::Yes)
+                }
+                // What takes a variable takes no other type.
+                _ if is_place && fit != Fit::Same => fit.min(Fit::Unknown),
+                _ => fit,
+            }
+        });
+        args.min().unwrap_or(Fit::Same)
+    }
+
+    /// Whether the type of an argument follows from the method that the call runs, as for `new()` and a function literal.
+    fn asks_callee(&self, arg: TermId, callee: TermId) -> bool {
+        match self.facts.terms[arg] {
+            Term::Element { of, part: Part::Nth(_) } if of == callee => true,
+            Term::Cast(of) | Term::Construct(of, _) | Term::Element { of, .. } | Term::Pointer(of) => {
+                self.asks_callee(of, callee)
+            }
+            Term::OneOf(list) => self.facts.list(list).iter().any(|each| self.asks_callee(*each, callee)),
+            Term::Function(_) => true,
+            _ => false,
+        }
+    }
+
+    /// The function of the project that takes the value before the dot as its first argument. One of the nearest block counts,
+    /// where those of the namespace itself come before those that a `using` brings.
+    fn csharp_added(&self, id: UseId, name: Name, call: &Call<'g>, value: &Ty<'g>) -> Option<Resolution> {
+        let known = self.reader.extensions(self.unit, name).found;
+        if known.is_empty() {
+            return None;
+        }
+        let mut is_lost = false;
+        for (block, _) in self.csharp_blocks(id).into_iter().filter(|(_, is_type)| !is_type) {
+            let brought = self.brought(block);
+            is_lost |= brought.is_lost;
+            let by_using: Vec<_> = brought.spaces.iter().chain(&brought.types).copied().collect();
+            let perhaps = brought.perhaps.iter().flat_map(|other| other.spaces.iter().chain(&other.types)).copied();
+            for (holders, is_certain) in
+                [(vec![brought.own.unwrap_or(block)], true), (by_using, true), (perhaps.collect(), false)]
+            {
+                let seen = known.iter().filter(|each| holders.contains(&each.ty));
+                let choices = seen.filter_map(|found| {
+                    let mut choice = self.csharp_choice(call, 0, *found, true)?;
+                    let list = choice.item.place.signature(choice.item.signature?).params;
+                    let own = choice.item.place.list(list).next()?;
+                    let given = self.csharp_given(id, &choice.item, call, std::slice::from_ref(value), false);
+                    let wanted = self.eval_value(own).with_each(&given);
+                    let is_plain = self.is_plain_form(value, &wanted);
+                    choice.fit = if is_plain { Fit::Same } else { self.csharp_takes(value, &wanted, true) };
+                    // A type of a package can have a method of the name itself, which comes first.
+                    let is_known = self.csharp_plain(value).unapplied().thing().is_some()
+                        || choice.fit == Fit::Same
+                        || is_collection_without(value, name);
+                    if !is_known || !is_certain {
+                        choice.fit = choice.fit.min(Fit::Unknown);
+                    }
+                    (choice.fit != Fit::No).then_some(choice)
+                });
+                let choices: Vec<_> = choices.collect();
+                if choices.is_empty() {
+                    continue;
+                }
+                let is_open = choices.iter().all(|choice| choice.fit < Fit::Yes);
+                let given = |item: &Item<'g>| self.csharp_given(id, item, call, std::slice::from_ref(value), false);
+                let hits = Hits { is_open, above: vec![Vec::new()], ..Hits::default() };
+                if let Some(run) = self.csharp_choose(choices, call, given, &hits) {
+                    return Some(run);
+                }
+            }
+        }
+        is_lost.then_some(LOST)
+    }
+
+    /// What stands for the type parameters of a method and of the type around it, where code calls it by a name. `before` is
+    /// the value that a function of the project takes from before the dot. What a function literal gives back only counts for
+    /// what the call gives back, because the literal itself can ask what it is given.
+    fn csharp_given(
+        &self,
+        id: UseId,
+        item: &Item<'g>,
+        call: &Call<'g>,
+        before: &[Ty<'g>],
+        with_results: bool,
+    ) -> Vec<(usize, Rc<[Ty<'g>]>)> {
+        let (each, at) = (&self.facts.uses[id], self.own(call.callee));
+        let name = self.facts.name(each.name);
+        let owner = match each.place {
+            Place::Member(of) => self.arguments(&self.eval_value(self.own(of)), item, name),
+            _ => self.types_around(at, id).find_map(|ty| self.arguments(&ty, item, name)),
+        };
+        let mut given: Vec<_> = owner.into_iter().collect();
+        let (count, first) = (item.type_parameters(), item.first_type_parameter());
+        if count == 0 {
+            return given;
+        }
+        let own = if let Term::Applied { args, .. } = at.term() {
+            at.list(args).map(|ty| self.eval_value(ty)).collect()
+        } else {
+            let mut found = vec![None; count];
+            let params = self.params_of(item);
+            for ((_, wanted), value) in params.iter().zip(before) {
+                self.csharp_infer(&self.eval_value(*wanted), value, first, &mut found);
+            }
+            let params = params.get(before.len()..).unwrap_or_default();
+            let taken = call.args.iter().enumerate();
+            let taken =
+                taken.filter_map(|(at, (tag, arg))| Some((arg, self.eval_value(param_for(params, at, tag)?.1))));
+            for (arg, wanted) in taken.clone().filter(|(arg, _)| !self.asks_callee(arg.id().2, call.callee)) {
+                self.csharp_infer(&wanted, &self.eval_value(*arg), first, &mut found);
+            }
+            for (arg, wanted) in taken.filter(|_| with_results) {
+                if let Term::Function(literal) = arg.term() {
+                    self.infer_result(&wanted, &self.results(*arg, literal), first, &mut found);
+                }
+            }
+            found.into_iter().map(|ty| ty.unwrap_or(Ty::Unknown)).collect()
+        };
+        given.push((first, own));
+        given
+    }
+
+    fn params_of(&self, item: &Item<'g>) -> Vec<(Tag<Name, u64>, Written<'g>)> {
+        let list = item.signature.map(|id| item.place.signature(id).params);
+        list.map_or(Vec::new(), |list| tagged(item.place, list).into_iter().zip(item.place.list(list)).collect())
+    }
+
+    /// The same for a parameter that gets a function which gives this back.
+    fn infer_result(&self, wanted: &Ty<'g>, result: &Ty<'g>, first: usize, found: &mut [Option<Ty<'g>>]) {
+        let Some((output, inputs)) = function_type(wanted) else { return };
+        let mut fresh = vec![None; found.len()];
+        self.csharp_infer(output, result, first, &mut fresh);
+        for (at, (known, new)) in found.iter_mut().zip(fresh).enumerate() {
+            let Some(new) = new else { continue };
+            // What the function takes is settled before anybody looks at what it gives.
+            let is_settled = known.is_some() && inputs.iter().any(|ty| mentions(ty, first + at));
+            let is_same = known.as_ref().is_none_or(|known| self.csharp_takes(known, &new, true) == Fit::Same);
+            if !is_settled {
+                *known = Some(if is_same { new } else { Ty::Unknown });
+            }
+        }
+    }
+
+    /// Takes note of what the type parameters from a number on stand for if a parameter gets this value.
+    fn csharp_infer(&self, wanted: &Ty<'g>, value: &Ty<'g>, first: usize, found: &mut [Option<Ty<'g>>]) {
+        match (wanted, value) {
+            (Ty::Parameter { index, .. }, value) => {
+                let Some(place) = index.checked_sub(first).and_then(|at| found.get_mut(at)) else { return };
+                // The type that several values have in common is not looked for.
+                let is_other = place.as_ref().is_some_and(|known| self.csharp_takes(known, value, true) != Fit::Same);
+                *place = Some(if is_other { Ty::Unknown } else { value.clone() });
+            }
+            (Ty::Pointer(wanted), Ty::Pointer(value)) | (Ty::Sequence(wanted), Ty::Sequence(value)) => {
+                self.csharp_infer(wanted, value, first, found);
+            }
+            (Ty::Pointer(wanted), value) => self.csharp_infer(wanted, value, first, found),
+            (Ty::Applied(of, wanted), Ty::Applied(other, given)) if of.is_same(other) => {
+                wanted
+                    .iter()
+                    .zip(given.iter())
+                    .for_each(|(wanted, value)| self.csharp_infer(wanted, value, first, found));
+            }
+            (Ty::Applied(_, args), value) if args.len() == 1 && self.csharp_is_list(wanted) => {
+                self.csharp_infer(&args[0], &self.csharp_each(value), first, found);
+            }
+            _ => {}
+        }
+    }
+
+    /// What a call gives back that a method of the project runs.
+    pub(super) fn csharp_result(&self, id: UseId, item: &Item<'g>) -> Ty<'g> {
+        let Some((call, signature)) = self.csharp_call(id).zip(item.signature) else { return Ty::Unknown };
+        let ty = self.results(item.place, signature);
+        if ty.is_generic() {
+            ty.with_each(&self.csharp_given(id, item, &call, &self.csharp_before(id, item), true))
+        } else {
+            ty
+        }
+    }
+
+    /// What a method asks for as the argument at a place.
+    pub(super) fn csharp_asked(&self, id: UseId, item: &Item<'g>, at: usize) -> Ty<'g> {
+        let Some(call) = self.csharp_call(id) else { return Ty::Unknown };
+        let before = self.csharp_before(id, item);
+        let params = self.params_of(item);
+        let params = params.get(before.len()..).unwrap_or_default();
+        let own = call.args.get(at).and_then(|(tag, _)| param_for(params, at, tag));
+        let Some((tag, ty)) = own else { return Ty::Unknown };
+        let ty = self.eval_value(*ty).with_each(&self.csharp_given(id, item, &call, &before, false));
+        match ty {
+            Ty::Sequence(each) if tag.marks.has(Marks::MANY) => each.as_ref().clone(),
+            ty => ty,
+        }
+    }
+
+    /// Whether something else in a call than the argument at a place comes from the project, so that a package can hand it
+    /// to that one.
+    pub(super) fn has_told_others(&self, id: UseId, place: usize) -> bool {
+        let Some(call) = self.csharp_call(id) else { return true };
+        let callee = self.own(call.callee);
+        let types = if let Term::Applied { args, .. } = callee.term() { Some(callee.list(args)) } else { None };
+        let is_told = |arg: Written<'g>| match arg.term() {
+            Term::Function(_) => true,
+            _ => !self.asks_callee(arg.id().2, call.callee) && self.eval_value(arg).touches_project(),
+        };
+        let others = call.args.iter().enumerate().filter(|(at, _)| *at != place).map(|(_, (_, arg))| *arg);
+        types.into_iter().flatten().chain(others).any(is_told)
+    }
+
+    /// What an operator gives for these values, if all that the project declares for them agree.
+    pub(super) fn own_operator(&self, operator: Name, operands: &[Ty<'g>]) -> Ty<'g> {
+        let mut given: Option<Ty<'g>> = None;
+        for (key, symbol) in operands.iter().filter_map(|ty| ty.clone().unapplied().thing()) {
+            let hits = self.csharp_hits(key, operator, Meaning::VALUE);
+            if hits.is_open || hits.is_lost || hits.is_unclear || self.can_have_more(key, symbol, operator) {
+                return Ty::Unknown;
+            }
+            for item in hits.each.iter().filter_map(|(_, found)| self.item_of(found.symbol)) {
+                let params = self.params_of(&item);
+                let mut each = operands.iter().zip(&params);
+                let fits = params.len() == operands.len()
+                    && each.all(|(value, (_, ty))| self.csharp_takes(value, &self.eval_value(*ty), false) != Fit::No);
+                let Some(id) = item.signature.filter(|_| fits) else { continue };
+                let result = self.results(item.place, id);
+                let is_same = given.as_ref().is_none_or(|known| self.csharp_takes(known, &result, true) == Fit::Same);
+                if !is_same || result.is_generic() {
+                    return Ty::Unknown;
+                }
+                given = Some(result);
+            }
+        }
+        given.unwrap_or(Ty::Unknown)
+    }
+
+    /// The value before the dot, if the method takes it as its first argument.
+    fn csharp_before(&self, id: UseId, item: &Item<'g>) -> Vec<Ty<'g>> {
+        let Place::Member(of) = self.facts.uses[id].place else { return Vec::new() };
+        let value = self.eval(self.own(of));
+        let is_taken = item.flags.has(Flags::EXTENSION) && !matches!(value, Ty::TypeName(_));
+        is_taken.then_some(value).into_iter().collect()
+    }
+}
+
+/// The parameter that takes the argument at a place, or the one that its label names.
+fn param_for<'p, 'g>(
+    params: &'p [(Tag<Name, u64>, Written<'g>)],
+    at: usize,
+    arg: &Tag<Name, u64>,
+) -> Option<&'p (Tag<Name, u64>, Written<'g>)> {
+    match arg.label {
+        Some(_) => params.iter().find(|(tag, _)| tag.label == arg.label),
+        None => params.get(at).or(params.last().filter(|(tag, _)| tag.marks.has(Marks::MANY))),
+    }
+}
+
+/// Whether a type is made with the type parameter that has a number.
+fn mentions(ty: &Ty, number: usize) -> bool {
+    match ty {
+        Ty::Parameter { index, .. } => *index == number,
+        Ty::Pointer(of) | Ty::Sequence(of) => mentions(of, number),
+        Ty::Applied(of, given) => mentions(of, number) || given.iter().any(|ty| mentions(ty, number)),
+        _ => false,
+    }
+}
+
+fn is_function(found: &Found) -> bool {
+    found.kind == DeclKind::Function
+}
+
+/// Whether code outside of a type and of those below it sees a member.
+pub(super) fn is_shown(flags: Flags) -> bool {
+    !flags.has(Flags::PRIVATE | Flags::GUARDED)
+}
+
+fn has_unknown(ty: &Ty) -> bool {
+    match ty {
+        Ty::Unknown => true,
+        Ty::Pointer(of) | Ty::Sequence(of) => has_unknown(of),
+        Ty::Applied(of, given) => has_unknown(of) || given.iter().any(has_unknown),
+        _ => false,
+    }
+}

@@ -6,6 +6,8 @@
 
 mod calls;
 pub(crate) mod csharp;
+mod csharp_members;
+mod csharp_platform;
 pub(crate) mod ecma;
 pub(crate) mod ecma_modules;
 mod eval;

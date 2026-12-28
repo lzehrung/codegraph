@@ -47,6 +47,11 @@ impl CSharp<'_, '_> {
                 }
             }),
             "local_function_statement" => self.function_declaration(node, &[]),
+            "return_statement" => {
+                if let Some(value) = first_part(node) {
+                    self.wanting(self.result, value);
+                }
+            }
             "variable_declaration" => self.variables(node, None),
             "labeled_statement" => {
                 for (at, part) in parts(node).enumerate() {
@@ -103,11 +108,11 @@ impl CSharp<'_, '_> {
     }
 
     /// Says what variables hold that take a value apart, or the one that takes all of it, if nothing is written.
-    fn take_apart(&mut self, names: &[Option<DeclId>], of: TermId) {
+    pub(super) fn take_apart(&mut self, names: &[Option<DeclId>], of: TermId) {
         let count = names.len() as u32;
         for (index, decl) in names.iter().enumerate().filter_map(|(at, decl)| Some((at as u32, (*decl)?))) {
             if self.b.facts.decls[decl].typing == Typing::Unknown {
-                let part = if count == 1 { of } else { self.b.term(Term::Item { of, index, count }) };
+                let part = if count == 1 { of } else { self.b.term(Term::Element { of, part: Part::Nth(index) }) };
                 self.typing(decl, Typing::Value(part));
             }
         }
@@ -163,7 +168,7 @@ impl CSharp<'_, '_> {
                 (_, "tuple_pattern" | "parenthesized_variable_designation") => names = self.designation(part, room),
                 (_, "bracketed_argument_list") => self.children(part),
                 _ => {
-                    let value = if member.is_some() { self.first_value(part) } else { self.node(part) };
+                    let value = if member.is_some() { self.first_value(part, ty) } else { self.wanting(ty, part) };
                     self.take_apart(&names, value);
                 }
             }

@@ -114,7 +114,8 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
-        Family::Python | Family::CSharp => !is_name,
+        // A word that no token has stands in text that the parser skipped.
+        Family::Python | Family::CSharp => !is_name && leaf.child_count() == 0,
     }
 }
 
@@ -224,9 +225,12 @@ fn every_name_in_a_text_is_accounted_for() {
                 })
             };
             let is_blank = |start: usize, end: usize| text[start..end].trim().is_empty();
-            // The `value` of an accessor has no other place than the word that makes it.
+            // The `value` of an accessor, an indexer and an operator have no other place than the word that makes them.
             let makes_value = |start: usize, end: usize| {
-                language == Language::CSharp && ["add", "init", "remove", "set"].contains(&&text[start..end])
+                let word = &text[start..end];
+                let is_sign = !word.contains(char::is_alphanumeric);
+                let is_maker = ["add", "init", "remove", "set", "this", "implicit", "true", "false"].contains(&word);
+                language == Language::CSharp && (is_sign || is_maker)
             };
             let is_known = |(start, end): &&(usize, usize)| {
                 is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)

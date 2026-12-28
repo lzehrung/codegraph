@@ -10,11 +10,15 @@ use crate::engine::tables::Passes;
 pub(super) static RULES: Rules = Rules {
     lower: csharp::lower,
     skim: csharp::skim,
-    kinds: &[(Kind::NO_NAME, &csharp::NOT_NAMES), (Kind::OF_PARENT, &["identifier"])],
+    kinds: &[
+        (Kind::NO_NAME, &csharp::NOT_NAMES),
+        (Kind::OF_PARENT, &["identifier"]),
+        (Kind::ROLES, &["anonymous_object_creation_expression", "parameter", "tuple_expression"]),
+    ],
     symbols: Some(csharp::has_symbol),
     // No string is a name.
     quoted: |_| None,
-    documented: None,
+    documented: Some(csharp::names_in_comment),
     normal: Some(csharp::normal),
     // `new Size()` makes a type, also where a property has the name.
     type_names: Some(Meaning::TYPE),
@@ -34,14 +38,14 @@ pub(super) static RULES: Rules = Rules {
     passes: |_| Passes::NOTHING,
     exported: None,
     // The scopes around a name lead to everything in the project that it can mean.
-    free: |_, _, _, _| Resolution::External,
+    free: |resolver, id, name, usage| resolver.csharp_free(id, name, usage),
     outer: |_, _, _, _| Resolution::External,
     member: |resolver, receiver, name, usage, from| resolver.csharp_member(receiver, name, usage, from),
-    picks: None,
-    element: None,
+    picks: Some(|resolver, id, found| resolver.csharp_picked(id, found)),
+    element: Some(|resolver, at, of, part| resolver.csharp_element(at, of, part)),
     key: |resolver, id, name, of| resolver.csharp_key(id, name, of),
-    outside: |resolver, at, id, _, given| resolver.csharp_outside(at, id, given),
-    built_in_call: |_, _, _, _| None,
+    outside: |resolver, at, id, before, given| resolver.csharp_outside(at, id, before, given),
+    built_in_call: |resolver, at, callee, args| Some(resolver.csharp_called(at, callee, args)),
     calls_fields: false,
     renames_imports: false,
     reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
@@ -55,5 +59,5 @@ pub(super) static RULES: Rules = Rules {
     held: None,
     global_objects: None,
     given_names: |_| &[],
-    roles: |_, _, _| None,
+    roles: csharp::roles,
 };

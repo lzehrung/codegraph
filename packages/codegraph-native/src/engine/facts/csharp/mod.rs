@@ -12,14 +12,16 @@ mod patterns;
 mod statements;
 mod types;
 
+pub(crate) use comments::names_in_comment;
 use tree_sitter::Node;
 
 use super::builder::{first_part, parts, Builder, ROOT_PATH};
 use super::lowering::Lowering;
 use super::*;
+use crate::engine::name::HashedMap;
 
 /// Forms that only stand around others, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 49] = [
+const TRANSPARENT: [&str; 42] = [
     "accessor_list",
     "argument_list",
     "array_rank_specifier",
@@ -30,9 +32,7 @@ const TRANSPARENT: [&str; 49] = [
     "checked_statement",
     "compilation_unit",
     "constructor_constraint",
-    "constructor_initializer",
     "declaration_list",
-    "element_binding_expression",
     "enum_member_declaration_list",
     "expression_statement",
     "finally_clause",
@@ -40,7 +40,6 @@ const TRANSPARENT: [&str; 49] = [
     "global_attribute",
     "global_statement",
     "group_clause",
-    "interpolated_string_expression",
     "interpolation",
     "interpolation_alignment_clause",
     "local_declaration_statement",
@@ -52,14 +51,10 @@ const TRANSPARENT: [&str; 49] = [
     "preproc_if",
     "preproc_if_in_attribute_list",
     "property_pattern_clause",
-    "range_expression",
     "reftype_expression",
     "relational_pattern",
-    "return_statement",
     "select_clause",
-    "string_literal",
     "switch_statement",
-    "throw_expression",
     "throw_statement",
     "try_statement",
     "tuple_type",
@@ -128,19 +123,83 @@ pub(crate) const TOP: TypePath = ROOT_PATH | 1;
 
 /// What the constructors of a type are known by. No code writes the name of a type and means one of them without `new`.
 pub(crate) const CONSTRUCTOR: &str = ".ctor";
+/// What `implicit operator` is known by, which makes a value of one type stand for one of another.
+pub(crate) const CONVERSION: &str = "implicit";
+/// The same for `box[0]`.
+pub(crate) const INDEXER: &str = "this[]";
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
-    let (owner, primary, record, program, room) = Default::default();
-    let (input, is_type, is_whole) = (Builder::unknown(), false, false);
-    let mut csharp = CSharp { b: builder, owner, primary, record, program, room, input, is_type, is_whole };
+    let (owner, primary, record, program, room, words, before, lost_from, tested) = Default::default();
+    let [input, base, wanted, result] = [Builder::unknown(); 4];
+    let [is_interface, is_type, is_whole] = [false; 3];
+    let mut csharp = CSharp {
+        b: builder,
+        owner,
+        is_interface,
+        primary,
+        record,
+        program,
+        room,
+        input,
+        base,
+        wanted,
+        result,
+        words,
+        before,
+        lost_from,
+        tested,
+        is_type,
+        is_whole,
+    };
     let span = csharp.b.span(root);
     let top = csharp.enter_space(TOP, Span { start: 0, end: span.end.max(csharp.b.facts.lines.len()) });
     csharp.space(named(root), TOP, top);
     csharp.leave_space();
+    if let Some(start) = csharp.lost_from {
+        let facts = &mut csharp.b.facts;
+        let behind = facts.decls.iter().filter(|(_, decl)| decl.span.start > start && !is_inner(decl));
+        let names: Vec<_> = behind.map(|(_, decl)| decl.name).collect();
+        facts.given.extend(names);
+    }
 }
 
 /// Nothing outside the syntax says where the names of a text belong.
 pub(crate) fn skim(_: &str, _: &mut Builder) {}
+
+/// The names of the members that stand in the body of a type.
+fn written_members<'t, 's>(ty: Node<'t>, source: &'s str) -> impl Iterator<Item = &'s str> + use<'t, 's> {
+    let members = ty.child_by_field_name("body").into_iter().flat_map(parts);
+    members.filter_map(|member| member.child_by_field_name("name")).map(|name| &source[name.byte_range()])
+}
+
+/// What a name has to be accounted for as. The parameter of a record is a property too, unless the record writes that one
+/// itself. `new { box.Name }` and `(box.Name, 1)` declare what they read.
+pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>, source: &str) -> Option<Roles> {
+    let mut of = around.next()?;
+    if of.kind() == "parameter" && of.child_by_field_name("name") == Some(node) {
+        let is_written = |of| written_members(of, source).any(|name| name == &source[node.byte_range()]);
+        let record = around.nth(1).filter(|of| of.kind() == "record_declaration" && !is_written(*of));
+        return Some(record.map_or(Roles::ANY, |_| Roles::VALUE | Roles::DECLARES));
+    }
+    let (mut value, mut own) = (node, Roles::VALUE);
+    let is_path = |of: Node, value| {
+        let kinds = ["conditional_access_expression", "member_access_expression", "member_binding_expression"];
+        kinds.contains(&of.kind()) && parts(of).last() == Some(value)
+    };
+    while is_path(of, value) {
+        (value, own, of) = (of, Roles::KEY, around.next()?);
+    }
+    let is_set = |other: Option<Node>| other.is_some_and(|other| other.kind() == "=");
+    let is_part = match of.kind() {
+        "anonymous_object_creation_expression" => !is_set(value.prev_sibling()) && !is_set(value.next_sibling()),
+        "argument" if source[node.byte_range()] != *"_" => {
+            let is_named = of.child_by_field_name("name").is_some();
+            !is_named && around.next().is_some_and(|of| of.kind() == "tuple_expression")
+        }
+        _ => false,
+    };
+    Some(if is_part { own | Roles::DECLARES } else { Roles::ANY })
+}
 
 /// Whether a symbol of `#if` holds in a build for the newest framework, without anything that a project defines itself.
 pub(crate) fn has_symbol(symbol: &str) -> bool {
@@ -165,10 +224,12 @@ struct CSharp<'b, 's> {
     b: &'b mut Builder<'s>,
     /// The type around the current place.
     owner: Option<TypePath>,
+    /// Whether its members are visible unless they say otherwise.
+    is_interface: bool,
     /// The parameters behind the name of that type.
     primary: Vec<DeclId>,
-    /// The body and the path of the record whose parameters are being read.
-    record: Option<(ScopeId, TypePath)>,
+    /// The body and the path of the record whose parameters are being read, and the properties that it writes itself.
+    record: Option<(ScopeId, TypePath, Vec<&'s str>)>,
     /// The scope of the statements at the top of the file.
     program: Option<ScopeId>,
     /// The scope for the variables of the next statement, where that is not the one around it: the sections of a `switch`
@@ -176,6 +237,21 @@ struct CSharp<'b, 's> {
     room: Option<ScopeId>,
     /// What the pattern that is being read is held against.
     input: TermId,
+    /// What the type around the current place extends.
+    base: TermId,
+    /// The type, or a value of it, that the place of the next node asks for: `Box box = new();`
+    wanted: TermId,
+    /// The same for what the function around the current place gives back.
+    result: TermId,
+    /// The terms for words of the language, by name and by whether they stand for a value of the type.
+    words: HashedMap<(Name, bool), TermId>,
+    /// What stands in front of the value before the next `?.`: an operator and the value on its other side.
+    before: Vec<(String, TermId)>,
+    /// Where the first block of `extension(Box box) { }` starts. The grammar does not know them and ends the types and
+    /// namespaces around one too early. So nobody knows where anything behind it stands.
+    lost_from: Option<u32>,
+    /// Where the pattern starts that is being read. A name there without a dot is a type or a constant, which `TypeOf` says.
+    tested: Option<usize>,
     /// Whether the next node stands where only a type can.
     is_type: bool,
     /// Whether a name is looked for in the whole project from the top and nowhere else, as in a `using` before everything.
@@ -229,6 +305,56 @@ impl<'s> CSharp<'_, 's> {
 
     fn typing(&mut self, decl: DeclId, typing: Typing) {
         self.b.facts.decls[decl].typing = typing;
+    }
+
+    /// The type that is a word of the language.
+    fn built_in(&mut self, word: &str) -> TermId {
+        let known = (Name::new(word), false);
+        if let Some(term) = self.words.get(&known) {
+            return *term;
+        }
+        let name = self.b.name(word);
+        let term = self.b.term(Term::BuiltIn(name));
+        self.words.insert(known, term);
+        term
+    }
+
+    /// A value of such a type.
+    fn value_of(&mut self, word: &str) -> TermId {
+        let known = (Name::new(word), true);
+        if let Some(term) = self.words.get(&known) {
+            return *term;
+        }
+        let ty = self.built_in(word);
+        let term = self.b.term(Term::Cast(ty));
+        self.words.insert(known, term);
+        term
+    }
+
+    /// A type of the platform for types of the project: `Task<Box>`.
+    fn holding(&mut self, word: &str, types: &[TermId]) -> TermId {
+        if types.contains(&Builder::unknown()) {
+            return Builder::unknown();
+        }
+        let (base, args) = (self.built_in(word), self.b.list(types));
+        self.b.term(Term::Applied { base, args })
+    }
+
+    /// Reads a node where something of this type is wanted.
+    fn wanting(&mut self, wanted: TermId, node: Node) -> TermId {
+        self.wanted = wanted;
+        let term = self.node(node);
+        self.wanted = Builder::unknown();
+        term
+    }
+
+    /// What a collection holds, of which the term is the type or a value.
+    fn part_of_all(&mut self, all: TermId, part: Part) -> TermId {
+        if all == Builder::unknown() {
+            return all;
+        }
+        let of = self.b.term(Term::Cast(all));
+        self.b.term(Term::Element { of, part })
     }
 
     /// Says that the names in a node are no references.
@@ -381,6 +507,7 @@ impl<'s> Lowering<'s> for CSharp<'_, 's> {
     }
 
     fn read(&mut self, node: Node) -> TermId {
+        let wanted = std::mem::replace(&mut self.wanted, Builder::unknown());
         if std::mem::take(&mut self.is_type) {
             return self.written(node);
         }
@@ -391,7 +518,7 @@ impl<'s> Lowering<'s> for CSharp<'_, 's> {
             "using_directive" => self.using(node, TOP, self.b.scope()),
             _ if self.is_declaration(node) => self.member(node, &[]),
             _ if self.statement(node) || self.pattern(node) => {}
-            _ => return self.expression(node),
+            _ => return self.expression(node, wanted),
         }
         Builder::unknown()
     }

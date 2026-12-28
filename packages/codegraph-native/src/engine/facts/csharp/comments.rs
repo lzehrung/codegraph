@@ -10,10 +10,39 @@ use super::*;
 /// Tags whose `name` is a parameter of what the comment documents, and whether it is one for types.
 const NAMING: [(&str, bool); 4] = [("param", false), ("paramref", false), ("typeparam", true), ("typeparamref", true)];
 
-/// Words of the language that stand for types.
-const KEYWORDS: [&str; 20] = [
-    "bool", "byte", "char", "decimal", "double", "dynamic", "float", "in", "int", "long", "nint", "nuint", "object",
-    "out", "ref", "sbyte", "short", "string", "uint", "ulong",
+/// What stands for a member without a name.
+const NAMELESS: [&str; 4] = ["explicit", "implicit", "operator", "this"];
+
+/// Words of the language that stand for types, and those of members without a name.
+const KEYWORDS: [&str; 28] = [
+    "bool",
+    "byte",
+    "char",
+    "decimal",
+    "double",
+    "dynamic",
+    "float",
+    "in",
+    "int",
+    "long",
+    "nint",
+    "nuint",
+    "object",
+    "out",
+    "ref",
+    "sbyte",
+    "short",
+    "string",
+    "uint",
+    "ulong",
+    "checked",
+    "explicit",
+    "false",
+    "implicit",
+    "operator",
+    "this",
+    "true",
+    "unchecked",
 ];
 
 impl CSharp<'_, '_> {
@@ -22,9 +51,6 @@ impl CSharp<'_, '_> {
     pub(super) fn documented(&mut self, comments: &[Node], [head, scope]: [ScopeId; 2], of: Node) {
         for comment in comments {
             let (start, text) = (comment.start_byte(), self.b.text(*comment));
-            if !text.starts_with("///") && !text.starts_with("/**") {
-                continue;
-            }
             for (range, naming) in names_in(text) {
                 let range = start + range.start..start + range.end;
                 self.within(if naming.is_some() { head } else { scope }, |csharp| match naming {
@@ -61,13 +87,15 @@ impl CSharp<'_, '_> {
     /// `Box{T}.Size`, `Box.Open(Lid, int)`. Nothing binds `M:Box.Open`, which names it for other programs.
     fn reference(&mut self, range: Range<usize>) {
         let text = &self.b.source[range.clone()];
-        if text.as_bytes().get(1) == Some(&b':') && !text[1..].starts_with("::") {
+        if is_for_others(text) {
             return;
         }
-        let end = text.find('(').unwrap_or(text.len());
-        let (path, params) = text.split_at(end);
-        let count = (!params.is_empty()).then(|| arguments(&params[1..]));
-        let (mut of, mut rest) = (None, 0);
+        // Behind `this`, `operator +` and `explicit operator Box` stand only types.
+        let nameless = words(text).find(|word| NAMELESS.contains(&&text[word.clone()])).map(|word| word.start);
+        let (path, params) = text.split_at(nameless.or(text.find('(')).unwrap_or(text.len()));
+        let end = path.len();
+        let count = (nameless.is_none() && !params.is_empty()).then(|| arguments(&params[1..]));
+        let (mut of, mut rest, mut callee, mut last) = (None, 0, Builder::unknown(), "");
         while let Some(word) = words(&path[rest..]).next() {
             let word = rest + word.start..rest + word.end;
             rest = word.end;
@@ -85,22 +113,30 @@ impl CSharp<'_, '_> {
                 continue;
             }
             // The names between the braces are made up on the spot.
-            let braces = path[rest..].find(['}', '>']).filter(|_| path[rest..].starts_with(['{', '<']));
-            let types = braces.map(|close| rest + 1..rest + close);
+            let types = between(&path[rest..]).map(|types| rest + 1..rest + 1 + types.len());
             let arity = types.as_ref().map_or(0, |types| arguments(&path[types.clone()]));
             let after = types.as_ref().map_or(rest, |types| types.end + 1);
             let is_last = !path[after..].contains('.');
-            let usage = match count {
-                Some(count) if is_last => Usage::Call(super::super::count(count)),
-                _ if is_last => Usage::Read,
-                _ => Usage::Qualifier,
-            };
+            let usage = if is_last { Usage::Read } else { Usage::Qualifier };
             // Only a type is known by the number of its type parameters, and only a function has brackets behind them.
             let is_type = arity > 0 && !(is_last && count.is_some());
+            // `Box.Box(int)`
+            let is_constructor = std::mem::replace(&mut last, own) == own && is_last;
             let plain = self.b.name(own);
-            let name = if is_type { self.b.name_as(&format!("{own}`{arity}"), own) } else { plain };
+            let name = match () {
+                _ if is_constructor => self.b.name_as(CONSTRUCTOR, own),
+                _ if is_type => self.b.name_as(&format!("{own}`{arity}"), own),
+                _ => plain,
+            };
+            let usage =
+                if is_constructor { Usage::Construct(count.and_then(|count| count.try_into().ok())) } else { usage };
             let id = self.word(at(&word), name, of.map_or(Place::Bare, Place::Member), usage);
-            of = Some(self.b.term(Term::Name(id)));
+            let named = self.b.term(Term::Name(id));
+            of = Some(named);
+            if is_last {
+                let types = self.b.list(&vec![Builder::unknown(); arity]);
+                callee = self.b.term(Term::Applied { base: named, args: types });
+            }
             if is_type && is_last {
                 // It can be a function all the same.
                 self.word(at(&word), plain, Place::Member(Builder::unknown()), Usage::Read);
@@ -113,16 +149,64 @@ impl CSharp<'_, '_> {
             }
             rest = after;
         }
-        for word in words(params).filter(|word| !KEYWORDS.contains(&&params[word.clone()])) {
+        let mut types = vec![Vec::new(); count.unwrap_or_default()];
+        for word in words(params) {
+            let of = types.get_mut(arguments(&params[1..word.end]).wrapping_sub(1));
+            if KEYWORDS.contains(&&params[word.clone()]) {
+                let ty = self.built_in(&params[word.clone()]);
+                of.into_iter().for_each(|of| of.push(ty));
+                continue;
+            }
             let (own, before) = (&params[word.clone()], params[..word.start].ends_with('.'));
             // Behind a dot, only the names before it would say what it is.
             let place = if before { Place::Member(Builder::unknown()) } else { Place::Bare };
             let is_qualifier = params[word.end..].starts_with('.');
-            let name = self.b.name(own);
+            let arity = between(&params[word.end..]).map_or(0, arguments);
+            let name = if arity == 0 { self.b.name(own) } else { self.b.name_as(&format!("{own}`{arity}"), own) };
             let at = range.start + end + word.start..range.start + end + word.end;
-            self.word(at, name, place, if is_qualifier { Usage::Qualifier } else { Usage::Type });
+            let id = self.word(at, name, place, if is_qualifier { Usage::Qualifier } else { Usage::Type });
+            let ty = self.b.term(Term::Name(id));
+            of.into_iter().for_each(|of| of.push(ty));
+        }
+        if count.is_some() {
+            // The types tell apart the functions of the name, as the arguments of a call do.
+            let is_plain = |list: &str| !list.contains(['{', '<', '[', '?', '*', '.']);
+            let each = types.iter().map(|types| match types[..] {
+                [only] if is_plain(params) => self.b.term(Term::Cast(only)),
+                _ => Builder::unknown(),
+            });
+            let each: Vec<_> = each.collect();
+            let args = self.b.list(&each);
+            self.b.term(Term::Call { callee, args });
         }
     }
+}
+
+/// What stands between a brace at the start of a text and the one that closes it.
+fn between(text: &str) -> Option<&str> {
+    let mut depth = 0;
+    let closes = |each: char| {
+        depth += i32::from("{<".contains(each)) - i32::from("}>".contains(each));
+        depth == 0
+    };
+    text.starts_with(['{', '<']).then(|| text.find(closes)).flatten().map(|end| &text[1..end])
+}
+
+/// Whether a reference like `M:Box.Open` only names something for other programs.
+fn is_for_others(reference: &str) -> bool {
+    reference.as_bytes().get(1) == Some(&b':') && !reference[1..].starts_with("::")
+}
+
+/// The names of a comment that [`CSharp::documented`] has to read. One that belongs to nothing keeps them open.
+pub(crate) fn names_in_comment(comment: &str) -> Vec<Range<usize>> {
+    let each = names_in(comment).into_iter().filter(|(range, _)| !is_for_others(&comment[range.clone()]));
+    let inside = each.flat_map(|(range, _)| {
+        let words =
+            words(&comment[range.clone()]).filter(|word| !KEYWORDS.contains(&&comment[range.clone()][word.clone()]));
+        let words = words.map(|word| range.start + word.start..range.start + word.end);
+        words.collect::<Vec<_>>()
+    });
+    inside.collect()
 }
 
 /// How many things a list between brackets has.
@@ -143,6 +227,9 @@ fn arguments(list: &str) -> usize {
 /// one for types.
 fn names_in(comment: &str) -> Vec<(Range<usize>, Option<bool>)> {
     let mut found = Vec::new();
+    if !comment.starts_with("///") && !comment.starts_with("/**") {
+        return found;
+    }
     for (at, word) in ["cref", "name"].into_iter().flat_map(|word| comment.match_indices(word)) {
         let value = comment[at + word.len()..].trim_start().strip_prefix('=').map(str::trim_start);
         let Some(quoted) = value.filter(|value| value.starts_with(['"', '\''])) else { continue };

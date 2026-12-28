@@ -3,59 +3,104 @@
 use super::types::generic;
 use super::*;
 
+/// Arguments whose type, or that of something in them, follows from what the method asks for.
+const ASKING: [&str; 9] = [
+    "anonymous_method_expression",
+    "conditional_expression",
+    "declaration_expression",
+    "default_expression",
+    "element_binding_expression",
+    "implicit_object_creation_expression",
+    "initializer_expression",
+    "lambda_expression",
+    "switch_expression",
+];
+
 impl CSharp<'_, '_> {
-    pub(super) fn expression(&mut self, node: Node) -> TermId {
+    /// `wanted` is the type that the place of the expression asks for, or a value of it.
+    pub(super) fn expression(&mut self, node: Node, wanted: TermId) -> TermId {
         match node.kind() {
             "identifier" => {
                 let place = self.place();
-                self.b.name_term(node, place, Usage::Read)
+                let name = self.b.name_term(node, place, Usage::Read);
+                if self.tested == Some(node.start_byte()) {
+                    self.b.term(Term::TypeOf(name));
+                }
+                name
             }
             // No dot follows, so it is a method.
+            "generic_name" if self.tested == Some(node.start_byte()) => self.ty(node),
             "generic_name" => {
                 let place = self.place();
                 self.method_name(node, place, Usage::Read)
             }
             "qualified_name" | "alias_qualified_name" => self.path(node, Usage::Type),
-            "member_access_expression" => self.behind_dot(node, Usage::Read, false),
-            "conditional_access_expression" => self.behind_question(node, Usage::Read),
+            "member_access_expression"
+            | "conditional_access_expression"
+            | "invocation_expression"
+            | "element_access_expression" => {
+                let before = self.before.len();
+                let mut term = self.access(node);
+                // `box?.Size` can be nothing, also if a size cannot.
+                if is_chained(node) {
+                    term = self.b.term(Term::Pointer(term));
+                }
+                for (operator, left) in self.before.split_off(before).into_iter().rev() {
+                    term = self.combined(&operator, left, term);
+                }
+                term
+            }
             "member_binding_expression" => {
                 let name = first_part(node);
                 name.map_or(Builder::unknown(), |name| {
                     self.method_name(name, Place::Member(Builder::unknown()), Usage::Read)
                 })
             }
-            "invocation_expression" => self.call(node),
             "object_creation_expression" => self.creation(node),
             "implicit_object_creation_expression" => {
-                for part in parts(node) {
-                    if part.kind() == "initializer_expression" {
-                        self.initializer(part, Builder::unknown());
-                    } else {
-                        self.arguments(Some(part), Builder::unknown());
-                    }
+                let call = self.b.term(Term::Unknown);
+                let list = parts(node).find(|part| part.kind() == "argument_list");
+                let args = self.arguments(list, call, wanted);
+                self.b.facts.terms[call] = Term::Construct(wanted, args);
+                for part in parts(node).filter(|part| part.kind() == "initializer_expression") {
+                    self.initializer(part, wanted);
                 }
-                Builder::unknown()
+                call
             }
             "anonymous_object_creation_expression" => self.anonymous(node),
             "array_creation_expression" | "stackalloc_expression" => {
                 let of = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
-                self.all(parts(node).skip(1));
+                for part in parts(node).skip(1) {
+                    self.wanting(of, part);
+                }
                 self.b.term(Term::Cast(of))
             }
             "implicit_array_creation_expression" | "implicit_stackalloc_expression" => {
-                self.children(node);
-                Builder::unknown()
+                let list = parts(node).find(|part| part.kind() == "initializer_expression");
+                let mut each: Vec<_> = list.into_iter().flat_map(parts).map(|value| self.node(value)).collect();
+                if list.is_some_and(|list| has_word(list, "this")) {
+                    each.push(self.this());
+                }
+                let each = self.one_of(&each);
+                self.b.term(Term::Sequence(each))
             }
-            "initializer_expression" => {
-                self.children(node);
-                Builder::unknown()
+            // `{ one, two }` behind the type of an array, and `[one, two]`
+            "initializer_expression" | "element_binding_expression" => {
+                let each = self.part_of_all(wanted, Part::Value);
+                for part in parts(node) {
+                    let value = if part.kind() == "argument" { first_part(part).unwrap_or(part) } else { part };
+                    self.wanting(each, value);
+                }
+                self.b.term(Term::Cast(wanted))
             }
             "with_expression" => {
                 let (of, sets) = self.subject(node, "with_initializer");
                 for set in sets {
                     let mut inside = parts(set);
-                    inside.next().map(|key| self.key(key, of, Usage::Write));
-                    self.all(inside);
+                    let key = inside.next().map_or(Builder::unknown(), |key| self.key(key, of, Usage::Write));
+                    for value in inside {
+                        self.wanting(key, value);
+                    }
                 }
                 of
             }
@@ -63,36 +108,50 @@ impl CSharp<'_, '_> {
                 let left = node.child_by_field_name("left");
                 let left = left.map_or(Builder::unknown(), |left| self.node(left));
                 self.b.set_usage(left, Usage::Write);
-                self.field(node, "right").unwrap_or(left)
+                node.child_by_field_name("right").map(|right| self.wanting(left, right));
+                left
             }
             "tuple_expression" => self.tuple(node),
             "declaration_expression" => {
-                let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                let mut ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                if ty == Builder::unknown() {
+                    ty = wanted;
+                }
                 node.child_by_field_name("name").map(|name| self.local(name, Typing::Written(ty)));
                 self.b.term(Term::Cast(ty))
             }
-            "lambda_expression" | "anonymous_method_expression" => self.lambda(node),
-            "query_expression" => {
-                self.in_block(node, |csharp| csharp.query(node));
-                Builder::unknown()
+            "throw_expression" => {
+                self.children(node);
+                self.b.term(Term::Literal(Literal::Nothing))
             }
-            "switch_expression" => self.switch(node),
+            "lambda_expression" | "anonymous_method_expression" => self.lambda(node, wanted),
+            "query_expression" => {
+                let mut term = Builder::unknown();
+                self.in_block(node, |csharp| term = csharp.query(node));
+                term
+            }
+            "switch_expression" => self.switch(node, wanted),
             "conditional_expression" => {
                 self.field(node, "condition");
-                let each =
-                    ["consequence", "alternative"].map(|field| self.field(node, field).unwrap_or(Builder::unknown()));
+                let each = ["consequence", "alternative"].map(|field| {
+                    let arm = node.child_by_field_name(field);
+                    arm.map_or(Builder::unknown(), |arm| self.wanting(wanted, arm))
+                });
                 self.one_of(&each)
             }
             "is_pattern_expression" => {
                 let input = self.field(node, "expression").unwrap_or(Builder::unknown());
                 self.held_against(input, |csharp| csharp.field(node, "pattern"));
-                self.b.term(Term::Literal(Literal::Bool))
+                self.value_of("bool")
             }
             "is_expression" | "as_expression" => {
                 self.field(node, "left");
                 let ty = node.child_by_field_name("right").map_or(Builder::unknown(), |ty| self.ty(ty));
-                let term = if node.kind() == "as_expression" { Term::Cast(ty) } else { Term::Literal(Literal::Bool) };
-                self.b.term(term)
+                if node.kind() == "as_expression" {
+                    self.b.term(Term::Cast(ty))
+                } else {
+                    self.value_of("bool")
+                }
             }
             "cast_expression" => {
                 let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
@@ -106,45 +165,55 @@ impl CSharp<'_, '_> {
             }
             "typeof_expression" | "sizeof_expression" | "default_expression" => {
                 let ty = node.child_by_field_name("type").map(|ty| self.ty(ty));
-                match ty.filter(|_| node.kind() == "default_expression") {
-                    Some(ty) => self.b.term(Term::Cast(ty)),
-                    None => self.b.term(Term::Literal(Literal::Other)),
+                match node.kind() {
+                    "typeof_expression" => self.value_of("Type"),
+                    "sizeof_expression" => self.value_of("int"),
+                    _ => self.b.term(Term::Cast(ty.unwrap_or(wanted))),
                 }
             }
             "await_expression" => {
                 let of = self.content(node);
-                self.b.term(Term::Await(of))
-            }
-            "element_access_expression" => {
-                let of = self.field(node, "expression").unwrap_or(Builder::unknown());
-                self.field(node, "subscript");
                 self.b.term(Term::Element { of, part: Part::Value })
             }
-            "parenthesized_expression" | "checked_expression" | "ref_expression" => self.content(node),
-            "binary_expression" => self.binary(node),
+            "parenthesized_expression" | "checked_expression" | "ref_expression" => {
+                first_part(node).map_or(Builder::unknown(), |of| self.wanting(wanted, of))
+            }
+            "binary_expression" => self.binary(node, wanted),
+            "range_expression" => {
+                self.children(node);
+                self.value_of("Range")
+            }
             "prefix_unary_expression" | "postfix_unary_expression" => {
-                let of = self.content(node);
+                let of = first_part(node).map_or(Builder::unknown(), |of| self.wanting(wanted, of));
                 if has_word(node, "++") || has_word(node, "--") {
                     self.b.set_usage(of, Usage::Write);
                 }
-                // What an operator gives is for the type of the operand to say.
-                if has_word(node, "!") && node.kind() == "prefix_unary_expression" {
-                    self.b.term(Term::Literal(Literal::Bool))
-                } else {
-                    Builder::unknown()
+                let is_literal = self.words.values().any(|word| *word == of);
+                match node.kind() {
+                    // `box!`, `size++`
+                    "postfix_unary_expression" => of,
+                    _ if has_word(node, "!") => self.value_of("bool"),
+                    _ if has_word(node, "*") => self.b.term(Term::Dereference(of)),
+                    _ if is_literal => of,
+                    _ => self.operated(node.child(0).map_or("", |word| word.kind()), &[of]),
                 }
             }
             "attribute" => self.attribute(node),
-            "argument" => self.argument(node, Builder::unknown()).0,
+            "argument" => self.argument(node, Builder::unknown(), Builder::unknown()).0,
             "interpolated_string_expression" | "string_literal" | "verbatim_string_literal" | "raw_string_literal" => {
                 self.children(node);
-                self.b.term(Term::Literal(Literal::String))
+                self.value_of("string")
             }
-            "integer_literal" | "real_literal" | "character_literal" => self.b.term(Term::Literal(Literal::Number)),
-            "boolean_literal" => self.b.term(Term::Literal(Literal::Bool)),
+            "integer_literal" | "real_literal" => {
+                let word = type_of_number(self.b.text(node), node.kind() == "real_literal");
+                self.value_of(word)
+            }
+            "character_literal" => self.value_of("char"),
+            "boolean_literal" => self.value_of("bool"),
             "null_literal" => self.b.term(Term::Literal(Literal::Nothing)),
             "predefined_type" => self.predefined(node),
             "this" => self.this(),
+            "base" => self.base,
             // Nobody described the form, so nobody knows what the names in it are.
             _ => Builder::unknown(),
         }
@@ -157,7 +226,7 @@ impl CSharp<'_, '_> {
         (of, each)
     }
 
-    fn this(&mut self) -> TermId {
+    pub(super) fn this(&mut self) -> TermId {
         self.owner.map_or(Builder::unknown(), |class| self.b.term(Term::This { class, instance: true }))
     }
 
@@ -178,16 +247,64 @@ impl CSharp<'_, '_> {
 
     /// Reads what stands before a dot, where only a type can have type arguments.
     fn before_dot(&mut self, node: Node) -> TermId {
+        self.tested = None;
         match node.kind() {
             "generic_name" => self.path(node, Usage::Type),
+            // `global::Shapes.Box`
+            "alias_qualified_name" => self.path(node, Usage::Qualifier),
             "member_access_expression" => self.behind_dot(node, Usage::Read, true),
-            "this" => self.this(),
+            "conditional_access_expression" | "invocation_expression" | "element_access_expression" => {
+                self.b.arrive(node);
+                self.access(node)
+            }
             _ => self.node(node),
         }
     }
 
+    /// Reads a value that another dot can follow. Behind `box?.Lid.Size`, whatever a question mark leaves out leaves out all.
+    fn access(&mut self, node: Node) -> TermId {
+        match node.kind() {
+            "member_access_expression" => self.behind_dot(node, Usage::Read, false),
+            "conditional_access_expression" => self.behind_question(node, Usage::Read),
+            "invocation_expression" => self.call(node),
+            _ => {
+                let of = node.child_by_field_name("expression").map_or(Builder::unknown(), |of| self.before_dot(of));
+                node.child_by_field_name("subscript").map_or(of, |index| self.at_index(of, index))
+            }
+        }
+    }
+
+    /// `boxes[0]`, and `boxes[1..]` for the same with less in it.
+    fn at_index(&mut self, of: TermId, index: Node) -> TermId {
+        self.node(index);
+        let only = first_part(index).filter(|_| parts(index).count() == 1).and_then(first_part);
+        let range = self.value_of("Range");
+        let is_range = only.is_some_and(|only| match only.kind() {
+            "range_expression" => true,
+            "identifier" => {
+                let name = self.b.spelled(only).1;
+                let decl = self.b.meant(self.b.scope(), name).0;
+                decl.is_some_and(|decl| match self.b.facts.decls[decl].typing {
+                    Typing::Value(value) => value == range,
+                    Typing::Written(ty) => matches!(self.b.facts.terms[ty], Term::Name(ty)
+                        if self.b.facts.text(self.b.facts.uses[ty].name) == "Range"),
+                    Typing::Unknown => false,
+                })
+            }
+            _ => false,
+        });
+        if is_range {
+            of
+        } else {
+            self.b.term(Term::Element { of, part: Part::Value })
+        }
+    }
+
     fn behind_dot(&mut self, node: Node, usage: Usage, is_type: bool) -> TermId {
-        let of = node.child_by_field_name("expression").map_or(Builder::unknown(), |of| self.before_dot(of));
+        let mut of = node.child_by_field_name("expression").map_or(Builder::unknown(), |of| self.before_dot(of));
+        if has_word(node, "->") {
+            of = self.b.term(Term::Dereference(of));
+        }
         let Some(name) = node.child_by_field_name("name") else { return Builder::unknown() };
         if is_type && name.kind() == "generic_name" {
             return self.type_name(name, Place::Member(of), Usage::Type);
@@ -197,15 +314,42 @@ impl CSharp<'_, '_> {
 
     /// `box?.Size` and `boxes?[0]`
     fn behind_question(&mut self, node: Node, usage: Usage) -> TermId {
-        let of = node.child_by_field_name("condition").map_or(Builder::unknown(), |of| self.before_dot(of));
+        let of = node.child_by_field_name("condition").map_or(Builder::unknown(), |of| self.before_question(of));
         let of = self.b.term(Term::Dereference(of));
         let Some(last) = parts(node).last() else { return Builder::unknown() };
         match (last.kind(), first_part(last)) {
             ("member_binding_expression", Some(name)) => self.method_name(name, Place::Member(of), usage),
-            _ => {
-                self.children(last);
-                self.b.term(Term::Element { of, part: Part::Value })
-            }
+            _ => self.at_index(of, last),
+        }
+    }
+
+    /// Reads what stands before a `?.`. The grammar takes too much for it: `one + box?.Size` is `one + (box?.Size)`, and
+    /// `await box?.Load()` waits for what the method gives.
+    fn before_question(&mut self, node: Node) -> TermId {
+        let (operator, last) = match node.kind() {
+            "binary_expression" => (node.child_by_field_name("operator"), node.child_by_field_name("right")),
+            "cast_expression" => (Some(node), node.child_by_field_name("value")),
+            "await_expression" => (Some(node), first_part(node)),
+            "prefix_unary_expression" => (node.child(0), first_part(node)),
+            _ => return self.before_dot(node),
+        };
+        let left = node.child_by_field_name("left").map(|left| self.node(left));
+        let left = left.or_else(|| node.child_by_field_name("type").map(|ty| self.ty(ty)));
+        let operator = operator.map_or(String::new(), |operator| operator.kind().to_string());
+        self.before.push((operator, left.unwrap_or(Builder::unknown())));
+        last.map_or(Builder::unknown(), |last| self.before_question(last))
+    }
+
+    /// What an operator makes of two values, or of one behind it.
+    fn combined(&mut self, operator: &str, left: TermId, right: TermId) -> TermId {
+        let text = self.value_of("string");
+        match operator {
+            "??" => self.one_of(&[left, right]),
+            "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "!" => self.value_of("bool"),
+            "+" if [left, right].contains(&text) => text,
+            "cast_expression" => self.b.term(Term::Cast(left)),
+            "await_expression" => self.b.term(Term::Element { of: right, part: Part::Value }),
+            _ => self.operated(operator, &[left, right]),
         }
     }
 
@@ -214,8 +358,14 @@ impl CSharp<'_, '_> {
         let Some(function) = node.child_by_field_name("function") else { return Builder::unknown() };
         if function.kind() == "identifier" && self.b.text(function) == "nameof" {
             self.describe(function);
-            list.into_iter().for_each(|list| self.children(list));
-            return self.b.term(Term::Literal(Literal::String));
+            for argument in list.into_iter().flat_map(parts) {
+                // `nameof(Box<>)`. No method is named with its type arguments.
+                match first_part(argument).filter(|only| only.kind() == "generic_name") {
+                    Some(ty) => self.ty(ty),
+                    None => self.node(argument),
+                };
+            }
+            return self.value_of("string");
         }
         let call = self.b.term(Term::Unknown);
         let usage = Usage::Call(count(list.map_or(0, |list| parts(list).count())));
@@ -226,47 +376,69 @@ impl CSharp<'_, '_> {
             "conditional_access_expression" => self.behind_question(function, usage),
             _ => self.node(function),
         };
-        let args = self.arguments(list, call);
+        let args = self.arguments(list, call, callee);
         self.b.facts.terms[call] = Term::Call { callee, args };
         call
     }
 
-    /// Reads the arguments of the call that is the term.
-    fn arguments(&mut self, list: Option<Node>, call: TermId) -> List {
-        let args: Vec<_> = list.into_iter().flat_map(parts).map(|each| self.argument(each, call)).collect();
+    /// Reads the arguments of the call that is the term, or of a construction. `of` is what it calls or constructs.
+    fn arguments(&mut self, list: Option<Node>, call: TermId, of: TermId) -> List {
+        let mut args = Vec::new();
+        for (at, each) in list.into_iter().flat_map(parts).enumerate() {
+            let value = parts(each).last().filter(|value| of != Builder::unknown() && ASKING.contains(&value.kind()));
+            let wanted = value.map(|_| self.b.term(Term::Element { of, part: Part::Nth(at as u32) }));
+            args.push(self.argument(each, call, wanted.unwrap_or(Builder::unknown())));
+        }
         self.b.tagged(&args)
     }
 
-    fn argument(&mut self, node: Node, call: TermId) -> (TermId, Tag) {
+    fn argument(&mut self, node: Node, call: TermId, wanted: TermId) -> (TermId, Tag) {
         if node.kind() != "argument" {
             return (self.node(node), Tag::default());
         }
         let mut tag = Tag::default();
+        if has_word(node, "out") || has_word(node, "ref") {
+            tag.marks = Marks::PLACE;
+        }
         let mut value = node.child(0).filter(|only| only.kind() == "this").map_or(Builder::unknown(), |_| self.this());
         for (field, part) in fields(node) {
             if field == "name" {
                 let id = self.b.add_use(part, Place::Argument(call), Usage::Read);
                 tag.label = Some(self.b.facts.uses[id].name);
             } else if is_product(node, part) {
-                // The grammar takes `Draw(width * height)` for the declaration of a pointer.
-                parts(part).for_each(|part| self.factor(part));
+                value = self.product(part);
             } else {
-                value = self.node(part);
+                value = self.wanting(wanted, part);
             }
         }
         (value, tag)
     }
 
-    fn factor(&mut self, node: Node) {
+    /// Reads `width * height`, which the grammar takes for the declaration of a pointer behind a bracket or a comma.
+    fn product(&mut self, node: Node) -> TermId {
+        let factors: Vec<_> = parts(node).map(|part| self.factor(part)).collect();
+        self.operated("*", &factors)
+    }
+
+    fn factor(&mut self, node: Node) -> TermId {
         match node.kind() {
-            "pointer_type" => parts(node).for_each(|part| self.factor(part)),
-            "qualified_name" => {
-                self.path(node, Usage::Read);
-            }
-            _ => {
-                self.node(node);
-            }
+            "pointer_type" => first_part(node).map_or(Builder::unknown(), |part| self.factor(part)),
+            "qualified_name" => self.path(node, Usage::Read),
+            _ => self.node(node),
         }
+    }
+
+    /// `this(size)` and `base(size)` in front of the body of a constructor.
+    pub(super) fn other_constructor(&mut self, node: Node) {
+        let of = if has_word(node, "this") { self.this() } else { self.base };
+        parts(node).for_each(|list| self.constructs(list, of));
+    }
+
+    /// Reads what the constructor of a type is given where no code writes `new`.
+    pub(super) fn constructs(&mut self, list: Node, of: TermId) {
+        let call = self.b.term(Term::Unknown);
+        let args = self.arguments(Some(list), call, Builder::unknown());
+        self.b.facts.terms[call] = Term::Construct(of, args);
     }
 
     fn creation(&mut self, node: Node) -> TermId {
@@ -277,7 +449,7 @@ impl CSharp<'_, '_> {
             "identifier" | "generic_name" | "qualified_name" | "alias_qualified_name" => self.path(ty, usage),
             _ => self.ty(ty),
         });
-        let args = self.arguments(list, call);
+        let args = self.arguments(list, call, of);
         self.b.facts.terms[call] = Term::Construct(of, args);
         if let Some(initializer) = node.child_by_field_name("initializer") {
             self.initializer(initializer, of);
@@ -291,17 +463,21 @@ impl CSharp<'_, '_> {
         for part in parts(node) {
             let set = part.child_by_field_name("left").zip(part.child_by_field_name("right"));
             let Some((left, right)) = set.filter(|_| part.kind() == "assignment_expression") else {
-                self.node(part);
+                let each = self.part_of_all(of, Part::Each);
+                self.wanting(each, part);
                 continue;
             };
-            let key = match left.kind() {
-                "identifier" => self.key(left, of, Usage::Write),
-                _ => self.node(left),
+            let key = if left.kind() == "identifier" {
+                self.key(left, of, Usage::Write)
+            } else {
+                // `["one"] = 1`
+                self.node(left);
+                self.part_of_all(of, Part::Value)
             };
             if right.kind() == "initializer_expression" {
                 self.initializer(right, key);
             } else {
-                self.node(right);
+                self.wanting(key, right);
             }
         }
     }
@@ -323,8 +499,7 @@ impl CSharp<'_, '_> {
             }
             for part in member.iter().filter(|part| part.is_named()) {
                 let value = self.node(*part);
-                let last = if part.kind() == "identifier" { Some(*part) } else { part.child_by_field_name("name") };
-                if let Some(name) = last.filter(|name| name.kind() == "identifier" && member.len() == 1) {
+                if let Some(name) = last_name(*part).filter(|_| member.len() == 1) {
                     self.part_of(inside, name, Typing::Value(value));
                 }
             }
@@ -332,37 +507,36 @@ impl CSharp<'_, '_> {
         self.b.term(Term::Inline(inside))
     }
 
-    /// `(width: 1, height)`
+    /// `(width: 1, box.Height)`, where the last name of a value is the name of the part as well.
     fn tuple(&mut self, node: Node) -> TermId {
         let inside = self.b.unnamed_path();
-        let mut has_names = false;
+        let (mut each, mut has_names) = (Vec::new(), false);
         for argument in parts(node) {
-            let name = argument.child_by_field_name("name");
-            let decl = name.map(|name| {
-                let flags = Flags::MEMBER | Flags::UNLISTED;
-                self.b.declare_in(name, DeclKind::Variable, flags, self.b.scope(), inside)
-            });
-            has_names |= decl.is_some();
-            let mut value = Builder::unknown();
-            for (_, part) in fields(argument).into_iter().filter(|(field, _)| *field != "name") {
-                if is_product(argument, part) {
-                    parts(part).for_each(|part| self.factor(part));
+            let (mut value, mut named) = (Builder::unknown(), None);
+            if has_word(argument, "this") {
+                value = self.this();
+            }
+            for (field, part) in fields(argument) {
+                if field == "name" {
+                    named = Some(self.item_of(inside, part, each.len() + 1));
+                } else if is_product(argument, part) {
+                    value = self.product(part);
                 } else {
                     value = self.node(part);
+                    let last = last_name(part).filter(|name| self.b.text(*name) != "_");
+                    named = named.or_else(|| Some(self.item_of(inside, last?, each.len() + 1)));
                 }
             }
-            if let Some(decl) = decl {
-                self.typing(decl, Typing::Value(value));
+            each.push(value);
+            if let Some(decls) = named {
+                decls.into_iter().for_each(|decl| self.typing(decl, Typing::Value(value)));
+                has_names = true;
             }
         }
-        if has_names {
-            self.b.term(Term::Inline(inside))
-        } else {
-            Builder::unknown()
-        }
+        self.tuple_of(has_names.then_some(inside), &each)
     }
 
-    fn switch(&mut self, node: Node) -> TermId {
+    fn switch(&mut self, node: Node, wanted: TermId) -> TermId {
         let (input, arms) = self.subject(node, "switch_expression_arm");
         let mut values = Vec::new();
         for arm in arms {
@@ -370,19 +544,31 @@ impl CSharp<'_, '_> {
                 let inside: Vec<_> = parts(arm).collect();
                 let Some((value, before)) = inside.split_last() else { return };
                 csharp.held_against(input, |csharp| csharp.all(before.iter().copied()));
-                values.push(csharp.node(*value));
+                values.push(csharp.wanting(wanted, *value));
             });
         }
         self.one_of(&values)
     }
 
-    fn binary(&mut self, node: Node) -> TermId {
-        let sides = ["left", "right"].map(|field| self.field(node, field).unwrap_or(Builder::unknown()));
-        match node.child_by_field_name("operator").map(|operator| operator.kind()) {
-            Some("??") => self.one_of(&sides),
-            Some("==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||") => self.b.term(Term::Literal(Literal::Bool)),
-            _ => Builder::unknown(),
+    fn binary(&mut self, node: Node, wanted: TermId) -> TermId {
+        let operator = node.child_by_field_name("operator").map_or("", |operator| operator.kind());
+        let left = self.field(node, "left").unwrap_or(Builder::unknown());
+        let is_choice = operator == "??";
+        let wanted = if is_choice && wanted == Builder::unknown() { left } else { wanted };
+        let right = node.child_by_field_name("right");
+        let right = right.map_or(Builder::unknown(), |right| {
+            self.wanting(if is_choice { wanted } else { Builder::unknown() }, right)
+        });
+        self.combined(operator, left, right)
+    }
+
+    /// What an operator gives is for the types of the operands to say.
+    fn operated(&mut self, operator: &str, operands: &[TermId]) -> TermId {
+        if operands.contains(&Builder::unknown()) {
+            return Builder::unknown();
         }
+        let (callee, args) = (self.built_in(operator), self.b.list(operands));
+        self.b.term(Term::Call { callee, args })
     }
 
     /// `[Shape(1, Name = 2)]`. The type can be called `ShapeAttribute`, which counts first, or `Shape`.
@@ -432,6 +618,45 @@ impl CSharp<'_, '_> {
         let args = self.b.tagged(&args);
         self.b.facts.terms[call] = Term::Construct(of, args);
         call
+    }
+}
+
+/// The name that a value gives to a part of a tuple or of `new { }` without a name: the last one in `box.Name`.
+fn last_name(value: Node) -> Option<Node> {
+    let last = match value.kind() {
+        "identifier" => Some(value),
+        "member_access_expression" => value.child_by_field_name("name"),
+        "conditional_access_expression" => {
+            parts(value).last().filter(|last| last.kind() == "member_binding_expression").and_then(first_part)
+        }
+        _ => None,
+    };
+    last.filter(|name| name.kind() == "identifier")
+}
+
+/// Whether a value stands behind a `?.`, so that it can be nothing.
+fn is_chained(node: Node) -> bool {
+    match node.kind() {
+        "conditional_access_expression" => true,
+        "member_access_expression" | "element_access_expression" => {
+            node.child_by_field_name("expression").is_some_and(is_chained)
+        }
+        "invocation_expression" => node.child_by_field_name("function").is_some_and(is_chained),
+        _ => false,
+    }
+}
+
+/// The type of a number as it is written: `1L`, `0.5m`.
+fn type_of_number(text: &str, is_real: bool) -> &'static str {
+    let is_hex = text.starts_with("0x") || text.starts_with("0X");
+    match text.to_ascii_lowercase().as_str() {
+        text if text.ends_with("ul") || text.ends_with("lu") => "ulong",
+        text if text.ends_with('l') => "long",
+        text if text.ends_with('u') => "uint",
+        text if text.ends_with('m') => "decimal",
+        text if text.ends_with('f') && !is_hex => "float",
+        text if text.ends_with('d') && !is_hex || is_real => "double",
+        _ => "int",
     }
 }
 

@@ -4,46 +4,60 @@
 //! extend, then in the namespaces. In a block of a namespace, the names of the namespace come before those that a `using`
 //! there brings. What nobody finds belongs to a package. A missing package is no doubt by itself, because two types of one
 //! name in reach would not compile. It is one only where a package is asked before the project.
-//!
-//! Which member a name means is not known yet. A name that could be one says which, and proves nothing.
+//! Members are in [`super::csharp_members`].
 
+use std::sync::LazyLock;
+
+use super::csharp_members::{is_shown, Hits};
 use super::*;
-use crate::engine::answers::is_type;
-use crate::engine::facts::csharp::TOP;
+use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
 use crate::engine::facts::DeclKind;
-use crate::engine::tables::{directory_of, Candidates, FoundBase, Manifest};
+use crate::engine::name::HashedSet;
+use crate::engine::tables::{directory_of, Candidates, FoundBase, Item, Manifest};
 
 /// What is kept while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
     brought: RefCell<HashedMap<ThingKey, Rc<Brought>>>,
     names: RefCell<HashedMap<(ThingKey, Meaning, Name), Resolution>>,
+    pub(super) hits: RefCell<HashedMap<(ThingKey, Meaning, Name), Rc<Hits>>>,
+    /// The call of each name that is called or constructed, and the pattern of each name that one starts with.
+    pub(super) terms: OnceCell<HashedMap<UseId, TermId>>,
 }
 
 /// Where a type or a block of a namespace has names from that it does not declare itself.
 #[derive(Default)]
-struct Brought {
+pub(super) struct Brought {
     /// The namespace that the block is a part of.
-    own: Option<ThingKey>,
+    pub own: Option<ThingKey>,
     /// The namespaces whose types a `using` brings.
-    spaces: Vec<ThingKey>,
+    pub spaces: Vec<ThingKey>,
     /// The types that a type extends, or whose inner types and static members a `using` brings.
-    types: Vec<ThingKey>,
+    pub types: Vec<ThingKey>,
     /// Whether something from a package is among them.
-    is_open: bool,
+    pub is_open: bool,
+    /// Whether a tool can have written a part of one of them.
+    pub is_partial: bool,
     /// Whether nobody knows what one of them is.
-    is_lost: bool,
+    pub is_lost: bool,
     /// The names that the project file gives to types. No code of the project declares them.
     aliases: Vec<Name>,
     /// The same for what the project file brings in some builds only.
-    perhaps: Option<Box<Brought>>,
+    pub perhaps: Option<Box<Brought>>,
 }
 
-const MISSING: Resolution = Resolution::Unresolved(Reason::NoSuchMember);
+pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::NoSuchMember);
 /// A package could have the name, but nothing of the project has.
-const HIDDEN: Resolution = Resolution::Unresolved(Reason::MayBeHidden);
+pub(super) const HIDDEN: Resolution = Resolution::Unresolved(Reason::MayBeHidden);
 /// Something that nobody understood could have the name.
-const LOST: Resolution = Resolution::Unresolved(Reason::Unsupported);
+pub(super) const LOST: Resolution = Resolution::Unresolved(Reason::Unsupported);
+
+/// What stands above other types and has nothing but what every value has, or one member that nobody calls by chance.
+static ENDS: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
+    let types = ["Enum", "ValueType", "object", "struct"];
+    let interfaces = ["IAsyncDisposable", "ICloneable", "IDisposable", "IEnumerable", "IEquatable`1", "IComparable`1"];
+    types.into_iter().chain(interfaces).map(Name::new).collect()
+});
 
 /// The directory of the project that a file belongs to. Without any project file, all files are one project.
 fn project<'g>(reader: &Reader<'g>, file: FileId) -> Option<(&'g str, &'g [Box<str>])> {
@@ -67,17 +81,12 @@ pub(crate) fn relation(reader: &Reader, one: FileId, other: FileId) -> Relation 
 impl<'g> Resolver<'g> {
     pub(crate) fn csharp_member(&self, receiver: &Ty<'g>, name: Name, usage: Usage, _: FileId) -> Resolution {
         let meaning = usage.meaning(self.rules);
-        let Ty::TypeName(ty) = receiver else {
-            if !matches!(receiver, Ty::Outside(Origin::Closed | Origin::Open)) {
-                return Resolution::Unresolved(Reason::UnknownReceiver);
-            }
-            // Its own type is not read, but the project can give a value of it more functions.
-            let added = self.reader.extensions(self.unit, name).found;
-            let is_external = added.is_empty();
-            let added = added.into_iter().map(|each| each.symbol);
-            return if is_external { Resolution::External } else { self.at_most(added, Reason::Unsupported) };
-        };
-        let found = match ty.as_ref().clone().unapplied() {
+        if name == Name::new(CONSTRUCTOR) {
+            return self.csharp_constructed(&receiver.clone().value(), usage);
+        }
+        let Ty::TypeName(ty) = receiver else { return self.csharp_of_value(receiver, name) };
+        let of = ty.as_ref().clone().unapplied();
+        let found = match of {
             // The scopes around a name ask for these. Only `global::` puts the namespace around all others before a dot.
             Ty::Inline(key, None) if key != self.csharp_top() => return self.csharp_block(key, name, meaning),
             Ty::Inline(key, Some(_)) => return self.csharp_inside(key, name, meaning),
@@ -88,34 +97,72 @@ impl<'g> Resolver<'g> {
             Ty::Outside(_) | Ty::Plain => MISSING,
             _ => return Resolution::Unresolved(Reason::UnknownReceiver),
         };
-        // Nobody declares it, so a package does.
-        if [MISSING, HIDDEN].contains(&found) {
+        match (found, of) {
+            (MISSING, Ty::Named { key, symbol, kind }) if kind != DeclKind::Namespace => {
+                if self.can_have_more(key, Some(symbol), name) {
+                    MISSING
+                } else {
+                    self.of_package(name)
+                }
+            }
+            (MISSING | HIDDEN, _) => self.of_package(name),
+            (found, _) => found,
+        }
+    }
+
+    /// The constructor of a type itself for so many arguments.
+    fn csharp_constructed(&self, ty: &Ty<'g>, usage: Usage) -> Resolution {
+        let Some((key, _)) = ty.clone().unapplied().thing() else { return MISSING };
+        let count = if let Usage::Construct(count) = usage { count } else { None };
+        let mut found = self.csharp_declared(key, Name::new(CONSTRUCTOR), Meaning::VALUE).found;
+        found.retain(|each| {
+            let signature = |item: &Item<'g>| Some(item.place.signature(item.signature?));
+            let own = self.item_of(each.symbol).as_ref().and_then(signature);
+            let takes =
+                |count| own.is_some_and(|own| own.min_args <= count && own.max_args.is_none_or(|most| count <= most));
+            count.is_none_or(takes)
+        });
+        self.thing(&found, Reason::SeveralMembers).unwrap_or(MISSING)
+    }
+
+    /// The member that a literal or an attribute sets, or that a pattern asks for.
+    pub(crate) fn csharp_key(&self, _: UseId, name: Name, of: TermId) -> Resolution {
+        self.csharp_of_value(&self.eval_value(self.own(of)).dereferenced(), name)
+    }
+
+    /// What a name means that nothing around it has. A tool can have written it into a part of a type around.
+    pub(crate) fn csharp_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
+        let is_value = usage.meaning(self.rules) == Meaning::VALUE;
+        let can_have = || {
+            self.types_around(self.own(TermId::new(0)), id).any(|ty| match ty.thing() {
+                Some((key, Some(symbol))) => self.can_have_more(key, Some(symbol), name),
+                _ => false,
+            })
+        };
+        if is_value && can_have() {
+            MISSING
+        } else {
+            self.of_package(name)
+        }
+    }
+
+    /// What a name means that nothing of the project has. A package has it, unless nobody knows where the declarations of
+    /// this file stand, or where one of the name does.
+    pub(super) fn of_package(&self, name: Name) -> Resolution {
+        if self.facts.given.is_empty() && !self.reader.is_given(name) {
             Resolution::External
         } else {
-            found
+            LOST
         }
     }
 
-    /// The member that a literal or an attribute sets.
-    pub(crate) fn csharp_key(&self, _: UseId, name: Name, of: TermId) -> Resolution {
-        match self.eval_value(self.own(of)).unapplied() {
-            Ty::Named { key, .. } => match self.csharp_inside(key, name, Meaning::VALUE) {
-                MISSING | HIDDEN => Resolution::External,
-                found => found,
-            },
-            Ty::Outside(_) => Resolution::External,
-            _ => Resolution::Unresolved(Reason::UnknownReceiver),
-        }
-    }
-
-    /// What is known about a name that belongs to a package. One in an expression can be a value of any type, and a type
-    /// hands on what it is given: `List<Box>`.
-    pub(crate) fn csharp_outside(&self, at: Written<'g>, id: UseId, given: &[Ty<'g>]) -> Ty<'g> {
-        if !matches!(at.name(id).usage, Usage::Type | Usage::Qualifier | Usage::Construct(_)) {
-            return Ty::Unknown;
-        }
-        let origin = if given.iter().any(Ty::touches_project) { Origin::Carrier } else { self.origin() };
-        Ty::Outside(origin).type_name()
+    /// Whether a type around a name can have it from a package.
+    pub(super) fn can_inherit(&self, id: UseId) -> bool {
+        let name = self.facts.name(self.facts.uses[id].name);
+        self.types_around(self.own(TermId::new(0)), id).filter_map(|ty| ty.thing()).any(|(key, symbol)| {
+            let is_open = || self.csharp_hits(key, name, Meaning::VALUE).is_open;
+            symbol.is_some() && (is_open() || self.can_have_more(key, symbol, name))
+        })
     }
 
     fn csharp_top(&self) -> ThingKey {
@@ -137,7 +184,7 @@ impl<'g> Resolver<'g> {
         found
     }
 
-    fn brought(&self, key: ThingKey) -> Rc<Brought> {
+    pub(super) fn brought(&self, key: ThingKey) -> Rc<Brought> {
         if let Some(known) = self.memory.csharp.brought.borrow().get(&key) {
             return known.clone();
         }
@@ -189,10 +236,14 @@ impl<'g> Resolver<'g> {
             Ty::Inline(key, None) => found.own = Some(key),
             Ty::Named { key, kind: DeclKind::Namespace, .. } => found.spaces.push(key),
             // The name of a base looks like that of an interface, but the project says what it is.
-            Ty::Named { key, kind: of, .. } if kind == BaseKind::Extends || of == DeclKind::Class => {
-                found.types.push(key);
+            Ty::Named { key, kind: of, symbol } if kind == BaseKind::Extends || of == DeclKind::Class => {
+                if !found.types.contains(&key) {
+                    found.types.push(key);
+                }
+                found.is_partial |= self.item_of(symbol).is_some_and(|item| item.flags.has(Flags::PART));
             }
             Ty::Named { .. } => {}
+            Ty::Outside(Origin::Named(name)) if ENDS.contains(&name) => {}
             // A class sees nothing of its interfaces, and all of the class that it extends.
             Ty::Outside(_) | Ty::Plain => found.is_open |= kind != BaseKind::Implements,
             _ => found.is_lost = true,
@@ -200,7 +251,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a namespace or a type declares under a name itself.
-    fn csharp_declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
+    pub(super) fn csharp_declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
         let mut known = self.reader.members(key, meaning, name);
         // A `global using` gives a name to the files of its project, and any other type of the name counts there first.
         known.found.retain(|each| !each.flags.has(Flags::ALIAS) || self.is_of_project(each.symbol.file));
@@ -243,14 +294,15 @@ impl<'g> Resolver<'g> {
 
     /// What each `using` of a block brings under a name.
     fn csharp_brought(&self, brought: &Brought, name: Name, meaning: Meaning) -> Resolution {
-        let types = brought.spaces.iter().map(|space| {
-            let known = self.csharp_declared(*space, name, meaning);
+        // `using static` only brings what a type declares itself, and nothing from those above it.
+        let each = brought.spaces.iter().chain(&brought.types).map(|holder| {
+            let mut known = self.csharp_declared(*holder, name, meaning);
+            known.found.retain(|each| is_shown(each.flags));
             let found = self.thing(&known.found, Reason::SeveralMembers);
             found.unwrap_or(if known.is_open { LOST } else { MISSING })
         });
-        let inner = brought.types.iter().map(|ty| self.csharp_inside(*ty, name, meaning));
         let (mut found, mut others) = (Vec::new(), Vec::new());
-        for each in types.chain(inner) {
+        for each in each {
             let all = if [MISSING, HIDDEN, LOST].contains(&each) { &mut others } else { &mut found };
             if !all.contains(&each) {
                 all.push(each);
@@ -265,51 +317,5 @@ impl<'g> Resolver<'g> {
             // The program does not compile, or something is read that no build has.
             _ => self.unless_hidden(self.whichever(found.into_iter()).unwrap_or(HIDDEN)),
         }
-    }
-
-    /// What a type has under a name, itself or from one that it extends: a type inside of it, or the members of which one
-    /// can be meant.
-    fn csharp_inside(&self, ty: ThingKey, name: Name, meaning: Meaning) -> Resolution {
-        self.csharp_once(ty, name, meaning, || {
-            let (mut all, mut members, mut at) = (vec![ty], Vec::new(), 0);
-            let (mut is_hidden, mut is_lost) = (false, false);
-            while let Some(key) = all.get(at).copied() {
-                at += 1;
-                let known = self.csharp_declared(key, name, meaning);
-                if members.is_empty() && known.found.iter().all(|each| is_type(each.kind)) {
-                    if let Some(found) = self.thing(&known.found, Reason::SeveralMembers) {
-                        return found;
-                    }
-                }
-                members.extend(known.found.iter().map(|each| each.symbol));
-                let brought = self.brought(key);
-                // A package can have a type inside of a class, but nobody writes its name alone.
-                is_hidden |= brought.is_open && meaning == Meaning::VALUE;
-                is_lost |= known.is_open || brought.is_lost;
-                let others: Vec<_> = brought.types.iter().filter(|base| !all.contains(base)).copied().collect();
-                all.extend(others);
-            }
-            match members[..] {
-                // It could also have another member of the name.
-                _ if is_lost => LOST,
-                [] if is_hidden => HIDDEN,
-                [] => MISSING,
-                _ => {
-                    let types: Vec<_> =
-                        members.iter().filter_map(|member| self.csharp_namesake(*member, name)).collect();
-                    self.at_most(members.into_iter().chain(types), Reason::Unsupported)
-                }
-            }
-        })
-    }
-
-    /// The type of a member that has its name. In front of a dot, `Size` can mean either then: `Size.Empty`, `Size.Width`.
-    fn csharp_namesake(&self, member: Symbol, name: Name) -> Option<Symbol> {
-        let item = self.item_of(member)?;
-        let Typing::Written(term) = item.typing else { return None };
-        let written = item.written(term);
-        let Term::Name(id) = written.term() else { return None };
-        let ty = Some(written).filter(|at| at.name(id).name == name).map(|at| self.eval_value(at))?;
-        ty.thing()?.1
     }
 }
