@@ -197,7 +197,7 @@ impl<'s> Builder<'s> {
     }
 
     /// Goes on in a scope around the current one or back in it, and says where the code stood.
-    pub(super) fn go_on_in(&mut self, scope: ScopeId) -> ScopeId {
+    pub(super) fn stand_in(&mut self, scope: ScopeId) -> ScopeId {
         std::mem::replace(&mut self.scope, scope)
     }
 

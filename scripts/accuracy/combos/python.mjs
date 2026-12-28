@@ -637,6 +637,16 @@ const VALUE = {
     value: "Below().of()",
     isWhole: true,
   },
+  "a parameter given another class": {
+    before: define("def of(near: Owner)", ["near = Rival()", "return near.FEE"]),
+    value: "of(Owner())",
+    isWhole: true,
+  },
+  "a parameter given its own class": {
+    before: define("def of(near: Owner)", ["near = Owner()", "return near.FEE"]),
+    value: "of(Owner())",
+    isWhole: true,
+  },
   "a variable of the file set later": {
     before: ["near = Owner()", ...define("def of()", ["return near.FEE"]), "near = Rival()"],
     value: "of()",

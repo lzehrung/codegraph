@@ -115,6 +115,10 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("rows: 'list[Row]' = []|rows[0].save".to_string(), save.to_string()),
         ("[Row()][0].save".to_string(), save.to_string()),
         ("both = Row(), 1|both[0].save".to_string(), save.to_string()),
+        // Nothing holds a program to a written type, so a value of another class counts.
+        (format!("{two}|def f(it: Row):|>it = Row2()|>it.save"), unknown.to_string()),
+        (format!("{two}|def f(it: Row):|>it = Row()|>it.save"), save.to_string()),
+        (format!("{two}|def f(it: 'Optional[Row]'):|>it = it or Row()|>it.save"), save.to_string()),
         // The value that stands in for a missing one.
         (format!("{two}|{{'a': Row()}}.get('b', Row2()).save"), unknown.to_string()),
         (format!("{two}|next(iter([Row()]), Row2()).save"), unknown.to_string()),

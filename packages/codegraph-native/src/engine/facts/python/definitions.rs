@@ -248,9 +248,9 @@ impl<'s> Python<'_, 's> {
         if self.is_generic {
             // What it is set to does not see the type parameters.
             let around = self.b.facts.scopes[self.b.scope()].parent.unwrap_or(Builder::module_scope());
-            let head = self.b.go_on_in(around);
+            let head = self.b.stand_in(around);
             self.field(node, "value");
-            self.b.go_on_in(head);
+            self.b.stand_in(head);
         } else {
             self.field(node, "value");
         }

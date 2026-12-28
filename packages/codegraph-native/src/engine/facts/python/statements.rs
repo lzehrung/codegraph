@@ -62,11 +62,36 @@ impl<'s> Python<'_, 's> {
         self.b.facts.terms[source] =
             if left.kind() == "attribute" { self.outward(value, 0) } else { self.b.facts.terms[value] };
         self.b.release(held);
+        if let Some(((decl, _), right)) = written.zip(right).filter(|_| is_name && ty.is_none()) {
+            self.outgrow(decl, right);
+        }
         if let Some(((decl, _), (written, ty))) = written.zip(ty) {
             self.typing(decl, Typing::Written(ty));
             self.field_of_class(decl, (written, ty), right);
         }
         value
+    }
+
+    /// Forgets the written type of a variable that gets a value of another class: nothing holds a program to it.
+    fn outgrow(&mut self, decl: DeclId, value: Node) {
+        let Typing::Written(ty) = self.b.facts.decls[decl].typing else { return };
+        let Some(made) = value.child_by_field_name("function").filter(|_| value.kind() == "call") else { return };
+        let made = last_name(self.b, made);
+        if made.starts_with(char::is_uppercase) && !self.names(ty, made) {
+            self.typing(decl, Typing::Unknown);
+        }
+    }
+
+    /// Whether a written type names a class: `Row`, `Row | None`, `Optional[Row]`.
+    fn names(&self, ty: TermId, class: &str) -> bool {
+        let facts = &self.b.facts;
+        let in_list = |list: List| facts.lists[list.range()].iter().any(|ty| self.names(*ty, class));
+        match facts.terms[ty] {
+            Term::Name(id) => facts.text(facts.uses[id].name) == class,
+            Term::Applied { base, args } => self.names(base, class) || in_list(args),
+            Term::Union(list) | Term::OneOf(list) => in_list(list),
+            _ => false,
+        }
     }
 
     fn augmented(&mut self, node: Node) {
