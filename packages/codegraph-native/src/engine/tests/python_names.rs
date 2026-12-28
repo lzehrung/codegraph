@@ -82,6 +82,9 @@ fn the_last_import_of_all_names_that_brings_one_counts() {
     let at = |user: &str, name: &str| meant(&kit, &format!("{user}\n{name}\n"), &format!("\n|{name}\n"));
     assert_eq!(at("from b import *\nfrom a import *", "both"), "a.py:3:5 both");
     assert_eq!(at("from a import *\nfrom b import *", "both"), "b.py:4:5 both");
+    // One from a package that nobody has read can have the name as well.
+    assert_eq!(at("from a import *\nfrom lib import *", "run"), "one of a.py:1:5 run");
+    assert_eq!(at("from lib import *\nfrom a import *", "run"), "a.py:1:5 run");
     // The list leaves one out, and takes a private one along.
     assert_eq!(at("from a import *\nfrom b import *", "run"), "a.py:1:5 run");
     assert_eq!(at("from b import *", "_own"), "b.py:3:5 _own");
@@ -292,6 +295,26 @@ fn a_text_that_spells_the_way_to_a_name_keeps_it() {
         let target = declared_in(&now, "shop/kit.py", own, quote);
         let found = listed_as(&now, &rename_references(&now, target, "fresh", 1));
         assert_eq!(found.iter().any(|line| line.starts_with("Quoted")), is_refused, "{user} {quote} {found:?}");
+    }
+}
+
+/// `def __getattr__(name)` at the top of a module can give each name that the module lacks.
+#[test]
+fn a_module_that_works_its_names_out_can_give_anything() {
+    let lazy = ("lazy.py", "def __getattr__(name): return names[name]\n");
+    assert_eq!(meant(&[lazy], "from lazy import Row\nRow().save\n", ".|save"), "Unresolved(UnknownReceiver)");
+}
+
+/// The order of two imports of all names decides whose name others get.
+#[test]
+fn a_new_name_does_not_hide_that_of_another_import_of_all_names() {
+    let own = "def go(): pass\n";
+    for (kit, is_refused) in [("from far import *\nfrom own import *\n", true), ("from own import *\n", false)] {
+        let far = "def fresh(): pass\n";
+        let files = [("own.py", own), ("far.py", far), ("kit.py", kit), ("app.py", "import kit\nkit.fresh()\n")];
+        let now = Fixture::new(&files).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, "own.py", own, "|go"), "fresh", 1));
+        assert_eq!(found.iter().any(|line| line.starts_with("Exported")), is_refused, "{kit} {found:?}");
     }
 }
 

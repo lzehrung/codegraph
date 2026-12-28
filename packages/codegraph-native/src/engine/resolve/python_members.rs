@@ -385,7 +385,6 @@ impl<'g> Resolver<'g> {
             Ty::Outside(origin) if *origin != Origin::Carrier => value.clone(),
             // `@contextmanager def opened() -> Iterator[Row]`
             Ty::Sequence(each) => each.as_ref().clone(),
-            Ty::PerBuild(types) => self.per_build(types.iter().map(|ty| self.python_entered(ty, method)).collect()),
             _ => {
                 let method = self.type_of(self.python_member(value, method));
                 let Ty::Function(place, id, _) = method else { return Ty::Unknown };
@@ -454,8 +453,6 @@ impl<'g> Resolver<'g> {
             _ if is(&["type"]) && args.range().len() == 1 => grown(given(0)).type_name(),
             _ if is(&["type"]) => Ty::Unknown,
             _ if is(&["next"]) => or_default(each(given(0))),
-            // `iter(function, last)`
-            _ if is(&["iter"]) && args.range().len() > 1 => Ty::Unknown,
             _ if is(&["enumerate"]) => Ty::Sequence(Rc::new(self.python_tuple(vec![Ty::Plain, each(given(0))]))),
             _ if is(&["zip"]) => {
                 let all = at.list(args).map(|list| each(self.eval(list)));

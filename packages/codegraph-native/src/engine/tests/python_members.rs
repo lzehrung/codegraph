@@ -441,6 +441,11 @@ fn with_gives_what_the_value_enters() {
         ("class Own:|>def __enter__(self) -> Row: pass|with Own() as it: it.save", save),
         ("class Own(Row):|>def __enter__(self) -> Self: pass|with 1, Own() as it: it.save", save),
         ("class Own(Row):|>def __enter__(self): return self|with Own() as it: it.save", unknown),
+        // The method of a class above gives a value of the class itself.
+        (
+            "class Top(Row):|>def __enter__(self) -> Self: pass|class Own(Top):|>def save(self): pass|with Own() as it: it.save",
+            "job.py:9:9 save",
+        ),
         ("class Own(Row): pass|with Own() as it: it.save", unknown),
         ("async def f():|>async with Both() as it: it.save", save),
         ("with Both() as it: it.save", outside),

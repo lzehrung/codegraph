@@ -6,8 +6,8 @@ use super::members::{self, Related};
 use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
-    python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Use,
-    UseId, ROOT_PATH,
+    python, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
+    ROOT_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -114,12 +114,7 @@ pub(crate) fn new_name_obstacle(
     sites: &[Site],
     name: &str,
 ) -> Option<Doubt> {
-    // Whoever writes `_Account__limit` means `__limit` of the class `Account`.
-    let spells = || {
-        let at = generation.facts(target.file)?.declaring_use(target.decl);
-        python::behind_class(name).map(|_| Doubt { kind: DoubtKind::Captured, file: target.file, at })
-    };
-    let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
+    let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target));
     let found = found.or_else(|| apart(generation, targets, sites, name)).or_else(|| shown(generation, target, sites));
     let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
     let found = found.or_else(|| beside(generation, targets, sites));
@@ -128,13 +123,7 @@ pub(crate) fn new_name_obstacle(
         let each = &facts.uses[site.at];
         let is_open = match each.lexical {
             Lexical::Free => true,
-            // Such an import only runs for a type checker.
-            Lexical::Import(import) => facts.imports[import].type_only,
-            Lexical::Among(among) => {
-                let among = &facts.among[among];
-                // Such an import may have nothing of the name.
-                among.is_open || among.each.iter().any(|each| matches!(each, Binder::Stars { .. }))
-            }
+            Lexical::Among(among) => facts.among[among].is_open,
             _ => false,
         };
         is_open && each.place == Place::Bare

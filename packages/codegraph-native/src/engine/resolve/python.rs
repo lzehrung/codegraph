@@ -97,13 +97,10 @@ impl<'g> Resolver<'g> {
         if let Some(child) = self.python_child(module, name) {
             return child.module();
         }
-        let is_dynamic = |file| self.python_own(file, Name::new("__getattr__"), &mut Seen::new()).is_some();
-        match module {
-            _ if MODULE_NAMES.contains(&name) => Resolution::External,
-            // It answers for each name that the module lacks.
-            PythonTarget::File(file, _) if is_dynamic(file) => Resolution::External,
-            _ => Resolution::Unresolved(Reason::NoSuchMember),
+        if MODULE_NAMES.contains(&name) {
+            return Resolution::External;
         }
+        Resolution::Unresolved(Reason::NoSuchMember)
     }
 
     /// What a module itself has under a name when it has run, or nothing.
@@ -192,7 +189,11 @@ impl<'g> Resolver<'g> {
             }
         }
         let known = some.and_then(|(all, id)| Some((self.whichever(all.into_iter())?, id)));
-        known.filter(|_| unknown.is_none()).or(unknown)
+        match known {
+            // Nobody here knows whether the other one has the name as well.
+            Some((found, id)) if unknown.is_some() => Some((self.perhaps(found), id)),
+            known => known.or(unknown),
+        }
     }
 
     /// What `from module import *` brings along under a name, or nothing if it certainly does not.
