@@ -190,7 +190,7 @@ impl<'s> Python<'_, 's> {
     }
 
     /// A value as other files can read it, which do not know the names inside of a function.
-    fn outward(&mut self, value: TermId, depth: u32) -> Term {
+    pub(super) fn outward(&mut self, value: TermId, depth: u32) -> Term {
         let term = self.b.facts.terms[value];
         let id = match term {
             Term::Name(id) if self.b.facts.uses[id].place == Place::Bare => id,

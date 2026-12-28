@@ -25,7 +25,8 @@ pub(super) static RULES: Rules = Rules {
     // A constraint, a platform in the file name, and `_test.go`.
     conditions: conditions_of,
     relation: |reader, one, other| relation(reader.conditions(one), reader.conditions(other)),
-    stands_on: |_, _, _| None,
+    settles: |_, _, _, _| None,
+    reaches: |_, _, _| None,
     constructor: None,
     telling_decls: 2,
     import_target: |resolver, import, _| {

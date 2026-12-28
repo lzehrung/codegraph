@@ -13,6 +13,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::python::has_name;
+use crate::engine::resolve::python_members::can_be_set;
 use crate::engine::resolve::python_names::BUILTINS;
 use crate::engine::resolve::{ImportTarget, Module};
 use crate::engine::tables::{FileId, Symbol};
@@ -50,7 +51,14 @@ pub(crate) fn related(
     if targets.iter().any(|target| is_private(target) == Some(true)) {
         return Related::default();
     }
-    members::related(generation, targets, new_name, threads)
+    let mut found = members::related(generation, targets, new_name, threads);
+    found.obstacles.extend(targets.iter().filter_map(|target| {
+        let (file, facts, decl) = (target.file, generation.facts(target.file)?, target.get(generation)?);
+        let is_attribute = decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER);
+        let can_be_set = || can_be_set(file, facts, generation.reader(), decl.container, facts.name(decl.name));
+        (is_attribute && can_be_set()).then(|| Doubt { kind: DoubtKind::Quoted(decl.span), file, at: None })
+    }));
+    found
 }
 
 /// A member of another class with the name, if one of the two stands in a `Protocol`, for which every value with the same
@@ -175,7 +183,8 @@ fn beside(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site]) 
         };
         let is_taken = || container == ROOT_PATH && facts.imports.iter().any(|(_, import)| brings(import));
         let is_along = || handed_on.iter().any(|(along, ..)| *along == file);
-        let is_there = same.is_some() || is_taken() && !is_along();
+        let inherits = || container != ROOT_PATH && generation.has_member(file, container, name);
+        let is_there = same.is_some() || is_taken() && !is_along() || inherits();
         let at = same.and_then(|same| facts.declaring_use(same));
         is_there.then_some(Doubt { kind: DoubtKind::Linked, file, at })
     })

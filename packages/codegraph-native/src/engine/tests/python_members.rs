@@ -178,30 +178,29 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
     let cases = [
         ("Own(1).mine.save", save),
         ("class Low(Own):|>def go(self): self.mine.save", save),
-        // Its own class or one that it extends gives it another value. A class below leaves the first one likely, and any other
-        // class is none of its business.
+        // Its own class, or one above or below it, gives it another value. Any other class is none of its business.
         (">def set(self): self.mine = Row2()|Own(1).mine.save", unknown),
         (">def set(self): self.mine = None|Own(1).mine.save", save),
         (">def set(self): self.mine = 1|Own(1).mine.save", unknown),
         (">def set(self): self.mine += 1|Own(1).mine.save", unknown),
         (">def set(self): Own.mine = Row2()|Own(1).mine.save", unknown),
         (">mine = None|Own(1).mine.save", save),
-        ("class Low(Own):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("class Low(Own):|>def set(self): self.mine = Row2()|Own(1).mine.save", unknown),
         ("class Low(Own):|>def set(self): self.mine = Row2()|Low(1).mine.save", unknown),
         ("class Low(Own):|>def set(self): self.mine = Row()|Own(1).mine.save", save),
-        ("class Low(Own):|>mine = Row2()|Own(1).mine.save", open),
-        ("class Low(Own):|>@property|>def mine(self): return Row2()|Own(1).mine.save", open),
-        ("class Mid(Own): pass|class Low(Mid):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
-        ("class Low(wrap(Own)):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("class Low(Own):|>mine = Row2()|Own(1).mine.save", unknown),
+        ("class Low(Own):|>@property|>def mine(self): return Row2()|Own(1).mine.save", unknown),
+        ("class Mid(Own): pass|class Low(Mid):|>def set(self): self.mine = Row2()|Own(1).mine.save", unknown),
+        ("class Low(wrap(Own)):|>def set(self): self.mine = Row2()|Own(1).mine.save", unknown),
         ("class Low(Outside):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
-        ("from .missing import Lost|class Low(Lost):|>def set(self): self.mine = Row2()|Own(1).mine.save", open),
+        ("from .missing import Lost|class Low(Lost):|>def set(self): self.mine = Row2()|Own(1).mine.save", unknown),
         ("class Other(Base):|>def set(self): self.mine = Row2()|Own(1).mine.save", save),
         ("class Other:|>def set(self): self.mine = Row2()|Own(1).mine.save", save),
         // One class can extend both, and only then does the code of one reach the values of the other.
-        ("class Mix:|>def set(self): self.mine = Row2()|class Low(Mix, Own): pass|Own(1).mine.save", open),
+        ("class Mix:|>def set(self): self.mine = Row2()|class Low(Mix, Own): pass|Own(1).mine.save", unknown),
         (
             "class Mix:|>def set(self): self.mine = Row2()|Alias = Mix|class Low(Alias, Own): pass|Own(1).mine.save",
-            open,
+            unknown,
         ),
         ("class Mix:|>def set(self): self.mine = Row()|class Low(Mix, Own): pass|Own(1).mine.save", save),
         ("class Mix:|>def set(self): self.mine = Row2()|class Low(Own): pass|Own(1).mine.save", save),
@@ -215,10 +214,10 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         ("def set(it): setattr(it, 'mine', Row2())|Own(1).mine.save", unknown),
         ("def set(it): object.__setattr__(it, 'mine', Row2())|Own(1).mine.save", unknown),
         // It can be this attribute if some string has its name, and always if the class does so itself.
-        ("def set(it, name): setattr(it, name, Row2())|set(own, 'mine')|Own(1).mine.save", open),
+        ("def set(it, name): setattr(it, name, Row2())|set(own, 'mine')|Own(1).mine.save", unknown),
         ("def set(it, name): setattr(it, name, Row2())|Own(1).mine.save", save),
-        ("def set(it): vars(it).update(mine=Row2())|Own(1).mine.save", open),
-        (">def set(self, name): setattr(self, name, Row2())|Own(1).mine.save", open),
+        ("def set(it): vars(it).update(mine=Row2())|Own(1).mine.save", unknown),
+        (">def set(self, name): setattr(self, name, Row2())|Own(1).mine.save", unknown),
         // Nobody knows the class itself.
         ("class Low(wrap(Own)):|>def go(self): self.mine.save", unknown),
         ("@wrap|class Low:|>def go(self):|>>self.one = Row()|>>self.one.save", unknown),
@@ -231,6 +230,70 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         (found != *expected).then(|| format!("{more}\n  {found}\n  {expected}"))
     });
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// Some classes, and some other code, set attributes by names that stand nowhere, or decide themselves what one gives.
+#[test]
+fn an_attribute_that_code_sets_by_its_name_has_no_type() {
+    let own = "class Row2:|>def save(self): pass|class Own:|>def __init__(self): self.mine = Row()|";
+    let (save, unknown) = ("kit.py:2:9 save", "Unresolved(UnknownReceiver)");
+    let after = "|Own().mine.save";
+    let of_own = [
+        "def set(self, more): self.__dict__.update(more)",
+        "def set(self, more): self.__dict__ = more",
+        "def set(self, name): vars(self)[name] = Row2()",
+        "def set(self, name): super().__setattr__(name, Row2())",
+        "def set(self, name): partial(setattr, self)(name, Row2())",
+        "def set(self, name):|>>put = setattr|>>put(self, name, Row2())",
+        "def __setattr__(self, name, value): pass",
+        "def __getattribute__(self, name): return Row2()",
+        "def __init_subclass__(cls, **more): pass",
+        "mine = Field()",
+    ];
+    let field = "class Field:|>def __get__(self, it, kind): return Row2()|";
+    for line in of_own {
+        assert_eq!(meant(&format!("{field}{own}>{line}{after}"), ".|save"), unknown, "{line}");
+        // The code of a class below runs on the same values, and so does that of another base beside it.
+        let below = format!("{field}{own}class Low(Own):|>{line}{after}");
+        assert_eq!(meant(&below, ".|save"), unknown, "{line}");
+        let beside = format!("{field}{own}class Mix:|>{line}|class Low(Mix, Own): pass{after}");
+        assert_eq!(meant(&beside, ".|save"), unknown, "{line}");
+        let apart = format!("{field}{own}class Mix:|>{line}|class Low(Mix): pass{after}");
+        assert_eq!(meant(&apart, ".|save"), save, "{line}");
+    }
+    let by_others = [
+        ("setattr(Own(), name, 1)", unknown),
+        ("Own().__dict__[name] = 1", unknown),
+        ("def set(it: Own, name): setattr(it, name, 1)", unknown),
+        ("def set(it: Row2, name): setattr(it, name, 1)", save),
+        // Of something unknown, only a name that stands somewhere says what it can be.
+        ("def set(it, name): setattr(it, name, 1)", save),
+        ("def set(it, name): setattr(it, name, 1)|set(1, 'mine')", unknown),
+        ("def set(it, **more): vars(it).update(more)|set(1, mine=1)", unknown),
+        ("def show(it): return it.__dict__.items()|show(mine=1)", save),
+    ];
+    for (line, expected) in by_others {
+        assert_eq!(meant(&format!("{own}{line}{after}"), ".|save"), expected, "{line}");
+    }
+    // What a class says about its copies holds for the copies.
+    let copied = |hook: &str| {
+        meant(&format!("from copy import copy|{own}>def {hook}(self): return {{}}|copy(Own()).mine.save"), ".|save")
+    };
+    assert_eq!([copied("__copy__"), copied("__getstate__"), copied("other")], [unknown, unknown, save]);
+    // The new name would not reach what sets it.
+    let set = |line: &str| renamed(&format!("class Own:|>def __init__(self): self.mine = 1|{line}"), "self.|mine");
+    assert!(set(">def set(self, more): self.__dict__.update(more)").contains("Quoted"));
+    assert_eq!(set(">def show(self): return self.mine"), "3");
+}
+
+/// Each class inside a function has members of its own.
+#[test]
+fn a_class_inside_a_function_has_its_members() {
+    let first = "class Own:|>>def go(self): return self.go|>Own().go";
+    assert_eq!(meant(&format!("def f():|>{first}"), "Own().|go"), "job.py:5:13 go");
+    let two =
+        "def f(flag):|>if flag:|>>class Own:|>>>def go(self): pass|>else:|>>class Own:|>>>def go(self): pass|>Own().go";
+    assert_eq!(meant(two, "Own().|go"), "job.py:6:17 go + job.py:9:17 go");
 }
 
 /// `T` of `self: T` is the class of the value, which can be below the one that has the method.

@@ -17,6 +17,7 @@ use super::flow::{Exit, Held};
 use super::lowering::Lowering;
 use super::*;
 use crate::engine::name::{HashedMap, HashedSet};
+pub(crate) use expressions::COPY_HOOKS;
 pub(crate) use strings::{quoted, roles};
 
 /// Forms that only stand around statements and expressions, each of which keeps its meaning inside.
@@ -170,8 +171,6 @@ struct Class<'s> {
     has_init: bool,
     /// A decorator can make another class of it, so nobody knows what its attributes hold.
     is_open: bool,
-    /// It sets attributes by names that code works out: `setattr(self, name, value)`.
-    sets_any: bool,
     new: Option<SignatureId>,
 }
 
@@ -411,11 +410,7 @@ impl<'s> Python<'_, 's> {
             let is_nothing = |value: &TermId| self.b.facts.terms[*value] == Term::Literal(Literal::Nothing);
             let others: Vec<_> = values.iter().copied().filter(|value| !is_nothing(value)).collect();
             let is_mixed = others.iter().any(is_literal) && !others.iter().all(is_literal);
-            let class = self.classes.get(&container);
-            let (is_open, sets_any) = class.map_or((false, false), |class| (class.is_open, class.sets_any));
-            if sets_any {
-                self.b.facts.decls[id].flags |= Flags::OPEN;
-            }
+            let is_open = self.classes.get(&container).is_some_and(|class| class.is_open);
             let known = match others[..] {
                 _ if is_mixed || is_open => Typing::Value(Builder::unknown()),
                 [] => Typing::Unknown,

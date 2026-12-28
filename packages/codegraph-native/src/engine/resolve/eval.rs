@@ -137,18 +137,20 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// The type of an attribute of which only its values say something: what the class of the receiver and those that it
-    /// extends give it, if they agree. A class below, or one that a class extends beside it, can give another one, which leaves a doubt.
+    /// The type of an attribute of which only its values say something: what the class of the receiver and those above and
+    /// below it give it, if they agree. What nobody can rule out, such as a class that extends two others, is a doubt.
     fn gained(&self, receiver: &Ty<'g>, name: Name, found: Resolution) -> Option<Ty<'g>> {
         let (targets, others) = self.parted([found].into_iter());
         let mut items: Vec<_> = targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
         items.iter().find(|item| item.flags.has(Flags::MEMBER) && item.flags.has(Flags::LOOSE))?;
         if let Some(written) = items.iter().find(|item| matches!(item.typing, Typing::Written(_))) {
-            return Some(self.type_of_item(*written));
+            // Code can put another value in the place of a function that only gives the first one.
+            let is_replaced = written.kind == DeclKind::Function && self.reader.is_given(name);
+            return Some(if is_replaced { Ty::Unknown } else { self.type_of_item(*written) });
         }
-        let (class, symbol) = receiver.clone().value().thing()?;
-        let stands_on = |other| (self.rules.stands_on)(self, other, class);
-        if !others.is_empty() || stands_on(class).is_none() {
+        let (class, _) = receiver.clone().value().thing()?;
+        let known = (self.rules.settles)(self, class, name, &items);
+        if !others.is_empty() || known == Some(false) {
             return Some(Ty::Unknown);
         }
         let agreed = |items: &[Item<'g>]| {
@@ -160,15 +162,15 @@ impl<'g> Resolver<'g> {
         };
         let ty = agreed(&items);
         let givers: Vec<_> = self.reader.givers(name).take(MAX_GIVERS).collect();
-        let is_extended = symbol.and_then(|it| self.item_of(it)).is_none_or(|it| self.reader.is_extended(it.name));
-        // Both can only be the bases of one class if each has some class below it.
-        let can_meet = |called| is_extended && self.reader.is_extended(called);
-        let met = givers.iter().filter(|(other, called, _)| stands_on(*other) != Some(false) || can_meet(*called));
-        items.extend(met.filter_map(|(.., symbol)| self.item_of(*symbol)));
-        let is_open = items.iter().any(|item| item.flags.has(Flags::OPEN)) || self.reader.is_worked_out(name);
-        // Nobody knows either what a class from outside does that this one extends.
-        let is_closed = givers.len() < MAX_GIVERS && (self.rules.stands_on)(self, class, ThingKey(0)).is_some();
-        let is_open = is_open || !is_closed || !self.is_same(&ty, &agreed(&items));
+        let mut agrees_with = |wanted: Option<bool>| {
+            let met = givers.iter().filter(|(other, _)| (self.rules.reaches)(self, class, *other) == wanted);
+            items.extend(met.filter_map(|(_, symbol)| self.item_of(*symbol)));
+            self.is_same(&ty, &agreed(&items))
+        };
+        if !agrees_with(Some(true)) {
+            return Some(Ty::Unknown);
+        }
+        let is_open = known.is_none() || givers.len() == MAX_GIVERS || !agrees_with(None);
         Some(if is_open { self.per_build([ty, Ty::Unknown].into()) } else { ty })
     }
 

@@ -26,7 +26,7 @@ use super::facts::{
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
 use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Ty};
-use super::tables::{FileId, Passes, Reader, ThingKey, Written};
+use super::tables::{FileId, Item, Passes, Reader, ThingKey, Written};
 
 impl Family {
     pub(crate) fn rules(self) -> &'static Rules {
@@ -134,8 +134,10 @@ pub(crate) struct Rules {
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
     /// How do two files of the family stand to each other?
     pub relation: fn(&Reader, FileId, FileId) -> Relation,
-    /// Is the first type the second one or below it? Nothing if nobody knows all bases of the first.
-    pub stands_on: fn(&Resolver, ThingKey, ThingKey) -> Option<bool>,
+    /// Do these declarations say all that an attribute of a type can hold? Nothing if that is not certain.
+    pub settles: for<'g> fn(&Resolver<'g>, ThingKey, Name, &[Item<'g>]) -> Option<bool>,
+    /// Does code of the second type run on values of the first: is one below the other, or some type below both?
+    pub reaches: fn(&Resolver, ThingKey, ThingKey) -> Option<bool>,
     /// Which member runs when code calls a type? Nobody asks where a call cannot name a parameter.
     pub constructor: Option<&'static str>,
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a

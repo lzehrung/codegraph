@@ -429,8 +429,6 @@ impl Flags {
     pub(crate) const PART: Self = Self(1 << 23);
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
     pub(crate) const VARIANT: Self = Self(1 << 24);
-    /// Its class also sets attributes by names that code works out, and nobody knows whether this is one.
-    pub(crate) const OPEN: Self = Self(1 << 25);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -823,6 +821,8 @@ pub(crate) enum BaseKind {
     Defines,
     /// The other way around: what stands in this block belongs to the written type, as in `impl Type {}`.
     Adds,
+    /// No type at all: some code can give values of the written one any attribute, as in `vars(box).update(more)`.
+    Opens,
 }
 
 #[derive(Clone, Debug)]

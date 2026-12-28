@@ -137,7 +137,12 @@ impl Python<'_, '_> {
             Strings::Types => return self.quoted_type(node),
             Strings::Words => self.exclude_words(node),
             // A name that code looks up by it is a doubt of its own.
-            Strings::Values => self.b.lacks(node, Roles::KEY),
+            Strings::Values => {
+                self.b.lacks(node, Roles::KEY);
+                if quoted(node).is_some_and(|text| &self.b.source[text] == "__dict__") {
+                    self.sets(None, None);
+                }
+            }
         }
         if let Some((_, decl)) = self.repeated.take_if(|(start, _)| *start == node.start_byte()) {
             let id = self.b.add_use(node, Place::Bare, Usage::Listed);

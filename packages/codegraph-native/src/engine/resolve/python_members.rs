@@ -17,9 +17,10 @@ use super::python_modules::PythonTarget;
 use super::python_names::{CLASS_NAMES, FUNCTION_NAMES, OBJECT_NAMES};
 use super::ty::{Module, Origin, Ty};
 use super::*;
+use crate::engine::facts::python::COPY_HOOKS;
 use crate::engine::facts::{DeclKind, List, Marks, Part, Typing};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::Found;
+use crate::engine::tables::{Found, Item};
 
 /// How many classes one can stand behind.
 const MAX_CLASSES: usize = 64;
@@ -178,6 +179,13 @@ fn grown(ty: Ty) -> Ty {
     }
 }
 
+/// Whether code can set an attribute of a class without the syntax for it.
+pub(crate) fn can_be_set(file: FileId, facts: &FileFacts, reader: Reader, class: TypePath, name: Name) -> bool {
+    let resolver = Resolver::new(file, facts, reader);
+    let of = resolver.type_at(file, class).and_then(|ty| ty.thing());
+    of.is_some_and(|(class, _)| resolver.python_is_set(class, name))
+}
+
 impl<'g> Resolver<'g> {
     pub(crate) fn python_member(&self, of: &Ty<'g>, name: Name) -> Resolution {
         let within = |module| self.python_name(module, name, &mut Vec::new());
@@ -224,14 +232,61 @@ impl<'g> Resolver<'g> {
         order
     }
 
-    pub(crate) fn python_stands_on(&self, class: ThingKey, other: ThingKey) -> Option<bool> {
-        let order = self.python_order(class);
-        if order.contains(&Above::Unknown) {
-            return None;
+    /// Whether code of the second class runs on values of the first: one is below the other, or some class below both. A
+    /// base that nobody knows can be any class. Nothing if only something outside decides it.
+    pub(crate) fn python_reaches(&self, one: ThingKey, other: ThingKey) -> Option<bool> {
+        let order = self.python_order(other);
+        let is_own = |order: &[Above], class| order.contains(&Above::Own(class));
+        let has = |order: &[Above], class| is_own(order, class) || order.contains(&Above::Unknown);
+        let known = self.memory.python.meeting.borrow().get(&one).cloned();
+        let meeting = known.unwrap_or_else(|| {
+            let all = self.reader.meeting().map(|class| self.python_order(class));
+            all.filter(|order| is_own(order, one)).collect()
+        });
+        self.memory.python.meeting.borrow_mut().insert(one, meeting.clone());
+        let is_met = || meeting.iter().any(|order| has(order, other));
+        if has(&order, one) || is_own(&self.python_order(one), other) || is_met() {
+            return Some(true);
         }
-        let is_known = !order.contains(&Above::Outside) && !order.contains(&Above::Either);
-        // Nobody here knows what a class from outside extends.
-        order.contains(&Above::Own(other)).then_some(true).or(is_known.then_some(false))
+        (!order.contains(&Above::Outside) && !order.contains(&Above::Either)).then_some(false)
+    }
+
+    /// Whether what the classes give an attribute says all that it can hold. Nothing if a class from outside can add to it.
+    pub(crate) fn python_settles(&self, class: ThingKey, name: Name, items: &[Item<'g>]) -> Option<bool> {
+        let order = self.python_order(class);
+        // A value on the class can decide itself what its name gives.
+        let on_class = items.iter().filter(|item| item.kind == DeclKind::Variable && !item.flags.has(Flags::OPTIONAL));
+        let has = |ty: &Ty<'g>, hook: &str| self.python_member(ty, Name::new(hook)).is_found();
+        let decides = |ty: Ty<'g>| ["__get__", "__set__", "__set_name__"].iter().any(|hook| has(&ty, hook));
+        let is_unknown = order.contains(&Above::Unknown) || self.python_is_set(class, name);
+        if is_unknown || on_class.map(|item| self.type_of_item(*item)).any(decides) {
+            return Some(false);
+        }
+        (!order.contains(&Above::Outside) && !order.contains(&Above::Either)).then_some(true)
+    }
+
+    /// Whether code can set an attribute without the syntax for it.
+    fn python_is_set(&self, class: ThingKey, name: Name) -> bool {
+        let known = self.memory.python.opened.borrow().get(&class).copied();
+        let (is_open, is_any) = known.unwrap_or_else(|| self.python_opened(class));
+        self.memory.python.opened.borrow_mut().insert(class, (is_open, is_any));
+        // Whoever sets one of something unknown needs its name, as a string or as a label.
+        is_open || is_any && self.reader.is_quoted(name)
+    }
+
+    /// Whether some code can give the values of a class any attribute, and whether some does so with values of which nobody
+    /// knows the class.
+    fn python_opened(&self, class: ThingKey) -> (bool, bool) {
+        let (mut is_open, mut is_any) = (false, false);
+        for base in self.reader.opened() {
+            let written = self.eval_value(base.written);
+            for ty in if let Ty::PerBuild(types) = &written { &types[..] } else { std::slice::from_ref(&written) } {
+                is_any |= matches!(ty, Ty::Unknown);
+                let by = ty.clone().value().thing();
+                is_open |= by.is_some_and(|(by, _)| self.python_reaches(class, by) == Some(true));
+            }
+        }
+        (is_open, is_any)
     }
 
     /// The order of what one base brings along.
@@ -397,7 +452,10 @@ impl<'g> Resolver<'g> {
         let Term::Name(id) = callee.term() else { return None };
         let name = callee.name(id);
         if !CALLED.contains(&name.name) {
-            return None;
+            // `__new__` can make something else.
+            let Ty::TypeName(made) = self.eval(callee) else { return None };
+            let is_own = self.python_member(&made, Name::new("__new__")).is_found();
+            return is_own.then(|| self.per_build([made.as_ref().clone(), Ty::Unknown].into()));
         }
         let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
         let given = |at_: usize| at.list(args).nth(at_).map_or(Ty::Unknown, |given| self.eval(given));
@@ -433,7 +491,15 @@ impl<'g> Resolver<'g> {
             // The rules for syntax have an answer for every call in a method.
             _ if is(&["super", "getattr"]) || is(&MAKING) => Ty::Unknown,
             _ if is(&["cast"]) => given(0).value(),
-            _ if is(&["copy", "deepcopy"]) => grown(given(0)),
+            _ if is(&["copy", "deepcopy"]) => {
+                let value = given(0);
+                let is_made = |hook| self.python_member(&value, Name::new(hook)).is_found();
+                if COPY_HOOKS.split(' ').any(is_made) {
+                    Ty::Unknown
+                } else {
+                    grown(value)
+                }
+            }
             // With more arguments, it makes a class.
             _ if is(&["type"]) && args.range().len() == 1 => grown(given(0)).type_name(),
             _ if is(&["type"]) => Ty::Unknown,

@@ -155,8 +155,17 @@ impl<'g> Reader<'g> {
     }
 
     pub(crate) fn bases(&self, ty: ThingKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
+        self.bases_of(Key::Bases(ty))
+    }
+
+    /// The types whose values some code can give any attribute.
+    pub(crate) fn opened(&self) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
+        self.bases_of(Key::Opened)
+    }
+
+    fn bases_of(&self, key: Key) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
         let modules = self.modules;
-        self.rows(Key::Bases(ty)).filter_map(move |(file, row)| {
+        self.rows(key).filter_map(move |(file, row)| {
             let Row::Base(told) = row else { return None };
             let written = Self::told(modules, file, told, |facts| facts.bases[told.at as usize].term);
             Some(FoundBase { kind: written.facts.bases[told.at as usize].kind, written })
@@ -184,20 +193,24 @@ impl<'g> Reader<'g> {
         self.rows(Key::Given(name)).any(|(_, row)| matches!(row, Row::Open))
     }
 
-    /// Whether code can give this name something without spelling it there: `setattr(box, name, value)`.
-    pub(crate) fn is_worked_out(&self, name: Name) -> bool {
-        self.is_given(Name::new("")) && self.rows(Key::Quoted(name)).next().is_some()
+    /// Whether a name stands somewhere as a string or as a label.
+    pub(crate) fn is_quoted(&self, name: Name) -> bool {
+        self.rows(Key::Quoted(name)).next().is_some()
     }
 
-    /// Whether some class can extend one of this name.
-    pub(crate) fn is_extended(&self, name: Name) -> bool {
-        self.rows(Key::Extended(name)).next().is_some()
+    /// The classes that give their own values something of this name, and what they declare with it.
+    pub(crate) fn givers(&self, name: Name) -> impl Iterator<Item = (ThingKey, Symbol)> + use<'g> {
+        self.classes(Key::Given(name))
     }
 
-    /// The classes that give their own values something of this name, with their own names and what they declare with it.
-    pub(crate) fn givers(&self, name: Name) -> impl Iterator<Item = (ThingKey, Name, Symbol)> + use<'g> {
-        self.rows(Key::Given(name)).filter_map(|(file, row)| match row {
-            Row::Gives { class, called, stable } => Some((*class, *called, Symbol { file, stable: *stable })),
+    /// The classes that extend several others.
+    pub(crate) fn meeting(&self) -> impl Iterator<Item = ThingKey> + use<'g> {
+        self.classes(Key::Meeting).map(|(class, _)| class)
+    }
+
+    fn classes(&self, key: Key) -> impl Iterator<Item = (ThingKey, Symbol)> + use<'g> {
+        self.rows(key).filter_map(|(file, row)| match row {
+            Row::Gives { class, stable } => Some((*class, Symbol { file, stable: *stable })),
             _ => None,
         })
     }

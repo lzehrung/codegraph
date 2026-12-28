@@ -35,6 +35,9 @@ const CLASS_DECORATORS: [&str; 11] = [
     "unique",
 ];
 
+/// Methods by which a class decides itself what its attributes hold.
+const HOOKS: [&str; 5] = ["__delattr__", "__getattr__", "__getattribute__", "__init_subclass__", "__setattr__"];
+
 /// Methods that get the class without saying so.
 const CLASS_METHODS: [&str; 3] = ["__class_getitem__", "__init_subclass__", "__new__"];
 
@@ -66,6 +69,8 @@ impl<'s> Python<'_, 's> {
         };
         let is_overload = is_decorated(&["overload"]);
         let is_property = is_decorated(&["abstractproperty", "cached_property", "property"]);
+        // Code can put another value in its place.
+        let is_replaceable = is_decorated(&["cached_property"]);
         let by = decorators.iter().map(|each| first_part(*each).map_or("", |inner| last_name(self.b, inner)));
         let is_known = by.into_iter().all(|by| DECORATORS.contains(&by));
         let is_static = is_decorated(&["staticmethod"]);
@@ -81,6 +86,9 @@ impl<'s> Python<'_, 's> {
         }
         if is_overload {
             flags |= Flags::SIGNATURE;
+        }
+        if is_replaceable {
+            flags |= Flags::LOOSE;
         }
         // The name counts only behind whatever stands in front of the code.
         let (decl, held) = self.held(|python| python.declare(name, DeclKind::Function, flags));
@@ -365,11 +373,12 @@ impl<'s> Python<'_, 's> {
             fields: Vec::new(),
             has_init: false,
             is_open: false,
-            sets_any: false,
             new: None,
         };
         self.classes.insert(path, own);
-        if decl.is_some_and(|decl| self.b.facts.decls[decl].stable != FileFacts::first_stable(path)) {
+        // One inside of a function has members of its own.
+        let is_shared = |decl: &Decl| !decl.flags.has(Flags::LOCAL) && decl.stable != FileFacts::first_stable(path);
+        if decl.is_some_and(|decl| is_shared(&self.b.facts.decls[decl])) {
             // Another class before it has the name, and shares its members.
             self.b.base(path, BaseKind::Joins, Builder::unknown(), None);
         }
@@ -389,6 +398,9 @@ impl<'s> Python<'_, 's> {
         self.b.release(held);
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = self.created(node, decorators, path);
+            if HOOKS.iter().any(|hook| self.b.has_declared(path_of(path, Name::new(hook)))) {
+                self.opens(Term::This { class: path, instance: true });
+            }
             let name = |by: &Node| first_part(*by).map_or("", |by| last_name(self.b, by));
             if !decorators.iter().all(|by| CLASS_DECORATORS.contains(&name(by))) {
                 // The name can stand for another class, and the code inside still belongs to this one.
@@ -459,6 +471,10 @@ impl<'s> Python<'_, 's> {
         if let Some(name) = node.child_by_field_name("name") {
             // Whatever creates the class takes the others.
             let is_meta = self.b.text(name) == "metaclass";
+            let by = node.child_by_field_name("value").map_or("", |by| last_name(self.b, by));
+            if is_meta && !["ABCMeta", "EnumMeta", "EnumType", "type"].contains(&by) {
+                self.opens(Term::This { class, instance: true });
+            }
             let other = Place::Member(Builder::unknown());
             self.b.add_use(name, if is_meta { Place::Excluded(Exclusion::Description) } else { other }, Usage::Read);
         }

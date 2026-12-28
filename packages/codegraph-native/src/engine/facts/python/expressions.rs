@@ -61,11 +61,19 @@ const HOLDING: [&str; 10] = [
     "deque",
 ];
 
+/// What sets or deletes an attribute by its name.
+const SETTERS: [&str; 4] = ["__delattr__", "__setattr__", "delattr", "setattr"];
+
+/// Methods that say what a copy of a value is, or what somebody stores and loads of it.
+pub(crate) const COPY_HOOKS: &str = "__copy__ __deepcopy__ __getnewargs__ __getnewargs_ex__ __getstate__ __reduce__ \
+                                  __reduce_ex__ __replace__ __setstate__";
+
 impl<'s> Python<'_, 's> {
     pub(super) fn expression(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
             "identifier" => {
                 let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
+                self.reflects(node, node, None);
                 let name = self.b.name_term(node, Place::Bare, usage);
                 return self.own_class(node).unwrap_or_else(|| self.of_anything(node, name));
             }
@@ -176,9 +184,6 @@ impl<'s> Python<'_, 's> {
         let object = node.child_by_field_name("object");
         let Some((object, name)) = object.zip(node.child_by_field_name("attribute")) else { return Builder::unknown() };
         let of = self.before_dot(object, name);
-        if self.b.text(name) == "__dict__" {
-            self.sets(None, None);
-        }
         let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
         let term = self.b.name_term(name, Place::Member(of), usage);
         self.own_class(name).unwrap_or_else(|| self.of_anything(name, term))
@@ -204,6 +209,7 @@ impl<'s> Python<'_, 's> {
     /// Reads what stands before the dot of a name.
     pub(super) fn before_dot(&mut self, object: Node, name: Node) -> TermId {
         let of = self.node(object);
+        self.reflects(name.parent().unwrap_or(name), name, Some(of));
         if behind_class(self.b.text(name)).is_some() {
             // Whose member it is says the name, and nobody here looks a class up by its text.
             return Builder::unknown();
@@ -420,11 +426,21 @@ impl<'s> Python<'_, 's> {
             let args = python.b.tagged(&args);
             let above = python.above(function, &given);
             python.b.facts.terms[call] = above.unwrap_or(Term::Call { callee, args });
-            match (form, &given[..]) {
-                ("setattr" | "__setattr__", [object, name, _]) => python.sets(Some(*object), Some(*name)),
-                ("__setattr__", [name, _]) => python.sets(function.child_by_field_name("object"), Some(*name)),
-                ("vars", [_]) => python.sets(None, None),
-                _ => {}
+            let first = python.b.facts.list(args).first().copied();
+            // Outside of a class, `locals()` has no attributes.
+            if matches!(form, "locals" | "vars") && (first.is_some() || python.class.is_some()) {
+                python.sets(first, None);
+            } else if SETTERS.contains(&form) {
+                // `setattr(box, name, value)`, `box.__setattr__(name, value)` or `object.__setattr__(box, name, value)`
+                let behind = if form.contains("set") { 2 } else { 1 };
+                let place = if let Term::Name(id) = python.b.facts.terms[callee] {
+                    python.b.facts.uses[id].place
+                } else {
+                    Place::Bare
+                };
+                let own = if let Place::Member(of) = place { Some(of) } else { None };
+                let object = own.filter(|_| given.len() <= behind).or(first);
+                python.sets(object, given.len().checked_sub(behind).map(|at| given[at]));
             }
             if let ("isinstance" | "issubclass", Some(asked)) = (form, given.first()) {
                 python.narrowed.push(python.b.text(*asked));
@@ -433,15 +449,44 @@ impl<'s> Python<'_, 's> {
         })
     }
 
-    /// Takes note of an attribute that code sets without its syntax, by a string or by a name that it works out.
-    fn sets(&mut self, object: Option<Node>, name: Option<Node>) {
-        let name = name.and_then(quoted).map(|name| &self.b.source[name]);
-        let name_id = self.b.name(name.unwrap_or_default());
-        self.given.push((name_id, Builder::unknown()));
-        let Some(Receiver { name: receiver, class, .. }) = self.receiver.filter(|_| name.is_none()) else { return };
-        let text = object.map_or("", |object| self.b.text(object));
-        if text == "super()" || self.b.known(text) == Some(receiver) {
-            self.classes.entry(class).and_modify(|own| own.sets_any = true);
+    /// Takes note of an attribute that code sets by a string, or by a name that it works out, for an object or for one
+    /// that nobody knows.
+    pub(super) fn sets(&mut self, object: Option<TermId>, name: Option<Node>) {
+        if let Some(name) = name.and_then(quoted) {
+            let name = self.b.name(&self.b.source[name]);
+            return self.given.push((name, Builder::unknown()));
+        }
+        let facts = &self.b.facts;
+        let is_copying = |decl: DeclId| COPY_HOOKS.split(' ').any(|name| name == facts.text(facts.decls[decl].name));
+        // What a copy holds is up to whoever makes one.
+        if facts.scopes_from(self.b.scope()).filter_map(|(_, scope)| scope.decl).any(is_copying) {
+            return;
+        }
+        let term = object.map_or(Term::Unknown, |object| self.outward(object, 0));
+        // `super()` stands for the same value.
+        let own = self.receiver.filter(|_| object.is_none() || matches!(term, Term::This { .. }));
+        if let Some(Receiver { class, .. }) = own {
+            self.opens(Term::This { class, instance: true });
+        }
+        if own.is_none() || object.is_none() {
+            self.opens(term);
+        }
+    }
+
+    /// Takes note that some code can give the values of a type any attribute.
+    pub(super) fn opens(&mut self, of: Term) {
+        let (path, term) = (self.b.unnamed_path(), self.b.term(of));
+        self.b.base(path, BaseKind::Opens, term, None);
+    }
+
+    /// `box.__dict__`, or `setattr` where nobody calls it: whoever gets one of them can set any attribute.
+    fn reflects(&mut self, node: Node, name: Node, of: Option<TermId>) {
+        let up = |field: &str| node.parent().and_then(|up| up.child_by_field_name(field));
+        let is_read =
+            || up("attribute").is_some_and(|name| matches!(self.b.text(name), "get" | "items" | "keys" | "values"));
+        let is_setter = || SETTERS.contains(&self.b.text(name)) && up("function") != Some(node);
+        if self.b.text(name) == "__dict__" && !is_read() || is_setter() {
+            self.sets(of, None);
         }
     }
 

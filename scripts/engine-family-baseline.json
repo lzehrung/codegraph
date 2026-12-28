@@ -12,7 +12,8 @@
       "constructor": "`Box.new` runs `initialize`.",
       "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
       "held": "`Kit.public_send(name)`, and a module as a value.",
-      "stands_on": "`class Own < Base`, and both give `@near` a value."
+      "settles": "`instance_variable_set` can give any `@near` a value.",
+      "reaches": "`class Own < Base`, and both give `@near` a value."
     },
     "csharp": {
       "has_type_names": "A place for a type sees only types: `Color Color`.",

@@ -799,10 +799,6 @@ impl<'g> Resolver<'g> {
         let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
         let (each, is_open) = self.each_of(id, name, usage);
         let results = each.into_iter().map(|found| match found {
-            // A set names the declarations of this file as other files do.
-            Resolution::Local(decl) => {
-                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
-            }
             // It has room for a file, and not for a whole package.
             Resolution::Module(module) if !matches!(module, Module::File(_)) => unknown,
             other => other,
@@ -848,7 +844,18 @@ impl<'g> Resolver<'g> {
     /// The result for a token that can mean each of these, or nothing without any. Whatever is not known counts more than
     /// something outside the project.
     fn whichever(&self, results: impl Iterator<Item = Resolution>) -> Option<Resolution> {
-        let (symbols, others) = self.parted(results);
+        let results: Vec<_> = results.collect();
+        // Only a single one can keep its local identity.
+        if results.iter().all(|each| *each == results[0]) {
+            return results.first().copied();
+        }
+        // A set names the declarations of this file as other files do.
+        let (symbols, others) = self.parted(results.into_iter().map(|each| match each {
+            Resolution::Local(decl) => {
+                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
+            }
+            other => other,
+        }));
         let rest = others.iter().find(|other| **other != Resolution::External).or(others.first()).copied();
         self.several(symbols.into_iter(), rest).or(rest)
     }
