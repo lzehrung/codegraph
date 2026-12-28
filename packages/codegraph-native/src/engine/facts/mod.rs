@@ -226,6 +226,15 @@ pub(crate) enum ScopeKind {
     Type,
 }
 
+/// The ways to write a function without a name, in the order in which Node knows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unnamed {
+    Function,
+    /// `() => value`
+    Arrow,
+    Lambda,
+}
+
 #[derive(Debug)]
 pub(crate) struct Scope {
     pub parent: Option<ScopeId>,
@@ -233,8 +242,8 @@ pub(crate) struct Scope {
     pub kind: ScopeKind,
     /// The path that names declared directly in this scope have in front.
     pub container: TypePath,
-    /// Written with `=>`, which callers of the graph are told about functions without a name.
-    pub is_arrow: bool,
+    /// What a function is called that has no name. Callers of the graph are told.
+    pub unnamed: Unnamed,
     /// Checked by the compiler but never called, such as the body of a Go blank function.
     pub is_discarded: bool,
     /// The function or class this is the body of; nothing for a function literal.
@@ -497,6 +506,8 @@ pub(crate) enum Usage {
     /// Named in a list of strings that says what the module gives away, or in one that has to repeat the name of its variable.
     /// It takes a new name, and no reader is told about it.
     Listed,
+    /// Put around the next declaration of the scope: `@name`.
+    Decorator,
     /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
     /// in the text around a script.
     Perhaps,

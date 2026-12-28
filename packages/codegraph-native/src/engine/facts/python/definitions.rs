@@ -25,7 +25,11 @@ impl<'s> Python<'_, 's> {
     pub(super) fn decorated(&mut self, node: Node) {
         let decorators: Vec<_> = parts(node).filter(|part| part.kind() == "decorator").collect();
         for decorator in &decorators {
-            self.content(*decorator);
+            let of = self.content(*decorator);
+            // The one of `@name(value)` is whatever the call gives.
+            if let Term::Name(id) = self.b.facts.terms[of] {
+                self.b.facts.uses[id].usage = Usage::Decorator;
+            }
         }
         let Some(definition) = node.child_by_field_name("definition") else { return };
         match definition.kind() {
@@ -164,6 +168,7 @@ impl<'s> Python<'_, 's> {
     pub(super) fn lambda(&mut self, node: Node) -> TermId {
         let whole = self.b.span(node);
         let scope = self.b.open(ScopeKind::Function, whole);
+        self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
         let (signature, own) =
             self.held(|python| python.signature(node.child_by_field_name("parameters"), scope, None));
         self.b.step_into(scope);

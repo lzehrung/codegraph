@@ -204,7 +204,10 @@ impl Linker<'_> {
                 if self.open.contains(&spot) {
                     return Lexical::Unsure;
                 }
-                if let Some(set) = flow.seen(&spot, scope.kind, wanted.span.start, function) {
+                // Whoever reads a written type does so when the body of the class has run.
+                let late = flow.ends.get(&spot).filter(|_| is_class && wanted.usage == Usage::Type);
+                let set = flow.seen(&spot, scope.kind, wanted.span.start, function);
+                if let Some(set) = set.or_else(|| late.cloned()) {
                     // A name with one binding is that or nothing, whatever leads here. Only a class asks further out.
                     let stars = set.stars();
                     let is_sole = |chain: &&Chain| chain.others.is_empty() && !is_class && stars.is_none();

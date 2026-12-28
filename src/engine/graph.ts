@@ -8,6 +8,9 @@ import { dataIn, engineViewOf, type EngineView } from "./view.js";
 const EDGE_WORDS = 12;
 const CALL_WORDS = 16;
 
+/** What a function without a name is called, in the order of the addon. */
+const UNNAMED = ["function", "arrow", "lambda"] as const;
+
 /**
  * Units by file key for the owned files among `fileKeys`, or for all of them. What only the engine knows of a
  * declaration goes to its node in `nodes` at once.
@@ -138,7 +141,7 @@ function addOuterCalls(
     if (!origin) {
       const [range, unnamed] = [readRange(words, at + 1), words[at + 7]!];
       origin = unnamed
-        ? { kind: "anonymous", file: unit.file, range, syntax: unnamed === 2 ? "arrow" : "function" }
+        ? { kind: "anonymous", file: unit.file, range, syntax: UNNAMED[unnamed - 1]! }
         : { kind: "module", file: unit.file, range };
       places.set(place, origin);
     }

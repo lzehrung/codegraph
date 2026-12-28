@@ -223,10 +223,11 @@ impl<'s> Lowering<'s> for Python<'_, 's> {
 impl<'s> Python<'_, 's> {
     /// Nothing for a name that some function around has only later in the text.
     fn home(&self, name: NameId) -> Option<Home> {
-        let is_block = |scope: &ScopeId| self.b.facts.scopes[*scope].kind == ScopeKind::Block;
+        let is_passed =
+            |scope: &ScopeId| matches!(self.b.facts.scopes[*scope].kind, ScopeKind::Block | ScopeKind::Head);
         let mut around = self.b.facts.scopes_from(self.b.scope()).map(|(scope, _)| scope);
-        // A name that a comprehension binds with `:=` stays when the comprehension is over.
-        let own = around.find(|scope| !is_block(scope)).unwrap_or(Builder::module_scope());
+        // A name that `:=` binds in a comprehension, or in what a parameter is set to, belongs to the code around it.
+        let own = around.find(|scope| !is_passed(scope)).unwrap_or(Builder::module_scope());
         let spot = (own, self.b.facts.name(name));
         let is_global = self.b.flow.globals.contains(&spot);
         let scope =

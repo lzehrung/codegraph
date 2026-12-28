@@ -252,7 +252,7 @@ macro_rules! stored_variants {
 
 stored_fields! {
     List { start, len }
-    Scope { parent, span, kind, container, is_arrow, is_discarded, decl, body, opening }
+    Scope { parent, span, kind, container, unnamed, is_discarded, decl, body, opening }
     Decl {
         name, span, doc, kind, meaning, flags, scope, container, path, stable, visible_from, typing, signature, narrows,
         implementation
@@ -280,6 +280,7 @@ stored_fields! {
 
 stored_variants! {
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
+    Unnamed { 0 Function, 1 Arrow, 2 Lambda }
     Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid }
     DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
@@ -291,7 +292,7 @@ stored_variants! {
     Binder { 0 Decl(decl), 1 Import(import), 2 Stars { from, sure, to } }
     Standing { 0 Sole, 1 Shared, 2 Replaced }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
-    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed }
+    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed, 10 Decorator }
     Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure, 4 Among(among) }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
     Part { 0 Key, 1 Value, 2 Each, 3 Nth(at) }

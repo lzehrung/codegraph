@@ -74,6 +74,13 @@ impl Python<'_, '_> {
             let id = self.load(&from, kind, words[at]);
             self.b.add_use(words[at], Place::Address(Some(id)), Usage::Read);
         }
+        if let Some(child) = words.first().filter(|_| dots == ".") {
+            // In a package, `from .child import name` gives `child` a new value. Nobody here knows whether this is one.
+            let name = self.b.spelled(*child).1;
+            if self.b.has_declared(path_of(ROOT_PATH, self.b.facts.name(name))) {
+                self.b.add_use(*child, Place::Unplaced, Usage::Read);
+            }
+        }
         if words.is_empty() {
             self.load(&dots, ImportKind::Effect, node);
         }

@@ -68,7 +68,7 @@ impl<'s> Builder<'s> {
             span: Span { start: 0, end: lines.len() },
             kind: ScopeKind::Module,
             container: ROOT_PATH,
-            is_arrow: false,
+            unnamed: Unnamed::Function,
             is_discarded: false,
             body: 0,
             decl: None,
@@ -187,7 +187,7 @@ impl<'s> Builder<'s> {
             span,
             kind,
             container,
-            is_arrow: false,
+            unnamed: Unnamed::Function,
             is_discarded: false,
             decl: None,
             body,
@@ -454,6 +454,11 @@ impl<'s> Builder<'s> {
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {
         let (span, name) = self.spelled(node);
         self.push_use(name, span, place, usage)
+    }
+
+    /// Whether the text up to here declares something with this path.
+    pub(super) fn has_declared(&self, path: TypePath) -> bool {
+        [of_values(path), of_name(path)].iter().any(|side| self.path_counts.contains_key(side))
     }
 
     /// [`Self::add_use`] for a name that a form can leave out.

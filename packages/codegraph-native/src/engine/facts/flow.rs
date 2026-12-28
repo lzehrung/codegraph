@@ -341,6 +341,8 @@ impl Flow {
             for binder in chain.iter().filter(|_| is_public) {
                 // The parts of one thing stand beside each other.
                 let is_part = matches!(binder, Binder::Decl(id) if facts.decls[id].flags.has(Flags::PART));
+                // Without what an import brings, a package can still have a module of the name.
+                let is_one = is_one && !(end.can_lack && matches!(binder, Binder::Import(_)));
                 let (standing, flag) = match (end.each.contains(&binder), end.is_open) {
                     _ if is_note => (Standing::Sole, Flags::default()),
                     (_, true) => (Standing::Shared, Flags::VARIANT | Flags::LOOSE),

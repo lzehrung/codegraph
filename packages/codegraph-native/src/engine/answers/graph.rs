@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use super::definition::data_behind;
 use super::{is_type, name_in, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Usage, UseId, EXPORTS_PATH,
+    BaseKind, Builder, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Unnamed, Usage,
+    UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedSet;
@@ -23,6 +24,7 @@ pub(crate) enum EdgeLabel {
     MemberOf,
     Extends,
     Implements,
+    Decorates,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,8 +40,7 @@ pub(crate) struct Edge {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Origin {
     Module,
-    /// The range of the function, and whether it is an arrow function.
-    Anonymous(Span, bool),
+    Anonymous(Span, Unnamed),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,7 +104,7 @@ impl<'g> FileGraph<'g> {
                 _ => false,
             };
             // Most names are neither called nor taken from another file, and leave no edge.
-            if is_from_here && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_)) {
+            if is_from_here && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator) {
                 continue;
             }
             for target in Declared::all(self.generation, self.file, results, id) {
@@ -219,13 +220,21 @@ impl<'g> FileGraph<'g> {
         };
         // `package.Name` is one site.
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
+        if each.usage == Usage::Decorator {
+            let behind = facts.decls.as_slice().partition_point(|decl| decl.span.start < each.span.start);
+            let is_it = |id: &DeclId| facts.decls[*id].scope == each.scope;
+            if let Some(decl) = facts.decls.ids().skip(behind).find(is_it) {
+                self.push(Declared { file: self.file, decl }, target, EdgeLabel::Decorates, Some(at));
+            }
+            return;
+        }
         let Some(caller) = self.caller(facts, each.scope) else {
             if label == Some(EdgeLabel::Calls) && self.extent == Extent::All {
                 if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
                     return;
                 }
                 let function = facts.unnamed_function(each.scope);
-                let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.is_arrow));
+                let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.unnamed));
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
             }
             return;

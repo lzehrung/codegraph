@@ -276,7 +276,9 @@ impl Ecma<'_, '_> {
             self.loaders.push(scope);
         }
         self.b.facts.scopes[scope].decl = holder.or(decl);
-        self.b.facts.scopes[scope].is_arrow = node.kind() == "arrow_function";
+        if node.kind() == "arrow_function" {
+            self.b.facts.scopes[scope].unnamed = Unnamed::Arrow;
+        }
         self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
         self.type_parameters(node);
         let mut signature = Signature { max_args: Some(0), ..Signature::default() };
