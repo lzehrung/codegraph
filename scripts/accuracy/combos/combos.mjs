@@ -89,7 +89,7 @@ export const LANGUAGES = {
 
 /**
  * The programs of `tests/accuracy/combos.test.ts`: one for each way that once failed, and others until every form takes part.
- * `proven` holds, for each one in Go, the digests of its files after a rename that keeps what it prints.
+ * `proven` holds, for each one in Go and Python, the digests of its files after a rename that keeps what it prints.
  */
 export const readSample = () => JSON.parse(fs.readFileSync(SAMPLE, "utf8"));
 export const digestOf = (files) => textDigest(JSON.stringify(files)).slice(0, 12);
@@ -128,7 +128,7 @@ async function main() {
     throw new Error(
       "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample]\n" +
-        "--sample only judges the programs of the test, and stores which renames of the Go ones are proven.",
+        "--sample only judges the programs of the test, and stores which renames of those in Go and Python are proven.",
     );
   }
   const sample = readSample();
@@ -151,10 +151,10 @@ async function main() {
       for (const { id, at, name, next, before, after } of wrong.slice(0, SHOWN)) {
         console.log(`  ${id}: ${name} -> ${next} at ${at} gives ${after ?? "no program"} instead of ${before}`);
       }
-      if (values.sample && language === "go" && engine === "rust") {
+      if (values.sample && language !== "javascript" && engine === "rust") {
         const proven = Map.groupBy(right, ({ id }) => id);
         const digests = (id) => [...new Set((proven.get(id) ?? []).map(({ files }) => digestOf(files)))].sort();
-        sample.proven = Object.fromEntries(sample.go.map((id) => [id, digests(id).join(" ")]));
+        Object.assign(sample.proven, Object.fromEntries(sample[language].map((id) => [id, digests(id).join(" ")])));
         fs.writeFileSync(SAMPLE, `${JSON.stringify(sample, null, 2)}\n`);
       }
     }
