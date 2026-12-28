@@ -1,4 +1,5 @@
 /** C# additions to member navigation and to reference coverage. */
+import { engineFileOf } from "../../engine/view.js";
 import { isCsharpDiscardName } from "../../util/csharp-bindings.js";
 import {
   csharpNamedArgumentCall,
@@ -101,7 +102,12 @@ export const csharpMemberLookupPolicy: MemberLookupPolicy = {
   receiverDeclaredTypeSurvivesAssignment: true,
   membersBeforeFileExports: true,
   implicitMember: csharpRecordProperty,
-  renameCompanions: csharpInterfaceRenameCompanions,
+  renameCompanions(args) {
+    // The Rust engine renames all that share a slot of a type, and says itself what it refuses.
+    if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
+    return csharpInterfaceRenameCompanions(args);
+  },
+  engineFindsRelatives: true,
   unprovenReferenceCandidate: (node, definitionName) =>
     !isCsharpDiscardName(node) && csharpUnprovenReferenceCandidate(node, definitionName),
   isStaticDeclaration: (node) =>

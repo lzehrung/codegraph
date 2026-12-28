@@ -27,7 +27,7 @@ export type EngineModule = {
 };
 
 /** Which rules of its own the index has for the family of a file. */
-type FamilyMarks = { isEcma: boolean; isPython: boolean };
+type FamilyMarks = { isEcma: boolean; isPython: boolean; isProgram: boolean };
 
 /** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
 export const FAILURES: Readonly<Record<number, string>> = {
@@ -78,6 +78,9 @@ const KINDS: readonly SymbolKind[] = [
   SymbolKind.TypeAlias,
   SymbolKind.Variable,
 ];
+
+/** The number of an interface, which only C# has a kind of its own for. */
+const INTERFACE = 2;
 
 /** The bits of the last word of an export: it is about types only, and it is the one value that the module hands out. */
 const TYPE_ONLY = 1;
@@ -152,6 +155,8 @@ export function decodeModules(
     const isEcma = (marks & 1) !== 0;
     // Python has no clauses that export a name, and its imports can give one.
     const isPython = !isEcma && (marks & 4) !== 0;
+    // Nobody imports a file, so what its names lead to stands here as if somebody had.
+    const isProgram = (marks & 8) !== 0;
     const hasAngular = isEcma && (marks & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
@@ -185,8 +190,9 @@ export function decodeModules(
       if (kind === LOADED) loadedModule = target;
       const decode = isPython ? decodePythonImport : decodeOther;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
+      if (isProgram && binding?.kind === "star") binding.isExpanded = true;
       imports.push(binding ?? undefined);
-      if (!isEcma && !isPython) {
+      if (!isEcma && !isPython && !isProgram) {
         // A name of its own stands before the path.
         const range = readRange(columns.imports, importAt + (columns.imports[importAt + 2] ? 7 : 13));
         packages.push({
@@ -311,6 +317,11 @@ export class EngineDeclarations {
     return this.given;
   }
 
+  /** What the language calls a function literal with an arrow. */
+  get arrow(): "arrow" | "lambda" {
+    return this.family.isProgram ? "lambda" : "arrow";
+  }
+
   /** The declaration at a place in the list, the same object each time. */
   make(place: number): SymbolDef {
     return (this.made[place] ??= this.look(place));
@@ -395,8 +406,10 @@ export function decodeDeclarations(
   for (let at = 0; at < files.length; at += DECLARED_WORDS) {
     const own = decls.subarray(declAt, (declAt += files[at + 1]! * DECL_WORDS));
     const exported = exports.subarray(exportAt, (exportAt += files[at + 2]! * EXPORT_WORDS));
-    // The marks of a file with export clauses, and of one whose imports can give a name.
-    const family = { isEcma: (files[at + 3]! & 1) !== 0, isPython: files[at + 3] === 2 };
+    // The marks of a file with export clauses, of one whose imports can give a name, and of one that shares its names with
+    // all others.
+    const marks = files[at + 3]!;
+    const family = { isEcma: (marks & 1) !== 0, isPython: marks === 2, isProgram: marks === 4 };
     add(files[at]!, new EngineDeclarations(pathOf(files[at]!), family, strings, own, exported, pathOf));
   }
 }
@@ -406,11 +419,12 @@ function decodeDeclaration(
   at: number,
   strings: readonly string[],
   file: string,
-  { isEcma, isPython }: FamilyMarks,
+  { isEcma, isPython, isProgram }: FamilyMarks,
 ): SymbolDef {
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
-  const kind = KINDS[words[at + 2]!]!;
+  const isInterface = isProgram && words[at + 2] === INTERFACE;
+  const kind = isInterface ? SymbolKind.Interface : KINDS[words[at + 2]!]!;
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   if (kind === SymbolKind.Function) {
@@ -421,7 +435,7 @@ function decodeDeclaration(
   }
   if (kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
-  if (flags & FLAG.member && (isEcma || isPython || flags & FLAG.signature)) def.isMember = true;
+  if (flags & FLAG.member && (isEcma || isPython || isProgram || flags & FLAG.signature)) def.isMember = true;
   if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.inFunction) def.functionScoped = true;

@@ -138,7 +138,12 @@ function addOuterCalls(
     if (!origin) {
       const [range, unnamed] = [readRange(words, at + 1), words[at + 7]!];
       origin = unnamed
-        ? { kind: "anonymous", file: unit.file, range, syntax: unnamed === 2 ? "arrow" : "function" }
+        ? {
+            kind: "anonymous",
+            file: unit.file,
+            range,
+            syntax: unnamed === 2 ? view.declarationsOf(words[at]!).arrow : "function",
+          }
         : { kind: "module", file: unit.file, range };
       places.set(place, origin);
     }

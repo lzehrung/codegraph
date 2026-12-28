@@ -162,6 +162,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     separateMemberScopes: true,
     ownerResolution: javascriptOwnerResolution,
     renameCompanions: externalSupertypeRenames.ts,
+    engineFindsRelatives: true,
   },
   ts: {
     ...typescriptPropertyReferences,
@@ -169,6 +170,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: { syntax: typescriptReceiverSyntax },
     ownerResolution: typescriptOwnerResolution,
     renameCompanions: externalSupertypeRenames.ts,
+    engineFindsRelatives: true,
     graph: graphRulesFor("ts"),
   },
   tsx: {
@@ -177,6 +179,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: { syntax: typescriptReceiverSyntax },
     ownerResolution: typescriptOwnerResolution,
     renameCompanions: externalSupertypeRenames.ts,
+    engineFindsRelatives: true,
     graph: graphRulesFor("tsx"),
   },
   kotlin: {

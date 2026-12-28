@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { engineViewOf, type EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
@@ -13,6 +14,7 @@ import {
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  symbolId,
   type BuildOptions,
   type ProjectIndex,
 } from "../src/index.js";
@@ -21,7 +23,7 @@ import { readCsharpManifests } from "../src/util/csharp-project-usings.js";
 import { normalizePath } from "../src/util/paths.js";
 import { everything } from "./helpers/engine-answers.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
-import { requestAt } from "./helpers/warm-builds.js";
+import { coldSnapshot, requestAt } from "./helpers/warm-builds.js";
 
 const BUILD: BuildOptions = { cacheStrict: false, threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const COLD: BuildOptions = { ...BUILD, cache: "off" };
@@ -105,6 +107,126 @@ describe("C# in the Rust engine", () => {
     const lamp = await requestAt(root, { file: "light/Lamp.cs", line: 1, token: "Lamp" });
     const uses = await findReferences(await buildProjectIndex(root, COLD), lamp);
     expect(uses.status === "ok" && uses.referenceCoverage.state).toBe("partial");
+  });
+
+  it("shows what a file declares, and depends on what its names mean", async () => {
+    const lines = [
+      "using System.Text;",
+      "using Tools;",
+      "using Light;",
+      "namespace App;",
+      "interface IShop { int Count { get; } }",
+      "class Shop<T> : IShop { Part part; public Shop(Box box) { Fill(1); } public int Count => 1; void Fill(int by) { new Saw(); } }",
+      '/// <summary>Beside <see cref="Lamp"/>.</summary>',
+      "enum Color { Red }",
+      "internal class Own { }",
+    ];
+    await write("src/Shop.cs", lines.join("\n"));
+    const index = await buildProjectIndex(root, COLD);
+    const shop = [...index.byFile.values()].find(({ file }) => file === at("src/Shop.cs"))!;
+    const show = (text: string): string => text.replace(`${normalizePath(root)}/`, "");
+    // Neither the constructor nor the namespace or the type parameter is a symbol of its own.
+    expect(shop.locals.map(({ localName, kind, isMember }) => `${kind} ${isMember ? "." : ""}${localName}`)).toEqual([
+      "interface IShop",
+      "variable .Count",
+      "class Shop",
+      "variable .part",
+      "variable box",
+      "variable .Count",
+      "function .Fill",
+      "variable by",
+      "type Color",
+      "variable .Red",
+      "class Own",
+    ]);
+    // What is private stays in its type, and an internal type in its project.
+    expect(shop.exports.map((entry) => entry.type === "local" && entry.exportedAs)).toEqual([
+      "IShop",
+      "Count",
+      "Shop",
+      "Count",
+      "Color",
+      "Red",
+    ]);
+    const edges = index.graph.edges.filter(({ from }) => from === shop.file);
+    // Nothing uses `Light`, and documentation runs nothing. The namespace around the code needs no `using`.
+    expect(edges.map(({ to, raw }) => `${to.type === "file" ? show(to.path) : to.name} ${raw}`)).toEqual([
+      "System.Text System.Text",
+      "src/Part.cs App",
+      "kit/Box.cs Kit",
+      "tools/Saw.cs Tools",
+    ]);
+    expect(shop.imports.map(({ kind, from }) => `${kind} ${from}`)).toEqual([
+      "star System.Text",
+      "star Kit",
+      "star Tools",
+    ]);
+    const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+    const nameOf = (id: string): string => {
+      const { kind, name } = graph.nodes.get(id)!;
+      return `${kind} ${name}`;
+    };
+    const own = graph.edges.filter(({ from }) => graph.nodes.get(from)!.file === shop.file);
+    expect(own.map(({ from, to, label }) => `${nameOf(from)} ${label} ${nameOf(to)}`).sort()).toEqual([
+      "class Shop calls function Fill",
+      "class Shop implements interface IShop",
+      "class Shop uses class Box",
+      "function Fill instantiates class Saw",
+      "function Fill member_of class Shop",
+      "function Fill uses class Saw",
+    ]);
+  });
+
+  it("shows an interface, an alias and a marked name for what they are", async () => {
+    await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
+    await write(
+      "Kit.cs",
+      "namespace Kit { public interface Runs { int Go(); } public class Tool { public static int Size; } }\n",
+    );
+    await write("Use.cs", "using T = Kit.Tool;\nclass @class : Kit.Runs { public int Go() => T.Size; }\n");
+    const index = await buildProjectIndex(root, COLD);
+    const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+    const show = (id: string): string => `${graph.nodes.get(id)!.kind} ${graph.nodes.get(id)!.name}`;
+    const own = graph.edges.filter(({ from }) => graph.nodes.get(from)!.file.endsWith("Use.cs"));
+    expect(own.map(({ from, to, label }) => `${show(from)} ${label} ${show(to)}`).sort()).toEqual([
+      "class @class implements interface Runs",
+      "function Go implements_member function Go",
+      "function Go member_of class @class",
+      "function Go uses class Tool",
+    ]);
+  });
+
+  it("renames an override, an interface member, labels, nameof and documentation together", async () => {
+    await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
+    const program = (name: string, parameter: string): Readonly<Record<string, string>> => ({
+      // A byte order mark is no part of a line.
+      "Shape.cs": `\uFEFFinterface IShape { int ${name}(int ${parameter}); } abstract class Shape : IShape { public abstract int ${name}(int by); }\n`,
+      "Box.cs": `/// <summary><see cref="${name}"/></summary>\nclass Box : Shape { public override int ${name}(int by) => by; }\n`,
+      "Use.cs": `class Use { string Go(IShape shape) => shape.${name}(${parameter}: 1) + nameof(IShape.${name}); }\nclass Decoy { int Size(int by) => by; }\n`,
+    });
+    const before = program("Size", "by");
+    for (const [file, text] of Object.entries(before)) await write(file, text);
+    const preview = async (token: string, newName: string): Promise<Record<string, string>> => {
+      const snapshot = await coldSnapshot(root);
+      const place = await requestAt(root, { file: "Shape.cs", line: 1, token });
+      const found = await goToDefinition(snapshot.index, place);
+      if (found.status !== "ok") throw new Error(found.reason);
+      const { safe, edits } = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(found.definition),
+        newName,
+      });
+      expect(safe).toBe(true);
+      const after: Record<string, string> = { ...before };
+      for (const { file, range, newText } of [...edits].sort(
+        (one, other) => other.range.start.index! - one.range.start.index!,
+      )) {
+        after[file] = after[file]!.slice(0, range.start.index) + newText + after[file]!.slice(range.end.index);
+      }
+      return after;
+    };
+    expect(await preview("Size", "Area")).toEqual(program("Area", "by"));
+    expect(await preview("by", "times")).toEqual(program("Size", "times"));
   });
 
   it.each(["rust", "typescript"])("doubts what markup spells, with the engine %s", async (engine) => {

@@ -108,6 +108,11 @@ type LanguageImportBinding =
        */
       staticMembersOf?: string;
       /**
+       * A C# `using` read by the Rust engine, which gives an edge to each file that a name leads to. Nobody adds a
+       * binding for every name of the namespace.
+       */
+      isExpanded?: true;
+      /**
        * C# using directive: UTF-16 start index of the directive. A lookup maps it to the namespace the directive is
        * written in, which can declare the first segment of its target (see `csharpUsingTargetShadowed`).
        */
